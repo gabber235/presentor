@@ -52,7 +52,30 @@ Future<WorkspacePackage?> generate(TalksFolder folder) async {
     if (!folder.hasStyle(talk) && !file.existsSync()) continue;
     await _write(file, folder.styleOf(talk).source);
   }
+  for (final warning in styleWarnings(folder)) {
+    stderr.writeln("Warning: $warning");
+  }
   return launcher;
+}
+
+/// What the colours of the folder's and the talks' styles make hard to
+/// read (see [TalkStyle.contrastWarnings]), each once with the talks it
+/// applies to.
+List<String> styleWarnings(TalksFolder folder) {
+  final talksOf = <String, List<String>>{};
+  for (final talk in folder.talks) {
+    if (!folder.hasStyle(talk)) continue;
+    for (final warning in folder.styleOf(talk).contrastWarnings) {
+      (talksOf[warning] ??= []).add(talk.id);
+    }
+  }
+  return [
+    for (final MapEntry(key: warning, value: talks) in talksOf.entries)
+      if (talks.length == folder.talks.length)
+        warning
+      else
+        "$warning (${talks.join(", ")})",
+  ];
 }
 
 /// Writes [text] to [file] when it holds something else.
