@@ -53,10 +53,9 @@ presentor run intro
 
 `--style` picks a colour preset (`sky`, the default, `ocean`, `ember` or
 `graphite`), `--background` the page (`sky`, the default, or `paper`) and
-`--talk` the first talk's package name. Presentor is not on
-pub.dev yet, so pass where the packages come from: `--framework <path>` for
-a checkout on this computer, or `--framework-git <url>[#ref]`. Without
-either the folder asks pub.dev for `^0.1.0`.
+`--talk` the first talk's package name. The folder uses the packages
+published on pub.dev. To work on Presentor itself, pass `--framework <path>`
+for a checkout on this computer, or `--framework-git <url>[#ref]`.
 
 The folder's style lives in its root `pubspec.yaml`, and a talk may set its
 own keys in its `pubspec.yaml`:
@@ -151,9 +150,7 @@ dependencies:
   presentor: ^0.1.0
 ```
 
-Before it is on pub.dev, use a git dependency on
-`https://github.com/gabber235/presentor` instead. The examples in this
-repository use a path dependency, `path: ../../`.
+The examples in this repository use a path dependency, `path: ../../`.
 
 Create slides by extending the `Slide` class. A slide provides a widget tree via
 `build(BuildContext context)`, its page, and defines its animation with the

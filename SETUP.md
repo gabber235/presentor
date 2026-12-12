@@ -30,13 +30,7 @@ The person needs the **Flutter** line and the line for their own desktop (Xcode 
 
 ## 2. Install the `presentor` command
 
-Until Presentor 0.1.0 is on pub.dev, install it from git:
-
-```sh
-dart pub global activate --source git https://github.com/gabber235/presentor --git-path packages/presentor_cli
-```
-
-Once it is published:
+Run:
 
 ```sh
 dart pub global activate presentor_cli
@@ -64,10 +58,10 @@ Do not ask which coding agent they use; `presentor create` writes skills for eve
 Pick a short package name for the first talk: lower case letters, digits and underscores, starting with a letter, from the topic (such as `ocean_plastic`), or `my_talk` without one. Then run, with the path the person chose (the folder must be new or empty):
 
 ```sh
-presentor create ~/Talks --talk my_talk --framework-git https://github.com/gabber235/presentor
+presentor create ~/Talks --talk my_talk
 ```
 
-Leave out `--framework-git ...` once Presentor 0.1.0 is on pub.dev; without it the folder uses the published packages. The command takes a few minutes: it makes the launcher app, gets the packages and writes the skills and `AGENTS.md` for the agents.
+The folder uses the packages published on pub.dev. The command takes a few minutes: it makes the launcher app, gets the packages and writes the skills and `AGENTS.md` for the agents.
 
 When it ends, go into the folder and check it:
 
