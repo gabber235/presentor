@@ -4,73 +4,83 @@
 
 # Presentor
 
-**Talks your coding agent builds with you: every slide is Flutter code, animated step by step with the words you say.**
+**Beautiful animated presentations, made by your AI coding agent.**
 
-<!--
-  Demo films go here once the showcase supplies them. Each slot is one image or
-  film; uncomment it and fill in the check and the picture.
+Tell Claude Code, Codex, Gemini or Cursor what your presentation is about, or give it a paper or your notes, and it builds the slides for you. Things on screen move from one slide to the next instead of cutting, and every deck comes with a designed look in light and dark. Presentor is free and open source, and everything runs on your own computer.
 
-  ![The Presentor tour](https://fearlezz.seamlezz.net/showcase/gabber235/presentor/<check>/<picture>)
-  ![A scene of the Starlink talk](https://fearlezz.seamlezz.net/showcase/gabber235/presentor/<check>/<picture>)
-  ![The presenter view](https://fearlezz.seamlezz.net/showcase/gabber235/presentor/<check>/<picture>)
--->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/tour-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/tour-light.webp">
+  <img alt="Animated tour of Presentor: the brand mark assembles, a presenter asks an AI coding agent in one sentence for a presentation on day and night, the agent writes the slide code, changing a number speeds up the spinning planet, parts move smoothly across slides, the same slide previews in every light and dark colour theme, the agent inspects every frame headless, the presentation runs in a presenter view and exports PDF handouts, and the clip ends on the one line setup prompt." src="assets/readme/tour-light.webp">
+</picture>
 
-## Get started
+## Do I need to know how to code?
 
-Paste this one line into your coding agent (Claude Code, Codex, Gemini, Cursor or another):
+No. You talk to your agent the way you would brief a designer: who the audience is, what they should remember, how long you have. It plans the story with you first, then builds the slides and looks at the result itself before showing you. When something is off, say so in plain words, like "this step is too busy" or "bring the chart in before I explain it".
+
+## Start in one line
+
+Paste this into your coding agent:
 
 ```text
 Set up Presentor for me: https://github.com/gabber235/presentor/blob/main/SETUP.md
 ```
 
-The agent checks Flutter, installs the `presentor` command, makes a talks folder, lets you pick a look and starts planning your first talk with you. [SETUP.md](SETUP.md) holds the steps it follows; you can also follow them by hand.
+The agent installs the `presentor` command, makes a folder for your presentations, lets you pick a look and starts on your first presentation with you. If you prefer to do it yourself, [SETUP.md](SETUP.md) has the same steps.
 
-## What you get
+## What people make with it
 
-- **A talks folder** that is ready to present: one launcher app for all your talks on macOS, Windows, Linux and the web.
-- **Slides as code**: each slide is a Flutter widget with a script of steps. Things move, morph and stay on stage across slides, so a talk flows like one scene.
-- **Your words next to the motion**: each step carries what you say, so the presenter view shows your notes, the next step and the time.
-- **Rehearsals** that record how long each step takes, so you know where the time goes.
-- **A finished look without design work**: colour sets for light and dark, a sky or paper background, and ready made slide templates.
-- **Handouts** as a PDF, one page per step that matters.
-- **Checks your agent can run**: headless screenshots, films and lint of any slide (`presentor deck`), and golden tests that catch a moved pixel.
-- **Skills for your agent** that teach it to plan a talk, build slides and keep the folder up to date (`presentor upgrade`, `presentor doctor`).
+- Conference presentations where a diagram builds up step by step while you explain it.
+- A presentation from a research paper. Give the agent the PDF and it proposes the story before any slide exists.
+- Lectures and workshops, with your notes on a second screen and a PDF handout for the audience.
+- Product and code demos, with charts that animate and code that changes in place between steps.
 
-## Working with your agent
+## How it differs from PowerPoint, Keynote or Google Slides
 
-- **Start from the story, not the slides.** Tell the agent who the talk is for, what they should leave with, and how long you have. The `talk` skill turns that into a brief and a story before any slide code.
-- **Give it your material.** A paper, old slides, notes or a link: the agent reads them and proposes the scenes.
-- **Review in the launcher.** Run `presentor run <talk>` and click through. Say what feels off in plain words ("this step is too busy", "the chart should arrive before I explain it").
-- **Ask for pictures, not promises.** The agent can render any slide and step headless with `presentor deck shoot` and look at it before it says a slide is done.
-- **Rehearse, then trim.** Rehearse with the presenter view, then ask the agent where the time went; `presentor rehearsals <talk>` shows it per step.
-- **Keep it current.** Start a session with `presentor upgrade --check`, and run `presentor doctor` when something is off.
+You don't place boxes by hand. The agent writes each slide, and the motion carries the story: parts of a slide stay on stage, glide, grow and change shape as you click through, so the audience follows one picture instead of a series of separate pages.
+
+You get a finished look without manual layout. During setup you pick one in the style picker: four colour themes (sky, ocean, ember and graphite), each in light and dark, on a sky or paper background. If none of them fits, ask your agent for your own colours and background, for example your brand colours. The themes have checked text contrast.
+
+The agent checks its own work. It takes screenshots and short films of the slides (`presentor deck shoot`) and runs a layout check (`presentor deck lint`) that finds text that is cut off, covered or too small, before you see it.
+
+When you present, the presenter view shows your notes for the current step, the next step and a clock, and it has a laser pointer and a pen. Rehearse with it and `presentor rehearsals <talk>` tells you which steps took longest.
+
+There is no account or subscription. Your presentations are plain files on your computer that you can keep in git.
+
+## Agents and platforms
+
+It works with Claude Code, Codex, Gemini, Cursor and other agents that read `AGENTS.md`. Setup gives your agent skills for planning a presentation, building slides, choosing a style and upgrading (`presentor upgrade --check`, `presentor doctor`).
+
+You can present from the desktop app on macOS, Windows or Linux, with the presenter view on a second screen and a clicker. You can also build a web version to present in a browser, or export a PDF handout.
+
+Presentor is free under the [MIT license](LICENSE).
 
 ## Examples
 
-- [**Presentor tour**](examples/presentor_tour): a short deck that plays by itself and shows the look and the motion.
-- [**Dissecting the Starlink**](examples/starlink): a full 15 minute paper talk, thirteen scenes on one stage.
-- [**Simple presentation**](examples/simple_presentation): a standalone Flutter app with one `Deck.run()`.
+- [Presentor tour](examples/presentor_tour): the presentation playing at the top of this page.
+- [Dissecting the Starlink](examples/starlink): a 15 minute presentation of a research paper, thirteen scenes on one stage.
+- [Simple presentation](examples/simple_presentation): a small standalone app started with `Deck.run()`.
 
-From a checkout, `presentor run` in this repository opens the examples in the launcher (`apps/launcher`).
+In a checkout of this repository, `presentor run` opens the examples in the launcher (`apps/launcher`).
 
-## Documentation
+## For developers
+
+Presentor is a Flutter framework. Each slide is a widget with a script of animation steps, and the steps carry the presenter's words.
 
 - [The Presentor guide](doc/guide.md): talks folders, the API, theming, testing and the headless tools.
-- [SETUP.md](SETUP.md): the setup steps a coding agent follows.
-- [CHANGELOG.md](CHANGELOG.md): what changed per release.
-
-## Packages
+- [SETUP.md](SETUP.md): the setup steps your coding agent follows.
+- [CHANGELOG.md](CHANGELOG.md): changes per release.
 
 | Package | What it is |
 | --- | --- |
-| [`presentor`](.) | The framework: slides, signals, animation, the world and its actors, themes and templates |
+| [`presentor`](.) | The framework: slides, signals, animation, actors and the world, themes and templates |
 | [`presentor_cli`](packages/presentor_cli) | The `presentor` command: create, run, check, build and upgrade a talks folder |
-| [`presentor_launcher`](packages/presentor_launcher) | The launcher app of a talks folder: talk picker, presenter view, style picker, handouts |
-| [`presentor_test`](packages/presentor_test) | Golden tests, lint, probes and the Flutter side of `presentor deck` |
+| [`presentor_launcher`](packages/presentor_launcher) | The launcher app: presentation picker, presenter view, style picker and handouts |
+| [`presentor_test`](packages/presentor_test) | Golden tests, layout lint, probes and the Flutter side of `presentor deck` |
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get a development setup and for how changes are made, and [SECURITY.md](SECURITY.md) to report a vulnerability.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the development setup and how changes are made. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
