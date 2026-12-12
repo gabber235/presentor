@@ -70,12 +70,18 @@ List<DoctorFinding> doctorFolder(
     ];
   }
   final talks = _talks(folder);
+  final style = talks.level == DoctorLevel.problem
+      ? const <DoctorFinding>[]
+      : _style(folder);
   return [
     ...findings,
     _structure(root),
     _launcher(folder),
     talks,
-    if (talks.level != DoctorLevel.problem) ..._generated(folder),
+    ...style,
+    if (talks.level != DoctorLevel.problem &&
+        style.every((finding) => finding.level != DoctorLevel.problem))
+      ..._generated(folder),
     ..._managed(root),
   ];
 }
@@ -276,6 +282,33 @@ List<DoctorFinding> _generated(TalksFolder folder) {
       ].join(" "),
       "Run presentor generate.",
     ),
+  ];
+}
+
+List<DoctorFinding> _style(TalksFolder folder) {
+  const check = "Style";
+  final List<String> warnings;
+  try {
+    warnings = styleWarnings(folder);
+  } on TalksFolderException catch (error) {
+    return [
+      DoctorFinding(
+        check,
+        DoctorLevel.problem,
+        error.message,
+        "Fix presentor: style: in the pubspec it names.",
+      ),
+    ];
+  }
+  return [
+    for (final warning in warnings)
+      DoctorFinding(
+        check,
+        DoctorLevel.warning,
+        warning,
+        "Pick a darker or lighter colour under presentor: style: colors: in "
+        "the pubspec, then run presentor generate.",
+      ),
   ];
 }
 

@@ -13,7 +13,42 @@ void main() {
       _checkContrast(preset, colors, brightness);
     }
   }
+  for (final MapEntry(key: name, value: colors) in _custom.entries) {
+    for (final brightness in Brightness.values) {
+      _checkContrast(name, colors, brightness);
+    }
+  }
 }
+
+/// Colours of a presenter's own, the way a talks folder gives them: shapes
+/// and ink only, or a light paper with dark ink and a dark paper of its own.
+final _custom = {
+  "custom shapes": SlideColors.custom(
+    from: SlideColors.graphite,
+    light: const CustomPalette(
+      shapes: [
+        Color(0xFF0B5FFF),
+        Color(0xFFFFB020),
+        Color(0xFF12B886),
+        Color(0xFF7C4DFF),
+        Color(0xFFFF6B3D),
+      ],
+      ink: Color(0xFF101828),
+    ),
+  ),
+  "custom papers": SlideColors.custom(
+    from: SlideColors.ember,
+    light: const CustomPalette(
+      shapes: [Color(0xFF8A1538), Color(0xFFE8B04B)],
+      paper: Color(0xFFFFFDF8),
+      ink: Color(0xFF2B2B2B),
+    ),
+    dark: const CustomPalette(
+      paper: Color(0xFF1A1014),
+      raised: Color(0xFF26181E),
+    ),
+  ),
+};
 
 void _checkContrast(String preset, SlideColors colors, Brightness brightness) {
   final palette = colors.of(brightness);

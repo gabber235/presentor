@@ -77,6 +77,26 @@ root pubspec rather than a file of its own keeps the folder to the files
 pub already reads, and the talk override sits next to `presentor: deck:`.
 Folders without a `style` key get no file.
 
+For a look of the presenter's own, such as brand colours, `colors` is a map
+of a preset to start from and the colours that differ: `shapes` (two to
+five, the first behind the title slide's white text), `paper`, `raised`,
+`ink`, `muted`, each `"#RRGGBB"`, and `dark:` with the same keys for dark
+slides. It becomes `SlideColors.custom(from: ..., light: CustomPalette(...),
+dark: CustomPalette(...))`: keys left out keep the preset's, dark slides take
+slightly lighter light shapes, and the accents are the first four shapes
+shaded with `readableShade` until they reach WCAG AA on the paper and the
+cards. `presentor generate` and `presentor doctor` warn when a given colour
+leaves text below that.
+
+```yaml
+presentor:
+  style:
+    colors:
+      from: graphite
+      shapes: ["#0B5FFF", "#FFB020", "#12B886", "#7C4DFF", "#FF6B3D"]
+      ink: "#101828"
+```
+
 ### Keeping a talks folder current
 
 A talks folder is meant to be looked after by the presenter's coding agent

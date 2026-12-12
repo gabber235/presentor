@@ -211,6 +211,67 @@ void main() {
       }
     });
 
+    test("warns about hard to read custom colours", () {
+      makeFolder();
+      final pubspec = read("pubspec.yaml");
+      write(
+        "pubspec.yaml",
+        pubspec.replaceFirst(
+          RegExp(r"    colors: \w+\n"),
+          '    colors:\n      from: ocean\n      ink: "#9AA0A6"\n',
+        ),
+      );
+      final folder = TalksFolder.read(root.path);
+      for (final talk in folder.talks) {
+        write(
+          p.relative(
+            p.join(talk.package.path, TalkStyle.file),
+            from: root.path,
+          ),
+          folder.styleOf(talk).source,
+        );
+      }
+
+      final findings = doctorFolder(root.path, flutterVersion: "3.50.3");
+      final style = findings.where((finding) => finding.check == "Style");
+      expect(
+        style.map((finding) => finding.level),
+        everyElement(DoctorLevel.warning),
+        reason: "weak contrast is worth a look, not a broken folder",
+      );
+      expect(
+        style.map((finding) => finding.message).join(),
+        contains("ink #9AA0A6 on paper #F2F7F8"),
+        reason: "grey ink on ocean's paper is named",
+      );
+      expect(
+        problems(findings),
+        isEmpty,
+        reason: "the generated file is current, so nothing else is wrong",
+      );
+    });
+
+    test("reports a bad colour as a problem", () {
+      makeFolder();
+      write(
+        "pubspec.yaml",
+        read("pubspec.yaml").replaceFirst(
+          RegExp(r"    colors: \w+\n"),
+          '    colors:\n      ink: "blue"\n',
+        ),
+      );
+      final style = doctorFolder(
+        root.path,
+        flutterVersion: "3.50.3",
+      ).where((finding) => finding.check == "Style").single;
+      expect(
+        style.level,
+        DoctorLevel.problem,
+        reason: "a style that cannot be read breaks generate",
+      );
+      expect(style.message, contains('Bad colour "blue"'), reason: "says why");
+    });
+
     test("reports a missing Flutter, launcher and talks", () {
       write("pubspec.yaml", "name: empty\nworkspace: []\n");
       final found = {

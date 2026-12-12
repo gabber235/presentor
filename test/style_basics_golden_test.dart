@@ -76,4 +76,25 @@ void main() {
       slides: [ContentSlide(title: "Three kinds", body: const _Cards())],
     ).testGoldens(directory: "goldens/style_basics/$preset");
   }
+
+  Deck(
+    title: "Style basics custom",
+    colors: SlideColors.custom(
+      from: SlideColors.graphite,
+      light: const CustomPalette(
+        shapes: [
+          Color(0xFF0B5FFF),
+          Color(0xFFFFB020),
+          Color(0xFF12B886),
+          Color(0xFF7C4DFF),
+          Color(0xFFFF6B3D),
+        ],
+        ink: Color(0xFF101828),
+      ),
+    ),
+    slides: [
+      const SplashScreenSlide(title: "Tiles", subtitle: "A starter deck"),
+      ContentSlide(title: "Packets per second", body: const _Figure()),
+    ],
+  ).testGoldens(directory: "goldens/style_basics/custom");
 }
