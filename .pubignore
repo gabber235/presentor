@@ -61,3 +61,5 @@ devenv.local.nix
 /.release-please-manifest.json
 /AGENTS.md
 /CLAUDE.md
+# The README clips are for GitHub and pub.dev pages only; apps never load them.
+/assets/readme/
