@@ -37,6 +37,12 @@ The first public release of the `presentor` package.
   - `--style sky|ocean|ember|graphite` and `--talk <name>`; `--framework <path>` or `--framework-git <url>[#ref]` until the packages are on pub.dev
   - Runs `flutter pub get` and `presentor generate`, then prints the next step
 - **Folder style**: `presentor: style:` in the root pubspec with `colors: <preset>` and `background: sky|paper`, overridable per talk; `presentor generate` writes it to `lib/style.g.dart` in each talk as `talkColors` and `talkBackground`. New folders get sky colours on the sky background; folders without `background` keep the paper
+- **Your own look**: a talks folder can have colours of its own, such as brand colours, and every talk follows them
+  - `colors:` in `presentor: style:` may be a map: `from: <preset>` plus `shapes` (two to five), `paper`, `raised`, `ink` and `muted` as `"#RRGGBB"`, and `dark:` with the same keys; the plain preset name still works
+  - `SlideColors.custom(from:, light:, dark:)` with `CustomPalette` builds it: dark slides take slightly lighter light shapes, and accents are the shapes shaded with `readableShade` until text reaches WCAG AA
+  - `presentor generate` and `presentor doctor` warn when a given colour leaves text below WCAG AA on its paper or cards, or white text on the title slide's panel; bad hex, a wrong number of shapes and unknown keys stop with a message
+  - The launcher's style picker shows the folder's own look first and picked, and asks before a preset replaces it
+  - Setup asks whether the person wants a ready made look or their own, and the `style` skill covers taking colours from a logo or website
 - **Slide backgrounds**: `Deck(background: SlideBackground.sky)` paints every page with the sky's gradient instead of the plain paper; `SlideBackground` is a theme extension, so thumbnails, handouts and the presenter view show it too. Decks without one look as before
 - **Made with Presentor credit**: People who see a deck know which tool made it
   - `PresentorCredit`, the project mark and the words "Made with Presentor" in the muted text colour, at the bottom edge of a `ClosingSlide` and of the last page of an exported handout (unless that page is a `ClosingSlide` already); no other slide shows it

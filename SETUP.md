@@ -80,6 +80,12 @@ Every line should be ok. For a problem, apply the fix it prints and run it again
 
 ## 5. Let the person choose a look
 
+Never pick the look for them. First ask one question:
+
+> Would you like one of the ready made looks, or a look of your own, for example in your brand colours?
+
+### A ready made look
+
 Open the launcher on their desktop (`macos`, `windows` or `linux`, whichever they are on), from the talks folder and without a talk name, so it opens on the list of talks where the Style button is (`presentor create` suggests `presentor run <talk>`, which skips that list):
 
 ```sh
@@ -99,7 +105,23 @@ presentor:
     background: sky
 ```
 
-Then run `presentor generate`. The `style` skill explains more.
+Then run `presentor generate`.
+
+### A look of their own
+
+Ask where the colours come from: hex values, a logo file, a website, or a few words ("dark green and gold"). Take up to five colours from it; the first fills the title slide behind white text, so it should be a strong, deep colour. Pick the ready made look to start from whose dark slides suit the colours (`graphite` is the most neutral), and write the colours into the root `pubspec.yaml`, each in quotes:
+
+```yaml
+presentor:
+  style:
+    colors:
+      from: graphite
+      shapes: ["#0B5FFF", "#FFB020", "#12B886", "#7C4DFF", "#FF6B3D"]
+      ink: "#101828"     # optional: the text colour
+    background: sky
+```
+
+Run `presentor generate`. When it warns about contrast, a colour makes text hard to read: choose a deeper or lighter shade and run it again. Then show the result: open the launcher as above, or shoot slides with `presentor deck shoot <talk> --slide 1 --theme both` and show the pictures. Ask what they would change and repeat until they like it. The `style` skill explains every key.
 
 ## 6. Plan the first talk
 
