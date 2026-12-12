@@ -1,5 +1,7 @@
 import "package:path/path.dart" as p;
 
+import "../version.dart";
+
 /// Where a new talks folder gets the Presentor packages from.
 sealed class FrameworkSource {
   const FrameworkSource();
@@ -37,7 +39,7 @@ sealed class FrameworkSource {
 /// The versions published on pub.dev.
 class HostedFramework extends FrameworkSource {
   /// Depends on [version] of every package.
-  const HostedFramework([this.version = "^0.1.0"]);
+  const HostedFramework([this.version = "^$cliVersion"]);
 
   /// The version constraint, such as `^0.1.0`.
   final String version;
