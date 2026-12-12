@@ -945,6 +945,54 @@ void main() {
       expect(settling.glyphChange, 0.3);
     });
 
+    test("widths add up when looks compose, and mix from rest", () {
+      const narrow = LetterLook(width: -10);
+      expect(
+        narrow.then(const LetterLook(width: -5)).width,
+        -15,
+        reason: "Two looks that narrow a letter narrow it by both",
+      );
+      expect(
+        narrow.mix(0.5).width,
+        -5,
+        reason: "Half way from rest a letter is half as narrow",
+      );
+    });
+
+    test("a letter stretches in from narrow and light, past its room, and "
+        "settles at rest", () {
+      final letter = _lettersOf("Wide").first;
+      final effect = LetterEffect.stretch();
+      expect(
+        effect(letter, 0).opacity,
+        0,
+        reason: "A letter whose turn has not come is not drawn",
+      );
+      final early = effect(letter, 0.15);
+      expect(early.width, lessThan(0), reason: "It starts narrower");
+      expect(early.weight, lessThan(0), reason: "It starts lighter");
+      expect(
+        early.advance,
+        lessThan(0),
+        reason: "A narrow letter takes less room, so its neighbours close in",
+      );
+      final past = effect(letter, 0.7);
+      expect(
+        past.advance,
+        greaterThan(0),
+        reason: "The spring carries the letter past its own room",
+      );
+      expect(
+        past.width,
+        0,
+        reason: "The font's width axis is not pushed past the letter's own",
+      );
+      final rested = effect(letter, 1);
+      expect(rested.width, 0, reason: "It ends at its own width");
+      expect(rested.weight, closeTo(0, 1e-9), reason: "and its own weight");
+      expect(rested.advance, closeTo(0, 1e-9), reason: "and its own room");
+    });
+
     test("a word that grows keeps its baseline", () {
       final letter = _lettersOf("Grow").first;
       final em = letter.frame.fontSize;

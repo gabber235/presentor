@@ -34,6 +34,23 @@ Iterable<Performer> _second(AnimationRef ref) sync* {
 const _slides = [_Chapter(_first), _Chapter(_second)];
 
 void main() {
+  test("withAutoplay keeps the deck and only changes how it plays", () {
+    const autoplay = Autoplay(step: Duration(seconds: 2));
+    final deck = Deck(
+      title: "Film",
+      slides: const [],
+      plannedDuration: const Duration(minutes: 1),
+    ).withAutoplay(autoplay);
+
+    expect(deck.autoplay, autoplay, reason: "The copy plays on its own");
+    expect(deck.title, "Film", reason: "The copy is the same deck");
+    expect(
+      deck.plannedDuration,
+      const Duration(minutes: 1),
+      reason: "The copy keeps every other setting",
+    );
+  });
+
   Presentor present(Autoplay? autoplay) {
     final presentor = Presentor(
       signals: Signals(),

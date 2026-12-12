@@ -87,6 +87,54 @@ void main() {
     );
   });
 
+  test("films one theme at 60 fps into the mp4 it is given", () {
+    final film = DeckRequest.parse(["film", "presentor_tour"]);
+
+    expect(
+      film.command,
+      DeckCommand.film,
+      reason: "film is a command of its own",
+    );
+    expect(film.fps, 60, reason: "A film defaults to 60 fps, not 30");
+    expect(film.themes, ["light"], reason: "A film defaults to light");
+    expect(film.output, isNull, reason: "The front picks the default path");
+
+    final dark = DeckRequest.parse([
+      "film",
+      "presentor_tour",
+      "--theme",
+      "dark",
+      "--fps",
+      "30",
+      "--output",
+      "out/tour.mp4",
+    ]);
+    expect(dark.themes, ["dark"], reason: "--theme picks the film's theme");
+    expect(dark.fps, 30, reason: "--fps needs no --film for deck film");
+    expect(dark.output, "out/tour.mp4", reason: "--output names the mp4");
+    expect(
+      DeckRequest.fromJson(dark.toJson()).output,
+      "out/tour.mp4",
+      reason: "The Flutter side reads the output path back from JSON",
+    );
+
+    expect(
+      () => DeckRequest.parse(["film", "intro", "--theme", "both"]),
+      throwsFormatException,
+      reason: "A film is one theme; two would need two files",
+    );
+    expect(
+      () => DeckRequest.parse(["film", "intro", "--slide", "2"]),
+      throwsFormatException,
+      reason: "A film plays the whole loop, so it takes no slides",
+    );
+    expect(
+      () => DeckRequest.parse(["shoot", "intro", "--output", "a.mp4"]),
+      throwsFormatException,
+      reason: "Only deck film writes to --output",
+    );
+  });
+
   test("rejects an option the command would ignore", () {
     for (final arguments in [
       ["lint", "intro", "--at", "1s"],
@@ -110,7 +158,7 @@ void main() {
 
   test("rejects what it does not know", () {
     for (final arguments in [
-      ["film", "intro"],
+      ["reel", "intro"],
       ["sweep", "intro"],
       ["shoot", "intro", "--theme", "sepia"],
       ["shoot", "intro", "--at", "soon"],

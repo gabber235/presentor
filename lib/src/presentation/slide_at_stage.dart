@@ -135,22 +135,12 @@ class _SlideAtStageState extends State<SlideAtStage> {
     super.dispose();
   }
 
-  /// Whether a slide shown at a stage forgot the shared plays in the hot
-  /// reload being applied, which every one of them is told about.
-  static bool _forgotInThisReload = false;
-
   @override
   void reassemble() {
     super.reassemble();
     // The slides may have changed in place, so the plays of their decks
-    // are played again, once for every slide on screen.
-    if (!_forgotInThisReload) {
-      _forgotInThisReload = true;
-      Playthrough.forgetShared();
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _forgotInThisReload = false,
-      );
-    }
+    // are played again.
+    Playthrough.forgetSharedInReload();
     if (widget.playthrough != null) return;
     _presentor.dispose();
     _playthrough = _createPlaythrough();

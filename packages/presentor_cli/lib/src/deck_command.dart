@@ -61,6 +61,14 @@ Future<void> runDeck(List<String> arguments) async {
     exitCode = 64;
     return;
   }
+  if (asked.command == DeckCommand.film && !await hasFfmpeg()) {
+    stderr.writeln(
+      "deck film pipes its frames to ffmpeg, which is not on PATH. Install "
+      "ffmpeg (for example with your package manager) and run it again.",
+    );
+    exitCode = 69;
+    return;
+  }
   final launcher = await generate(folder);
   if (launcher == null) return;
 
@@ -70,6 +78,11 @@ Future<void> runDeck(List<String> arguments) async {
     out: out.path,
     sketch: sketch?.path,
     rehearsals: talk?.rehearsals,
+    output: asked.command == DeckCommand.film
+        ? (asked.output == null
+              ? "${out.path}/$deck-${asked.themes.single}.mp4"
+              : File(asked.output!).absolute.path)
+        : null,
   );
   final requestFile = File("${out.path}/request.json");
   if (request.resume) {
@@ -126,6 +139,17 @@ Future<void> runDeck(List<String> arguments) async {
     ).readAsStringSync(),
   );
   if (request.film) await _encodeFilms(out, request.fps);
+}
+
+/// Whether ffmpeg runs from PATH, which `deck film` and `deck shoot --film`
+/// encode with.
+Future<bool> hasFfmpeg() async {
+  try {
+    final result = await Process.run("ffmpeg", ["-version"]);
+    return result.exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
 }
 
 /// Writes the test file that runs the request with every talk, and the

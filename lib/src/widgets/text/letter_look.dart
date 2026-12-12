@@ -27,6 +27,7 @@ class LetterLook {
     this.opacity = 1,
     this.tint = const Color(0x00000000),
     this.weight = 0,
+    this.width = 0,
     this.glyph,
     this.glyphFrom,
     this.glyphChange = 1,
@@ -60,6 +61,13 @@ class LetterLook {
   /// How much heavier the letter is drawn, in font weight units (`300`
   /// turns a regular letter bold). It claims no room.
   final double weight;
+
+  /// How much wider the letter is drawn, in units of the font's width axis
+  /// (`wdth`, where 100 is the font's normal width): `-15` draws a letter of
+  /// IBM Plex Sans condensed. A font without that axis draws the letter as
+  /// it is. Like [weight], it claims no room; an effect that should move the
+  /// neighbours claims it with [advance].
+  final double width;
 
   /// A character drawn in place of the letter, centred on its place, or
   /// `null` for the letter itself. The letter's own character draws the
@@ -145,6 +153,7 @@ class LetterLook {
       opacity: opacity * next.opacity,
       tint: next.tint.a == 0 ? tint : Color.alphaBlend(next.tint, tint),
       weight: weight + next.weight,
+      width: width + next.width,
       glyph: changes ? next.glyph : glyph,
       glyphFrom: changes ? next.glyphFrom ?? glyph : glyphFrom,
       glyphChange: changes ? next.glyphChange : glyphChange,
@@ -168,6 +177,7 @@ class LetterLook {
       opacity: lerpDouble(1, opacity, amount)!,
       tint: tint.withValues(alpha: tint.a * amount),
       weight: weight * amount,
+      width: width * amount,
       glyph: changes ? glyph : null,
       glyphFrom: changes ? glyphFrom : null,
       glyphChange: changes ? glyphChange : 1,
@@ -188,7 +198,8 @@ class LetterLook {
   @override
   String toString() =>
       "LetterLook(offset: $offset, scale: $scale, rotation: $rotation, "
-      "opacity: $opacity, tint: $tint, weight: $weight, glyph: $glyph, "
+      "opacity: $opacity, tint: $tint, weight: $weight, width: $width, "
+      "glyph: $glyph, "
       "glyphFrom: $glyphFrom, glyphChange: $glyphChange, roll: $roll, "
       "marks: $marks, advance: $advance, blur: $blur, glows: $glows)";
 }

@@ -8,11 +8,14 @@ import "package:presentor/presentor.dart";
 /// [previous] code into [code].
 @immutable
 class CodeText {
-  /// [code] at rest.
-  const CodeText(this.code) : previous = code, progress = 1;
+  /// [code] at rest, its line numbers keeping room for at least [reserve]
+  /// lines: a typing on its way to longer code reserves the room its last
+  /// line number takes from the start.
+  const CodeText(this.code, {this.reserve = 0}) : previous = code, progress = 1;
 
   /// [progress] of the way from [previous] to [code], from 0 to 1.
-  const CodeText.morphing(this.previous, this.code, this.progress);
+  const CodeText.morphing(this.previous, this.code, this.progress)
+    : reserve = 0;
 
   /// The code shown before the morph.
   final String previous;
@@ -22,6 +25,17 @@ class CodeText {
 
   /// How far the morph has come, from 0 to 1.
   final double progress;
+
+  /// How many lines the line numbers keep room for at least.
+  final int reserve;
+
+  /// The largest line number the code reaches on its way, before and after
+  /// a morph, or at the end of a typing: what the line numbers keep room
+  /// for, so they never widen while lines arrive.
+  int get lastLineNumber => [
+    reserve,
+    for (final text in [previous, code]) text.trimRight().split("\n").length,
+  ].reduce(max);
 
   /// Whether the code is between [previous] and [code] right now.
   bool get isMorphing => progress < 1 && previous != code;
@@ -89,10 +103,11 @@ class CodeText {
       other is CodeText &&
       other.previous == previous &&
       other.code == code &&
-      other.progress == progress;
+      other.progress == progress &&
+      other.reserve == reserve;
 
   @override
-  int get hashCode => Object.hash(previous, code, progress);
+  int get hashCode => Object.hash(previous, code, progress, reserve);
 
   @override
   String toString() => isMorphing ? "morphing to: $code" : code;

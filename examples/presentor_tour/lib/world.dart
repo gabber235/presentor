@@ -12,7 +12,7 @@ const canvas = Size(1920, 1080);
 
 /// The room under the running heading, where the content of every scene
 /// is centred.
-const room = Rect.fromLTRB(112, 226, 1808, 992);
+const room = Rect.fromLTRB(112, 246, 1808, 1000);
 
 /// The point the content of a scene with a heading is centred on.
 final roomCenter = room.center;
@@ -72,11 +72,11 @@ final class MarkParts {
 const sunGlow = 1.22;
 
 /// How large the opening mark is drawn: pixels per unit of its view box.
-const markScale = 4.2;
+const markScale = 5.6;
 
-/// The mark at the size and place the deck opens with, a little left of
-/// the middle so the word fits beside it.
-const markCenter = Offset(700, 540);
+/// The mark at the size and place the deck opens with, left of the middle
+/// so the mark and the word beside it are centred together.
+const markCenter = Offset(470, 540);
 
 /// The back card, sun and tile around a front card at [front]: the mark's
 /// layout grown to a card of any size, the back card behind its top left
@@ -89,31 +89,6 @@ const markCenter = Offset(700, 540);
   ),
 );
 
-/// The prompt card in scene 2: the request typed into the agent.
-final promptCard = Rect.fromCenter(
-  center: roomCenter,
-  width: 1340,
-  height: 290,
-);
-
-/// The prompt card once the code streams in under it.
-final promptCardUp = Rect.fromCenter(
-  center: Offset(roomCenter.dx, room.top + 92),
-  width: 1340 * 0.62,
-  height: 290 * 0.62,
-);
-
-/// The prompt card in scene 8: the setup line, two lines long.
-final setupCard = Rect.fromCenter(
-  center: roomCenter.translate(20, 10),
-  width: 1500,
-  height: 330,
-);
-
-/// The size the prompt card's content is laid out at, by its text.
-Size promptDesign(String text) =>
-    text == setupLine ? setupCard.size : promptCard.size;
-
 /// What the viewer asks for in scene 2.
 const request = "Make a short talk on why we have day and night.";
 
@@ -122,12 +97,72 @@ const setupLine =
     "Set up Presentor for me:\n"
     "https://github.com/gabber235/presentor/blob/main/SETUP.md";
 
-/// The prompt the window shows: [request] or [setupLine].
-final promptText = Signal.constant(request, debugLabel: "prompt text");
+/// How a prompt card lays out its content, in its own design units: the
+/// padding round it, the row of agent logos, and the text under them, two
+/// lines of it at [fontSize].
+final class PromptDesign {
+  const PromptDesign({required this.width, required this.fontSize});
 
-/// How many letters of [promptText] are typed, as a fraction so the caret
-/// can glide.
-final promptTyped = Signal.constant(0.0, debugLabel: "prompt typed");
+  /// How wide the card is laid out.
+  final double width;
+
+  /// How large its text is.
+  final double fontSize;
+
+  static const padding = 64.0;
+  static const logos = 76.0;
+  static const logosGap = 34.0;
+  static const lineHeight = 1.3;
+  static const lines = 2;
+
+  /// How tall one line of the text is.
+  double get line => fontSize * lineHeight;
+
+  /// Where the text starts, from the card's top.
+  double get textTop => padding + logos + logosGap;
+
+  /// The card's size: its text is two lines from the start, so nothing
+  /// moves when the typing reaches the second.
+  Size get size => Size(width, textTop + lines * line + padding);
+}
+
+/// The prompt card's layout for [text].
+PromptDesign promptDesign(String text) => text == setupLine
+    ? const PromptDesign(width: 1640, fontSize: 48)
+    : const PromptDesign(width: 1100, fontSize: 64);
+
+/// The prompt card for [text], [scale] times its design, centred on
+/// [center].
+Rect promptAt(String text, Offset center, double scale) {
+  final size = promptDesign(text).size * scale;
+  return Rect.fromCenter(
+    center: center,
+    width: size.width,
+    height: size.height,
+  );
+}
+
+/// How large the request's card is in scene 2's first step.
+const promptScale = 1.2;
+
+/// The prompt card in scene 2: the request typed into the agent.
+final promptCard = promptAt(request, roomCenter, promptScale);
+
+/// How large the request's card is beside the code.
+const promptSideScale = 0.6;
+
+/// The prompt card beside the code in scene 2's second step.
+final promptCardSide = promptAt(
+  request,
+  Offset(
+    room.left + 20 + promptDesign(request).width * promptSideScale / 2,
+    roomCenter.dy,
+  ),
+  promptSideScale,
+);
+
+/// The prompt card in scene 8: the setup line, two lines long.
+final setupCard = promptAt(setupLine, roomCenter.translate(16, 12), 1);
 
 /// How far the caret after the typed text shows, from 0 to 1.
 final caretShown = Signal.constant(0.0, debugLabel: "caret shown");
@@ -141,23 +176,45 @@ final slideFace = Signal.constant(0.0, debugLabel: "window slide face");
 /// How far the window wears a browser's frame, from 0 to 1.
 final browserFrame = Signal.constant(0.0, debugLabel: "window browser");
 
-/// The code card in scene 2, under the prompt.
-final codeCardDown = Rect.fromLTWH(
-  roomCenter.dx - 390,
-  room.top + 214,
-  780,
-  546,
+/// The size the code is laid out at, before its card scales it: twelve
+/// lines at 27 pixels, as wide as the longest.
+const codeDesign = Size(860, 490);
+
+/// The padding inside the code card, round the code.
+const codePadding = 28.0;
+
+/// The code card in scene 2, beside the prompt, as wide as the rest of the
+/// room and as tall as the code needs at that width.
+final codeCardSide = () {
+  final left = promptCardSide.right + 56;
+  final width = room.right - left;
+  final height =
+      (width - 2 * codePadding) * codeDesign.height / codeDesign.width +
+      2 * codePadding;
+  return Rect.fromLTWH(left, roomCenter.dy - height / 2, width, height);
+}();
+
+/// The part of the code, in [codeDesign] units, that the code card closes
+/// in on in scene 3: the line that sets the planet's spin.
+const spinLineView = Rect.fromLTWH(0, 241.5, 600, 43.5);
+
+/// How far the code card has closed in on [spinLineView], from 0 to 1.
+final codeFocus = Signal.constant(0.0, debugLabel: "code focus");
+
+/// The code card in scene 3: the one line, large, across the top of the
+/// room.
+final spinCard = Rect.fromCenter(
+  center: Offset(roomCenter.dx, room.top + 72),
+  width: 1256,
+  height: 144,
 );
 
-/// The code card in scene 3, the left half.
-final codeCardLeft = Rect.fromLTWH(room.left, roomCenter.dy - 273, 780, 546);
-
-/// The window as a live slide in scene 3, the right half.
-final windowRight = Rect.fromLTWH(
-  room.right - 856,
-  roomCenter.dy - 241,
-  856,
-  482,
+/// The window as a large live slide under the line in scene 3.
+final windowBig = Rect.fromLTRB(
+  roomCenter.dx - 480,
+  spinCard.bottom + 26,
+  roomCenter.dx + 480,
+  room.bottom,
 );
 
 /// The window grown to the whole room in scene 4.
@@ -167,8 +224,8 @@ const windowRoom = room;
 /// neighbourhood, between scenes 4, 5 and 6.
 final windowMiddle = Rect.fromCenter(
   center: roomCenter,
-  width: 1040,
-  height: 585,
+  width: 1200,
+  height: 675,
 );
 
 /// A grid of equal cells centred on a point: the looks in scene 5 and
@@ -210,8 +267,8 @@ final class Cells {
 final looks = Cells(
   columns: 4,
   rows: 2,
-  gap: 32,
-  cell: const Size(384, 216),
+  gap: 28,
+  cell: const Size(400, 225),
   center: roomCenter,
 );
 
@@ -226,54 +283,80 @@ final gridShown = Signal.constant(0.0, debugLabel: "grid shown");
 /// from 0 to 1.
 final gridPicked = Signal.constant(0.0, debugLabel: "grid picked");
 
-/// The film strip in scene 6: five frames in a row; the window becomes
-/// the middle one.
+/// The contact sheet in scene 6: six frames, three by two; the window
+/// becomes the middle one below.
 final frames = Cells(
-  columns: 5,
-  rows: 1,
-  gap: 36,
-  cell: const Size(300, 169),
-  center: roomCenter.translate(0, 70),
+  columns: sheetColumns,
+  rows: 2,
+  gap: 28,
+  cell: const Size(448, 252),
+  center: roomCenter.translate(0, 60),
 );
 
-/// Which frame of the strip the window is.
-const middleFrame = 2;
+/// How many frames stand in a row of the sheet.
+const sheetColumns = 3;
+
+/// Which frame of the sheet the window is, by column and row.
+const windowFrame = (column: 1, row: 1);
+
+/// The window's frame, counted row by row.
+final windowFrameIndex = windowFrame.column + windowFrame.row * sheetColumns;
+
+/// The order the agent looks at the frames in, by index row by row: the
+/// window's frame, where it finds the problem, last.
+const scanOrder = [0, 1, 2, 3, 5, 4];
 
 /// How far the strip's frames are there, from 0 to 1, from the middle out.
 final stripShown = Signal.constant(0.0, debugLabel: "strip shown");
 
-/// How far the strip has dimmed while one frame is looked at closely.
-final stripDimmed = Signal.constant(0.0, debugLabel: "strip dimmed");
+/// How many frames of [scanOrder] the agent has looked at; the fraction is
+/// how far its scan has come down the next one.
+final scanned = Signal.constant(0.0, debugLabel: "frames scanned");
 
 /// The window zoomed in on its frame in scene 6.
 final windowZoomed = Rect.fromCenter(
-  center: roomCenter.translate(0, 56),
-  width: 1060,
-  height: 596,
+  center: roomCenter,
+  width: room.height * 16 / 9,
+  height: room.height,
 );
 
-/// The agents' logos stepped up out of the way of the zoomed window.
-final logosOverZoom = Rect.fromCenter(
-  center: Offset(roomCenter.dx, windowZoomed.top - 66),
-  width: 3 * 64 + 2 * 27,
-  height: 64,
-);
+/// How large each agent logo is over the sheet in scene 6, and the gap
+/// between them.
+const agentLogoSize = 110.0;
+const agentLogoGap = 44.0;
 
-/// The row of agent logos over the strip in scene 6.
+/// The row of agent logos over the sheet in scene 6.
 final logosOverStrip = Rect.fromCenter(
-  center: Offset(roomCenter.dx, frames.bounds.top - 150),
-  width: 3 * 96 + 2 * 40,
-  height: 96,
+  center: Offset(roomCenter.dx, frames.bounds.top - 24 - agentLogoSize / 2),
+  width: 3 * agentLogoSize + 2 * agentLogoGap,
+  height: agentLogoSize,
 );
 
-/// The audience screen and the presenter window in scene 7.
-final audienceScreen = Rect.fromLTWH(
-  room.right - 980,
-  roomCenter.dy - 276,
-  980,
-  552,
+/// The audience screen in scene 7: the big screen on the right, the
+/// audience's heads in front of its lower edge.
+final audienceScreen = Rect.fromLTWH(room.right - 880, room.top + 30, 880, 495);
+
+/// The audience in front of the screen.
+final audienceRow = Rect.fromLTWH(
+  audienceScreen.left + 20,
+  audienceScreen.bottom - 50,
+  audienceScreen.width - 40,
+  room.bottom - audienceScreen.bottom + 40,
 );
-final presenterWindow = Rect.fromLTWH(room.left, roomCenter.dy - 276, 660, 552);
+
+/// The presenter's laptop in scene 7, its screen and its base, on the
+/// left and lower than the big screen, as a lectern stands.
+final presenterWindow = Rect.fromLTWH(
+  room.left,
+  room.bottom - 580,
+  audienceScreen.left - room.left - 40,
+  570,
+);
+
+/// How tall the laptop's base is under its screen, and how far the screen
+/// stands in from the base's ends.
+const laptopBase = 34.0;
+const laptopInset = 34.0;
 
 /// How far the back card shows the presenter window, from 0 to 1.
 final presenterFace = Signal.constant(0.0, debugLabel: "presenter face");
@@ -284,8 +367,8 @@ final appFrame = Signal.constant(0.0, debugLabel: "presenter app frame");
 /// The handout in scene 7: pages fanned out in the middle of the room.
 final handoutBounds = Rect.fromCenter(
   center: roomCenter,
-  width: 1500,
-  height: 640,
+  width: room.width,
+  height: 700,
 );
 
 /// How far the handout's pages have fanned out, from 0 (one stack) to 1.

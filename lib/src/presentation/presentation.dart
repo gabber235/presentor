@@ -183,6 +183,9 @@ class _PresentationState extends State<Presentation> {
   @override
   void reassemble() {
     super.reassemble();
+    // The slides may have changed in place, so the play the presentor
+    // shares is played again.
+    Playthrough.forgetSharedInReload();
     _reassembled = true;
   }
 

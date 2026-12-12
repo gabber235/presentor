@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The first public release of the `presentor` package.
 
 ### Added
+- **Letter width**: `LetterLook.width` draws a letter wider or narrower on the font's width axis (`wdth`), as `weight` does on its weight axis, and `LetterEffect.stretch` brings letters in condensed and light, stretching out to their full width on a spring and claiming their room as they go. IBM Plex Sans, the slide font, has the axis
+- **Spinning thread warning**: in debug and profile builds, a thread or behaviour that plays 1000 steps in one frame without time passing is reported once through `FlutterError.reportError`, naming the slide and the actor. It catches a loop that ends a `waitUntil` and yields without time passing, which repeats its step a thousand times every frame; the timing itself is unchanged
 - **Talks folders that stay current**: a coding agent can set up, check and upgrade a folder made by `presentor create`
   - `presentor setup sync [--agent claude|codex|gemini|cursor|all]` writes the `talk` and `presentor` skills for each agent the folder uses, a Presentor part of `AGENTS.md` between `<!-- presentor:begin -->` and `<!-- presentor:end -->`, and an `@AGENTS.md` line in `CLAUDE.md` and `GEMINI.md`; `presentor create` runs it. A new agent is one entry in the agent table
   - `.presentor/managed.json` records the sha256 of each runner and skill file; upgrades replace untouched files and keep changed ones, with the new template next to them as `<file>.presentor-new`
@@ -19,6 +21,14 @@ The first public release of the `presentor` package.
 - **Autoplay**: `Deck(autoplay: Autoplay())` and `Presentation(autoplay: ...)` press next by themselves, so a deck plays on its own as a film or a loop
   - Every stage stays up for its `ref.plan`, or `Autoplay.step` without one; a stage still in motion moves on once it rests
   - After the last stage the deck starts over from the world it opens on; `loop: false` stops there
+- **presentor deck film**: `presentor deck film <talk> [--theme light|dark] [--fps 60] [--output path.mp4]` films one loop of a deck as its autoplay plays it, through the real presentation on a fixed frame grid, and pipes every frame to ffmpeg into an mp4
+  - The film starts on the first frame and stops on the frame before the deck starts over, so a looping player makes the same cut the loop does; the report lists when each stage starts
+  - Says so and stops when ffmpeg is not on PATH; a deck without autoplay films with the default `Autoplay`
+  - `Deck.withAutoplay` gives a copy of a deck that plays on its own
+- **presentor deck film**: `presentor deck film <talk> [--theme light|dark] [--fps 60] [--output path.mp4]` films one loop of a deck as its autoplay plays it, through the real presentation on a fixed frame grid, and pipes every frame to ffmpeg into an mp4
+  - The film starts on the first frame and stops on the frame before the deck starts over, so a looping player makes the same cut the loop does; the report lists when each stage starts
+  - Says so and stops when ffmpeg is not on PATH; a deck without autoplay films with the default `Autoplay`
+  - `Deck.withAutoplay` gives a copy of a deck that plays on its own
 - **Style picker**: A Style button on the launcher's stage previews the selected talk in every colour preset, light and dark, on the sky or the paper, and picks one for the talks folder
   - Saves the pick into the root pubspec's `presentor: style:` with `yaml_edit`, keeping every other key and comment; then `presentor generate` applies it
   - `presentor run` passes `--dart-define=TALKS_ROOT=<folder>` so the launcher knows where to save; on the web or without it the picker shows the YAML to paste and copies it
@@ -71,3 +81,11 @@ The first public release of the `presentor` package.
   - Loop animation examples
   - Comprehensive signal documentation
 
+### Changed
+- **Faster late starts**: A `Presentor` opened without a `playthrough`, on signals that hold nothing yet, shares `Playthrough.shared` of its slides and knobs, so opening the same list of slides again at any position, and the thumbnails and previews next to it, play the deck through only once. Signals that already hold a world still get a play of their own
+  - `Playthrough.forgetSharedInReload()` forgets every shared play once per hot reload; `Presentation` and `SlideAtStage` call it from `reassemble`
+- Reading and writing signals no longer allocates per write: a signal without dependents keeps no empty set, and nothing is notified without listeners
+- `SlideTheme.of` makes the fallback tokens of a theme without its own once per theme
+
+### Fixed
+- **Code line numbers keep their room**: `SignaledCode` sizes its line numbers for the last line a typing or a morph reaches, so the code no longer shifts right when the typing reaches line 10 (`CodeText.reserve`, `CodeText.lastLineNumber`)

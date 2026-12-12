@@ -1,5 +1,6 @@
 import "dart:core";
 
+import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
 /// The script of an animation: a function that yields what to perform, step by step, given access to the presentation through [AnimationRef].
@@ -596,7 +597,62 @@ class Animator {
       if (result is! Running || !animatorTime._endedOnly) return result;
       result = _tickFactory(thread, ref);
     }
+    if (result is Running && animatorTime._endedOnly) _warnSpinning(thread);
     return result;
+  }
+
+  /// The behaviours and threads [_warnSpinning] warned about, so each is
+  /// warned about once.
+  static final _spinWarnings = <String>{};
+
+  /// Forgets which threads were warned about, so a test sees every
+  /// warning again.
+  @visibleForTesting
+  static void debugForgetSpinWarnings() => _spinWarnings.clear();
+
+  /// Warns, once per behaviour or per thread of a slide and in debug and
+  /// profile builds only, that [thread] played the most steps one frame allows without
+  /// time passing: it repeats a step that ends a wait and yields nothing
+  /// that takes time, so it plays that step a thousand times every frame.
+  ///
+  /// The timing stays as it is; the warning only tells the author.
+  void _warnSpinning(_Thread? thread) {
+    if (kReleaseMode) return;
+    final page = this.page;
+    final where = page == null
+        ? "an animation"
+        : "slide ${page.index + 1} (${page.slide.runtimeType})";
+    final key = thread?.key;
+    final who = switch (key) {
+      null => "the script",
+      _Behaviour() =>
+        [
+              for (final MapEntry(key: actor, value: behaviour)
+                  in _behaviours.entries)
+                if (identical(behaviour, key))
+                  "the behaviour of actor \"${actor.name}\"",
+            ].firstOrNull ??
+            "an actor's behaviour",
+      _ => "a thread started by ${key.runtimeType}",
+    };
+    final message =
+        "Presentor: $who in $where played $_maxStepsPerTick steps in one "
+        "frame without time passing. A step that ends a wait (waitUntil, "
+        "waitFor) takes no time, so a loop that ends a wait and then yields "
+        "without time passing repeats until this cap, every frame. Wait "
+        "only while the condition is false, for example "
+        "`while (condition()) { ...; yield const EmptyPerformer(); }` after "
+        "the waitUntil, or yield a step that takes real time.";
+    // A behaviour plays in every slide its actor is on stage in; it is
+    // one mistake, so it is warned about once.
+    if (!_spinWarnings.add(key is _Behaviour ? who : "$who in $where")) return;
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: message,
+        library: "presentor",
+        context: ErrorDescription("while playing a frame of an animation"),
+      ),
+    );
   }
 
   AnimatorResult _tickFactory(_Thread thread, AnimationRef ref) {
@@ -1230,7 +1286,10 @@ class AnimatorTime {
       _awaited = false;
       plays = branch.moveNext();
       if (!plays || !_endedOnly || animator == null || world == null) break;
-      if (step == _maxStepsPerTick) break;
+      if (step == _maxStepsPerTick) {
+        animator._warnSpinning(animator._playing);
+        break;
+      }
       animator
         .._perform(branch.current, world)
         .._notice(world, nextStart);

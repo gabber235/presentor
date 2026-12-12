@@ -705,8 +705,10 @@ FittedBox(child: deck.buildSlide(context, 7, stage: 2));
 Leave out `stage` for the last stage.
 `SlideAtStage(slides: ..., index: 7, stage: 2)` does the same inside your
 own layout. Its `onSettled` reports how many stages the slide has. Pictures
-of one deck shown next to each other can share a `Playthrough`, so the deck
-is played through only once.
+of one deck shown next to each other share a `Playthrough`, so the deck is
+played through only once. A `Presentor` opened on fresh `Signals()` shares
+it too, so opening the same list of slides late again costs almost nothing;
+a hot reload plays it again.
 
 ### Slide design system
 

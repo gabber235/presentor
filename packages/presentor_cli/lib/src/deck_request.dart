@@ -54,6 +54,13 @@ enum DeckCommand {
     "a PDF with one page per break point, and a PNG per page, as the "
     "launcher's Export handout saves it",
     {DeckOption.theme, DeckOption.scale},
+  ),
+
+  /// Films one loop of the deck as its autoplay plays it, into an mp4.
+  film(
+    "one loop of the talk as its autoplay plays it, every frame piped to "
+    "ffmpeg into an mp4 (default 60 fps)",
+    {DeckOption.theme, DeckOption.fps, DeckOption.output},
   );
 
   const DeckCommand(this.summary, this.options);
@@ -105,7 +112,14 @@ enum DeckOption {
   film(null, "also render every frame into an mp4"),
 
   /// Sets the frame rate of a film.
-  fps("30", "frames per second of a film"),
+  fps("30", "frames per second of a film (default 30; deck film 60)"),
+
+  /// Sets where `deck film` writes its mp4.
+  output(
+    "path.mp4",
+    "where deck film writes the mp4 (default "
+        "build/deck/<talk>/film/<talk>-<theme>.mp4)",
+  ),
 
   /// Reuses the frames of an interrupted film.
   resume(
@@ -210,6 +224,7 @@ class DeckRequest {
     this.during = false,
     this.json = false,
     this.out,
+    this.output,
     this.rehearsals,
   });
 
@@ -237,12 +252,13 @@ class DeckRequest {
     final knobs = <String, Object?>{};
     ({String knob, List<Object?> values})? vary;
     var film = false;
-    var fps = 30;
+    var fps = command == DeckCommand.film ? 60 : 30;
     var resume = false;
     // A handout is for reading, so its pages are full size.
     var scale = command == DeckCommand.handout ? 1.0 : 0.5;
     var during = false;
     var json = false;
+    String? output;
 
     final seen = <DeckOption>{};
     final rest = arguments.skip(1).toList();
@@ -335,6 +351,8 @@ class DeckRequest {
           sketch = text;
         case DeckOption.json:
           json = true;
+        case DeckOption.output:
+          output = text;
       }
     }
     // Options that only mean something next to another one would
@@ -343,7 +361,9 @@ class DeckRequest {
       (DeckOption.resume, DeckOption.film, "resumes a film"),
       (DeckOption.fps, DeckOption.film, "sets the speed of a film"),
     ]) {
-      if (seen.contains(option) && !seen.contains(needs)) {
+      if (seen.contains(option) &&
+          !seen.contains(needs) &&
+          command != DeckCommand.film) {
         throw FormatException("${option.flag} $why: add ${needs.flag}");
       }
     }
@@ -367,6 +387,11 @@ class DeckRequest {
     if (command == DeckCommand.handout && themes.length > 1) {
       throw const FormatException(
         "A handout is drawn in one theme: give --theme light or dark",
+      );
+    }
+    if (command == DeckCommand.film && themes.length > 1) {
+      throw const FormatException(
+        "A film is drawn in one theme: give --theme light or dark",
       );
     }
     if (film && vary != null) {
@@ -400,6 +425,7 @@ class DeckRequest {
       scale: scale,
       during: during,
       json: json,
+      output: output,
     );
   }
 
@@ -432,6 +458,7 @@ class DeckRequest {
     during: json["during"]! as bool,
     json: json["json"]! as bool,
     out: json["out"] as String?,
+    output: json["output"] as String?,
     rehearsals: json["rehearsals"] as String?,
   );
 
@@ -494,6 +521,10 @@ class DeckRequest {
   /// command line front.
   final String? out;
 
+  /// For [DeckCommand.film]: the mp4 to write. The command line front makes
+  /// it absolute, or puts it in [out] when the command line gave none.
+  final String? output;
+
   /// The talk's rehearsal file, for [DeckCommand.script]; set by the
   /// command line front.
   final String? rehearsals;
@@ -504,6 +535,7 @@ class DeckRequest {
     required String out,
     String? rehearsals,
     String? sketch,
+    String? output,
   }) => DeckRequest(
     command: command,
     deck: deck,
@@ -523,6 +555,7 @@ class DeckRequest {
     during: during,
     json: json,
     out: out,
+    output: output ?? this.output,
     rehearsals: rehearsals,
   );
 
@@ -548,6 +581,7 @@ class DeckRequest {
     "fps": fps,
     "scale": scale,
     "during": during,
+    "output": output,
   };
 
   /// The request as JSON, for [DeckRequest.fromJson] on the Flutter side.

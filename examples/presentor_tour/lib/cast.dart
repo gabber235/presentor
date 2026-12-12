@@ -4,6 +4,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/style.dart";
 import "package:presentor_tour/logos.dart";
+import "package:presentor_tour/look.dart";
 import "package:presentor_tour/mini_slide.dart";
 import "package:presentor_tour/world.dart";
 
@@ -44,7 +45,7 @@ class _Stars extends ConsumerWidget {
 }
 
 /// Where the running heading's words stand; no star shines behind them.
-const _heading = Rect.fromLTRB(80, 40, 1100, 200);
+const _heading = Rect.fromLTRB(80, 30, 1840, 236);
 
 class _StarsPainter extends CustomPainter {
   _StarsPainter({
@@ -94,15 +95,26 @@ class _BackCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final slide = context.slide;
     final face = ref.watch(presenterFace);
+    // The card is grape in the deck's own look; the presenter window it
+    // turns into shows the deck, so it wears the deck's look.
+    final grape = context.slide.shape(3);
+    return face > 0
+        ? DeckLook(builder: (context, _) => _card(context, face, grape))
+        : _card(context, face, grape);
+  }
+
+  Widget _card(BuildContext context, double face, Color grape) {
+    final slide = context.slide;
     return LayoutBuilder(
       builder: (context, constraints) {
         final side = constraints.biggest.shortestSide;
         final radius = Radius.circular(math.min(side * 0.2, 34));
-        return Container(
+        // As the presenter's face comes, the card stands on a laptop's base
+        // and its screen draws in from the base's ends.
+        final screen = Container(
           decoration: BoxDecoration(
-            color: Color.lerp(slide.shape(3), slide.surface, face),
+            color: Color.lerp(grape, slide.surface, face),
             borderRadius: BorderRadius.all(radius),
             border: face > 0
                 ? Border.all(
@@ -116,13 +128,42 @@ class _BackCard extends ConsumerWidget {
               ? null
               : Opacity(opacity: face, child: const _PresenterView()),
         );
+        if (face <= 0) return screen;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: laptopInset * face),
+                child: screen,
+              ),
+            ),
+            Container(
+              height: laptopBase * face,
+              decoration: BoxDecoration(
+                color: slide.shape(3).withValues(alpha: face),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(6),
+                  bottom: Radius.circular(18),
+                ),
+              ),
+            ),
+          ],
+        );
       },
     );
   }
 }
 
-/// The presenter window: a title bar, the note being said, the next slide
-/// and the clock.
+/// What the presenter's notes say: the sun going down, then the lights.
+final presenterNotes = LetterTextProperties(
+  "The sun goes down.",
+  typeIn: LetterEffect.rise(distance: 0.5),
+  debugLabel: "presenter notes",
+);
+
+/// The presenter view on the laptop: a title bar, the slide the audience
+/// sees, the next slide, the note being said and the clock.
 class _PresenterView extends ConsumerWidget {
   const _PresenterView();
 
@@ -130,14 +171,23 @@ class _PresenterView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final slide = context.slide;
     final bar = ref.watch(appFrame);
+    final lights = ref.watch(miniLights);
     final seconds = 42 + ref.watch(skyTime).floor() % 60;
     final clock =
         "${(seconds ~/ 60).toString().padLeft(2, "0")}:"
         "${(seconds % 60).toString().padLeft(2, "0")}";
+    Widget screen(Widget child, {required double width}) => ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: width,
+        height: width * 9 / 16,
+        child: FittedBox(fit: BoxFit.cover, child: child),
+      ),
+    );
     return FittedBox(
       child: SizedBox(
-        width: 660,
-        height: 552,
+        width: 620,
+        height: 420,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -146,9 +196,9 @@ class _PresenterView extends ConsumerWidget {
                 alignment: Alignment.bottomCenter,
                 heightFactor: bar,
                 child: Container(
-                  height: 52,
+                  height: 40,
                   color: slide.shape(3),
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
                       for (final shade in [4, 1, 2]) ...[
@@ -157,9 +207,9 @@ class _PresenterView extends ConsumerWidget {
                             color: slide.shape(shade),
                             shape: BoxShape.circle,
                           ),
-                          child: const SizedBox.square(dimension: 18),
+                          child: const SizedBox.square(dimension: 14),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                       ],
                     ],
                   ),
@@ -168,40 +218,52 @@ class _PresenterView extends ConsumerWidget {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(36),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        "So the sun goes down, and the city lights come on.",
-                        style: slide.heading.copyWith(
-                          fontSize: 50,
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 28),
-                    Column(
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: const SizedBox(
-                            width: 200,
-                            height: 112.5,
-                            child: FittedBox(
-                              child: MiniSlide(
-                                still: MiniMoment(time: 9, night: 1, lights: 1),
-                              ),
+                        // The slide the audience sees, as it plays.
+                        screen(const MiniSlide(), width: 336),
+                        const SizedBox(width: 22),
+                        Opacity(
+                          opacity: 0.85,
+                          child: screen(
+                            MiniSlide(
+                              still: lights < 0.5
+                                  ? const MiniMoment(
+                                      time: 9,
+                                      night: 1,
+                                      lights: 1,
+                                    )
+                                  : const MiniMoment(time: 2),
+                            ),
+                            width: 218,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: LetterText(
+                            properties: presenterNotes,
+                            style: slide.heading.copyWith(
+                              fontSize: 36,
+                              height: 1.2,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 28),
+                        const SizedBox(width: 16),
                         Text(
                           clock,
                           style: slide.numbers.copyWith(
-                            fontSize: 52,
-                            color: slide.shape(3),
+                            fontSize: 44,
+                            color: slide.accents[0],
                           ),
                         ),
                       ],
@@ -230,7 +292,10 @@ class _Window extends ConsumerWidget {
   const _Window();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) =>
+      DeckLook(builder: (context, look) => _face(context, ref, look));
+
+  Widget _face(BuildContext context, WidgetRef ref, WindowLook look) {
     final slide = context.slide;
     final mark = ref.watch(markFace);
     final prompt = ref.watch(promptFace);
@@ -244,9 +309,9 @@ class _Window extends ConsumerWidget {
         final edge = math.min(side * 0.112, 7.0);
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: slide.surface,
+            color: look.surface,
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: slide.shape(0), width: edge),
+            border: Border.all(color: look.edge, width: edge),
           ),
           // Its faces sit inside the edge, not under it.
           child: Padding(
@@ -268,11 +333,11 @@ class _Window extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (browser > 0) _BrowserBar(browser),
-                          const Expanded(
+                          Expanded(
                             child: FittedBox(
                               fit: BoxFit.cover,
                               clipBehavior: Clip.hardEdge,
-                              child: MiniSlide(),
+                              child: MiniSlide(look: look),
                             ),
                           ),
                         ],
@@ -387,6 +452,27 @@ class _BrowserBar extends StatelessWidget {
   }
 }
 
+/// The prompt the window shows, [request] or [setupLine]. Each letter
+/// rises into place out of a blur as it is typed, and the text is laid out
+/// at its final two lines from the first letter, so nothing moves when the
+/// typing wraps.
+final prompt = LetterTextProperties(
+  "",
+  typeIn: LetterEffect.all([
+    LetterEffect.rise(distance: 0.45),
+    LetterEffect.focusIn(blur: 0.25),
+  ]),
+  debugLabel: "prompt",
+);
+
+/// How many letters' time each prompt letter takes to rise in.
+const promptSpan = 4.0;
+
+/// The size of the caret tile in a prompt's design units, and the gap
+/// before it.
+const caretSize = 36.0;
+const caretGap = 10.0;
+
 /// The prompt: the agents' logos over the text being typed, with the caret
 /// after it.
 class _Prompt extends ConsumerWidget {
@@ -395,31 +481,59 @@ class _Prompt extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final slide = context.slide;
-    final text = ref.watch(promptText);
-    final typed = ref.watch(promptTyped);
+    final typing = ref.watch(prompt.typing);
+    final text = typing.text;
     final caret = ref.watch(caretShown);
     final blink = caret * (0.55 + 0.45 * math.cos(ref.watch(skyTime) * 5));
-    final shown = text.substring(0, typed.floor().clamp(0, text.length));
     final design = promptDesign(text);
+    final style = DefaultTextStyle.of(context).style.merge(
+      slide.subtitle.copyWith(
+        fontSize: design.fontSize,
+        color: slide.ink,
+        height: PromptDesign.lineHeight,
+      ),
+    );
+    final width = design.width - 2 * PromptDesign.padding;
+    final layout = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    // The caret stands after the front of the typing: every letter that has
+    // started to rise.
+    final steps = typing.progress >= 1
+        ? text.length.toDouble()
+        : typing.progress * (text.length + promptSpan - 1);
+    final front = steps.clamp(0, text.length).ceil();
+    final at = layout.getOffsetForCaret(TextPosition(offset: front), Rect.zero);
+    final line = layout.preferredLineHeight;
+    layout.dispose();
     return FittedBox(
       child: SizedBox.fromSize(
-        size: design,
+        size: design.size,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(56, 40, 56, 40),
+          padding: const EdgeInsets.all(PromptDesign.padding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const AgentLogos(size: 60, gap: 26),
-              const SizedBox(height: 30),
-              Text.rich(
-                TextSpan(
+              const AgentLogos(size: PromptDesign.logos, gap: 32),
+              const SizedBox(height: PromptDesign.logosGap),
+              SizedBox(
+                width: width,
+                height: PromptDesign.lines * design.line,
+                child: Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    TextSpan(text: shown),
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 10),
+                    Positioned.fill(
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: LetterText(properties: prompt, style: style),
+                      ),
+                    ),
+                    if (blink > 0)
+                      Positioned(
+                        left: at.dx + caretGap,
+                        top: at.dy + (line - caretSize) / 2,
                         child: Transform.rotate(
                           angle: mark.tileTurn,
                           child: DecoratedBox(
@@ -427,17 +541,11 @@ class _Prompt extends ConsumerWidget {
                               color: slide.shape(2).withValues(alpha: blink),
                               borderRadius: BorderRadius.circular(7),
                             ),
-                            child: const SizedBox.square(dimension: 30),
+                            child: const SizedBox.square(dimension: caretSize),
                           ),
                         ),
                       ),
-                    ),
                   ],
-                ),
-                style: slide.subtitle.copyWith(
-                  fontSize: text == setupLine ? 46 : 52,
-                  color: slide.ink,
-                  height: 1.3,
                 ),
               ),
             ],
@@ -525,17 +633,30 @@ class _SunPainter extends CustomPainter {
       old.color != color || old.pulse != pulse;
 }
 
-/// The word beside the opening mark.
-final wordmarkText = LetterTextProperties("", debugLabel: "wordmark");
+/// A band of the accent that washes over the word once it stands.
+final wordmarkShine = LetterRun(
+  LetterEffect.shimmer(width: 3),
+  debugLabel: "wordmark shine",
+);
+
+/// The word beside the opening mark: one after another, each letter comes
+/// in condensed and light on the font's width and weight axes and
+/// stretches out to its full width on a spring, and leaves the same way.
+final wordmarkText = LetterTextProperties(
+  "",
+  typeIn: LetterEffect.stretch(weight: -550),
+  tracks: [wordmarkShine],
+  debugLabel: "wordmark",
+);
 
 final wordmark = BoxActor(
   "wordmark",
-  Place.rect(Rect.fromLTWH(markCenter.dx + 230, 440, 820, 200)),
+  Place.rect(Rect.fromLTWH(markCenter.dx + 300, 410, 1100, 260)),
   (context) => Align(
     alignment: Alignment.centerLeft,
     child: LetterText(
       properties: wordmarkText,
-      style: context.slide.display.copyWith(fontSize: 150, height: 1),
+      style: context.slide.display.copyWith(fontSize: 200, height: 1),
     ),
   ),
   order: 2,
@@ -564,32 +685,346 @@ final code = CodeProperties("", debugLabel: "talk code");
 /// The card with the code the agent writes.
 final codeCard = BoxActor(
   "code card",
-  Place.rect(codeCardDown),
-  (context) => Container(
-    decoration: context.slide.card,
-    padding: const EdgeInsets.all(36),
-    child: FittedBox(
-      alignment: Alignment.topLeft,
-      child: SizedBox(
-        width: 930,
-        height: 620,
-        child: SignaledCode(
-          code,
-          style: context.slide.code.copyWith(fontSize: 27, height: 1.5),
-        ),
-      ),
-    ),
-  ),
+  Place.rect(codeCardSide),
+  (context) => const _CodeCard(),
   order: 2,
 );
+
+/// The spin's number in scene 3 rolls up from 1 to 4 as an odometer does.
+final spinCount = LetterRun(
+  LetterEffect.count(from: 1, curve: Curves.easeInOutCubic),
+  on: LetterRange.digits,
+  debugLabel: "spin count",
+);
+
+/// The number grows large while it rolls, and settles back.
+final spinPulse = LetterRun(
+  LetterEffect.pulse(scale: 3.6),
+  on: LetterRange.digits,
+  debugLabel: "spin pulse",
+);
+
+/// The number lights up, and stays lit.
+final spinGlow = LetterRun(
+  LetterEffect.glow(radius: 0.5),
+  on: LetterRange.digits,
+  debugLabel: "spin glow",
+);
+
+/// The number and the end of the line it stands in, drawn letter by letter
+/// so it can roll, grow and glow; its growth pushes the end of the line
+/// aside.
+final spinNumber = LetterTextProperties(
+  "4);",
+  tracks: [
+    LetterFollow(
+      LetterEffect((letter, t) => LetterLook(tint: _numberColor(letter))),
+      Signal.constant(1.0, debugLabel: "spin number tint"),
+      time: (value) => value,
+      on: LetterRange.digits,
+    ),
+    spinCount,
+    spinPulse,
+    spinGlow,
+  ],
+  debugLabel: "spin number",
+);
+
+/// The colour code gives a number ([CodeColors.number]).
+Color _numberColor(Letter letter) {
+  final accents = letter.tokens.accents;
+  return accents[3 % accents.length];
+}
+
+/// How far the line that sets the spin is drawn over the code as its own
+/// line, whose number can move, from 0 to 1.
+final spinLineShown = Signal.constant(0.0, debugLabel: "spin line shown");
+
+/// How tall a line of the code is, in [codeDesign] units.
+const codeLine = 27 * 1.5;
+
+/// The code on its card, seen through a view that closes in on
+/// [spinLineView] as [codeFocus] goes to 1, like a camera on one line.
+/// Once it is there, the line that sets the spin is drawn over its place,
+/// unclipped, so its number can grow past the card.
+class _CodeCard extends ConsumerWidget {
+  const _CodeCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final focus = Curves.easeInOutCubic.transform(ref.watch(codeFocus));
+    final view = Rect.lerp(Offset.zero & codeDesign, spinLineView, focus)!;
+    final line = ref.watch(spinLineShown);
+    final style = context.slide.code.copyWith(fontSize: 27, height: 1.5);
+    Widget seen(Widget child, {required bool clip}) {
+      final moved = OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: codeDesign.width,
+        maxWidth: codeDesign.width,
+        minHeight: codeDesign.height,
+        maxHeight: codeDesign.height,
+        child: Transform.translate(offset: -view.topLeft, child: child),
+      );
+      return FittedBox(
+        alignment: Alignment.topLeft,
+        child: SizedBox.fromSize(
+          size: view.size,
+          child: clip ? ClipRect(child: moved) : moved,
+        ),
+      );
+    }
+
+    return Container(
+      decoration: context.slide.card,
+      padding: const EdgeInsets.all(codePadding),
+      child: Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          // Once the line covers it, only the line shows through the view.
+          if (line < 1) seen(SignaledCode(code, style: style), clip: true),
+          if (line > 0)
+            Opacity(
+              opacity: line,
+              child: seen(
+                SizedBox.fromSize(
+                  size: codeDesign,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        width: spinLineView.width,
+                        top: (spinLine - 1) * codeLine,
+                        child: _SpinLine(style),
+                      ),
+                    ],
+                  ),
+                ),
+                clip: false,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The line that sets the spin as [SignaledCode] draws it in focus, with
+/// its number and what follows in [spinNumber].
+class _SpinLine extends StatelessWidget {
+  const _SpinLine(this.style);
+
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = CodeColors.of(context);
+    final fontSize = style.fontSize!;
+    final tokens = const CodeText(
+      talkCode,
+    ).rows(CodeLanguage.dart)[spinLine - 1].tokens;
+    final number = tokens.indexWhere(
+      (token) => token.kind == CodeTokenKind.number,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(color: context.slide.card.color),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.highlight,
+          border: Border(left: BorderSide(color: colors.focus, width: 3)),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: fontSize / 2),
+          child: Row(
+            children: [
+              Text(
+                "$spinLine".padLeft(2),
+                style: style.copyWith(
+                  color: colors.focus,
+                  fontVariations: const [boldWeight],
+                ),
+              ),
+              SizedBox(width: fontSize),
+              Text.rich(
+                TextSpan(
+                  style: style,
+                  children: [
+                    for (final token in tokens.take(number))
+                      TextSpan(
+                        text: token.text,
+                        style: colors.styleOf(token.kind, style),
+                      ),
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.baseline,
+                      baseline: TextBaseline.alphabetic,
+                      child: LetterText(
+                        properties: spinNumber,
+                        style: colors.styleOf(CodeTokenKind.plain, style),
+                      ),
+                    ),
+                  ],
+                ),
+                softWrap: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The agents' logos on their own, over the film strip in scene 6.
 final agentRow = BoxActor(
   "agent logos",
   Place.rect(logosOverStrip),
-  (context) => const FittedBox(child: AgentLogos(size: 96, gap: 40)),
+  (context) => const FittedBox(
+    child: AgentLogos(size: agentLogoSize, gap: agentLogoGap),
+  ),
   order: 3,
 );
+
+/// The agent's magnifying glass in scene 6, that comes out of the agents'
+/// logos and looks over every frame.
+final lens = BoxActor(
+  "lens",
+  Place.rect(Rect.fromCircle(center: roomCenter, radius: lensRadius)),
+  (context) => const _Lens(),
+  order: 5,
+);
+
+/// How far the lens's box reaches from the middle of its glass.
+const lensRadius = 150.0;
+
+class _Lens extends StatelessWidget {
+  const _Lens();
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _LensPainter(context.slide));
+}
+
+class _LensPainter extends CustomPainter {
+  _LensPainter(this.slide);
+
+  final SlideTheme slide;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.inspectAs("lens");
+    final unit = size.shortestSide / (2 * lensRadius);
+    final middle = size.center(Offset.zero);
+    final glass = 92 * unit;
+    final ring = 16 * unit;
+    final toHandle = const Offset(1, 1) / math.sqrt2;
+    final handleStart = middle + toHandle * (glass + ring / 2);
+    final handleEnd = middle + toHandle * (lensRadius - 6) * unit;
+    canvas
+      ..drawCircle(
+        middle,
+        glass,
+        Paint()..color = slide.surface.withValues(alpha: 0.22),
+      )
+      ..drawLine(
+        handleStart,
+        handleEnd,
+        Paint()
+          ..color = slide.shape(3)
+          ..strokeWidth = 30 * unit
+          ..strokeCap = StrokeCap.round,
+      )
+      ..drawCircle(
+        middle,
+        glass,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = ring
+          ..color = slide.shape(3),
+      )
+      ..drawArc(
+        Rect.fromCircle(center: middle, radius: glass * 0.72),
+        math.pi * 1.1,
+        math.pi * 0.35,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 8 * unit
+          ..strokeCap = StrokeCap.round
+          ..color = slide.surface.withValues(alpha: 0.8),
+      );
+  }
+
+  @override
+  bool shouldRepaint(_LensPainter old) => old.slide != slide;
+}
+
+/// The audience in scene 7: a row of heads and shoulders in front of the
+/// big screen.
+final audience = BoxActor(
+  "audience",
+  Place.rect(audienceRow),
+  (context) => const _Audience(),
+  order: 3,
+);
+
+class _Audience extends StatelessWidget {
+  const _Audience();
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _AudiencePainter(context.slide.shape(3)));
+}
+
+/// Where each head stands along the row, from 0 to 1, how large it is,
+/// and how far it sits back.
+const _seats = [
+  (0.1, 0.92, 0.30),
+  (0.23, 1.0, 0.0),
+  (0.36, 0.88, 0.36),
+  (0.5, 1.04, 0.04),
+  (0.64, 0.9, 0.32),
+  (0.77, 1.0, 0.02),
+  (0.9, 0.94, 0.28),
+];
+
+class _AudiencePainter extends CustomPainter {
+  _AudiencePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.inspectAs("audience");
+    // The row behind first, a shade lighter, so the front row stands out.
+    final seats = [..._seats]..sort((a, b) => b.$3.compareTo(a.$3));
+    for (final (along, scale, back) in seats) {
+      final unit = size.height / 220 * scale * (1 - 0.18 * back);
+      final x = size.width * along;
+      final bottom = size.height;
+      final paint = Paint()
+        ..color = Color.lerp(color, const Color(0xFFFFFFFF), 0.25 * back)!;
+      canvas
+        ..drawRRect(
+          RRect.fromRectAndCorners(
+            Rect.fromLTRB(
+              x - 78 * unit,
+              bottom - 92 * unit,
+              x + 78 * unit,
+              bottom,
+            ),
+            topLeft: Radius.circular(60 * unit),
+            topRight: Radius.circular(60 * unit),
+          ),
+          paint,
+        )
+        ..drawCircle(Offset(x, bottom - 140 * unit), 46 * unit, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_AudiencePainter old) => old.color != color;
+}
 
 /// The deck's credit at the bottom edge in scene 8.
 final credit = BoxActor(

@@ -231,6 +231,34 @@ void main() {
     });
   });
 
+  test("typing keeps room for the last line number from the start", () {
+    final twelve = [for (var line = 1; line <= 12; line++) "line$line"];
+    final code = CodeProperties("");
+    final harness = AnimationHarness((ref) sync* {
+      yield* ref(code.type(twelve.join("\n"), 1200.ms));
+      yield* ref(code.type("", 1200.ms));
+    })..run(100.ms);
+    expect(
+      harness.read(code.text).lastLineNumber,
+      12,
+      reason:
+          "While the first lines are typed, the line numbers already "
+          "keep room for line 12, so they never widen at line 10",
+    );
+    harness.run(1600.ms);
+    expect(
+      harness.read(code.text).lastLineNumber,
+      12,
+      reason: "While lines are erased, the numbers keep their room too",
+    );
+    harness.run(1200.ms);
+    expect(
+      harness.read(code.text),
+      equals(const CodeText("")),
+      reason: "Once the typing ends the code is at rest, reserving nothing",
+    );
+  });
+
   group("SignaledCode", () {
     testWidgets("keeps empty lines", (tester) async {
       await tester.pumpWidget(
