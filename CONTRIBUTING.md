@@ -98,4 +98,4 @@ The [agent guide](AGENTS.md) lists the code and writing rules; they hold for peo
 
 ## Releases
 
-release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) opens a release pull request from the commits on `main` for each package that changed. Merging it tags the release; publishing to pub.dev is done by a maintainer.
+The four packages share one version. release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) keeps one release pull request open from the conventional commits on `main`. Merging it tags every package, and each tag publishes its package to pub.dev (`.github/workflows/publish.yml`). [doc/releasing.md](doc/releasing.md) has the details and the one-time setup.
