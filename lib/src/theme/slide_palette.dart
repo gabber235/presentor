@@ -138,6 +138,49 @@ class SlideColors {
   /// Pairs [light] with [dark].
   const SlideColors({required this.light, required this.dark});
 
+  /// Colors of your own, such as a brand's, on top of the preset [from].
+  ///
+  /// [light] changes the light palette. [dark] changes the dark one; when it
+  /// gives no [CustomPalette.shapes], the dark slides take the light shapes,
+  /// the first as it is (the panel of the title slide) and the others a
+  /// little lighter, as the presets do. Paper, cards, ink and muted text that
+  /// neither gives stay those of [from], so pick the preset whose dark look
+  /// suits the colors best (`graphite` is the most neutral).
+  ///
+  /// The accents, the colors of text and icons, follow the first four
+  /// shapes, shaded toward the ink until they read on the paper and the
+  /// cards (see [readableShade]).
+  ///
+  /// ```dart
+  /// final brand = SlideColors.custom(
+  ///   from: SlideColors.graphite,
+  ///   light: const CustomPalette(
+  ///     shapes: [Color(0xFF0B5FFF), Color(0xFFFFB020), Color(0xFF12B886)],
+  ///     ink: Color(0xFF101828),
+  ///   ),
+  /// );
+  /// ```
+  factory SlideColors.custom({
+    SlideColors from = SlideColors.sky,
+    CustomPalette light = const CustomPalette(),
+    CustomPalette dark = const CustomPalette(),
+  }) {
+    final lightShapes = light.shapes;
+    final darkShapes =
+        dark.shapes ??
+        (lightShapes == null
+            ? null
+            : [
+                lightShapes.first,
+                for (final shape in lightShapes.skip(1))
+                  Color.lerp(shape, const Color(0xFFFFFFFF), 0.2)!,
+              ]);
+    return SlideColors(
+      light: light.applyTo(from.light),
+      dark: dark.withShapes(darkShapes).applyTo(from.dark),
+    );
+  }
+
   /// The default colors: blue, sun, mint, grape and tangerine shapes on a
   /// cool off white or deep navy. The sky ingredients of
   /// `package:presentor/style.dart` were drawn in these colors.
@@ -300,6 +343,102 @@ class SlideColors {
     Brightness.light => light,
     Brightness.dark => dark,
   };
+}
+
+/// The colors of one brightness that [SlideColors.custom] changes; those
+/// left `null` come from the preset it starts from.
+@immutable
+class CustomPalette {
+  /// Changes the colors given and keeps the rest.
+  const CustomPalette({
+    this.shapes,
+    this.paper,
+    this.raised,
+    this.ink,
+    this.muted,
+  });
+
+  /// The colors of tiles, shape marks and bullets, two or more; the first
+  /// is the panel of the title slide and carries white text.
+  final List<Color>? shapes;
+
+  /// The background of a slide.
+  final Color? paper;
+
+  /// The fill of cards.
+  final Color? raised;
+
+  /// Text and lines.
+  final Color? ink;
+
+  /// Secondary text; when `null` it is shaded from [ink], or from the
+  /// preset's, until it reads on the paper and the cards.
+  final Color? muted;
+
+  /// This change with [shapes] when it gives none of its own.
+  CustomPalette withShapes(List<Color>? shapes) => CustomPalette(
+    shapes: this.shapes ?? shapes,
+    paper: paper,
+    raised: raised,
+    ink: ink,
+    muted: muted,
+  );
+
+  /// [base] with these colors, and the accents and muted text derived to
+  /// match them.
+  SlidePalette applyTo(SlidePalette base) {
+    final paper = this.paper ?? base.paper;
+    final raised = this.raised ?? base.raised;
+    final ink = this.ink ?? base.ink;
+    final surfaces = [paper, raised];
+    final shapes = this.shapes ?? base.shapes;
+    return SlidePalette(
+      brightness: base.brightness,
+      paper: paper,
+      raised: raised,
+      ink: ink,
+      muted:
+          muted ??
+          readableShade(
+            this.ink == null ? base.muted : Color.lerp(ink, raised, 0.4)!,
+            on: surfaces,
+            toward: ink,
+          ),
+      shapes: shapes,
+      accents: [
+        for (final accent
+            in this.shapes == null
+                ? base.accents
+                : [
+                    for (var index = 0; index < 4; index++)
+                      shapes[index % shapes.length],
+                  ])
+          readableShade(accent, on: surfaces, toward: ink),
+      ],
+      onSecondaryShape: this.shapes == null ? base.onSecondaryShape : null,
+    );
+  }
+}
+
+/// [color] moved toward [toward] in tenths until text in it reads on each
+/// of [on] with at least [SlidePalette.minTextContrast]; [toward] itself
+/// when no shade in between does.
+Color readableShade(
+  Color color, {
+  required Iterable<Color> on,
+  required Color toward,
+}) {
+  var shade = color;
+  for (var step = 1; step <= 10; step++) {
+    if (on.every(
+      (surface) =>
+          contrastRatio(shade, surface) >= SlidePalette.minTextContrast,
+    )) {
+      break;
+    }
+    shade = Color.lerp(color, toward, step / 10)!;
+  }
+  return shade;
 }
 
 /// The WCAG contrast ratio between [a] and [b], from 1 (none) to 21.

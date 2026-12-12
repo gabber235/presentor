@@ -350,14 +350,8 @@ extension SlideContrast on SlideTheme {
 
   /// [color] moved toward [ink] until text in it reads on [on] with
   /// at least [SlidePalette.minTextContrast].
-  Color readable(Color color, {required Color on}) {
-    var shade = color;
-    for (var step = 1; step <= 10; step++) {
-      if (contrastRatio(shade, on) >= SlidePalette.minTextContrast) break;
-      shade = Color.lerp(color, ink, step / 10)!;
-    }
-    return shade;
-  }
+  Color readable(Color color, {required Color on}) =>
+      readableShade(color, on: [on], toward: ink);
 
   /// Shape color [index], counting round when the theme has fewer, so any
   /// index is safe.
