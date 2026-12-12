@@ -39,7 +39,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  presentor_test: ^0.1.0
+  presentor_test: ^0.1.0 # x-release-please-version
   flutter_lints: ^6.0.0
 
 flutter:

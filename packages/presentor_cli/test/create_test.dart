@@ -6,6 +6,7 @@ import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/version.dart";
 import "package:test/test.dart";
 import "package:yaml/yaml.dart";
 
@@ -260,8 +261,8 @@ void main() {
     test("hosted depends on the published version", () {
       expect(
         const HostedFramework().dependency("presentor_launcher"),
-        "  presentor_launcher: ^0.1.0\n",
-        reason: "hosted packages ask for ^0.1.0",
+        "  presentor_launcher: ^$cliVersion\n",
+        reason: "hosted packages ask for the version of this command line",
       );
     });
 

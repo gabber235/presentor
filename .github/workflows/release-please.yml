@@ -1,20 +1,33 @@
 name: Release please
 
-# Opens the release pull request for each package from the conventional
-# commits on main (release-please-config.json). It only runs by hand for now;
-# add `push: branches: [main]` once releases are made from this repository.
+# Keeps one release pull request open from the conventional commits on main
+# (release-please-config.json). Merging it tags every package and makes its
+# GitHub release; the tags start publish.yml, which publishes to pub.dev.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
 jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         with:
+          # Tags made with the default GITHUB_TOKEN start no other workflow,
+          # so publish.yml would never run, and CI would not run on the
+          # release pull request either. RELEASE_PLEASE_TOKEN is a fine
+          # grained token for this repository (doc/releasing.md). Without it
+          # the release pull request and the tags are still made, but
+          # publishing to pub.dev has to be started by hand.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
