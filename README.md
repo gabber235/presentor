@@ -39,7 +39,7 @@ The agent installs the `presentor` command, makes a folder for your presentation
 
 You don't place boxes by hand. The agent writes each slide, and the motion carries the story: parts of a slide stay on stage, glide, grow and change shape as you click through, so the audience follows one picture instead of a series of separate pages.
 
-You get a finished look without manual layout. During setup you pick one in the style picker: four colour themes (sky, ocean, ember and graphite), each in light and dark, on a sky or paper background. If none of them fits, ask your agent for your own colours and background, for example your brand colours. Text contrast is checked either way.
+You get a finished look without manual layout. During setup you pick one in the style picker: four colour themes (sky, ocean, ember and graphite), each in light and dark, on a sky or paper background. If none of them fits, ask your agent for your own colours and background, for example your brand colours. The themes have checked text contrast.
 
 The agent checks its own work. It takes screenshots and short films of the slides (`presentor deck shoot`) and runs a layout check (`presentor deck lint`) that finds text that is cut off, covered or too small, before you see it.
 
