@@ -1,0 +1,262 @@
+import "dart:math";
+import "dart:typed_data";
+import "dart:ui" as ui;
+
+import "package:clock/clock.dart";
+import "package:flutter/rendering.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+/// One slide of a deck, shown on its own at any moment of its animation:
+/// the core of tools that look at a slide over time, such as films, layout
+/// checks and signal timelines.
+///
+/// A take lays the slide out at the deck's canvas size, so every position
+/// it reports is in canvas pixels. A [seek] shows a moment the way
+/// [SlideAtStage] does with a time: the slide starts from what the slides
+/// before it left behind and plays again from its start, or on from the
+/// moment shown when it moves forward within the same stage (every moment
+/// is rounded to the frame grid, so it can), with the clock
+/// fixed and random choices seeded per slide ([DeckStills.repeatable]), so
+/// the same moment always shows the same picture.
+///
+/// Create one with [DeckTakes.take].
+class Take {
+  Take._(
+    this._tester,
+    this.deck,
+    this.slide,
+    this.brightness,
+    this.playthrough,
+  );
+
+  final WidgetTester _tester;
+
+  /// The deck the slide belongs to.
+  final Deck deck;
+
+  /// The index of the slide in [deck].
+  final int slide;
+
+  /// Whether the slide is drawn light or dark.
+  final Brightness brightness;
+
+  /// The play of [deck] the slide starts from.
+  final Playthrough playthrough;
+
+  /// The values of the deck's [Knob]s, by name, in place of their
+  /// fallbacks.
+  Map<String, Object?> get knobs => playthrough.knobs;
+
+  /// Every knob the deck has read by the moment shown now, with its value.
+  List<KnobSetting> get knobSettings => signals.knobSettings;
+
+  /// The names of every knob the slide read at any moment this take showed,
+  /// such as a knob only a widget of the first stage reads.
+  Set<String> get knobsRead => {..._knobsRead};
+  final _knobsRead = <String>{};
+
+  /// The fixed moment the clock shows while a slide is shown headless, in
+  /// takes and golden tests.
+  static final now = DateTime(2026, 1, 5, 9);
+
+  int _stage = 0;
+  Duration _time = Duration.zero;
+
+  /// The stage shown now, counting from 0.
+  int get stage => _stage;
+
+  /// How long after next was pressed for [stage] it is shown now.
+  Duration get time => _time;
+
+  /// One step per stage of the slide: what is said, how long it animates
+  /// before it waits for the next press, and the time planned for it.
+  late final List<ScriptStep> script = _repeatable(
+    () => playthrough.steps(slide),
+  );
+
+  /// Shows [stage] [time] after next was pressed for it, rounded to the
+  /// frame grid ([Animator.onFrame]): the nearest moment a sixtieth of a
+  /// second apart, which [time] then reports.
+  ///
+  /// A stage past the end of the slide shows its last stage. A time past the
+  /// end of the stage's animation shows the stage once it animated, with
+  /// anything that keeps running in the background played on to [time].
+  Future<void> seek({required int stage, Duration time = Duration.zero}) async {
+    _stage = min(stage, script.length - 1);
+    // On the frame grid, a later moment of the same stage plays on from the
+    // moment shown ([Presentor.jumpTo]) and shows what a seek from the start
+    // shows. Off the grid every seek plays the slide again from its first
+    // stage, so a take that looks at a stage every few hundred milliseconds
+    // would cost seconds per look instead of milliseconds.
+    _time = Animator.onFrame(time);
+    await _repeatable(_show);
+    _knobsRead.addAll(knobSettings.map((knob) => knob.name));
+  }
+
+  /// The value [signal] has at the moment shown now.
+  T read<T>(Signal<T> signal) => signals.read(signal);
+
+  /// The signals of the slide at the moment shown now.
+  Signals get signals => _tester
+      .widget<PresentationData>(
+        find.descendant(
+          of: find.byKey(stillKey),
+          matching: find.byType(PresentationData),
+        ),
+      )
+      .signals;
+
+  /// The render object that draws the whole canvas, for tools that walk
+  /// what is on screen.
+  RenderRepaintBoundary get canvas =>
+      _tester.renderObject<RenderRepaintBoundary>(find.byKey(stillKey));
+
+  /// The moment shown now as a PNG of the canvas drawn at [scale].
+  Future<Uint8List> png({double scale = 0.5}) async {
+    final bytes = await _tester.runAsync(() async {
+      final image = await canvas.toImage(pixelRatio: scale);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        return data!.buffer.asUint8List();
+      } finally {
+        image.dispose();
+      }
+    });
+    return bytes!;
+  }
+
+  R _repeatable<R>(R Function() body) => deck.repeatable(slide, body);
+
+  Future<void> _show() async {
+    await _tester.pumpWidget(
+      deck.still(
+        slide,
+        stage: _stage,
+        time: _time,
+        playthrough: playthrough,
+        brightness: brightness,
+      ),
+    );
+    // The slide shows its stage from the first frame.
+    _tester.takeOverflow();
+    await _tester.loadImages();
+  }
+}
+
+/// The key of the [RepaintBoundary] that [DeckStills.still] draws a slide
+/// in, to find it for a picture.
+const stillKey = ValueKey("presentor still");
+
+/// One slide of a deck shown headless the same way on every run, as takes
+/// and golden tests show it.
+extension DeckStills on Deck {
+  /// Slide [slide] as an app of its own, at [stage] and [time] as
+  /// [buildSlide] shows it, drawn [brightness], with live content
+  /// ([LiveOnly]) replaced by its placeholder, inside a [RepaintBoundary]
+  /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view.
+  Widget still(
+    int slide, {
+    required Brightness brightness,
+    int? stage,
+    Duration? time,
+    Map<String, Object?> knobs = const {},
+    Playthrough? playthrough,
+    ValueChanged<int>? onSettled,
+    bool fit = false,
+  }) {
+    final content = LiveMode(
+      enabled: false,
+      child: Builder(
+        builder: (context) => buildSlide(
+          context,
+          slide,
+          stage: stage,
+          time: time,
+          knobs: knobs,
+          playthrough: playthrough,
+          brightness: brightness,
+          onSettled: onSettled,
+        ),
+      ),
+    );
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: themeFor(brightness),
+      home: RepaintBoundary(
+        key: stillKey,
+        child: fit ? FittedBox(child: content) : content,
+      ),
+    );
+  }
+
+  /// Runs [body] with the clock fixed at [now], or at [Take.now], and the
+  /// random choices of [random] seeded by the index of [slide], so every
+  /// play of the slide makes the same choices and shows the same picture.
+  R repeatable<R>(int slide, R Function() body, {DateTime? now}) => withClock(
+    Clock.fixed(now ?? Take.now),
+    () => withRandom(Random(slide), body),
+  );
+}
+
+/// What showing a slide headless needs of a [WidgetTester].
+extension StillTester on WidgetTester {
+  /// Takes a layout overflow error of the last frame, which a picture of
+  /// the slide shows already and lint reports as an `overflow` problem at
+  /// the box that overflows, and leaves any other error to fail the test.
+  /// Flutter reports an overflow only the first time a box shows it, so
+  /// lint does not rely on this error; it asks the box itself.
+  void takeOverflow() {
+    final error = takeException();
+    if (error == null) return;
+    if (error is FlutterError && error.message.contains("overflowed")) return;
+    throw error;
+  }
+
+  /// Waits until every [Image] on screen has been decoded.
+  Future<void> loadImages() async {
+    final images = find.byType(Image, skipOffstage: false).evaluate().toList();
+    if (images.isEmpty) return;
+    await runAsync(() async {
+      for (final element in images) {
+        final image = element.widget as Image;
+        await precacheImage(image.image, element);
+      }
+    });
+    await pump();
+    takeOverflow();
+  }
+}
+
+/// Takes of the slides of a deck.
+extension DeckTakes on WidgetTester {
+  /// Shows slide [slide] of [deck] at the start of its first stage, drawn
+  /// [brightness], laid out at the deck's canvas size, with the values in
+  /// [knobs] for its [Knob]s. Seek the take to show other moments.
+  ///
+  /// Takes of the same deck with equal knobs start from one play of it
+  /// ([Playthrough.shared]), so the deck is played through only once. A
+  /// [playthrough] given here replaces that play and [knobs].
+  Future<Take> take(
+    Deck deck,
+    int slide, {
+    Brightness brightness = Brightness.light,
+    Map<String, Object?> knobs = const {},
+    Playthrough? playthrough,
+  }) async {
+    view
+      ..physicalSize = deck.canvasSize
+      ..devicePixelRatio = 1;
+    addTearDown(view.reset);
+    final take = Take._(
+      this,
+      deck,
+      slide,
+      brightness,
+      playthrough ?? Playthrough.shared(deck.slides, knobs: knobs),
+    );
+    await take.seek(stage: 0);
+    return take;
+  }
+}

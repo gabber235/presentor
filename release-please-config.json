@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "dart",
+  "include-component-in-tag": true,
+  "tag-separator": "-v",
+  "separate-pull-requests": false,
+  "packages": {
+    ".": {
+      "component": "presentor",
+      "exclude-paths": [
+        "packages",
+        "examples",
+        "apps",
+        ".github",
+        ".claude"
+      ]
+    },
+    "packages/presentor_cli": {
+      "component": "presentor_cli"
+    },
+    "packages/presentor_launcher": {
+      "component": "presentor_launcher"
+    },
+    "packages/presentor_test": {
+      "component": "presentor_test"
+    }
+  }
+}

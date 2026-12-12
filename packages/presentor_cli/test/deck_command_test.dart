@@ -1,0 +1,212 @@
+import "package:presentor_cli/presentor_cli.dart";
+import "package:test/test.dart";
+
+void main() {
+  test("numbers slides and stages from 1 on the command line", () {
+    final request = DeckRequest.parse([
+      "shoot",
+      "starlink",
+      "--slide",
+      "3,5..6",
+      "--stage",
+      "2",
+    ]);
+
+    expect(request.deck, "starlink");
+    expect(request.slides, [2, 4, 5]);
+    expect(request.stages, [1]);
+  });
+
+  test("finds slides by label or type when they are not numbers", () {
+    final request = DeckRequest.parse([
+      "lint",
+      "starlink",
+      "--slide",
+      "head drop",
+    ]);
+
+    expect(request.slides, ["head drop"]);
+  });
+
+  test("reads moments in milliseconds or seconds", () {
+    final request = DeckRequest.parse([
+      "shoot",
+      "intro",
+      "--at",
+      "250ms,1.5s,2",
+    ]);
+
+    expect(request.at, [250.ms, 1500.ms, 2.seconds]);
+    expect(
+      DeckRequest.parse(["shoot", "intro", "--every", "100ms"]).every,
+      100.ms,
+    );
+  });
+
+  test("sets knobs with the values JSON would give", () {
+    final request = DeckRequest.parse([
+      "shoot",
+      "intro",
+      "--knob",
+      "turn=0.9",
+      "--knob",
+      "pour=1.5s",
+      "--knob",
+      "glow=true",
+    ]);
+
+    expect(request.knobs, {"turn": 0.9, "pour": "1.5s", "glow": true});
+  });
+
+  test("a shoot shows several values of one knob side by side", () {
+    final request = DeckRequest.parse([
+      "shoot",
+      "intro",
+      "--knob",
+      "gap=4,8,12",
+    ]);
+
+    expect(request.vary?.knob, "gap");
+    expect(request.vary?.values, [4, 8, 12]);
+    expect(
+      () => DeckRequest.parse([
+        "shoot",
+        "intro",
+        "--knob",
+        "gap=4,8",
+        "--knob",
+        "pour=1,2",
+      ]),
+      throwsFormatException,
+      reason: "Two knobs to vary would need a sheet with three axes",
+    );
+    expect(
+      () => DeckRequest.parse(["lint", "intro", "--knob", "gap=4,8"]),
+      throwsFormatException,
+      reason: "Only a shoot shows values side by side",
+    );
+  });
+
+  test("rejects an option the command would ignore", () {
+    for (final arguments in [
+      ["lint", "intro", "--at", "1s"],
+      ["probe", "intro", "--theme", "dark"],
+      ["script", "intro", "--stage", "2"],
+      ["shoot", "intro", "--during"],
+      ["shoot", "intro", "--resume"],
+      ["shoot", "intro", "--fps", "24"],
+      ["shoot", "intro", "--at", "1s", "--every", "250ms"],
+      ["shoot", "intro", "--hold", "2s"],
+      ["shoot", "intro", "--film", "--knob", "gap=4,8"],
+      ["probe", "intro", "--at", "1s", "--hold", "2s"],
+    ]) {
+      expect(
+        () => DeckRequest.parse(arguments),
+        throwsFormatException,
+        reason: "${arguments.join(" ")} would answer another question",
+      );
+    }
+  });
+
+  test("rejects what it does not know", () {
+    for (final arguments in [
+      ["film", "intro"],
+      ["sweep", "intro"],
+      ["shoot", "intro", "--theme", "sepia"],
+      ["shoot", "intro", "--at", "soon"],
+      ["shoot", "intro", "--fps", "many"],
+      ["shoot", "intro", "starlink"],
+      ["shoot", "intro", "--every", "0"],
+      ["shoot", "intro", "--film", "--fps", "0"],
+      ["shoot", "intro", "--scale", "0"],
+      ["shoot", "intro", "--stage", "0"],
+      ["shoot", "intro", "--slide", "0..2"],
+    ]) {
+      expect(() => DeckRequest.parse(arguments), throwsFormatException);
+    }
+  });
+
+  test("goes to the Flutter side and back unchanged", () {
+    final request = DeckRequest.parse([
+      "shoot",
+      "intro",
+      "--slide",
+      "2",
+      "--at",
+      "1.5s",
+      "--knob",
+      "gap=4,8",
+      "--theme",
+      "both",
+      "--scale",
+      "0.25",
+    ]).forRun(deck: "intro", out: "/tmp/out");
+
+    final back = DeckRequest.fromJson(request.toJson());
+
+    expect(back.toJson(), request.toJson());
+    expect(back.vary?.knob, "gap");
+    expect(back.vary?.values, [4, 8]);
+  });
+
+  test("the question leaves out how a run reports and resumes", () {
+    DeckRequest parse(List<String> extra) => DeckRequest.parse([
+      "shoot",
+      "intro",
+      "--film",
+      ...extra,
+    ]).forRun(deck: "intro", out: "/tmp/out");
+
+    expect(parse(["--resume", "--json"]).question, parse([]).question);
+    expect(parse(["--fps", "24"]).question, isNot(parse([]).question));
+  });
+
+  test("a handout is full size and light unless asked otherwise", () {
+    final handout = DeckRequest.parse(["handout", "starlink"]);
+
+    expect(handout.scale, 1, reason: "Handout pages are read, so full size");
+    expect(handout.themes, ["light"], reason: "Handouts are printed");
+    expect(
+      DeckRequest.parse([
+        "handout",
+        "starlink",
+        "--theme",
+        "dark",
+        "--scale",
+        "0.5",
+      ]).question,
+      containsPair("themes", ["dark"]),
+    );
+  });
+
+  test("a handout takes one theme and no slide or knob", () {
+    for (final arguments in [
+      ["--theme", "both"],
+      ["--slide", "3"],
+      ["--knob", "gap=4"],
+      ["--stage", "2"],
+    ]) {
+      expect(
+        () => DeckRequest.parse(["handout", "starlink", ...arguments]),
+        throwsFormatException,
+        reason: "deck handout should refuse ${arguments.join(" ")}",
+      );
+    }
+  });
+
+  test("the help lists every option a command takes", () {
+    final usage = deckUsage();
+
+    for (final command in DeckCommand.values) {
+      expect(usage, contains("  ${command.name} "));
+    }
+    for (final option in DeckOption.values) {
+      expect(usage, contains(option.flag));
+    }
+  });
+}
+
+extension on int {
+  Duration get ms => Duration(milliseconds: this);
+  Duration get seconds => Duration(seconds: this);
+}

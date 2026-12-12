@@ -1,0 +1,73 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 0.1.0
+
+The first public release of the `presentor` package.
+
+### Added
+- **Talks folders that stay current**: a coding agent can set up, check and upgrade a folder made by `presentor create`
+  - `presentor setup sync [--agent claude|codex|gemini|cursor|all]` writes the `talk` and `presentor` skills for each agent the folder uses, a Presentor part of `AGENTS.md` between `<!-- presentor:begin -->` and `<!-- presentor:end -->`, and an `@AGENTS.md` line in `CLAUDE.md` and `GEMINI.md`; `presentor create` runs it. A new agent is one entry in the agent table
+  - `.presentor/managed.json` records the sha256 of each runner and skill file; upgrades replace untouched files and keep changed ones, with the new template next to them as `<file>.presentor-new`
+  - `presentor upgrade` bumps hosted Presentor packages to the latest on pub.dev, runs `flutter pub get`, refreshes the managed files and skills, runs `presentor generate` and `dart fix --apply`, then prints notes for the agent from `migrations/<version>.md`; `--check` only reports
+  - `presentor doctor` checks the Flutter version, the workspace, the launcher, the talks, the generated files, the managed files and the skills, prints a fix for each problem and exits non zero on one
+  - Other commands check pub.dev at most once a day and print one line when a newer Presentor is out; silent without network
+- **Autoplay**: `Deck(autoplay: Autoplay())` and `Presentation(autoplay: ...)` press next by themselves, so a deck plays on its own as a film or a loop
+  - Every stage stays up for its `ref.plan`, or `Autoplay.step` without one; a stage still in motion moves on once it rests
+  - After the last stage the deck starts over from the world it opens on; `loop: false` stops there
+- **Style picker**: A Style button on the launcher's stage previews the selected talk in every colour preset, light and dark, on the sky or the paper, and picks one for the talks folder
+  - Saves the pick into the root pubspec's `presentor: style:` with `yaml_edit`, keeping every other key and comment; then `presentor generate` applies it
+  - `presentor run` passes `--dart-define=TALKS_ROOT=<folder>` so the launcher knows where to save; on the web or without it the picker shows the YAML to paste and copies it
+- **presentor create**: `presentor create <folder>` makes a talks folder that is ready to present in one command
+  - A pub workspace with a launcher app from `flutter create` (desktop and web), the multi window runner files written over it, and a first talk made of the slide templates with a lint test
+  - `--style sky|ocean|ember|graphite` and `--talk <name>`; `--framework <path>` or `--framework-git <url>[#ref]` until the packages are on pub.dev
+  - Runs `flutter pub get` and `presentor generate`, then prints the next step
+- **Folder style**: `presentor: style:` in the root pubspec with `colors: <preset>` and `background: sky|paper`, overridable per talk; `presentor generate` writes it to `lib/style.g.dart` in each talk as `talkColors` and `talkBackground`. New folders get sky colours on the sky background; folders without `background` keep the paper
+- **Slide backgrounds**: `Deck(background: SlideBackground.sky)` paints every page with the sky's gradient instead of the plain paper; `SlideBackground` is a theme extension, so thumbnails, handouts and the presenter view show it too. Decks without one look as before
+- **Made with Presentor credit**: People who see a deck know which tool made it
+  - `PresentorCredit`, the project mark and the words "Made with Presentor" in the muted text colour, at the bottom edge of a `ClosingSlide` and of the last page of an exported handout (unless that page is a `ClosingSlide` already); no other slide shows it
+  - On by default; `Deck(credit: false)` turns it off everywhere, through `PresentorCreditScope`
+- **Style basics**: A deck looks finished with no styling of its own and restyles in one line
+  - `SlideColors`, a light and a dark `SlidePalette` as one preset: `sky` (the default, the colours of the sky ingredients), `ocean`, `ember` and `graphite`; every preset passes the contrast checks
+  - `buildTheme(brightness, colors: ...)` and `Deck(colors: ...)` build the themes from a preset
+  - `SlideTheme.numbers`, a text style for figures with digits of one width
+  - `ContentSlide`, a template with a heading and one body centred in the room below it
+  - `SlidePalette.onSecondaryShape` for text on a fill of the second shape colour
+- **Web builds**: `flutter build web` of a launcher app compiles and presents a deck in the browser, in one window
+  - `package:presentor/presentor.dart` no longer imports `dart:io` on the web; `HandoutRenderer` and the handout PDF exist only where `dart:io` does
+  - On the web the launcher hides handout export and does not record rehearsals; the theme mode and the debug position are not remembered
+- **Style ingredients**: New library `package:presentor/style.dart` with pieces of a sky look to compose per talk
+  - `SkyLook` gathers the sky's colours from the slide theme
+  - `SkyBackground` and `SkyPainter` paint the sky's gradient
+  - `TileCanvas` strokes: `drawSky`, `drawTile`, `drawMosaic` and `drawBeam`
+  - `TilePlanet`, a turning mosaic planet of sea and land, and `tileWaveAt` for shimmering sea tiles
+  - `TileStars`, a seeded field of twinkling tile stars that step aside for what passes
+- **Derived Signals**: New reactive signal type that recalculates only when dependencies change
+  - `signals.derive()` method for creating derived signals
+  - `ref.derive()` method available in animations
+  - Automatic dependency tracking and cleanup
+  - More efficient than computed signals for stable relationships
+- **Computed Signals**: Enhanced signal type that recalculates on every tick
+  - `signals.compute()` method for creating computed signals
+  - Debouncing support with `debounceTime` parameter
+  - Access to old value in compute function for accumulation patterns
+  - Automatic tick-based recalculation
+- **Signal System Enhancements**:
+  - `DerivedSignalData` class for dependency-based computations
+  - `ComputedSignalData` class for time-based computations
+  - Improved dependency tracking and cleanup
+  - Better performance characteristics for different use cases
+- **Animation Features**:
+  - Loop choreographer for repeating animations
+  - Staggered performer for sequential animations with delays
+  - Enhanced Matrix4 signal support with transformation utilities
+- **Examples and Documentation**:
+  - Derived signal example showing opacity inversion
+  - Staggered animation examples
+  - Loop animation examples
+  - Comprehensive signal documentation
+

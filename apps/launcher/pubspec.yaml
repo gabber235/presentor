@@ -1,0 +1,36 @@
+name: launcher
+description: "Runs the example decks of this repository from one app."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.50.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+  presentor:
+    path: ../../
+  presentor_launcher:
+    path: ../../packages/presentor_launcher
+  presentor_tour:
+    path: ../../examples/presentor_tour
+  starlink:
+    path: ../../examples/starlink
+
+dev_dependencies:
+  presentor_test:
+    path: ../../packages/presentor_test
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+presentor:
+  launcher: true

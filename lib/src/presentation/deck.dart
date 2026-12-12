@@ -1,0 +1,258 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+/// Wraps the [Presentation] of a [Deck], for example to add providers or an
+/// extra [Theme] around it.
+typedef DeckBuilder =
+    Widget Function(BuildContext context, Widget presentation);
+
+/// Everything needed to show a list of slides as an app: its title, theme and
+/// slides.
+///
+/// A deck is a plain description. Run it on its own with [run], or let a host
+/// app such as a lesson launcher show it with [DeckApp] or [build].
+class Deck {
+  /// Creates a deck of [slides].
+  const Deck({
+    required this.title,
+    required this.slides,
+    this.theme,
+    this.darkTheme,
+    this.colors = SlideColors.sky,
+    this.background,
+    this.designSize,
+    this.group,
+    this.builder,
+    this.plannedDuration,
+    this.rehearsals,
+    this.credit = true,
+    this.autoplay,
+  });
+
+  /// The name of the deck, used as the app title.
+  final String title;
+
+  /// The slides, in the order they are presented.
+  final List<Slide> slides;
+
+  /// The theme the deck is shown with in light mode. Defaults to
+  /// `buildTheme(Brightness.light, colors: colors)`.
+  final ThemeData? theme;
+
+  /// The theme the deck is shown with in dark mode. Defaults to
+  /// `buildTheme(Brightness.dark, colors: colors)`.
+  final ThemeData? darkTheme;
+
+  /// The colors of the default themes, such as [SlideColors.ocean]. A
+  /// [theme] or [darkTheme] given directly wins over them.
+  final SlideColors colors;
+
+  /// What every page is painted with behind its slide, such as
+  /// [SlideBackground.sky], or `null` for the theme's plain paper. It is
+  /// added to [effectiveTheme] and [effectiveDarkTheme], also when [theme]
+  /// or [darkTheme] is given.
+  final SlideBackground? background;
+
+  /// See [Presentation.designSize].
+  final Size? designSize;
+
+  /// The time planned for the whole deck. See
+  /// [Presentation.plannedDuration].
+  final Duration? plannedDuration;
+
+  /// Where rehearsals of this deck are recorded. See
+  /// [Presentation.rehearsals].
+  final RehearsalLog? rehearsals;
+
+  /// Whether the deck says which tool made it: a small "Made with
+  /// Presentor" line ([PresentorCredit]) at the bottom edge of a
+  /// [ClosingSlide] and on the last page of an exported handout. No other
+  /// slide shows it.
+  ///
+  /// On by default; `Deck(credit: false)` turns it off everywhere.
+  final bool credit;
+
+  /// Presses next by itself when the deck is presented, so it plays on its
+  /// own, such as a film or a loop on a screen. See [Autoplay].
+  final Autoplay? autoplay;
+
+  /// This deck, recording its rehearsals in [log], such as a
+  /// [RehearsalFile] that a host app picks for it.
+  Deck withRehearsals(RehearsalLog? log) => Deck(
+    title: title,
+    slides: slides,
+    theme: theme,
+    darkTheme: darkTheme,
+    colors: colors,
+    background: background,
+    designSize: designSize,
+    group: group,
+    builder: builder,
+    plannedDuration: plannedDuration,
+    rehearsals: log,
+    credit: credit,
+    autoplay: autoplay,
+  );
+
+  /// The group the deck belongs to, such as the series it is part of. Hosts
+  /// that list several decks show the decks of one group together.
+  final String? group;
+
+  /// Wraps the [Presentation], for setup that has to sit above the slides.
+  final DeckBuilder? builder;
+
+  /// The theme to show the deck with in light mode, resolving the default
+  /// when [theme] is `null`.
+  ThemeData get effectiveTheme =>
+      _withBackground(theme ?? buildTheme(Brightness.light, colors: colors));
+
+  /// The theme to show the deck with in dark mode, resolving the default
+  /// when [darkTheme] is `null`.
+  ThemeData get effectiveDarkTheme =>
+      _withBackground(darkTheme ?? buildTheme(Brightness.dark, colors: colors));
+
+  ThemeData _withBackground(ThemeData theme) =>
+      background?.applyTo(theme) ?? theme;
+
+  /// [effectiveTheme] or [effectiveDarkTheme], by [brightness].
+  ThemeData themeFor(Brightness brightness) => switch (brightness) {
+    Brightness.light => effectiveTheme,
+    Brightness.dark => effectiveDarkTheme,
+  };
+
+  /// The size the slides are laid out at when shown on their own, such as in
+  /// a thumbnail: [designSize], or 1920 by 1080 without one.
+  Size get canvasSize => designSize ?? const Size(1920, 1080);
+
+  /// Builds the [Presentation] for this deck, wrapped by [builder] when set.
+  ///
+  /// The result needs a [MaterialApp] above it. Each call creates a
+  /// presentation with fresh signals. It opens at [start] when given, the
+  /// way [Presentation.initialSlide] does, and otherwise where
+  /// [Presentation] starts by default.
+  Widget build(BuildContext context, {PresentationPosition? start}) {
+    final presentation = Presentation(
+      slides: slides,
+      title: title,
+      designSize: designSize,
+      initialSlide: start?.slide,
+      initialStage: start?.stage ?? 0,
+      plannedDuration: plannedDuration,
+      rehearsals: rehearsals,
+      autoplay: autoplay,
+    );
+    final builder = this.builder;
+    return PresentorCreditScope(
+      enabled: credit,
+      child: builder == null ? presentation : builder(context, presentation),
+    );
+  }
+
+  /// Builds slide [slide] on its own, the way the presentation shows it at
+  /// [stage], or at its last stage when [stage] is `null`. See
+  /// [SlideAtStage] for [time], [knobs], [playthrough], [onSettled] and
+  /// [errorBuilder].
+  ///
+  /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
+  /// the brightness of the theme around [context], and wrapped by [builder]
+  /// when set, so it looks the same as in the presentation. Scale the result
+  /// to show it smaller, for example with a [FittedBox]. Like [build], it
+  /// needs a [MaterialApp] above it.
+  Widget buildSlide(
+    BuildContext context,
+    int slide, {
+    int? stage,
+    Duration? time,
+    Map<String, Object?> knobs = const {},
+    Playthrough? playthrough,
+    Brightness? brightness,
+    ValueChanged<int>? onSettled,
+    Widget Function(BuildContext context, Exception error)? errorBuilder,
+  }) {
+    final still = SlideAtStage(
+      slides: slides,
+      index: slide,
+      stage: stage,
+      time: time,
+      knobs: knobs,
+      playthrough: playthrough,
+      title: title,
+      onSettled: onSettled,
+      errorBuilder: errorBuilder,
+    );
+    final builder = this.builder;
+    return SizedBox.fromSize(
+      size: canvasSize,
+      child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(size: canvasSize),
+        child: Theme(
+          data: themeFor(brightness ?? Theme.of(context).brightness),
+          child: PresentorCreditScope(
+            enabled: credit,
+            child: builder == null
+                ? still
+                : Builder(builder: (context) => builder(context, still)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Runs this deck as the whole app, in a [DeckApp], with [runPresentor] so
+  /// it can open the presenter view in a window of its own.
+  ///
+  /// ```dart
+  /// void main() => const Deck(title: "My talk", slides: [MySlide()]).run();
+  /// ```
+  void run() => runPresentor(DeckApp(deck: this), title: title);
+}
+
+/// A [MaterialApp] that shows a single [Deck], light, dark or following the
+/// system as the presenter picks with a [ThemeModeSetting].
+class DeckApp extends StatefulWidget {
+  /// Creates an app that shows [deck].
+  const DeckApp({
+    required this.deck,
+    this.themeMemory = const ThemeModeMemory.userFile(),
+    super.key,
+  });
+
+  /// The deck the app shows.
+  final Deck deck;
+
+  /// Remembers whether the deck is shown light, dark or following the
+  /// system.
+  final ThemeModeMemory themeMemory;
+
+  @override
+  State<DeckApp> createState() => _DeckAppState();
+}
+
+class _DeckAppState extends State<DeckApp> {
+  late final _themeMode = ThemeModeSetting(memory: widget.themeMemory);
+
+  @override
+  void dispose() {
+    _themeMode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final deck = widget.deck;
+    return ThemeModeScope(
+      setting: _themeMode,
+      child: ValueListenableBuilder(
+        valueListenable: _themeMode,
+        builder: (context, mode, _) => MaterialApp(
+          title: deck.title,
+          theme: deck.effectiveTheme,
+          darkTheme: deck.effectiveDarkTheme,
+          themeMode: mode,
+          debugShowCheckedModeBanner: false,
+          home: Builder(builder: deck.build),
+        ),
+      ),
+    );
+  }
+}

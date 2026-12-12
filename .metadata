@@ -1,0 +1,10 @@
+# This file tracks properties of this Flutter project.
+# Used by Flutter tool to assess capabilities and perform upgrades etc.
+#
+# This file should be version controlled and should not be manually edited.
+
+version:
+  revision: "b0b0e423d6ec5f115e0580f9e21ffed9607dd302"
+  channel: "master"
+
+project_type: package

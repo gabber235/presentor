@@ -1,0 +1,372 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:starlink/burst/rail_zoom.dart";
+import "package:starlink/queue/aqm_charts.dart";
+import "package:starlink/queue/corner_chart.dart";
+import "package:starlink/queue/far_queues.dart";
+import "package:starlink/queue/queue_actor.dart";
+import "package:starlink/queue/sky_cast.dart";
+import "package:starlink/queue/sky_stage.dart";
+import "package:starlink/queue/tap.dart";
+
+/// The name of what drops the packets, over the front of the uplink. It
+/// comes in from a little below its place.
+final aqmLabel = BoxActor(
+  "aqm label",
+  Place.rect(_aqmLabelAt.translate(0, 12)),
+  (context) => const _AqmLabel(),
+  parent: farUpQueue,
+);
+
+/// The rate each tap gets, above the far end of its link, in a size that
+/// reads at the far queues' small pitch.
+final aqmUpRate = BoxActor(
+  "upload rate",
+  Place.rect(_rateAt(FarPlaces.up)),
+  (context) => _TapRate(uploadTap),
+  parent: farUpQueue,
+);
+final aqmDownRate = BoxActor(
+  "download rate",
+  Place.rect(_rateAt(FarPlaces.down)),
+  (context) => _TapRate(farDownTap),
+  parent: farDownQueue,
+);
+
+/// Where the label stands on the card: centred over the eighth slot of the
+/// uplink's front.
+final _aqmLabelAt = Rect.fromLTWH(
+  FarPlaces.up.slotX(7) - 200,
+  FarPlaces.up.head.dy - 108,
+  400,
+  90,
+).shift(-SkyStage.card.topLeft);
+
+/// A box on the card whose bottom right corner is where the rate of the
+/// queue at [place] ends: above the far end of its link.
+Rect _rateAt(RailPlace place) => Rect.fromLTRB(
+  SkyStage.queue.right - 260,
+  place.head.dy - place.pitch * 0.9 - 40,
+  SkyStage.queue.right,
+  place.head.dy - place.pitch * 0.9,
+).shift(-SkyStage.card.topLeft);
+
+/// The stage at rest with the uplink's whole rail across the card, under
+/// its own name, and the queue chart below.
+final _whole = stageWide.and(
+  Pose([
+    uploadLabel.at(stageWideHeading),
+    farUpQueue.at(FarPlaces.whole.on(SkyStage.card)),
+    aqmQueueChart.at(Place.rect(aqmChartsAt(0))),
+  ]),
+);
+
+/// The view on the front of the uplink, where the drops are.
+final _front = Pose([farUpQueue.at(FarPlaces.up.on(SkyStage.card))]);
+
+/// The queue chart with room for the drop chart beside it.
+final _twoCharts = Pose([aqmQueueChart.at(Place.rect(aqmQueueChartAt(0)))]);
+
+/// The card grown for the downlink under the uplink, the charts lower.
+final _twoQueues = stageWideOfTwo.and(
+  Pose([
+    aqmQueueChart.at(Place.rect(aqmQueueChartAt(1))),
+    aqmDropChart.at(Place.rect(aqmDropChartAt(1))),
+  ]),
+);
+
+/// The downlink and its name on the grown card. They come in from a
+/// little below.
+final _downBelow = Pose([
+  farDownQueue.at(
+    RailPlace(
+      FarPlaces.down.head + const Offset(0, 16),
+      FarPlaces.down.pitch,
+    ).on(SkyStage.card),
+  ),
+  cardLabel.at(
+    LabelPlace(
+      FarPlaces.downLabel + const Offset(0, 16),
+      heading: 0,
+    ).on(SkyStage.card),
+  ),
+]);
+final _down = Pose([
+  farDownQueue.at(FarPlaces.down.on(SkyStage.card)),
+  cardLabel.at(
+    const LabelPlace(FarPlaces.downLabel, heading: 0).on(SkyStage.card),
+  ),
+]);
+
+/// How visible the uplink's graphs stay once the charts turn to the
+/// downlink: dimmed with the uplink, or gone.
+final _upGraphsAfter = Knob.number("upload graphs after", dimmedOpacity);
+
+/// The uplink tiles of the 1,000 packets the queue first grows to.
+const _thousand = 40;
+
+/// Four packets arrive for every one the narrow link sends: the paper's
+/// 140 Mbps against a link that starts near 30 Mbps. It plays fast, so
+/// the queue reaches 1,000 packets in a few seconds.
+const _pushed = Growing(until: _thousand, tempo: 24);
+
+/// The uplink's queue management keeps it between 100 and 400 packets. Its
+/// tiles stand for a quarter of the downlink's, so its moves play faster
+/// to carry packets at a like pace.
+const _managedUp = Managed(low: 4, high: 16, tempo: 6);
+
+/// The downlink fills with only the odd drop: the paper sees loss in up
+/// to a quarter of frames at downlink queues under 500. Drops pick up once
+/// the queue nears full.
+const _managedDown = Managed(low: 11, high: 14, tempo: 3);
+
+/// With the tap open, the link carries what arrives: one packet leaves
+/// for every one that comes, so the queues hold and nothing drops.
+const _carried = Steady(tempo: 3);
+
+/// Scene 8: the uplink queue should fill, but Starlink keeps it short by
+/// dropping packets on purpose, more often the fuller it gets.
+///
+/// It plays on the stage as the scene before leaves it: the download queue
+/// and the rate chart leave, the upload queue takes the card and turns out
+/// to be much longer, and the queue chart comes in.
+///
+/// Follows the paper's §4.3 (Figures 5 and 7): the uplink queue grows to
+/// about 1,000 packets under a sender that exceeds the link, then falls
+/// below 500 while the sender keeps pushing; the share of frames with a
+/// drop rises with the queue length. Drops leave at the front, as CoDel's
+/// do on dequeue, which the paper finds consistent with Starlink's head
+/// drop. The downlink lets its queue come close to full.
+///
+/// Its charts follow the queues on screen: orange for the uplink, then,
+/// once the downlink comes, the uplink and its graphs fade back and blue
+/// graphs follow the downlink.
+class AqmSlide extends Slide {
+  const AqmSlide();
+
+  @override
+  String get label => "Starlink drops packets on purpose";
+
+  /// Its queues play on between clicks while the presenter talks.
+  @override
+  bool get movesWhileWaiting => true;
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    ref.plan(const Duration(seconds: 12));
+    ref.say(
+      "Let's check. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
+    );
+    final up = farUpQueue;
+    final down = farDownQueue;
+
+    // The queue chart comes on where the rate chart stands, and takes
+    // over as everything the scene does not keep leaves. Then the uplink's
+    // long rail takes over from the short one, and the stage zooms out
+    // over it.
+    yield* ref(
+      [
+        aqmQueueChart.fadeIn(duration: Duration.zero),
+        [
+          sky,
+          satellite,
+          skyCard,
+          uploadLabel,
+          nearUpQueue,
+          cornerChart,
+          questionRow,
+          aqmQueueChart,
+        ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
+        uploadTap.label(0, 400.ms),
+        [
+          [
+            nearUpQueue.leave(duration: Duration.zero),
+            up.fadeIn(duration: Duration.zero),
+          ].all(),
+          _whole(1800.ms),
+        ].sequence().delayed(500.ms),
+      ].all(),
+    );
+
+    ref.set(up.traffic, _pushed);
+    // The level shows as the queue reaches it, also while the step waits.
+    yield ref.loopScript(() sync* {
+      yield* ref.waitUntil(() => up.holds(ref, _thousand));
+      yield* ref(aqmThousand(1, 900.ms, curve: Curves.easeOut));
+    }, times: 1);
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 10));
+    ref.say(
+      "If the only limit were the size of the queue, you'd expect it to keep growing until it's full.",
+    );
+
+    // A click before the queue reached 1,000 lets it get there first. The
+    // ghost leaves from where the chart line stands then.
+    yield* ref.waitUntil(() => up.holds(ref, _thousand) && aqmChartRests(ref));
+    ref.set(aqmThousand, 1.0);
+    final now = ref.read(aqmTime);
+    ref.set(aqmGhostFrom, Offset(now, ref.read(aqmUpTrace).valueAt(now)));
+    yield* ref(aqmGhost(1, 2600.ms, curve: Curves.easeInOut));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 10));
+    ref.say(
+      "But it doesn't. It shrinks again, to under 500, even though we're still sending way too much.",
+    );
+
+    ref.set(up.traffic, _managedUp);
+    yield* ref(aqmHalf(1, 800.ms, curve: Curves.easeOut).delayed(1800.ms));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 11));
+    ref.say(
+      "So something is throwing packets away on purpose. And the fuller the queue gets, the more it throws away.",
+    );
+
+    // The view zooms in on the front of the queue, where the drops are,
+    // while the chart makes room for the drop chart.
+    yield* ref(
+      [
+        _front(1500.ms),
+        _twoCharts(900.ms),
+        aqmChartZoom(1, 900.ms, curve: Curves.easeInOutCubic),
+        aqmDropChart.fadeIn(duration: 900.ms),
+      ].all(),
+    );
+    yield* ref(aqmUpCurve(1, 1100.ms, curve: Curves.easeInOut));
+    yield* ref(aqmUpDot(1, 400.ms, curve: Curves.easeOut));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 12));
+    ref.say(
+      "That's called active queue management. Think RED, or CoDel. And Starlink has confirmed they run their own version of it.",
+    );
+
+    yield* ref(
+      [
+        aqmLabel.fadeIn(duration: 600.ms, curve: Curves.easeOut),
+        aqmLabel.to(Place.rect(_aqmLabelAt), 600.ms, curve: Curves.easeOut),
+      ].all(),
+    );
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 13));
+    ref.say(
+      "The downlink does it too, just more gently. There, the queue gets almost full before the drops really kick in.",
+    );
+
+    // The card grows for the downlink while the uplink and its graphs fade
+    // back and the charts make room for the downlink's numbers. The
+    // downlink only shows once the card has grown enough to hold it.
+    yield* ref(_downBelow(Duration.zero));
+    yield* ref(
+      [
+        _twoQueues(1100.ms),
+        up.presence(dimmedOpacity, 900.ms, curve: Curves.easeInOut),
+        aqmUpGraphs(ref.read(_upGraphsAfter), 900.ms, curve: Curves.easeInOut),
+        aqmToDownlink(1, 1100.ms, curve: Curves.easeInOut),
+        [
+          down.fadeIn(duration: 590.ms, curve: Curves.easeOut),
+          cardLabel.fadeIn(duration: 590.ms, curve: Curves.easeOut),
+          _down(590.ms, curve: Curves.easeOut),
+        ].all().delayed(510.ms),
+      ].all(),
+    );
+    ref.set(down.traffic, _managedDown);
+    // The downlink's curve draws while its queue fills, and its dot rides
+    // up it with the queue.
+    yield* ref(aqmDownCurve(1, 1100.ms, curve: Curves.easeInOut));
+    yield* ref(aqmDownDot(1, 400.ms, curve: Curves.easeOut));
+    // It breathes from here on without a rest, so the step waits for its
+    // packets only.
+    yield* ref.waitUntil(
+      () => ref.read(down.stage.queue).packets.length >= _managedDown.low,
+    );
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 12));
+    ref.say(
+      "And that's our second strange thing. While the tap is still narrow, the queue fills up and packets get dropped. Then the tap opens, and the drops die down.",
+    );
+
+    // The drops go on while the note recalls the narrow tap, and die down
+    // as the taps open.
+    yield* ref.waitFor(4500.ms);
+    ref
+      ..set(up.traffic, _carried)
+      ..set(down.traffic, _carried);
+    yield* ref(
+      [
+        aqmUpRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
+        aqmDownRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
+        uploadTap.rate(60, 2400.ms, curve: Curves.easeInOut),
+        farDownTap.rate(340, 2400.ms, curve: Curves.easeInOut),
+      ].all(),
+    );
+    // Marker 2 of the one second chart is the spike this scene explains.
+    yield* ref(cornerChartChecks[1](1, 600.ms, curve: Curves.easeOut));
+    yield* ref.waitForInput();
+  }
+}
+
+/// "AQM" with the schemes it stands for.
+class _AqmLabel extends StatelessWidget {
+  const _AqmLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final slide = context.slide;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            "AQM",
+            style: slide.caption.copyWith(
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
+              color: slide.ink,
+            ),
+          ),
+          Text(
+            "RED, CoDel, …",
+            style: slide.code.copyWith(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: slide.muted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The rate [tap] gets now, in the bottom right corner of its box.
+class _TapRate extends ConsumerWidget {
+  const _TapRate(this.tap);
+
+  final Tap tap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final slide = context.slide;
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Text(
+        "${ref.watch(tap.rate).round()} Mbps",
+        style: slide.code.copyWith(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: slide.ink,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}

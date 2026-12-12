@@ -1,0 +1,664 @@
+import "dart:convert";
+import "dart:io";
+import "dart:math";
+import "dart:typed_data";
+import "dart:ui" as ui;
+
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_test/src/fonts.dart";
+import "package:presentor_test/src/lint.dart";
+import "package:presentor_test/src/moment.dart";
+import "package:presentor_test/src/probe.dart";
+import "package:presentor_test/src/take.dart";
+
+/// The Flutter side of the `deck` command: renders and inspects the slides
+/// of [decks] headless, as one request asks, and writes what it found into
+/// the request's output folder.
+///
+/// The command line front, `presentor deck`, writes the request as JSON,
+/// generates a test file that calls this with every deck it can show, and
+/// runs it with `flutter test`, passing the request's path as the
+/// `DECK_TOOL_REQUEST` define. Each run writes `report.txt`, for people and
+/// agents to read, and `report.json`, next to the pictures it made.
+///
+/// Call it from the `main` of a test file.
+void runDeckTool(Map<String, Deck> decks) {
+  // The request is chosen per run, by the command that starts the test.
+  // ignore: do_not_use_environment
+  const path = String.fromEnvironment("DECK_TOOL_REQUEST");
+  setUpAll(loadAppFonts);
+  testWidgets("deck tool", timeout: Timeout.none, (tester) async {
+    if (path.isEmpty) {
+      throw StateError("Run this with --dart-define=DECK_TOOL_REQUEST=<file>");
+    }
+    final request = DeckRequest.fromJson(
+      jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>,
+    );
+    final deck =
+        decks[request.deck!] ??
+        (throw ArgumentError(
+          'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
+        ));
+    final out = Directory(request.out!)..createSync(recursive: true);
+    final report = await _DeckTool(tester, deck, request, out).run();
+    File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
+    File("${out.path}/report.json").writeAsStringSync(
+      const JsonEncoder.withIndent("  ").convert(report.json),
+    );
+  });
+}
+
+/// A deck made of whatever a sketch file declares as its `sketch`: a [Deck],
+/// a [Slide] or a list of slides, for `deck <command> --sketch <file>`.
+Deck sketchDeck(Object? sketch) => switch (sketch) {
+  final Deck deck => deck,
+  final Slide slide => Deck(title: "Sketch", slides: [slide]),
+  final List<Slide> slides => Deck(title: "Sketch", slides: slides),
+  _ => throw ArgumentError(
+    "A sketch file declares `sketch` as a Deck, a Slide or a List<Slide>, "
+    "not ${sketch.runtimeType}",
+  ),
+};
+
+class _Report {
+  _Report(this.text, this.json);
+
+  final String text;
+  final Map<String, Object?> json;
+}
+
+class _DeckTool {
+  _DeckTool(this.tester, this.deck, this.request, this.out);
+
+  final WidgetTester tester;
+  final Deck deck;
+  final DeckRequest request;
+  final Directory out;
+
+  late final List<int> _slides = switch (request.slides) {
+    null => List.generate(deck.slides.length, (index) => index),
+    final slides => [for (final slide in slides) ..._find(slide)],
+  };
+
+  Iterable<int> _find(Object slide) {
+    if (slide case final int index) {
+      if (index < 0 || index >= deck.slides.length) {
+        throw ArgumentError(
+          "Slide ${index + 1} is not in ${deck.title}, "
+          "which has ${deck.slides.length} slides",
+        );
+      }
+      return [index];
+    }
+    final wanted = "$slide".toLowerCase();
+    final found = [
+      for (var index = 0; index < deck.slides.length; index++)
+        if (_slideName(index).toLowerCase().contains(wanted)) index,
+    ];
+    if (found.isEmpty) {
+      throw ArgumentError('No slide of ${deck.title} is called "$slide"');
+    }
+    return found;
+  }
+
+  Future<_Report> run() async {
+    final report = switch (request.command) {
+      DeckCommand.list => _list(),
+      DeckCommand.shoot => await _shoot(),
+      DeckCommand.lint => await _lint(),
+      DeckCommand.probe => await _probe(),
+      DeckCommand.script => await _script(),
+      DeckCommand.handout => await _handout(),
+    };
+    return _withUnreadKnobs(report);
+  }
+
+  /// The names of the knobs the slides read while they were shown, to tell
+  /// a knob that was set but means nothing to these slides.
+  final _knobsRead = <String>{};
+
+  /// Whether this run can tell which knobs the slides read: commands that
+  /// show slides can, the ones that only play their scripts cannot.
+  bool get _knowsKnobs => switch (request.command) {
+    DeckCommand.shoot || DeckCommand.lint || DeckCommand.probe => true,
+    DeckCommand.list || DeckCommand.script || DeckCommand.handout => false,
+  };
+
+  void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
+
+  /// Adds a warning for every set knob no slide read, so a misspelt knob
+  /// does not look like a knob that changes nothing; a shoot that compares
+  /// the values of such a knob fails, since its columns would all be the
+  /// same picture.
+  _Report _withUnreadKnobs(_Report report) {
+    if (!_knowsKnobs) return report;
+    if (request.vary case (
+      :final knob,
+      values: _,
+    ) when !_knobsRead.contains(knob)) {
+      throw ArgumentError(
+        'No slide shown reads the knob "$knob", so all its values look the '
+        "same; knobs read: ${_knobsRead.isEmpty ? "none" : _knobsRead.join(", ")}",
+      );
+    }
+    final unread = [
+      for (final knob in request.knobs.keys)
+        if (!_knobsRead.contains(knob)) knob,
+    ];
+    if (unread.isEmpty) return report;
+    final warning =
+        "warning: no slide shown reads the knob ${unread.join(", ")}; knobs "
+        "read: ${_knobsRead.isEmpty ? "none" : _knobsRead.join(", ")}";
+    return _Report("$warning\n${report.text}", {
+      ...report.json,
+      "unreadKnobs": unread,
+    });
+  }
+
+  /// The deck played through with the knobs of the request, for every
+  /// command and take that shows it with those knobs.
+  late final Playthrough _play = _playWith(request.knobs);
+
+  /// The deck played through with [knobs], with next pressed [hold] after
+  /// every stage came to rest, the time every command looks past it. So a
+  /// stage starts from the last moment of the stage before that a film or a
+  /// sheet shows, with every clock and loop where it was.
+  Playthrough _playWith(Map<String, Object?> knobs) =>
+      Playthrough(deck.slides, knobs: knobs, hold: request.hold);
+
+  _Report _list() {
+    final lines = ["${deck.title}: ${deck.slides.length} slides"];
+    final slides = <Map<String, Object?>>[];
+    for (var index = 0; index < deck.slides.length; index++) {
+      final steps = _play.steps(index);
+      final name = _slideName(index);
+      final stages = steps.length == 1 ? "1 stage" : "${steps.length} stages";
+      lines.add("${"${index + 1}".padLeft(3)}  $name  ($stages)");
+      slides.add({"slide": index + 1, "name": name, "stages": steps.length});
+    }
+    return _Report(lines.join("\n"), {"deck": deck.title, "slides": slides});
+  }
+
+  String _slideName(int index) {
+    final slide = deck.slides[index];
+    final type = "${slide.runtimeType}";
+    return switch (slide.label) {
+      final label? => "$label [$type]",
+      null => type,
+    };
+  }
+
+  List<Brightness> get _themes => [
+    for (final theme in request.themes) Brightness.values.byName(theme),
+  ];
+
+  /// The selected stages of [take] that it has.
+  List<int> _stages(Take take) =>
+      request.stages?.where((stage) => stage < take.script.length).toList() ??
+      List.generate(take.script.length, (stage) => stage);
+
+  /// The moments to show of each selected stage of [take].
+  List<Moment> _moments(Take take, {bool film = false}) => [
+    for (final stage in _stages(take))
+      for (final time in _momentsOf(take.script[stage].duration, film: film))
+        Moment(stage, time),
+  ];
+
+  List<Duration> _momentsOf(Duration end, {required bool film}) {
+    final step = film
+        ? Duration(microseconds: 1000000 ~/ request.fps)
+        : request.every;
+    if (step != null) {
+      return [
+        // On the frame grid, so each moment plays on from the last instead
+        // of playing the slide again from its start.
+        for (var time = Duration.zero; time <= end + request.hold; time += step)
+          Animator.onFrame(time),
+      ];
+    }
+    if (request.at.isNotEmpty) return request.at;
+    return [end];
+  }
+
+  /// The line a slide gets when it has none of the selected stages.
+  String _noStages(int slide, Take take) =>
+      "${_slideName(slide)}: none of the stages asked for; it has "
+      "${take.script.length}";
+
+  /// A contact sheet per slide and theme: rows of moments, or with a knob
+  /// to vary, one row per moment and one column per value.
+  Future<_Report> _shoot() async {
+    final lines = <String>[];
+    final files = <Map<String, Object?>>[];
+    final vary = request.vary;
+    final values = vary?.values ?? const [null];
+    for (final slide in _slides) {
+      for (final theme in _themes) {
+        final columns = <List<_Cell>>[];
+        Take? take;
+        for (final value in values) {
+          take = await tester.take(
+            deck,
+            slide,
+            brightness: theme,
+            playthrough: vary == null
+                ? _play
+                : _playWith({...request.knobs, vary.knob: value}),
+          );
+          final cells = <_Cell>[];
+          for (final moment in _moments(take)) {
+            await take.seek(stage: moment.stage, time: moment.time);
+            final label = vary == null
+                ? "$moment"
+                : "${vary.knob}=$value  $moment";
+            cells.add(_Cell(label, await take.png(scale: request.scale)));
+          }
+          _noteKnobs(take);
+          columns.add(cells);
+        }
+        if (columns.first.isEmpty) {
+          lines.add(_noStages(slide, take!));
+          continue;
+        }
+        final rows = vary == null
+            ? [
+                for (
+                  var row = 0;
+                  row < columns.single.length;
+                  row += _sheetColumns
+                )
+                  columns.single.sublist(
+                    row,
+                    min(row + _sheetColumns, columns.single.length),
+                  ),
+              ]
+            : [
+                for (var row = 0; row < columns.first.length; row++)
+                  [for (final column in columns) column[row]],
+              ];
+        final name = [
+          _file(slide),
+          theme.name,
+          if (vary != null) vary.knob,
+        ].join("_");
+        files.add(
+          _write(
+            "$name.png",
+            await _sheet(rows, theme),
+            slide: slide,
+            theme: theme,
+          ),
+        );
+        lines.add(
+          "${_slideName(slide)} ${theme.name}: ${columns.first.length} moments"
+          "${vary == null ? "" : ", ${vary.knob} = ${vary.values.join(", ")}"}",
+        );
+        if (request.film && vary == null) {
+          final frames = await _film(take!, "$name.frames");
+          files.add({
+            "frames": frames,
+            "slide": slide + 1,
+            "theme": theme.name,
+          });
+        }
+      }
+    }
+    lines.addAll([
+      for (final file in files)
+        if (file["path"] case final path?) "  $path",
+    ]);
+    return _Report(lines.join("\n"), {"files": files});
+  }
+
+  /// Renders every frame of the selected stages of [take] into [folder],
+  /// skipping frames that are already there, which only a resumed run
+  /// keeps, and returns the folder's path.
+  Future<String> _film(Take take, String folder) async {
+    final dir = Directory("${out.path}/$folder")..createSync(recursive: true);
+    for (final (index, moment) in _moments(take, film: true).indexed) {
+      final file = File("${dir.path}/f${"$index".padLeft(5, "0")}.png");
+      if (file.existsSync()) continue;
+      await take.seek(stage: moment.stage, time: moment.time);
+      final png = await take.png(scale: request.scale);
+      // Written under a temporary name first, so an interrupted run never
+      // leaves a half written frame that a resumed run would keep.
+      File("${file.path}.part")
+        ..writeAsBytesSync(png)
+        ..renameSync(file.path);
+    }
+    return dir.path;
+  }
+
+  Future<_Report> _lint() async {
+    final lines = <String>[];
+    final json = <Map<String, Object?>>[];
+    var problems = 0;
+    for (final slide in _slides) {
+      for (final theme in _themes) {
+        final take = await tester.take(
+          deck,
+          slide,
+          brightness: theme,
+          playthrough: _play,
+        );
+        final themed = _themes.length > 1 ? " ${theme.name}" : "";
+        if (_stages(take).isEmpty) {
+          lines.add("${"${slide + 1}".padLeft(3)}  ${_noStages(slide, take)}");
+          continue;
+        }
+        final findings = await take.lint(
+          during: request.during,
+          stages: request.stages,
+        );
+        _noteKnobs(take);
+        problems += findings
+            .where((finding) => finding.level == LintLevel.problem)
+            .length;
+        lines.add(
+          "${"${slide + 1}".padLeft(3)}  ${_slideName(slide)}$themed: "
+          "${findings.isEmpty ? "clean" : "${findings.length} findings"}",
+        );
+        for (final finding in findings) {
+          lines.add("       $finding");
+        }
+        json.add({
+          "slide": slide + 1,
+          "theme": theme.name,
+          "findings": [for (final finding in findings) finding.toJson()],
+        });
+      }
+    }
+    lines.add("$problems problems");
+    return _Report(lines.join("\n"), {"slides": json, "problems": problems});
+  }
+
+  Future<_Report> _probe() async {
+    final lines = <String>[];
+    final json = <Map<String, Object?>>[];
+    for (final slide in _slides) {
+      final take = await tester.take(deck, slide, playthrough: _play);
+      lines.add("${slide + 1}  ${_slideName(slide)}");
+      if (_stages(take).isEmpty) {
+        lines.add("  ${_noStages(slide, take)}");
+        continue;
+      }
+      if (request.at.isNotEmpty) {
+        final moments = <Map<String, Object?>>[];
+        for (final moment in _moments(take)) {
+          await take.seek(stage: moment.stage, time: moment.time);
+          final values = {
+            for (final MapEntry(:key, :value) in take.values.entries)
+              key: _jsonValue(value),
+          };
+          lines.add("  $moment: ${jsonEncode(values)}");
+          moments.add({...moment.toJson(), "values": values});
+        }
+        _noteKnobs(take);
+        json.add({"slide": slide + 1, "moments": moments});
+        continue;
+      }
+      final timeline = await take.timeline(
+        hold: request.hold,
+        stages: request.stages,
+      );
+      _noteKnobs(take);
+      final knobs = take.knobSettings;
+      lines
+        ..add(_indent(timeline.toText()))
+        ..addAll([for (final knob in knobs) "  knob $knob"]);
+      json.add({
+        "slide": slide + 1,
+        ...timeline.toJson(),
+        "knobs": [for (final knob in knobs) knob.toJson()],
+      });
+    }
+    return _Report(lines.join("\n"), {"slides": json});
+  }
+
+  Future<_Report> _script() async {
+    final history = switch (request.rehearsals) {
+      final path? when File(path).existsSync() => await tester.runAsync(
+        () => RehearsalFile(path).load(),
+      ),
+      _ => null,
+    };
+    final lines = <String>[
+      "| Step | Slide | Says | Moves | Animates | Plan | Rehearsed | Flags |",
+      "|---|---|---|---|---|---|---|---|",
+    ];
+    final steps = <Map<String, Object?>>[];
+    var planned = Duration.zero;
+    var animates = Duration.zero;
+    for (var index = 0; index < deck.slides.length; index++) {
+      if (!_slides.contains(index)) continue;
+      final script = _play.steps(index);
+      for (final (stage, step) in script.indexed) {
+        final usually = history?.usually(deck.slides.stepKey(index, stage));
+        final flags = [
+          if (step.planned == null) "no plan",
+          if (step.planned case final plan? when step.duration > plan)
+            "animates past plan",
+          if (step.notes.isEmpty) "says nothing",
+          if (step.moves.isEmpty) "moves nothing",
+          if (step.plants.isNotEmpty) "plants ${step.plants.join(", ")}",
+          if (step.payoffs.isNotEmpty) "pays ${step.payoffs.join(", ")}",
+        ];
+        planned += step.planned ?? Duration.zero;
+        animates += step.duration;
+        final says = step.notes.map((note) => note.text).join(" ");
+        lines.add(
+          "| ${index + 1}.${stage + 1} | ${deck.slides[index].label ?? deck.slides[index].runtimeType} "
+          "| ${_short(says, 60)} | ${_short(step.moves.join(", "), 40)} "
+          "| ${formatSeconds(step.duration)} "
+          "| ${_clock(step.planned)} | ${_clock(usually)} | ${flags.join("; ")} |",
+        );
+        steps.add({
+          "step": "${index + 1}.${stage + 1}",
+          "says": says,
+          "moves": step.moves,
+          "animatesMs": step.duration.inMilliseconds,
+          "plannedMs": ?step.planned?.inMilliseconds,
+          "rehearsedMs": ?usually?.inMilliseconds,
+          "flags": flags,
+        });
+      }
+    }
+    lines.add(
+      "\nPlanned ${_clock(planned)} of ${_clock(deck.plannedDuration)}; "
+      "animation alone ${_clock(animates)}",
+    );
+    final threads = deck.threads(playthrough: _play);
+    if (threads.isNotEmpty) lines.add("\nThreads");
+    for (final thread in threads) {
+      final problem = switch (thread.problem) {
+        ThreadProblem.neverPaidOff => "  NEVER PAID OFF",
+        ThreadProblem.neverPlanted => "  NEVER PLANTED",
+        ThreadProblem.paidOffFirst => "  PAID OFF BEFORE IT IS PLANTED",
+        null => "",
+      };
+      lines.add(
+        "  ${thread.name}: planted ${thread.plants.join(", ")}"
+        "${thread.payoffs.isEmpty ? "" : ", paid off ${thread.payoffs.join(", ")}"}$problem",
+      );
+    }
+    return _Report(lines.join("\n"), {
+      "steps": steps,
+      "plannedMs": planned.inMilliseconds,
+      "threads": [
+        for (final thread in threads)
+          {
+            "name": thread.name,
+            "plants": [for (final place in thread.plants) "$place"],
+            "payoffs": [for (final place in thread.payoffs) "$place"],
+            "problem": ?thread.problem?.name,
+          },
+      ],
+    });
+  }
+
+  /// The handout the launcher's Export handout saves, made by the same
+  /// [HandoutRenderer]: one page per break point, written into the output
+  /// folder, with the PDF's path on the last line.
+  Future<_Report> _handout() async {
+    tester.view
+      ..physicalSize = deck.canvasSize
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SavedHandout? saved;
+    Object? failed;
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: HandoutRenderer(
+          deck: deck,
+          folder: out,
+          brightness: _themes.single,
+          pixelRatio: request.scale,
+          onSaved: (handout) => saved = handout,
+          onFailed: (error) => failed = error,
+        ),
+      ),
+    );
+    // The renderer writes files and compresses pages for real, so real time
+    // passes between frames until it is done.
+    while (saved == null) {
+      if (failed case final error?) throw StateError("$error");
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final (:pdf, :pages, :placeholders) = saved!;
+    final missing = [for (final slide in placeholders) slide + 1];
+    return _Report(
+      [
+        "${deck.title}: ${pages.length} pages, one per break point",
+        if (missing.isNotEmpty)
+          "placeholder pages (live content or a slide that failed to build): "
+              "slides ${missing.join(", ")}",
+        pdf.path,
+      ].join("\n"),
+      {
+        "pdf": pdf.path,
+        "pages": [for (final page in pages) page.path],
+        "placeholders": missing,
+      },
+    );
+  }
+
+  Map<String, Object?> _write(
+    String name,
+    Uint8List png, {
+    required int slide,
+    required Brightness theme,
+  }) {
+    final file = File("${out.path}/$name")..writeAsBytesSync(png);
+    return {"path": file.path, "slide": slide + 1, "theme": theme.name};
+  }
+
+  String _file(int slide) =>
+      "${"${slide + 1}".padLeft(2, "0")}_${_snake("${deck.slides[slide].runtimeType}")}";
+
+  /// Lays [rows] of pictures out in a grid, each with its label above it,
+  /// on the background of [theme].
+  Future<Uint8List> _sheet(List<List<_Cell>> rows, Brightness theme) async {
+    final result = await tester.runAsync(() async {
+      final images = [
+        for (final row in rows)
+          [for (final cell in row) await _decode(cell.png)],
+      ];
+      final cellWidth = images
+          .expand((row) => row)
+          .map((image) => image.width)
+          .reduce(max);
+      final cellHeight = images
+          .expand((row) => row)
+          .map((image) => image.height)
+          .reduce(max);
+      const gap = 16.0;
+      const label = 28.0;
+      final columns = rows.map((row) => row.length).reduce(max);
+      final width = columns * (cellWidth + gap) + gap;
+      final height = rows.length * (cellHeight + label + gap) + gap;
+      final dark = theme == Brightness.dark;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)
+        ..drawRect(
+          Rect.fromLTWH(0, 0, width, height),
+          Paint()
+            ..color = dark ? const Color(0xFF15171C) : const Color(0xFFE9EBF0),
+        );
+      for (final (r, row) in images.indexed) {
+        for (final (c, image) in row.indexed) {
+          final left = gap + c * (cellWidth + gap);
+          final top = gap + r * (cellHeight + label + gap);
+          TextPainter(
+              text: TextSpan(
+                text: rows[r][c].label,
+                style: TextStyle(
+                  fontFamily: "AtkinsonHyperlegibleMono",
+                  package: "presentor",
+                  fontSize: 16,
+                  color: dark
+                      ? const Color(0xFFDDE1E8)
+                      : const Color(0xFF30343C),
+                ),
+              ),
+              textDirection: TextDirection.ltr,
+            )
+            ..layout(maxWidth: cellWidth.toDouble())
+            ..paint(canvas, Offset(left, top + 4));
+          canvas.drawImage(image, Offset(left, top + label), Paint());
+        }
+      }
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width.round(), height.round());
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data!.buffer.asUint8List();
+    });
+    return result!;
+  }
+
+  static Future<ui.Image> _decode(Uint8List png) async {
+    final codec = await ui.instantiateImageCodec(png);
+    return (await codec.getNextFrame()).image;
+  }
+}
+
+/// How many moments a contact sheet shows side by side.
+const _sheetColumns = 4;
+
+class _Cell {
+  const _Cell(this.label, this.png);
+
+  final String label;
+  final Uint8List png;
+}
+
+String _clock(Duration? time) {
+  if (time == null) return "-";
+  final seconds = time.inSeconds;
+  return "${seconds ~/ 60}:${"${seconds % 60}".padLeft(2, "0")}";
+}
+
+String _short(String text, int length) {
+  final line = text.replaceAll("\n", " ").replaceAll("|", "/");
+  return line.length <= length ? line : "${line.substring(0, length - 3)}...";
+}
+
+String _snake(String type) => type
+    .replaceAll(RegExp("^_"), "")
+    .replaceAllMapped(RegExp("(?<=[a-z0-9])([A-Z])"), (match) => "_${match[0]}")
+    .toLowerCase();
+
+String _indent(String text) =>
+    text.split("\n").map((line) => "  $line").join("\n");
+
+Object? _jsonValue(Object? value) => switch (value) {
+  null || bool() || int() || String() => value,
+  final double number => double.parse(number.toStringAsFixed(4)),
+  _ => value.toString(),
+};

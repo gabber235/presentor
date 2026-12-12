@@ -1,0 +1,403 @@
+import "dart:math";
+
+import "package:clock/clock.dart";
+import "package:flutter/foundation.dart";
+import "package:presentor/presentor.dart";
+
+/// Shows a deck as one script over one world: the [signals] hold the world,
+/// every slide is a chapter of the script, and a position is a chapter, a
+/// stage and a time.
+///
+/// Playing on, as [tick] and [nextStage] do, carries the world from one
+/// chapter into the next. Landing anywhere else, as [jumpTo] and going back
+/// do, starts from the world the [playthrough] has at the start of that
+/// chapter, so every way of reaching a position shows the same world.
+class Presentor with ChangeNotifier {
+  /// Creates a presentor that shows [slides], beginning at [start].
+  ///
+  /// Its [talkClock] counts by [clock], by default the clock of the zone.
+  /// With [autoplay] it presses next by itself.
+  /// The deck starts from the world [signals] hold now. Presentors that show the same deck next to each other, such as the
+  /// thumbnails of an overview, share one [playthrough] so the deck is
+  /// played through only once.
+  Presentor({
+    required this.signals,
+    required this.slides,
+    PresentationPosition start = PresentationPosition.start,
+    Clock? clock,
+    Playthrough? playthrough,
+    this.autoplay,
+  }) : assert(slides.isNotEmpty, "slides must not be empty"),
+       playthrough =
+           playthrough ??
+           Playthrough(slides, knobs: signals.knobs, start: signals.clone()) {
+    assert(
+      identical(this.playthrough.slides, slides),
+      "the playthrough must play the slides that are shown",
+    );
+    signals.activity.addListener(wake);
+    if (start != PresentationPosition.start) {
+      jumpTo(start);
+    } else {
+      _begin(0);
+    }
+    talkClock = TalkClock(this, clock: clock);
+  }
+
+  /// How long the talk has been going, from the first move on.
+  late final TalkClock talkClock;
+
+  /// Presses next by itself once a stage has been up for its plan, or
+  /// `null` when only the presenter moves on. While set, the presentation
+  /// keeps ticking, since time alone moves it on.
+  final Autoplay? autoplay;
+
+  /// The values of every signal, the world the slides show.
+  final Signals signals;
+
+  /// The slides of the deck, in order.
+  final List<Slide> slides;
+
+  /// The deck played through from its start: the world every chapter
+  /// starts from, and the notes and timing of every stage.
+  final Playthrough playthrough;
+
+  int _currentSlideIndex = 0;
+  Duration _elapsed = Duration.zero;
+
+  /// The index of the slide being presented, from 0.
+  int get currentSlideIndex => _currentSlideIndex;
+
+  /// The real time the presentation has been running, from its ticker.
+  ///
+  /// Unlike animation time this does not jump when stages are skipped or
+  /// replayed.
+  Duration get elapsed => _elapsed;
+
+  /// How long the current stage has played since next was pressed for it,
+  /// as [Animator.stageTime].
+  Duration get stageTime => _activeAnimator?.stageTime ?? Duration.zero;
+
+  final _position = ValueNotifier(PresentationPosition.start);
+
+  final _awake = ValueNotifier(true);
+  bool _resuming = false;
+  int _keptAwake = 0;
+
+  /// Whether the presentation needs a [tick] every frame.
+  ///
+  /// Turns false after a tick once nothing on screen changes by itself: the
+  /// animation waits for the presenter or has ended, nothing plays next to
+  /// it, no [ClockSignal] runs, no computed signal such as a countdown is
+  /// watched and nothing called [keepAwake]. Navigating, writing a signal, watching one or
+  /// [wake] turn it true again.
+  ValueListenable<bool> get awake => _awake;
+
+  /// Asks for a [tick] from the next frame on, after something besides the
+  /// animation changed what the slides show, such as their layout.
+  ///
+  /// The first tick after resting does not play the time spent resting.
+  void wake() {
+    if (_awake.value) return;
+    _resuming = true;
+    _awake.value = true;
+  }
+
+  /// Keeps the presentation ticking every frame until the returned callback
+  /// is called, for something that shows [elapsed].
+  VoidCallback keepAwake() {
+    _keptAwake++;
+    wake();
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _keptAwake--;
+    };
+  }
+
+  bool get _isSettled =>
+      autoplay == null &&
+      _keptAwake == 0 &&
+      (_activeAnimator?.isSettled(signals) ?? true) &&
+      !signals.hasWatchedComputedSignals;
+
+  /// The slide and stage that are shown, updated after every navigation.
+  ValueListenable<PresentationPosition> get position => _position;
+
+  void _updatePosition() {
+    _position.value = PresentationPosition(
+      _currentSlideIndex,
+      _activeAnimator?.stage ?? 0,
+    );
+  }
+
+  final _animators = <int, Animator>{};
+
+  /// The random choices of the chapter being played, seeded per chapter so
+  /// playing a chapter again makes the choices it made before.
+  Random _random = Playthrough.randomFor(0);
+
+  /// The moment of the stage shown by the last [jumpTo] with a time, while
+  /// nothing has played since.
+  Duration? _soughtTime;
+
+  R _seeded<R>(R Function() body) => withRandom(_random, body);
+
+  /// Starts chapter [index] on the world as it stands; its script turns its
+  /// page in as its first move.
+  Animator _begin(int index) {
+    _unplayedStage = null;
+    _random = Playthrough.randomFor(index);
+    return _animators[index] = playthrough.animatorFor(
+      index,
+      start: () => playthrough.worldAt(index),
+    );
+  }
+
+  /// Puts the world back to the start of chapter [index] and returns its
+  /// animation, ready to play again from its first stage.
+  Animator _rewind(int index) {
+    _unplayedStage = null;
+    final animator = _animators[index] ?? _begin(index);
+    _random = Playthrough.randomFor(index);
+    animator.restart(_refFor(animator));
+    return animator;
+  }
+
+  /// The stage a [jumpTo] without a time showed from the world the
+  /// [playthrough] keeps, while the slide's animation has not played to it.
+  ///
+  /// Only playing on needs the animation; a view that just looks, such as a
+  /// thumbnail, never does, so it is played on first use.
+  int? _unplayedStage;
+
+  Animator? get _activeAnimator {
+    if (_currentSlideIndex < 0) return null;
+    if (_currentSlideIndex >= slides.length) return null;
+    if (_unplayedStage case final stage?) {
+      _unplayedStage = null;
+      final animator = _rewind(_currentSlideIndex);
+      _seeded(() => animator.skipTo(_refFor(animator), stage));
+    }
+    return _animators[_currentSlideIndex];
+  }
+
+  /// The slide being presented, or `null` when the index is out of range.
+  Slide? get currentSlide {
+    if (currentSlideIndex < 0) return null;
+    if (currentSlideIndex >= slides.length) return null;
+    return slides[currentSlideIndex];
+  }
+
+  /// What the active animation reads and writes through.
+  AnimationRef get animationRef => _refFor(_activeAnimator!);
+
+  AnimationRef _refFor(Animator animator) =>
+      AnimationRef(signals: signals, presentor: this, animator: animator);
+
+  /// Advances the active slide's animation to [elapsed], and updates
+  /// [awake].
+  ///
+  /// When the animation finishes after the presenter has moved past at least
+  /// one stage of the slide (an exit animation), the presentation continues
+  /// with the next slide. A slide that finishes without any stage stays on
+  /// screen until the next [nextStage].
+  void tick(Duration elapsed) {
+    final deltaTime = _resuming ? Duration.zero : elapsed - _elapsed;
+    _resuming = false;
+    _elapsed = elapsed;
+    _soughtTime = null;
+    _play(deltaTime);
+    _playOnByItself();
+    _awake.value = !_isSettled;
+  }
+
+  /// Presses next for [autoplay] once the stage shown waits for input and
+  /// has been up for its plan; after the last stage of the deck it starts
+  /// over when [Autoplay.loop] is set.
+  void _playOnByItself() {
+    final autoplay = this.autoplay;
+    if (autoplay == null) return;
+    final animator = _activeAnimator;
+    if (animator == null) {
+      if (autoplay.loop) _startOver();
+      return;
+    }
+    if (!animator.waitsForInput) return;
+    final steps = playthrough.steps(_currentSlideIndex);
+    final step = steps[min(animator.stage, steps.length - 1)];
+    if (animator.stageTime < autoplay.durationOf(step.planned)) return;
+    final last =
+        _currentSlideIndex == slides.length - 1 &&
+        animator.stage >= steps.length - 1;
+    if (!last) {
+      nextStage();
+    } else if (autoplay.loop) {
+      _startOver();
+    }
+  }
+
+  /// Plays the deck again from its first slide, on the world it starts
+  /// from, as when it was opened.
+  void _startOver() {
+    _currentSlideIndex = 0;
+    _animators.clear();
+    _soughtTime = null;
+    signals.patchAll(playthrough.worldAt(0));
+    _begin(0);
+    _play(Duration.zero);
+    _updatePosition();
+    notifyListeners();
+  }
+
+  void _play(Duration deltaTime) {
+    final animator = _activeAnimator;
+    if (animator == null) return;
+
+    final result = _seeded(() => animator.tick(_refFor(animator), deltaTime));
+    if (result is! Finished || animator.stage == 0) return;
+    _nextSlide();
+  }
+
+  /// Shows [target] at once, as if next had been pressed from the start of
+  /// the deck, [Playthrough.hold] after every stage came to rest, until it
+  /// was reached.
+  ///
+  /// With a [time], it shows the stage that long after next was pressed for
+  /// it, mid animation, with anything that keeps running next to the script
+  /// played on to [time]. When only the time grows within the stage shown
+  /// by the last jump, it plays on from there instead of from the start of
+  /// the slide, so a film costs a frame per frame.
+  ///
+  /// The slide index is clamped to the slides, and a stage past the end of
+  /// the slide stops at its last stage.
+  void jumpTo(PresentationPosition target, {Duration? time}) {
+    final slide = target.slide.clamp(0, slides.length - 1);
+    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
+
+    if (time == null) {
+      // The world at the end of a stage is kept by the playthrough, so the
+      // slide shows at once; its animation plays to the stage when it is
+      // first needed.
+      _currentSlideIndex = slide;
+      _animators.clear();
+      _unplayedStage = stage;
+      _soughtTime = null;
+      signals.patchAll(playthrough.worldAtEndOf(slide, stage));
+      _position.value = PresentationPosition(slide, stage);
+      wake();
+      notifyListeners();
+      return;
+    }
+
+    if (_playsOnFrom(slide, stage, time)) {
+      final animator = _activeAnimator!;
+      _seeded(() => animator.playOn(_refFor(animator), time));
+    } else {
+      _currentSlideIndex = slide;
+      _animators.removeWhere((index, _) => index != slide);
+      final animator = _rewind(slide);
+      _seeded(() => animator.seek(_refFor(animator), stage: stage, time: time));
+    }
+    _soughtTime = time;
+
+    _updatePosition();
+    wake();
+    notifyListeners();
+  }
+
+  /// Whether [time] in [stage] of [slide] is reached by playing on from the
+  /// moment shown: a later moment of the stage the last [jumpTo] showed.
+  ///
+  /// It plays on only between moments on the animator's frame grid
+  /// ([Animator.onFrame]): a moment off the grid ends with a shorter frame
+  /// that a play from the start never has, and steps that take one frame
+  /// each would then run faster.
+  bool _playsOnFrom(int slide, int stage, Duration time) {
+    final shown = _soughtTime;
+    return shown != null &&
+        slide == _currentSlideIndex &&
+        stage == _activeAnimator?.stage &&
+        shown <= time &&
+        Animator.onFrame(shown) == shown &&
+        Animator.onFrame(time) == time;
+  }
+
+  /// Moves to the next slide, or to the end of the presentation after the
+  /// last slide. Does nothing once the end has been reached.
+  void nextSlide() {
+    _nextSlide();
+    wake();
+  }
+
+  void _nextSlide() {
+    if (_currentSlideIndex >= slides.length) return;
+    _currentSlideIndex++;
+
+    if (currentSlide != null) _begin(currentSlideIndex);
+    _soughtTime = null;
+
+    _play(Duration.zero);
+    _updatePosition();
+    notifyListeners();
+  }
+
+  /// Moves back to the previous slide and shows it at its last stage.
+  void previousSlide({bool tick = true}) {
+    if (_currentSlideIndex == 0) return;
+    _currentSlideIndex = min(_currentSlideIndex, slides.length) - 1;
+
+    _animators.removeWhere((index, _) => index > _currentSlideIndex);
+    _showLastStage(_currentSlideIndex);
+
+    if (tick) _play(Duration.zero);
+    _updatePosition();
+    wake();
+    notifyListeners();
+  }
+
+  void _showLastStage(int index) {
+    _soughtTime = null;
+    final animator = _rewind(index);
+    _seeded(() => animator.skipToLastStage(_refFor(animator)));
+  }
+
+  /// Moves to the next stage, or to the next slide after the last stage.
+  void nextStage() {
+    final animator = _activeAnimator;
+    if (animator == null) return;
+    _soughtTime = null;
+    if (_seeded(() => animator.nextStage(_refFor(animator)))) {
+      _updatePosition();
+      wake();
+      return;
+    }
+
+    nextSlide();
+  }
+
+  /// Moves back one stage, or to the last stage of the slide before.
+  void previousStage() {
+    final animator = _activeAnimator;
+    _soughtTime = null;
+    if (animator != null) _random = Playthrough.randomFor(_currentSlideIndex);
+    if (animator != null &&
+        _seeded(() => animator.previousStage(_refFor(animator)))) {
+      _updatePosition();
+      wake();
+      return;
+    }
+
+    previousSlide();
+  }
+
+  @override
+  void dispose() {
+    talkClock.dispose();
+    signals.activity.removeListener(wake);
+    _position.dispose();
+    _awake.dispose();
+    super.dispose();
+  }
+}

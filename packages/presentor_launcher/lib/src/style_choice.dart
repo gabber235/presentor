@@ -1,0 +1,108 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:yaml/yaml.dart";
+import "package:yaml_edit/yaml_edit.dart";
+
+/// A colour preset and page background picked for a talks folder, as the
+/// `presentor: style:` section of its root pubspec names them.
+@immutable
+class StyleChoice {
+  /// Creates the choice of the preset named [colors] on [background].
+  const StyleChoice({required this.colors, required this.background});
+
+  /// The style [deck] is shown with now: the preset its colours are, or
+  /// sky when they are none of the presets, and the sky or paper.
+  factory StyleChoice.of(Deck deck) => StyleChoice(
+    colors:
+        SlideColors.presets.entries
+            .where((entry) => identical(entry.value, deck.colors))
+            .firstOrNull
+            ?.key ??
+        "sky",
+    background: deck.background == null ? "paper" : "sky",
+  );
+
+  /// What `background` can name: the sky of [SlideBackground.sky], or the
+  /// theme's plain paper.
+  static const backgrounds = ["sky", "paper"];
+
+  /// The name of a preset in [SlideColors.presets].
+  final String colors;
+
+  /// One of [backgrounds].
+  final String background;
+
+  /// The preset [colors] names.
+  SlideColors get slideColors => SlideColors.presets[colors]!;
+
+  /// The background [background] names, `null` for the paper.
+  SlideBackground? get slideBackground =>
+      background == "sky" ? SlideBackground.sky : null;
+
+  /// [deck] shown in this style, for a preview. A theme the deck gives
+  /// directly still wins over the colours, as it does in the talk.
+  Deck applyTo(Deck deck) => Deck(
+    title: deck.title,
+    slides: deck.slides,
+    theme: deck.theme,
+    darkTheme: deck.darkTheme,
+    colors: slideColors,
+    background: slideBackground,
+    designSize: deck.designSize,
+    group: deck.group,
+    builder: deck.builder,
+    plannedDuration: deck.plannedDuration,
+    credit: deck.credit,
+  );
+
+  /// The section to paste into the root pubspec of a talks folder.
+  String get yaml =>
+      "presentor:\n"
+      "  style:\n"
+      "    colors: $colors\n"
+      "    background: $background\n";
+
+  /// [pubspec] with this style in its `presentor: style:` section, keeping
+  /// every other key, comment and the layout of the file. Throws a
+  /// [FormatException] when [pubspec] or its `presentor:` section is not a
+  /// map.
+  String writeInto(String pubspec) {
+    final editor = YamlEditor(pubspec);
+    final root = editor.parseAt(const []);
+    final section = {"colors": colors, "background": background};
+    if (root is! YamlMap) {
+      throw const FormatException("The pubspec is not a map of keys.");
+    }
+    final presentor = root.nodes["presentor"];
+    if (presentor == null || presentor.value == null) {
+      editor.update(const ["presentor"], {"style": section});
+      return editor.toString();
+    }
+    if (presentor is! YamlMap) {
+      throw const FormatException("presentor: in the pubspec is not a map.");
+    }
+    if (presentor.nodes["style"] is! YamlMap) {
+      editor.update(const ["presentor", "style"], section);
+      return editor.toString();
+    }
+    for (final MapEntry(:key, :value) in section.entries) {
+      editor.update(["presentor", "style", key], value);
+    }
+    return editor.toString();
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is StyleChoice &&
+      other.colors == colors &&
+      other.background == background;
+
+  @override
+  int get hashCode => Object.hash(colors, background);
+
+  @override
+  String toString() => "$colors on $background";
+}
+
+/// Saves a [StyleChoice] for the talks folder and returns where it went.
+typedef StyleSaver = Future<String> Function(StyleChoice choice);

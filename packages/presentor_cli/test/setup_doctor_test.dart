@@ -1,0 +1,229 @@
+import "dart:io";
+
+import "package:path/path.dart" as p;
+import "package:presentor_cli/src/create/folder_template.dart";
+import "package:presentor_cli/src/create/framework_source.dart";
+import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/setup/bundle.g.dart";
+import "package:presentor_cli/src/setup/managed_files.dart";
+import "package:presentor_cli/src/setup/marker_block.dart";
+import "package:presentor_cli/src/setup/setup_sync.dart";
+import "package:presentor_cli/src/talk_style.dart";
+import "package:presentor_cli/src/talks_folder.dart";
+import "package:test/test.dart";
+
+void main() {
+  late Directory root;
+  String read(String path) => File(p.join(root.path, path)).readAsStringSync();
+  void write(String path, String text) => File(p.join(root.path, path))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(text);
+  bool exists(String path) => File(p.join(root.path, path)).existsSync();
+
+  setUp(() => root = Directory.systemTemp.createTempSync("setup_test"));
+  tearDown(() => root.deleteSync(recursive: true));
+
+  group("syncSetup", () {
+    test("writes skills, the AGENTS.md block and pointers", () {
+      final report = syncSetup(root.path, agents: ["claude", "codex"]);
+      expect(report.agents, {
+        "claude",
+        "codex",
+      }, reason: "the named agents get the skills");
+      for (final skill in bundledSkills.keys) {
+        expect(
+          read(".claude/skills/$skill"),
+          bundledSkills[skill],
+          reason: "Claude's copy of $skill is the bundled one",
+        );
+        expect(
+          exists(".agents/skills/$skill"),
+          isTrue,
+          reason: "Codex gets $skill too",
+        );
+      }
+      expect(
+        exists(".gemini"),
+        isFalse,
+        reason: "agents that were not asked for get nothing",
+      );
+      expect(
+        readMarkedBlock(read(agentsFile)),
+        agentsBlock.trim(),
+        reason: "AGENTS.md holds the Presentor block",
+      );
+      expect(
+        read("CLAUDE.md"),
+        startsWith(pointerLine),
+        reason: "a new CLAUDE.md pulls in AGENTS.md",
+      );
+      expect(
+        ManagedState.read(root.path).version,
+        isNotNull,
+        reason: "the sync records the version that wrote it",
+      );
+    });
+
+    test("keeps the person's own words in AGENTS.md and CLAUDE.md", () {
+      write(agentsFile, "# House rules\n\nSpeak slowly.\n");
+      write("CLAUDE.md", "Be brief.\n");
+
+      syncSetup(root.path, agents: ["claude"]);
+      syncSetup(root.path);
+
+      expect(
+        read(agentsFile),
+        startsWith("# House rules\n\nSpeak slowly.\n\n$blockBegin"),
+        reason: "text outside the markers stays, the block goes after it",
+      );
+      expect(
+        read("CLAUDE.md"),
+        "Be brief.\n\n$pointerLine\n",
+        reason: "an existing CLAUDE.md only gets the pointer, once",
+      );
+    });
+
+    test("leaves a skill the person changed and proposes the new one", () {
+      syncSetup(root.path, agents: ["claude"]);
+      final skill = bundledSkills.keys.first;
+      final path = ".claude/skills/$skill";
+      write(path, "my own version");
+      final state = ManagedState.read(root.path);
+      state.files[path] = const ManagedRecord.fresh("an older template");
+      state.write(root.path);
+
+      final report = syncSetup(root.path);
+
+      expect(
+        report.changes.firstWhere((change) => change.path == path).outcome,
+        ManagedOutcome.needsMerge,
+        reason: "a changed skill with a newer template needs a merge",
+      );
+      expect(read(path), "my own version", reason: "the change is kept");
+      expect(
+        read("$path$proposalSuffix"),
+        bundledSkills[skill],
+        reason: "the new skill waits next to it",
+      );
+    });
+  });
+
+  group("doctorFolder", () {
+    void makeFolder() {
+      final template = FolderTemplate(
+        talk: "intro",
+        framework: PathFramework("/src/presentor"),
+      );
+      writeFiles(root.path, template.files);
+      final launcher = p.join(root.path, FolderTemplate.launcherFolder);
+      write(".dart_tool/package_config.json", "{}");
+      final folder = TalksFolder.read(root.path);
+      File(
+        p.join(launcher, talksFile),
+      ).writeAsStringSync(talksSource(folder.talks));
+      for (final talk in folder.talks) {
+        File(
+          p.join(talk.package.path, TalkStyle.file),
+        ).writeAsStringSync(folder.styleOf(talk).source);
+      }
+      syncRunnerFiles(root.path);
+      syncSetup(root.path, agents: ["claude"]);
+    }
+
+    List<DoctorFinding> problems(List<DoctorFinding> findings) => [
+      for (final finding in findings)
+        if (finding.level == DoctorLevel.problem) finding,
+    ];
+
+    test("finds nothing wrong in a fresh folder", () {
+      makeFolder();
+      final findings = doctorFolder(root.path, flutterVersion: "3.50.3");
+      expect(
+        problems(findings),
+        isEmpty,
+        reason: "a folder as presentor create makes it is healthy",
+      );
+      expect(
+        findings.map((finding) => finding.check),
+        containsAll([
+          "Flutter",
+          "Folder",
+          "Launcher",
+          "Talks",
+          "Generated files",
+          "Runner files",
+          "Skills",
+        ]),
+        reason: "every check reports, also when all is well",
+      );
+    });
+
+    test("names each problem with a fix", () {
+      makeFolder();
+      write(
+        "${FolderTemplate.launcherFolder}/macos/Runner/AppDelegate.swift",
+        "// my own runner\n",
+      );
+      final state = ManagedState.read(root.path);
+      state.files["${FolderTemplate.launcherFolder}/macos/Runner/AppDelegate.swift"] =
+          const ManagedRecord.fresh("an older template");
+      state.write(root.path);
+      write("${FolderTemplate.launcherFolder}/$talksFile", "// stale\n");
+      write(agentsFile, "no block any more\n");
+
+      final found = {
+        for (final finding in problems(
+          doctorFolder(root.path, flutterVersion: "3.40.0"),
+        ))
+          finding.check: finding,
+      };
+
+      expect(
+        found.keys,
+        containsAll(["Flutter", "Generated files", "Runner files", "Skills"]),
+        reason:
+            "an old Flutter, a stale talk list, a changed runner file "
+            "and a missing block are all problems",
+      );
+      expect(
+        found["Generated files"]!.fix,
+        contains("presentor generate"),
+        reason: "a stale talk list is fixed by generating",
+      );
+      expect(
+        found["Runner files"]!.message,
+        contains("AppDelegate.swift"),
+        reason: "the file to merge is named",
+      );
+      expect(
+        found["Skills"]!.fix,
+        contains("presentor setup sync"),
+        reason: "a missing block is fixed by syncing",
+      );
+      for (final finding in found.values) {
+        expect(
+          finding.fix,
+          isNotNull,
+          reason: "${finding.check} must say how to fix it",
+        );
+      }
+    });
+
+    test("reports a missing Flutter, launcher and talks", () {
+      write("pubspec.yaml", "name: empty\nworkspace: []\n");
+      final found = {
+        for (final finding in problems(
+          doctorFolder(root.path, flutterVersion: null),
+        ))
+          finding.check,
+      };
+      expect(
+        found,
+        containsAll(["Flutter", "Launcher", "Talks", "Managed files"]),
+        reason: "an empty workspace without Flutter fails these checks",
+      );
+    });
+  });
+}

@@ -1,0 +1,564 @@
+import "dart:math" as math;
+
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor/style.dart";
+import "package:starlink/burst/rail_zoom.dart";
+import "package:starlink/queue/question_chips.dart";
+import "package:starlink/queue/queue_actor.dart";
+import "package:starlink/queue/reconfig_cast.dart";
+import "package:starlink/queue/reconfiguration.dart";
+import "package:starlink/queue/sky_cast.dart";
+import "package:starlink/queue/sky_stage.dart";
+import "package:starlink/sky/dips_chart.dart";
+import "package:starlink/sky/laser_links.dart";
+import "package:starlink/sky/tile_planet.dart";
+import "package:starlink/sky/title_planet.dart";
+
+/// How much of the chart of the earlier studies has drawn, and how far its
+/// four dips swell together.
+final reconfigDips = Signal.constant(0.0, debugLabel: "rc_dips");
+final reconfigDipsPulse = Signal.constant(0.0, debugLabel: "rc_dips_pulse");
+
+/// How far the names of the chart's lines have moved from the lines' end
+/// to their start, which they take while the chart stands at the left,
+/// clear of the planet and the clock.
+final reconfigNamesLeft = Signal.constant(0.0, debugLabel: "rc_names_left");
+
+/// The chart of the earlier studies, back on the sky: its dips are what
+/// the scene explains. Each dip swells as the clock's first sweep passes
+/// its second.
+final reconfigStudies = BoxActor(
+  "earlier studies",
+  Place.rect(_studiesFull),
+  (context) => const _Studies(),
+);
+
+/// The seconds the title's planet has turned since it rose.
+final reconfigPlanetTime = ClockSignal(debugLabel: "rc_planet_time");
+
+/// The title's planet, risen in the bottom right corner of the sky. It
+/// turns for as long as it is on stage, and every link on it lights up at
+/// once, again and again ([planetFlash]).
+final reconfigPlanet = BoxActor(
+  "planet",
+  const Place.rect(_planetUp),
+  (context) => const _Planet(),
+  // Just above the sky, behind everything else on it.
+  order: SkyLayer.sky + 1,
+  clocks: [reconfigPlanetTime],
+  behaviour: (ref) sync* {
+    ref.set(reconfigPlanetTime.speed, 1.0);
+  },
+);
+
+/// How brightly every link on the planet flashes [seconds] after it began
+/// to rise, from 0 to 1: once it has risen, up in a quarter of a second,
+/// down in a good second, and again after a rest.
+double planetFlash(double seconds) {
+  const risen = 1.8;
+  const up = 0.25;
+  const down = 1.1;
+  const rest = 1.6;
+  if (seconds < risen) return 0;
+  final since = (seconds - risen) % (up + down + rest);
+  if (since < up) return Curves.easeOut.transform(since / up);
+  if (since < up + down) {
+    return 1 - Curves.easeInOut.transform((since - up) / down);
+  }
+  return 0;
+}
+
+/// The chart of the earlier studies with the room its title, names and
+/// axis take around its plot, in the chart's own units: the names take
+/// the room on the left once they move to the lines' start.
+const _studiesRoom = Rect.fromLTRB(100, 130, 1780, 900);
+
+/// Where that chart stands when its plot's top left corner is at [plot]
+/// and it is drawn [scale] times as large.
+Rect _studiesAt(Offset plot, double scale) => Rect.fromLTWH(
+  plot.dx + (_studiesRoom.left - dipsPlot.left) * scale,
+  plot.dy + (_studiesRoom.top - dipsPlot.top) * scale,
+  _studiesRoom.width * scale,
+  _studiesRoom.height * scale,
+);
+
+/// The chart filling the slide, and in the left of it once it makes room
+/// for the planet and then the clock.
+final _studiesFull = _studiesAt(const Offset(110, 300), 1.15);
+final _studiesLeft = _studiesAt(const Offset(130, 310), 0.8);
+
+/// The planet in its place, and below the slide, where it rises from.
+const _planetUp = Rect.fromLTWH(0, 0, 1920, 1080);
+const _planetRise = Offset(0, 760);
+
+/// The point the stage shrinks towards as it pulls back, and how small it
+/// gets.
+const _pivot = Offset(1030, 435);
+const _far = 0.92;
+
+/// Where [point] of the stage at rest is once the stage has pulled back.
+Offset _pulled(Offset point) =>
+    _pivot + (point - _pivot) * _far - const Offset(0, 40);
+
+final _farCard = Rect.fromPoints(
+  _pulled(SkyStage.card.topLeft),
+  _pulled(SkyStage.card.bottomRight),
+);
+
+/// The download queue in the card's main place.
+final _main = RailPlace.ofBox(SkyStage.queue, 8);
+
+/// The stage pulled back from the card to the sky: a little smaller and
+/// higher, where it leaves to and comes back from.
+final _pulledBack = Pose([
+  satellite.at(_pulled(SkyStage.satellite)),
+  skyCard.at(Place.rect(_farCard)),
+  cardLabel.at(
+    LabelPlace(_pulled(SkyStage.label), size: 26 * _far).on(_farCard),
+  ),
+  reconfigQueue.at(
+    RailPlace(_pulled(_main.head), _main.pitch * _far).on(_farCard),
+  ),
+]);
+
+/// The stage at rest with the download queue on its card, and the clock
+/// beside the chart below it.
+final _overChart = stageWide.and(
+  Pose([
+    cardLabel.at(stageWideHeading),
+    reconfigQueue.at(_main.on(SkyStage.card)),
+    reconfigClock.at(const Place.rect(ReconfigAt.clock)),
+  ]),
+);
+
+/// The reconfiguration the scene stops at.
+const _tick = 12.0;
+
+/// The clock seconds a second of the talk shows in slow motion: twelve
+/// times slower through the break, six times through the climb.
+const _breakPace = 1 / 12;
+const _climbPace = 1 / 6;
+
+/// The clock seconds a second of the talk shows once the chart shows a
+/// minute.
+const _fast = 3.75;
+
+/// A sender that keeps the queue full, on a rail that stays calm. Every
+/// move plays a quarter faster than normal at the base rate, as in scene
+/// 7; the link sends as fast as the tap allows, and nothing while the
+/// connection is broken.
+const _pushed = Flooding(tempo: 1.25, pressure: 0);
+
+/// The hand's first sweep, from the moment the dial comes in, 400 ms into
+/// its step: a second into the step it turns one minute, past every mark
+/// once, and ends just before the tick.
+const _swept = reconfigSweepFrom + 60;
+const _sweep = Gliding(
+  _swept,
+  Duration(milliseconds: 5000),
+  curve: Interval(600 / 5000, 1, curve: Curves.easeInOutSine),
+);
+
+/// How long after the chart of the earlier studies starts to fade the clock
+/// starts to move, as the stage comes back.
+const _clockDelay = Duration(milliseconds: 900);
+
+/// The clock runs up to the tick from rest, after the stage has begun to
+/// come back, and slows to a crawl through the break, stopping before the
+/// connection is back.
+const _hit = _tick - 0.1;
+const _halt = _tick + 0.04;
+const _crawl = 2 * (_halt - _hit) / _breakPace;
+const _toTheTick = Gliding(
+  _hit,
+  Duration(milliseconds: 4500),
+  curve: Interval(
+    2100 / 4500,
+    1,
+    curve: Hermite(0, _breakPace * 2.4 / (_hit - _swept)),
+  ),
+);
+const _intoTheBreak = Gliding(
+  _halt,
+  Duration(milliseconds: 3360),
+  curve: Hermite(_breakPace * _crawl / (_halt - _hit), 0),
+);
+
+/// From rest, time picks up to six times slower through the climb, then
+/// eases to a stop with the new level drawn out after it.
+const _quick = _tick + 0.1;
+const _climbed = _tick + reconfigurationRecovery;
+const _settled = _tick + 1;
+const _outOfTheBreak = Gliding(
+  _quick,
+  Duration(milliseconds: 700),
+  curve: Hermite(0, _climbPace * 0.7 / (_quick - _halt)),
+);
+const _settling = Gliding(
+  _settled,
+  Duration(seconds: 2),
+  curve: Hermite(_climbPace * 2 / (_settled - _climbed), 0),
+);
+
+/// Scene 10: every 15 seconds Starlink's clock takes the earned tap away
+/// again, whether the satellite changes or not (§4.4, Figure 9), which
+/// explains the dips earlier studies saw.
+///
+/// It plays on the stage as scene 9 leaves it: the stage pulls back with
+/// scene 9's queue to the sky for the chart of the earlier studies, the
+/// planet and the clock, and comes back with the download queue full
+/// behind scene 7's wide tap ([reconfigQueue]) for the reconfiguration
+/// itself. It ends on that queue at rest, the clock beside the chart of a
+/// minute.
+///
+/// The clock is the dial's: every step names the course the clock takes
+/// and waits for the second the step is about.
+class ReconfigurationSlide extends Slide {
+  const ReconfigurationSlide();
+
+  @override
+  String get label => "Every 15 seconds, start over";
+
+  /// Its queue and its planet play on between clicks while the presenter
+  /// talks.
+  @override
+  bool get movesWhileWaiting => true;
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    ref.plan(const Duration(seconds: 11));
+    ref.say(
+      "Remember those dips from the earlier studies? Every 15 seconds, the speed fell off a cliff. We haven't explained those yet.",
+    );
+    final queue = reconfigQueue;
+    double now() => ref.read(reconfigTime);
+
+    yield* ref(
+      [
+        [sky, cornerChart, questionRow].leaveOthers(duration: 1800.ms),
+        _pulledBack(1800.ms),
+        reconfigStudies.fadeIn(duration: 1800.ms),
+        reconfigDips(1, 2400.ms, curve: Curves.easeInOut).delayed(900.ms),
+      ].all(),
+    );
+    // The four dips swell together as the cliff is named.
+    yield* ref(
+      [
+        reconfigDipsPulse(1, 450.ms, curve: Curves.easeOut),
+        reconfigDipsPulse(0, 900.ms, curve: Curves.easeInOut),
+      ].sequence(),
+    );
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 11));
+    ref.say(
+      "Here's why. Every 15 seconds, Starlink reconfigures its entire network. All over the world, at the exact same moment.",
+    );
+
+    yield* ref(
+      [
+        reconfigStudies.to(Place.rect(_studiesLeft), 1400.ms),
+        reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
+        reconfigPlanet.slideIn(
+          const Place.rect(_planetUp),
+          1800.ms,
+          offset: _planetRise,
+        ),
+      ].all(),
+    );
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 8));
+    ref.say("Always at 12, 27, 42 and 57 seconds past the minute.");
+
+    // The planet sinks as the clock comes in where it stood; the hand
+    // sweeps one minute, lighting each mark, its second and its dip on the
+    // chart as it passes.
+    ref
+      ..set(reconfigFlashSpan, 4.0)
+      ..set(reconfigCourse, _sweep);
+    yield* ref(
+      [
+        reconfigPlanet.leave(duration: 1400.ms),
+        reconfigPlanet.to(
+          const Place.rect(_planetUp).shift(_planetRise),
+          1400.ms,
+        ),
+        [
+          reconfigClock.to(
+            const Place.rect(ReconfigAt.clockSeed),
+            Duration.zero,
+          ),
+          [
+            reconfigClock.fadeIn(duration: 1000.ms, curve: Curves.easeOutCubic),
+            reconfigClock.to(
+              const Place.rect(ReconfigAt.clockIn),
+              1000.ms,
+              curve: Curves.easeOutBack,
+            ),
+          ].all(),
+        ].sequence().delayed(400.ms),
+      ].all(),
+    );
+    yield* ref.waitUntil(() => reconfigClockShows(ref, _swept));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 17));
+    ref.say(
+      "So we've got our wide tap, the clock hits 12, and the connection just drops out for about 50 milliseconds.",
+    );
+
+    // The download queue comes back full: out of sight, the sender has
+    // kept it full and earned scene 7's wide tap.
+    queue.fill(ref, queue.stage.capacity);
+    ref
+      ..set(reconfigTap.shown, 1.0)
+      ..set(reconfigTap.label, 1.0)
+      ..set(reconfigTap.rate, reconfiguredLink.levelOf(-1))
+      ..set(queue.traffic, _pushed)
+      ..set(reconfigFlashSpan, 0.25)
+      ..set(reconfigCourse, _toTheTick);
+    yield* ref(_pulledBack(Duration.zero));
+    // The chart of the earlier studies fades out first; a moment later the
+    // clock moves down beside the new chart, while the stage fades in
+    // slowly behind it.
+    yield* ref(
+      [
+        reconfigStudies.leave(duration: 700.ms, curve: Curves.easeIn),
+        [
+          satellite.fadeIn(duration: 2600.ms),
+          skyCard.fadeIn(duration: 2600.ms),
+          cardLabel.fadeIn(duration: Duration.zero),
+          queue.fadeIn(duration: Duration.zero),
+          _overChart(1800.ms),
+          reconfigChart
+              .slideIn(
+                Place.rect(reconfigChartBox),
+                900.ms,
+                offset: const Offset(0, 30),
+                curve: Curves.easeOut,
+              )
+              .delayed(1100.ms),
+        ].all().delayed(_clockDelay),
+      ].all(),
+    );
+    yield* ref.waitUntil(() => reconfigClockShows(ref, _hit));
+    yield* reconfigClockTo(ref, _intoTheBreak);
+    yield* ref(reconfigBreakNote(1, 500.ms, curve: Curves.easeOut));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 12));
+    ref.say(
+      "And when it comes back, it's at a different level. Often about 25 percent off from before.",
+    );
+
+    ref.set(reconfigCourse, _outOfTheBreak);
+    yield* ref(reconfigBreakNote(0, 400.ms));
+    yield* ref.waitUntil(() => reconfigClockShows(ref, _quick));
+    yield* reconfigClockTo(
+      ref,
+      Gliding(
+        _climbed,
+        _paced(_climbed - _quick, _climbPace),
+        curve: Curves.linear,
+      ),
+    );
+    yield* reconfigClockTo(ref, _settling);
+    yield* ref(reconfigBracket(1, 800.ms, curve: Curves.easeInOut));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 12));
+    ref.say(
+      "And this happens whether you switched satellites or not. It looks exactly the same either way.",
+    );
+
+    yield* ref(reconfigBracket(0, 400.ms, curve: Curves.easeInOut));
+    yield* ref(reconfigRelabel(1, 600.ms, curve: Curves.easeInOut));
+    yield* ref(reconfigSame(1, 2200.ms, curve: Curves.easeInOut));
+    yield* ref.waitForInput();
+
+    ref.plan(const Duration(seconds: 14));
+    ref.say(
+      "So those are the dips. Four times a minute, you lose the tap you worked for. And that answers our first question.",
+    );
+
+    yield* ref(
+      [
+        reconfigSameGone(1, 500.ms, curve: Curves.easeInOut),
+        reconfigRelabel(0, 500.ms, curve: Curves.easeInOut),
+      ].all(),
+    );
+    yield* ref(reconfigZoom(1, 2200.ms, curve: Curves.easeInOutCubic));
+    // From rest the clock picks up evenly to its fast pace in a second and
+    // a half, and runs on at it while the question is ticked off. The tick
+    // at second 12 is long past by then, so the longer flash that suits
+    // the faster clock does not light it up again.
+    yield* reconfigClockTo(
+      ref,
+      Gliding(now() + _fast * 1.5 / 2, 1500.ms, curve: const Hermite(0, 2)),
+    );
+    final running = Gliding(now() + _fast * 4.9, 4900.ms, curve: Curves.linear);
+    ref
+      ..set(reconfigCourse, running)
+      ..set(reconfigFlashSpan, 2.5);
+    yield* ref.waitFor(4.seconds);
+    yield* ref(questionAnswered(1, 900.ms, curve: Curves.easeInOut));
+    yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
+
+    // The first part of the talk comes to rest: the clock slows to a stop
+    // on a settled level, and the queue stops full after its last round.
+    ref.set(queue.traffic, const Resting());
+    final stop = _settledAfter(now() + _fast);
+    yield* reconfigClockTo(
+      ref,
+      Gliding(
+        stop,
+        _paced(2 * (stop - now()), _fast),
+        curve: const Hermite(2, 0),
+      ),
+    );
+    yield* ref.waitUntil(() => queue.isFull(ref));
+    yield* ref.waitForInput();
+  }
+}
+
+/// The first moment at or after clock second [at] with the rate settled,
+/// well clear of a reconfiguration's lead and climb.
+double _settledAfter(double at) {
+  final since = at - ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(at));
+  if (since < 1.5) return at + 1.5 - since;
+  if (since > reconfigurationInterval - 1) {
+    return at + reconfigurationInterval - since + 1.5;
+  }
+  return at;
+}
+
+/// How long [seconds] on the clock take at [pace] clock seconds a second.
+Duration _paced(double seconds, double pace) =>
+    Duration(microseconds: (seconds / pace * 1e6).round());
+
+class _Studies extends ConsumerWidget {
+  const _Studies();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => CustomPaint(
+    painter: _StudiesPainter(
+      look: SkyLook.of(context),
+      text: context.slide.caption.copyWith(fontWeight: FontWeight.w700),
+      drawn: ref.watch(reconfigDips),
+      pulse: ref.watch(reconfigDipsPulse),
+      namesLeft: ref.watch(reconfigNamesLeft),
+      clock: ref.watch(reconfigTime),
+    ),
+  );
+}
+
+class _StudiesPainter extends CustomPainter {
+  _StudiesPainter({
+    required this.look,
+    required this.text,
+    required this.drawn,
+    required this.pulse,
+    required this.namesLeft,
+    required this.clock,
+  });
+
+  final SkyLook look;
+  final TextStyle text;
+  final double drawn;
+  final double pulse;
+  final double namesLeft;
+  final double clock;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..save()
+      ..scale(size.width / _studiesRoom.width)
+      ..translate(-_studiesRoom.left, -_studiesRoom.top)
+      ..drawDipsChart(
+        look: look,
+        text: text,
+        draw: drawn,
+        title: (drawn * 12).clamp(0.0, 1.0),
+        pulseOf: _pulse,
+        namesLeft: namesLeft,
+      )
+      ..restore();
+  }
+
+  /// How far the dip at second [mark] swells: with all of them together,
+  /// and for four clock seconds after the hand's first sweep passes it.
+  double _pulse(int mark) {
+    final since = clock - (mark - 60);
+    final passed = since >= 0 && since < 4 ? 1 - since / 4 : 0.0;
+    return math.max(pulse, Curves.easeOut.transform(passed));
+  }
+
+  @override
+  bool shouldRepaint(_StudiesPainter old) =>
+      old.look != look ||
+      old.text != text ||
+      old.drawn != drawn ||
+      old.pulse != pulse ||
+      old.namesLeft != namesLeft ||
+      old.clock != clock;
+}
+
+class _Planet extends ConsumerWidget {
+  const _Planet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => CustomPaint(
+    painter: _PlanetPainter(
+      look: SkyLook.of(context),
+      time: ref.watch(reconfigPlanetTime),
+    ),
+  );
+}
+
+/// The title's planet, scaled about the bottom right corner of its box,
+/// with every laser link and every satellite lit by [planetFlash].
+class _PlanetPainter extends CustomPainter {
+  _PlanetPainter({required this.look, required this.time});
+
+  final SkyLook look;
+  final double time;
+
+  static const _scale = 0.85;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final anchor = skyCanvas.bottomRight(Offset.zero);
+    canvas
+      ..save()
+      ..scale(size.width / skyCanvas.width)
+      ..translate(anchor.dx, anchor.dy)
+      ..scale(_scale)
+      ..translate(-anchor.dx, -anchor.dy);
+    // Only the part of the world that shows in the box is drawn.
+    final visible = Rect.fromLTRB(
+      anchor.dx - anchor.dx / _scale,
+      anchor.dy - anchor.dy / _scale,
+      skyCanvas.width,
+      skyCanvas.height,
+    );
+    TitlePlanetPainter(time: time, look: look).drawWorld(canvas, visible);
+    canvas
+      ..drawLinkFlash(
+        [for (final (a, b) in lasersAt(time)) (a.position, b.position)],
+        [for (final satellite in linkableAt(time)) satellite.position],
+        look,
+        planetFlash(time),
+      )
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_PlanetPainter old) =>
+      old.look != look || old.time != time;
+}

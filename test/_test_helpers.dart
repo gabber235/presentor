@@ -1,0 +1,93 @@
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+class MockSlide extends Slide {
+  @override
+  Widget build(BuildContext context) => Container();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {}
+}
+
+/// A slide that brings nothing on stage: no page of its own and no footer.
+class BareSlide extends Slide {
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {}
+}
+
+/// Provides [signals] to [child] the way a [Presentation] does.
+Widget presentationHarness(Signals signals, Widget child) => PresentationData(
+  presentor: Presentor(signals: signals, slides: [BareSlide()]),
+  signals: signals,
+  child: Directionality(textDirection: TextDirection.ltr, child: child),
+);
+
+/// Runs an animation script outside of a widget tree.
+class AnimationHarness {
+  factory AnimationHarness(AnimationGenerator animation) {
+    final signals = Signals();
+    final animator = Animator(animation);
+    return AnimationHarness._(
+      signals,
+      animator,
+      AnimationRef(
+        presentor: Presentor(signals: signals, slides: [BareSlide()]),
+        signals: signals,
+        animator: animator,
+      ),
+    );
+  }
+
+  AnimationHarness._(this.signals, this.animator, this.ref);
+
+  final Signals signals;
+  final Animator animator;
+  final AnimationRef ref;
+
+  T read<T>(Signal<T> signal) => signals.read(signal);
+
+  AnimatorResult tick([Duration delta = Duration.zero]) =>
+      animator.tick(ref, delta);
+
+  /// Ticks in [frame] sized steps until [total] has passed.
+  AnimatorResult run(
+    Duration total, {
+    Duration frame = const Duration(milliseconds: 10),
+  }) {
+    var result = tick();
+    var remaining = total;
+    while (remaining > Duration.zero) {
+      final step = remaining < frame ? remaining : frame;
+      result = tick(step);
+      remaining -= step;
+    }
+    return result;
+  }
+}
+
+/// A choreographer that counts how often it was generated.
+class CountingChoreographer extends Choreographer {
+  CountingChoreographer();
+
+  int generated = 0;
+
+  @override
+  Performer generate(AnimationRef ref) {
+    generated++;
+    return const EmptyPerformer();
+  }
+}
+
+/// Finders for widgets of package:material_ui, which flutter_test's own
+/// finders do not match because they look for the SDK's Material widgets.
+extension MaterialUiFinders on CommonFinders {
+  /// Finds the material_ui [Tooltip] with [message].
+  Finder tooltip(String message) => byWidgetPredicate(
+    (widget) => widget is Tooltip && widget.message == message,
+    description: 'Tooltip "$message"',
+  );
+}

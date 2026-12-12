@@ -1,0 +1,166 @@
+name: CI
+
+# Parallel jobs, each only for what a change touches (.github/scripts/ci_plan.sh):
+# a change to one example tests that example and its goldens; a change to the
+# framework, its packages, the lockfile or CI tests everything. Pushes to the
+# main branch, the nightly run and manual runs test everything, the guard
+# tests that play every example deck included.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      core: ${{ steps.plan.outputs.core }}
+      launcher: ${{ steps.plan.outputs.launcher }}
+      talks: ${{ steps.plan.outputs.talks }}
+      goldens: ${{ steps.plan.outputs.goldens }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: .github/scripts/ci_plan.sh "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'all' }}"
+
+  check:
+    name: format + analyze
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+
+  core:
+    name: core ${{ matrix.shard }}/2
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - name: Framework tests
+        run: flutter test --total-shards 2 --shard-index $(( ${{ matrix.shard }} - 1 ))
+      - name: Launcher package and command line tests
+        if: matrix.shard == 2
+        run: |
+          (cd packages/presentor_launcher && flutter test)
+          (cd packages/presentor_cli && dart test)
+
+  publish:
+    name: publish dry run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - name: Every package passes pub's checks
+        run: |
+          for dir in . packages/presentor_cli packages/presentor_launcher packages/presentor_test; do
+            echo "::group::$dir"
+            (cd "$dir" && dart pub publish --dry-run)
+            echo "::endgroup::"
+          done
+
+  talk:
+    name: ${{ matrix.talk.name }}
+    needs: plan
+    if: needs.plan.outputs.talks != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        talk: ${{ fromJson(needs.plan.outputs.talks) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --total-shards ${{ matrix.talk.shards }} --shard-index ${{ matrix.talk.shard }}
+        working-directory: ${{ matrix.talk.dir }}
+
+  launcher:
+    name: launcher app goldens
+    needs: plan
+    if: needs.plan.outputs.goldens == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The goldens were drawn with devenv's Flutter, so they compare with it.
+      - uses: ./.github/actions/devenv
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-devenv-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-devenv-
+      - run: devenv shell -- flutter pub get --enforce-lockfile
+      - name: Tests
+        run: devenv shell -- bash -c "cd apps/launcher && flutter test --exclude-tags guard"
+      - name: Upload golden failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: "**/test/failures/"
+          if-no-files-found: ignore
+
+  guard:
+    name: launcher app guard
+    needs: plan
+    if: needs.plan.outputs.launcher == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --tags guard --total-shards 2 --shard-index ${{ matrix.shard }}
+        working-directory: apps/launcher
+
+  build:
+    name: launcher (build linux)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build linux --debug
+        working-directory: apps/launcher
+
+  build-web:
+    name: launcher (build web)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build web
+        working-directory: apps/launcher

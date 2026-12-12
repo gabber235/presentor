@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Presentor does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest deck, slide or command that shows the problem.
+      render: dart
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The Presentor packages (from pubspec.lock) and the output of `flutter --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [macOS, Windows, Linux, Web, Other]
+  - type: textarea
+    id: doctor
+    attributes:
+      label: presentor doctor
+      description: For a problem in a talks folder, the output of `presentor doctor`.
+      render: text

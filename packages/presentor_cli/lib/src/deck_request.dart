@@ -1,0 +1,610 @@
+// Plain Dart without Flutter: the command line front, `presentor deck`, runs
+// on the Dart VM and imports this file too.
+
+/// What the `deck` command can do, and which options each command takes.
+enum DeckCommand {
+  /// Lists every slide of a talk with its stage count.
+  list("the slides of a talk and how many stages each has", {DeckOption.knob}),
+
+  /// Renders contact sheets of chosen moments, and optionally a film.
+  shoot(
+    "a contact sheet of moments per slide; with --film also an mp4; with "
+    "--knob name=a,b,c one column per value",
+    {
+      DeckOption.slide,
+      DeckOption.stage,
+      DeckOption.at,
+      DeckOption.every,
+      DeckOption.hold,
+      DeckOption.theme,
+      DeckOption.knob,
+      DeckOption.film,
+      DeckOption.fps,
+      DeckOption.resume,
+      DeckOption.scale,
+    },
+  ),
+
+  /// Looks for layout problems such as covered, cut off or unreadable text.
+  lint("layout problems at rest, such as covered, cut off or unreadable text", {
+    DeckOption.slide,
+    DeckOption.stage,
+    DeckOption.theme,
+    DeckOption.knob,
+    DeckOption.during,
+  }),
+
+  /// Records how every named signal changes over each stage.
+  probe("a timeline of every named signal per stage, and the knobs", {
+    DeckOption.slide,
+    DeckOption.stage,
+    DeckOption.at,
+    DeckOption.hold,
+    DeckOption.knob,
+  }),
+
+  /// Prints the talk as a table of what each slide says and does.
+  script(
+    "the talk as a table: says, moves, animates, plan, rehearsed, threads",
+    {DeckOption.slide, DeckOption.knob},
+  ),
+
+  /// Exports a handout PDF and one PNG per page.
+  handout(
+    "a PDF with one page per break point, and a PNG per page, as the "
+    "launcher's Export handout saves it",
+    {DeckOption.theme, DeckOption.scale},
+  );
+
+  const DeckCommand(this.summary, this.options);
+
+  /// One line on what the command does, for `deck help`.
+  final String summary;
+
+  /// The options this command takes besides [DeckOption.everywhere].
+  final Set<DeckOption> options;
+
+  /// Whether this command takes [option].
+  bool takes(DeckOption option) =>
+      DeckOption.everywhere.contains(option) || options.contains(option);
+}
+
+/// An option of the `deck` command line.
+enum DeckOption {
+  /// Picks which slides to look at.
+  slide(
+    '3 | 3,5 | 3..5 | "head drop"',
+    "slides, from 1, or by label or type (default: all)",
+  ),
+
+  /// Picks which stages to look at.
+  stage("2 | 1..3", "stages, from 1 (default: every stage)"),
+
+  /// Picks moments within each stage.
+  at("0.5s,1200ms", "moments within each stage (default: once it animated)"),
+
+  /// Takes a moment at a fixed step through each stage.
+  every("250ms", "a moment every step, from the start to --hold after"),
+
+  /// Sets how long past each stage's animation to keep looking.
+  hold(
+    "1s",
+    "how long past a stage's animation to look before next (default 1s)",
+  ),
+
+  /// Picks the light theme, the dark theme or both.
+  theme(
+    "light|dark|both",
+    "the theme to draw in (default light); a handout takes one",
+  ),
+
+  /// Sets a knob to a value, or to several values side by side.
+  knob("name=value", "set a knob (repeatable); shoot takes name=a,b,c"),
+
+  /// Also renders a film of every frame.
+  film(null, "also render every frame into an mp4"),
+
+  /// Sets the frame rate of a film.
+  fps("30", "frames per second of a film"),
+
+  /// Reuses the frames of an interrupted film.
+  resume(
+    null,
+    "keep the frames of an interrupted film with the same request; only "
+    "when the slide's code did not change since",
+  ),
+
+  /// Sets how large the pictures are relative to the canvas.
+  scale(
+    "0.5",
+    "size of pictures relative to the canvas (default 0.5; handout 1)",
+  ),
+
+  /// Also checks for overflow while stages animate.
+  during(null, "also look for overflow while stages animate"),
+
+  /// Shows a sketch file in place of a talk.
+  sketch("file.dart", "a sketch file in place of a talk"),
+
+  /// Prints the report as JSON instead of text.
+  json(null, "print report.json instead of report.txt");
+
+  const DeckOption(this.value, this.help);
+
+  /// An example of the value it takes, or `null` for a switch.
+  final String? value;
+
+  /// What it does, for `deck help`.
+  final String help;
+
+  /// The options every command takes.
+  static const everywhere = {sketch, json};
+
+  /// The option as typed on the command line, such as `--slide`.
+  String get flag => "--$name";
+}
+
+/// The usage text of the `deck` command, built from [DeckCommand] and
+/// [DeckOption], so it always lists what the parser takes.
+String deckUsage() {
+  final buffer = StringBuffer()
+    ..writeln("presentor deck <command> <talk> [options]")
+    ..writeln("presentor deck <command> --sketch <file.dart> [options]")
+    ..writeln()
+    ..writeln("Commands");
+  for (final command in DeckCommand.values) {
+    buffer
+      ..writeln("  ${command.name.padRight(7)} ${command.summary}")
+      ..writeln(
+        "  ${"".padRight(7)} takes ${[for (final option in DeckOption.values)
+          if (command.options.contains(option)) option.flag].join(" ")}",
+      );
+  }
+  buffer
+    ..writeln()
+    ..writeln("Options");
+  for (final option in DeckOption.values) {
+    final usage = "${option.flag} ${option.value ?? ""}".trimRight();
+    buffer.writeln("  ${usage.padRight(36)} ${option.help}");
+  }
+  buffer
+    ..writeln()
+    ..writeln(
+      "Slides and stages count from 1, as in the slide footer. A sketch file",
+    )
+    ..writeln(
+      "declares `sketch` as a Slide, a List<Slide> or a Deck, and may import",
+    )
+    ..writeln(
+      "presentor and any talk package. Draft a scene there before it moves",
+    )
+    ..writeln("into a deck.");
+  return buffer.toString();
+}
+
+/// One run of the `deck` command: what the command line asked for, and
+/// where the run writes.
+///
+/// The command line counts slides and stages from 1; a request counts them
+/// from 0, like the code. The command line front parses it with [parse],
+/// sends it to the Flutter side as JSON with [toJson], and the Flutter side
+/// reads it back with [DeckRequest.fromJson].
+class DeckRequest {
+  /// Creates a request; most callers use [parse] or [DeckRequest.fromJson] instead.
+  const DeckRequest({
+    required this.command,
+    this.deck,
+    this.sketch,
+    this.slides,
+    this.stages,
+    this.at = const [],
+    this.every,
+    this.hold = const Duration(seconds: 1),
+    this.themes = const ["light"],
+    this.knobs = const {},
+    this.vary,
+    this.film = false,
+    this.fps = 30,
+    this.resume = false,
+    this.scale = 0.5,
+    this.during = false,
+    this.json = false,
+    this.out,
+    this.rehearsals,
+  });
+
+  /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
+  ///
+  /// Throws a [FormatException] for anything it does not know, and for an
+  /// option the command does not take, since an ignored option would give a
+  /// result that looks like an answer to a different question.
+  factory DeckRequest.parse(List<String> arguments) {
+    if (arguments.isEmpty) throw const FormatException("Which command?");
+    final command = DeckCommand.values
+        .where((command) => command.name == arguments.first)
+        .firstOrNull;
+    if (command == null) {
+      throw FormatException('Unknown command "${arguments.first}"');
+    }
+    String? deck;
+    String? sketch;
+    final slides = <Object>[];
+    final stages = <int>[];
+    final at = <Duration>[];
+    Duration? every;
+    var hold = const Duration(seconds: 1);
+    var themes = const ["light"];
+    final knobs = <String, Object?>{};
+    ({String knob, List<Object?> values})? vary;
+    var film = false;
+    var fps = 30;
+    var resume = false;
+    // A handout is for reading, so its pages are full size.
+    var scale = command == DeckCommand.handout ? 1.0 : 0.5;
+    var during = false;
+    var json = false;
+
+    final seen = <DeckOption>{};
+    final rest = arguments.skip(1).toList();
+    for (var index = 0; index < rest.length; index++) {
+      final argument = rest[index];
+      if (!argument.startsWith("--")) {
+        if (deck != null) {
+          throw FormatException('Unknown argument "$argument"');
+        }
+        deck = argument;
+        continue;
+      }
+      final option = DeckOption.values
+          .where((option) => option.flag == argument)
+          .firstOrNull;
+      if (option == null) {
+        throw FormatException('Unknown option "$argument"');
+      }
+      if (!command.takes(option)) {
+        throw FormatException(
+          "deck ${command.name} does not take $argument; it takes "
+          "${[for (final option in DeckOption.values)
+            if (command.takes(option)) option.flag].join(" ")}",
+        );
+      }
+      String value() {
+        if (option.value == null) return "";
+        if (index + 1 >= rest.length) {
+          throw FormatException("$argument needs a value");
+        }
+        return rest[++index];
+      }
+
+      final text = value();
+      seen.add(option);
+      switch (option) {
+        case DeckOption.slide:
+          slides.addAll(_slides(text));
+        case DeckOption.stage:
+          stages.addAll(_numbers(text).map((stage) => stage - 1));
+        case DeckOption.at:
+          at.addAll(text.split(",").map(parseMoment));
+        case DeckOption.every:
+          every = parseMoment(text);
+        case DeckOption.hold:
+          hold = parseMoment(text);
+        case DeckOption.theme:
+          themes = switch (text) {
+            "both" => const ["light", "dark"],
+            "light" || "dark" => [text],
+            _ => throw FormatException('Unknown theme "$text"'),
+          };
+        case DeckOption.knob:
+          final split = text.indexOf("=");
+          if (split < 1) {
+            throw FormatException("--knob takes name=value, not $text");
+          }
+          final name = text.substring(0, split);
+          final values = text
+              .substring(split + 1)
+              .split(",")
+              .map(_jsonish)
+              .toList();
+          if (values.length == 1) {
+            knobs[name] = values.single;
+          } else if (command != DeckCommand.shoot) {
+            throw FormatException(
+              "Only shoot compares several values of a knob, not "
+              "${command.name}: $text",
+            );
+          } else if (vary != null) {
+            throw FormatException(
+              "shoot compares the values of one knob at a time, not both "
+              "${vary.knob} and $name",
+            );
+          } else {
+            vary = (knob: name, values: values);
+          }
+        case DeckOption.film:
+          film = true;
+        case DeckOption.fps:
+          fps = _number(text, int.tryParse);
+        case DeckOption.resume:
+          resume = true;
+        case DeckOption.scale:
+          scale = _number(text, double.tryParse);
+        case DeckOption.during:
+          during = true;
+        case DeckOption.sketch:
+          sketch = text;
+        case DeckOption.json:
+          json = true;
+      }
+    }
+    // Options that only mean something next to another one would
+    // otherwise be dropped without a word.
+    for (final (option, needs, why) in [
+      (DeckOption.resume, DeckOption.film, "resumes a film"),
+      (DeckOption.fps, DeckOption.film, "sets the speed of a film"),
+    ]) {
+      if (seen.contains(option) && !seen.contains(needs)) {
+        throw FormatException("${option.flag} $why: add ${needs.flag}");
+      }
+    }
+    if (seen.contains(DeckOption.at) && seen.contains(DeckOption.every)) {
+      throw const FormatException(
+        "--at and --every both choose the moments; give one",
+      );
+    }
+    if (seen.contains(DeckOption.hold) &&
+        switch (command) {
+          DeckCommand.shoot => !film && every == null,
+          DeckCommand.probe => at.isNotEmpty,
+          _ => false,
+        }) {
+      throw FormatException(
+        command == DeckCommand.shoot
+            ? "--hold sets how far --every or --film look past a stage"
+            : "--hold sets how far a timeline looks; --at shows exact moments",
+      );
+    }
+    if (command == DeckCommand.handout && themes.length > 1) {
+      throw const FormatException(
+        "A handout is drawn in one theme: give --theme light or dark",
+      );
+    }
+    if (film && vary != null) {
+      throw const FormatException(
+        "A film shows one value of each knob; compare values without --film",
+      );
+    }
+    if (every != null && every <= Duration.zero) {
+      throw const FormatException("--every needs a step longer than 0");
+    }
+    if (fps <= 0) throw const FormatException("--fps needs at least 1");
+    if (scale <= 0) throw const FormatException("--scale needs more than 0");
+    if (sketch != null && deck != null) {
+      throw FormatException("Give a talk or a sketch, not both: $deck");
+    }
+    return DeckRequest(
+      command: command,
+      deck: deck,
+      sketch: sketch,
+      slides: slides.isEmpty ? null : slides,
+      stages: stages.isEmpty ? null : stages,
+      at: at,
+      every: every,
+      hold: hold,
+      themes: themes,
+      knobs: knobs,
+      vary: vary,
+      film: film,
+      fps: fps,
+      resume: resume,
+      scale: scale,
+      during: during,
+      json: json,
+    );
+  }
+
+  /// Reads a request [toJson] wrote.
+  factory DeckRequest.fromJson(Map<String, Object?> json) => DeckRequest(
+    command: DeckCommand.values.byName(json["command"]! as String),
+    deck: json["deck"] as String?,
+    sketch: json["sketch"] as String?,
+    slides: (json["slides"] as List?)?.cast<Object>(),
+    stages: (json["stages"] as List?)?.cast<int>(),
+    at: [for (final ms in json["at"]! as List) _duration(ms)],
+    every: switch (json["every"]) {
+      final Object ms => _duration(ms),
+      null => null,
+    },
+    hold: _duration(json["hold"]),
+    themes: (json["themes"]! as List).cast<String>(),
+    knobs: (json["knobs"]! as Map).cast<String, Object?>(),
+    vary: switch (json["vary"]) {
+      {"knob": final String knob, "values": final List<Object?> values} => (
+        knob: knob,
+        values: values,
+      ),
+      _ => null,
+    },
+    film: json["film"]! as bool,
+    fps: json["fps"]! as int,
+    resume: json["resume"]! as bool,
+    scale: (json["scale"]! as num).toDouble(),
+    during: json["during"]! as bool,
+    json: json["json"]! as bool,
+    out: json["out"] as String?,
+    rehearsals: json["rehearsals"] as String?,
+  );
+
+  /// What the run does.
+  final DeckCommand command;
+
+  /// The talk, or `null` with a [sketch] or to list the talks.
+  final String? deck;
+
+  /// The path of a sketch file to show in place of a talk.
+  final String? sketch;
+
+  /// The slides to look at, by index from 0 or by part of their title or
+  /// type, or `null` for all of them.
+  final List<Object>? slides;
+
+  /// The stages to look at, from 0, or `null` for all of them.
+  final List<int>? stages;
+
+  /// Moments within each stage to show; without them, each stage is shown
+  /// once it has animated.
+  final List<Duration> at;
+
+  /// Shows each stage every this long, from its start to [hold] after its
+  /// animation ends.
+  final Duration? every;
+
+  /// How long past a stage's animation to look.
+  final Duration hold;
+
+  /// `light`, `dark` or both.
+  final List<String> themes;
+
+  /// The value of each knob that is set.
+  final Map<String, Object?> knobs;
+
+  /// For [DeckCommand.shoot]: the values of one knob to show side by side.
+  final ({String knob, List<Object?> values})? vary;
+
+  /// For [DeckCommand.shoot]: also render every frame of each stage into a
+  /// film.
+  final bool film;
+
+  /// Frames per second of a [film].
+  final int fps;
+
+  /// Keep the frames an interrupted film with the same request rendered.
+  final bool resume;
+
+  /// The size of pictures relative to the canvas.
+  final double scale;
+
+  /// For [DeckCommand.lint]: also look for overflow while stages animate.
+  final bool during;
+
+  /// Print report.json instead of report.txt.
+  final bool json;
+
+  /// The folder the run writes its report and pictures into; set by the
+  /// command line front.
+  final String? out;
+
+  /// The talk's rehearsal file, for [DeckCommand.script]; set by the
+  /// command line front.
+  final String? rehearsals;
+
+  /// This request as the run that shows [deck] and writes into [out].
+  DeckRequest forRun({
+    required String deck,
+    required String out,
+    String? rehearsals,
+    String? sketch,
+  }) => DeckRequest(
+    command: command,
+    deck: deck,
+    sketch: sketch ?? this.sketch,
+    slides: slides,
+    stages: stages,
+    at: at,
+    every: every,
+    hold: hold,
+    themes: themes,
+    knobs: knobs,
+    vary: vary,
+    film: film,
+    fps: fps,
+    resume: resume,
+    scale: scale,
+    during: during,
+    json: json,
+    out: out,
+    rehearsals: rehearsals,
+  );
+
+  /// Everything that decides what a run renders, as JSON: not [resume] or
+  /// [json], which only decide how it runs and reports, so two runs of the
+  /// same question compare equal.
+  Map<String, Object?> get question => {
+    "command": command.name,
+    "deck": deck,
+    "sketch": sketch,
+    "slides": slides,
+    "stages": stages,
+    "at": [for (final time in at) time.inMilliseconds],
+    "every": every?.inMilliseconds,
+    "hold": hold.inMilliseconds,
+    "themes": themes,
+    "knobs": knobs,
+    "vary": switch (vary) {
+      (:final knob, :final values) => {"knob": knob, "values": values},
+      null => null,
+    },
+    "film": film,
+    "fps": fps,
+    "scale": scale,
+    "during": during,
+  };
+
+  /// The request as JSON, for [DeckRequest.fromJson] on the Flutter side.
+  Map<String, Object?> toJson() => {
+    ...question,
+    "resume": resume,
+    "json": json,
+    "out": out,
+    "rehearsals": rehearsals,
+  };
+
+  /// Slides from 1 as numbers, lists and ranges, kept from 0; anything else
+  /// is a title or type for the Flutter side to find.
+  static List<Object> _slides(String text) =>
+      RegExp(r"^[0-9.,]+$").hasMatch(text)
+      ? [for (final slide in _numbers(text)) slide - 1]
+      : [text];
+
+  /// Numbers from 1, as lists and ranges such as `3,5..6`.
+  static List<int> _numbers(String text) {
+    final numbers = [
+      for (final part in text.split(","))
+        if (part.split("..") case [final from, final to])
+          for (var number = int.parse(from); number <= int.parse(to); number++)
+            number
+        else
+          int.parse(part),
+    ];
+    if (numbers.isEmpty || numbers.any((number) => number < 1)) {
+      throw FormatException("Slides and stages count from 1, not $text");
+    }
+    return numbers;
+  }
+
+  static T _number<T>(String text, T? Function(String) parse) =>
+      parse(text) ?? (throw FormatException('"$text" is not a number'));
+
+  /// A knob value as JSON would give it: a number, true, false, or text.
+  static Object? _jsonish(String text) => switch (text) {
+    "true" => true,
+    "false" => false,
+    _ => num.tryParse(text) ?? text,
+  };
+
+  static Duration _duration(Object? ms) =>
+      Duration(microseconds: ((ms! as num) * 1000).round());
+}
+
+/// A moment such as `250ms`, `1.5s` or `2` (seconds).
+///
+/// Throws a [FormatException] for anything else.
+Duration parseMoment(String text) {
+  final match = RegExp(r"^([0-9.]+)(ms|s)?$").firstMatch(text.trim());
+  final number = match == null ? null : num.tryParse(match[1]!);
+  if (number == null) {
+    throw FormatException('"$text" is not a moment like 250ms or 1.5s');
+  }
+  final ms = match![2] == "ms" ? number : number * 1000;
+  return Duration(microseconds: (ms * 1000).round());
+}

@@ -1,0 +1,205 @@
+// `presentor deck`: renders and inspects the slides of a talk headless, for
+// agents and people working on a deck. See `presentor deck help`.
+//
+// Plain Dart without Flutter. It parses the command line into a DeckRequest
+// (deck_request.dart, shared with the Flutter side), writes it as JSON,
+// generates a test file in the launcher that knows every talk (and a sketch
+// file, when given), and runs it with `flutter test`; the Flutter side is
+// runDeckTool in package:presentor_test. Results land in
+// build/deck/<talk>/<command> at the root of the talks folder: report.txt,
+// report.json and pictures.
+// ignore_for_file: avoid_print
+
+import "dart:convert";
+import "dart:io";
+
+import "package:presentor_cli/src/deck_request.dart";
+import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/talks_folder.dart";
+
+/// Runs `presentor deck` with the command line [arguments]: renders or inspects a talk headless and writes the results under `build/deck`.
+Future<void> runDeck(List<String> arguments) async {
+  if (arguments.isEmpty ||
+      const {"help", "-h", "--help"}.contains(arguments.first)) {
+    stdout.write(deckUsage());
+    return;
+  }
+  final DeckRequest asked;
+  try {
+    asked = DeckRequest.parse(arguments);
+  } on FormatException catch (error) {
+    stderr
+      ..writeln(error.message)
+      ..writeln()
+      ..write(deckUsage());
+    exitCode = 64;
+    return;
+  }
+
+  final folder = await TalksFolder.find();
+  final root = folder.root;
+  final sketch = asked.sketch == null ? null : File(asked.sketch!).absolute;
+  if (sketch != null && !sketch.existsSync()) {
+    stderr.writeln("No sketch file ${sketch.path}");
+    exitCode = 64;
+    return;
+  }
+  final deck = sketch == null ? asked.deck : "sketch";
+  if (deck == null) {
+    print("Talks:");
+    for (final talk in folder.talks) {
+      print("  ${talk.id}");
+    }
+    return;
+  }
+  final talk = folder.talk(deck);
+  if (sketch == null && talk == null) {
+    stderr.writeln(
+      'Unknown talk "$deck"; known: '
+      "${folder.talks.map((talk) => talk.id).join(", ")}",
+    );
+    exitCode = 64;
+    return;
+  }
+  final launcher = await generate(folder);
+  if (launcher == null) return;
+
+  final out = Directory("$root/build/deck/$deck/${asked.command.name}");
+  final request = asked.forRun(
+    deck: deck,
+    out: out.path,
+    sketch: sketch?.path,
+    rehearsals: talk?.rehearsals,
+  );
+  final requestFile = File("${out.path}/request.json");
+  if (request.resume) {
+    final earlier = requestFile.existsSync()
+        ? (jsonDecode(requestFile.readAsStringSync()) as Map<String, Object?>)
+        : null;
+    if (earlier == null ||
+        jsonEncode(DeckRequest.fromJson(earlier).question) !=
+            jsonEncode(request.question)) {
+      stderr.writeln(
+        "Nothing to resume: the last run in ${out.path} asked something "
+        "else. Run it again without --resume.",
+      );
+      exitCode = 64;
+      return;
+    }
+    // Keeps the film frames, which the run skips, and starts the rest anew.
+    for (final entity in out.listSync()) {
+      if (!entity.path.endsWith(".frames")) entity.deleteSync(recursive: true);
+    }
+  } else if (out.existsSync()) {
+    out.deleteSync(recursive: true);
+  }
+  out.createSync(recursive: true);
+  requestFile.writeAsStringSync(jsonEncode(request.toJson()));
+
+  final entry = _writeEntry(launcher, sketch?.path);
+  final ProcessResult result;
+  try {
+    result = await _runFlutter(launcher, entry, requestFile);
+  } finally {
+    entry.deleteSync();
+  }
+  if (result.exitCode != 0) {
+    stderr
+      ..writeln("deck ${request.command.name} failed:")
+      ..writeln(_tail("${result.stdout}\n${result.stderr}", 60));
+    final frames = _frameFolders(
+      out,
+    ).fold(0, (count, folder) => count + folder.listSync().length);
+    if (frames > 0) {
+      stderr.writeln(
+        "$frames film frames are kept in ${out.path}; if the slide's code "
+        "did not change, add --resume to keep them.",
+      );
+    }
+    exitCode = 1;
+    return;
+  }
+
+  stdout.write(
+    File(
+      "${out.path}/report.${request.json ? "json" : "txt"}",
+    ).readAsStringSync(),
+  );
+  if (request.film) await _encodeFilms(out, request.fps);
+}
+
+/// Writes the test file that runs the request with every talk, and the
+/// sketch when there is one, inside the launcher, which depends on every
+/// talk. Each run gets its own file, so runs side by side do not overwrite
+/// each other's.
+File _writeEntry(WorkspacePackage launcher, String? sketch) {
+  final dir = Directory("${launcher.path}/build/deck_tool")
+    ..createSync(recursive: true);
+  final sketchImport = sketch == null
+      ? ""
+      : 'import "${Uri.file(sketch)}" as sketch_file;\n';
+  final sketchDeck = sketch == null
+      ? ""
+      : '  "sketch": sketchDeck(sketch_file.sketch),\n';
+  return File("${dir.path}/deck_tool_${pid}_test.dart")..writeAsStringSync("""
+// Generated by `presentor deck` for one run.
+import "package:${launcher.name}/talks.g.dart";
+import "package:presentor_test/presentor_test.dart";
+$sketchImport
+void main() => runDeckTool({
+  ...talks,
+$sketchDeck});
+""");
+}
+
+Future<ProcessResult> _runFlutter(
+  WorkspacePackage launcher,
+  File entry,
+  File request,
+) => Process.run("flutter", [
+  "test",
+  entry.path,
+  "--dart-define=DECK_TOOL_REQUEST=${request.path}",
+  "--reporter=expanded",
+], workingDirectory: launcher.path);
+
+Iterable<Directory> _frameFolders(Directory out) => out.existsSync()
+    ? out.listSync().whereType<Directory>().where(
+        (dir) => dir.path.endsWith(".frames"),
+      )
+    : const [];
+
+/// Turns every folder of film frames into an mp4 next to it and removes the
+/// frames.
+Future<void> _encodeFilms(Directory out, int fps) async {
+  for (final folder in _frameFolders(out).toList()) {
+    final film =
+        "${folder.path.substring(0, folder.path.length - ".frames".length)}.mp4";
+    final result = await Process.run("ffmpeg", [
+      "-y",
+      "-loglevel",
+      "error",
+      "-framerate",
+      "$fps",
+      "-i",
+      "${folder.path}/f%05d.png",
+      "-vf",
+      "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+      "-pix_fmt",
+      "yuv420p",
+      film,
+    ]);
+    if (result.exitCode != 0) {
+      stderr.writeln("ffmpeg failed for ${folder.path}: ${result.stderr}");
+      exitCode = 1;
+      continue;
+    }
+    folder.deleteSync(recursive: true);
+    print("  $film");
+  }
+}
+
+String _tail(String text, int lines) {
+  final all = text.trimRight().split("\n");
+  return all.skip(all.length > lines ? all.length - lines : 0).join("\n");
+}

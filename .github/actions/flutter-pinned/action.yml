@@ -1,0 +1,19 @@
+name: Pinned Flutter without devenv
+description: The Flutter release .flutter-version pins, for builds that devenv cannot make
+runs:
+  using: composite
+  steps:
+    # The same file devenv.nix reads, so CI and the dev shell use one
+    # release. pubspec.yaml only holds the users' minimum, so flutter-action's
+    # flutter-version-file (which reads pubspec.yaml) would not give the pin.
+    - name: Read the pinned Flutter version
+      id: pin
+      shell: bash
+      run: |
+        echo "version=$(tr -d '[:space:]' < .flutter-version)" >> "$GITHUB_OUTPUT"
+
+    - uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: ${{ steps.pin.outputs.version }}
+        cache: true

@@ -1,0 +1,105 @@
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+final _startedAt = Signal<Duration?>.constant(null, debugLabel: "started_at");
+
+/// Writes when the stage the script plays began into [_startedAt].
+class _StampFrame extends FramePerformer {
+  const _StampFrame();
+
+  @override
+  void apply(AnimationRef ref) =>
+      ref.set(_startedAt, ref.animator.stageStartedAt);
+}
+
+/// Stamps the start of each of its three stages.
+class _StampedSlide extends Slide {
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield const _StampFrame();
+    yield* ref.waitForInput();
+    yield const _StampFrame();
+    yield* ref.waitForInput();
+    yield const _StampFrame();
+    yield* ref.waitForInput();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
+/// A presentor showing a [_StampedSlide] whose first tick is at [start].
+Presentor _presentor({Duration start = Duration.zero}) =>
+    Presentor(signals: Signals(), slides: [_StampedSlide()])..tick(start);
+
+extension on Presentor {
+  Duration? get startedAt => signals.read(_startedAt);
+
+  void nextAt(Duration time) => this
+    ..tick(time)
+    ..nextStage();
+
+  void backAt(Duration time) => this
+    ..tick(time)
+    ..previousStage();
+}
+
+void main() {
+  test("the first stage starts when the slide does", () {
+    final presentor = _presentor(start: 3.seconds);
+
+    expect(
+      presentor.startedAt,
+      equals(3.seconds),
+      reason: "The first stage should start at the slide's first tick",
+    );
+  });
+
+  test("a stage starts when next is pressed for it", () {
+    final presentor = _presentor()..nextAt(2.seconds);
+    expect(
+      presentor.startedAt,
+      equals(2.seconds),
+      reason: "The second stage should start when next was pressed",
+    );
+
+    presentor.nextAt(5.seconds);
+    expect(
+      presentor.startedAt,
+      equals(5.seconds),
+      reason: "The third stage should start when next was pressed again",
+    );
+  });
+
+  test("going back a stage keeps when that stage started", () {
+    final presentor = _presentor()
+      ..nextAt(2.seconds)
+      ..nextAt(5.seconds)
+      ..backAt(7.seconds);
+
+    expect(
+      presentor.startedAt,
+      equals(2.seconds),
+      reason:
+          "The replay should give the second stage the start it had, so "
+          "anything timed from it looks the same as before",
+    );
+  });
+
+  test("entering a stage again after going back starts it anew", () {
+    final presentor = _presentor()
+      ..nextAt(2.seconds)
+      ..nextAt(5.seconds)
+      ..backAt(7.seconds)
+      ..nextAt(9.seconds);
+
+    expect(
+      presentor.startedAt,
+      equals(9.seconds),
+      reason:
+          "Going back should forget the third stage, so pressing next "
+          "starts it at the new press",
+    );
+  });
+}

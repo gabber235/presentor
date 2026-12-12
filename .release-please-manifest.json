@@ -1,0 +1,6 @@
+{
+  ".": "0.1.0",
+  "packages/presentor_cli": "0.1.0",
+  "packages/presentor_launcher": "0.1.0",
+  "packages/presentor_test": "0.1.0"
+}

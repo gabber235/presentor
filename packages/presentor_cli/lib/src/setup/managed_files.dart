@@ -1,0 +1,355 @@
+import "dart:convert";
+import "dart:io";
+
+import "package:crypto/crypto.dart";
+import "package:path/path.dart" as p;
+
+/// The folder at the root of a talks folder where Presentor keeps its state.
+const stateFolder = ".presentor";
+
+/// The suffix of the file next to a changed managed file that holds the new
+/// template, for the person (or their agent) to merge.
+const proposalSuffix = ".presentor-new";
+
+/// The sha256 of [text] in hex.
+String hashOf(String text) => sha256.convert(utf8.encode(text)).toString();
+
+/// What Presentor knows of one file it manages.
+class ManagedRecord {
+  /// A record of a file whose content hashed to [written] when Presentor
+  /// wrote it, based on the template that hashed to [template], with the
+  /// template hashing to [proposed] waiting next to it when set.
+  const ManagedRecord({
+    required this.written,
+    required this.template,
+    this.proposed,
+  });
+
+  /// A record of a file written as the template hashing to [hash].
+  const ManagedRecord.fresh(String hash) : this(written: hash, template: hash);
+
+  /// Reads a record from `managed.json`.
+  factory ManagedRecord.fromJson(Map<String, Object?> json) => ManagedRecord(
+    written: json["sha256"]! as String,
+    template: json["template"] as String? ?? json["sha256"]! as String,
+    proposed: json["proposed"] as String?,
+  );
+
+  /// The hash of what Presentor last wrote to the file, or empty when it
+  /// never wrote it (a folder older than the records).
+  final String written;
+
+  /// The hash of the template the file is based on: the one written, or the
+  /// last proposal the person merged.
+  final String template;
+
+  /// The hash of the template in the file's [proposalSuffix] file, or `null`
+  /// when none waits.
+  final String? proposed;
+
+  /// The record as `managed.json` holds it.
+  Map<String, Object?> toJson() => {
+    "sha256": written,
+    if (template != written) "template": template,
+    "proposed": ?proposed,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ManagedRecord &&
+      other.written == written &&
+      other.template == template &&
+      other.proposed == proposed;
+
+  @override
+  int get hashCode => Object.hash(written, template, proposed);
+
+  @override
+  String toString() => "ManagedRecord($written, $template, $proposed)";
+}
+
+/// What happens to one managed file.
+enum ManagedOutcome {
+  /// It was missing; the template was written.
+  created("written"),
+
+  /// It already equals the template.
+  current("up to date"),
+
+  /// Nobody changed it since Presentor wrote it; the new template replaced it.
+  replaced("updated"),
+
+  /// The person changed it and the template has not changed since; it stays.
+  customised("changed here, kept"),
+
+  /// The person changed it and the template changed too: it stays, and the
+  /// new template waits next to it to be merged.
+  needsMerge("changed here, kept"),
+
+  /// It is no longer part of Presentor and nobody changed it; it was deleted.
+  removed("removed"),
+
+  /// It is no longer part of Presentor but the person changed it; it stays
+  /// and is no longer tracked.
+  released("no longer managed, kept");
+
+  const ManagedOutcome(this.label);
+
+  /// How the outcome reads in a report.
+  final String label;
+
+  /// Whether the file changes on disk.
+  bool get writes => this == created || this == replaced || this == removed;
+}
+
+/// The decision for one managed file: what happens and the record after.
+class ManagedDecision {
+  /// A decision with [outcome] that leaves [record] (`null` to forget the
+  /// file).
+  const ManagedDecision(this.outcome, this.record);
+
+  /// What happens to the file.
+  final ManagedOutcome outcome;
+
+  /// The record after the decision, or `null` when the file is forgotten.
+  final ManagedRecord? record;
+
+  @override
+  String toString() => "ManagedDecision($outcome, $record)";
+}
+
+/// Decides what to do with a managed file whose template now hashes to
+/// [template] (`null` when the file is no longer part of Presentor), whose
+/// content hashes to [current] (`null` when missing), known by [record]
+/// (`null` when Presentor has no record), with or without a proposal next to
+/// it ([proposalExists]).
+///
+/// A file nobody changed follows the template; a changed one is never
+/// overwritten.
+ManagedDecision decideManaged({
+  required String? template,
+  required String? current,
+  required ManagedRecord? record,
+  required bool proposalExists,
+}) {
+  if (template == null) {
+    if (current == null) {
+      return const ManagedDecision(ManagedOutcome.removed, null);
+    }
+    final untouched =
+        record != null &&
+        (current == record.written || current == record.template);
+    return ManagedDecision(
+      untouched ? ManagedOutcome.removed : ManagedOutcome.released,
+      null,
+    );
+  }
+  if (current == null) {
+    return ManagedDecision(
+      ManagedOutcome.created,
+      ManagedRecord.fresh(template),
+    );
+  }
+  if (current == template) {
+    return ManagedDecision(
+      ManagedOutcome.current,
+      ManagedRecord.fresh(template),
+    );
+  }
+  if (record == null) {
+    return ManagedDecision(
+      ManagedOutcome.needsMerge,
+      ManagedRecord(written: "", template: "", proposed: template),
+    );
+  }
+  if (current == record.written) {
+    return ManagedDecision(
+      ManagedOutcome.replaced,
+      ManagedRecord.fresh(template),
+    );
+  }
+  // A proposal that is gone was merged (or turned down) by the person: the
+  // file is now based on it.
+  final base = record.proposed != null && !proposalExists
+      ? record.proposed!
+      : record.template;
+  if (base == template) {
+    return ManagedDecision(
+      ManagedOutcome.customised,
+      ManagedRecord(written: record.written, template: base),
+    );
+  }
+  return ManagedDecision(
+    ManagedOutcome.needsMerge,
+    ManagedRecord(written: record.written, template: base, proposed: template),
+  );
+}
+
+/// Presentor's state of a talks folder, kept in `.presentor/managed.json`:
+/// the command line version that last synced the folder, the agents it
+/// writes skills for, and a [ManagedRecord] per file it manages.
+class ManagedState {
+  /// A state of [version] for [agents] with [files].
+  ManagedState({
+    this.version,
+    Set<String>? agents,
+    Map<String, ManagedRecord>? files,
+  }) : agents = agents ?? {},
+       files = files ?? {};
+
+  /// Reads the state of the folder at [root]; an empty state when it has
+  /// none. Throws a [FormatException] when the file is not valid.
+  factory ManagedState.read(String root) {
+    final source = File(p.join(root, file));
+    if (!source.existsSync()) return ManagedState();
+    final json = jsonDecode(source.readAsStringSync());
+    if (json is! Map<String, Object?>) {
+      throw FormatException("$file holds no JSON object.");
+    }
+    return ManagedState(
+      version: json["version"] as String?,
+      agents: {...(json["agents"] as List? ?? const []).cast<String>()},
+      files: {
+        for (final MapEntry(:key, :value)
+            in (json["files"] as Map? ?? const {})
+                .cast<String, Object?>()
+                .entries)
+          key: ManagedRecord.fromJson((value! as Map).cast<String, Object?>()),
+      },
+    );
+  }
+
+  /// The path of the state file below a folder's root.
+  static const file = "$stateFolder/managed.json";
+
+  /// Whether the folder at [root] has a state file.
+  static bool existsIn(String root) => File(p.join(root, file)).existsSync();
+
+  /// The command line version that last synced the folder, or `null`.
+  String? version;
+
+  /// The agents the folder gets skills for, by their name in the agent table.
+  final Set<String> agents;
+
+  /// The managed files by their path below the root, with `/` separators.
+  final Map<String, ManagedRecord> files;
+
+  /// Writes the state to the folder at [root], with the `.gitignore` that
+  /// keeps the update check's cache out of version control.
+  void write(String root) {
+    final folder = Directory(p.join(root, stateFolder))
+      ..createSync(recursive: true);
+    File(p.join(folder.path, ".gitignore")).writeAsStringSync(
+      "# Written by presentor: the daily update check's cache stays local.\n"
+      "update-check.json\n",
+    );
+    final sorted = files.keys.toList()..sort();
+    File(p.join(root, file)).writeAsStringSync(
+      "${const JsonEncoder.withIndent("  ").convert({
+        "version": ?version,
+        "agents": agents.toList()..sort(),
+        "files": {for (final path in sorted) path: files[path]!.toJson()},
+      })}\n",
+    );
+  }
+}
+
+/// One managed file with its decision.
+class ManagedChange {
+  /// The [decision] for the file at [path] whose template is [template].
+  const ManagedChange(this.path, this.template, this.decision);
+
+  /// The file's path below the folder's root.
+  final String path;
+
+  /// The file's template, or `null` when it is no longer part of Presentor.
+  final String? template;
+
+  /// What happens to it.
+  final ManagedDecision decision;
+
+  /// What happens to it, in short.
+  ManagedOutcome get outcome => decision.outcome;
+}
+
+/// The decisions for every file of a group in the folder at [root]: each of
+/// [templates] (by path below the root), and every recorded file that
+/// [owns] claims for the group but that is no longer among them.
+List<ManagedChange> planManaged(
+  String root,
+  Map<String, String> templates,
+  ManagedState state, {
+  required bool Function(String path) owns,
+}) {
+  final paths = {...templates.keys, ...state.files.keys.where(owns)}.toList()
+    ..sort();
+  return [
+    for (final path in paths)
+      ManagedChange(
+        path,
+        templates[path],
+        decideManaged(
+          template: switch (templates[path]) {
+            final text? => hashOf(text),
+            null => null,
+          },
+          current: _hashOfFile(p.join(root, path)),
+          record: state.files[path],
+          proposalExists: File(
+            p.join(root, "$path$proposalSuffix"),
+          ).existsSync(),
+        ),
+      ),
+  ];
+}
+
+/// Carries out [changes] in the folder at [root] and records them in
+/// [state]. Writes proposals next to files that need a merge and deletes
+/// proposals that are no longer needed. Does not write [state] to disk.
+void applyManaged(
+  String root,
+  List<ManagedChange> changes,
+  ManagedState state,
+) {
+  for (final change in changes) {
+    final file = File(p.join(root, change.path));
+    final proposal = File("${file.path}$proposalSuffix");
+    switch (change.outcome) {
+      case ManagedOutcome.created || ManagedOutcome.replaced:
+        file
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(change.template!);
+      case ManagedOutcome.removed:
+        if (file.existsSync()) file.deleteSync();
+      case ManagedOutcome.needsMerge:
+        proposal.writeAsStringSync(change.template!);
+      case ManagedOutcome.current ||
+          ManagedOutcome.customised ||
+          ManagedOutcome.released:
+        break;
+    }
+    if (change.outcome != ManagedOutcome.needsMerge && proposal.existsSync()) {
+      proposal.deleteSync();
+    }
+    if (change.decision.record case final record?) {
+      state.files[change.path] = record;
+    } else {
+      state.files.remove(change.path);
+    }
+  }
+}
+
+/// The lines that tell what [changes] did, leaving out files that were up
+/// to date already.
+List<String> describeManaged(List<ManagedChange> changes) => [
+  for (final change in changes)
+    if (change.outcome != ManagedOutcome.current)
+      "  ${change.path}: ${change.outcome.label}"
+          "${change.outcome == ManagedOutcome.needsMerge ? "; new template in ${change.path}$proposalSuffix" : ""}",
+];
+
+String? _hashOfFile(String path) {
+  final file = File(path);
+  if (!file.existsSync()) return null;
+  return hashOf(file.readAsStringSync());
+}

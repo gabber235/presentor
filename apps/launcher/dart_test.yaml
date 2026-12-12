@@ -1,0 +1,5 @@
+tags:
+  # Compares pictures of every stage of every talk; drawn on Linux only.
+  golden:
+  # Plays every talk; CI runs it for core or launcher changes and nightly.
+  guard:

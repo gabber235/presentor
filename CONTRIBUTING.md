@@ -1,0 +1,101 @@
+# Contributing to Presentor
+
+Thanks for helping. Bug reports, ideas, documentation and code are all welcome. By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Before you start
+
+- **A bug**: open an issue with the bug template; a small deck or slide that shows it helps most.
+- **A feature or a larger change**: open an issue first, so the design can be agreed before the code.
+- **A security problem**: do not open an issue; see [SECURITY.md](SECURITY.md).
+
+## Development setup
+
+You need the Flutter release pinned in [`.flutter-version`](.flutter-version) (or newer for everyday work; CI and the golden images use exactly that one).
+
+```sh
+git clone https://github.com/gabber235/presentor
+cd presentor
+flutter pub get
+```
+
+The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces): one `flutter pub get` at the root resolves every package into one `pubspec.lock`, and `flutter analyze` at the root checks all of them.
+
+### Optional: devenv
+
+[devenv](https://devenv.sh) gives the pinned Flutter, every tool, and git hooks that keep commits formatted, conventional and free of secrets. Run `devenv shell`; it lists its commands:
+
+```sh
+check         # locked dependencies, formatting, analysis, every test (what CI runs)
+tests         # the tests of every workspace package
+fmt           # format every Dart file
+presentor     # the presentor command line, run from source
+run           # the launcher with the example decks; run starlink for one
+deck          # render and inspect a deck's slides headless: deck help
+goldens       # redraw the golden images on CI for the pushed branch
+```
+
+To move to another Flutter release, change `.flutter-version`, run `devenv update flutter-overlay` when the release is new, and `flutter pub get`.
+
+### Without devenv
+
+```sh
+dart format .
+flutter analyze
+flutter test                                        # the framework
+(cd packages/presentor_cli && dart test)
+(cd packages/presentor_launcher && flutter test)
+(cd examples/starlink && flutter test)
+(cd examples/presentor_tour && flutter test)
+(cd apps/launcher && flutter test --exclude-tags guard)
+dart run packages/presentor_cli/bin/presentor.dart help
+```
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `lib/`, `test/` | The `presentor` package |
+| `packages/presentor_cli/` | The `presentor` command: `create`, `talks`, `run`, `deck`, `rehearsals`, `build`, `generate`, `setup`, `upgrade`, `doctor` |
+| `packages/presentor_launcher/` | The launcher: a picker with every talk, the presenter stage and handout export; `runLauncher(talks)` |
+| `packages/presentor_test/` | Golden tests, takes, frame inspection, lint, probe and the Flutter side of `presentor deck` |
+| `apps/launcher/` | The launcher app of this repository, which runs the example decks |
+| `examples/presentor_tour/` | A short deck that plays by itself |
+| `examples/starlink/` | The demo talk: a 15 minute paper talk |
+| `examples/simple_presentation/` | A standalone app using `Deck.run()` |
+| `.claude/skills/` | The skills every talks folder gets for its coding agent |
+| `doc/guide.md` | The full guide |
+
+The framework is organised by feature under `lib/src/`, and `lib/presentor.dart` exports all of it:
+
+| Folder | What it holds |
+| --- | --- |
+| `core/` | Signals, `Knob`s, `Slide`, `ConsumerWidget`, `random` |
+| `animation/` | `Animator`, choreographers and performers |
+| `presentation/` | `Presentation`, `Presentor`, `Deck`, `SlideAtStage`, windows, presenter view, `TalkClock`, rehearsals, keys, timer |
+| `theme/` | Slide design tokens and fonts |
+| `world/` | The world, its actors and places, page turns, item lists and rooms |
+| `widgets/` | Primitives, transition and spotlight, graph, pager, layout, effects |
+| `templates/` | Ready made slides |
+| `debug/` | The debug HUD and `Inspect` |
+| `extensions/`, `hooks/` | Small helpers |
+
+## Making a change
+
+1. Branch from `main`.
+2. Keep the change focused; add or update tests next to it. Every `expect` carries a `reason`.
+3. Update [doc/guide.md](doc/guide.md) when the public API or a command changes.
+4. Changed a skill in `.claude/skills/`? Run `dart run tool/bundle.dart` in `packages/presentor_cli`.
+5. Changed how a slide looks? Push, then redraw the goldens on CI (the `update goldens` label on the pull request, or `goldens` in the devenv shell). Golden images only match on Linux, so never commit images drawn elsewhere.
+6. Run `check` (or the commands above) before you open the pull request.
+
+### Commit messages
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org): `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`, `chore: ...`, with a scope where it helps (`feat(cli): ...`). Releases, version numbers and changelogs are made from them by release-please, so the type matters: `feat` is a new feature, `fix` a bug fix, and `!` or a `BREAKING CHANGE:` footer a breaking change.
+
+### Style
+
+The [agent guide](AGENTS.md) lists the code and writing rules; they hold for people too. In short: no comments that narrate code, guard clauses, double quotes, durations like `500.ms`, and no dashes as punctuation in prose.
+
+## Releases
+
+release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) opens a release pull request from the commits on `main` for each package that changed. Merging it tags the release; publishing to pub.dev is done by a maintainer.

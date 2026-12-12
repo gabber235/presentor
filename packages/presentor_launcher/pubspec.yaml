@@ -1,0 +1,30 @@
+name: presentor_launcher
+description: "The launcher app of a Presentor talks folder: a picker with every talk, the presenter stage and handout export."
+version: 0.1.0
+homepage: https://github.com/gabber235/presentor
+repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_launcher
+issue_tracker: https://github.com/gabber235/presentor/issues
+topics:
+  - presentation
+  - slides
+  - flutter
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.50.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+  presentor: ^0.1.0
+  yaml: ^3.1.4
+  yaml_edit: ^2.2.4
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  presentor_test: ^0.1.0

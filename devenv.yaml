@@ -1,0 +1,12 @@
+inputs:
+  nixpkgs:
+    url: github:NixOS/nixpkgs/nixpkgs-unstable
+  git-hooks:
+    url: github:cachix/git-hooks.nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+  # Flutter, by the exact version pubspec.yaml pins. Its own nixpkgs, not
+  # ours: the gabber235 cache only holds builds against that one.
+  flutter-overlay:
+    url: github:gabber235/flutter-overlay

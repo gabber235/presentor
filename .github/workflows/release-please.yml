@@ -1,0 +1,20 @@
+name: Release please
+
+# Opens the release pull request for each package from the conventional
+# commits on main (release-please-config.json). It only runs by hand for now;
+# add `push: branches: [main]` once releases are made from this repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

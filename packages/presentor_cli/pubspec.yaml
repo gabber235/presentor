@@ -1,0 +1,30 @@
+name: presentor_cli
+description: "The presentor command: make a Presentor talks folder, then run, check and build its talks."
+version: 0.1.0
+homepage: https://github.com/gabber235/presentor
+repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_cli
+issue_tracker: https://github.com/gabber235/presentor/issues
+topics:
+  - presentation
+  - slides
+  - cli
+  - flutter
+
+environment:
+  sdk: ^3.10.0
+
+resolution: workspace
+
+executables:
+  presentor:
+
+dependencies:
+  crypto: ^3.0.8
+  path: ^1.9.0
+  pub_semver: ^2.2.1
+  yaml: ^3.1.2
+  yaml_edit: ^2.2.4
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

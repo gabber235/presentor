@@ -1,0 +1,15 @@
+# presentor_launcher
+
+The launcher app of a [Presentor](https://github.com/gabber235/presentor) talks folder: a picker with every talk, the presenter stage and view, the style picker and handout export.
+
+A talks folder made by `presentor create` already uses it. Its app is one call:
+
+```dart
+import "package:presentor_launcher/presentor_launcher.dart";
+
+import "talks.g.dart";
+
+void main() => runLauncher(talks);
+```
+
+`presentor generate` writes `talks.g.dart` from the talks of the folder. See the [Presentor guide](https://github.com/gabber235/presentor/blob/main/doc/guide.md).

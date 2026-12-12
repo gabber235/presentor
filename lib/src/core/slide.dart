@@ -1,0 +1,57 @@
+import "package:flutter/widgets.dart";
+import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/world/turn.dart";
+
+/// A chapter of a deck's script: what its [animation] says and moves, step
+/// by step, in the one world of the deck.
+///
+/// What a slide shows is actors. Its script lets them enter, moves them and
+/// lets them leave, and they stay on stage into the next slide until a
+/// script makes them leave. Every slide has a page, an actor that fills the
+/// world with the slide's background and what the slide draws in [build].
+/// Turning to that page is the slide's first move, declared by [turn]; the
+/// [animation] plays once the page has turned in.
+abstract class Slide {
+  /// Creates a slide.
+  const Slide();
+
+  /// What this slide draws on its own page, or null for an empty page under
+  /// the actors on stage.
+  Widget? build(BuildContext context) => null;
+
+  /// The script of this slide: yields what to say, move and wait for, stage by stage.
+  Iterable<Performer> animation(AnimationRef ref);
+
+  /// How this slide's page turns in over the page before it, and what plays
+  /// beside it, before [animation] starts: at once, by default.
+  ///
+  /// ```dart
+  /// @override
+  /// Turn turn(AnimationRef ref) => const Turn.slide();
+  /// ```
+  Turn turn(AnimationRef ref) => const Turn.cut();
+
+  /// Whether the deck footer, with the deck title and the slide number,
+  /// is drawn over the bottom margin of this slide. Slides that fill the
+  /// whole canvas, such as a title slide, turn it off.
+  bool get hasFooter => true;
+
+  /// A short name for this slide, for lists of slides such as the slide
+  /// strip of the presenter view, or `null` when it has none.
+  String? get label => null;
+
+  /// The heading this slide shows in the deck's heading row
+  /// ([SlideFrame.titled]), or null for a slide without one.
+  ///
+  /// The deck has one running heading ([RunningHeading]): as the page turns
+  /// to this slide it retypes into this heading, types it in once the page
+  /// is there when no heading showed, or erases and leaves when this is null.
+  String? get heading => null;
+
+  /// Whether this slide keeps moving on purpose while it waits for the
+  /// presenter, such as a loop that plays on between clicks. A slide that
+  /// does not rests once its step has played, so a waiting presentation
+  /// draws nothing; the launcher's cost tests hold every other slide to
+  /// that.
+  bool get movesWhileWaiting => false;
+}

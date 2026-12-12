@@ -1,0 +1,97 @@
+// The `presentor` command line: make a talks folder, then run, check and
+// build its talks.
+// ignore_for_file: avoid_print
+
+import "dart:io";
+
+import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck_command.dart";
+import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/rehearsals_command.dart";
+import "package:presentor_cli/src/run_command.dart";
+import "package:presentor_cli/src/setup_command.dart";
+import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/upgrade/update_check.dart";
+import "package:presentor_cli/src/upgrade_command.dart";
+
+const _commands = <String, (String, Future<void> Function(List<String>))>{
+  "create": (
+    "<folder> [--style sky|ocean|ember|graphite] [--background sky|paper] "
+        "[--talk <name>] "
+        "[--framework <path>]: a talks folder ready to present; "
+        "presentor create help",
+    runCreate,
+  ),
+  "talks": ("every talk of this folder", runTalks),
+  "run": ("[talk] [flutter run flags]: open the launcher, or one talk", runRun),
+  "deck": (
+    "<command> <talk> [options]: shoot, lint, probe, script or handout "
+        "a talk headless; presentor deck help",
+    runDeck,
+  ),
+  "rehearsals": (
+    "[talk]: time per step from recorded rehearsals",
+    runRehearsals,
+  ),
+  "build": (
+    "[talk] [platform] [flutter build flags]: an app for one talk, or the "
+        "launcher",
+    runBuild,
+  ),
+  "generate": (
+    "write the launcher's list of talks and each talk's style",
+    runGenerate,
+  ),
+  "setup": (
+    "sync [--agent <name>]: write the agent skills and AGENTS.md; "
+        "presentor setup help",
+    runSetup,
+  ),
+  "upgrade": (
+    "[--check]: bring the folder to the latest Presentor, then print notes "
+        "for your agent; presentor upgrade help",
+    runUpgrade,
+  ),
+  "doctor": ("check the folder and say how to fix what is wrong", runDoctor),
+};
+
+/// Commands that skip the daily update check: they ask pub.dev themselves
+/// or run before a folder exists.
+const _noUpdateCheck = {"create", "upgrade"};
+
+Future<void> main(List<String> arguments) async {
+  if (arguments.isEmpty ||
+      const {"help", "-h", "--help"}.contains(arguments.first)) {
+    print("presentor <command> [arguments]\n\nCommands");
+    for (final MapEntry(key: name, value: (summary, _)) in _commands.entries) {
+      print("  ${name.padRight(11)} $summary");
+    }
+    return;
+  }
+  final command = _commands[arguments.first];
+  if (command == null) {
+    stderr.writeln(
+      'Unknown command "${arguments.first}"; run presentor help for the list.',
+    );
+    exitCode = 64;
+    return;
+  }
+  final notice = _noUpdateCheck.contains(arguments.first)
+      ? Future<String?>.value()
+      : startUpdateCheck();
+  try {
+    await command.$2(arguments.sublist(1));
+  } on TalksFolderException catch (error) {
+    stderr.writeln(error.message);
+    exitCode = 64;
+  }
+  // The check never holds the command up: an answer that is not in by now
+  // is dropped, and exit ends the request.
+  final line = await notice.timeout(
+    const Duration(milliseconds: 300),
+    onTimeout: () => null,
+  );
+  if (line != null) stderr.writeln("\n$line");
+  await Future.wait([stdout.flush(), stderr.flush()]);
+  exit(exitCode);
+}

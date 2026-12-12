@@ -1,0 +1,253 @@
+import "package:flutter/widgets.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
+
+class _Chapter extends Slide {
+  const _Chapter(this.generator);
+
+  final AnimationGenerator generator;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+}
+
+final _height = Signal.constant(0.0, debugLabel: "height");
+final _rounds = Signal.constant(0, debugLabel: "rounds");
+final _dice = Signal.constant(0, debugLabel: "dice");
+
+/// Raises the height to 10 and waits, then to 20 while it leaves.
+Iterable<Performer> _raise(AnimationRef ref) sync* {
+  yield* ref(_height(10, 500.ms));
+  yield* ref.waitForInput();
+  yield* ref(_height(20, 500.ms));
+}
+
+/// Adds 5 to whatever height the chapter before left, in two stages.
+Iterable<Performer> _raiseFurther(AnimationRef ref) sync* {
+  ref.say("Higher still.");
+  yield* ref(_height(ref.read(_height) + 5, 300.ms));
+  yield* ref.waitForInput();
+  yield* ref(_height(ref.read(_height) + 5, 300.ms));
+  yield* ref.waitForInput();
+}
+
+/// Counts a round every 100 ms next to a script that takes 450 ms.
+Iterable<Performer> _counts(AnimationRef ref) sync* {
+  yield ref.loopScript(() sync* {
+    yield* ref.waitFor(100.ms);
+    ref.update(_rounds, (rounds) => rounds + 1);
+  });
+  yield* ref.waitFor(450.ms);
+  yield* ref.waitForInput();
+}
+
+Iterable<Performer> _rolls(AnimationRef ref) sync* {
+  ref.set(_dice, random.nextInt(1 << 30));
+  yield* ref.waitForInput();
+}
+
+Iterable<Performer> _rests(AnimationRef ref) sync* {
+  yield* ref.waitForInput();
+}
+
+extension on Presentor {
+  /// Presses next and gives the step a second of frames to play, [times]
+  /// times.
+  void pressNext(int times) {
+    for (var press = 0; press < times; press++) {
+      nextStage();
+      for (var frame = 0; frame < 60; frame++) {
+        tick(elapsed + Animator.frame);
+      }
+    }
+  }
+}
+
+void main() {
+  const deck = [_Chapter(_raise), _Chapter(_raiseFurther), _Chapter(_rests)];
+
+  Presentor present(
+    List<Slide> slides, {
+    PresentationPosition start = PresentationPosition.start,
+  }) {
+    final presentor = Presentor(
+      signals: Signals(),
+      slides: slides,
+      start: start,
+    );
+    addTearDown(presentor.dispose);
+    return presentor;
+  }
+
+  test("a chapter starts from the world the chapter before it left", () {
+    final play = Playthrough(deck);
+
+    expect(
+      play.worldAt(0)[_height],
+      isNull,
+      reason: "Nothing has happened before the first chapter",
+    );
+    expect(
+      play.worldAt(1)[_height]?.value,
+      20,
+      reason: "The second chapter should start where the first one ended",
+    );
+    expect(
+      play.worldAt(2)[_height]?.value,
+      30,
+      reason: "Each chapter should build on the one before it",
+    );
+  });
+
+  test("the play knows the notes and timing of a chapter in its deck", () {
+    final steps = Playthrough(deck).steps(1);
+
+    expect(steps, hasLength(2));
+    expect(steps.first.notes.single.text, "Higher still.");
+    expect(
+      steps.first.duration,
+      greaterThanOrEqualTo(300.ms),
+      reason: "A stage should last as long as it animates",
+    );
+  });
+
+  test("jumping to a slide shows what playing up to it shows", () {
+    final played = present(deck)
+      ..tick(Duration.zero)
+      ..tick(1.seconds)
+      ..pressNext(1);
+    final jumped = present(deck, start: const PresentationPosition(1));
+
+    expect(played.position.value, const PresentationPosition(1));
+    expect(jumped.signals.read(_height), played.signals.read(_height));
+    expect(
+      jumped.signals.read(_height),
+      25,
+      reason: "A jump should start from what the earlier slide left behind",
+    );
+  });
+
+  test("jumping to a stage shows it without playing its slide again", () {
+    var runs = 0;
+    Iterable<Performer> counted(AnimationRef ref) sync* {
+      runs++;
+      yield* _raiseFurther(ref);
+    }
+
+    final slides = [const _Chapter(_raise), _Chapter(counted)];
+    final presentor = present(slides);
+    presentor.playthrough.stageCount(1);
+    final runsToPlayThrough = runs;
+
+    presentor.jumpTo(const PresentationPosition(1, 1));
+
+    expect(presentor.position.value, const PresentationPosition(1, 1));
+    expect(
+      presentor.signals.read(_height),
+      30,
+      reason: "The jump should show the world at the end of the stage",
+    );
+    expect(
+      runs,
+      runsToPlayThrough,
+      reason:
+          "The playthrough keeps the world at the end of every stage, so a "
+          "look at a stage should not play the slide again",
+    );
+  });
+
+  test("a jump to a stage plays on from it as the slide would", () {
+    final presentor = present(deck)
+      ..jumpTo(const PresentationPosition(1))
+      ..pressNext(1);
+
+    expect(presentor.position.value, const PresentationPosition(1, 1));
+    expect(
+      presentor.signals.read(_height),
+      30,
+      reason: "Next after a jump should play the next stage from the jump",
+    );
+
+    presentor.previousStage();
+    expect(presentor.signals.read(_height), 25);
+  });
+
+  test("going back a slide shows its last stage on its own start", () {
+    final presentor = present(deck, start: const PresentationPosition(2))
+      ..previousSlide();
+
+    expect(presentor.position.value, const PresentationPosition(1, 1));
+    expect(
+      presentor.signals.read(_height),
+      30,
+      reason: "Going back should not play a slide on a later slide's world",
+    );
+
+    presentor.previousStage();
+    expect(presentor.signals.read(_height), 25);
+  });
+
+  test("a loop next to the script stands where the audience saw it", () {
+    final presentor = present(const [_Chapter(_counts), _Chapter(_rests)])
+      ..jumpTo(PresentationPosition.start);
+    expect(
+      presentor.signals.read(_rounds),
+      4,
+      reason:
+          "A loop should have played for as long as the stage took, not "
+          "once per step of the script",
+    );
+  });
+
+  test("a loop a script starts ends with its chapter", () {
+    final play = Playthrough(const [_Chapter(_counts), _Chapter(_rests)]);
+    final atStart = play.worldAt(1)[_rounds]?.value;
+
+    final presentor = present(play.slides, start: const PresentationPosition(1))
+      ..tick(5.seconds);
+
+    expect(
+      presentor.signals.read(_rounds),
+      atStart,
+      reason: "A world holds signals only, so the loop should not play on",
+    );
+  });
+
+  test("a chapter makes the same random choices however it is reached", () {
+    const slides = [_Chapter(_rests), _Chapter(_rolls)];
+    final played = present(slides)
+      ..tick(Duration.zero)
+      ..tick(1.seconds)
+      ..pressNext(1);
+    final jumped = present(slides, start: const PresentationPosition(1));
+
+    expect(
+      Playthrough(slides).worldAt(2)[_dice]?.value,
+      jumped.signals.read(_dice),
+    );
+    expect(played.signals.read(_dice), jumped.signals.read(_dice));
+  });
+
+  test("a presentor given a world starts its deck from it", () {
+    final signals = Signals()..set(_height, 100.0);
+    final presentor = Presentor(
+      signals: signals,
+      slides: const [_Chapter(_raiseFurther)],
+    );
+    addTearDown(presentor.dispose);
+    presentor
+      ..tick(Duration.zero)
+      ..tick(1.seconds)
+      ..pressNext(1)
+      ..previousStage();
+
+    expect(
+      signals.read(_height),
+      105,
+      reason: "Going back should restore the world the deck started from",
+    );
+  });
+}

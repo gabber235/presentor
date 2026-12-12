@@ -1,0 +1,213 @@
+import "package:flutter/foundation.dart";
+import "package:presentor/presentor.dart";
+
+/// A speaker note and the moment it is said: [at] after the press that
+/// started its stage.
+@immutable
+class ScriptNote {
+  /// Creates a note of [text] said [at] into its stage.
+  const ScriptNote(this.text, {this.at = Duration.zero});
+
+  /// What the presenter says.
+  final String text;
+
+  /// How long after the press that started the stage the note is said.
+  final Duration at;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScriptNote && other.text == text && other.at == at;
+
+  @override
+  int get hashCode => Object.hash(text, at);
+
+  @override
+  String toString() => "ScriptNote($text, $at)";
+}
+
+/// One stage of a slide as the presenter rehearses it: what to say, and how
+/// long the stage animates before it waits for the next press.
+@immutable
+class ScriptStep {
+  /// Creates the rehearsal view of one stage.
+  const ScriptStep({
+    required this.notes,
+    required this.duration,
+    this.planned,
+    this.moves = const [],
+    this.plants = const [],
+    this.payoffs = const [],
+  });
+
+  /// The speaker notes of this stage, in the order they are said.
+  final List<ScriptNote> notes;
+
+  /// How long the stage plays from its press until it waits for input, or
+  /// until the slide's animation ends for its last stage.
+  final Duration duration;
+
+  /// How long the presenter means to spend on this stage, from
+  /// [AnimationRef.plan], or `null` without a plan.
+  final Duration? planned;
+
+  /// The labelled signals this stage leaves with another value than it
+  /// found them, numbers folded into families such as `packet_*_x`: what
+  /// moves while the presenter says [notes].
+  final List<String> moves;
+
+  /// The threads this stage sets up, from [AnimationRef.plant].
+  final List<String> plants;
+
+  /// The threads this stage pays off, from [AnimationRef.payOff].
+  final List<String> payoffs;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScriptStep &&
+      listEquals(other.notes, notes) &&
+      other.duration == duration &&
+      other.planned == planned &&
+      listEquals(other.moves, moves) &&
+      listEquals(other.plants, plants) &&
+      listEquals(other.payoffs, payoffs);
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAll(notes),
+    duration,
+    planned,
+    Object.hashAll(moves),
+    Object.hashAll(plants),
+    Object.hashAll(payoffs),
+  );
+
+  @override
+  String toString() =>
+      "ScriptStep($notes, $duration, planned: $planned, "
+      "plants: $plants, payoffs: $payoffs)";
+}
+
+/// Reads the script of a slide: the notes its animation writes with
+/// [AnimationRef.say], and how long each stage takes.
+extension SlideScript on Slide {
+  /// One [ScriptStep] per stage of this slide.
+  ///
+  /// Plays this slide as a deck of its own, as a [Playthrough] does, so it
+  /// changes nothing that is shown. For a slide in a deck, ask the play of
+  /// the deck instead ([Playthrough.steps]), where the slide starts from
+  /// what the slides before it left behind. The slide is not built, so
+  /// notes and plans must not depend on measured sizes. Every [Knob] named
+  /// in [knobs] has that value.
+  List<ScriptStep> script({Map<String, Object?> knobs = const {}}) =>
+      Playthrough([this], knobs: knobs).steps(0);
+}
+
+/// A stage of a slide in a deck.
+@immutable
+class ScriptPlace implements Comparable<ScriptPlace> {
+  /// Creates the place of [stage] of [slide].
+  const ScriptPlace({required this.slide, required this.stage});
+
+  /// The index of the slide in its deck, from 0.
+  final int slide;
+
+  /// The stage of the slide, from 0.
+  final int stage;
+
+  @override
+  int compareTo(ScriptPlace other) => slide != other.slide
+      ? slide.compareTo(other.slide)
+      : stage.compareTo(other.stage);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScriptPlace && other.slide == slide && other.stage == stage;
+
+  @override
+  int get hashCode => Object.hash(slide, stage);
+
+  @override
+  String toString() => "${slide + 1}.${stage + 1}";
+}
+
+/// What is wrong with a [ScriptThread].
+enum ThreadProblem {
+  /// It is set up, but no later stage pays it off.
+  neverPaidOff,
+
+  /// It is paid off, but no stage sets it up.
+  neverPlanted,
+
+  /// It is paid off before it is first set up.
+  paidOffFirst,
+}
+
+/// Something a deck sets up for the audience to remember and pays off later,
+/// followed through every slide: where it is planted with
+/// [AnimationRef.plant] and where it is paid off with [AnimationRef.payOff].
+@immutable
+class ScriptThread {
+  /// Creates the thread [name] with where it is planted and paid off.
+  const ScriptThread({
+    required this.name,
+    required this.plants,
+    required this.payoffs,
+  });
+
+  /// The name the deck plants and pays the thread off by.
+  final String name;
+
+  /// Where the thread is set up, in deck order.
+  final List<ScriptPlace> plants;
+
+  /// Where the thread is paid off, in deck order.
+  final List<ScriptPlace> payoffs;
+
+  /// What is wrong with how the deck tells this thread, or `null` when it is
+  /// set up before it is paid off.
+  ThreadProblem? get problem {
+    if (plants.isEmpty) return ThreadProblem.neverPlanted;
+    if (payoffs.isEmpty) return ThreadProblem.neverPaidOff;
+    if (payoffs.first.compareTo(plants.first) < 0) {
+      return ThreadProblem.paidOffFirst;
+    }
+    return null;
+  }
+}
+
+/// Reads the script of a whole deck.
+extension DeckScript on Deck {
+  /// Every thread the deck's slides plant or pay off, in the order they
+  /// first come up.
+  ///
+  /// Reads them from [playthrough], the play of this deck, or from its
+  /// shared play ([Playthrough.shared]).
+  List<ScriptThread> threads({Playthrough? playthrough}) {
+    final play = playthrough ?? Playthrough.shared(slides);
+    final plants = <String, List<ScriptPlace>>{};
+    final payoffs = <String, List<ScriptPlace>>{};
+    final order = <String>{};
+    for (var index = 0; index < slides.length; index++) {
+      final steps = play.steps(index);
+      for (final (stage, step) in steps.indexed) {
+        final place = ScriptPlace(slide: index, stage: stage);
+        for (final thread in step.plants) {
+          order.add(thread);
+          plants.putIfAbsent(thread, () => []).add(place);
+        }
+        for (final thread in step.payoffs) {
+          order.add(thread);
+          payoffs.putIfAbsent(thread, () => []).add(place);
+        }
+      }
+    }
+    return [
+      for (final name in order)
+        ScriptThread(
+          name: name,
+          plants: plants[name] ?? const [],
+          payoffs: payoffs[name] ?? const [],
+        ),
+    ];
+  }
+}

@@ -1,0 +1,15 @@
+/// Test helpers for decks, such as golden screenshot tests.
+///
+/// Import it from tests only; it depends on `flutter_test`.
+library;
+
+export "src/deck_goldens.dart";
+export "src/deck_lint.dart";
+export "src/deck_tool.dart";
+export "src/fonts.dart";
+export "src/frame.dart";
+export "src/lint.dart";
+export "src/linux_goldens.dart";
+export "src/moment.dart";
+export "src/probe.dart";
+export "src/take.dart";

@@ -1,0 +1,17 @@
+[[config]]
+name = "Simple Presentation (macOS)"
+device = "macOS"
+mode = "debug"
+entry_point = "lib/main.dart"
+
+[[config]]
+name = "Simple Presentation (Chrome)"
+device = "Chrome"
+mode = "debug"
+entry_point = "lib/main.dart"
+
+[[config]]
+name = "Simple Presentation (auto)"
+device = "auto"
+mode = "debug"
+entry_point = "lib/main.dart"

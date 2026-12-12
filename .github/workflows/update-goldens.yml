@@ -1,0 +1,66 @@
+name: Update goldens
+
+# Redraws the golden images on Linux, the only system they are compared on,
+# and commits them to the branch. Run it from the Actions tab or with
+# tool/update_goldens.sh, or add the "update goldens" label to a pull request.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update-goldens-${{ github.head_ref || github.ref_name }}
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'update goldens'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      # The Flutter and libraries CI compares the goldens with.
+      - uses: ./.github/actions/devenv
+
+      - name: Install dependencies
+        run: devenv shell -- flutter pub get --enforce-lockfile
+
+      - name: Draw goldens
+        run: |
+          rm -rf apps/launcher/test/goldens
+          devenv shell -- bash -c "cd apps/launcher && flutter test --tags golden --update-goldens"
+
+      - name: Commit goldens
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A apps/launcher/test/goldens
+          if git diff --cached --quiet; then
+            echo "The goldens did not change."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "test: update goldens"
+          git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run CI on the new commit
+        if: steps.commit.outputs.pushed == 'true'
+        continue-on-error: true
+        run: gh workflow run ci.yml --ref "$BRANCH"
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Remove the label
+        if: always() && github.event_name == 'pull_request'
+        run: gh pr edit "${{ github.event.pull_request.number }}" --remove-label "update goldens"
+        env:
+          GH_TOKEN: ${{ github.token }}

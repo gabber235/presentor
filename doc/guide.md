@@ -1,0 +1,1181 @@
+# The Presentor guide
+
+The full guide to the `presentor` package and its tools: how a talks folder
+works, the API, and how talks are tested. The [README](../README.md) is the
+short introduction.
+
+Presentor is a lightweight framework for building slide based presentations in Flutter. It provides a small
+state management layer built around **Signals** and a declarative animation system composed of
+**Choreographers** and **Performers**. Together these pieces make it easy to script complex, interactive
+presentations while keeping your UI widgets simple.
+
+## Features
+
+- `Presentation` widget to host a list of `Slide`s
+- Keyboard and swipe navigation between slides and animation stages
+- `Signal` objects for fine grained animated state
+- Built‑in widgets like `SignaledOpacity`, `SignaledTransform`, `SignaledText`, `SignaledNumber`, `SignaledColor`, `SignaledWipe`, `SignaledCode` and `Transition`
+- Declarative animation utilities (tweens, loops, staggering, waiting for input)
+- An optional fixed design canvas that scales to any screen
+- `Deck` and `Deck.run()` to run a presentation in one call
+- Example application under [`examples/simple_presentation`](../examples/simple_presentation)
+- A full demo talk under [`examples/starlink`](../examples/starlink)
+
+## Getting started
+
+Paste this one line into your coding agent (Claude Code, Codex, Gemini,
+Cursor or another):
+
+```text
+Set up Presentor for me: https://github.com/gabber235/presentor/blob/main/SETUP.md
+```
+
+The agent checks Flutter, installs the `presentor` command, makes a talks
+folder, lets you pick a look and starts planning your first talk.
+[`SETUP.md`](../SETUP.md) holds the steps it follows. The sections below are
+for doing it by hand.
+
+### A new talks folder
+
+`presentor create` makes a folder that is ready to present: a pub workspace
+with a launcher app (from `flutter create`, for desktop and web) and a first
+talk made of the slide templates, then runs `flutter pub get` and
+`presentor generate`.
+
+```sh
+# From a checkout of this repository; in its devenv shell plain
+# `presentor create ...` does the same.
+dart run packages/presentor_cli/bin/presentor.dart \
+  create ../my_talks --style ocean --talk intro --framework .
+cd ../my_talks
+presentor run intro
+```
+
+`--style` picks a colour preset (`sky`, the default, `ocean`, `ember` or
+`graphite`), `--background` the page (`sky`, the default, or `paper`) and
+`--talk` the first talk's package name. Presentor is not on
+pub.dev yet, so pass where the packages come from: `--framework <path>` for
+a checkout on this computer, or `--framework-git <url>[#ref]`. Without
+either the folder asks pub.dev for `^0.1.0`.
+
+The folder's style lives in its root `pubspec.yaml`, and a talk may set its
+own keys in its `pubspec.yaml`:
+
+```yaml
+presentor:
+  style:
+    colors: ocean
+    background: sky
+```
+
+`presentor generate` (which `run`, `build` and `deck` also do) writes it to
+`lib/style.g.dart` in each talk as `talkColors` (`SlideColors.ocean`) and
+`talkBackground` (`SlideBackground.sky`, or `null` for `paper`), and the
+starter deck reads `Deck(colors: talkColors, background: talkBackground,
+...)`. Without a `background` key a folder keeps the plain paper. A key in the
+root pubspec rather than a file of its own keeps the folder to the files
+pub already reads, and the talk override sits next to `presentor: deck:`.
+Folders without a `style` key get no file.
+
+### Keeping a talks folder current
+
+A talks folder is meant to be looked after by the presenter's coding agent
+(Claude Code, Codex, Gemini, Cursor or another that reads `AGENTS.md`).
+`presentor create` ends with `presentor setup sync`, which writes:
+
+- the `talk`, `presentor`, `style` and `upgrade` skills for each agent the folder uses (or for
+  all of them in a new folder): `.claude/skills/`, `.agents/skills/`,
+  `.gemini/skills/` and `.cursor/rules/`. `--agent claude|codex|gemini|cursor|all`
+  adds one. The skills ship inside the command line, generated from this
+  repository's `.claude/skills/` by `dart run tool/bundle.dart` in
+  `packages/presentor_cli` (a test fails while they differ);
+- a Presentor part of `AGENTS.md` between `<!-- presentor:begin -->` and
+  `<!-- presentor:end -->`: the commands, where talks live, the skills, and
+  to run `presentor upgrade --check` at the start of a session and
+  `presentor doctor` when something is off. Text outside the markers is
+  never touched;
+- `CLAUDE.md` and `GEMINI.md` with a line `@AGENTS.md`, or that line added
+  to an existing one that does not mention `AGENTS.md` yet.
+
+`.presentor/managed.json` records the sha256 of every file Presentor
+manages (the launcher's runner files and the skills). `presentor upgrade`
+replaces a file whose content still matches its record, and leaves a
+changed one alone with the new template next to it as
+`<file>.presentor-new`, to merge and then delete.
+
+```sh
+presentor upgrade --check   # is there anything to upgrade?
+presentor upgrade           # bump, pub get, refresh managed files, skills,
+                            # generate, dart fix, then notes for the agent
+presentor doctor            # check the folder; exits 1 on a problem
+```
+
+`presentor upgrade` sets hosted Presentor packages to the latest version on
+pub.dev; a folder on a checkout or a git repository keeps its source and is
+re-synced. When pub.dev has a newer release than the command line, it asks
+to update the command line first, since the templates, skills and notes
+come with it. The notes come from `packages/presentor_cli/migrations/<version>.md`,
+one per release, printed for every release the folder skipped.
+
+Every other command checks pub.dev at most once a day (cached in
+`.presentor/update-check.json`, never committed) and prints one line when a
+newer Presentor is out. It never waits for the network and stays silent
+without it; `PRESENTOR_NO_UPDATE_CHECK=1` turns it off.
+
+### Presentor in an app of your own
+
+Add Presentor to your `pubspec.yaml`:
+
+```yaml
+dependencies:
+  presentor: ^0.1.0
+```
+
+Before it is on pub.dev, use a git dependency on
+`https://github.com/gabber235/presentor` instead. The examples in this
+repository use a path dependency, `path: ../../`.
+
+Create slides by extending the `Slide` class. A slide provides a widget tree via
+`build(BuildContext context)`, its page, and defines its animation with the
+`animation()` method.
+
+```dart
+final opacity = Signal(defaultOpacity);
+final transform = Matrix4Signal();
+
+class MySlide extends Slide {
+  const MySlide();
+
+  @override
+  Widget build(BuildContext context) => SignaledTransform(
+        signal: transform,
+        child: SignaledOpacity(
+          signal: opacity,
+          child: Container(width: 200, height: 200, color: Colors.blue),
+        ),
+      );
+
+  @override
+  Turn turn(AnimationRef ref) => const Turn.slide();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.waitForInput();
+    yield* ref(transform.translate(x: 200, 1.seconds));
+    yield* ref.waitForInput();
+  }
+}
+```
+
+Describe the presentation with a `Deck` and run it with `run()`:
+
+```dart
+void main() {
+  Deck(
+    title: "My talk",
+    theme: buildTheme(Brightness.dark),
+    slides: const [MySlide()],
+  ).run();
+}
+```
+
+A `Deck` holds the title, slides, a light and a dark theme (`theme` and
+`darkTheme`, both the Presentor look by default) and an optional
+`designSize`. Its `builder` wraps the presentation, for example with providers.
+For full control, place a `Presentation` widget yourself. It builds a
+`Scaffold`, so it needs a `MaterialApp` above it.
+
+Inside your widget tree you can access signal values using
+`ConsumerWidget` and `WidgetRef`:
+
+```dart
+class MyWidget extends ConsumerWidget {
+  const MyWidget({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(opacity);
+    return Text("Current opacity: $value");
+  }
+}
+```
+
+During a presentation, the arrow keys (or swipe gestures) move between stages and
+slides. Each `waitForInput()` the animation reaches ends a stage.
+
+| Key | Action |
+| --- | --- |
+| Right, Space, Page Down | Next stage |
+| Left, Page Up | Previous stage |
+| B or `.` | Black screen |
+| W or `,` | White screen |
+| Any key or a tap while blank | Back to the slides |
+| F | Toggle fullscreen; with a second screen, the presenter view fills the other one (macOS) |
+| X | Swap the screens of the slides and the presenter view |
+| F5 or Shift + F5 | Enter fullscreen |
+| Escape | Put the laser or pen away, or leave fullscreen |
+| T | Show or hide the timer |
+| P | Presenter view in its own window: the script of the slide, this step and the next, the clocks and every slide (desktop) |
+| M | Light, dark or system slides (with `run()` or the launcher) |
+| A slide number, then Enter | Go to that slide (numbers start at 1) |
+| O | Overview of every slide: arrows or digits pick one, Enter goes there, Escape closes |
+| L | Laser pointer on or off |
+| D | Draw on the slide on or off (mouse, pen or touch) |
+| C | Clear the drawing of this slide |
+| H | Debug HUD: slide, stage, a slider to scrub the stage, live signals (not in release builds) |
+
+Move the pointer to the bottom edge, or tap there on a touch screen, to show
+the presenter dock: the slide number and a button for each of these actions,
+with its key.
+
+These cover the keys presentation clickers send: Page Up and Page Down to
+navigate, F5 and Escape from the start button and `.` or B from the blank
+button. Fullscreen works on macOS, Windows and Linux when the app starts with
+`runPresentor` (as `Deck.run` does), and does nothing on other platforms.
+
+`runPresentor` runs the app on Flutter's experimental windowing API, so it can
+open more windows, such as the presenter view. Its native runner must start
+without a window of its own: see `macos/Runner/AppDelegate.swift`,
+`windows/runner/main.cpp` and `linux/runner/my_application.cc` in
+`apps/launcher` or `examples/simple_presentation`.
+
+### Speaker notes
+
+Write what you say in the animation script, next to the motion it explains,
+with `ref.say`. Each note belongs to the step in which the script reaches it,
+and the presenter view (P) shows the notes of every step of the slide, the
+current step large:
+
+```dart
+Iterable<Performer> animation(AnimationRef ref) sync* {
+  ref.say("A frame starts at the left computer.");
+  yield* ref(message.enter(Entrance.pop));
+  yield* ref.waitForInput();
+
+  ref.say("The switch reads the MAC address, not the IP.");
+  yield* ref(message.to(Place.beside(bigSwitch), 600.ms));
+  yield* ref.waitForInput();
+}
+```
+
+Several notes in one step, with animation between them, are each due at
+the moment the script reaches them. In the current step the presenter view
+lights up each note as it comes due, counts down to the next one, and fades
+finished notes slowly; the bar under the live slide is cut at each note.
+
+The presenter view takes the same keys as the slides, so a clicker works in
+either window. Its live picture of the slides takes the pen, the laser and a
+tap on a blank screen like the slides do. It also shows what the audience
+sees, the time of day, the time on this slide and step, and a strip of every
+slide to jump to. Give a slide a `label` to name it in that strip and in the
+rehearsal report.
+
+On macOS with a second screen, F opens the presenter view and puts each
+window fullscreen on a screen of its own: the slides on the biggest screen
+(by physical size), the presenter view on the next. X swaps them until the app
+quits. When the AeroSpace window manager runs, the app asks it to place and
+fill the windows, since AeroSpace moves back windows an app moves itself;
+otherwise each window enters macOS fullscreen on its screen. Release builds
+run without the app sandbox so they can reach AeroSpace's command line.
+
+### Timing and rehearsals
+
+Plan the time of a talk in code, next to its notes: the whole deck with
+`plannedDuration`, and any step with `ref.plan`, from the press that starts
+the step to the next one. Steps without a plan share what the deck's time
+leaves.
+
+```dart
+final deck = Deck(
+  title: "Switches",
+  plannedDuration: const Duration(minutes: 45),
+  slides: [...],
+);
+
+Iterable<Performer> animation(AnimationRef ref) sync* {
+  ref
+    ..plan(const Duration(seconds: 40))
+    ..say("A frame starts at the left computer.");
+  yield* ref.waitForInput();
+}
+```
+
+The talk clock starts when you first move on from the step the deck opened
+at, so waiting for the audience does not count. Press it in the presenter
+view to pause, resume or restart it. The presenter view says next to it how
+far the talk is ahead or behind its plan, and shows the time on the current
+step against that step's plan. A paused clock stops all of these.
+
+To rehearse, pick Start rehearsal from the clock in the presenter view. A
+red dot shows while it records, from the next step on, until Stop
+rehearsal; a pause leaves time out. Talks started with `presentor run` record into
+`rehearsals.json` in their folder: the time spent on each step, run after
+run, and the plan. Commit it with the talk. The presenter view shows the
+time usually spent on each step, and `presentor rehearsals <talk>` prints a table of
+every step with its plan, its usual time (the median of the latest five
+runs) and a hint: `trim` where it runs well over its plan, `room` where it
+runs well under. Use that table to decide what to cut and what to give more
+time.
+
+### Playing on its own
+
+A deck can press next by itself, for a film, a kiosk or a loop on a
+screen: every stage stays up for the time its `ref.plan` gives it, or for
+`step` when it plans none, and after the last stage it starts over:
+
+```dart
+Deck(title: "Tour", autoplay: const Autoplay(step: Duration(seconds: 3)), slides: [...]);
+```
+
+A stage whose motion still plays when its time is up moves on once it
+rests. Next and back still work; the time then counts from the stage they
+land on. `Autoplay(loop: false)` stops on the last stage.
+
+### Starting on a slide
+
+While working on a slide you can open the deck right there:
+
+```dart
+Presentation(initialSlide: 7, initialStage: 2, slides: [...]);
+```
+
+or without changing code: `flutter run --dart-define=PRESENTOR_START=7:2`.
+Slides and stages count from 0. In debug builds the deck also remembers
+where you were and continues there after a hot restart. A hot reload
+replays the current slide up to the same stage, so changes to its animation
+show at once, and it stays on that slide when slides are added or removed
+around it. Going back from any of these starts works as usual.
+
+A deck is one script over one world: every slide is a chapter that plays on
+what the slides before it left in the signals. Opening the deck at a slide,
+jumping to one and going back all start from the world at the start of that
+chapter, which the deck's `Playthrough` computes by playing the earlier
+slides a frame at a time, as if next was pressed the moment every step came
+to rest. So a slide never has to restore what an earlier slide set up, and
+thumbnails, tests and the `deck` command show what the audience sees.
+Nothing measured from the layout is part of that world (layouts resolve
+what the signals name each frame), and a loop a script starts ends with
+its slide.
+
+The first of these that is set wins: the `--dart-define`, `initialSlide`,
+the remembered position, the first slide. Pass
+`positionMemory: PositionMemory.none` to turn remembering off, or
+`PositionMemory.debugFile("my_talk")` to give each presentation in one app
+its own memory.
+
+### Actors that stay between slides
+
+What should flow from one slide into the next is an actor: something that
+can be seen, declared once like a signal, with its state in signals, a view
+that draws that state, and the moves that bring it on stage and take it off.
+
+```dart
+final card = BoxActor(
+  "card",
+  Place.rect(const Rect.fromLTWH(200, 100, 600, 400)),
+  (context) => const SlideCard(),
+);
+
+// animation() of one slide
+yield* ref(card.enter());
+
+// animation() of a later slide: the card is still there
+yield* ref(
+  card.to(Place.rect(const Rect.fromLTWH(0, 0, 1920, 1080)), 800.ms),
+);
+yield* ref.leaveOthers([card]);
+```
+
+The deck draws one world: the actors on stage (`Cast.onStage`), in the
+order they entered. Who is on stage is a signal, so it comes back with
+everything else when the presenter goes back or jumps. An actor that
+entered stays, over every later slide, until a script makes it leave;
+`ref.leaveOthers` clears what earlier slides left without naming it.
+
+An actor comes and goes in one of a few ways: `enter()` fades it in
+(`enter(Entrance.item)` rises it in, `Entrance.pop` grows it in), and
+`slideIn(place, 400.ms, offset: Edge.left.offset(40))` slides it in from
+beside its place. It goes with `leave()` (a fade), `popOut` (it shrinks a
+little while it fades) or `slideOut(400.ms, offset: Edge.left.offset(40))`,
+the mirror of `slideIn`: it slides away while it fades, and off stage it
+stands where it was again.
+
+Where a set of actors stand is a pose. Declare the poses of a stage once
+and go from one to the other in one line, so no scene keeps progress
+signals of its own between two places:
+
+```dart
+final resting = Pose([card.at(byQueue), chart.at(belowQueue)]);
+final zoomed = Pose([
+  card.at(Place.rect(const Rect.fromLTWH(440, 330, 1410, 520))),
+]);
+
+yield* ref(zoomed(1400.ms));
+yield* ref(resting(900.ms, curve: Curves.easeOut));
+```
+
+An actor a pose does not name stays where it is, and every actor moves
+from where it stands, so a pose can be struck from any picture. A
+`BoxActor` stands at a `Place`: a slot in a page (below) or a rect;
+subclass `PlacedActor<P>` for a place of another kind, such as the head and
+pitch of a rail.
+
+#### Slots: the page says where, the script says who
+
+An actor mostly stands somewhere in the layout of a page: left of a
+network, in the right half below the title. The page keeps that room free
+with a `SlotBox`, laid out like any widget, and the script names the slot.
+Nobody measures a rect.
+
+```dart
+/// Where Anne stands left of the network her message crosses.
+final byNetwork = Slot("anne by network");
+final byComputers = Slot("anne by computers");
+
+final anne = BoxActor("anne", byNetwork, (context) => const Anne());
+
+// build() of the network slide: the room is as large as Anne's view
+Row(children: [SlotBox(byNetwork, of: anne), const Network()])
+
+// build() of a slide whose board fills what is left below the title
+SlideFrame.titled(child: SlotBox(belowTitle))
+
+// animation(): one line, no rects
+yield* ref(anne.slideIn(byNetwork, 280.ms, offset: Edge.left.offset(18)));
+
+// turn() of the next slide: Anne steps aside as the page turns
+Turn turn(AnimationRef ref) => Turn.slide(beside: [anne.to(byComputers, 600.ms)]);
+```
+
+The slot an actor stands in is the state, a value in its place signal like
+a rect is, so a jump and a step back restore it exactly and a deck is still
+played without building a slide. The world looks up where the slot is each
+time it lays out and each time it draws. What holds:
+
+- **Who owns the size.** `SlotBox(slot, of: actor)` is as large as the
+  actor's view wants to be in the constraints the page gives the box, so
+  the page flows around the real thing. `SlotBox(slot)` fills the room the
+  page gives it (wrap it in an `Expanded` or a `SizedBox`), for an actor
+  that fills a region. For `of`, the view is built and laid out a second
+  time inside the box to measure it, never drawn, so the room is kept
+  before the actor enters; such a view must not hold a `GlobalKey`.
+- **The view and its room agree in every frame.** The view is laid out at
+  the size of its slot within the same layout that gave the slot that
+  size, whichever changed: the view grew by a signal (`of`), the page
+  resized the slot, or the page started showing it. No frame lags, none is
+  asked for, and nothing is drawn stretched.
+- **A box that is not the view's size.** On its way between two places of
+  different sizes an actor stands in a box between the two. One rule, for
+  that box and for any other: the view is laid out at the size of its box,
+  so a card flows into a side as it grows. A view with a size of its own,
+  which cannot be laid out smaller, says so with `fit`: it is laid out at
+  the size it wants and drawn as one picture in its box, as a `FittedBox`
+  draws it, so a number that unfolds while it walks from a small room to a
+  large one is drawn scaled down for a while and never overflows. At rest
+  in a room it sizes itself, it is at its own size.
+
+  ```dart
+  final byte = BoxActor("byte", writtenOut, fit: BoxFit.scaleDown,
+      (context) => PlaceDigits(number: byteNumber, look: byteLook));
+  ```
+- **The actor is drawn on the slot in every frame**, also while the page
+  under it slides, scales or lays itself out again: the place is worked out
+  when the frame is put together, without asking for a frame. On its way
+  from one slot to another (`to`, a `Pose`), it stands part of the way
+  between where the two are at that moment, so it arrives at a slot of a
+  page that is still sliding in together with that page.
+- **A slot that nothing shows.** An actor whose place names a slot that no
+  page on stage shows is not drawn and takes no hits; it is never drawn
+  somewhere else instead. It shows again in the frame the slot does. While
+  a page turns, the page before is still on stage beneath the new one, so
+  an actor can leave, or walk to a slot of the new page, in the turn's
+  `beside`. When two pages on stage show the same slot, the one on top
+  counts.
+- **Layout checks see it.** `deck lint` and `take.frame()` report the actor
+  where it is drawn, in the order it is painted. The slot itself is not a
+  named part.
+
+**Who draws the actor, and so what can cover it.** One rule: an actor that
+stands in a slot whose box is `SlotDepth.inPage` is drawn by that box, as
+part of the page's picture; every other actor is drawn by the world, over
+every page. An actor stands in a slot while its place is the slot itself,
+not beside it (`shift`) and not on its way to or from it.
+
+```dart
+/// Where Anne stands left of the servers.
+final byServers = Slot("anne by servers");
+
+// build(): the table is a later child of the page, so it covers Anne
+Stack(
+  children: [
+    Align(
+      alignment: const Alignment(-0.8, 0),
+      child: SlotBox(byServers, of: anne, depth: SlotDepth.inPage),
+    ),
+    const _DNSLookupPopup(),
+  ],
+)
+
+// animation(): she slides in over the page and then stands in it
+yield* ref(anne.slideIn(byServers, 300.ms, offset: Edge.left.offset(16)));
+```
+
+- **In the page** means all of it: what the page paints after the box is
+  drawn over the actor and what it paints before under it, hits are tested
+  in that order, and the actor fades, moves and is clipped with the page
+  like any part of it. Without `depth` a slot is `SlotDepth.overPages`: the
+  page says where, and nothing of the page covers or fades the actor.
+- **The order changes when a move starts and when it ends**, never in
+  between. A move lifts the actor over the pages in its first frame, and
+  the box takes it into the page in the frame it arrives. An actor on the
+  move belongs to no page, so a page that fades in under it does not fade
+  it. In both frames the actor is on the box, so the change is seen only
+  where a part of the page that covers the box is visible at that moment:
+  show such a part after the actor arrived, hide it before the actor
+  leaves. A part of the page cannot stand on an actor that is moving; what
+  must do that during a move is an actor itself.
+- **It is state free.** Who draws the actor follows from its place and the
+  page's layout, so a jump and a step back draw what playing draws.
+  `take.frame()` and `deck lint` list the actor where it is painted, so
+  `overlap` and `contrast` know that the table covers Anne.
+- When two pages on stage show the slot, the box of the page on top draws
+  the actor, so it comes in with that page. An actor that should stay put
+  while the page turns moves to its next slot in the turn's `beside`.
+- An actor with a `parent` is always drawn with its parent.
+
+`slot.shift(offset)` is the place that far beside a slot, for an actor that
+waits next to its room or slides into it. `Place.rect` stays for an actor
+that no page lays out room for, and one `to` moves between the two kinds.
+
+A `LayerActor` has no place of its own: it fills the slide, or the actor it
+stands in, as a backdrop or as marks drawn in its parent's coordinates.
+
+What an actor does while the page turns under it goes in the turn's
+`beside`, so it moves, or leaves, together with the page:
+
+```dart
+Turn turn(AnimationRef ref) => Turn.slide(beside: [card.to(corner, 600.ms)]);
+Turn turn(AnimationRef ref) => Turn.slide(beside: [card.leave()]);
+```
+
+An actor can also do something by itself for as long as it is on stage,
+its behaviour: a script like a slide's that plays next to every slide the
+actor is in, so no slide has to start a loop to keep it going. Slides steer
+it by changing the actor's signals.
+
+```dart
+final clock = ClockSignal(debugLabel: "queue clock");
+final sent = Signal.constant(0, debugLabel: "queue sent");
+
+final queue = BoxActor(
+  "queue",
+  Place.rect(const Rect.fromLTWH(200, 600, 1200, 120)),
+  (context) => const QueueRail(),
+  behaviour: (ref) sync* {
+    while (true) {
+      yield* ref.waitUntil(() => ref.read(clock) >= ref.read(sent) + 1);
+      ref.update(sent, (sent) => sent + 1);
+    }
+  },
+);
+```
+
+A behaviour starts again from the signals when a slide starts and after
+going back or a jump, so it has to pick up from them alone: keep its time
+in a `ClockSignal` and wait for the clock with `ref.waitUntil`, instead of
+counting in local variables or waiting a fixed time.
+
+A script and a behaviour hand work to each other through signals: the
+script sets what the actor should do and waits for the world to get there,
+and the behaviour waits for what the script sets.
+
+```dart
+// animation() of a slide
+ref.set(queue.traffic, const Flooding());
+yield* ref.waitUntil(() => queue.isFull(ref));
+yield* ref(chart.enter());
+
+// behaviour of the queue
+yield* ref.waitUntil(() => ref.read(traffic) != resting);
+yield* pourIn();
+ref.set(moving, false);
+```
+
+Such a hand over takes no time, in either direction and at any frame
+rate. What holds:
+
+- **A wait ends at the moment the world got there.** When a step of
+  another thread makes the condition hold, the wait ends at the moment that
+  step had reached: the exact end of the move before it, also when that
+  lies between two frames. The step after the wait starts at that moment
+  and plays within the same frame, as chained steps of one script do. So a
+  talk on actors lasts as long at 24 frames per second as at 1000.
+  `ref.waitFor(pause, unless: ...)` gives way at the same exact moment.
+- **A behaviour starts at the moment its actor comes on stage**, which is
+  the moment `enter` starts, also inside a frame, when the script of a
+  slide brings it on. An actor that a behaviour or a loop brings on stage
+  starts at the next frame.
+- **Time itself is only as exact as the frame.** What nothing but the
+  passing of time changes, such as a `ClockSignal` that passes a value or a
+  move in flight that passes one, gets there at the time of the frame in
+  which the condition first holds. A value a move ends on, or a signal a
+  script sets, is exact.
+- **Who plays first.** In every frame the script of the slide plays first,
+  then the behaviours and loops in the order they started, each up to the
+  time of the frame. A thread whose wait a later thread ends plays on right
+  after the turn of that thread, from the moment its wait ended. What it
+  reads then is the world as that turn left it. The same world and the
+  same frames always play the same way.
+- **A condition is looked at** whenever a step has changed a signal, and
+  once per frame. It only reads, and once it held the wait has ended, also
+  when the world moves on within the same frame.
+- Threads that keep ending each other's waits without any time passing
+  cannot hang a frame: after a thousand such turns the rest plays on in
+  the next frame, still from the moments the waits ended.
+
+A clock that is an actor's own, such as the time a chart scrolls to, goes
+in its `clocks`. It stands still from the moment the actor has left the
+stage, so the slide that clears the stage does not have to know it:
+
+```dart
+final chart = BoxActor("chart", slot, (context) => const Chart(),
+    clocks: [clock]);
+```
+
+What a slide's `build` returns is drawn on its page, an actor too: the
+ground the other actors stand on. Turning to the page is the first move of
+every slide, and the slide declares it: it overrides `Slide.turn` to return
+`Turn.slide()` or `Turn.fade()`, and the default is `Turn.cut()`. The page
+turns before the script of `animation` plays. The turn brings the page on stage
+and takes the page before it off, with every actor that stands in that
+page; every other actor stays where it is, over the new page. Moves passed
+as `beside` play during the turn. A slide without `build` has an empty
+page. A `World` inside a view shows the `actors` it is given through a
+camera of its own.
+
+Where an actor stands in is part of its place. Give it a `parent` to stand
+in another actor's box and move and fade with it, or name one in a move
+with `place.inside(parent)`: the actor flows from where it is in the world
+to its place in the new parent, so a computer can leave the network on
+one slide for a card on the next. `inside(null)` is the world itself, and
+a move that names no parent keeps the one it has. A move goes along a
+quarter circle with `arc: true`.
+
+```dart
+// put the slide's board on its own page, so it turns and leaves with it
+Turn turn(AnimationRef ref) => Turn.slide(
+  beside: [board.to(boardSlot.inside(ref.page), Duration.zero)],
+);
+
+// a later slide: the computer flows into the card
+yield* ref(computer.to(Place.align(Alignment.center).inside(card), 800.ms));
+```
+
+### Fixed design canvas
+
+By default slides fill the window, so a deck looks different on a laptop and on
+a projector. Pass a `designSize` to lay every slide out on a fixed logical
+canvas that is scaled to fit the window and letterboxed:
+
+```dart
+Presentation(
+  designSize: const Size(1920, 1080),
+  slides: [MySlide()],
+);
+```
+
+Inside the slides, layout, hit testing and `MediaQuery` sizes all use canvas
+units. The color of the bars can be changed with
+`letterboxColor`.
+
+### Showing a slide at a stage
+
+Thumbnails, previews and tests can show any slide at any stage without
+presenting it. `deck.buildSlide` lays the slide out on the deck's canvas, in
+its theme, and shows the deck at that slide and stage, as if next had been
+pressed from the start of the deck the moment every step came to rest. A
+`Playthrough(slides, hold: 1.seconds)` presses next a second after every rest
+instead, so clocks and loops run on while the presenter talks; the `deck`
+command plays with its `--hold`, so a film never jumps back at a press:
+
+```dart
+FittedBox(child: deck.buildSlide(context, 7, stage: 2));
+```
+
+Leave out `stage` for the last stage.
+`SlideAtStage(slides: ..., index: 7, stage: 2)` does the same inside your
+own layout. Its `onSettled` reports how many stages the slide has. Pictures
+of one deck shown next to each other can share a `Playthrough`, so the deck
+is played through only once.
+
+### Slide design system
+
+`buildTheme(Brightness.light)` and `buildTheme(Brightness.dark)` build the
+Presentor look from a `SlidePalette`: IBM Plex Sans for text, Atkinson
+Hyperlegible Mono for code and numbers, five playful shape colors (blue, sun,
+mint, grape, tangerine) and neutral cards, so colored content never sits on
+another color. Sizes are canvas units of a 1920 by 1080 slide.
+
+Pick other colors with a preset of `SlideColors` (`sky`, the default,
+`ocean`, `ember` or `graphite`); a deck builds its light and dark theme
+from it:
+
+```dart
+Deck(title: "Oceans", colors: SlideColors.ocean, slides: [...]);
+```
+
+Paint every page with something other than the plain paper with a
+`SlideBackground`, such as `SlideBackground.sky`, the soft gradient of the
+sky look; the deck adds it to both its themes:
+
+```dart
+Deck(title: "Oceans", background: SlideBackground.sky, slides: [...]);
+```
+
+Slides read shared design tokens from the theme through `context.slide`:
+text roles (`display`, `title`, `subtitle`, `heading`, `body`, `small`,
+`label`, `caption`, `code`, `numbers`), accent colors for text and categories, shape
+colors for decoration, a card decoration and a spacing scale. Register a
+modified `SlideTheme` in `ThemeData.extensions` to restyle a deck.
+
+```dart
+Text("Titel", style: context.slide.title);
+```
+
+Layout and building blocks use the same tokens:
+
+- `SlideFrame`, `SlideFrame.centered` and `SlideFrame.titled` for the outer
+  layout; `SlideFrame.titled` keeps the `headingRow` above its child
+  (lay it out by hand with `SlotBox(headingRow, of: runningHeading)`)
+- `RunningHeading`, the one running heading of a deck: a slide only says
+  `String? get heading`. As the page turns the heading stands still and
+  retypes into the next heading, keeping the start both share, left to
+  right: the mark before it flips, the text retypes, then the tiles after it
+  flip one by one, all at a constant size. With no heading showing it types
+  in once the page is there; a slide without a heading erases it during the
+  turn. The body follows once the heading reads and the highlight washes
+  back to ink once it has landed:
+  `yield* ref(runningHeading.play(bullets.enter(Entrance.item)))`, or
+  `runningHeading.introduce(ref, body)` for a body that is a script of its
+  own, and `runningHeading.show(heading, body)` for a heading the script
+  changes to while the slide plays
+- `SlideHeading`, `SlideCard`, `IconBadge` and `Bullet` for card headings,
+  cards, icon circles and bullet rows
+- `Comparison` and `ComparisonTable` for two things side by side in a card,
+  one row per property; `comparison.enter()` lands the card and brings each
+  row in after the one before, so a script can time the rows to its words
+- `Tile`, `TileMark`, `TileRow` and `TileWall` for the geometric shapes of
+  the look. Marks are picked from a seed text, so every title and bullet gets
+  its own shape and color without anyone choosing them, the same on every run
+
+Containers follow one set of rules, so text never fades into what is
+behind it:
+
+- `SlideCard` is the only container: a raised card (white, or navy when dark)
+  with a soft edge. The theme maps every Material container color to it, so
+  there are no grey boxes.
+- Color goes on a card, never on another color: `SlideChip` for short labels
+  (a soft tint with text in a readable shade of the same color), `StepBadge`
+  for numbers on a solid color, `IconBadge` for an icon in a tinted circle.
+- `context.slide.textOn`, `readable` and `tintOf` pick colors with at least
+  WCAG AA contrast; tests check every palette pair in light and dark.
+
+Every slide gets a footer with the deck title and the slide number as colored
+bits, unless it turns `hasFooter` off, as the title slide does.
+
+`DeckApp` (used by `run()`) and the launcher show slides light, dark or
+following the system. M or the dock button switches between them, and the
+choice is remembered per computer.
+
+A handout has one page per break point: every stage at rest, where the
+script waits for the presenter. The launcher's Export handout button saves
+it as a PDF and a PNG per page in `~/Downloads/<deck title> handout/`;
+`presentor deck handout <talk>` makes the same handout with the same code
+(`HandoutRenderer`) into `build/deck/<talk>/handout/`. Handouts are light
+unless `deck handout --theme dark` asks otherwise. A slide with live content
+or one that fails to build gets a page that says so.
+
+A small "Made with Presentor" line (`PresentorCredit`) sits at the bottom
+edge of a `ClosingSlide` and of the last page of a handout, so people who
+see the deck know which tool made it. `Deck(credit: false)` turns it off.
+
+Ready made templates cover common slides: `BulletPointSlide` (with
+`reveal: Reveal.perClick` to show one bullet per click), `PromptSlide` (a
+question or task large next to a tile wall, with numbered steps or shape
+points), `CardGridSlide` (a card per point), `BigTextSlide` (one statement
+on a colored poster), `SectionSlide` (a part title under a band of tiles),
+`ComparisonSlide` (two things side by side in a table, one row per
+property), `ContentSlide` (a heading with one body centred below it),
+`TwoColumnSlide`, `QuoteSlide`, `ImageSlide`, `CodeSlide`,
+`ClosingSlide` and `SplashScreenSlide`. Extend a template to give a slide
+its own class:
+
+```dart
+class IntroSlide extends BulletPointSlide {
+  IntroSlide()
+    : super(
+        title: "Computer networks",
+        bullets: const ["How do computers tell each other apart?"],
+        reveal: Reveal.perClick,
+      );
+}
+```
+
+## Testing and inspecting talks
+
+### Golden tests
+
+A golden test keeps a screenshot of every stage of every slide of a talk, so
+a change that moves a pixel on any slide shows up in CI. In this repository
+`apps/launcher/test/goldens_test.dart` does it for the example decks:
+
+```dart
+deck.testGoldens(directory: "goldens/starlink", stages: true);
+```
+
+The images are drawn with `SlideAtStage`, with the date and `random` fixed and
+live only content such as web views replaced by placeholders (`LiveOnly`). Use `random` from
+Presentor instead of `Random()` in slides, so their goldens stay the same.
+
+Text renders a little differently per system, so **CI on Linux is the source
+of truth**. On macOS and Windows `flutter test` skips the comparison and
+refuses `--update-goldens`. In this repository, when a change is meant to
+look different, redraw the goldens on CI in one of these ways; each commits
+the new images to the branch:
+
+- add the **update goldens** label to the pull request,
+- run `goldens` on a pushed branch, or
+- start **Update goldens** from the Actions tab.
+
+When a comparison fails, CI uploads the diff images as `golden-failures`.
+
+### Looking at slides headless
+
+`presentor deck` renders a talk's slides without a window, through the animator's own
+clock, so the same moment always draws the same picture. It is made for
+agents and for checking a scene before showing it:
+
+```sh
+deck list starlink                         # slides and their stages
+deck shoot starlink --slide 7 --stage 2..4 --theme both
+deck shoot starlink --slide 7 --every 250ms --film
+deck shoot starlink --slide 7 --knob gap=4,8,12   # one column per value
+deck lint starlink --theme both            # covered, cut off, small, unreadable, crowded
+deck probe starlink --slide 7              # every named signal per stage, and the knobs
+deck script starlink                       # says, moves, animates, plan, rehearsed, threads
+deck handout starlink                      # the PDF handout, one page per break point
+deck shoot --sketch burst.dart             # a draft scene outside any talk
+```
+
+Results go to `build/deck/<talk>/<command>/`. Slides and stages count from
+1. Each command rejects options it would ignore, and `deck help` lists what
+each takes. Name parts for the layout checks with `Inspect` and
+`canvas.inspectAs`, and tune values with `Knob`s, which `--knob name=value`
+sets per run; a knob no slide reads is reported. Tests get the same tools
+from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.
+The `presentor` skill describes the loop.
+
+## Usage
+
+The framework exposes many utilities to compose animations. Every combinator
+has the same verb in two places: on `ref` it plays now, inside a slide's
+`animation()` script (`yield* ref.all([...])`); on a list or a choreographer
+it builds a piece to nest inside another combinator (`[a, b].all()`).
+
+| Play now | Nest | What it does |
+| --- | --- | --- |
+| `ref.all([a, b])` | `[a, b].all()` | run at the same time |
+| `ref.stagger([a, b], stagger: 50.ms)` | `[a, b].stagger(stagger: 50.ms)` | start one after another, a fixed time apart |
+| `ref.sequence([a, b])` | `[a, b].sequence()` | run one after another |
+| `ref.waitFor(1.seconds)` | `Choreographer.wait(1.seconds)` | pause |
+| `ref.delayed(1.seconds, a)` | `a.delayed(1.seconds)` | start after a delay |
+| `ref.loop(() => a, times: 3)` | `a.loop(times: 3)` | repeat; without `times` forever |
+
+`ref.loop` builds the choreographer again for every round, so each round can
+differ, and `ref.loopScript(() => script(ref))` repeats a whole script. A loop
+script plays as a slide's script does: a loop or other factory it yields plays
+next to it, and `ref.cancel(loop)` stops the rounds while what they started
+plays on to its end. A
+slide whose loops play on between clicks on purpose says so with
+`movesWhileWaiting => true`; every other slide rests once its step has played,
+so a waiting presentation draws nothing. A few more highlights:
+
+- `signal.set(value)`, `transition.hide()` and `transition.show()`: change a
+  value at once as a step inside `ref.all`, `ref.stagger` or a delay; a
+  stagger of sets gives timed steps:
+  `ref.stagger([a.set(2), b.set(5)], stagger: 100.ms)`
+- `ref.reset([a, b, ...transition.signals])`: put signals back to their
+  default values
+- `ref.countdown(10.minutes)`: start a classroom countdown in
+  `presentationCountdown`, which slides can show with
+  `SignaledClock(presentationCountdown)` and the timer overlay (T) shows. It
+  runs in real time, does not run down while stages are skipped and keeps
+  running when you go back a stage
+- `ClockSignal(debugLabel: "stopwatch")`: seconds that run by themselves at
+  `stopwatch.speed`. Whether it runs is state like its time, so it keeps
+  running into the next slide, and a jump or going back lands on the time
+  the deck's play reached. Set, read and sweep it like any number
+- `yield* ref.waitUntil(() => queue.isFull(ref))`: wait until the world
+  gets somewhere by itself. The wait ends at the exact moment a step of
+  another thread got it there, not at the next frame; a clock gets there at
+  the time of a frame (see "Actors that stay between slides")
+- `TransitionProperties.hiddenList(5, label: "card")`, `Signal.list(4, (_) => 0)`
+  and the `list` methods of the other signal types: create several signals
+  at once, labelled `card_0`, `card_1` and so on
+- Signal helpers like `Matrix4Signal.translate()` (chain with `.translateTo()`)
+- `LetterText(properties: title)` with `title.type("Hello", 900.ms)`: text
+  typed and retyped where it ends, laid out once at its final size so no
+  letter moves while it is typed; its effects animate single letters.
+  `keeps:` picks the letters a retype keeps (`TypingKeeps.letters`, `places`,
+  `shared`) and `writes:` how it writes the rest (`TypingWrites.retype`
+  erases then types, `overwrite` writes each changed letter over in place)
+- `SignaledText(signal)`: show a string signal, keeping its line height while
+  it is empty
+- `Knob.number("gap", 12)`, `Knob.duration("pour", 800.ms)`: a value a slide
+  is tuned with, read like any signal, that tools such as `deck --knob` set
+  from outside
+- `ref.plant("clock")` and `ref.payOff("clock")`: mark a callback, so
+  `deck script` finds threads that are set up and never paid off
+- `Inspect(name: "rail", child: ...)` and `canvas.inspectAs("packet 3")`: name
+  a part or a painted shape for layout checks such as `frame.within("rail")`
+
+What moves around a slide is an actor too. Things that belong together
+stand in one board actor, which the page keeps room for with a `SlotBox`
+and which draws what joins them, such as cables with `ActorEdges`:
+
+```dart
+final _boardSlot = Slot("dns board");
+final _board = BoxActor("dns board", _boardSlot,
+    (context) => ActorEdges(edges: [ActorEdge(_anne, _server)]));
+final _anne = BoxActor("anne", const Place.align(Alignment(-0.8, 0)),
+    (context) => const Avatar(), parent: _board);
+final _server = BoxActor("server", const Place.align(Alignment(0.8, 0)),
+    (context) => const Server(), parent: _board);
+final _message = BoxActor("message", Place.beside(_anne),
+    (context) => const MessageIcon(), parent: _board);
+
+// build()
+SlotBox(_boardSlot);
+
+// turn()
+Turn turn(AnimationRef ref) => Turn.slide(beside: [
+  _board.to(_boardSlot.inside(ref.page), Duration.zero),
+  _board.fadeIn(duration: Duration.zero),
+]);
+
+// animation()
+yield* ref([_anne, _server, _message].enter(Entrance.pop));
+yield* ref(_message.to(Place.beside(_server), 600.ms, arc: true));
+```
+
+Every place names what it is relative to, and the world works the offset
+out each time it lays out, from the sizes of that frame: `Place.align` the
+parent's box, `Place.beside` its anchor (in the same frame, wherever the
+anchor moves), a graph node its graph, index and wiring, and `ActorEdges`
+paints from the boxes the world laid its actors out at. So a jump, a step
+back, a resume and a headless still show every actor where playing puts
+it, from the first frame.
+
+`ref.revealEach(list)` shows the items of an `ItemList` one stage at a
+time, each in the spotlight when it appears (`order:` changes the order and
+`then:` plays something extra for each item), and
+`transitions.spotlight([2], 600.ms)` brings any list of transitions forward
+the same way.
+
+A `GraphProperties` lays its `nodes`, actors that stand in its `board`, out
+with a force directed layout, and `graph.edgeView()` is the board's view
+that draws its edges. An `ItemList` is a board whose items, actors that
+stand in it, follow each other along an axis and are shown by index
+(`list.visibility([0, 1], 600.ms)`).
+
+Every item stands at the next spot in its list (`ListSpot`), a place like
+any other: its state is symbolic and its geometry belongs to the world. The
+only thing a script changes is how much of its room each item takes (the
+share of `item.room`, a `Room`, from 0 for an item that is gone to 1 for an
+item that has its room); the world works out the gaps and every offset each time it lays out,
+from the sizes the items have in that frame. What holds:
+
+- **Every way to a slide paints the same.** A jump, a step back, a resume
+  and a headless still show every item where playing puts it, from the
+  first frame. Nothing is measured, so there is no frame to wait for.
+- **Nothing measured is stored.** The world a live talk holds is the world
+  the deck's `Playthrough` computes without building a widget.
+- **An item only shows where it rests.** When other items are shown, room
+  opens first in `visibility` and `show` while they move over, and the new
+  item arrives once the room looks there (a `RoomChange`, below). With
+  nothing shown, nothing moves aside, so the first items arrive at once.
+- An item that changes size moves its neighbours in the same frame.
+
+A part of a page that comes and goes, and makes what stands around it glide
+aside, has a `Room` too: state with one axis or both, kept in the page by a
+`RoomBox`, that knows how its part arrives (`enter`) and goes (`leave`).
+`show` opens the room and lets the part arrive once the room looks there,
+so the part only arrives where it rests, and straight away when the room
+was open already; `hide` lets the part go while the room closes, so what
+stands around it glides back:
+
+```dart
+final _tableRoom = Room("table", enter: _compare.enter());
+
+// build(): the address stands in the middle and steps up as the room opens
+Column(mainAxisSize: MainAxisSize.min, children: [
+  const Address(),
+  RoomBox(_tableRoom, clip: true, child: ComparisonTable(_compare)),
+]);
+
+// animation()
+yield* ref(_tableRoom.show(800.ms));
+yield* ref(_tableRoom.hide(600.ms));
+```
+
+Several rooms that change together are one `RoomChange`, which owns the
+order: the rooms move on a glide (no time when none changes), the parts
+that go leave from the start, and the parts that come arrive once the
+rooms look there. `[_bookRoom, _bubbleRoom].hide(900.ms)` closes two rooms
+at once, and `ItemList.visibility` is a `RoomChange` of the rooms of its
+items.
+
+A horizontal room (`Room("book", axes: {Axis.horizontal})`) makes a part's
+width, and one along both axes its size. Only the room's own axes collapse:
+across them a `RoomBox` passes its constraints on, so a part that fills the
+height of a row keeps filling it, and a closed room still takes the part's
+size across its axes. With `clip` the part is cut at its room until the
+room looks there, the moment its part starts to arrive, and with `fade` it
+fades with the room. A room whose share follows from other state, such as
+a line a code diff adds or a label that unfolds with its card, uses
+`RoomBox.share(presence, axes: {Axis.vertical}, child: ...)`.
+
+How a graph is wired is state too: its `wiring` signal holds a `GraphWiring`,
+a value that names the nodes that are laid out, the edges between them and
+the forces of the layout. `graph.rewire(wiring, 2.seconds)` gives the same
+nodes another wiring: every node stays the same actor, the nodes glide from the
+old layout to the new one, edges only the old wiring has fade out and edges
+only the new one has fade in.
+
+```dart
+final board = BoxActor("network", networkSlot, (context) => graph.edgeView());
+final graph = GraphProperties(
+  board: board,
+  nodeCount: 5,
+  edges: [(0, 1), (1, 2), (2, 3)],
+  node: (context, index) => NodeView(index),
+);
+final star = GraphWiring(
+  nodes: [0, 1, 2, 3, 4],
+  edges: [(0, 4), (1, 4), (2, 4), (3, 4)],
+);
+
+// animation()
+yield* ref(graph.visibility(graph.nodes.take(4)));
+yield* ref(graph.rewire(star, 2.seconds));
+yield* ref(graph.visibility(graph.nodes)); // node 4 and the new edges
+```
+
+Rewiring leaves visibility alone: show the nodes and edges a wiring brings
+in, and hide a node before a wiring leaves it out, with `graph.visibility`.
+`graph.addNode()` adds a node for a later wiring, and
+`GraphWiring(from: other, ...)` starts its layout from where `other` has the
+nodes, so nodes that stand together there stay neighbours and the way between
+the two has few crossings.
+
+`SignaledCode` shows code with syntax colors (`CodeLanguage.dart`, `python`,
+`javascript` or `plain`) and line numbers. Its `CodeProperties` focus lines
+and change the code:
+
+```dart
+final code = CodeProperties(source, debugLabel: "sum");
+
+yield* ref(code.highlight(lines: [3, 4])); // dims every other line
+yield* ref(code.highlight(lines: []));     // every line again
+yield* ref(code.morph(newSource, 1.seconds)); // lines slide, fold away and fold open
+yield* ref(code.type(newSource, 1.seconds));  // types over only what differs
+```
+
+Tweens read their start value when they start, so a delayed or staggered tween
+continues from wherever the signal is at that moment.
+
+Tweens pick their interpolation from the value type, so `int`, `Color`,
+`Offset`, `Size`, `Rect`, `Alignment`, `EdgeInsets`, `BorderRadius`,
+`TextStyle` and `Matrix4` signals animate without a custom `builder`. Pass
+`builder:` to override it, for example with a `StepTween`.
+
+See the [simple presentation example](../examples/simple_presentation) for a full
+application showcasing derived signals, looping animations and animated text.
+
+## Technical details
+
+### Naming
+
+The API follows one rule, so names are easy to guess:
+
+| Kind | Name | Example |
+| --- | --- | --- |
+| A single value | `<Thing>Signal`, or `Signal<T>` | `ClockSignal`, `Signal<double>` |
+| A bundle of signals for one widget | `<Thing>Properties` | `TransitionProperties` |
+| A widget that watches one signal | `Signaled<Thing>(signal: ...)` | `SignaledOpacity`, `SignaledWipe` |
+| A widget that takes a bundle | `<Thing>(properties: ...)` | `Transition`, `PictureFrame` |
+| A combinator | the same verb on `ref` and on choreographers | `ref.all`, `[a, b].all()` |
+
+At its core the framework is composed of three building blocks that work
+together to animate your widgets:
+
+### Signals
+
+- **What they are**: Signals are identifiers for reactive values. They do not
+  store data themselves but act as keys inside the global `Signals` registry.
+  Widgets subscribe to a signal and rebuild whenever its value changes.
+- **When to create one**: Whenever you need a piece of state that should be
+  animated or shared between different performers or widgets.
+- **How to create**: Instantiate a `Signal` with a function returning its
+  default value:
+
+  ```dart
+  final opacity = Signal<double>(() => 1.0);
+  final transform = Signal<Matrix4>(() => Matrix4.identity());
+  ```
+
+### Choreographers
+
+- **What they are**: Choreographers describe an animation pattern. Their job is
+  to generate `Performer` instances which actually execute the animation.
+  Examples include `SignalTweenChoreographer`, `SequenceChoreographer` and
+  `LoopChoreographer`; talks build them with the verbs above, such as
+  `[a, b].sequence()`.
+- **When to create one**: Create a new choreographer when you want to package a
+  reusable animation sequence or build a higher level operation from existing
+  performers.
+- **How to create**: Extend `Choreographer` and implement `generate(ref)` to
+  return a `Performer` for the given `AnimationRef`.
+
+### Performers
+
+- **What they are**: Performers are the runtime actors that modify signals each
+  frame. The animator ticks them until they are finished. They can represent a
+  single frame change, a tween over time or any custom behaviour.
+- **When to create one**: Most animations are covered by the built in
+  performers. Implement a custom performer only when you need new low level
+  behaviour that cannot be expressed using the provided utilities.
+- **How to create**: Implement `Iterator<Performer>` or extend an existing
+  `PerformerFactory` to yield `FramePerformer`s that apply changes to signals.
+  Iterators that are driven by `AnimatorTime` can implement `TimedPerformer`, so
+  sequences start the next step exactly when they finish.
+
+A performer that waits for the world instead of for a time asks
+`animatorTime.reachedAt(milestone)` with a `Milestone` of its own, as
+`ref.waitUntil` does, and ends at the moment it gets back. A frame that
+shows a moment its performer knows, such as the last frame of a move, says
+so in `FramePerformer.at`; a wait that this frame ends then ends at that
+moment instead of at the time of the tick.
+
+The typical flow is:
+
+1. **Slides** expose signals for their animated properties.
+2. Inside `Slide.animation` you use choreographers (e.g. tweens, loops, waits)
+   which generate performers.
+3. The `Animator` executes those performers and updates the signals.
+4. Widgets rebuild when they read the updated signal values.
+
+## Additional information
+
+Issues and pull requests are welcome; see
+[CONTRIBUTING.md](../CONTRIBUTING.md).

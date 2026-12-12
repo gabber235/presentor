@@ -1,0 +1,105 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor/style.dart";
+import "package:starlink/sky/tile_planet.dart";
+import "package:starlink/sky/title_planet.dart";
+
+/// Seconds of sky time, which every moving part of the planet follows.
+final skyTime = ClockSignal(debugLabel: "sky_time");
+
+/// Scene 1: the paper's title over a slowly turning tile planet.
+class TitleSlide extends Slide {
+  const TitleSlide();
+
+  @override
+  String get label => "Title";
+
+  /// Its loops play on between clicks while the presenter talks.
+  @override
+  bool get movesWhileWaiting => true;
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    ref.plan(const Duration(seconds: 12));
+    ref.say(
+      "Today's paper is Dissecting the Starlink, from SIGCOMM this year, by Cech, Mohan and Ott.",
+    );
+    ref.set(skyTime.speed, 1.0);
+    yield* ref.waitForInput();
+  }
+
+  @override
+  Widget build(BuildContext context) => const _Title();
+}
+
+class _Title extends ConsumerWidget {
+  const _Title();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = constraints.maxWidth / skyCanvas.width;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: TitlePlanetPainter(
+                time: ref.watch(skyTime),
+                look: SkyLook.of(context),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 134 * scale,
+            top: 300 * scale,
+            width: (textRight - 134) * scale,
+            child: const TitleWords(),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// The title's words, which scene 2 also shows as they lift away.
+class TitleWords extends StatelessWidget {
+  const TitleWords({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final slide = context.slide;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "SIGCOMM '26 · PAPER TALK",
+          style: slide.label.copyWith(
+            color: slide.shape(0),
+            letterSpacing: 1.6,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        SizedBox(height: slide.spacing.md),
+        Text(
+          "Dissecting\nthe Starlink",
+          style: slide.display.copyWith(height: 1.02),
+        ),
+        SizedBox(height: slide.spacing.md),
+        Text(
+          "Queuing and flow dynamics in the Starlink network",
+          style: slide.subtitle.copyWith(color: slide.muted),
+        ),
+        SizedBox(height: slide.spacing.lg),
+        Text("Hendrik Cech · Nitinder Mohan · Jörg Ott", style: slide.body),
+        SizedBox(height: slide.spacing.xl),
+        Text(
+          "Made with Presentor",
+          style: slide.code.copyWith(color: slide.muted),
+        ),
+      ],
+    );
+  }
+}

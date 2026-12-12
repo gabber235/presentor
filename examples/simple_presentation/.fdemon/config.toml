@@ -1,0 +1,12 @@
+[watcher]
+paths = ["lib", "../../lib"]
+debounce_ms = 500
+auto_reload = true
+extensions = ["dart"]
+
+[ui]
+show_timestamps = true
+compact_logs = false
+
+[devtools]
+auto_open = false
