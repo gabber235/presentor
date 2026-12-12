@@ -1,9 +1,12 @@
+import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:math";
 import "dart:typed_data";
 import "dart:ui" as ui;
 
+import "package:clock/clock.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -112,6 +115,7 @@ class _DeckTool {
       DeckCommand.probe => await _probe(),
       DeckCommand.script => await _script(),
       DeckCommand.handout => await _handout(),
+      DeckCommand.film => await _filmLoop(),
     };
     return _withUnreadKnobs(report);
   }
@@ -124,7 +128,10 @@ class _DeckTool {
   /// show slides can, the ones that only play their scripts cannot.
   bool get _knowsKnobs => switch (request.command) {
     DeckCommand.shoot || DeckCommand.lint || DeckCommand.probe => true,
-    DeckCommand.list || DeckCommand.script || DeckCommand.handout => false,
+    DeckCommand.list ||
+    DeckCommand.script ||
+    DeckCommand.handout ||
+    DeckCommand.film => false,
   };
 
   void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
@@ -557,6 +564,136 @@ class _DeckTool {
   }) {
     final file = File("${out.path}/$name")..writeAsBytesSync(png);
     return {"path": file.path, "slide": slide + 1, "theme": theme.name};
+  }
+
+  /// Films one loop of the deck as its [Deck.autoplay] plays it, through
+  /// the real [Presentation] on a fixed frame grid, and pipes every frame
+  /// as raw RGBA to ffmpeg, which encodes the request's [DeckRequest.output].
+  ///
+  /// The film starts on the deck's first frame and stops on the frame before
+  /// the deck starts over, so a player that loops it makes the same cut the
+  /// autoplay loop makes. A deck without autoplay plays with the default
+  /// [Autoplay]; one that does not loop is filmed as if it did.
+  Future<_Report> _filmLoop() async {
+    final autoplay = deck.autoplay ?? const Autoplay();
+    final looping = deck.withAutoplay(Autoplay(step: autoplay.step));
+    final theme = _themes.single;
+    final size = deck.canvasSize;
+    final width = size.width.round();
+    final height = size.height.round();
+    final output = File(request.output!)..parent.createSync(recursive: true);
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ffmpeg = (await tester.runAsync(
+      () => Process.start("ffmpeg", [
+        ...["-y", "-loglevel", "error"],
+        ...["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "${width}x$height"],
+        ...["-framerate", "${request.fps}", "-i", "-"],
+        ...["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"],
+        ...["-c:v", "libx264", "-preset", "slow", "-tune", "animation"],
+        ...["-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+        output.path,
+      ]),
+    ))!;
+    final errors = StringBuffer();
+    unawaited(ffmpeg.stderr.transform(utf8.decoder).forEach(errors.write));
+
+    const key = ValueKey("film");
+    await withClock(Clock.fixed(Take.now), () async {
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: looping.themeFor(theme),
+          home: RepaintBoundary(
+            key: key,
+            child: Builder(builder: looping.build),
+          ),
+        ),
+      );
+      // The presentation starts ticking after its first frame, so that
+      // frame is still empty; the film starts on the one after it, at the
+      // same moment of the deck.
+      await tester.pump();
+    });
+    final presentor = tester
+        .widget<PresentationData>(find.byType(PresentationData))
+        .presentor;
+
+    // Long enough for any deck that loops; a film past it never started over.
+    const limit = Duration(minutes: 30);
+    final frame = Duration(microseconds: 1000000 ~/ request.fps);
+    final steps = <Map<String, Object?>>[];
+    var left = false;
+    PresentationPosition? last;
+    var count = 0;
+    for (; ; count++) {
+      final at = Duration(microseconds: count * 1000000 ~/ request.fps);
+      final position = presentor.position.value;
+      final first = position.slide == 0 && position.stage == 0;
+      if (!first) left = true;
+      if (left && first) break;
+      if (at > limit) {
+        throw StateError("${deck.title} did not start over within $limit");
+      }
+      if (position != last) {
+        steps.add({
+          "slide": position.slide + 1,
+          "stage": position.stage + 1,
+          "frame": count,
+          "seconds": at.inMilliseconds / 1000,
+        });
+        last = position;
+      }
+      await tester.loadImages();
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(key),
+      );
+      final written = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final data = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          ffmpeg.stdin.add(data!.buffer.asUint8List());
+          await ffmpeg.stdin.flush();
+          return true;
+        } on SocketException {
+          return false;
+        } finally {
+          image.dispose();
+        }
+      });
+      if (written != true) break;
+      final next = Duration(microseconds: (count + 1) * 1000000 ~/ request.fps);
+      await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
+    }
+    final code = await tester.runAsync(() async {
+      await ffmpeg.stdin.close();
+      return ffmpeg.exitCode;
+    });
+    if (code != 0) {
+      throw StateError("ffmpeg exited with $code: $errors");
+    }
+    final seconds = count * frame.inMicroseconds / 1000000;
+    final lines = [
+      "${deck.title}: one loop, ${theme.name}, $count frames at "
+          "${request.fps} fps (${seconds.toStringAsFixed(2)}s)",
+      for (final step in steps)
+        "  ${"${step["seconds"]}s".padLeft(8)}  slide ${step["slide"]} "
+            "stage ${step["stage"]}  (frame ${step["frame"]})",
+      "  ${output.path}",
+    ];
+    return _Report(lines.join("\n"), {
+      "film": output.path,
+      "theme": theme.name,
+      "fps": request.fps,
+      "frames": count,
+      "seconds": seconds,
+      "steps": steps,
+    });
   }
 
   String _file(int slide) =>

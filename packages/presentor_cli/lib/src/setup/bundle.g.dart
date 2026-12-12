@@ -21,7 +21,7 @@ Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` packag
 - **What flows between slides is an actor.** Make it `enter()`, move it in later slides, make it `leave`. What it keeps doing between clicks is its `behaviour`; never restart the same loop in every slide.
 - **Place actors in slots, not rects.** The page keeps room with `SlotBox`; the script names the slot. Use `Place.rect` only when no page lays out room for the actor (a deck played on one stage with no pages). Never measure a rect for something a page can lay out.
 - **Strike poses, not progress signals.** Declare a stage's `Pose`s once and go to one with `yield* ref(resting(900.ms))`.
-- **Hand over with a wait, never a pause.** Set the actor's signals and `yield* ref.waitUntil(() => ...)`.
+- **Hand over with a wait, never a pause.** Set the actor's signals and `yield* ref.waitUntil(() => ...)`. In a behaviour that acts every frame, ask the wait only while its condition is false: a loop that ends a wait and yields a bare frame takes no time and repeats a thousand times a frame (Presentor warns about it).
 - **Never move parts that come and go by hand.** Rows of items are an `ItemList`; a part that appears and makes its neighbours glide aside sits in a `Room`. Nothing measured, nothing stored.
 - **Move, never reserve.** Never leave blank room in a step for something a later step adds. Centre what is on screen now; when the new part arrives, move and shrink the others to make room. The motion is what points the eye at the new part.
 - **One loud thing per step.** When a new part takes focus, earlier loops keep running but shrink and fade into the background instead of competing at full strength. Stage it: a loop starts fast and lively, then slows down and fades as the next part comes in. Never show everything at once.
@@ -47,6 +47,7 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 | How it looks | `presentor deck shoot <talk> --slide 7 --stage 2..4 --theme both`, then open the PNG and look at it |
 | How it moves | `presentor deck shoot ... --every 250ms` or `--film`; `--hold 2s` lets stages run on as when the presenter talks |
 | Which knob value | `presentor deck shoot ... --knob gap=4,8,12 --at 2s,6s` |
+| The whole loop of a deck with autoplay | `presentor deck film <talk> --theme dark --fps 60 --output tour-dark.mp4`: one loop as autoplay plays it, every frame piped to ffmpeg (needed on PATH); check the first and last frame match for a seamless loop |
 | Words, motion and timing of the talk | `presentor deck script <talk>`, `presentor rehearsals <talk>` |
 
 Results land in `build/deck/<talk>/<command>/` at the root of the talks folder. `presentor deck` counts slides and stages from 1; code counts from 0. Run one `presentor deck` command per talk at a time.
