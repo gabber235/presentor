@@ -1,0 +1,122 @@
+name: Publish to pub.dev
+
+# Publishes one package to pub.dev when release-please tags it, such as
+# presentor-v0.2.0 or presentor_cli-v0.2.0. pub.dev only takes an automated
+# upload from a run started by a tag push that matches the tag pattern set on
+# the package's admin page, so each tag publishes its own package in its own
+# run. The tags of one release arrive together; a package that depends on
+# another of them waits until pub.dev lists the version it needs.
+# doc/releasing.md has the setup.
+on:
+  push:
+    tags:
+      - "presentor-v[0-9]+.[0-9]+.[0-9]+*"
+      - "presentor_cli-v[0-9]+.[0-9]+.[0-9]+*"
+      - "presentor_launcher-v[0-9]+.[0-9]+.[0-9]+*"
+      - "presentor_test-v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ github.ref_name }}
+    if: github.repository == 'gabber235/presentor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # pub.dev checks the run's OIDC token
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the package of the tag
+        id: package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="${TAG%%-v*}"
+          version="${TAG#"$name"-v}"
+          case "$name" in
+            presentor) dir=. ;;
+            presentor_cli | presentor_launcher | presentor_test) dir="packages/$name" ;;
+            *) echo "::error::$TAG names no package of this repository"; exit 1 ;;
+          esac
+          pubspec_name="$(yq '.name' "$dir/pubspec.yaml")"
+          pubspec_version="$(yq '.version' "$dir/pubspec.yaml")"
+          if [ "$pubspec_name" != "$name" ] || [ "$pubspec_version" != "$version" ]; then
+            echo "::error::$TAG does not match $dir/pubspec.yaml ($pubspec_name $pubspec_version)"
+            exit 1
+          fi
+          {
+            echo "name=$name"
+            echo "dir=$dir"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+      # A version on pub.dev already, such as 0.1.0 that was published by
+      # hand before its tag was made, or a rerun after a successful upload.
+      - name: Check pub.dev
+        id: published
+        env:
+          NAME: ${{ steps.package.outputs.name }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          if curl -fsS "https://pub.dev/api/packages/$NAME" \
+              | jq -e --arg v "$VERSION" 'any(.versions[]; .version == $v)' > /dev/null; then
+            echo "::notice::$NAME $VERSION is on pub.dev already; nothing to publish"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "done=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.published.outputs.done == 'false'
+        uses: ./.github/actions/flutter-pinned
+      - if: steps.published.outputs.done == 'false'
+        run: flutter pub get --enforce-lockfile
+
+      # pub exits with an error on any warning in a dry run, so a package
+      # that would publish with warnings stops here.
+      - if: steps.published.outputs.done == 'false'
+        name: Dry run
+        working-directory: ${{ steps.package.outputs.dir }}
+        run: flutter pub publish --dry-run
+
+      - if: steps.published.outputs.done == 'false'
+        name: Wait for the packages it depends on
+        working-directory: ${{ steps.package.outputs.dir }}
+        run: |
+          deadline=$(( $(date +%s) + 45 * 60 ))
+          for dep in $(yq '.dependencies // {} | keys | .[]' pubspec.yaml); do
+            case "$dep" in
+              presentor) dep_dir=. ;;
+              presentor_cli | presentor_launcher | presentor_test) dep_dir="packages/$dep" ;;
+              *) continue ;;
+            esac
+            needed="$(yq '.version' "$GITHUB_WORKSPACE/$dep_dir/pubspec.yaml")"
+            echo "Waiting for $dep $needed on pub.dev"
+            until curl -fsS "https://pub.dev/api/packages/$dep" \
+                | jq -e --arg v "$needed" 'any(.versions[]; .version == $v)' > /dev/null; do
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "::error::$dep $needed is not on pub.dev after 45 minutes"
+                exit 1
+              fi
+              sleep 30
+            done
+            echo "$dep $needed is on pub.dev"
+          done
+
+      # Mints the pub.dev OIDC token, so it comes after the wait: the token
+      # only lives a few minutes. setup-dart puts its own Dart first on PATH;
+      # `flutter pub` keeps using the pinned Flutter and reads the same pub
+      # credentials.
+      - if: steps.published.outputs.done == 'false'
+        uses: dart-lang/setup-dart@v1
+
+      - if: steps.published.outputs.done == 'false'
+        name: Publish
+        working-directory: ${{ steps.package.outputs.dir }}
+        run: flutter pub publish --force
