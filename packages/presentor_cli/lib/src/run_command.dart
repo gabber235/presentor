@@ -1,5 +1,6 @@
 import "dart:io";
 
+import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 
@@ -25,7 +26,8 @@ Future<void> runRun(List<String> arguments) async {
 }
 
 /// `presentor build <talk> [platform] [flutter build flags]`: builds an app
-/// that opens straight into one talk, to hand to someone or keep as a backup.
+/// that opens straight into one talk, to hand to someone or keep as a backup,
+/// and copies it to `build/apps/<talk>/<platform>` named after the talk.
 /// Without a talk it builds the launcher with every talk.
 Future<void> runBuild(List<String> arguments) async {
   final folder = await TalksFolder.find();
@@ -46,12 +48,22 @@ Future<void> runBuild(List<String> arguments) async {
     if (talk != null) "--dart-define=TALK=${talk.id}",
     ...flags,
   ], launcher.path);
-  if (exitCode == 0) {
-    stdout.writeln(
-      "Built ${talk == null ? "the launcher" : talk.id} for $platform in "
-      "${launcher.path}/build.",
-    );
+  if (exitCode != 0) return;
+  final name = talk?.id ?? launcher.name;
+  final app = BuiltApp.of(
+    platform: platform,
+    launcher: launcher.name,
+    launcherPath: launcher.path,
+    root: folder.root,
+    name: name,
+    flags: flags,
+  );
+  if (app == null) {
+    stdout.writeln("Built $name for $platform in ${launcher.path}/build.");
+    return;
   }
+  await app.copy();
+  stdout.writeln("Built $name for $platform: ${app.app}");
 }
 
 /// `presentor talks`: every talk of the folder.

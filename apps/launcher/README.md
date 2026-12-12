@@ -12,7 +12,7 @@ presentor run -d macos
 # Start one talk directly
 presentor run starlink -d macos
 
-# An app that opens straight into one talk
+# An app that opens straight into one talk, in build/apps/starlink/macos
 presentor build starlink macos
 ```
 
