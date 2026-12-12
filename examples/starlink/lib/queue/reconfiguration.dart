@@ -110,7 +110,7 @@ class ReconfiguredLink {
 
   /// The rate the receiver sees, exact from [from] to [to].
   RateTrack received(double from, double to) =>
-      _build(from, to, (track, tick, level) {
+      _build(_Kind.received, from, to, (track, tick, level) {
         final back = tick + reconfigurationBreak;
         return track
             .glide(
@@ -131,7 +131,7 @@ class ReconfiguredLink {
   /// [from] to [to]: it snaps to [narrow] at every reconfiguration and
   /// grows back with the received rate.
   RateTrack allocation(double from, double to) =>
-      _build(from, to, (track, tick, level) {
+      _build(_Kind.allocation, from, to, (track, tick, level) {
         final back = tick + reconfigurationBreak + _resume;
         return track
             .glide(tick, narrow, seconds: 0.04, curve: Curves.easeOut)
@@ -145,20 +145,31 @@ class ReconfiguredLink {
   /// A track that starts at the stable level of the interval a second
   /// before [from] and adds [reset] for every reconfiguration that
   /// reaches into [from] to [to].
+  ///
+  /// The track depends only on the intervals it spans, so it is built once
+  /// for them and kept: scenes read it every frame.
   RateTrack _build(
+    _Kind kind,
     double from,
     double to,
     RateTrack Function(RateTrack track, double tick, double level) reset,
   ) {
     final first = intervalAt(from - 1);
-    var track = RateTrack(levelOf(first));
-    for (
-      var interval = first + 1;
-      tickOf(interval) - reconfigurationLead <= to;
-      interval++
-    ) {
-      track = reset(track, tickOf(interval), levelOf(interval));
+    var last = first;
+    while (tickOf(last + 1) - reconfigurationLead <= to) {
+      last++;
     }
-    return track;
+    return _built.putIfAbsent((this, kind, first, last), () {
+      var track = RateTrack(levelOf(first));
+      for (var interval = first + 1; interval <= last; interval++) {
+        track = reset(track, tickOf(interval), levelOf(interval));
+      }
+      return track;
+    });
   }
+
+  static final _built = <(ReconfiguredLink, _Kind, int, int), RateTrack>{};
 }
+
+/// Which track of a [ReconfiguredLink] was built.
+enum _Kind { received, allocation }

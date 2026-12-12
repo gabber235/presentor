@@ -16,27 +16,42 @@ const presets = [
   SlideColors.graphite,
 ];
 
+/// The look picked in scene 5: the picked preset in the brightness the
+/// deck is not shown in. From then on the deck wears it, until the window
+/// turns back into the mark in scene 8.
+ThemeData pickedTheme(Brightness deck) => buildTheme(
+  deck == Brightness.light ? Brightness.dark : Brightness.light,
+  colors: presets[pickedColumn],
+);
+
 /// A small talk framed as a card, in [theme] when given.
 class MiniCard extends StatelessWidget {
-  const MiniCard({this.theme, this.still, this.edge = 4, super.key});
+  const MiniCard({
+    this.theme,
+    this.still,
+    this.edge = 4,
+    this.radius = 18,
+    super.key,
+  });
 
   final ThemeData? theme;
   final MiniMoment? still;
   final double edge;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
     Widget card(BuildContext context) => DecoratedBox(
       decoration: BoxDecoration(
         color: context.slide.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: context.slide.shape(0), width: edge),
       ),
       // The small talk sits inside the edge, not under it.
       child: Padding(
         padding: EdgeInsets.all(edge),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(18 - edge),
+          borderRadius: BorderRadius.circular(radius - edge),
           child: FittedBox(
             fit: BoxFit.cover,
             child: MiniSlide(still: still),
@@ -106,12 +121,17 @@ class _LookGrid extends ConsumerWidget {
                 opacity: opacity,
                 child: Transform.scale(
                   scale: scale,
+                  // The picked cell grows into the window's own frame, so
+                  // the window can take its place unseen.
                   child: MiniCard(
-                    theme: buildTheme(
-                      row == 0 ? brightness : other,
-                      colors: presets[column],
-                    ),
-                    edge: 4 + 4 * (isPicked ? picked : 0),
+                    theme: isPicked
+                        ? pickedTheme(brightness)
+                        : buildTheme(
+                            row == 0 ? brightness : other,
+                            colors: presets[column],
+                          ),
+                    edge: 4 + 3 * (isPicked ? picked : 0),
+                    radius: 18 + 12 * (isPicked ? picked : 0),
                   ),
                 ),
               ),
@@ -122,18 +142,19 @@ class _LookGrid extends ConsumerWidget {
   }
 }
 
-/// The moments the frames of the strip show, left to right: the small talk
-/// as a film plays it.
+/// The moments the frames of the sheet show, row by row: the small talk as
+/// a film plays it. The window stands in for [windowFrame].
 const _frames = [
   MiniMoment(time: 1),
   MiniMoment(time: 4),
   MiniMoment(time: 6),
-  MiniMoment(time: 8, night: 1, lights: 0.4),
+  MiniMoment(time: 8, night: 0.5),
+  null,
   MiniMoment(time: 10, night: 1, lights: 1),
 ];
 
-/// The film strip: the small talk at five moments, as the agent films it.
-/// The middle frame is left out; the window stands there.
+/// The contact sheet the agent films: the small talk at six moments. The
+/// window's frame is left out; the window stands there.
 final filmStrip = BoxActor(
   "film strip",
   Place.rect(frames.bounds),
@@ -147,33 +168,102 @@ class _FilmStrip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shown = ref.watch(stripShown);
-    final dimmed = ref.watch(stripDimmed);
+    final scan = ref.watch(scanned);
     final origin = frames.bounds.topLeft;
-    const middle = middleFrame;
+    final theme = pickedTheme(Theme.of(context).brightness);
+    final from = frames.at(windowFrame.column, windowFrame.row).shift(-origin);
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        for (var index = 0; index < frames.columns; index++)
-          if (index != middle)
+        for (final (index, still) in _frames.indexed)
+          if (still != null)
             () {
-              final away = (index - middle).abs() / middle;
+              final column = index % frames.columns;
+              final row = index ~/ frames.columns;
+              final rest = frames.at(column, row).shift(-origin);
+              final away = (rest.center - from.center).distance / 1100;
               final arrive = Curves.easeOutCubic.transform(
                 ((shown * 1.5) - away * 0.5).clamp(0.0, 1.0),
               );
-              // Frames slide out from behind the middle one.
-              final rest = frames.at(index).shift(-origin);
-              final from = frames.at(middleFrame).shift(-origin);
+              final looked = (scan - scanOrder.indexOf(index)).clamp(0.0, 1.0);
+              // Frames slide out from behind the window's frame.
               return Positioned.fromRect(
                 rect: Rect.lerp(from, rest, arrive)!,
                 child: Opacity(
-                  opacity: (arrive * (1 - 0.65 * dimmed)).clamp(0.0, 1.0),
-                  child: MiniCard(still: _frames[index]),
+                  opacity: arrive.clamp(0.0, 1.0),
+                  child: CustomPaint(
+                    foregroundPainter: _ScanPainter(
+                      looked,
+                      context.slide.accent,
+                    ),
+                    child: MiniCard(theme: theme, still: still, edge: 6),
+                  ),
                 ),
               );
             }(),
       ],
     );
   }
+}
+
+/// The agent's look over one frame: a band of light down it while it is
+/// [looked] at, then a green check on its corner.
+class _ScanPainter extends CustomPainter {
+  _ScanPainter(this.looked, this.light);
+
+  final double looked;
+  final Color light;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (looked <= 0) return;
+    final frame = Offset.zero & size;
+    if (looked < 1) {
+      final y = size.height * Curves.easeInOutSine.transform(looked);
+      final trail = Rect.fromLTRB(0, math.max(0, y - 90), size.width, y);
+      canvas
+        ..save()
+        ..clipRRect(RRect.fromRectAndRadius(frame, const Radius.circular(18)))
+        ..drawRect(
+          trail,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                light.withValues(alpha: 0),
+                light.withValues(alpha: 0.35),
+              ],
+            ).createShader(trail),
+        )
+        ..drawRect(
+          Rect.fromLTRB(0, y - 4, size.width, y + 4),
+          Paint()..color = light,
+        )
+        ..restore();
+      return;
+    }
+    canvas.inspectAs("frame check");
+    final middle = frame.topRight + const Offset(-34, 34);
+    canvas
+      ..drawCircle(middle, 26, Paint()..color = lintGreen)
+      ..drawPath(
+        Path()
+          ..moveTo(middle.dx - 12, middle.dy + 1)
+          ..lineTo(middle.dx - 4, middle.dy + 9)
+          ..lineTo(middle.dx + 13, middle.dy - 8),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFFFFFFFF),
+      );
+  }
+
+  @override
+  bool shouldRepaint(_ScanPainter old) =>
+      old.looked != looked || old.light != light;
 }
 
 /// The handout: one page per break point of the small talk, fanned out,
@@ -199,7 +289,7 @@ class _Handout extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final fan = Curves.easeInOutCubic.transform(ref.watch(handoutFan));
     final slide = context.slide;
-    const page = Size(400, 300);
+    const page = Size(500, 375);
     final middle = handoutBounds.size.center(Offset.zero);
     return Stack(
       clipBehavior: Clip.none,
@@ -208,7 +298,7 @@ class _Handout extends ConsumerWidget {
           () {
             final spread = index - (_pages.length - 1) / 2;
             final center =
-                middle + Offset(spread * 330 * fan, (spread.abs() * 26) * fan);
+                middle + Offset(spread * 360 * fan, (spread.abs() * 30) * fan);
             return Positioned.fromRect(
               rect: Rect.fromCenter(
                 center: center,
@@ -229,16 +319,16 @@ class _Handout extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
+                  padding: const EdgeInsets.fromLTRB(26, 26, 26, 0),
                   child: Column(
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(6),
                         child: SizedBox(
-                          width: page.width - 44,
-                          height: (page.width - 44) * 9 / 16,
+                          width: page.width - 52,
+                          height: (page.width - 52) * 9 / 16,
                           child: Theme(
-                            data: buildTheme(Brightness.light),
+                            data: pickedTheme(Theme.of(context).brightness),
                             child: FittedBox(child: MiniSlide(still: moment)),
                           ),
                         ),
@@ -251,8 +341,8 @@ class _Handout extends ConsumerWidget {
                                   child: const PresentorCredit(),
                                 )
                               : Container(
-                                  height: 10,
-                                  width: 200,
+                                  height: 12,
+                                  width: 260,
                                   decoration: BoxDecoration(
                                     color: slide.muted.withValues(alpha: 0.25),
                                     borderRadius: BorderRadius.circular(5),

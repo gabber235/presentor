@@ -3,6 +3,7 @@ import "dart:math" as math;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/style.dart";
+import "package:presentor_tour/look.dart";
 import "package:presentor_tour/world.dart";
 
 /// The size the small talk is drawn at; every window scales it.
@@ -52,12 +53,13 @@ class MiniMoment {
 }
 
 /// The small talk inside the window, at the moment the deck is at, or at
-/// [still] when given, drawn in the look of the theme around it to fill
-/// [miniSize].
+/// [still] when given, drawn in [look] or else the look of the theme around
+/// it, to fill [miniSize].
 class MiniSlide extends ConsumerWidget {
-  const MiniSlide({this.still, super.key});
+  const MiniSlide({this.still, this.look, super.key});
 
   final MiniMoment? still;
+  final WindowLook? look;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -71,25 +73,13 @@ class MiniSlide extends ConsumerWidget {
           label: ref.watch(lintLabel),
           fixed: ref.watch(lintFixed),
         );
-    final slide = context.slide;
     return SizedBox.fromSize(
       size: miniSize,
       child: CustomPaint(
-        painter: _MiniPainter(
-          moment,
-          look: SkyLook.of(context),
-          night: slide.dark ? const Color(0xFF0B1230) : const Color(0xFF1B2350),
-          labelStyle: slide.title.copyWith(fontSize: 64),
-          tangerine: slide.shape(4),
-          mint: slide.shape(2),
-        ),
+        painter: _MiniPainter(moment, look ?? WindowLook.of(context)),
       ),
     );
   }
-}
-
-extension on SlideTheme {
-  bool get dark => surface.computeLuminance() < 0.3;
 }
 
 final _stars = TileStars.scatter(
@@ -117,21 +107,13 @@ const _lights = [
 ];
 
 class _MiniPainter extends CustomPainter {
-  _MiniPainter(
-    this.moment, {
-    required this.look,
-    required this.night,
-    required this.labelStyle,
-    required this.tangerine,
-    required this.mint,
-  });
+  _MiniPainter(this.moment, this.window);
 
   final MiniMoment moment;
-  final SkyLook look;
-  final Color night;
-  final TextStyle labelStyle;
-  final Color tangerine;
-  final Color mint;
+  final WindowLook window;
+
+  SkyLook get look => window.sky;
+  Color get night => window.night;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -163,6 +145,10 @@ class _MiniPainter extends CustomPainter {
     canvas
       ..drawCircle(sunCenter, sunRadius * 1.6, glow)
       ..drawCircle(sunCenter, sunRadius, Paint()..color = look.beam);
+
+    // The label stands behind the planet, so the planet hides it until the
+    // agent moves it clear.
+    if (moment.label > 0) _labelWord(canvas, center, radius);
 
     canvas.saveLayer(
       area,
@@ -201,7 +187,7 @@ class _MiniPainter extends CustomPainter {
     canvas.restore();
 
     if (moment.night > 0) _nightPanel(canvas, turn);
-    if (moment.label > 0) _label(canvas, center, radius);
+    if (moment.label > 0) _labelMarks(canvas, center, radius);
   }
 
   /// The night page's card: the moon over a row of houses with lit windows.
@@ -255,38 +241,82 @@ class _MiniPainter extends CustomPainter {
     }
   }
 
-  /// The label "Night" that first sits over the planet, outlined as lint
-  /// marks it, and then moves clear of it.
-  void _label(Canvas canvas, Offset center, double radius) {
+  TextPainter _labelText() => TextPainter(
+    text: TextSpan(text: "Night", style: window.label),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  /// The label "Night", first half behind the planet, then moved clear.
+  void _labelWord(Canvas canvas, Offset center, double radius) {
     final fixed = Curves.easeInOutCubic.transform(moment.fixed);
-    final text = TextPainter(
-      text: TextSpan(text: "Night", style: labelStyle),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final covered = center + Offset(radius * 0.25, -radius * 0.2);
-    final clear = const Offset(1140, 150);
-    final at =
-        Offset.lerp(covered, clear, fixed)! - text.size.center(Offset.zero);
-    final box = (at & text.size).inflate(18);
+    final text = _labelText();
+    final at = labelAt(center, radius, fixed) - text.size.center(Offset.zero);
     canvas.saveLayer(
       null,
       Paint()..color = Color.fromRGBO(0, 0, 0, moment.label),
     );
     text.paint(canvas, at);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(box, const Radius.circular(14)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..color = Color.lerp(tangerine, mint, fixed)!,
-    );
     canvas.restore();
+  }
+
+  /// What the check marks on the label: a red box round it while the planet
+  /// hides it, a green check beside it once it is clear.
+  void _labelMarks(Canvas canvas, Offset center, double radius) {
+    final fixed = Curves.easeInOutCubic.transform(moment.fixed);
+    final text = _labelText();
+    final box = Rect.fromCenter(
+      center: labelAt(center, radius, fixed),
+      width: text.width,
+      height: text.height,
+    ).inflate(20);
+    final problem = (1 - fixed * 2).clamp(0.0, 1.0) * moment.label;
+    if (problem > 0) {
+      canvas.drawRect(
+        box,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 12
+          ..color = lintRed.withValues(alpha: problem),
+      );
+    }
+    final check = ((fixed - 0.6) / 0.4).clamp(0.0, 1.0) * moment.label;
+    if (check <= 0) return;
+    final mid = box.centerRight + const Offset(80, 0);
+    final grow = Curves.easeOutBack.transform(check);
+    canvas
+      ..drawCircle(
+        mid,
+        58 * grow,
+        Paint()..color = lintGreen.withValues(alpha: check),
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(mid.dx - 26 * grow, mid.dy + 2 * grow)
+          ..lineTo(mid.dx - 8 * grow, mid.dy + 20 * grow)
+          ..lineTo(mid.dx + 28 * grow, mid.dy - 18 * grow),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 12 * grow
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: check),
+      );
   }
 
   @override
   bool shouldRepaint(_MiniPainter old) =>
-      old.moment != moment ||
-      old.look != look ||
-      old.night != night ||
-      old.tangerine != tangerine;
+      old.moment != moment || old.window != window;
 }
+
+/// The red of a problem the agent finds, and the green of its fix.
+const lintRed = Color(0xFFE5484D);
+const lintGreen = Color(0xFF30A46C);
+
+/// Where the middle of the label stands in the small talk, [fixed] of the
+/// way from half behind the planet at [center] with [radius] to clear of
+/// it.
+Offset labelAt(Offset center, double radius, double fixed) => Offset.lerp(
+  center + Offset(-radius * 0.62, -radius * 0.25),
+  const Offset(1200, 140),
+  fixed,
+)!;

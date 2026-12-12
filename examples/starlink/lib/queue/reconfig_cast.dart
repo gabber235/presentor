@@ -454,14 +454,20 @@ final BoxActor reconfigChart = BoxActor(
   behaviour: (ref) sync* {
     while (true) {
       yield* ref.waitUntil(() => ref.read(reconfigChart.presence) >= 1);
-      final at = ref.read(reconfigTime);
-      ref
-        ..set(
-          reconfigTap.rate,
-          reconfiguredLink.allocation(at - 1, at).valueAt(at),
-        )
-        ..set(reconfigTap.down, ReconfiguredLink.downAt(at));
-      yield const EmptyPerformer();
+      // Once a frame while fully up. A step that ends a wait takes no
+      // time, so the wait is only asked again once the chart is no longer
+      // fully up; otherwise the thread would play this step a thousand
+      // times in every frame.
+      while (ref.read(reconfigChart.presence) >= 1) {
+        final at = ref.read(reconfigTime);
+        ref
+          ..set(
+            reconfigTap.rate,
+            reconfiguredLink.allocation(at - 1, at).valueAt(at),
+          )
+          ..set(reconfigTap.down, ReconfiguredLink.downAt(at));
+        yield const EmptyPerformer();
+      }
     }
   },
 );
