@@ -52,7 +52,7 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 
 Results land in `build/deck/<talk>/<command>/` at the root of the talks folder. `presentor deck` counts slides and stages from 1; code counts from 0. Run one `presentor deck` command per talk at a time.
 
-To see a talk live, `presentor run <talk>` opens the launcher straight into it (extra flags go to `flutter run`, such as `-d macos`); `presentor run` alone opens the picker. `presentor build <talk> [platform]` builds an app that opens straight into one talk. Both pass `--dart-define=TALK=<talk>` to Flutter.
+To see a talk live, `presentor run <talk>` opens the launcher straight into it (extra flags go to `flutter run`, such as `-d macos`); `presentor run` alone opens the picker. `presentor build <talk> [platform]` builds an app that opens straight into one talk and copies it to `build/apps/<talk>/<platform>`, named after the talk. Both pass `--dart-define=TALK=<talk>` to Flutter.
 
 ## The loop for one change
 
