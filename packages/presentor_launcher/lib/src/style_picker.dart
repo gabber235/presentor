@@ -9,7 +9,9 @@ import "package:presentor_launcher/src/style_choice.dart";
 
 /// Shows slide [slide] of [deck] in every colour preset, light above dark,
 /// on the sky or the paper, and saves the picked style for the talks folder
-/// with [save]. A splash screen fills its page with colour and hides the
+/// with [save]. When the deck has colours of the presenter's own, such as
+/// brand colours from the folder's pubspec, they come first and start out
+/// picked, and saving a preset over them asks to confirm. A splash screen fills its page with colour and hides the
 /// background, so in place of one it shows the next slide that is not.
 ///
 /// Without [save], as on the web or when the launcher does not know the
@@ -50,11 +52,18 @@ class _StylePickerState extends State<StylePicker> {
   final _stills = SlideStills();
   final _focus = FocusNode(debugLabel: "style picker");
   final _previews = <(StyleChoice, Brightness), Deck>{};
-  late var _choice = StyleChoice.of(widget.deck);
+  late final _original = StyleChoice.of(widget.deck);
+  late var _choice = _original;
 
   /// What saving said, shown next to the buttons.
   String? _saved;
   var _saving = false;
+
+  /// Whether the presenter was told that saving replaces their own colours.
+  var _confirming = false;
+
+  /// Whether saving [_choice] replaces colours of the presenter's own.
+  bool get _replacesOwn => _original.isOwn && !_choice.isOwn;
 
   @override
   void initState() {
@@ -84,10 +93,21 @@ class _StylePickerState extends State<StylePicker> {
   void _pick(StyleChoice choice) => setState(() {
     _choice = choice;
     _saved = null;
+    _confirming = false;
   });
 
+  /// The choice of the colours [name] on the picked background.
+  StyleChoice _withColors(String name) => name == StyleChoice.ownName
+      ? StyleChoice.own(_original.own!, background: _choice.background)
+      : StyleChoice(colors: name, background: _choice.background);
+
   Future<void> _save(StyleSaver save) async {
+    if (_replacesOwn && !_confirming) {
+      setState(() => _confirming = true);
+      return;
+    }
     final choice = _choice;
+    setState(() => _confirming = false);
     setState(() => _saving = true);
     String message;
     try {
@@ -145,10 +165,15 @@ class _StylePickerState extends State<StylePicker> {
                         selected: _choice.background == background,
                         scale: scale,
                         onTap: () => _pick(
-                          StyleChoice(
-                            colors: _choice.colors,
-                            background: background,
-                          ),
+                          _choice.isOwn
+                              ? StyleChoice.own(
+                                  _choice.own!,
+                                  background: background,
+                                )
+                              : StyleChoice(
+                                  colors: _choice.colors,
+                                  background: background,
+                                ),
                         ),
                       ),
                     ),
@@ -166,7 +191,10 @@ class _StylePickerState extends State<StylePicker> {
   }
 
   Widget _buildPresets(double scale) {
-    final presets = SlideColors.presets.keys.toList();
+    final presets = [
+      if (_original.isOwn) StyleChoice.ownName,
+      ...SlideColors.presets.keys,
+    ];
     final gap = 16 * scale;
     final labelHeight = 40 * scale;
     final padding = 10 * scale;
@@ -189,22 +217,15 @@ class _StylePickerState extends State<StylePicker> {
                 PresetColumn(
                   key: ValueKey(colors),
                   name: colors,
+                  colors: _withColors(colors).slideColors,
                   selected: _choice.colors == colors,
                   scale: scale,
-                  onTap: () => _pick(
-                    StyleChoice(colors: colors, background: _choice.background),
-                  ),
+                  onTap: () => _pick(_withColors(colors)),
                   previews: [
                     for (final brightness in Brightness.values.reversed)
                       SizedBox(
                         width: width,
-                        child: _thumbnail(
-                          StyleChoice(
-                            colors: colors,
-                            background: _choice.background,
-                          ),
-                          brightness,
-                        ),
+                        child: _thumbnail(_withColors(colors), brightness),
                       ),
                   ],
                 ),
@@ -242,7 +263,14 @@ class _StylePickerState extends State<StylePicker> {
         Expanded(
           child: save == null
               ? StyleYaml(choice: _choice, scale: scale)
-              : Text(_saved ?? "", style: note),
+              : Text(
+                  _confirming
+                      ? "This replaces your own colours in the folder's "
+                            "pubspec.yaml with ${_choice.colors}. Press "
+                            "Replace to go on."
+                      : _saved ?? "",
+                  style: note,
+                ),
         ),
         SizedBox(width: 24 * scale),
         PickerButton(
@@ -261,7 +289,7 @@ class _StylePickerState extends State<StylePicker> {
           )
         else
           PickerButton(
-            label: "Use this style",
+            label: _confirming ? "Replace" : "Use this style",
             scale: scale,
             onPressed: _saving ? () {} : () => _save(save),
           ),
@@ -333,9 +361,10 @@ class BackgroundTile extends StatelessWidget {
 /// The name of a colour preset above its [previews], light above dark, on a
 /// filled tile when it is the one picked.
 class PresetColumn extends StatelessWidget {
-  /// Creates the column of the preset called [name].
+  /// Creates the column of the preset called [name], in [colors].
   const PresetColumn({
     required this.name,
+    required this.colors,
     required this.selected,
     required this.scale,
     required this.onTap,
@@ -343,8 +372,12 @@ class PresetColumn extends StatelessWidget {
     super.key,
   });
 
-  /// The name of the preset in [SlideColors.presets].
+  /// The name of the preset in [SlideColors.presets], or
+  /// [StyleChoice.ownName] for the presenter's own colours.
   final String name;
+
+  /// The colours of the column, whose first shape is its swatch.
+  final SlideColors colors;
 
   /// Whether this preset is the one picked.
   final bool selected;
@@ -361,7 +394,7 @@ class PresetColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final padding = 10 * scale;
-    final swatch = SlideColors.presets[name]!.light.shapes.first;
+    final swatch = colors.light.shapes.first;
     return Material(
       color: selected
           ? PickerColors.selection.withValues(alpha: 0.28)
@@ -391,7 +424,9 @@ class PresetColumn extends StatelessWidget {
                     ),
                     SizedBox(width: 8 * scale),
                     Text(
-                      "${name[0].toUpperCase()}${name.substring(1)}",
+                      name == StyleChoice.ownName
+                          ? "Your own"
+                          : "${name[0].toUpperCase()}${name.substring(1)}",
                       style: scale.plex(
                         size: 17,
                         weight: 620,

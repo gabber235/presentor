@@ -40,6 +40,22 @@ class _Cards extends StatelessWidget {
   }
 }
 
+/// Brand colours of a talks folder, as `presentor generate` writes them.
+final _brand = SlideColors.custom(
+  from: SlideColors.graphite,
+  light: const CustomPalette(
+    shapes: [Color(0xFF0B5FFF), Color(0xFFFFB020), Color(0xFF12B886)],
+  ),
+);
+
+/// [_starter] in [_brand].
+final _branded = Deck(
+  title: _starter.title,
+  colors: _brand,
+  background: _starter.background,
+  slides: _starter.slides,
+);
+
 const _pubspec = """
 name: tiles_talks
 # The talks of the tiles series.
@@ -58,6 +74,7 @@ dev_dependencies:
 
 extension on WidgetTester {
   Future<void> pumpStylePicker({
+    Deck? deck,
     StyleSaver? save,
     VoidCallback? onClosed,
   }) async {
@@ -71,7 +88,7 @@ extension on WidgetTester {
         home: Material(
           color: const Color(0xFF0E1726),
           child: StylePicker(
-            deck: _starter,
+            deck: deck ?? _starter,
             scale: 1,
             save: save,
             onClosed: onClosed ?? () {},
@@ -109,6 +126,44 @@ void main() {
         StyleChoice.of(const Deck(title: "Plain", slides: [])),
         const StyleChoice(colors: "sky", background: "paper"),
         reason: "A deck with no style is sky colours on paper",
+      );
+    });
+
+    test("reads colours of the deck's own", () {
+      final choice = StyleChoice.of(_branded);
+      expect(choice.isOwn, isTrue, reason: "brand colours are no preset");
+      expect(
+        choice.slideColors,
+        same(_brand),
+        reason: "the previews show the deck's own colours",
+      );
+    });
+
+    test("keeps own colours and writes only the background", () {
+      final pubspec = _pubspec.replaceFirst(
+        "dev_dependencies:",
+        "presentor:\n"
+            "  style:\n"
+            "    colors:\n"
+            "      from: graphite\n"
+            '      ink: "#101828"\n'
+            "    background: paper\n"
+            "\n"
+            "dev_dependencies:",
+      );
+      final written = StyleChoice.own(
+        _brand,
+        background: "sky",
+      ).writeInto(pubspec);
+      expect(
+        written,
+        pubspec.replaceFirst("background: paper", "background: sky"),
+        reason: "the own colours in the pubspec must stay as they are",
+      );
+      expect(
+        StyleChoice.own(_brand, background: "sky").yaml,
+        isNot(contains("colors")),
+        reason: "the section to paste leaves the colours alone",
       );
     });
 
@@ -227,6 +282,83 @@ void main() {
         "ocean",
         reason: "The deck's own preset should start out picked",
       );
+      await tester.settleThumbnails();
+    });
+
+    testWidgets("shows own colours first and picked", (tester) async {
+      await tester.pumpStylePicker(deck: _branded);
+
+      expect(
+        tester
+            .widgetList<PresetColumn>(find.byType(PresetColumn))
+            .map((column) => column.name),
+        [StyleChoice.ownName, ...SlideColors.presets.keys],
+        reason: "the folder's own look comes before the presets",
+      );
+      expect(
+        tester.pickedPreset,
+        StyleChoice.ownName,
+        reason: "the look the deck has now starts out picked",
+      );
+      expect(
+        find.text("Your own"),
+        findsOneWidget,
+        reason: "the own look is named for what it is",
+      );
+      expect(
+        tester.previewDecks.first.colors,
+        same(_brand),
+        reason: "its thumbnails show the deck's own colours",
+      );
+      await tester.settleThumbnails();
+    });
+
+    testWidgets("asks before a preset replaces own colours", (tester) async {
+      final saved = <StyleChoice>[];
+      await tester.pumpStylePicker(
+        deck: _branded,
+        save: (choice) async {
+          saved.add(choice);
+          return "/talks/pubspec.yaml";
+        },
+      );
+
+      await tester.tap(find.text("Ember"));
+      await tester.pump();
+      await tester.tap(find.text("Use this style"));
+      await tester.pump();
+      expect(saved, isEmpty, reason: "the first press only warns");
+      expect(
+        find.textContaining("replaces your own colours"),
+        findsOneWidget,
+        reason: "the picker says what saving would overwrite",
+      );
+
+      await tester.tap(find.text("Replace"));
+      await tester.pump();
+      expect(saved, [
+        const StyleChoice(colors: "ember", background: "sky"),
+      ], reason: "confirming saves the preset");
+      await tester.settleThumbnails();
+    });
+
+    testWidgets("saves own colours without asking", (tester) async {
+      final saved = <StyleChoice>[];
+      await tester.pumpStylePicker(
+        deck: _branded,
+        save: (choice) async {
+          saved.add(choice);
+          return "/talks/pubspec.yaml";
+        },
+      );
+
+      await tester.tap(find.text("Paper"));
+      await tester.pump();
+      await tester.tap(find.text("Use this style"));
+      await tester.pump();
+      expect(saved, [
+        StyleChoice.own(_brand, background: "paper"),
+      ], reason: "a new background over own colours replaces nothing");
       await tester.settleThumbnails();
     });
 
