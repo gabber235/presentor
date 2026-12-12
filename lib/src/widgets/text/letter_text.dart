@@ -1115,10 +1115,10 @@ class _LetterPainter extends CustomPainter {
   bool shouldRepaint(_LetterPainter oldDelegate) => true;
 }
 
-/// What a letter is drawn with besides its colour: how much heavier it is,
-/// its blur and its glows. Letters that differ only in colour are shaped
+/// What a letter is drawn with besides its colour: how much heavier and
+/// wider it is, its blur and its glows. Letters that differ only in colour are shaped
 /// alike, so one piece of text can hold them all.
-typedef _Face = (int, double, String);
+typedef _Face = (int, int, double, String);
 
 /// The render object of [LetterText]: as large as its typed letters'
 /// box, painted by a [_LetterPainter].
@@ -1504,6 +1504,7 @@ class _RenderLetterText extends RenderCustomPaint {
   /// with the same face are shaped alike.
   _Face _faceOf(LetterLook look) => (
     look.weight.round(),
+    look.width.round(),
     look.blur,
     [
       for (final glow in look.glows) "${glow.color.toARGB32()}@${glow.radius}",
@@ -1525,6 +1526,7 @@ class _RenderLetterText extends RenderCustomPaint {
 
     final color = colors.first;
     final heavier = face.$1;
+    final wider = face.$2;
     final base = _setup.style;
     final em = _setup.textScaler.scale(base.fontSize ?? 14);
     // A blur on the letter's own paint: no layer per letter.
@@ -1551,6 +1553,22 @@ class _RenderLetterText extends RenderCustomPaint {
           for (final variation in variations)
             if (variation.axis != "wght") variation,
           FontVariation("wght", heavy),
+        ],
+      );
+    }
+    if (wider != 0) {
+      final variations = style.fontVariations ?? const <FontVariation>[];
+      final width =
+          variations
+              .where((variation) => variation.axis == "wdth")
+              .firstOrNull
+              ?.value ??
+          100;
+      style = style.copyWith(
+        fontVariations: [
+          for (final variation in variations)
+            if (variation.axis != "wdth") variation,
+          FontVariation("wdth", (width + wider).clamp(25, 200).toDouble()),
         ],
       );
     }

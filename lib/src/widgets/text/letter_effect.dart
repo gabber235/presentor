@@ -152,6 +152,26 @@ class LetterEffect {
         );
       });
 
+  /// Stretches the letter out to its own width on a spring: it comes in
+  /// [width] narrower on the font's width axis and [weight] lighter, and
+  /// widens and fills out, a little past its own weight and room before it
+  /// settles. It claims the room it takes, so the letters after it slide
+  /// along as it widens. In a font without a width axis only the weight and
+  /// the room change.
+  factory LetterEffect.stretch({double width = -15, double weight = -300}) =>
+      LetterEffect((letter, t) {
+        if (t <= 0) return const LetterLook(opacity: 0);
+        final spring = Curves.easeOutBack.transform(t.clamp(0.0, 1.0));
+        final left = 1 - spring;
+        final em = letter.frame.fontSize;
+        return LetterLook(
+          width: width * math.max(left, 0),
+          weight: weight * left,
+          advance: width / 100 * left * letter.box.width / em,
+          opacity: (t * 4).clamp(0.0, 1.0),
+        );
+      });
+
   /// Shows random characters in place of the letter until its turn ends,
   /// changing [rate] times per run, the last of them to the letter itself;
   /// spaces stay spaces. In a font that is not monospaced each letter's

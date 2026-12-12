@@ -140,8 +140,13 @@ class SlideTheme extends ThemeExtension<SlideTheme> {
   /// The tokens of the nearest [Theme].
   factory SlideTheme.of(BuildContext context) {
     final theme = Theme.of(context);
-    return theme.extension<SlideTheme>() ?? SlideTheme.fallback(theme);
+    return theme.extension<SlideTheme>() ??
+        (_fallbacks[theme] ??= SlideTheme.fallback(theme));
   }
+
+  /// The [SlideTheme.fallback] of every theme without tokens of its own,
+  /// made once per theme, since every slide asks for it on every build.
+  static final _fallbacks = Expando<SlideTheme>("slide theme fallback");
 
   /// A short statement that fills the slide on its own.
   final TextStyle display;

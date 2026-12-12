@@ -1,3 +1,4 @@
+import "dart:math";
 import "dart:ui" show lerpDouble;
 
 import "package:collection/collection.dart";
@@ -136,10 +137,14 @@ class CodeProperties {
     curve: curve,
     builder: (from, to) {
       final typing = diffTypingTween(from.code, to.code);
+      // The line numbers keep room for the longer of the two codes the
+      // whole way, whether lines are typed in or erased.
+      final reserve = max(from.lastLineNumber, to.lastLineNumber);
       return ClosureTween(
         begin: from,
         end: to,
-        closure: (t) => CodeText(typing.transform(t)),
+        closure: (t) =>
+            t >= 1 ? to : CodeText(typing.transform(t), reserve: reserve),
       );
     },
   );
@@ -258,7 +263,9 @@ class SignaledCode extends ConsumerWidget {
     final style = this.style ?? context.slide.code;
     final colors = this.colors ?? CodeColors.of(context);
     final rows = text.rows(code.language);
-    final digits = "${rows.length}".length;
+    // Room for the last line number the code reaches, so the numbers never
+    // widen and push the code aside while lines arrive.
+    final digits = "${text.lastLineNumber}".length;
 
     return IntrinsicWidth(
       child: Column(

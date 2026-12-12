@@ -94,6 +94,24 @@ class Deck {
     autoplay: autoplay,
   );
 
+  /// This deck, playing on its own as [autoplay] says, such as when
+  /// `presentor deck film` films one loop of it.
+  Deck withAutoplay(Autoplay? autoplay) => Deck(
+    title: title,
+    slides: slides,
+    theme: theme,
+    darkTheme: darkTheme,
+    colors: colors,
+    background: background,
+    designSize: designSize,
+    group: group,
+    builder: builder,
+    plannedDuration: plannedDuration,
+    rehearsals: rehearsals,
+    credit: credit,
+    autoplay: autoplay,
+  );
+
   /// The group the deck belongs to, such as the series it is part of. Hosts
   /// that list several decks show the decks of one group together.
   final String? group;

@@ -2,6 +2,7 @@ import "dart:collection";
 import "dart:math";
 
 import "package:collection/collection.dart";
+import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 
 /// A deck played through once from its first slide, the same way on every
@@ -63,6 +64,23 @@ class Playthrough {
   /// Forgets every [Playthrough.shared] play, for when the slides changed
   /// in place, as after a hot reload.
   static void forgetShared() => _shared = Expando();
+
+  /// Whether the hot reload being applied has forgotten the shared plays.
+  static bool _forgotInThisReload = false;
+
+  /// Forgets every [Playthrough.shared] play once in the hot reload being
+  /// applied, however many of those who show a deck are told about it, so
+  /// every deck is played again once.
+  ///
+  /// Call it from `State.reassemble`, before showing the deck again.
+  static void forgetSharedInReload() {
+    if (_forgotInThisReload) return;
+    _forgotInThisReload = true;
+    forgetShared();
+    SchedulerBinding.instance.addPostFrameCallback(
+      (_) => _forgotInThisReload = false,
+    );
+  }
 
   final Map<Signal, SignalData> _start;
 

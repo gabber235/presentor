@@ -501,40 +501,37 @@ class Signals {
 
   /// Gets the SignalData for a signal, initializing it with the default value if needed.
   SignalData<T> signalData<T>(Signal<T> signal) {
-    final isNew = !_signals.containsKey(signal);
+    final known = _signals[signal];
+    if (known != null) return _typed(signal, known);
 
-    final data = _signals.putIfAbsent(signal, () => initialData(signal));
-
-    if (isNew) {
-      if (data is ComputedSignalData) _computed.add(signal);
-      _noteClock(signal);
-      switch (data) {
-        case ConstantSignalData():
-          break;
-        case DerivedSignalData():
-          final result = data.recompute(this);
-          for (final dependentSignal in result.dependencies) {
-            _dependents
-                .putIfAbsent(dependentSignal, () => <Signal>{})
-                .add(signal);
-          }
-        case ComputedSignalData():
-          final result = data.recompute(this, force: true);
-          for (final dependentSignal in result.dependencies) {
-            _dependents
-                .putIfAbsent(dependentSignal, () => <Signal>{})
-                .add(signal);
-          }
-      }
+    final data = _signals[signal] = initialData(signal);
+    if (data is ComputedSignalData) _computed.add(signal);
+    _noteClock(signal);
+    switch (data) {
+      case ConstantSignalData():
+        break;
+      case DerivedSignalData():
+        final result = data.recompute(this);
+        for (final dependentSignal in result.dependencies) {
+          _dependents
+              .putIfAbsent(dependentSignal, () => <Signal>{})
+              .add(signal);
+        }
+      case ComputedSignalData():
+        final result = data.recompute(this, force: true);
+        for (final dependentSignal in result.dependencies) {
+          _dependents
+              .putIfAbsent(dependentSignal, () => <Signal>{})
+              .add(signal);
+        }
     }
 
-    if (data is SignalData<T>) {
-      return data;
-    } else {
-      throw StateError(
-        "Signal ${signal.runtimeType} is not of type `$T`: $data",
-      );
-    }
+    return _typed(signal, data);
+  }
+
+  static SignalData<T> _typed<T>(Signal<T> signal, SignalData data) {
+    if (data is SignalData<T>) return data;
+    throw StateError("Signal ${signal.runtimeType} is not of type `$T`: $data");
   }
 
   void _notifySubscribers(Signal signal, Object? oldValue, Object? newValue) {
@@ -549,7 +546,8 @@ class Signals {
   void _notifyListeners<T>(Signal<T> signal, T oldValue, T newValue) {
     _notifySubscribers(signal, oldValue, newValue);
 
-    final dependencies = _dependents.putIfAbsent(signal, () => <Signal>{});
+    final dependencies = _dependents[signal];
+    if (dependencies == null || dependencies.isEmpty) return;
     for (final dependency in dependencies) {
       final data = signalData(dependency);
 
@@ -582,15 +580,11 @@ class Signals {
         break;
       case DerivedSignalData(dependencies: final dependencies):
         for (final dependentSignal in dependencies) {
-          _dependents
-              .putIfAbsent(dependentSignal, () => <Signal>{})
-              .remove(signal);
+          _dependents[dependentSignal]?.remove(signal);
         }
       case ComputedSignalData(dependencies: final dependencies):
         for (final dependentSignal in dependencies) {
-          _dependents
-              .putIfAbsent(dependentSignal, () => <Signal>{})
-              .remove(signal);
+          _dependents[dependentSignal]?.remove(signal);
         }
     }
 
@@ -861,5 +855,7 @@ class SignalSubscription<T> {
 }
 
 class _Activity extends ChangeNotifier {
-  void notify() => notifyListeners();
+  void notify() {
+    if (hasListeners) notifyListeners();
+  }
 }

@@ -102,4 +102,84 @@ void main() {
       reason: "Each set of knob values has a play of its own",
     );
   });
+
+  test("presentors opened on the same slides share their play", () {
+    final first = _CountedSlide();
+    final slides = <Slide>[first, MockSlide()];
+
+    for (var copy = 0; copy < 3; copy++) {
+      Presentor(
+        signals: Signals(),
+        slides: slides,
+        start: const PresentationPosition(1),
+      ).dispose();
+    }
+
+    expect(
+      first.plays,
+      equals(1),
+      reason:
+          "Presentors opened late on the same slides should start from one "
+          "play of the chapters before them",
+    );
+  });
+
+  test("a presentor whose signals hold a world plays the deck from it", () {
+    final first = _CountedSlide();
+    final slides = <Slide>[first, MockSlide()];
+    final start = Signal.constant(0, debugLabel: "start");
+
+    Presentor(
+      signals: Signals(),
+      slides: slides,
+      start: const PresentationPosition(1),
+    ).dispose();
+    Presentor(
+      signals: Signals()..set(start, 1),
+      slides: slides,
+      start: const PresentationPosition(1),
+    ).dispose();
+
+    expect(
+      first.plays,
+      equals(2),
+      reason:
+          "A deck that starts from another world is played on its own, "
+          "not taken from the play that starts from nothing",
+    );
+  });
+
+  testWidgets("after a hot reload of a presentation, its slides are played "
+      "again", (tester) async {
+    final first = _CountedSlide();
+    final slides = <Slide>[first, MockSlide()];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Presentation(
+          slides: slides,
+          initialSlide: 1,
+          positionMemory: PositionMemory.none,
+        ),
+      ),
+    );
+
+    // The reload finishes with the frame it schedules.
+    unawaited(tester.binding.reassembleApplication());
+    await tester.pump();
+    final beforeOpening = first.plays;
+    Presentor(
+      signals: Signals(),
+      slides: slides,
+      start: const PresentationPosition(1),
+    ).dispose();
+
+    expect(
+      first.plays,
+      equals(beforeOpening + 1),
+      reason:
+          "After a hot reload the slides may have changed in place, so a "
+          "presentor opened on them should not reuse the play the "
+          "presentation shared before it",
+    );
+  });
 }

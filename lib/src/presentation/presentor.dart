@@ -19,7 +19,10 @@ class Presentor with ChangeNotifier {
   /// With [autoplay] it presses next by itself.
   /// The deck starts from the world [signals] hold now. Presentors that show the same deck next to each other, such as the
   /// thumbnails of an overview, share one [playthrough] so the deck is
-  /// played through only once.
+  /// played through only once. Without one, a presentor whose [signals]
+  /// hold nothing yet shares [Playthrough.shared] of [slides] with their
+  /// knobs, so opening the same list of slides again, at any position,
+  /// plays the deck through no more than once.
   Presentor({
     required this.signals,
     required this.slides,
@@ -28,9 +31,7 @@ class Presentor with ChangeNotifier {
     Playthrough? playthrough,
     this.autoplay,
   }) : assert(slides.isNotEmpty, "slides must not be empty"),
-       playthrough =
-           playthrough ??
-           Playthrough(slides, knobs: signals.knobs, start: signals.clone()) {
+       playthrough = playthrough ?? _playthroughOf(signals, slides) {
     assert(
       identical(this.playthrough.slides, slides),
       "the playthrough must play the slides that are shown",
@@ -42,6 +43,14 @@ class Presentor with ChangeNotifier {
       _begin(0);
     }
     talkClock = TalkClock(this, clock: clock);
+  }
+
+  /// The play of [slides] from the world [signals] hold: the shared one
+  /// when they hold nothing yet, else one of its own.
+  static Playthrough _playthroughOf(Signals signals, List<Slide> slides) {
+    final start = signals.clone();
+    if (start.isEmpty) return Playthrough.shared(slides, knobs: signals.knobs);
+    return Playthrough(slides, knobs: signals.knobs, start: start);
   }
 
   /// How long the talk has been going, from the first move on.
