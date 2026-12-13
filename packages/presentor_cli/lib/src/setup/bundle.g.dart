@@ -303,4 +303,6 @@ Upgrade on a clean state: when the folder is a git repository, commit or set asi
 const migrationNotes = <String, String>{
   "0.1.0": r'''
 ''',
+  "0.1.1": r'''
+''',
 };
