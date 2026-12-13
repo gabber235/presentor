@@ -152,63 +152,64 @@ class MarkScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 2800))
-      ..say("This is Presentor.");
-    ref.set(skyTime.speed, 1.0);
-    ref.set(planetTime.speed, 1.0);
-    ref.set(tileTurn, mark.tileTurn - 3.2);
-    Rect at(Rect part) => markPart(part, markCenter, markScale);
-    yield* ref.all([
-      pickedLook.set(0),
-      resetTexts(),
-      codeFocus.set(0),
-      scanned.set(0),
-      standAt(backCard, at(mark.back).shift(const Offset(-900, 420))),
-      standAt(window, at(mark.front).shift(const Offset(-400, 700))),
-      standAt(tile, at(mark.tile).shift(const Offset(500, 700))),
-      standAt(sun, at(mark.sun).shift(const Offset(380, -700))),
-      wordmark.fadeIn(duration: Duration.zero),
-    ]);
-    yield* ref.all([
-      moveTo(
-        backCard,
-        at(mark.back),
-        1000.ms,
-        arc: true,
-        curve: Curves.easeOutCubic,
-      ),
-      moveTo(
-        window,
-        at(mark.front),
-        1000.ms,
-        arc: true,
-        curve: Curves.easeOutCubic,
-      ).delayed(220.ms),
-      markFace(1, 500.ms).delayed(900.ms),
-      moveTo(
-        tile,
-        at(mark.tile),
-        900.ms,
-        arc: true,
-        curve: Curves.easeOutCubic,
-      ).delayed(520.ms),
-      tileTurn(
-        mark.tileTurn,
-        900.ms,
-        curve: Curves.easeOutBack,
-      ).delayed(520.ms),
-      moveTo(
-        sun,
-        at(mark.sun),
-        900.ms,
-        curve: Curves.easeOutBack,
-      ).delayed(820.ms),
-      wordmarkText.type("Presentor", 1300.ms, span: 5).delayed(120.ms),
-      wordmarkShine.play(1000.ms).delayed(1500.ms),
-      stars.fadeIn(duration: 900.ms),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("presentor", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 2800))
+        ..say("This is Presentor.");
+      ref.set(skyTime.speed, 1.0);
+      ref.set(planetTime.speed, 1.0);
+      ref.set(tileTurn, mark.tileTurn - 3.2);
+      Rect at(Rect part) => markPart(part, markCenter, markScale);
+      yield* ref.all([
+        pickedLook.set(0),
+        resetTexts(),
+        codeFocus.set(0),
+        scanned.set(0),
+        standAt(backCard, at(mark.back).shift(const Offset(-900, 420))),
+        standAt(window, at(mark.front).shift(const Offset(-400, 700))),
+        standAt(tile, at(mark.tile).shift(const Offset(500, 700))),
+        standAt(sun, at(mark.sun).shift(const Offset(380, -700))),
+        wordmark.fadeIn(duration: Duration.zero),
+      ]);
+      yield* ref.all([
+        moveTo(
+          backCard,
+          at(mark.back),
+          1000.ms,
+          arc: true,
+          curve: Curves.easeOutCubic,
+        ),
+        moveTo(
+          window,
+          at(mark.front),
+          1000.ms,
+          arc: true,
+          curve: Curves.easeOutCubic,
+        ).delayed(220.ms),
+        markFace(1, 500.ms).delayed(900.ms),
+        moveTo(
+          tile,
+          at(mark.tile),
+          900.ms,
+          arc: true,
+          curve: Curves.easeOutCubic,
+        ).delayed(520.ms),
+        tileTurn(
+          mark.tileTurn,
+          900.ms,
+          curve: Curves.easeOutBack,
+        ).delayed(520.ms),
+        moveTo(
+          sun,
+          at(mark.sun),
+          900.ms,
+          curve: Curves.easeOutBack,
+        ).delayed(820.ms),
+        wordmarkText.type("Presentor", 1300.ms, span: 5).delayed(120.ms),
+        wordmarkShine.play(1000.ms).delayed(1500.ms),
+        stars.fadeIn(duration: 900.ms),
+      ]);
+    });
   }
 }
 
@@ -248,32 +249,34 @@ class AskScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 4400))
-      ..say("You tell your agent what you want.");
-    yield* ref(runningHeading.play());
-    yield* ref.waitForInput();
+    yield* ref.stage("ask", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 4400))
+        ..say("You tell your agent what you want.");
+      yield* ref(runningHeading.play());
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 3500))
-      ..say("And it writes the deck.");
-    // The prompt steps aside to the left as the code comes in beside it.
-    final side = aroundCard(promptCardSide, promptUnit * promptSideScale);
-    yield* ref.all([
-      runningHeading.show("Your agent writes the code"),
-      codeFocus.set(0),
-      moveTo(window, promptCardSide, 800.ms),
-      moveTo(backCard, side.back, 800.ms),
-      moveTo(sun, side.sun, 800.ms),
-      caretShown(0, 300.ms),
-      [
-        Choreographer.wait(300.ms),
-        standAt(codeCard, codeCardSide, presence: 0),
-        codeCard.enter(Entrance.pop),
-        code.type(talkCode, 2200.ms),
-      ].sequence(),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("deck", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 3500))
+        ..say("And it writes the deck.");
+      // The prompt steps aside to the left as the code comes in beside it.
+      final side = aroundCard(promptCardSide, promptUnit * promptSideScale);
+      yield* ref.all([
+        runningHeading.show("Your agent writes the code"),
+        codeFocus.set(0),
+        moveTo(window, promptCardSide, 800.ms),
+        moveTo(backCard, side.back, 800.ms),
+        moveTo(sun, side.sun, 800.ms),
+        caretShown(0, 300.ms),
+        [
+          Choreographer.wait(300.ms),
+          standAt(codeCard, codeCardSide, presence: 0),
+          codeCard.enter(Entrance.pop),
+          code.type(talkCode, 2200.ms),
+        ].sequence(),
+      ]);
+    });
   }
 }
 
@@ -313,28 +316,32 @@ class CodeScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 2800))
-      ..say("The slide is code, so it plays the moment it's written.");
-    yield* ref(runningHeading.play());
-    yield* ref.waitForInput();
+    yield* ref.stage("plays", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 2800))
+        ..say("The slide is code, so it plays the moment it's written.");
+      yield* ref(runningHeading.play());
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 3000))
-      ..say("Change a number, and the slide follows.");
-    // The number rolls up from 1 to 4, growing large as it goes; once it
-    // lands, the planet speeds up.
-    yield* ref.all([
-      code.type(
-        talkCode.replaceFirst("planet.spin, 1", "planet.spin, 4"),
-        Duration.zero,
-      ),
-      spinGlow.play(300.ms),
-      spinCount.play(1100.ms),
-      spinPulse.play(1300.ms),
-      planetTime.speed(fastSpin, 700.ms, curve: Curves.easeIn).delayed(950.ms),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("change_number", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 3000))
+        ..say("Change a number, and the slide follows.");
+      // The number rolls up from 1 to 4, growing large as it goes; once it
+      // lands, the planet speeds up.
+      yield* ref.all([
+        code.type(
+          talkCode.replaceFirst("planet.spin, 1", "planet.spin, 4"),
+          Duration.zero,
+        ),
+        spinGlow.play(300.ms),
+        spinCount.play(1100.ms),
+        spinPulse.play(1300.ms),
+        planetTime
+            .speed(fastSpin, 700.ms, curve: Curves.easeIn)
+            .delayed(950.ms),
+      ]);
+    });
   }
 }
 
@@ -362,24 +369,26 @@ class MotionScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 3600))
-      ..say(
-        "Things on a slide are actors. They don't vanish on the next slide; "
-        "they move.",
-      );
-    yield* ref(runningHeading.play());
-    yield* ref.waitForInput();
+    yield* ref.stage("actors", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 3600))
+        ..say(
+          "Things on a slide are actors. They don't vanish on the next slide; "
+          "they move.",
+        );
+      yield* ref(runningHeading.play());
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 2400))
-      ..say("And the one thing you talk about is the one thing that moves.");
-    yield* ref.all([
-      miniLights(1, 1600.ms, curve: Curves.linear),
-      miniFocus(1, 1300.ms).delayed(300.ms),
-      planetTime.speed(0.35, 1300.ms).delayed(300.ms),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("one_thing_moves", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 2400))
+        ..say("And the one thing you talk about is the one thing that moves.");
+      yield* ref.all([
+        miniLights(1, 1600.ms, curve: Curves.linear),
+        miniFocus(1, 1300.ms).delayed(300.ms),
+        planetTime.speed(0.35, 1300.ms).delayed(300.ms),
+      ]);
+    });
   }
 }
 
@@ -408,38 +417,40 @@ class LooksScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 2900))
-      ..say("Pick a look in one click.");
-    yield* ref(runningHeading.play());
-    yield* ref.waitForInput();
+    yield* ref.stage("pick_look", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 2900))
+        ..say("Pick a look in one click.");
+      yield* ref(runningHeading.play());
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 2900))
-      ..say("Your whole deck changes with it.");
-    final picked = looks.at(pickedColumn, pickedRow);
-    Rect sunOn(Rect cell) => Rect.fromCircle(
-      center: cell.topRight + const Offset(-10, 6),
-      radius: 42,
-    );
-    yield* ref.all([
-      standAt(sun, sunOn(picked).shift(const Offset(0, -700))),
-      moveTo(sun, sunOn(picked), 600.ms, curve: Curves.easeOutBack),
-      gridPicked(1, 1000.ms).delayed(600.ms),
-      moveTo(sun, sunOn(windowMiddle), 1000.ms).delayed(600.ms),
-      window.presence(0, 300.ms).delayed(600.ms),
-      // The picked card has grown into the window's frame; the window takes
-      // its place in the same look, so the swap cannot be seen.
-      [
-        Choreographer.wait(1700.ms),
-        moveTo(window, windowMiddle, Duration.zero),
-        pickedLook.set(1),
-        window.presence(1, Duration.zero),
-        lookGrid.leave(duration: Duration.zero),
-        sun.popOut(500.ms),
-      ].sequence(),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("whole_deck", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 2900))
+        ..say("Your whole deck changes with it.");
+      final picked = looks.at(pickedColumn, pickedRow);
+      Rect sunOn(Rect cell) => Rect.fromCircle(
+        center: cell.topRight + const Offset(-10, 6),
+        radius: 42,
+      );
+      yield* ref.all([
+        standAt(sun, sunOn(picked).shift(const Offset(0, -700))),
+        moveTo(sun, sunOn(picked), 600.ms, curve: Curves.easeOutBack),
+        gridPicked(1, 1000.ms).delayed(600.ms),
+        moveTo(sun, sunOn(windowMiddle), 1000.ms).delayed(600.ms),
+        window.presence(0, 300.ms).delayed(600.ms),
+        // The picked card has grown into the window's frame; the window takes
+        // its place in the same look, so the swap cannot be seen.
+        [
+          Choreographer.wait(1700.ms),
+          moveTo(window, windowMiddle, Duration.zero),
+          pickedLook.set(1),
+          window.presence(1, Duration.zero),
+          lookGrid.leave(duration: Duration.zero),
+          sun.popOut(500.ms),
+        ].sequence(),
+      ]);
+    });
   }
 }
 
@@ -492,62 +503,66 @@ class ChecksScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 5600))
-      ..say("Your agent doesn't guess how it looks. It looks at every slide.");
-    yield* ref(runningHeading.play());
-    // The lens comes out of the agents' logos and looks over each frame in
-    // turn: a band of light down it, then a check. The window's frame is
-    // last, and there it finds the label behind the planet.
-    yield* ref(
-      [
+    yield* ref.stage("sees", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 5600))
+        ..say(
+          "Your agent doesn't guess how it looks. It looks at every slide.",
+        );
+      yield* ref(runningHeading.play());
+      // The lens comes out of the agents' logos and looks over each frame in
+      // turn: a band of light down it, then a check. The window's frame is
+      // last, and there it finds the label behind the planet.
+      yield* ref(
         [
-          lens.presence(1, 200.ms),
-          moveTo(lens, _lensOn(scanOrder.first), 450.ms, arc: true),
-        ].all(),
-        for (final (step, index) in scanOrder.indexed) ...[
-          if (step > 0) moveTo(lens, _lensOn(index), 200.ms),
-          if (index == windowFrameIndex)
-            lintLabel(1, 300.ms)
-          else
-            scanned(step + 1.0, 250.ms, curve: Curves.linear),
-        ],
-      ].sequence(),
-    );
-    yield* ref.waitForInput();
+          [
+            lens.presence(1, 200.ms),
+            moveTo(lens, _lensOn(scanOrder.first), 450.ms, arc: true),
+          ].all(),
+          for (final (step, index) in scanOrder.indexed) ...[
+            if (step > 0) moveTo(lens, _lensOn(index), 200.ms),
+            if (index == windowFrameIndex)
+              lintLabel(1, 300.ms)
+            else
+              scanned(step + 1.0, 250.ms, curve: Curves.linear),
+          ],
+        ].sequence(),
+      );
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 3300))
-      ..say("It finds what's wrong, and fixes it.");
-    // The agent's tile, just under the label it carries.
-    Rect grip(double fixed) => Rect.fromCenter(
-      center: onWindow(
-        windowZoomed,
-        labelAt(const Offset(800, 500), 270, fixed) + const Offset(0, 100),
-      ),
-      width: 40,
-      height: 40,
-    );
-    yield* ref.all([
-      lens.popOut(300.ms),
-      agentRow.popOut(300.ms),
-      filmStrip.leave(duration: 400.ms),
-      moveTo(window, windowZoomed, 700.ms),
-      [
-        Choreographer.wait(1000.ms),
-        standAt(tile, grip(0).shift(const Offset(300, 300)), presence: 0),
+    yield* ref.stage("fixes", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 3300))
+        ..say("It finds what's wrong, and fixes it.");
+      // The agent's tile, just under the label it carries.
+      Rect grip(double fixed) => Rect.fromCenter(
+        center: onWindow(
+          windowZoomed,
+          labelAt(const Offset(800, 500), 270, fixed) + const Offset(0, 100),
+        ),
+        width: 40,
+        height: 40,
+      );
+      yield* ref.all([
+        lens.popOut(300.ms),
+        agentRow.popOut(300.ms),
+        filmStrip.leave(duration: 400.ms),
+        moveTo(window, windowZoomed, 700.ms),
         [
-          tile.presence(1, 200.ms),
-          moveTo(tile, grip(0), 500.ms, arc: true),
-        ].all(),
-        [
-          lintFixed(1, 800.ms, curve: Curves.linear),
-          moveTo(tile, grip(1), 800.ms),
-        ].all(),
-        tile.popOut(300.ms),
-      ].sequence(),
-    ]);
-    yield* ref.waitForInput();
+          Choreographer.wait(1000.ms),
+          standAt(tile, grip(0).shift(const Offset(300, 300)), presence: 0),
+          [
+            tile.presence(1, 200.ms),
+            moveTo(tile, grip(0), 500.ms, arc: true),
+          ].all(),
+          [
+            lintFixed(1, 800.ms, curve: Curves.linear),
+            moveTo(tile, grip(1), 800.ms),
+          ].all(),
+          tile.popOut(300.ms),
+        ].sequence(),
+      ]);
+    });
   }
 }
 
@@ -594,42 +609,45 @@ class PresentScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 4300))
-      ..say("Present it on a second screen, with your notes beside it.");
-    yield* ref(runningHeading.play());
-    // The next slide plays on both screens at once, and the notes follow.
-    yield* ref.all([
-      miniLights(1, 1200.ms),
-      presenterNotes.type("The city lights come on.", 900.ms, span: 3),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("second_screen", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 4300))
+        ..say("Present it on a second screen, with your notes beside it.");
+      yield* ref(runningHeading.play());
+      // The next slide plays on both screens at once, and the notes follow.
+      yield* ref.all([
+        miniLights(1, 1200.ms),
+        presenterNotes.type("The city lights come on.", 900.ms, span: 3),
+      ]);
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 1800))
-      ..say("On the web, or as a desktop app.");
-    yield* ref.all([
-      browserFrame(1, 600.ms),
-      appFrame(1, 600.ms).delayed(250.ms),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("web_or_desktop", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 1800))
+        ..say("On the web, or as a desktop app.");
+      yield* ref.all([
+        browserFrame(1, 600.ms),
+        appFrame(1, 600.ms).delayed(250.ms),
+      ]);
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 2600))
-      ..say("And hand it out after.");
-    yield* ref.all([
-      backCard.slideOut(600.ms, offset: Edge.left.offset(160)),
-      moveTo(audience, audienceRow.shift(const Offset(0, 260)), 500.ms),
-      audience.presence(0, 400.ms),
-      moveTo(window, handoutSlide, 800.ms),
-      browserFrame(0, 400.ms),
-      [
-        Choreographer.wait(700.ms),
-        handout.fadeIn(duration: Duration.zero),
-        [window.presence(0, 300.ms), handoutFan(1, 1100.ms)].all(),
-      ].sequence(),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("handout", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 2600))
+        ..say("And hand it out after.");
+      yield* ref.all([
+        backCard.slideOut(600.ms, offset: Edge.left.offset(160)),
+        moveTo(audience, audienceRow.shift(const Offset(0, 260)), 500.ms),
+        audience.presence(0, 400.ms),
+        moveTo(window, handoutSlide, 800.ms),
+        browserFrame(0, 400.ms),
+        [
+          Choreographer.wait(700.ms),
+          handout.fadeIn(duration: Duration.zero),
+          [window.presence(0, 300.ms), handoutFan(1, 1100.ms)].all(),
+        ].sequence(),
+      ]);
+    });
   }
 }
 
@@ -700,31 +718,33 @@ class SetupScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..plan(const Duration(milliseconds: 6500))
-      ..say("Want one? Give your agent one line.");
-    yield* ref(runningHeading.play());
-    yield* ref.waitForInput();
+    yield* ref.stage("one_line", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 6500))
+        ..say("Want one? Give your agent one line.");
+      yield* ref(runningHeading.play());
+    });
 
-    ref
-      ..plan(const Duration(milliseconds: 3000))
-      ..say("Thanks for watching.");
-    // The stage clears to the empty sky the first slide starts from, so
-    // the film loops without a seam.
-    yield* ref.all([
-      credit.enter(Entrance.item),
-      [
-        Choreographer.wait(1500.ms),
+    yield* ref.stage("thanks", () sync* {
+      ref
+        ..plan(const Duration(milliseconds: 3000))
+        ..say("Thanks for watching.");
+      // The stage clears to the empty sky the first slide starts from, so
+      // the film loops without a seam.
+      yield* ref.all([
+        credit.enter(Entrance.item),
         [
-          runningHeading.erase,
-          window.popOut(500.ms),
-          backCard.popOut(500.ms).delayed(80.ms),
-          sun.popOut(500.ms).delayed(160.ms),
-          credit.leave(duration: 500.ms),
-          stars.leave(duration: 900.ms).delayed(300.ms),
-        ].all(),
-      ].sequence(),
-    ]);
-    yield* ref.waitForInput();
+          Choreographer.wait(1500.ms),
+          [
+            runningHeading.erase,
+            window.popOut(500.ms),
+            backCard.popOut(500.ms).delayed(80.ms),
+            sun.popOut(500.ms).delayed(160.ms),
+            credit.leave(duration: 500.ms),
+            stars.leave(duration: 900.ms).delayed(300.ms),
+          ].all(),
+        ].sequence(),
+      ]);
+    });
   }
 }
