@@ -666,7 +666,7 @@ final wordmark = BoxActor(
 const talkCode = """
 class DaySlide extends Slide {
   @override
-  String get heading => "Day";
+  String get id => "day";
   @override
   Iterable<Performer> animation(ref) sync* {
     yield* ref.stage("day", (ref) sync* {
