@@ -247,7 +247,10 @@ class Presentor with ChangeNotifier {
     if (!animator.waitsForInput) return;
     final steps = playthrough.steps(_currentSlideIndex);
     final step = steps[min(animator.stage, steps.length - 1)];
-    if (animator.stageTime < autoplay.durationOf(step.planned)) return;
+    final up = step.hold ?? autoplay.durationOf(step.planned);
+    // Next is pressed on the frame grid, as a play through presses it, so
+    // frames a microsecond short of it do not press a frame late.
+    if (Animator.onFrame(animator.stageTime) < Animator.onFrame(up)) return;
     final last =
         _currentSlideIndex == slides.length - 1 &&
         animator.stage >= steps.length - 1;
