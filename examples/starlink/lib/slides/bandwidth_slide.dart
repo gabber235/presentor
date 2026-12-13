@@ -143,7 +143,7 @@ class BandwidthSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 20));
     ref.say(
-      "To explain it, let's picture the queue like this. Packets wait in line, and they leave through this tap. How far the tap is open decides how fast the queue drains. If you send gently, say 50 megabits per second, everything flows straight through. The queue stays empty.",
+      "To explain it, let's picture the queue like this. Packets wait in line, and they leave through this tap. How wide the tap is open sets how fast the queue drains. If you send gently, say 50 megabits per second, everything flows straight through. The queue stays empty.",
     );
     final down = bandwidthDownQueue;
     final up = nearUpQueue;
@@ -190,7 +190,7 @@ class BandwidthSlide extends Slide {
 
     ref.plan(const Duration(seconds: 14));
     ref.say(
-      "And here's the trick. If you keep that queue full, Starlink opens the tap. Within about 400 milliseconds, it's up to 3.4 times as wide.",
+      "And here's the trick. If you keep that queue full, Starlink opens the tap. Within about 400 milliseconds, it's 3.4 times as wide.",
     );
 
     // The rate steps forward as the tap opens, so its digits rolling up
@@ -211,7 +211,7 @@ class BandwidthSlide extends Slide {
 
     ref.plan(const Duration(seconds: 10));
     ref.say(
-      "The uplink does the same thing. It goes from about 30 megabits to about 60.",
+      "The uplink does the same thing. It climbs from about 30 megabits per second to about 60.",
     );
 
     yield* ref(
@@ -234,7 +234,7 @@ class BandwidthSlide extends Slide {
 
     ref.plan(const Duration(seconds: 14));
     ref.say(
-      "And as soon as you stop sending, the tap closes again, within about 200 milliseconds. So that's our climb. That's the tap opening up.",
+      "And as soon as you stop sending, the tap closes again, within about 200 milliseconds. So that's our climb: it's the tap opening up.",
     );
 
     // Both queues drain at the rate they have; once a queue is empty, its

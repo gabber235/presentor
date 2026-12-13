@@ -158,7 +158,7 @@ class AqmSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 12));
     ref.say(
-      "Let's check. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
+      "Now for the second strange thing, that burst of loss. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
     );
     final up = farUpQueue;
     final down = farDownQueue;
@@ -215,7 +215,7 @@ class AqmSlide extends Slide {
 
     ref.plan(const Duration(seconds: 10));
     ref.say(
-      "But it doesn't. It shrinks again, to under 500, even though we're still sending way too much.",
+      "But it doesn't. It shrinks back down, to under 500, even though we're still sending way too much.",
     );
 
     ref.set(up.traffic, _managedUp);
@@ -243,7 +243,7 @@ class AqmSlide extends Slide {
 
     ref.plan(const Duration(seconds: 12));
     ref.say(
-      "That's called active queue management. Think RED, or CoDel. And Starlink has confirmed they run their own version of it.",
+      "That's called active queue management, or A.Q.M. Think of RED, or CoDel. And Starlink has confirmed they run their own version of it.",
     );
 
     yield* ref(

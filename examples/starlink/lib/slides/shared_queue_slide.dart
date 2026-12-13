@@ -112,7 +112,7 @@ class SharedQueueSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 13));
     ref.say(
-      "That's our second question: how do flows share the queue? Let's start with the tap. Here we have two connections taking turns. One stops, and the other one starts.",
+      "Now for our second question: how do flows share the queue? Let's start with the tap. Here we have two connections taking turns. One stops, and the other one starts.",
     );
     final down = reconfigQueue;
     final up = sharedUpQueue;
@@ -186,7 +186,7 @@ class SharedQueueSlide extends Slide {
 
     ref.plan(const Duration(seconds: 10));
     ref.say(
-      "On the uplink, it's different. Drops happen per flow there, so the smaller flow is protected.",
+      "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
     );
 
     // The stage zooms back out and the card grows for the upload queue,

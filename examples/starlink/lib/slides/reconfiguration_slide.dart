@@ -273,7 +273,7 @@ class ReconfigurationSlide extends Slide {
     yield* ref.waitForInput();
 
     ref.plan(const Duration(seconds: 8));
-    ref.say("Always at 12, 27, 42 and 57 seconds past the minute.");
+    ref.say("Always at 12, 27, 42, and 57 seconds past the minute.");
 
     // The planet sinks as the clock comes in where it stood; the hand
     // sweeps one minute, lighting each mark, its second and its dip on the
@@ -309,7 +309,7 @@ class ReconfigurationSlide extends Slide {
 
     ref.plan(const Duration(seconds: 17));
     ref.say(
-      "So we've got our wide tap, the clock hits 12, and the connection just drops out for about 50 milliseconds.",
+      "So say we've got our wide tap. The clock hits 12 seconds, and the connection just drops out for about 50 milliseconds.",
     );
 
     // The download queue comes back full: out of sight, the sender has
@@ -353,7 +353,7 @@ class ReconfigurationSlide extends Slide {
 
     ref.plan(const Duration(seconds: 12));
     ref.say(
-      "And when it comes back, it's at a different level. Often about 25 percent off from before.",
+      "And when it comes back, it's at a different level, often a quarter of the top speed higher or lower than before.",
     );
 
     ref.set(reconfigCourse, _outOfTheBreak);
@@ -373,7 +373,7 @@ class ReconfigurationSlide extends Slide {
 
     ref.plan(const Duration(seconds: 12));
     ref.say(
-      "And this happens whether you switched satellites or not. It looks exactly the same either way.",
+      "And this happens whether you switch satellites or not. It looks exactly the same either way.",
     );
 
     yield* ref(reconfigBracket(0, 400.ms, curve: Curves.easeInOut));

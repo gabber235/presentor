@@ -24,9 +24,7 @@ class TitleSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "Today's paper is Dissecting the Starlink, from SIGCOMM this year, by Cech, Mohan and Ott.",
-    );
+    ref.say("Today's paper is Dissecting the Starlink.");
     ref.set(skyTime.speed, 1.0);
     yield* ref.waitForInput();
   }
