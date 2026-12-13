@@ -572,6 +572,56 @@ void main() {
     });
   });
 
+  group("beats keep their scope", () {
+    List<String> beatKeys(AnimationGenerator script) => [
+      for (final step in _steps(Launch(script)))
+        for (final beat in step.beats) beat.key,
+    ];
+
+    test("beats in a sequence of a stage are keyed in that stage", () {
+      expect(
+        beatKeys(
+          (ref) => ref.stage("fall", () sync* {
+            yield* ref(
+              [
+                Beat("drop", 100.ms, _climb),
+                Beat("land", 100.ms, _climb),
+              ].sequence(),
+            );
+          }),
+        ),
+        ["Launch/fall/drop", "Launch/fall/land"],
+        reason:
+            "A beat played inside a sequence belongs to the stage around it",
+      );
+    });
+
+    test("beats in a thread started in a stage are keyed in that stage", () {
+      expect(
+        beatKeys(
+          (ref) => ref.stage("fall", () sync* {
+            yield ref([Beat("drop", 100.ms, _climb)].sequence());
+            yield* ref.waitFor(200.ms);
+          }),
+        ),
+        ["Launch/fall/drop"],
+        reason: "A thread started in a stage plays its beats in that stage",
+      );
+    });
+
+    test("a beat looped as a choreographer counts its rounds", () {
+      expect(
+        beatKeys(
+          (ref) => ref.stage("fall", () sync* {
+            yield* ref(Beat("drop", 100.ms, _climb).loop(times: 2));
+          }),
+        ),
+        ["Launch/fall/drop#1", "Launch/fall/drop#2"],
+        reason: "Rounds of a looped beat are repeats, not duplicates",
+      );
+    });
+  });
+
   group("named loops", () {
     test("loop rounds are scoped and counted", () {
       final steps = _steps(
