@@ -14,6 +14,7 @@
         "presentor",
         "presentor_cli",
         "presentor_launcher",
+        "presentor_studio",
         "presentor_test"
       ]
     }
@@ -40,6 +41,12 @@
     },
     "packages/presentor_launcher": {
       "component": "presentor_launcher",
+      "extra-files": [
+        "pubspec.yaml"
+      ]
+    },
+    "packages/presentor_studio": {
+      "component": "presentor_studio",
       "extra-files": [
         "pubspec.yaml"
       ]

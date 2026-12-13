@@ -23,6 +23,7 @@ workspace:
   - examples/starlink
   - packages/presentor_cli
   - packages/presentor_launcher
+  - packages/presentor_studio
   - packages/presentor_test
 dependencies:
   clock: ^1.1.3
