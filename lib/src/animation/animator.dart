@@ -368,13 +368,9 @@ class Animator {
   }
 
   /// How long [stage], which came to rest after [rest], stays up when it
-  /// plays by itself: its hold, or [hold] past its rest, on the frame grid,
-  /// and never shorter than its rest.
-  Duration _lengthOf(Signals signals, int stage, Duration rest) {
-    final held = _holdOf(signals, stage);
-    final length = onFrame(held ?? rest + hold);
-    return length < rest ? rest : length;
-  }
+  /// plays by itself ([pressAt]): its hold, or [hold] past its rest.
+  Duration _lengthOf(Signals signals, int stage, Duration rest) =>
+      pressAt(rest: rest, hold: _holdOf(signals, stage), fallback: rest + hold);
 
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
   void say(String note) =>
@@ -1030,6 +1026,34 @@ class Animator {
   /// playing on and seeking from the start agree tick for tick.
   static Duration onFrame(Duration time) =>
       _frame * (time.inMicroseconds / _frame.inMicroseconds).round();
+
+  /// When next is pressed on a stage that plays by itself: the one rule
+  /// that every play through ([Playthrough], [seek], going back) and
+  /// [Autoplay] share.
+  ///
+  /// Returns how long after the press that started it next is pressed on
+  /// a stage that came to rest [rest] after that press: the stage's [hold]
+  /// from the [Timing] when it has one, and otherwise the [fallback] of the
+  /// path that plays it:
+  ///
+  /// - a play through presses [Playthrough.hold] past the rest, `rest +
+  ///   hold`, which is the rest itself by default;
+  /// - [Autoplay] presses at the stage's [AnimationRef.plan], a rehearsal
+  ///   budget it borrows, or at [Autoplay.step] without one.
+  ///
+  /// Next is pressed on the frame grid ([onFrame]), and never
+  /// before the stage comes to rest, so a stage whose motion takes longer
+  /// stays up until it rests. A stage with a hold is pressed at the same
+  /// moment on every path, so [ScriptStep.length] says when [Autoplay]
+  /// presses next on it.
+  static Duration pressAt({
+    required Duration rest,
+    required Duration fallback,
+    Duration? hold,
+  }) {
+    final press = onFrame(hold ?? fallback);
+    return press < rest ? rest : press;
+  }
 
   /// Plays the stage the last [seek] showed on to [time] after it began,
   /// from where it stands, without playing the animation again from its

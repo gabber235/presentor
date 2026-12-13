@@ -1028,6 +1028,75 @@ void main() {
       );
     });
 
+    test("one rule says when next is pressed", () {
+      expect(
+        Animator.pressAt(rest: 300.ms, hold: 1.seconds, fallback: 4.seconds),
+        Animator.onFrame(1.seconds),
+        reason: "A hold wins over the fallback, on the frame grid",
+      );
+      expect(
+        Animator.pressAt(rest: 300.ms, fallback: 2.seconds),
+        Animator.onFrame(2.seconds),
+        reason: "Without a hold the fallback of the path decides",
+      );
+      expect(
+        Animator.pressAt(rest: 1500.ms, hold: 1.seconds, fallback: 2.seconds),
+        1500.ms,
+        reason: "Next is never pressed before the stage comes to rest",
+      );
+    });
+
+    test("autoplay presses next where the steps of the play say", () {
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
+          yield* ref.beat("climb", 1.seconds, _climb);
+        });
+        yield* ref.stage("orbit", (ref) sync* {
+          yield* ref.waitFor(200.ms);
+        });
+        yield* ref.stage("land", (ref) sync* {});
+      });
+      const timing = Timing(
+        holds: {
+          "Launch/liftoff": Duration(milliseconds: 1500),
+          "Launch/orbit": Duration(milliseconds: 700),
+        },
+      );
+      final steps = _steps(slide, timing: timing);
+      final presentor = Presentor(
+        signals: Signals(timing: timing),
+        slides: [slide],
+        autoplay: const Autoplay(loop: false),
+      );
+      addTearDown(presentor.dispose);
+      var frame = 0;
+      void filmTo(int last) {
+        for (; frame <= last; frame++) {
+          presentor.tick(_filmFrame * frame);
+        }
+      }
+
+      for (final stage in [1, 2]) {
+        final press =
+            (steps[stage].start.inMicroseconds / _filmFrame.inMicroseconds)
+                .round();
+        filmTo(press - 1);
+        expect(
+          presentor.position.value.stage,
+          stage - 1,
+          reason: "A frame before the step's start the stage before is up",
+        );
+        filmTo(press);
+        expect(
+          presentor.position.value.stage,
+          stage,
+          reason:
+              "Autoplay presses next on the film frame nearest the step's "
+              "start, the frame a film shows it on",
+        );
+      }
+    });
+
     test("a planned stage does not drift a frame", () {
       final slide = Launch((ref) sync* {
         yield* ref.stage("planned", (ref) sync* {
