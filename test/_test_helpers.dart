@@ -28,8 +28,11 @@ Widget presentationHarness(Signals signals, Widget child) => PresentationData(
 
 /// Runs an animation script outside of a widget tree.
 class AnimationHarness {
-  factory AnimationHarness(AnimationGenerator animation) {
-    final signals = Signals();
+  factory AnimationHarness(
+    AnimationGenerator animation, {
+    Timing timing = Timing.none,
+  }) {
+    final signals = Signals(timing: timing);
     final animator = Animator(animation);
     return AnimationHarness._(
       signals,

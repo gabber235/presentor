@@ -67,6 +67,27 @@ const _deck = Deck(
   designSize: Size(800, 450),
 );
 
+/// Climbs [_progress] to 1 in a beat of a second.
+class _BeatSlide extends Slide {
+  const _BeatSlide();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("climb", () sync* {
+      yield* ref.beat(
+        "rise",
+        1.seconds,
+        (time) => _progress(1.0, time, curve: Curves.linear),
+      );
+    });
+  }
+}
+
+const _slower = Timing(beats: {"_BeatSlide/climb/rise": Duration(seconds: 2)});
+
 void main() {
   testWidgets("shows a stage at a moment after it began", (tester) async {
     final take = await tester.take(_deck, 0);
@@ -85,6 +106,37 @@ void main() {
       take.read(_progress),
       closeTo(0.25, 0.02),
       reason: "Seeking back to an earlier moment should replay to it",
+    );
+  });
+
+  testWidgets("plays the deck's timing, or the timing it is given", (
+    tester,
+  ) async {
+    const deck = Deck(
+      title: "Timed",
+      slides: [_BeatSlide()],
+      designSize: Size(800, 450),
+    );
+    final timed = await tester.take(deck.withTiming(_slower), 0);
+    await timed.seek(stage: 0, time: 1.seconds);
+    expect(
+      timed.read(_progress),
+      closeTo(0.5, 0.01),
+      reason: "The deck's timing makes the beat last two seconds",
+    );
+    final given = await tester.take(deck, 0, timing: _slower);
+    await given.seek(stage: 0, time: 1.seconds);
+    expect(
+      given.read(_progress),
+      closeTo(0.5, 0.01),
+      reason: "A take plays the timing it is given",
+    );
+    final plain = await tester.take(deck, 0);
+    await plain.seek(stage: 0, time: 1.seconds);
+    expect(
+      plain.read(_progress),
+      1.0,
+      reason: "Without a timing the beat keeps its length in code",
     );
   });
 
