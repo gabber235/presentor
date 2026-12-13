@@ -38,6 +38,7 @@ export "src/animation/performers/wait_for_input.dart";
 export "src/animation/playthrough.dart";
 export "src/animation/slide_script.dart";
 export "src/animation/spring.dart";
+export "src/animation/timing.dart";
 export "src/core/consumer.dart";
 export "src/core/knob.dart";
 export "src/core/random.dart";

@@ -173,8 +173,12 @@ class _DeckTool {
   /// every stage came to rest, the time every command looks past it. So a
   /// stage starts from the last moment of the stage before that a film or a
   /// sheet shows, with every clock and loop where it was.
-  Playthrough _playWith(Map<String, Object?> knobs) =>
-      Playthrough(deck.slides, knobs: knobs, hold: request.hold);
+  Playthrough _playWith(Map<String, Object?> knobs) => Playthrough(
+    deck.slides,
+    knobs: knobs,
+    timing: deck.timing,
+    hold: request.hold,
+  );
 
   _Report _list() {
     final lines = ["${deck.title}: ${deck.slides.length} slides"];

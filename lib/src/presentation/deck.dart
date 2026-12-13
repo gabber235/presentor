@@ -27,6 +27,7 @@ class Deck {
     this.rehearsals,
     this.credit = true,
     this.autoplay,
+    this.timing = Timing.none,
   });
 
   /// The name of the deck, used as the app title.
@@ -76,6 +77,11 @@ class Deck {
   /// own, such as a film or a loop on a screen. See [Autoplay].
   final Autoplay? autoplay;
 
+  /// The times of the deck's stages, beats and marks, by key, in place of
+  /// the times of their code, such as those of a recorded voice. See
+  /// [Timing].
+  final Timing timing;
+
   /// This deck, recording its rehearsals in [log], such as a
   /// [RehearsalFile] that a host app picks for it.
   Deck withRehearsals(RehearsalLog? log) => Deck(
@@ -92,6 +98,7 @@ class Deck {
     rehearsals: log,
     credit: credit,
     autoplay: autoplay,
+    timing: timing,
   );
 
   /// This deck, playing on its own as [autoplay] says, such as when
@@ -110,6 +117,26 @@ class Deck {
     rehearsals: rehearsals,
     credit: credit,
     autoplay: autoplay,
+    timing: timing,
+  );
+
+  /// This deck, playing its stages, beats and marks with the times of
+  /// [timing], such as those of a recorded voice.
+  Deck withTiming(Timing timing) => Deck(
+    title: title,
+    slides: slides,
+    theme: theme,
+    darkTheme: darkTheme,
+    colors: colors,
+    background: background,
+    designSize: designSize,
+    group: group,
+    builder: builder,
+    plannedDuration: plannedDuration,
+    rehearsals: rehearsals,
+    credit: credit,
+    autoplay: autoplay,
+    timing: timing,
   );
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
@@ -158,6 +185,7 @@ class Deck {
       plannedDuration: plannedDuration,
       rehearsals: rehearsals,
       autoplay: autoplay,
+      timing: timing,
     );
     final builder = this.builder;
     return PresentorCreditScope(
@@ -169,7 +197,8 @@ class Deck {
   /// Builds slide [slide] on its own, the way the presentation shows it at
   /// [stage], or at its last stage when [stage] is `null`. See
   /// [SlideAtStage] for [time], [knobs], [playthrough], [onSettled] and
-  /// [errorBuilder].
+  /// [errorBuilder]. Without a [playthrough], the slide plays with
+  /// [timing], by default the deck's own.
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
   /// the brightness of the theme around [context], and wrapped by [builder]
@@ -182,6 +211,7 @@ class Deck {
     int? stage,
     Duration? time,
     Map<String, Object?> knobs = const {},
+    Timing? timing,
     Playthrough? playthrough,
     Brightness? brightness,
     ValueChanged<int>? onSettled,
@@ -193,6 +223,7 @@ class Deck {
       stage: stage,
       time: time,
       knobs: knobs,
+      timing: playthrough == null ? timing ?? this.timing : Timing.none,
       playthrough: playthrough,
       title: title,
       onSettled: onSettled,

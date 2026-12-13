@@ -49,6 +49,9 @@ class Take {
   /// fallbacks.
   Map<String, Object?> get knobs => playthrough.knobs;
 
+  /// The times of the deck's stages, beats and marks the slide plays with.
+  Timing get timing => playthrough.timing;
+
   /// Every knob the deck has read by the moment shown now, with its value.
   List<KnobSetting> get knobSettings => signals.knobSettings;
 
@@ -162,6 +165,7 @@ extension DeckStills on Deck {
     int? stage,
     Duration? time,
     Map<String, Object?> knobs = const {},
+    Timing? timing,
     Playthrough? playthrough,
     ValueChanged<int>? onSettled,
     bool fit = false,
@@ -175,6 +179,7 @@ extension DeckStills on Deck {
           stage: stage,
           time: time,
           knobs: knobs,
+          timing: timing,
           playthrough: playthrough,
           brightness: brightness,
           onSettled: onSettled,
@@ -233,16 +238,19 @@ extension StillTester on WidgetTester {
 extension DeckTakes on WidgetTester {
   /// Shows slide [slide] of [deck] at the start of its first stage, drawn
   /// [brightness], laid out at the deck's canvas size, with the values in
-  /// [knobs] for its [Knob]s. Seek the take to show other moments.
+  /// [knobs] for its [Knob]s and the times of [timing], by default the
+  /// deck's own ([Deck.timing]), for its stages, beats and marks. Seek the
+  /// take to show other moments.
   ///
-  /// Takes of the same deck with equal knobs start from one play of it
-  /// ([Playthrough.shared]), so the deck is played through only once. A
-  /// [playthrough] given here replaces that play and [knobs].
+  /// Takes of the same deck with equal knobs and timing start from one play
+  /// of it ([Playthrough.shared]), so the deck is played through only once.
+  /// A [playthrough] given here replaces that play, [knobs] and [timing].
   Future<Take> take(
     Deck deck,
     int slide, {
     Brightness brightness = Brightness.light,
     Map<String, Object?> knobs = const {},
+    Timing? timing,
     Playthrough? playthrough,
   }) async {
     view
@@ -254,7 +262,12 @@ extension DeckTakes on WidgetTester {
       deck,
       slide,
       brightness,
-      playthrough ?? Playthrough.shared(deck.slides, knobs: knobs),
+      playthrough ??
+          Playthrough.shared(
+            deck.slides,
+            knobs: knobs,
+            timing: timing ?? deck.timing,
+          ),
     );
     await take.seek(stage: 0);
     return take;
