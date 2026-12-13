@@ -69,112 +69,120 @@ class TimestampSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "The problem is, Starlink is a black box. We can't look inside. But the authors do control both ends: a computer behind the dish, and a server in the cloud.",
-    );
-    // Scene 4's questions stay at the top.
-    for (final drop in questionDrops) {
-      ref.set(drop, 1.0);
-    }
-    ref.set(questionSettle, 1.0);
-    ref.set(probeTime.speed, 1.0);
+    late final LoopPerformerFactory drift;
+    yield* ref.stage("both_ends", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "The problem is, Starlink is a black box. We can't look inside. But the authors do control both ends: a computer behind the dish, and a server in the cloud.",
+      );
+      // Scene 4's questions stay at the top.
+      for (final drop in questionDrops) {
+        ref.set(drop, 1.0);
+      }
+      ref.set(questionSettle, 1.0);
+      ref.set(probeTime.speed, 1.0);
 
-    // Scene 4's second gives way to the black box that hides it, and the
-    // two ends come in on "both ends".
-    yield* ref(probeIntro(1, 1400.ms, curve: Curves.linear));
-    yield* ref.waitFor(2600.ms);
-    yield* ref(probeEnds(1, 1000.ms, curve: Curves.linear));
-    yield* ref(probeStream(0.35, 1200.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+      // Scene 4's second gives way to the black box that hides it, and the
+      // two ends come in on "both ends".
+      yield* ref(probeIntro(1, 1400.ms, curve: Curves.linear));
+      yield* ref.waitFor(2600.ms);
+      yield* ref(probeEnds(1, 1000.ms, curve: Curves.linear));
+      yield* ref(probeStream(0.35, 1200.ms, curve: Curves.easeInOut));
+    });
 
-    ref.plan(const Duration(seconds: 6));
-    ref.say("So every packet gets a timestamp when it leaves,");
+    yield* ref.stage("leaves", () sync* {
+      ref.plan(const Duration(seconds: 6));
+      ref.say("So every packet gets a timestamp when it leaves,");
 
-    yield* ref(
-      [
-        probeStream(0, 600.ms, curve: Curves.easeInOut),
-        probeHero(1, 400.ms, curve: Curves.easeOut),
-      ].all(),
-    );
-    yield* ref(probeSent(1, 700.ms, curve: Curves.linear));
-    // The stamped packet drifts on towards Starlink until the next click.
-    final drift = ref.loopScript(
-      "drift",
-      () => ref(probeHeroOut(0.85, 7.seconds, curve: Curves.linear)),
-      1,
-    );
-    yield drift;
-    yield* ref.waitForInput();
+      yield* ref(
+        [
+          probeStream(0, 600.ms, curve: Curves.easeInOut),
+          probeHero(1, 400.ms, curve: Curves.easeOut),
+        ].all(),
+      );
+      yield* ref(probeSent(1, 700.ms, curve: Curves.linear));
+      // The stamped packet drifts on towards Starlink until the next click.
+      drift = ref.loopScript(
+        "drift",
+        () => ref(probeHeroOut(0.85, 7.seconds, curve: Curves.linear)),
+        times: 1,
+      );
+      yield drift;
+    });
 
-    ref.plan(const Duration(seconds: 7));
-    ref.say(
-      "and another one when it arrives. The difference between the two is the delay.",
-    );
+    yield* ref.stage("arrives", () sync* {
+      ref.plan(const Duration(seconds: 7));
+      ref.say(
+        "and another one when it arrives. The difference between the two is the delay.",
+      );
 
-    ref.cancel(drift);
-    yield* ref(probeHeroOut(1, 400.ms, curve: Curves.easeIn));
-    yield* ref.waitFor(300.ms);
-    yield* ref(probeHeroIn(1, 900.ms, curve: Curves.easeOut));
-    yield* ref(probeReceived(1, 700.ms, curve: Curves.linear));
-    yield* ref(probeBracket(1, 800.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+      ref.cancel(drift);
+      yield* ref(probeHeroOut(1, 400.ms, curve: Curves.easeIn));
+      yield* ref.waitFor(300.ms);
+      yield* ref(probeHeroIn(1, 900.ms, curve: Curves.easeOut));
+      yield* ref(probeReceived(1, 700.ms, curve: Curves.linear));
+      yield* ref(probeBracket(1, 800.ms, curve: Curves.easeInOut));
+    });
 
-    ref.plan(const Duration(seconds: 8));
-    ref.say(
-      "At the server, we line the packets up as they come in, one after another. And see those gaps? Some packets never show up at all. Those are the ones that got lost.",
-    );
+    yield* ref.stage("arrivals", () sync* {
+      ref.plan(const Duration(seconds: 8));
+      ref.say(
+        "At the server, we line the packets up as they come in, one after another. And see those gaps? Some packets never show up at all. Those are the ones that got lost.",
+      );
 
-    // The path shrinks out of the way to the top as the arrivals row comes
-    // in big under it; it is the point of this step.
-    yield* ref(
-      [
-        probeHero(0, 400.ms, curve: Curves.easeIn),
-        probeSent(0, 400.ms, curve: Curves.easeIn),
-        probeReceived(0, 400.ms, curve: Curves.easeIn),
-        probeBracket(0, 400.ms, curve: Curves.easeIn),
-        probeStream(1, 800.ms, curve: Curves.easeInOut),
-        probeRoom(1, 1100.ms, curve: Curves.linear),
-        probeLine(1, 800.ms, curve: Curves.easeInOut).delayed(500.ms),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+      // The path shrinks out of the way to the top as the arrivals row comes
+      // in big under it; it is the point of this step.
+      yield* ref(
+        [
+          probeHero(0, 400.ms, curve: Curves.easeIn),
+          probeSent(0, 400.ms, curve: Curves.easeIn),
+          probeReceived(0, 400.ms, curve: Curves.easeIn),
+          probeBracket(0, 400.ms, curve: Curves.easeIn),
+          probeStream(1, 800.ms, curve: Curves.easeInOut),
+          probeRoom(1, 1100.ms, curve: Curves.linear),
+          probeLine(1, 800.ms, curve: Curves.easeInOut).delayed(500.ms),
+        ].all(),
+      );
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "Now if you count how many packets went in, and how many came out or got lost, you know how full the queue is at any moment.",
-    );
+    yield* ref.stage("queue_level", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "Now if you count how many packets went in, and how many came out or got lost, you know how full the queue is at any moment.",
+      );
 
-    // The box opens and grows big enough to read its queue; the row of
-    // arrivals stays under it as the packets going out.
-    yield* ref(probeOpen(1, 1.seconds, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+      // The box opens and grows big enough to read its queue; the row of
+      // arrivals stays under it as the packets going out.
+      yield* ref(probeOpen(1, 1.seconds, curve: Curves.easeInOut));
+    });
 
-    ref.plan(const Duration(seconds: 8));
-    ref.say(
-      "Put all of that together, and you get a chart like this: how full the queue is, moment by moment.",
-    );
+    yield* ref.stage("chart", () sync* {
+      ref.plan(const Duration(seconds: 8));
+      ref.say(
+        "Put all of that together, and you get a chart like this: how full the queue is, moment by moment.",
+      );
 
-    // The row of arrivals steps down a little to make room for the chart
-    // between it and the box.
-    yield* ref(probeChart(1, 1200.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+      // The row of arrivals steps down a little to make room for the chart
+      // between it and the box.
+      yield* ref(probeChart(1, 1200.ms, curve: Curves.easeInOut));
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "They did this from three dishes, one in Munich and one on each U.S. coast, and ended up with about 400 gigabytes of packet traces.",
-    );
+    yield* ref.stage("three_dishes", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "They did this from three dishes, one in Munich and one on each U.S. coast, and ended up with about 400 gigabytes of packet traces.",
+      );
 
-    yield* ref(
-      [
-        for (final (index, pin) in probePins.indexed)
-          [
-            Choreographer.wait((250 * index).ms),
-            pin(1, 600.ms, curve: Curves.linear),
-          ].sequence(),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+      yield* ref(
+        [
+          for (final (index, pin) in probePins.indexed)
+            [
+              Choreographer.wait((250 * index).ms),
+              pin(1, 600.ms, curve: Curves.linear),
+            ].sequence(),
+        ].all(),
+      );
+    });
   }
 
   @override

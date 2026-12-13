@@ -156,160 +156,173 @@ class AqmSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "Now for the second strange thing, that burst of loss. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
-    );
     final up = farUpQueue;
     final down = farDownQueue;
+    yield* ref.stage("burst", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "Now for the second strange thing, that burst of loss. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
+      );
 
-    // The queue chart comes on where the rate chart stands, and takes
-    // over as everything the scene does not keep leaves. Then the uplink's
-    // long rail takes over from the short one, and the stage zooms out
-    // over it.
-    yield* ref(
-      [
-        aqmQueueChart.fadeIn(duration: Duration.zero),
+      // The queue chart comes on where the rate chart stands, and takes
+      // over as everything the scene does not keep leaves. Then the uplink's
+      // long rail takes over from the short one, and the stage zooms out
+      // over it.
+      yield* ref(
         [
-          sky,
-          satellite,
-          skyCard,
-          uploadLabel,
-          nearUpQueue,
-          cornerChart,
-          questionRow,
-          aqmQueueChart,
-        ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
-        uploadTap.label(0, 400.ms),
-        [
+          aqmQueueChart.fadeIn(duration: Duration.zero),
           [
-            nearUpQueue.leave(duration: Duration.zero),
-            up.fadeIn(duration: Duration.zero),
-          ].all(),
-          _whole(1800.ms),
-        ].sequence().delayed(500.ms),
-      ].all(),
-    );
+            sky,
+            satellite,
+            skyCard,
+            uploadLabel,
+            nearUpQueue,
+            cornerChart,
+            questionRow,
+            aqmQueueChart,
+          ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
+          uploadTap.label(0, 400.ms),
+          [
+            [
+              nearUpQueue.leave(duration: Duration.zero),
+              up.fadeIn(duration: Duration.zero),
+            ].all(),
+            _whole(1800.ms),
+          ].sequence().delayed(500.ms),
+        ].all(),
+      );
 
-    ref.set(up.traffic, _pushed);
-    // The level shows as the queue reaches it, also while the step waits.
-    yield ref.loopScript("level", () sync* {
-      yield* ref.waitUntil(() => up.holds(ref, _thousand));
-      yield* ref(aqmThousand(1, 900.ms, curve: Curves.easeOut));
-    }, 1);
-    yield* ref.waitForInput();
+      ref.set(up.traffic, _pushed);
+      // The level shows as the queue reaches it, also while the step waits.
+      yield ref.loopScript("level", () sync* {
+        yield* ref.waitUntil(() => up.holds(ref, _thousand));
+        yield* ref(aqmThousand(1, 900.ms, curve: Curves.easeOut));
+      }, times: 1);
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "If the only limit were the size of the queue, you'd expect it to keep growing until it's full.",
-    );
+    yield* ref.stage("expected_growth", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "If the only limit were the size of the queue, you'd expect it to keep growing until it's full.",
+      );
 
-    // A click before the queue reached 1,000 lets it get there first. The
-    // ghost leaves from where the chart line stands then.
-    yield* ref.waitUntil(() => up.holds(ref, _thousand) && aqmChartRests(ref));
-    ref.set(aqmThousand, 1.0);
-    final now = ref.read(aqmTime);
-    ref.set(aqmGhostFrom, Offset(now, ref.read(aqmUpTrace).valueAt(now)));
-    yield* ref(aqmGhost(1, 2600.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+      // A click before the queue reached 1,000 lets it get there first. The
+      // ghost leaves from where the chart line stands then.
+      yield* ref.waitUntil(
+        () => up.holds(ref, _thousand) && aqmChartRests(ref),
+      );
+      ref.set(aqmThousand, 1.0);
+      final now = ref.read(aqmTime);
+      ref.set(aqmGhostFrom, Offset(now, ref.read(aqmUpTrace).valueAt(now)));
+      yield* ref(aqmGhost(1, 2600.ms, curve: Curves.easeInOut));
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "But it doesn't. It shrinks back down, to under 500, even though we're still sending way too much.",
-    );
+    yield* ref.stage("shrinks", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "But it doesn't. It shrinks back down, to under 500, even though we're still sending way too much.",
+      );
 
-    ref.set(up.traffic, _managedUp);
-    yield* ref(aqmHalf(1, 800.ms, curve: Curves.easeOut).delayed(1800.ms));
-    yield* ref.waitForInput();
+      ref.set(up.traffic, _managedUp);
+      yield* ref(aqmHalf(1, 800.ms, curve: Curves.easeOut).delayed(1800.ms));
+    });
 
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "So something is throwing packets away on purpose. And the fuller the queue gets, the more it throws away.",
-    );
+    yield* ref.stage("drops_on_purpose", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "So something is throwing packets away on purpose. And the fuller the queue gets, the more it throws away.",
+      );
 
-    // The view zooms in on the front of the queue, where the drops are,
-    // while the chart makes room for the drop chart.
-    yield* ref(
-      [
-        _front(1500.ms),
-        _twoCharts(900.ms),
-        aqmChartZoom(1, 900.ms, curve: Curves.easeInOutCubic),
-        aqmDropChart.fadeIn(duration: 900.ms),
-      ].all(),
-    );
-    yield* ref(aqmUpCurve(1, 1100.ms, curve: Curves.easeInOut));
-    yield* ref(aqmUpDot(1, 400.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "That's called active queue management, or A.Q.M. Think of RED, or CoDel. And Starlink has confirmed they run their own version of it.",
-    );
-
-    yield* ref(
-      [
-        aqmLabel.fadeIn(duration: 600.ms, curve: Curves.easeOut),
-        aqmLabel.to(Place.rect(_aqmLabelAt), 600.ms, curve: Curves.easeOut),
-      ].all(),
-    );
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 13));
-    ref.say(
-      "The downlink does it too, just more gently. There, the queue gets almost full before the drops really kick in.",
-    );
-
-    // The card grows for the downlink while the uplink and its graphs fade
-    // back and the charts make room for the downlink's numbers. The
-    // downlink only shows once the card has grown enough to hold it.
-    yield* ref(_downBelow(Duration.zero));
-    yield* ref(
-      [
-        _twoQueues(1100.ms),
-        up.presence(dimmedOpacity, 900.ms, curve: Curves.easeInOut),
-        aqmUpGraphs(ref.read(_upGraphsAfter), 900.ms, curve: Curves.easeInOut),
-        aqmToDownlink(1, 1100.ms, curve: Curves.easeInOut),
+      // The view zooms in on the front of the queue, where the drops are,
+      // while the chart makes room for the drop chart.
+      yield* ref(
         [
-          down.fadeIn(duration: 590.ms, curve: Curves.easeOut),
-          cardLabel.fadeIn(duration: 590.ms, curve: Curves.easeOut),
-          _down(590.ms, curve: Curves.easeOut),
-        ].all().delayed(510.ms),
-      ].all(),
-    );
-    ref.set(down.traffic, _managedDown);
-    // The downlink's curve draws while its queue fills, and its dot rides
-    // up it with the queue.
-    yield* ref(aqmDownCurve(1, 1100.ms, curve: Curves.easeInOut));
-    yield* ref(aqmDownDot(1, 400.ms, curve: Curves.easeOut));
-    // It breathes from here on without a rest, so the step waits for its
-    // packets only.
-    yield* ref.waitUntil(
-      () => ref.read(down.stage.queue).packets.length >= _managedDown.low,
-    );
-    yield* ref.waitForInput();
+          _front(1500.ms),
+          _twoCharts(900.ms),
+          aqmChartZoom(1, 900.ms, curve: Curves.easeInOutCubic),
+          aqmDropChart.fadeIn(duration: 900.ms),
+        ].all(),
+      );
+      yield* ref(aqmUpCurve(1, 1100.ms, curve: Curves.easeInOut));
+      yield* ref(aqmUpDot(1, 400.ms, curve: Curves.easeOut));
+    });
 
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "And that's our second strange thing. While the tap is still narrow, the queue fills up and packets get dropped. Then the tap opens, and the drops die down.",
-    );
+    yield* ref.stage("aqm", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "That's called active queue management, or A.Q.M. Think of RED, or CoDel. And Starlink has confirmed they run their own version of it.",
+      );
 
-    // The drops go on while the note recalls the narrow tap, and die down
-    // as the taps open.
-    yield* ref.waitFor(4500.ms);
-    ref
-      ..set(up.traffic, _carried)
-      ..set(down.traffic, _carried);
-    yield* ref(
-      [
-        aqmUpRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
-        aqmDownRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
-        uploadTap.rate(60, 2400.ms, curve: Curves.easeInOut),
-        farDownTap.rate(340, 2400.ms, curve: Curves.easeInOut),
-      ].all(),
-    );
-    // Marker 2 of the one second chart is the spike this scene explains.
-    yield* ref(cornerChartChecks[1](1, 600.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+      yield* ref(
+        [
+          aqmLabel.fadeIn(duration: 600.ms, curve: Curves.easeOut),
+          aqmLabel.to(Place.rect(_aqmLabelAt), 600.ms, curve: Curves.easeOut),
+        ].all(),
+      );
+    });
+
+    yield* ref.stage("downlink", () sync* {
+      ref.plan(const Duration(seconds: 13));
+      ref.say(
+        "The downlink does it too, just more gently. There, the queue gets almost full before the drops really kick in.",
+      );
+
+      // The card grows for the downlink while the uplink and its graphs fade
+      // back and the charts make room for the downlink's numbers. The
+      // downlink only shows once the card has grown enough to hold it.
+      yield* ref(_downBelow(Duration.zero));
+      yield* ref(
+        [
+          _twoQueues(1100.ms),
+          up.presence(dimmedOpacity, 900.ms, curve: Curves.easeInOut),
+          aqmUpGraphs(
+            ref.read(_upGraphsAfter),
+            900.ms,
+            curve: Curves.easeInOut,
+          ),
+          aqmToDownlink(1, 1100.ms, curve: Curves.easeInOut),
+          [
+            down.fadeIn(duration: 590.ms, curve: Curves.easeOut),
+            cardLabel.fadeIn(duration: 590.ms, curve: Curves.easeOut),
+            _down(590.ms, curve: Curves.easeOut),
+          ].all().delayed(510.ms),
+        ].all(),
+      );
+      ref.set(down.traffic, _managedDown);
+      // The downlink's curve draws while its queue fills, and its dot rides
+      // up it with the queue.
+      yield* ref(aqmDownCurve(1, 1100.ms, curve: Curves.easeInOut));
+      yield* ref(aqmDownDot(1, 400.ms, curve: Curves.easeOut));
+      // It breathes from here on without a rest, so the step waits for its
+      // packets only.
+      yield* ref.waitUntil(
+        () => ref.read(down.stage.queue).packets.length >= _managedDown.low,
+      );
+    });
+
+    yield* ref.stage("drops_die_down", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "And that's our second strange thing. While the tap is still narrow, the queue fills up and packets get dropped. Then the tap opens, and the drops die down.",
+      );
+
+      // The drops go on while the note recalls the narrow tap, and die down
+      // as the taps open.
+      yield* ref.waitFor(4500.ms);
+      ref
+        ..set(up.traffic, _carried)
+        ..set(down.traffic, _carried);
+      yield* ref(
+        [
+          aqmUpRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
+          aqmDownRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
+          uploadTap.rate(60, 2400.ms, curve: Curves.easeInOut),
+          farDownTap.rate(340, 2400.ms, curve: Curves.easeInOut),
+        ].all(),
+      );
+      // Marker 2 of the one second chart is the spike this scene explains.
+      yield* ref(cornerChartChecks[1](1, 600.ms, curve: Curves.easeOut));
+    });
   }
 }
 

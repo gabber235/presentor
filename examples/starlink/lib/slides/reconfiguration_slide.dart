@@ -230,199 +230,213 @@ class ReconfigurationSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "Remember those dips from the earlier studies? Every 15 seconds, the speed fell off a cliff. We haven't explained those yet.",
-    );
     final queue = reconfigQueue;
     double now() => ref.read(reconfigTime);
+    yield* ref.stage("dips", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "Remember those dips from the earlier studies? Every 15 seconds, the speed fell off a cliff. We haven't explained those yet.",
+      );
 
-    yield* ref(
-      [
-        [sky, cornerChart, questionRow].leaveOthers(duration: 1800.ms),
-        _pulledBack(1800.ms),
-        reconfigStudies.fadeIn(duration: 1800.ms),
-        reconfigDips(1, 2400.ms, curve: Curves.easeInOut).delayed(900.ms),
-      ].all(),
-    );
-    // The four dips swell together as the cliff is named.
-    yield* ref(
-      [
-        reconfigDipsPulse(1, 450.ms, curve: Curves.easeOut),
-        reconfigDipsPulse(0, 900.ms, curve: Curves.easeInOut),
-      ].sequence(),
-    );
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "Here's why. Every 15 seconds, Starlink reconfigures its entire network. All over the world, at the exact same moment.",
-    );
-
-    yield* ref(
-      [
-        reconfigStudies.to(Place.rect(_studiesLeft), 1400.ms),
-        reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
-        reconfigPlanet.slideIn(
-          const Place.rect(_planetUp),
-          1800.ms,
-          offset: _planetRise,
-        ),
-      ].all(),
-    );
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 8));
-    ref.say("Always at 12, 27, 42, and 57 seconds past the minute.");
-
-    // The planet sinks as the clock comes in where it stood; the hand
-    // sweeps one minute, lighting each mark, its second and its dip on the
-    // chart as it passes.
-    ref
-      ..set(reconfigFlashSpan, 4.0)
-      ..set(reconfigCourse, _sweep);
-    yield* ref(
-      [
-        reconfigPlanet.leave(duration: 1400.ms),
-        reconfigPlanet.to(
-          const Place.rect(_planetUp).shift(_planetRise),
-          1400.ms,
-        ),
+      yield* ref(
         [
-          reconfigClock.to(
-            const Place.rect(ReconfigAt.clockSeed),
-            Duration.zero,
+          [sky, cornerChart, questionRow].leaveOthers(duration: 1800.ms),
+          _pulledBack(1800.ms),
+          reconfigStudies.fadeIn(duration: 1800.ms),
+          reconfigDips(1, 2400.ms, curve: Curves.easeInOut).delayed(900.ms),
+        ].all(),
+      );
+      // The four dips swell together as the cliff is named.
+      yield* ref(
+        [
+          reconfigDipsPulse(1, 450.ms, curve: Curves.easeOut),
+          reconfigDipsPulse(0, 900.ms, curve: Curves.easeInOut),
+        ].sequence(),
+      );
+    });
+
+    yield* ref.stage("reconfigures", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "Here's why. Every 15 seconds, Starlink reconfigures its entire network. All over the world, at the exact same moment.",
+      );
+
+      yield* ref(
+        [
+          reconfigStudies.to(Place.rect(_studiesLeft), 1400.ms),
+          reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
+          reconfigPlanet.slideIn(
+            const Place.rect(_planetUp),
+            1800.ms,
+            offset: _planetRise,
+          ),
+        ].all(),
+      );
+    });
+
+    yield* ref.stage("clock", () sync* {
+      ref.plan(const Duration(seconds: 8));
+      ref.say("Always at 12, 27, 42, and 57 seconds past the minute.");
+
+      // The planet sinks as the clock comes in where it stood; the hand
+      // sweeps one minute, lighting each mark, its second and its dip on the
+      // chart as it passes.
+      ref
+        ..set(reconfigFlashSpan, 4.0)
+        ..set(reconfigCourse, _sweep);
+      yield* ref(
+        [
+          reconfigPlanet.leave(duration: 1400.ms),
+          reconfigPlanet.to(
+            const Place.rect(_planetUp).shift(_planetRise),
+            1400.ms,
           ),
           [
-            reconfigClock.fadeIn(duration: 1000.ms, curve: Curves.easeOutCubic),
             reconfigClock.to(
-              const Place.rect(ReconfigAt.clockIn),
-              1000.ms,
-              curve: Curves.easeOutBack,
+              const Place.rect(ReconfigAt.clockSeed),
+              Duration.zero,
             ),
-          ].all(),
-        ].sequence().delayed(400.ms),
-      ].all(),
-    );
-    yield* ref.waitUntil(() => reconfigClockShows(ref, _swept));
-    yield* ref.waitForInput();
+            [
+              reconfigClock.fadeIn(
+                duration: 1000.ms,
+                curve: Curves.easeOutCubic,
+              ),
+              reconfigClock.to(
+                const Place.rect(ReconfigAt.clockIn),
+                1000.ms,
+                curve: Curves.easeOutBack,
+              ),
+            ].all(),
+          ].sequence().delayed(400.ms),
+        ].all(),
+      );
+      yield* ref.waitUntil(() => reconfigClockShows(ref, _swept));
+    });
 
-    ref.plan(const Duration(seconds: 17));
-    ref.say(
-      "So say we've got our wide tap. The clock hits 12 seconds, and the connection just drops out for about 50 milliseconds.",
-    );
+    yield* ref.stage("drop_out", () sync* {
+      ref.plan(const Duration(seconds: 17));
+      ref.say(
+        "So say we've got our wide tap. The clock hits 12 seconds, and the connection just drops out for about 50 milliseconds.",
+      );
 
-    // The download queue comes back full: out of sight, the sender has
-    // kept it full and earned scene 7's wide tap.
-    queue.fill(ref, queue.stage.capacity);
-    ref
-      ..set(reconfigTap.shown, 1.0)
-      ..set(reconfigTap.label, 1.0)
-      ..set(reconfigTap.rate, reconfiguredLink.levelOf(-1))
-      ..set(queue.traffic, _pushed)
-      ..set(reconfigFlashSpan, 0.25)
-      ..set(reconfigCourse, _toTheTick);
-    yield* ref(_pulledBack(Duration.zero));
-    // The chart of the earlier studies fades out first; a moment later the
-    // clock moves down beside the new chart, while the stage fades in
-    // slowly behind it.
-    yield* ref(
-      [
-        reconfigStudies.leave(duration: 700.ms, curve: Curves.easeIn),
+      // The download queue comes back full: out of sight, the sender has
+      // kept it full and earned scene 7's wide tap.
+      queue.fill(ref, queue.stage.capacity);
+      ref
+        ..set(reconfigTap.shown, 1.0)
+        ..set(reconfigTap.label, 1.0)
+        ..set(reconfigTap.rate, reconfiguredLink.levelOf(-1))
+        ..set(queue.traffic, _pushed)
+        ..set(reconfigFlashSpan, 0.25)
+        ..set(reconfigCourse, _toTheTick);
+      yield* ref(_pulledBack(Duration.zero));
+      // The chart of the earlier studies fades out first; a moment later the
+      // clock moves down beside the new chart, while the stage fades in
+      // slowly behind it.
+      yield* ref(
         [
-          satellite.fadeIn(duration: 2600.ms),
-          skyCard.fadeIn(duration: 2600.ms),
-          cardLabel.fadeIn(duration: Duration.zero),
-          queue.fadeIn(duration: Duration.zero),
-          _overChart(1800.ms),
-          reconfigChart
-              .slideIn(
-                Place.rect(reconfigChartBox),
-                900.ms,
-                offset: const Offset(0, 30),
-                curve: Curves.easeOut,
-              )
-              .delayed(1100.ms),
-        ].all().delayed(_clockDelay),
-      ].all(),
-    );
-    yield* ref.waitUntil(() => reconfigClockShows(ref, _hit));
-    yield* reconfigClockTo(ref, _intoTheBreak);
-    yield* ref(reconfigBreakNote(1, 500.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+          reconfigStudies.leave(duration: 700.ms, curve: Curves.easeIn),
+          [
+            satellite.fadeIn(duration: 2600.ms),
+            skyCard.fadeIn(duration: 2600.ms),
+            cardLabel.fadeIn(duration: Duration.zero),
+            queue.fadeIn(duration: Duration.zero),
+            _overChart(1800.ms),
+            reconfigChart
+                .slideIn(
+                  Place.rect(reconfigChartBox),
+                  900.ms,
+                  offset: const Offset(0, 30),
+                  curve: Curves.easeOut,
+                )
+                .delayed(1100.ms),
+          ].all().delayed(_clockDelay),
+        ].all(),
+      );
+      yield* ref.waitUntil(() => reconfigClockShows(ref, _hit));
+      yield* reconfigClockTo(ref, _intoTheBreak);
+      yield* ref(reconfigBreakNote(1, 500.ms, curve: Curves.easeOut));
+    });
 
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "And when it comes back, it's at a different level, often a quarter of the top speed higher or lower than before.",
-    );
+    yield* ref.stage("new_level", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "And when it comes back, it's at a different level, often a quarter of the top speed higher or lower than before.",
+      );
 
-    ref.set(reconfigCourse, _outOfTheBreak);
-    yield* ref(reconfigBreakNote(0, 400.ms));
-    yield* ref.waitUntil(() => reconfigClockShows(ref, _quick));
-    yield* reconfigClockTo(
-      ref,
-      Gliding(
-        _climbed,
-        _paced(_climbed - _quick, _climbPace),
+      ref.set(reconfigCourse, _outOfTheBreak);
+      yield* ref(reconfigBreakNote(0, 400.ms));
+      yield* ref.waitUntil(() => reconfigClockShows(ref, _quick));
+      yield* reconfigClockTo(
+        ref,
+        Gliding(
+          _climbed,
+          _paced(_climbed - _quick, _climbPace),
+          curve: Curves.linear,
+        ),
+      );
+      yield* reconfigClockTo(ref, _settling);
+      yield* ref(reconfigBracket(1, 800.ms, curve: Curves.easeInOut));
+    });
+
+    yield* ref.stage("either_way", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "And this happens whether you switch satellites or not. It looks exactly the same either way.",
+      );
+
+      yield* ref(reconfigBracket(0, 400.ms, curve: Curves.easeInOut));
+      yield* ref(reconfigRelabel(1, 600.ms, curve: Curves.easeInOut));
+      yield* ref(reconfigSame(1, 2200.ms, curve: Curves.easeInOut));
+    });
+
+    yield* ref.stage("first_answer", () sync* {
+      ref.plan(const Duration(seconds: 14));
+      ref.say(
+        "So those are the dips. Four times a minute, you lose the tap you worked for. And that answers our first question.",
+      );
+
+      yield* ref(
+        [
+          reconfigSameGone(1, 500.ms, curve: Curves.easeInOut),
+          reconfigRelabel(0, 500.ms, curve: Curves.easeInOut),
+        ].all(),
+      );
+      yield* ref(reconfigZoom(1, 2200.ms, curve: Curves.easeInOutCubic));
+      // From rest the clock picks up evenly to its fast pace in a second and
+      // a half, and runs on at it while the question is ticked off. The tick
+      // at second 12 is long past by then, so the longer flash that suits
+      // the faster clock does not light it up again.
+      yield* reconfigClockTo(
+        ref,
+        Gliding(now() + _fast * 1.5 / 2, 1500.ms, curve: const Hermite(0, 2)),
+      );
+      final running = Gliding(
+        now() + _fast * 4.9,
+        4900.ms,
         curve: Curves.linear,
-      ),
-    );
-    yield* reconfigClockTo(ref, _settling);
-    yield* ref(reconfigBracket(1, 800.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+      );
+      ref
+        ..set(reconfigCourse, running)
+        ..set(reconfigFlashSpan, 2.5);
+      yield* ref.waitFor(4.seconds);
+      yield* ref(questionAnswered(1, 900.ms, curve: Curves.easeInOut));
+      yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
 
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "And this happens whether you switch satellites or not. It looks exactly the same either way.",
-    );
-
-    yield* ref(reconfigBracket(0, 400.ms, curve: Curves.easeInOut));
-    yield* ref(reconfigRelabel(1, 600.ms, curve: Curves.easeInOut));
-    yield* ref(reconfigSame(1, 2200.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 14));
-    ref.say(
-      "So those are the dips. Four times a minute, you lose the tap you worked for. And that answers our first question.",
-    );
-
-    yield* ref(
-      [
-        reconfigSameGone(1, 500.ms, curve: Curves.easeInOut),
-        reconfigRelabel(0, 500.ms, curve: Curves.easeInOut),
-      ].all(),
-    );
-    yield* ref(reconfigZoom(1, 2200.ms, curve: Curves.easeInOutCubic));
-    // From rest the clock picks up evenly to its fast pace in a second and
-    // a half, and runs on at it while the question is ticked off. The tick
-    // at second 12 is long past by then, so the longer flash that suits
-    // the faster clock does not light it up again.
-    yield* reconfigClockTo(
-      ref,
-      Gliding(now() + _fast * 1.5 / 2, 1500.ms, curve: const Hermite(0, 2)),
-    );
-    final running = Gliding(now() + _fast * 4.9, 4900.ms, curve: Curves.linear);
-    ref
-      ..set(reconfigCourse, running)
-      ..set(reconfigFlashSpan, 2.5);
-    yield* ref.waitFor(4.seconds);
-    yield* ref(questionAnswered(1, 900.ms, curve: Curves.easeInOut));
-    yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
-
-    // The first part of the talk comes to rest: the clock slows to a stop
-    // on a settled level, and the queue stops full after its last round.
-    ref.set(queue.traffic, const Resting());
-    final stop = _settledAfter(now() + _fast);
-    yield* reconfigClockTo(
-      ref,
-      Gliding(
-        stop,
-        _paced(2 * (stop - now()), _fast),
-        curve: const Hermite(2, 0),
-      ),
-    );
-    yield* ref.waitUntil(() => queue.isFull(ref));
-    yield* ref.waitForInput();
+      // The first part of the talk comes to rest: the clock slows to a stop
+      // on a settled level, and the queue stops full after its last round.
+      ref.set(queue.traffic, const Resting());
+      final stop = _settledAfter(now() + _fast);
+      yield* reconfigClockTo(
+        ref,
+        Gliding(
+          stop,
+          _paced(2 * (stop - now()), _fast),
+          curve: const Hermite(2, 0),
+        ),
+      );
+      yield* ref.waitUntil(() => queue.isFull(ref));
+    });
   }
 }
 

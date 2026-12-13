@@ -315,6 +315,6 @@ class _Waits extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("wait", () sync* {});
   }
 }

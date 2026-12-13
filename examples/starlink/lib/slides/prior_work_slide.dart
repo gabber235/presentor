@@ -50,60 +50,63 @@ class PriorWorkSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 13));
-    ref.say(
-      "Now, people have measured Starlink before. They found that the speed dips every 15 seconds, and that BBR does better than Cubic.",
-    );
-    // Scene 3's world keeps moving while it sinks.
+    yield* ref.stage("earlier_studies", () sync* {
+      ref.plan(const Duration(seconds: 13));
+      ref.say(
+        "Now, people have measured Starlink before. They found that the speed dips every 15 seconds, and that BBR does better than Cubic.",
+      );
+      // Scene 3's world keeps moving while it sinks.
 
-    yield* ref(
-      [
-        priorSink(1, 1400.ms, curve: Curves.linear),
+      yield* ref(
         [
-          Choreographer.wait(900.ms),
-          priorDraw(1, 2400.ms, curve: Curves.easeInOut),
-          priorTitle(1, 600.ms, curve: Curves.easeOut),
-        ].sequence(),
-      ].all(),
-    );
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "But they looked at whole seconds and minutes. Nobody looked at what happens within a single second.",
-    );
-
-    yield* ref(priorBox(1, 400.ms, curve: Curves.easeOut));
-    yield ref.loopScript(() sync* {
-      yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
-      yield* ref(priorBreath(0, 1.seconds, curve: Curves.easeInOut));
+          priorSink(1, 1400.ms, curve: Curves.linear),
+          [
+            Choreographer.wait(900.ms),
+            priorDraw(1, 2400.ms, curve: Curves.easeInOut),
+            priorTitle(1, 600.ms, curve: Curves.easeOut),
+          ].sequence(),
+        ].all(),
+      );
     });
-    // The zoom lands on "within a single second".
-    yield* ref.waitFor(2200.ms);
-    yield* ref(priorZoom(1, 1700.ms, curve: Curves.linear));
-    yield* ref.waitForInput();
 
-    ref.plan(const Duration(seconds: 17));
-    ref.say(
-      "And that's exactly what this paper does. It zooms in on one second, and asks three questions. What happens inside the queue? How do different flows share it? And what does that mean for TCP?",
-    );
+    yield* ref.stage("whole_seconds", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "But they looked at whole seconds and minutes. Nobody looked at what happens within a single second.",
+      );
 
-    // Each question drops in, in the middle, as it is asked, pushing the
-    // ones before it to the left; once all three are asked they move up
-    // into the question row.
-    yield* ref(
-      [
-        priorAsk(1, 900.ms, curve: Curves.easeInOut),
-        for (final (index, drop) in questionDrops.indexed)
-          drop(
-            1,
-            700.ms,
-            curve: Curves.linear,
-          ).delayed((4800 + 2100 * index).ms),
-        questionSettle(1, 1100.ms, curve: Curves.linear).delayed(10600.ms),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+      yield* ref(priorBox(1, 400.ms, curve: Curves.easeOut));
+      yield ref.loopScript("breath", () sync* {
+        yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
+        yield* ref(priorBreath(0, 1.seconds, curve: Curves.easeInOut));
+      });
+      // The zoom lands on "within a single second".
+      yield* ref.waitFor(2200.ms);
+      yield* ref(priorZoom(1, 1700.ms, curve: Curves.linear));
+    });
+
+    yield* ref.stage("three_questions", () sync* {
+      ref.plan(const Duration(seconds: 17));
+      ref.say(
+        "And that's exactly what this paper does. It zooms in on one second, and asks three questions. What happens inside the queue? How do different flows share it? And what does that mean for TCP?",
+      );
+
+      // Each question drops in, in the middle, as it is asked, pushing the
+      // ones before it to the left; once all three are asked they move up
+      // into the question row.
+      yield* ref(
+        [
+          priorAsk(1, 900.ms, curve: Curves.easeInOut),
+          for (final (index, drop) in questionDrops.indexed)
+            drop(
+              1,
+              700.ms,
+              curve: Curves.linear,
+            ).delayed((4800 + 2100 * index).ms),
+          questionSettle(1, 1100.ms, curve: Curves.linear).delayed(10600.ms),
+        ].all(),
+      );
+    });
     // Scene 3's world is gone after this scene, so its clocks stop.
     ref
       ..set(pathTime.speed, 0.0)

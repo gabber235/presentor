@@ -298,215 +298,225 @@ class HeadDropSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "So when a queue does drop a packet, which one goes? Most routers do something called tail drop. If the queue is full, the new packet just doesn't get in.",
-    );
     final queue = headDropDownQueue;
     final burst = headDropBurstQueue;
     final up = headDropUpQueue;
     int dropped() => ref.read(queue.stage.queue).dropped;
+    yield* ref.stage("tail_drop", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "So when a queue does drop a packet, which one goes? Most routers do something called tail drop. If the queue is full, the new packet just doesn't get in.",
+      );
 
-    // Scene 8's uplink and charts leave and its downlink empties, while
-    // the stage zooms in on that downlink. Empty, it turns out to be the
-    // eight numbered slots.
-    ref.set(farDownQueue.traffic, _flushed);
-    yield* ref(
-      [
+      // Scene 8's uplink and charts leave and its downlink empties, while
+      // the stage zooms in on that downlink. Empty, it turns out to be the
+      // eight numbered slots.
+      ref.set(farDownQueue.traffic, _flushed);
+      yield* ref(
         [
-          sky,
-          satellite,
-          skyCard,
-          cardLabel,
-          farDownQueue,
-          cornerChart,
-          questionRow,
-        ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
-        farUpQueue.to(_upAway, 900.ms, curve: Curves.easeIn),
-        farDownTap.rate(100, 1200.ms).delayed(300.ms),
-        // The link's band fades in on the way, so the numbered queue's
-        // band is there before that queue takes over.
-        farDownTap.shown(1, 1000.ms, curve: Curves.easeInOut).delayed(1200.ms),
-        _farCloseUp(2200.ms).delayed(500.ms),
-      ].all(),
-    );
-    yield* ref.waitUntil(() => farDownQueue.isClear(ref));
-    ref.set(headDropTap.shown, 1.0);
-    yield* ref(
-      [
-        farDownQueue.leave(duration: Duration.zero),
-        queue.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
-
-    ref.set(queue.traffic, _tailDrop);
-    yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 16));
-    ref.say(
-      "Starlink does the opposite. It uses head drop. The new packet does get in, and the oldest one, at the front, gets thrown out instead. Keep pushing, and it's always the front one that goes.",
-    );
-
-    final bounced = dropped();
-    ref.set(queue.traffic, _headDrop);
-    yield* ref.waitUntil(() => queue.hasDropped(ref, bounced + 1));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "Why would you do that? Well, the packet at the front has already waited the longest. Throw that one out, and everyone behind it waits a little less.",
-    );
-
-    yield* ref(queue.stage.waitLabels(1, 500.ms));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 15));
-    ref.say(
-      "And there's a second bonus. The receiver spots the missing packet right away, instead of waiting for the whole queue to drain. So the sender finds out much sooner that it should slow down.",
-    );
-
-    // The queue rests, so the eye goes to the receiver, and the stage
-    // rises to make room for the receiver's lanes.
-    ref.set(queue.traffic, const Resting());
-    yield* ref(
-      [
-        queue.stage.waitLabels(0, 400.ms),
-        _raised(1000.ms),
-        headDropLanes
-            .fadeIn(duration: 600.ms, curve: Curves.easeInOut)
-            .delayed(500.ms),
-      ].all(),
-    );
-    yield* ref.waitUntil(() => headDropLanesPlayed(ref));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 9));
-    ref.say(
-      "So how do the authors know this? They send a burst of 3,000 packets, all at once.",
-    );
-
-    // The stage takes the room again as the lanes leave.
-    yield* ref(
-      [
-        headDropLanes.leave(duration: 500.ms, curve: Curves.easeInOut),
-        stageLow(1000.ms).delayed(300.ms),
-      ].all(),
-    );
-    // The queue empties quickly while it zooms out to the burst's scale;
-    // empty, the longer burst queue takes over and its rail opens up to
-    // the left as the row comes in.
-    ref.set(queue.traffic, _emptied);
-    yield* ref(queue.to(_burstWideShort, 1300.ms, curve: Curves.easeInOut));
-    yield* ref.waitUntil(() => queue.isClear(ref));
-    yield* ref(
-      [
-        queue.leave(duration: Duration.zero),
-        burst.fadeIn(duration: Duration.zero),
-        burst.to(_burstWideShort, Duration.zero),
-      ].all(),
-    );
-    yield* ref(
-      [
-        _burstAcross(500.ms, curve: Curves.easeOut),
-        headDropBurstRow.fadeIn(duration: 400.ms, curve: Curves.easeOut),
-      ].all(),
-    );
-
-    ref.set(burst.traffic, _burst);
-    yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "With tail drop, the first packets would make it through. But here, it's the last ones that survive.",
-    );
-
-    ref.set(burst.traffic, _received);
-    yield* ref.waitUntil(() => burst.isEmpty(ref));
-    yield* ref.waitForInput();
-
-    ref.plan(const Duration(seconds: 16));
-    ref.say(
-      "And where the survivors start tells us how big the queue is. About fifteen hundred packets on the downlink, and four thousand on the uplink. So on the uplink, A.Q.M. keeps the queue at just an eighth of what it could hold.",
-    );
-
-    // The uplink holds the 500 its queue management lets it keep.
-    up.fill(ref, 5);
-    ref.set(headDropUpTap.shown, 1.0);
-    yield* ref(
-      [
-        // The outline fits the survivors and shows the downlink's size;
-        // then the burst shrinks to make room, and the uplink comes in
-        // once the card has grown enough to hold it.
-        headDropBurstRow
-            .fit(1, 900.ms, curve: Curves.easeInOutCubic)
-            .delayed(1200.ms),
-        headDropBurstRow
-            .size(1, 400.ms, curve: Curves.easeOutCubic)
-            .delayed(3600.ms),
-        _burstBesideUp(1000.ms).delayed(4400.ms),
-        // The card's edge clips the uplink, so it comes in only once the
-        // card holds it.
-        [
-          _lowOfTwo(1000.ms),
           [
-            up.fadeIn(duration: 540.ms, curve: Curves.easeOut),
-            headDropUpName.fadeIn(duration: Duration.zero),
-            _upIn(540.ms, curve: Curves.easeOut),
-          ].all(),
-          headDropUpSize
-              .fadeIn(duration: 500.ms, curve: Curves.easeOut)
-              .delayed(200.ms),
-        ].sequence().delayed(5600.ms),
-        headDropEighth
-            .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-            .delayed(10500.ms),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+            sky,
+            satellite,
+            skyCard,
+            cardLabel,
+            farDownQueue,
+            cornerChart,
+            questionRow,
+          ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
+          farUpQueue.to(_upAway, 900.ms, curve: Curves.easeIn),
+          farDownTap.rate(100, 1200.ms).delayed(300.ms),
+          // The link's band fades in on the way, so the numbered queue's
+          // band is there before that queue takes over.
+          farDownTap
+              .shown(1, 1000.ms, curve: Curves.easeInOut)
+              .delayed(1200.ms),
+          _farCloseUp(2200.ms).delayed(500.ms),
+        ].all(),
+      );
+      yield* ref.waitUntil(() => farDownQueue.isClear(ref));
+      ref.set(headDropTap.shown, 1.0);
+      yield* ref(
+        [
+          farDownQueue.leave(duration: Duration.zero),
+          queue.fadeIn(duration: Duration.zero),
+        ].all(),
+      );
 
-    ref.plan(const Duration(seconds: 17));
-    ref.say(
-      "And this also explains that strange ending. Once we stop sending, nothing pushes packets out of the front anymore. So the drops stop, and the packets drain in order, each one waiting a little longer than the one before.",
-    );
+      ref.set(queue.traffic, _tailDrop);
+      yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
+    });
 
-    // The card shrinks back only once the uplink has gone, so its edge
-    // never cuts through it.
-    yield* ref(
-      [
-        stageLow(900.ms).delayed(480.ms),
-        for (final actor in _sized)
-          actor.leave(duration: 480.ms, curve: Curves.easeIn),
-        _upOut(480.ms, curve: Curves.easeIn),
-        headDropBurstRow.leave(duration: 600.ms, curve: Curves.easeInOut),
-        _burstAsNumbered(1400.ms).delayed(300.ms),
-      ].all(),
-    );
-    // The numbered queue left at the burst's scale; it takes over where
-    // the burst now stands.
-    yield* ref(
-      [
-        burst.leave(duration: Duration.zero),
-        queue.fadeIn(duration: Duration.zero),
-        queue.to(_numbered, Duration.zero),
-      ].all(),
-    );
-    yield* ref(queue.stage.waitLabels(1, 400.ms));
-    // One last push drops the front, then the sender stops. The chart
-    // below plots how long each packet that leaves had waited.
-    final pushed = dropped();
-    ref.set(queue.traffic, _lastPush);
-    yield* ref.waitUntil(() => queue.hasDropped(ref, pushed + 1));
-    yield* ref.waitFor(500.ms);
-    ref
-      ..set(headDropDrainFrom, ref.read(queue.stage.pickedUp).length)
-      ..set(queue.traffic, _stopped);
-    yield* ref(headDropWaits.fadeIn(duration: 500.ms, curve: Curves.easeOut));
-    yield* ref.waitUntil(() => queue.isClear(ref));
-    // Marker 3 of the one second chart is the ending this scene explains.
-    yield* ref(cornerChartChecks[2](1, 600.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+    yield* ref.stage("head_drop", () sync* {
+      ref.plan(const Duration(seconds: 16));
+      ref.say(
+        "Starlink does the opposite. It uses head drop. The new packet does get in, and the oldest one, at the front, gets thrown out instead. Keep pushing, and it's always the front one that goes.",
+      );
+
+      final bounced = dropped();
+      ref.set(queue.traffic, _headDrop);
+      yield* ref.waitUntil(() => queue.hasDropped(ref, bounced + 1));
+    });
+
+    yield* ref.stage("shorter_waits", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "Why would you do that? Well, the packet at the front has already waited the longest. Throw that one out, and everyone behind it waits a little less.",
+      );
+
+      yield* ref(queue.stage.waitLabels(1, 500.ms));
+    });
+
+    yield* ref.stage("sooner_notice", () sync* {
+      ref.plan(const Duration(seconds: 15));
+      ref.say(
+        "And there's a second bonus. The receiver spots the missing packet right away, instead of waiting for the whole queue to drain. So the sender finds out much sooner that it should slow down.",
+      );
+
+      // The queue rests, so the eye goes to the receiver, and the stage
+      // rises to make room for the receiver's lanes.
+      ref.set(queue.traffic, const Resting());
+      yield* ref(
+        [
+          queue.stage.waitLabels(0, 400.ms),
+          _raised(1000.ms),
+          headDropLanes
+              .fadeIn(duration: 600.ms, curve: Curves.easeInOut)
+              .delayed(500.ms),
+        ].all(),
+      );
+      yield* ref.waitUntil(() => headDropLanesPlayed(ref));
+    });
+
+    yield* ref.stage("burst", () sync* {
+      ref.plan(const Duration(seconds: 9));
+      ref.say(
+        "So how do the authors know this? They send a burst of 3,000 packets, all at once.",
+      );
+
+      // The stage takes the room again as the lanes leave.
+      yield* ref(
+        [
+          headDropLanes.leave(duration: 500.ms, curve: Curves.easeInOut),
+          stageLow(1000.ms).delayed(300.ms),
+        ].all(),
+      );
+      // The queue empties quickly while it zooms out to the burst's scale;
+      // empty, the longer burst queue takes over and its rail opens up to
+      // the left as the row comes in.
+      ref.set(queue.traffic, _emptied);
+      yield* ref(queue.to(_burstWideShort, 1300.ms, curve: Curves.easeInOut));
+      yield* ref.waitUntil(() => queue.isClear(ref));
+      yield* ref(
+        [
+          queue.leave(duration: Duration.zero),
+          burst.fadeIn(duration: Duration.zero),
+          burst.to(_burstWideShort, Duration.zero),
+        ].all(),
+      );
+      yield* ref(
+        [
+          _burstAcross(500.ms, curve: Curves.easeOut),
+          headDropBurstRow.fadeIn(duration: 400.ms, curve: Curves.easeOut),
+        ].all(),
+      );
+
+      ref.set(burst.traffic, _burst);
+      yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
+    });
+
+    yield* ref.stage("last_survive", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "With tail drop, the first packets would make it through. But here, it's the last ones that survive.",
+      );
+
+      ref.set(burst.traffic, _received);
+      yield* ref.waitUntil(() => burst.isEmpty(ref));
+    });
+
+    yield* ref.stage("queue_sizes", () sync* {
+      ref.plan(const Duration(seconds: 16));
+      ref.say(
+        "And where the survivors start tells us how big the queue is. About fifteen hundred packets on the downlink, and four thousand on the uplink. So on the uplink, A.Q.M. keeps the queue at just an eighth of what it could hold.",
+      );
+
+      // The uplink holds the 500 its queue management lets it keep.
+      up.fill(ref, 5);
+      ref.set(headDropUpTap.shown, 1.0);
+      yield* ref(
+        [
+          // The outline fits the survivors and shows the downlink's size;
+          // then the burst shrinks to make room, and the uplink comes in
+          // once the card has grown enough to hold it.
+          headDropBurstRow
+              .fit(1, 900.ms, curve: Curves.easeInOutCubic)
+              .delayed(1200.ms),
+          headDropBurstRow
+              .size(1, 400.ms, curve: Curves.easeOutCubic)
+              .delayed(3600.ms),
+          _burstBesideUp(1000.ms).delayed(4400.ms),
+          // The card's edge clips the uplink, so it comes in only once the
+          // card holds it.
+          [
+            _lowOfTwo(1000.ms),
+            [
+              up.fadeIn(duration: 540.ms, curve: Curves.easeOut),
+              headDropUpName.fadeIn(duration: Duration.zero),
+              _upIn(540.ms, curve: Curves.easeOut),
+            ].all(),
+            headDropUpSize
+                .fadeIn(duration: 500.ms, curve: Curves.easeOut)
+                .delayed(200.ms),
+          ].sequence().delayed(5600.ms),
+          headDropEighth
+              .fadeIn(duration: 600.ms, curve: Curves.easeOut)
+              .delayed(10500.ms),
+        ].all(),
+      );
+    });
+
+    yield* ref.stage("drain_in_order", () sync* {
+      ref.plan(const Duration(seconds: 17));
+      ref.say(
+        "And this also explains that strange ending. Once we stop sending, nothing pushes packets out of the front anymore. So the drops stop, and the packets drain in order, each one waiting a little longer than the one before.",
+      );
+
+      // The card shrinks back only once the uplink has gone, so its edge
+      // never cuts through it.
+      yield* ref(
+        [
+          stageLow(900.ms).delayed(480.ms),
+          for (final actor in _sized)
+            actor.leave(duration: 480.ms, curve: Curves.easeIn),
+          _upOut(480.ms, curve: Curves.easeIn),
+          headDropBurstRow.leave(duration: 600.ms, curve: Curves.easeInOut),
+          _burstAsNumbered(1400.ms).delayed(300.ms),
+        ].all(),
+      );
+      // The numbered queue left at the burst's scale; it takes over where
+      // the burst now stands.
+      yield* ref(
+        [
+          burst.leave(duration: Duration.zero),
+          queue.fadeIn(duration: Duration.zero),
+          queue.to(_numbered, Duration.zero),
+        ].all(),
+      );
+      yield* ref(queue.stage.waitLabels(1, 400.ms));
+      // One last push drops the front, then the sender stops. The chart
+      // below plots how long each packet that leaves had waited.
+      final pushed = dropped();
+      ref.set(queue.traffic, _lastPush);
+      yield* ref.waitUntil(() => queue.hasDropped(ref, pushed + 1));
+      yield* ref.waitFor(500.ms);
+      ref
+        ..set(headDropDrainFrom, ref.read(queue.stage.pickedUp).length)
+        ..set(queue.traffic, _stopped);
+      yield* ref(headDropWaits.fadeIn(duration: 500.ms, curve: Curves.easeOut));
+      yield* ref.waitUntil(() => queue.isClear(ref));
+      // Marker 3 of the one second chart is the ending this scene explains.
+      yield* ref(cornerChartChecks[2](1, 600.ms, curve: Curves.easeOut));
+    });
   }
 }
 

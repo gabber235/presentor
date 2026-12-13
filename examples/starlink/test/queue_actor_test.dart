@@ -24,7 +24,7 @@ final _tapped = QueueActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -34,20 +34,22 @@ class _Chapter extends Slide {
 
 /// Brings the queue on stage and waits; a test names its traffic.
 Iterable<Performer> _enters(AnimationRef ref) sync* {
-  yield* ref(_queue.fadeIn(duration: Duration.zero));
-  yield* ref.waitForInput();
+  yield* ref.stage("enter", () sync* {
+    yield* ref(_queue.fadeIn(duration: Duration.zero));
+  });
 }
 
 /// Brings the queue on stage under a sender that floods it.
 Iterable<Performer> _floods(AnimationRef ref) sync* {
-  yield* ref(_queue.fadeIn(duration: Duration.zero));
-  ref.set(_queue.traffic, const Flooding());
-  yield* ref.waitFor(2.seconds);
-  yield* ref.waitForInput();
+  yield* ref.stage("flood", () sync* {
+    yield* ref(_queue.fadeIn(duration: Duration.zero));
+    ref.set(_queue.traffic, const Flooding());
+    yield* ref.waitFor(2.seconds);
+  });
 }
 
 Iterable<Performer> _waits(AnimationRef ref) sync* {
-  yield* ref.waitForInput();
+  yield* ref.stage("wait", () sync* {});
 }
 
 extension on Presentor {
@@ -192,11 +194,12 @@ void main() {
       "and sends again once it is back", () {
     final presentor = present([
       _Chapter((ref) sync* {
-        yield* ref(_tapped.fadeIn(duration: Duration.zero));
-        ref.set(_tapped.traffic, const Flooding());
-        yield* ref.waitUntil(() => _tapped.isFull(ref));
-        ref.set(_tap.down, 1.0);
-        yield* ref.waitForInput();
+        yield* ref.stage("full_tap", () sync* {
+          yield* ref(_tapped.fadeIn(duration: Duration.zero));
+          ref.set(_tapped.traffic, const Flooding());
+          yield* ref.waitUntil(() => _tapped.isFull(ref));
+          ref.set(_tap.down, 1.0);
+        });
       }),
     ])..play(6.seconds);
     QueueState queue() => presentor.signals.read(_tappedStage.queue);
@@ -223,7 +226,10 @@ void main() {
 
   test("a queue carries its traffic into the next slide, and first brings "
       "the moves the slide's end cut off to rest", () {
-    const deck = [_Chapter(_enters), _Chapter(_waits)];
+    const deck = [
+      _Chapter(_enters, id: "enters"),
+      _Chapter(_waits, id: "waits"),
+    ];
     final presentor = present(deck)
       ..traffic = const Flooding()
       ..play(1.seconds);
@@ -253,7 +259,10 @@ void main() {
   });
 
   test("jumping to a slide shows the queue where playing to it shows it", () {
-    const deck = [_Chapter(_floods), _Chapter(_waits)];
+    const deck = [
+      _Chapter(_floods, id: "floods"),
+      _Chapter(_waits, id: "waits"),
+    ];
     final played = present(deck)
       ..play(2.seconds)
       ..nextStage()
@@ -275,7 +284,10 @@ void main() {
 
   test("going back puts the queue back and its traffic plays on from "
       "there", () {
-    const deck = [_Chapter(_floods), _Chapter(_waits)];
+    const deck = [
+      _Chapter(_floods, id: "floods"),
+      _Chapter(_waits, id: "waits"),
+    ];
     final presentor = present(deck, start: const PresentationPosition(1))
       ..play(4.seconds)
       ..previousSlide();

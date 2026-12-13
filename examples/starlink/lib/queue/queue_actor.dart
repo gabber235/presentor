@@ -745,6 +745,7 @@ class QueueActor extends PlacedActor<RailPlace> {
       if (swell > 0) {
         if (breath == null) {
           yield breath = ref.loop(
+            "breath",
             () => [
               stage.railPressure(swell, 700.ms, curve: Curves.easeInOutSine),
               stage.railPressure(
