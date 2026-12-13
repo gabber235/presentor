@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="assets/brand/icon-1024.png" alt="Presentor" width="120">
-</p>
-
-# Presentor
+# <img src="assets/brand/icon-rounded-256.png" alt="" width="56" align="center"> Presentor
 
 **Beautiful animated presentations, made by your AI coding agent.**
 
