@@ -19,6 +19,7 @@ sealed class FrameworkSource {
   static const allPackages = {
     ...packages,
     "presentor_cli": "packages/presentor_cli",
+    "presentor_studio": "packages/presentor_studio",
   };
 
   /// The YAML lines under the key [package] of a `dependencies` section,
