@@ -25,6 +25,55 @@ class ScriptNote {
   String toString() => "ScriptNote($text, $at)";
 }
 
+/// A beat a play of a slide reached ([Beat]): its key and when it played.
+@immutable
+class ScriptBeat {
+  /// Creates the record of the beat [key], which started [start] into its
+  /// stage and lasted [length], with [marks] at their times in it.
+  const ScriptBeat({
+    required this.key,
+    required this.start,
+    required this.length,
+    this.marks = const {},
+  });
+
+  /// The key of the beat, such as `Launch/liftoff/climb`, by which a
+  /// [Timing] retimes it.
+  final String key;
+
+  /// How long after the press that started its stage the beat started.
+  final Duration start;
+
+  /// How long the beat lasted: its length in code, or in the [Timing].
+  final Duration length;
+
+  /// When each mark of the beat lies, from the beat's start, by the mark's
+  /// key, such as `Launch/liftoff/climb@arrive`.
+  final Map<String, Duration> marks;
+
+  /// How long after the press that started its stage the beat ended.
+  Duration get end => start + length;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScriptBeat &&
+      other.key == key &&
+      other.start == start &&
+      other.length == length &&
+      mapEquals(other.marks, marks);
+
+  @override
+  int get hashCode => Object.hash(
+    key,
+    start,
+    length,
+    Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
+  );
+
+  @override
+  String toString() => "ScriptBeat($key, $start, $length, marks: $marks)";
+}
+
 /// One stage of a slide as the presenter rehearses it: what to say, and how
 /// long the stage animates before it waits for the next press.
 @immutable
@@ -37,14 +86,47 @@ class ScriptStep {
     this.moves = const [],
     this.plants = const [],
     this.payoffs = const [],
-  });
+    this.key,
+    this.start = Duration.zero,
+    Duration? length,
+    this.hold,
+    this.beats = const [],
+  }) : length = length ?? duration;
 
   /// The speaker notes of this stage, in the order they are said.
   final List<ScriptNote> notes;
 
   /// How long the stage plays from its press until it waits for input, or
-  /// until the slide's animation ends for its last stage.
+  /// until the slide's animation ends for its last stage: when it comes to
+  /// rest.
   final Duration duration;
+
+  /// The key of the stage, such as `Launch/liftoff`, for a stage made with
+  /// [StageExtension.stage], or `null` for one that ends in a bare
+  /// [WaitForInputExtension.waitForInput].
+  final String? key;
+
+  /// When the press that started this stage came, from the start of the
+  /// slide's animation, as the slide plays by itself.
+  final Duration start;
+
+  /// How long the stage stays up when the slide plays by itself, from its
+  /// press to the next: its [hold] or, without one, until it comes to rest
+  /// ([duration]) and on for [Playthrough.hold], on the frame grid
+  /// ([Animator.onFrame]); never shorter than its rest.
+  final Duration length;
+
+  /// How long the [Timing] holds this stage, from its press to the next,
+  /// or `null` when it gives no hold for its [key].
+  final Duration? hold;
+
+  /// When the next press comes, from the start of the slide's animation,
+  /// as the slide plays by itself.
+  Duration get end => start + length;
+
+  /// Every beat that started in this stage, in the order they started,
+  /// with beats in rounds of named loops and threads beside the script.
+  final List<ScriptBeat> beats;
 
   /// How long the presenter means to spend on this stage, from
   /// [AnimationRef.plan], or `null` without a plan.
@@ -69,7 +151,12 @@ class ScriptStep {
       other.planned == planned &&
       listEquals(other.moves, moves) &&
       listEquals(other.plants, plants) &&
-      listEquals(other.payoffs, payoffs);
+      listEquals(other.payoffs, payoffs) &&
+      other.key == key &&
+      other.start == start &&
+      other.length == length &&
+      other.hold == hold &&
+      listEquals(other.beats, beats);
 
   @override
   int get hashCode => Object.hash(
@@ -79,12 +166,18 @@ class ScriptStep {
     Object.hashAll(moves),
     Object.hashAll(plants),
     Object.hashAll(payoffs),
+    key,
+    start,
+    length,
+    hold,
+    Object.hashAll(beats),
   );
 
   @override
   String toString() =>
       "ScriptStep($notes, $duration, planned: $planned, "
-      "plants: $plants, payoffs: $payoffs)";
+      "plants: $plants, payoffs: $payoffs, key: $key, start: $start, "
+      "length: $length, hold: $hold, beats: $beats)";
 }
 
 /// Reads the script of a slide: the notes its animation writes with
