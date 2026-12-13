@@ -1,0 +1,703 @@
+import "package:flutter/widgets.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
+
+import "_test_helpers.dart";
+
+/// A slide whose script is [script]; its id is its class name, `Launch`.
+class Launch extends Slide {
+  const Launch(this.script);
+
+  final AnimationGenerator script;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+}
+
+/// A slide like [Launch] that names its own id.
+class _Renamed extends Launch {
+  const _Renamed(super.script);
+
+  @override
+  String get id => "landing";
+}
+
+final _height = Signal.constant(0.0, debugLabel: "height");
+final _speed = Signal.constant(0.0, debugLabel: "speed");
+final _rounds = Signal.constant(0, debugLabel: "rounds");
+
+/// One frame as a film at 60 frames a second steps it: a whole number of
+/// microseconds, a little shorter than [Animator.frame].
+const _filmFrame = Duration(microseconds: 16666);
+
+/// The steps of [slide] played through on its own with [timing].
+List<ScriptStep> _steps(Slide slide, {Timing timing = Timing.none}) =>
+    Playthrough([slide], timing: timing).steps(0);
+
+/// The value of [signal] in a presentor of [slides] at [stage] of the first
+/// slide, [time] after next was pressed for it.
+double _seek(
+  List<Slide> slides,
+  Signal<double> signal, {
+  required int stage,
+  required Duration time,
+  Timing timing = Timing.none,
+}) {
+  final presentor = Presentor(
+    signals: Signals(timing: timing),
+    slides: slides,
+  )..jumpTo(PresentationPosition(0, stage), time: time);
+  addTearDown(presentor.dispose);
+  return presentor.signals.read(signal);
+}
+
+/// A linear move of [_height] to 1 over [time].
+Choreographer _climb(Duration time) => _height(1.0, time, curve: Curves.linear);
+
+void main() {
+  setUp(Playthrough.forgetShared);
+
+  group("stage blocks", () {
+    test("a stage block adds exactly one stage and ends in a wait", () {
+      final steps = _steps(
+        Launch((ref) sync* {
+          yield* ref.stage("liftoff", () sync* {
+            yield* ref(_height(1.0, 1.seconds));
+          });
+          yield* ref.stage("orbit", () sync* {
+            yield* ref(_height(2.0, 500.ms));
+          });
+        }),
+      );
+      expect(steps, hasLength(2), reason: "Two stage blocks make two stages");
+      expect(
+        steps.first.duration,
+        Animator.onFrame(1.seconds),
+        reason: "The first stage rests on the frame its block has played",
+      );
+      expect(steps.map((step) => step.key), [
+        "Launch/liftoff",
+        "Launch/orbit",
+      ], reason: "Each stage is keyed by the slide id and its name");
+
+      final harness = AnimationHarness((ref) sync* {
+        yield* ref.stage("liftoff", () sync* {
+          yield* ref(_height(1.0, 1.seconds));
+        });
+        ref.set(_rounds, 1);
+      });
+      final result = harness.run(3.seconds);
+      expect(
+        result,
+        isA<Waiting>(),
+        reason: "The block ends in a wait for the presenter",
+      );
+      expect(
+        harness.read(_rounds),
+        0,
+        reason: "Nothing after the block plays before next",
+      );
+    });
+
+    test("notes, plans and threads inside a block land in its stage", () {
+      final steps = _steps(
+        Launch((ref) sync* {
+          yield* ref.stage("intro", () sync* {
+            ref
+              ..say("Hello")
+              ..plan(3.seconds)
+              ..plant("rocket");
+            yield* ref.waitFor(200.ms);
+          });
+          yield* ref.stage("liftoff", () sync* {
+            yield* ref.waitFor(100.ms);
+            ref
+              ..say("Up it goes")
+              ..payOff("rocket");
+          });
+        }),
+      );
+      expect(steps.first.notes, [
+        const ScriptNote("Hello"),
+      ], reason: "The first block's note belongs to the first stage");
+      expect(
+        steps.first.planned,
+        3.seconds,
+        reason: "The first block's plan belongs to the first stage",
+      );
+      expect(steps.first.plants, [
+        "rocket",
+      ], reason: "The plant belongs to the stage that made it");
+      expect(steps.last.notes.map((note) => note.text), [
+        "Up it goes",
+      ], reason: "The second block's note belongs to the second stage");
+      expect(steps.last.payoffs, [
+        "rocket",
+      ], reason: "The payoff belongs to the second stage");
+      expect(
+        steps.last.planned,
+        isNull,
+        reason: "A plan stays a rehearsal budget of its own stage only",
+      );
+    });
+
+    test("the same stage name twice in one play throws naming the key", () {
+      expect(
+        () => _steps(
+          Launch((ref) sync* {
+            yield* ref.stage("intro", () sync* {});
+            yield* ref.stage("intro", () sync* {});
+          }),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            "message",
+            contains("Launch/intro"),
+          ),
+        ),
+        reason: "A stage key must be unique in one play of the script",
+      );
+    });
+
+    test("a stage block inside another throws", () {
+      expect(
+        () => _steps(
+          Launch((ref) sync* {
+            yield* ref.stage("outer", () sync* {
+              yield* ref.stage("inner", () sync* {});
+            });
+          }),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            "message",
+            contains("Launch/outer"),
+          ),
+        ),
+        reason: "Stage blocks follow one another at the top of a script",
+      );
+    });
+
+    test("the slide id is used in keys and can be named", () {
+      final steps = _steps(
+        _Renamed((ref) sync* {
+          yield* ref.stage("touchdown", () sync* {
+            yield* ref.beat("flare", 200.ms, _climb);
+          });
+        }),
+      );
+      expect(
+        steps.single.key,
+        "landing/touchdown",
+        reason: "A slide that names its id keys its stages by it",
+      );
+      expect(
+        steps.single.beats.single.key,
+        "landing/touchdown/flare",
+        reason: "A beat is keyed below its stage",
+      );
+      expect(
+        const Launch(_none).id,
+        "Launch",
+        reason: "A slide's id is its class name by default",
+      );
+    });
+  });
+
+  group("beats", () {
+    test("a beat hands its length to its body and ends on time even when "
+        "its body runs longer", () {
+      Duration? handed;
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", () sync* {
+          yield* ref.beat("climb", 1.seconds, (time) {
+            handed = time;
+            return _height(1.0, time * 3, curve: Curves.linear);
+          });
+          yield* ref.beat("hover", 100.ms, (time) => _speed(1.0, time));
+        });
+      });
+      final steps = _steps(slide);
+      expect(handed, 1.seconds, reason: "The body gets the beat's length");
+      final [climb, hover] = steps.single.beats;
+      expect(
+        climb.start,
+        Duration.zero,
+        reason: "The beat starts with its stage",
+      );
+      expect(
+        climb.length,
+        1.seconds,
+        reason: "The timeline lists the beat's length",
+      );
+      expect(
+        hover.start,
+        1.seconds,
+        reason: "The next beat starts exactly at the end of the first",
+      );
+      expect(
+        _seek([slide], _height, stage: 0, time: 2.seconds),
+        closeTo(2 / 3, 0.01),
+        reason: "The longer move plays on beside the script",
+      );
+      expect(
+        _seek([slide], _height, stage: 0, time: 3.seconds),
+        1.0,
+        reason: "The longer move ends at its own length",
+      );
+    });
+
+    test("a beat's length is overridden by Timing", () {
+      Duration? handed;
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", () sync* {
+          yield* ref.beat("climb", 1.seconds, (time) {
+            handed = time;
+            return _climb(time);
+          });
+          yield* ref.beat("hover", 100.ms, (time) => _speed(1.0, time));
+        });
+      });
+      final steps = _steps(
+        slide,
+        timing: const Timing(
+          beats: {"Launch/liftoff/climb": Duration(seconds: 2)},
+        ),
+      );
+      expect(handed, 2.seconds, reason: "The body gets the overridden length");
+      final [climb, hover] = steps.single.beats;
+      expect(
+        hover.start,
+        2.seconds,
+        reason: "The beat ends at its overridden length",
+      );
+      expect(
+        climb.length,
+        2.seconds,
+        reason: "The timeline lists the overridden length",
+      );
+    });
+
+    test("a mark's time is overridden by Timing and the body follows it", () {
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", () sync* {
+          yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
+        });
+      });
+      const timing = Timing(
+        marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
+      );
+      expect(
+        _seek([slide], _height, stage: 0, time: 300.ms),
+        closeTo(0.3, 0.001),
+        reason: "Without an override the move keeps its own speed",
+      );
+      expect(
+        _seek([slide], _height, stage: 0, time: 300.ms, timing: timing),
+        closeTo(0.5, 0.001),
+        reason: "The moment marked at half the move plays at 300 ms",
+      );
+      expect(
+        _seek([slide], _height, stage: 0, time: 1.seconds, timing: timing),
+        1.0,
+        reason: "The bent body still ends with the beat",
+      );
+      final steps = _steps(slide, timing: timing);
+      expect(steps.single.beats.single.marks, {
+        "Launch/liftoff/climb@arrive": 300.ms,
+      }, reason: "The timeline lists the mark at its overridden time");
+      expect(_steps(slide).single.beats.single.marks, {
+        "Launch/liftoff/climb@arrive": 500.ms,
+      }, reason: "Without an override a mark lies at its share of the beat");
+    });
+
+    test("a bent beat keeps the largest speed change between frames small", () {
+      const at = Duration(milliseconds: 300);
+      final harness = AnimationHarness((ref) sync* {
+        yield* ref.stage("liftoff", () sync* {
+          yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
+        });
+      }, timing: const Timing(marks: {"liftoff/climb@arrive": at}));
+      final values = <double>[harness.read(_height)];
+      harness.tick();
+      for (var frame = 1; Animator.frame * frame < 1.seconds; frame++) {
+        harness.tick(Animator.frame);
+        values.add(harness.read(_height));
+      }
+      final speeds = [
+        for (var index = 1; index < values.length; index++)
+          values[index] - values[index - 1],
+      ];
+      final jumps = [
+        for (var index = 2; index < speeds.length; index++)
+          (speeds[index] - speeds[index - 1]).abs(),
+      ];
+      final largest = jumps.reduce((a, b) => a > b ? a : b);
+      final frame = Animator.frame.inMicroseconds / 1e6;
+      final split = (0.5 / 0.3 - 0.5 / 0.7) * frame;
+      expect(
+        values[18],
+        closeTo(0.5, 0.01),
+        reason: "The mark lands near its overridden time",
+      );
+      expect(
+        largest,
+        lessThan(split / 3),
+        reason:
+            "A bend changes speed far less per frame than a hard split at "
+            "the mark, which jumps by $split",
+      );
+    });
+
+    test("seeking and going back a stage inside a bent beat agree", () {
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("ready", () sync* {
+          yield* ref.waitFor(100.ms);
+        });
+        yield* ref.stage("liftoff", () sync* {
+          yield* ref.beat(
+            "climb",
+            1.seconds,
+            (time) => _height(1.0, time * 2, curve: Curves.linear),
+            marks: {"arrive": 0.25, "turn": 0.5},
+          );
+        });
+        yield* ref.stage("coast", () sync* {});
+      });
+      const timing = Timing(
+        marks: {
+          "Launch/liftoff/climb@arrive": Duration(milliseconds: 400),
+          "Launch/liftoff/climb@turn": Duration(milliseconds: 600),
+        },
+      );
+      final playing = Presentor(
+        signals: Signals(timing: timing),
+        slides: [slide],
+      );
+      addTearDown(playing.dispose);
+      for (final time in [100.ms, 400.ms, 700.ms, 1.seconds, 1500.ms]) {
+        final onFrame = Animator.onFrame(time);
+        playing.jumpTo(const PresentationPosition(0, 1), time: onFrame);
+        expect(
+          playing.signals.read(_height),
+          _seek([slide], _height, stage: 1, time: onFrame, timing: timing),
+          reason: "Playing on and seeking from the start agree at $time",
+        );
+      }
+
+      final back =
+          Presentor(
+              signals: Signals(timing: timing),
+              slides: [slide],
+            )
+            ..nextStage()
+            ..nextStage()
+            ..nextStage();
+      addTearDown(back.dispose);
+      expect(
+        back.position.value,
+        const PresentationPosition(0, 1),
+        reason: "Next played the bent stage to its rest",
+      );
+      final forward = back.signals.read(_height);
+      expect(forward, greaterThan(0), reason: "The bent stage has moved");
+      back
+        ..nextStage()
+        ..previousStage();
+      expect(
+        back.position.value,
+        const PresentationPosition(0, 1),
+        reason: "Back went to the bent stage",
+      );
+      expect(
+        back.signals.read(_height),
+        forward,
+        reason: "Going back a stage shows the bent stage as it rested",
+      );
+      final rest = Playthrough([slide], timing: timing).steps(0)[1].duration;
+      expect(
+        _seek([slide], _height, stage: 1, time: rest, timing: timing),
+        forward,
+        reason: "Seeking to the rest of the bent stage shows the same world",
+      );
+    });
+
+    test("threads and loops started inside a bent beat keep steady time", () {
+      int roundsAt(Timing timing) {
+        final harness = AnimationHarness(timing: timing, (ref) sync* {
+          yield* ref.stage("liftoff", () sync* {
+            yield* ref.beat(
+              "climb",
+              1.seconds,
+              (time) => _Starting(
+                ref.loopScript(() sync* {
+                  yield* ref.waitFor(100.ms);
+                  ref.update(_rounds, (rounds) => rounds + 1);
+                }),
+                _climb(time),
+              ),
+              marks: {"arrive": 0.5},
+            );
+          });
+        })..run(550.ms, frame: Animator.frame);
+        return harness.read(_rounds);
+      }
+
+      expect(
+        roundsAt(
+          const Timing(
+            marks: {"liftoff/climb@arrive": Duration(milliseconds: 200)},
+          ),
+        ),
+        roundsAt(Timing.none),
+        reason: "A loop started in a bent beat counts rounds on steady time",
+      );
+      expect(roundsAt(Timing.none), 5, reason: "Five rounds fit in 550 ms");
+    });
+
+    test("a beat works as a choreographer outside the script", () {
+      final harness = AnimationHarness((ref) sync* {
+        yield ref.loop(
+          () => [
+            Beat(
+              "drop",
+              300.ms,
+              (time) => _height(1.0, time * 2, curve: Curves.linear),
+            ),
+            _speed(1.0, 100.ms, curve: Curves.linear),
+          ].sequence(),
+        );
+        yield* ref.waitForInput();
+      })..run(350.ms, frame: Animator.frame);
+      expect(
+        harness.read(_speed),
+        closeTo(0.5, 0.11),
+        reason: "The step after the beat starts at its end, not its body's",
+      );
+      expect(
+        harness.read(_height),
+        closeTo(350 / 600, 0.03),
+        reason: "The body plays on past the beat",
+      );
+      expect(
+        () => harness.run(2.seconds, frame: Animator.frame),
+        returnsNormally,
+        reason: "A beat in a thread without a scope has no key to repeat",
+      );
+    });
+  });
+
+  group("named loops", () {
+    test("loop rounds are scoped and counted", () {
+      final steps = _steps(
+        Launch((ref) sync* {
+          yield* ref.stage("liftoff", () sync* {
+            yield ref.loopScript("orbit", () sync* {
+              yield* ref.beat("lap", 100.ms, _climb);
+            }, 3);
+            yield* ref.waitFor(400.ms);
+          });
+        }),
+      );
+      expect(steps.single.beats.map((beat) => beat.key), [
+        "Launch/liftoff/orbit#1/lap",
+        "Launch/liftoff/orbit#2/lap",
+        "Launch/liftoff/orbit#3/lap",
+      ], reason: "Each round of a named loop is a scope of its own");
+      expect(steps.single.beats.map((beat) => beat.start), [
+        Duration.zero,
+        100.ms,
+        200.ms,
+      ], reason: "Each round's beat starts where the round before ended");
+    });
+
+    test("a named loop of choreographers scopes its rounds too", () {
+      final steps = _steps(
+        Launch((ref) sync* {
+          yield* ref.stage("liftoff", () sync* {
+            yield ref.loop("pulse", () => Beat("beat", 100.ms, _climb), 2);
+            yield* ref.waitFor(250.ms);
+          });
+        }),
+      );
+      expect(steps.single.beats.map((beat) => beat.key), [
+        "Launch/liftoff/pulse#1/beat",
+        "Launch/liftoff/pulse#2/beat",
+      ], reason: "A beat made by a round's choreographer gets the round scope");
+    });
+
+    test("a real duplicate beat throws while loop repeats are allowed", () {
+      expect(
+        () => _steps(
+          Launch((ref) sync* {
+            yield* ref.stage("liftoff", () sync* {
+              yield* ref.beat("climb", 100.ms, _climb);
+              yield* ref.beat("climb", 100.ms, _climb);
+            });
+          }),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            "message",
+            contains("Launch/liftoff/climb"),
+          ),
+        ),
+        reason: "Two beats of one name in one stage share a key",
+      );
+      expect(
+        () => _steps(
+          Launch((ref) sync* {
+            yield* ref.stage("liftoff", () sync* {
+              yield ref.loopScript("orbit", () sync* {
+                yield* ref.beat("lap", 100.ms, _climb);
+              }, 4);
+              yield* ref.waitFor(500.ms);
+            });
+          }),
+        ),
+        returnsNormally,
+        reason: "The rounds of a loop are not duplicates",
+      );
+    });
+  });
+
+  group("stage holds", () {
+    final slide = Launch((ref) sync* {
+      yield* ref.stage("liftoff", () sync* {
+        yield* ref.beat("climb", 1.seconds, _climb);
+      });
+      yield* ref.stage("orbit", () sync* {
+        yield* ref.waitFor(200.ms);
+      });
+    });
+
+    test("a stage hold from Timing places the next stage start on the "
+        "expected frame", () {
+      final steps = _steps(
+        slide,
+        timing: const Timing(
+          holds: {"Launch/liftoff": Duration(milliseconds: 1500)},
+        ),
+      );
+      expect(
+        steps.first.length,
+        Animator.onFrame(1500.ms),
+        reason: "The stage stays up for its hold, on the frame grid",
+      );
+      expect(
+        steps.last.start,
+        Animator.onFrame(1500.ms),
+        reason: "The next stage starts on the frame of the hold",
+      );
+      expect(
+        steps.first.hold,
+        1500.ms,
+        reason: "The step tells the hold it was given",
+      );
+
+      final short = _steps(
+        slide,
+        timing: const Timing(
+          holds: {"Launch/liftoff": Duration(milliseconds: 500)},
+        ),
+      );
+      expect(
+        short.last.start,
+        Animator.onFrame(1.seconds),
+        reason: "A hold shorter than the stage's motion presses at its rest",
+      );
+    });
+
+    test("without a hold the stage stays up for its rest", () {
+      final steps = _steps(slide);
+      expect(steps.first.hold, isNull, reason: "No hold was given");
+      expect(
+        steps.last.start,
+        Animator.onFrame(1.seconds),
+        reason: "Next is pressed as the stage comes to rest",
+      );
+    });
+  });
+
+  group("autoplay", () {
+    /// Ticks [presentor] a film frame at a time for [frames] frames.
+    void film(Presentor presentor, int frames) {
+      for (var frame = 0; frame <= frames; frame++) {
+        presentor.tick(_filmFrame * frame);
+      }
+    }
+
+    test("a stage held to land on a frame lands on that frame", () {
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", () sync* {});
+        yield* ref.stage("orbit", () sync* {});
+      });
+      final presentor = Presentor(
+        signals: Signals(
+          timing: const Timing(holds: {"Launch/liftoff": Duration(seconds: 1)}),
+        ),
+        slides: [slide],
+        autoplay: const Autoplay(loop: false),
+      );
+      addTearDown(presentor.dispose);
+      film(presentor, 59);
+      expect(
+        presentor.position.value,
+        PresentationPosition.start,
+        reason: "A frame before the hold the stage is still up",
+      );
+      film(presentor, 60);
+      expect(
+        presentor.position.value,
+        const PresentationPosition(0, 1),
+        reason: "The 60th frame of a film is the frame of a 1 second hold",
+      );
+    });
+
+    test("a planned stage does not drift a frame", () {
+      final slide = Launch((ref) sync* {
+        ref.plan(1.seconds);
+        yield* ref.waitForInput();
+        yield* ref.waitForInput();
+      });
+      final presentor = Presentor(
+        signals: Signals(),
+        slides: [slide],
+        autoplay: const Autoplay(loop: false),
+      );
+      addTearDown(presentor.dispose);
+      film(presentor, 60);
+      expect(
+        presentor.position.value,
+        const PresentationPosition(0, 1),
+        reason:
+            "Film frames are a microsecond short of the grid, which must "
+            "not push next a frame later",
+      );
+    });
+  });
+}
+
+Iterable<Performer> _none(AnimationRef ref) sync* {}
+
+/// Starts [thread] beside it, then plays [move].
+class _Starting extends Choreographer {
+  const _Starting(this.thread, this.move);
+
+  final PerformerFactory thread;
+  final Choreographer move;
+
+  @override
+  Performer generate(AnimationRef ref) => SequencePerformerFactory(
+    performers: [
+      MultiPerformer(performers: [thread]),
+      move.generate(ref),
+    ],
+  );
+}
