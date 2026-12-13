@@ -1,6 +1,6 @@
 {
-  ".": "0.1.2",
-  "packages/presentor_cli": "0.1.2",
-  "packages/presentor_launcher": "0.1.2",
-  "packages/presentor_test": "0.1.2"
+  ".": "0.1.3",
+  "packages/presentor_cli": "0.1.3",
+  "packages/presentor_launcher": "0.1.3",
+  "packages/presentor_test": "0.1.3"
 }

@@ -1,6 +1,6 @@
 name: presentor_cli
 description: "The presentor command: make a Presentor talks folder, then run, check and build its talks."
-version: 0.1.2
+version: 0.1.3
 homepage: https://github.com/gabber235/presentor
 repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_cli
 issue_tracker: https://github.com/gabber235/presentor/issues
