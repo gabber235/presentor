@@ -341,8 +341,12 @@ final $deck = Deck(
   slides: [
     const SplashScreenSlide(title: "$title", subtitle: "A first talk"),
     SectionSlide(title: "Getting started"),
-    ContentSlide(title: "Three steps", body: const _Steps()),
-    ContentSlide(title: "Slides in this talk", body: const _Count()),
+    ContentSlide(id: "steps", title: "Three steps", body: const _Steps()),
+    ContentSlide(
+      id: "count",
+      title: "Slides in this talk",
+      body: const _Count(),
+    ),
     ClosingSlide(title: "Thank you", subtitle: "Questions?"),
   ],
 );
