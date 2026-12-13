@@ -3,7 +3,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 class _TextSlide extends Slide {
-  const _TextSlide(this.text);
+  const _TextSlide(this.text) : super(id: text);
 
   final String text;
 
@@ -12,7 +12,7 @@ class _TextSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -29,10 +29,12 @@ class _StagedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.set(_stage, 0);
-    yield* ref.waitForInput();
-    ref.set(_stage, 1);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.set(_stage, 0);
+    });
+    yield* ref.stage("two", () sync* {
+      ref.set(_stage, 1);
+    });
   }
 }
 

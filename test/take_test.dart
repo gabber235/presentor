@@ -23,10 +23,12 @@ class _TweenSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
-    yield* ref.waitForInput();
-    yield* ref(_progress(2.0, 1.seconds, curve: Curves.linear));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
+    });
+    yield* ref.stage("two", () sync* {
+      yield* ref(_progress(2.0, 1.seconds, curve: Curves.linear));
+    });
   }
 }
 
@@ -49,15 +51,17 @@ class _LoopingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    _scriptStarts++;
-    yield ref.loopScript(() sync* {
-      yield* ref(_glow(1.0, 300.ms));
-      ref.set(_seed, random.nextDouble());
-      yield* ref(_glow(0.0, 170.ms));
+    yield* ref.stage("one", () sync* {
+      _scriptStarts++;
+      yield ref.loopScript("glow", () sync* {
+        yield* ref(_glow(1.0, 300.ms));
+        ref.set(_seed, random.nextDouble());
+        yield* ref(_glow(0.0, 170.ms));
+      });
     });
-    yield* ref.waitForInput();
-    yield* ref(_progress(1.0 + random.nextDouble(), 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("two", () sync* {
+      yield* ref(_progress(1.0 + random.nextDouble(), 1.seconds));
+    });
   }
 }
 

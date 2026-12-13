@@ -22,7 +22,7 @@ final _drum = BoxActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -33,21 +33,24 @@ class _Chapter extends Slide {
 /// Brings the drum on stage and starts its clock, then rests for 2 seconds
 /// before it waits.
 Iterable<Performer> _drumEnters(AnimationRef ref) sync* {
-  yield* ref(_drum.fadeIn(duration: Duration.zero));
-  ref.set(_clock.speed, 1.0);
-  yield* ref.waitFor(2.seconds);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(_drum.fadeIn(duration: Duration.zero));
+    ref.set(_clock.speed, 1.0);
+    yield* ref.waitFor(2.seconds);
+  });
 }
 
 Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.waitFor(2.seconds);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref.waitFor(2.seconds);
+  });
 }
 
 Iterable<Performer> _drumLeaves(AnimationRef ref) sync* {
-  yield* ref(_drum.leave(duration: Duration.zero));
-  yield* ref.waitFor(2.seconds);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(_drum.leave(duration: Duration.zero));
+    yield* ref.waitFor(2.seconds);
+  });
 }
 
 extension on Presentor {
@@ -62,7 +65,11 @@ extension on Presentor {
 }
 
 void main() {
-  const deck = [_Chapter(_drumEnters), _Chapter(_rests), _Chapter(_drumLeaves)];
+  const deck = [
+    _Chapter(_drumEnters, id: "drumEnters"),
+    _Chapter(_rests, id: "rests"),
+    _Chapter(_drumLeaves, id: "drumLeaves"),
+  ];
 
   Presentor present({PresentationPosition start = PresentationPosition.start}) {
     final presentor = Presentor(signals: Signals(), slides: deck, start: start);
@@ -151,10 +158,11 @@ void main() {
       signals: Signals(),
       slides: [
         _Chapter((ref) sync* {
-          yield* ref(prop.fadeIn(duration: 100.ms));
-          yield* ref(prop.leave(duration: 100.ms));
-          ref.set(_tempo, 7.0);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield* ref(prop.fadeIn(duration: 100.ms));
+            yield* ref(prop.leave(duration: 100.ms));
+            ref.set(_tempo, 7.0);
+          });
         }),
       ],
     );

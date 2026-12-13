@@ -24,8 +24,8 @@ void main() {
           signals: Signals(),
           slides: [
             ScriptSlide((ref) sync* {
-              yield* ref.waitForInput();
-              yield* ref.waitForInput();
+              yield* ref.stage("one", () sync* {});
+              yield* ref.stage("two", () sync* {});
             }),
           ],
         )..tick(Duration.zero);
@@ -337,7 +337,7 @@ void main() {
           testPresentor.currentSlideIndex,
           equals(0),
           reason:
-              "A slide without waitForInput must stay visible until the presenter moves on",
+              "A slide without stage blocks must stay visible until the presenter moves on",
         );
 
         testPresentor.nextStage();
@@ -357,7 +357,7 @@ void main() {
                 signals: signals,
                 slides: [
                   ScriptSlide((ref) sync* {
-                    yield* ref.waitForInput();
+                    yield* ref.stage("one", () sync* {});
                     yield* ref(value(1, 100.ms));
                   }),
                   TestSlide("Next Slide"),
@@ -545,14 +545,16 @@ void main() {
         deck = Presentor(
           signals: signals,
           slides: [
-            ScriptSlide((ref) sync* {
-              yield* ref(progress(1, Duration.zero));
-              yield* ref.waitForInput();
-              yield* ref(progress(2, Duration.zero));
-              yield* ref.waitForInput();
+            ScriptSlide(id: "progress", (ref) sync* {
+              yield* ref.stage("one", () sync* {
+                yield* ref(progress(1, Duration.zero));
+              });
+              yield* ref.stage("two", () sync* {
+                yield* ref(progress(2, Duration.zero));
+              });
             }),
-            ScriptSlide((ref) sync* {
-              yield* ref.waitForInput();
+            ScriptSlide(id: "after", (ref) sync* {
+              yield* ref.stage("one", () sync* {});
             }),
           ],
         )..tick(16.ms);
@@ -761,7 +763,7 @@ class FinishedSlide extends Slide {
 }
 
 class TestSlide extends Slide {
-  TestSlide(this.title);
+  TestSlide(this.title) : super(id: title);
 
   final String title;
 
@@ -804,7 +806,7 @@ class WaitingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 
   @override
@@ -812,7 +814,7 @@ class WaitingSlide extends Slide {
 }
 
 class ScriptSlide extends Slide {
-  ScriptSlide(this.script);
+  ScriptSlide(this.script, {super.id});
 
   final AnimationGenerator script;
 

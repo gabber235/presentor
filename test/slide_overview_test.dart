@@ -14,16 +14,18 @@ final _stages = [
 /// Shows `"slide 3 stage 1"` and the like over two stages, numbered from 1
 /// like the presenter types it.
 class _NumberedSlide extends Slide {
-  const _NumberedSlide(this.index);
+  const _NumberedSlide(this.index) : super(id: "slide_$index");
 
   final int index;
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.set(_stages[index], 0);
-    yield* ref.waitForInput();
-    ref.set(_stages[index], 1);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.set(_stages[index], 0);
+    });
+    yield* ref.stage("two", () sync* {
+      ref.set(_stages[index], 1);
+    });
   }
 
   @override

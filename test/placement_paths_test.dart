@@ -69,7 +69,7 @@ class _Lead extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -85,9 +85,10 @@ class _EmptyStart extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(_row.visibility([0, 1], 200.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      yield* ref(_row.visibility([0, 1], 200.ms));
+    });
   }
 }
 
@@ -108,8 +109,9 @@ class _TitleFirst extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_column.visibility([0, 1], 200.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_column.visibility([0, 1], 200.ms));
+    });
   }
 }
 
@@ -125,11 +127,13 @@ class _FilledWhenShown extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_filled.visibility([0], 100.ms));
-    yield* ref.waitForInput();
-    ref.set(_late, "1011 0100");
-    yield* ref(_filled.visibility([0, 1], 400.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_filled.visibility([0], 100.ms));
+    });
+    yield* ref.stage("two", () sync* {
+      ref.set(_late, "1011 0100");
+      yield* ref(_filled.visibility([0, 1], 400.ms));
+    });
   }
 }
 
@@ -142,8 +146,9 @@ class _ShowsAtOnce extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_atOnce.visibility([0, 1], 200.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_atOnce.visibility([0, 1], 200.ms));
+    });
   }
 }
 
@@ -181,9 +186,10 @@ class _AnchoredNote extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(_note.to(Place.beside(_rightAnchor), 200.ms, arc: true));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      yield* ref(_note.to(Place.beside(_rightAnchor), 200.ms, arc: true));
+    });
   }
 }
 
@@ -217,15 +223,17 @@ class _RewiredGraph extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_graph.visibility(_graph.nodes, duration: 200.ms));
-    yield* ref.waitForInput();
-    yield* ref(
-      _graph.rewire(
-        const GraphWiring(nodes: [0, 1, 2], edges: [(0, 2), (2, 1)], seed: 3),
-        200.ms,
-      ),
-    );
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_graph.visibility(_graph.nodes, duration: 200.ms));
+    });
+    yield* ref.stage("two", () sync* {
+      yield* ref(
+        _graph.rewire(
+          const GraphWiring(nodes: [0, 1, 2], edges: [(0, 2), (2, 1)], seed: 3),
+          200.ms,
+        ),
+      );
+    });
   }
 }
 
@@ -240,7 +248,7 @@ class _Next extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 

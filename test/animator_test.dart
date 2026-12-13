@@ -244,7 +244,7 @@ void main() {
     group("Stage Management", () {
       test("should advance stage when animation is waiting", () {
         final animator = Animator((ref) sync* {
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {});
           yield const EmptyPerformer();
         });
         ref = AnimationRef(
@@ -295,8 +295,9 @@ void main() {
       test("should go back to previous stage", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal, 10);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield TestFramePerformer(signal, 10);
+          });
           yield TestFramePerformer(signal, 20);
         });
         ref = AnimationRef(
@@ -339,7 +340,7 @@ void main() {
 
       test("should not go back from first stage", () {
         final animator = Animator((ref) sync* {
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {});
         });
         ref = AnimationRef(
           signals: signals,
@@ -368,8 +369,9 @@ void main() {
         signals.set(signal, 5);
 
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal, 10);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield TestFramePerformer(signal, 10);
+          });
           yield TestFramePerformer(signal, 20);
         });
         ref = AnimationRef(
@@ -400,10 +402,12 @@ void main() {
         signals.set(signal, 100);
 
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal, 10);
-          yield* ref.waitForInput();
-          yield TestFramePerformer(signal, 20);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield TestFramePerformer(signal, 10);
+          });
+          yield* ref.stage("two", () sync* {
+            yield TestFramePerformer(signal, 20);
+          });
           yield TestFramePerformer(signal, 30);
         });
         ref = AnimationRef(
@@ -471,8 +475,9 @@ void main() {
       test("should fast forward to waiting state", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal, 10);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield TestFramePerformer(signal, 10);
+          });
           yield TestFramePerformer(signal, 20);
         });
         ref = AnimationRef(
@@ -521,13 +526,14 @@ void main() {
         final beside = Signal.constant(0.0);
         Duration lengthAt(Duration frame) {
           final animator = Animator((ref) sync* {
-            for (var round = 0; round < 30; round++) {
-              yield SequencePerformerFactory(
-                performers: ref(beside(1, 300.ms)),
-              );
-              yield* ref(moving(1, 100.ms));
-            }
-            yield* ref.waitForInput();
+            yield* ref.stage("one", () sync* {
+              for (var round = 0; round < 30; round++) {
+                yield SequencePerformerFactory(
+                  performers: ref(beside(1, 300.ms)),
+                );
+                yield* ref(moving(1, 100.ms));
+              }
+            });
           });
           final local = Signals();
           return animator.finishStage(
@@ -550,13 +556,14 @@ void main() {
       test("a thread may start threads of its own", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield ref.loopScript("outer", () sync* {
-            yield ref.loopScript("inner", () sync* {
-              yield TestPerformerFactory([TestFramePerformer(signal, 7)]);
-            }, 1);
-            yield* ref.waitFor(10.ms);
-          }, 3);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield ref.loopScript("outer", () sync* {
+              yield ref.loopScript("inner", () sync* {
+                yield TestPerformerFactory([TestFramePerformer(signal, 7)]);
+              }, times: 1);
+              yield* ref.waitFor(10.ms);
+            }, times: 3);
+          });
         });
         ref = AnimationRef(
           signals: signals,
@@ -573,11 +580,12 @@ void main() {
       test("should execute performer factory", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestPerformerFactory([
-            TestFramePerformer(signal, 10),
-            TestFramePerformer(signal, 20),
-          ]);
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield TestPerformerFactory([
+              TestFramePerformer(signal, 10),
+              TestFramePerformer(signal, 20),
+            ]);
+          });
         });
         ref = AnimationRef(
           signals: signals,

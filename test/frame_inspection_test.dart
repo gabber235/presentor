@@ -41,11 +41,12 @@ class _Linked extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.all([
-      for (final actor in [_board, _a, _b])
-        actor.fadeIn(duration: Duration.zero),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref.all([
+        for (final actor in [_board, _a, _b])
+          actor.fadeIn(duration: Duration.zero),
+      ]);
+    });
   }
 }
 
@@ -62,7 +63,7 @@ class _Still extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 

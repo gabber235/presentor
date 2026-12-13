@@ -10,16 +10,18 @@ final _stage = Signal.constant(0, debugLabel: "ink stage");
 
 /// Shows its number and stage, over two stages.
 class _Slide extends Slide {
-  const _Slide(this.number);
+  const _Slide(this.number) : super(id: "slide_$number");
 
   final int number;
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.set(_stage, 0);
-    yield* ref.waitForInput();
-    ref.set(_stage, 1);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.set(_stage, 0);
+    });
+    yield* ref.stage("two", () sync* {
+      ref.set(_stage, 1);
+    });
   }
 
   @override

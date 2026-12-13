@@ -4,7 +4,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Named extends Slide {
-  const _Named(this.label, {this.plans = const []});
+  const _Named(this.label, {this.plans = const []}) : super(id: label);
 
   @override
   final String? label;
@@ -17,9 +17,10 @@ class _Named extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    for (final plan in plans) {
-      if (plan != null) ref.plan(plan);
-      yield* ref.waitForInput();
+    for (final (index, plan) in plans.indexed) {
+      yield* ref.stage("stage_${index + 1}", () sync* {
+        if (plan != null) ref.plan(plan);
+      });
     }
   }
 }

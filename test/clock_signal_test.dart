@@ -3,7 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -19,25 +19,28 @@ final _seen = Signal.constant(0.0, debugLabel: "seen");
 
 /// Starts the clock, lets it run for a second and waits with it running.
 Iterable<Performer> _starts(AnimationRef ref) sync* {
-  ref.set(_clock.speed, 1.0);
-  yield* ref.waitFor(1.seconds);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref.set(_clock.speed, 1.0);
+    yield* ref.waitFor(1.seconds);
+  });
 }
 
 /// Notes what the clock shows, then stops it half a second later.
 Iterable<Performer> _stops(AnimationRef ref) sync* {
-  ref.set(_seen, ref.read(_clock));
-  yield* ref.waitFor(500.ms);
-  ref.set(_clock.speed, 0.0);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref.set(_seen, ref.read(_clock));
+    yield* ref.waitFor(500.ms);
+    ref.set(_clock.speed, 0.0);
+  });
 }
 
 /// Waits until the clock has passed 3 seconds.
 Iterable<Performer> _waitsForThree(AnimationRef ref) sync* {
-  ref.set(_clock.speed, 2.0);
-  yield* ref.waitUntil(() => ref.read(_clock) >= 3);
-  ref.set(_clock.speed, 0.0);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref.set(_clock.speed, 2.0);
+    yield* ref.waitUntil(() => ref.read(_clock) >= 3);
+    ref.set(_clock.speed, 0.0);
+  });
 }
 
 extension on Presentor {
@@ -104,9 +107,13 @@ void main() {
   });
 
   test("a running clock keeps the presentation awake while it waits", () {
-    final presentor = present(const [_Chapter(_starts), _Chapter(_stops)])
-      ..tick(Duration.zero)
-      ..play(3.seconds);
+    final presentor =
+        present(const [
+            _Chapter(_starts, id: "starts"),
+            _Chapter(_stops, id: "stops"),
+          ])
+          ..tick(Duration.zero)
+          ..play(3.seconds);
 
     expect(presentor.position.value, PresentationPosition.start);
     expect(
@@ -133,7 +140,10 @@ void main() {
   });
 
   test("a jump lands on the clock as the play of the deck left it", () {
-    const slides = [_Chapter(_starts), _Chapter(_stops)];
+    const slides = [
+      _Chapter(_starts, id: "starts"),
+      _Chapter(_stops, id: "stops"),
+    ];
     final jumped = present(slides, start: const PresentationPosition(1));
 
     expect(
@@ -148,8 +158,10 @@ void main() {
   });
 
   test("a moment of a waiting stage shows the clock run on to it", () {
-    final presentor = present(const [_Chapter(_starts), _Chapter(_stops)])
-      ..jumpTo(PresentationPosition.start, time: 3.seconds);
+    final presentor = present(const [
+      _Chapter(_starts, id: "starts"),
+      _Chapter(_stops, id: "stops"),
+    ])..jumpTo(PresentationPosition.start, time: 3.seconds);
 
     expect(
       presentor.signals.read(_clock),
@@ -168,12 +180,16 @@ void main() {
   });
 
   test("going back puts the clock back", () {
-    final presentor = present(const [_Chapter(_starts), _Chapter(_stops)])
-      ..tick(Duration.zero)
-      ..play(10.seconds)
-      ..nextStage()
-      ..play(1.seconds)
-      ..previousSlide();
+    final presentor =
+        present(const [
+            _Chapter(_starts, id: "starts"),
+            _Chapter(_stops, id: "stops"),
+          ])
+          ..tick(Duration.zero)
+          ..play(10.seconds)
+          ..nextStage()
+          ..play(1.seconds)
+          ..previousSlide();
 
     expect(
       presentor.signals.read(_clock),
@@ -183,8 +199,9 @@ void main() {
   });
 
   test("a script waits until the world gets somewhere", () {
-    final presentor = present(const [_Chapter(_waitsForThree)])
-      ..jumpTo(PresentationPosition.start);
+    final presentor = present(const [
+      _Chapter(_waitsForThree, id: "waitsForThree"),
+    ])..jumpTo(PresentationPosition.start);
 
     expect(presentor.signals.read(_clock), closeTo(3, 0.04));
     expect(presentor.signals.read(_clock.speed), 0);

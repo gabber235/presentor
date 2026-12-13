@@ -9,23 +9,25 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 
 /// A loop whose rounds start a one second animation in the background, as
 /// a main script would, then wait half a second.
-LoopPerformerFactory _sender(AnimationRef ref) => ref.loopScript(() sync* {
-  ref
-    ..set(_rounds, ref.read(_rounds) + 1)
-    ..set(_progress, 0.0);
-  yield SequencePerformerFactory(
-    performers: ref(_progress(1, 1.seconds, curve: Curves.linear)),
-  );
-  yield* ref.waitFor(500.ms);
-});
+LoopPerformerFactory _sender(AnimationRef ref) =>
+    ref.loopScript("send", () sync* {
+      ref
+        ..set(_rounds, ref.read(_rounds) + 1)
+        ..set(_progress, 0.0);
+      yield SequencePerformerFactory(
+        performers: ref(_progress(1, 1.seconds, curve: Curves.linear)),
+      );
+      yield* ref.waitFor(500.ms);
+    });
 
 void main() {
   test("a loop's round plays on while what it started in the background "
       "plays", () {
     final harness =
         AnimationHarness((ref) sync* {
-            yield _sender(ref);
-            yield* ref.waitForInput();
+            yield* ref.stage("one", () sync* {
+              yield _sender(ref);
+            });
           })
           ..tick()
           ..run(1100.ms);
@@ -43,11 +45,13 @@ void main() {
     late LoopPerformerFactory loop;
     final harness =
         AnimationHarness((ref) sync* {
-            loop = _sender(ref);
-            yield loop;
-            yield* ref.waitForInput();
-            ref.cancel(loop);
-            yield* ref.waitForInput();
+            yield* ref.stage("one", () sync* {
+              loop = _sender(ref);
+              yield loop;
+            });
+            yield* ref.stage("two", () sync* {
+              ref.cancel(loop);
+            });
           })
           ..tick()
           ..run(300.ms);

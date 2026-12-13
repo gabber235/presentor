@@ -10,14 +10,16 @@ final _progress = Signal.constant(0.0, debugLabel: "progress");
 /// Moves progress to 1 over a second in the first stage and to 2 over two
 /// seconds in the second.
 Iterable<Performer> _twoStages(AnimationRef ref) sync* {
-  yield* ref(_progress(1, 1.seconds));
-  yield* ref.waitForInput();
-  yield* ref(_progress(2, 2.seconds));
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(_progress(1, 1.seconds));
+  });
+  yield* ref.stage("two", () sync* {
+    yield* ref(_progress(2, 2.seconds));
+  });
 }
 
 class _TwoStageSlide extends Slide {
-  const _TwoStageSlide();
+  const _TwoStageSlide({super.id});
 
   @override
   Iterable<Performer> animation(AnimationRef ref) => _twoStages(ref);
@@ -88,11 +90,12 @@ void main() {
     test("plays loops on past the moment the stage waits", () {
       final ticks = Signal.constant(0, debugLabel: "ticks");
       final harness = AnimationHarness((ref) sync* {
-        yield ref.loopScript(() sync* {
-          yield* ref.waitFor(100.ms);
-          ref.update(ticks, (count) => count + 1);
+        yield* ref.stage("one", () sync* {
+          yield ref.loopScript("tick", () sync* {
+            yield* ref.waitFor(100.ms);
+            ref.update(ticks, (count) => count + 1);
+          });
         });
-        yield* ref.waitForInput();
       });
 
       harness.animator.seek(harness.ref, stage: 0, time: 1.seconds);
@@ -156,7 +159,10 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: Presentation(
-            slides: [_TwoStageSlide(), _TwoStageSlide()],
+            slides: [
+              _TwoStageSlide(id: "first"),
+              _TwoStageSlide(id: "second"),
+            ],
             positionMemory: PositionMemory.none,
           ),
         ),

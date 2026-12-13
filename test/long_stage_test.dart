@@ -8,10 +8,12 @@ final _progress = Signal.constant(0.0, debugLabel: "progress");
 /// A first stage that animates for a minute and a half before it waits,
 /// and a short second stage.
 Iterable<Performer> _longFirstStage(AnimationRef ref) sync* {
-  yield* ref(_progress(1, 90.seconds));
-  yield* ref.waitForInput();
-  yield* ref(_progress(2, 1.seconds));
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(_progress(1, 90.seconds));
+  });
+  yield* ref.stage("two", () sync* {
+    yield* ref(_progress(2, 1.seconds));
+  });
 }
 
 void main() {

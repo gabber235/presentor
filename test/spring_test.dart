@@ -69,8 +69,9 @@ void main() {
     const duration = Duration(milliseconds: 800);
 
     Iterable<Performer> script(AnimationRef ref) sync* {
-      yield* ref(x(100, duration, curve: spring));
-      yield* ref.waitForInput();
+      yield* ref.stage("one", () sync* {
+        yield* ref(x(100, duration, curve: spring));
+      });
     }
 
     test("shows the same value at the same moment at any frame rate", () {

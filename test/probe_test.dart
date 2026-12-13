@@ -27,16 +27,18 @@ class _ProbedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
-    ref.set(_unnamed, 1.0);
-    yield* ref.waitForInput();
-    yield* ref.waitFor(500.ms);
-    ref.set(_lit, true);
-    yield ref.loopScript(() sync* {
-      yield* ref(_pulse(1.0, 200.ms));
-      yield* ref(_pulse(0.0, 200.ms));
+    yield* ref.stage("one", () sync* {
+      yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
+      ref.set(_unnamed, 1.0);
     });
-    yield* ref.waitForInput();
+    yield* ref.stage("two", () sync* {
+      yield* ref.waitFor(500.ms);
+      ref.set(_lit, true);
+      yield ref.loopScript("pulse", () sync* {
+        yield* ref(_pulse(1.0, 200.ms));
+        yield* ref(_pulse(0.0, 200.ms));
+      });
+    });
   }
 }
 
@@ -53,16 +55,19 @@ class _GlowingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield ref.loopScript(() sync* {
-      yield* ref(_glow(1.0, 300.ms));
-      yield* ref(_glow(0.0, 300.ms));
+    yield* ref.stage("one", () sync* {
+      yield ref.loopScript("glow", () sync* {
+        yield* ref(_glow(1.0, 300.ms));
+        yield* ref(_glow(0.0, 300.ms));
+      });
+      yield* ref.waitFor(200.ms);
     });
-    yield* ref.waitFor(200.ms);
-    yield* ref.waitForInput();
-    yield* ref.waitFor(200.ms);
-    yield* ref.waitForInput();
-    yield* ref.waitFor(200.ms);
-    yield* ref.waitForInput();
+    yield* ref.stage("two", () sync* {
+      yield* ref.waitFor(200.ms);
+    });
+    yield* ref.stage("three", () sync* {
+      yield* ref.waitFor(200.ms);
+    });
   }
 }
 
@@ -85,13 +90,15 @@ class _CornerSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitFor(300.ms);
-    yield* ref.waitForInput();
-    ref
-      ..set(_corners[0], 1)
-      ..set(_corners[1], 1);
-    yield* ref.waitFor(200.ms);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref.waitFor(300.ms);
+    });
+    yield* ref.stage("two", () sync* {
+      ref
+        ..set(_corners[0], 1)
+        ..set(_corners[1], 1);
+      yield* ref.waitFor(200.ms);
+    });
   }
 }
 
@@ -329,8 +336,9 @@ class _NeverSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitFor(100.ms);
-    ref.set(_never, 1.0);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref.waitFor(100.ms);
+      ref.set(_never, 1.0);
+    });
   }
 }

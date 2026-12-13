@@ -62,11 +62,12 @@ void main() {
     group("Branches played with $name", () {
       test("a timed sibling that ends does not step frames twice", () {
         final harness = AnimationHarness((ref) sync* {
-          yield* together(ref, [
-            Choreographer.wait(45.ms),
-            const _Frames(20),
-          ]).performers;
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield* together(ref, [
+              Choreographer.wait(45.ms),
+              const _Frames(20),
+            ]).performers;
+          });
         })..tick();
 
         expect(
@@ -80,17 +81,21 @@ void main() {
 
       test("a wait that another thread ends does not step frames twice", () {
         final harness = AnimationHarness((ref) sync* {
-          // A thread next to the script raises the flag after 50 ms, in
-          // its turn after the script's.
-          yield SequencePerformerFactory(
-            performers: () sync* {
-              yield* ref.waitFor(50.ms);
-              ref.set(_raised, 1);
-              yield* ref.waitFor(1.seconds);
-            }(),
-          );
-          yield* together(ref, const [_UntilRaised(), _Frames(20)]).performers;
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            // A thread next to the script raises the flag after 50 ms, in
+            // its turn after the script's.
+            yield SequencePerformerFactory(
+              performers: () sync* {
+                yield* ref.waitFor(50.ms);
+                ref.set(_raised, 1);
+                yield* ref.waitFor(1.seconds);
+              }(),
+            );
+            yield* together(ref, const [
+              _UntilRaised(),
+              _Frames(20),
+            ]).performers;
+          });
         })..tick();
 
         final perTick = harness.framesPerTick();

@@ -12,11 +12,12 @@ class _WorkBlockSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref.countdown(10.seconds, signal: signal);
-    yield* ref.waitFor(1.minutes);
-    yield* ref.waitForInput();
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      yield* ref.countdown(10.seconds, signal: signal);
+      yield* ref.waitFor(1.minutes);
+    });
+    yield* ref.stage("three", () sync* {});
   }
 
   @override
@@ -26,7 +27,7 @@ class _WorkBlockSlide extends Slide {
 class _PlainSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 
   @override

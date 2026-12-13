@@ -17,7 +17,7 @@ class _Still extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -38,7 +38,7 @@ class _TurnIn extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -66,8 +66,9 @@ class _SlideIn extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_left(100.0, 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_left(100.0, 1.seconds));
+    });
   }
 }
 
@@ -103,11 +104,13 @@ class _FlyingPast extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    // Over the label at every whole second, where the stage is looked at.
-    yield ref.loop(
-      () => _passing(800.0, 1.seconds, from: 30, curve: Curves.linear),
-    );
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      // Over the label at every whole second, where the stage is looked at.
+      yield ref.loop(
+        "pass",
+        () => _passing(800.0, 1.seconds, from: 30, curve: Curves.linear),
+      );
+    });
   }
 }
 
@@ -154,25 +157,27 @@ class _Flood extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(
-      [
-        for (final letter in _floodLetters)
-          letter.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
-    yield ref.loop(
-      () => [
-        for (final (index, letter) in _floodLetters.indexed)
-          [
-            letter.to(
-              _hub.shift(Offset.fromDirection(index * 1.0, 300)),
-              500.ms,
-            ),
-            letter.to(_hub, 500.ms),
-          ].sequence(),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(
+        [
+          for (final letter in _floodLetters)
+            letter.fadeIn(duration: Duration.zero),
+        ].all(),
+      );
+      yield ref.loop(
+        "flood",
+        () => [
+          for (final (index, letter) in _floodLetters.indexed)
+            [
+              letter.to(
+                _hub.shift(Offset.fromDirection(index * 1.0, 300)),
+                500.ms,
+              ),
+              letter.to(_hub, 500.ms),
+            ].sequence(),
+        ].all(),
+      );
+    });
   }
 }
 
@@ -207,8 +212,9 @@ class _Widening extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_width(1200.0, 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_width(1200.0, 1.seconds));
+    });
   }
 }
 
@@ -245,10 +251,12 @@ class _DriftingOverflow extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield ref.loop(
-      () => _drift(400.0, 700.ms, from: 100, curve: Curves.linear),
-    );
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield ref.loop(
+        "drift",
+        () => _drift(400.0, 700.ms, from: 100, curve: Curves.linear),
+      );
+    });
   }
 }
 
@@ -282,8 +290,9 @@ class _FadeIn extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_shown(1.0, 1.seconds, curve: Curves.linear));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_shown(1.0, 1.seconds, curve: Curves.linear));
+    });
   }
 }
 
@@ -320,8 +329,9 @@ class _Crossing extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(_across(1200.0, 1.seconds, curve: Curves.linear));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(_across(1200.0, 1.seconds, curve: Curves.linear));
+    });
   }
 }
 
@@ -359,9 +369,10 @@ class _GrowingQueue extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    ref.set(_queued, 3);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      ref.set(_queued, 3);
+    });
   }
 }
 

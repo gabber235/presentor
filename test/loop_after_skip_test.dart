@@ -12,13 +12,14 @@ class _BackgroundLoop {
   int rounds = 0;
 
   Iterable<Performer> script(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield ref.loop(() {
-      rounds++;
-      return _phase(1, 100.ms, from: 0, curve: Curves.linear);
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      yield ref.loop("phase", () {
+        rounds++;
+        return _phase(1, 100.ms, from: 0, curve: Curves.linear);
+      });
     });
-    yield* ref.waitForInput();
-    yield* ref.waitForInput();
+    yield* ref.stage("three", () sync* {});
   }
 }
 

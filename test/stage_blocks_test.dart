@@ -207,6 +207,49 @@ void main() {
         reason: "A slide's id is its class name by default",
       );
     });
+
+    test("a slide made with an id keys its stages by it", () {
+      final steps = _steps(
+        BulletPointSlide(id: "goals", title: "Goals", bullets: const ["One"]),
+      );
+      expect(
+        steps.single.key,
+        "goals/reveal",
+        reason: "A template takes an id and names its stage reveal",
+      );
+      final perClick = _steps(
+        BulletPointSlide(
+          id: "steps",
+          title: "Steps",
+          bullets: const ["One", "Two"],
+          reveal: Reveal.perClick,
+        ),
+      );
+      expect(
+        [for (final step in perClick) step.key],
+        ["steps/reveal_1", "steps/reveal_2"],
+        reason: "A reveal per click numbers a stage per element",
+      );
+    });
+
+    test("a deck with two slides of one id throws naming the class", () {
+      expect(
+        () => Playthrough(const [Launch(_none), Launch(_none)]),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            "message",
+            allOf(contains("both Launch"), contains("id")),
+          ),
+        ),
+        reason: "Two slides of one class would share their keys",
+      );
+      expect(
+        () => Playthrough([const Launch(_none), _Renamed(_none)]),
+        returnsNormally,
+        reason: "A slide with an id of its own is told apart",
+      );
+    });
   });
 
   group("beats", () {
@@ -435,7 +478,7 @@ void main() {
               "climb",
               1.seconds,
               (time) => _Starting(
-                ref.loopScript(() sync* {
+                ref.loopScript("count", () sync* {
                   yield* ref.waitFor(100.ms);
                   ref.update(_rounds, (rounds) => rounds + 1);
                 }),
@@ -460,19 +503,21 @@ void main() {
       expect(roundsAt(Timing.none), 5, reason: "Five rounds fit in 550 ms");
     });
 
-    test("a beat works as a choreographer outside the script", () {
+    test("a beat works as a choreographer in a loop", () {
       final harness = AnimationHarness((ref) sync* {
-        yield ref.loop(
-          () => [
-            Beat(
-              "drop",
-              300.ms,
-              (time) => _height(1.0, time * 2, curve: Curves.linear),
-            ),
-            _speed(1.0, 100.ms, curve: Curves.linear),
-          ].sequence(),
-        );
-        yield* ref.waitForInput();
+        yield* ref.stage("fall", () sync* {
+          yield ref.loop(
+            "bounce",
+            () => [
+              Beat(
+                "drop",
+                300.ms,
+                (time) => _height(1.0, time * 2, curve: Curves.linear),
+              ),
+              _speed(1.0, 100.ms, curve: Curves.linear),
+            ].sequence(),
+          );
+        });
       })..run(350.ms, frame: Animator.frame);
       expect(
         harness.read(_speed),
@@ -487,7 +532,7 @@ void main() {
       expect(
         () => harness.run(2.seconds, frame: Animator.frame),
         returnsNormally,
-        reason: "A beat in a thread without a scope has no key to repeat",
+        reason: "Each round of a named loop keys its beat anew",
       );
     });
   });
@@ -499,7 +544,7 @@ void main() {
           yield* ref.stage("liftoff", () sync* {
             yield ref.loopScript("orbit", () sync* {
               yield* ref.beat("lap", 100.ms, _climb);
-            }, 3);
+            }, times: 3);
             yield* ref.waitFor(400.ms);
           });
         }),
@@ -520,7 +565,11 @@ void main() {
       final steps = _steps(
         Launch((ref) sync* {
           yield* ref.stage("liftoff", () sync* {
-            yield ref.loop("pulse", () => Beat("beat", 100.ms, _climb), 2);
+            yield ref.loop(
+              "pulse",
+              () => Beat("beat", 100.ms, _climb),
+              times: 2,
+            );
             yield* ref.waitFor(250.ms);
           });
         }),
@@ -556,7 +605,7 @@ void main() {
             yield* ref.stage("liftoff", () sync* {
               yield ref.loopScript("orbit", () sync* {
                 yield* ref.beat("lap", 100.ms, _climb);
-              }, 4);
+              }, times: 4);
               yield* ref.waitFor(500.ms);
             });
           }),
@@ -662,9 +711,10 @@ void main() {
 
     test("a planned stage does not drift a frame", () {
       final slide = Launch((ref) sync* {
-        ref.plan(1.seconds);
-        yield* ref.waitForInput();
-        yield* ref.waitForInput();
+        yield* ref.stage("planned", () sync* {
+          ref.plan(1.seconds);
+        });
+        yield* ref.stage("next", () sync* {});
       });
       final presentor = Presentor(
         signals: Signals(),

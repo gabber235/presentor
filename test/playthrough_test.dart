@@ -3,7 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -20,37 +20,42 @@ final _dice = Signal.constant(0, debugLabel: "dice");
 
 /// Raises the height to 10 and waits, then to 20 while it leaves.
 Iterable<Performer> _raise(AnimationRef ref) sync* {
-  yield* ref(_height(10, 500.ms));
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(_height(10, 500.ms));
+  });
   yield* ref(_height(20, 500.ms));
 }
 
 /// Adds 5 to whatever height the chapter before left, in two stages.
 Iterable<Performer> _raiseFurther(AnimationRef ref) sync* {
-  ref.say("Higher still.");
-  yield* ref(_height(ref.read(_height) + 5, 300.ms));
-  yield* ref.waitForInput();
-  yield* ref(_height(ref.read(_height) + 5, 300.ms));
-  yield* ref.waitForInput();
+  yield* ref.stage("higher_still", () sync* {
+    ref.say("Higher still.");
+    yield* ref(_height(ref.read(_height) + 5, 300.ms));
+  });
+  yield* ref.stage("two", () sync* {
+    yield* ref(_height(ref.read(_height) + 5, 300.ms));
+  });
 }
 
 /// Counts a round every 100 ms next to a script that takes 450 ms.
 Iterable<Performer> _counts(AnimationRef ref) sync* {
-  yield ref.loopScript(() sync* {
-    yield* ref.waitFor(100.ms);
-    ref.update(_rounds, (rounds) => rounds + 1);
+  yield* ref.stage("one", () sync* {
+    yield ref.loopScript("round", () sync* {
+      yield* ref.waitFor(100.ms);
+      ref.update(_rounds, (rounds) => rounds + 1);
+    });
+    yield* ref.waitFor(450.ms);
   });
-  yield* ref.waitFor(450.ms);
-  yield* ref.waitForInput();
 }
 
 Iterable<Performer> _rolls(AnimationRef ref) sync* {
-  ref.set(_dice, random.nextInt(1 << 30));
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref.set(_dice, random.nextInt(1 << 30));
+  });
 }
 
 Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {});
 }
 
 extension on Presentor {
@@ -67,7 +72,11 @@ extension on Presentor {
 }
 
 void main() {
-  const deck = [_Chapter(_raise), _Chapter(_raiseFurther), _Chapter(_rests)];
+  const deck = [
+    _Chapter(_raise, id: "raise"),
+    _Chapter(_raiseFurther, id: "raiseFurther"),
+    _Chapter(_rests, id: "rests"),
+  ];
 
   Presentor present(
     List<Slide> slides, {
@@ -137,7 +146,10 @@ void main() {
       yield* _raiseFurther(ref);
     }
 
-    final slides = [const _Chapter(_raise), _Chapter(counted)];
+    final slides = [
+      const _Chapter(_raise, id: "raise"),
+      _Chapter(counted, id: "counted"),
+    ];
     final presentor = present(slides);
     presentor.playthrough.stageCount(1);
     final runsToPlayThrough = runs;
@@ -191,8 +203,10 @@ void main() {
   });
 
   test("a loop next to the script stands where the audience saw it", () {
-    final presentor = present(const [_Chapter(_counts), _Chapter(_rests)])
-      ..jumpTo(PresentationPosition.start);
+    final presentor = present(const [
+      _Chapter(_counts, id: "counts"),
+      _Chapter(_rests, id: "rests"),
+    ])..jumpTo(PresentationPosition.start);
     expect(
       presentor.signals.read(_rounds),
       4,
@@ -203,7 +217,10 @@ void main() {
   });
 
   test("a loop a script starts ends with its chapter", () {
-    final play = Playthrough(const [_Chapter(_counts), _Chapter(_rests)]);
+    final play = Playthrough(const [
+      _Chapter(_counts, id: "counts"),
+      _Chapter(_rests, id: "rests"),
+    ]);
     final atStart = play.worldAt(1)[_rounds]?.value;
 
     final presentor = present(play.slides, start: const PresentationPosition(1))
@@ -217,7 +234,10 @@ void main() {
   });
 
   test("a chapter makes the same random choices however it is reached", () {
-    const slides = [_Chapter(_rests), _Chapter(_rolls)];
+    const slides = [
+      _Chapter(_rests, id: "rests"),
+      _Chapter(_rolls, id: "rolls"),
+    ];
     final played = present(slides)
       ..tick(Duration.zero)
       ..tick(1.seconds)
@@ -235,7 +255,7 @@ void main() {
     final signals = Signals()..set(_height, 100.0);
     final presentor = Presentor(
       signals: signals,
-      slides: const [_Chapter(_raiseFurther)],
+      slides: const [_Chapter(_raiseFurther, id: "raiseFurther")],
     );
     addTearDown(presentor.dispose);
     presentor

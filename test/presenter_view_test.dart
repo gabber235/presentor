@@ -17,10 +17,12 @@ class _TwoStepSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.say("A frame starts at the left computer.");
-    yield* ref.waitForInput();
-    ref.say("The switch reads the MAC address.");
-    yield* ref.waitForInput();
+    yield* ref.stage("frame_starts_left", () sync* {
+      ref.say("A frame starts at the left computer.");
+    });
+    yield* ref.stage("switch_reads_mac", () sync* {
+      ref.say("The switch reads the MAC address.");
+    });
   }
 }
 
@@ -35,7 +37,7 @@ class _QuietSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -49,9 +51,10 @@ class _MovingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(_progress(10.0, 1000.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      yield* ref(_progress(10.0, 1000.ms));
+    });
   }
 }
 
@@ -79,12 +82,13 @@ class _RoomSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.all([
-      _room.to(_roomSlot.inside(ref.page), Duration.zero),
-      for (final actor in [_room, _anchor, _note])
-        actor.fadeIn(duration: Duration.zero),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref.all([
+        _room.to(_roomSlot.inside(ref.page), Duration.zero),
+        for (final actor in [_room, _anchor, _note])
+          actor.fadeIn(duration: Duration.zero),
+      ]);
+    });
   }
 }
 
@@ -96,12 +100,13 @@ class _TimedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    ref.say("A frame leaves the computer.");
-    yield* ref.waitFor(2.seconds);
-    ref.say("It reaches the switch.");
-    yield* ref.waitFor(1.seconds);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("frame_leaves_computer", () sync* {
+      ref.say("A frame leaves the computer.");
+      yield* ref.waitFor(2.seconds);
+      ref.say("It reaches the switch.");
+      yield* ref.waitFor(1.seconds);
+    });
   }
 }
 
@@ -116,10 +121,12 @@ class _PlannedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(10.seconds);
-    yield* ref.waitForInput();
-    ref.plan(20.seconds);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.plan(10.seconds);
+    });
+    yield* ref.stage("two", () sync* {
+      ref.plan(20.seconds);
+    });
   }
 }
 

@@ -203,9 +203,10 @@ void main() {
     test("keeps shown edges both wirings have and leaves new ones hidden", () {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(graph.visibility(graph.nodes.take(4)));
-        yield* ref(graph.rewire(_star, 500.ms));
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {
+          yield* ref(graph.visibility(graph.nodes.take(4)));
+          yield* ref(graph.rewire(_star, 500.ms));
+        });
         yield* ref(graph.visibility(graph.nodes.skip(1)));
       })..run(10.seconds);
 
@@ -233,9 +234,10 @@ void main() {
     test("going back a stage restores the wiring and its layout", () {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.waitForInput();
-        yield* ref(graph.rewire(_star, 500.ms));
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {});
+        yield* ref.stage("two", () sync* {
+          yield* ref(graph.rewire(_star, 500.ms));
+        });
       })..run(100.ms);
       harness.animator.nextStage(harness.ref);
       harness.run(1.seconds);
