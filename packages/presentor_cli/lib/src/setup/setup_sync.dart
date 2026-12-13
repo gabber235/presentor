@@ -1,8 +1,10 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
+import "package:presentor_cli/src/create/runner_icons.dart";
 import "package:presentor_cli/src/setup/agents.dart";
 import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
@@ -41,7 +43,8 @@ and replaced on every upgrade; put your own notes outside it.
   are listed in `.presentor/managed.json`. Change them only when needed:
   `presentor upgrade` replaces untouched ones and leaves a changed one
   alone with the new template next to it as `<file>.presentor-new` to
-  merge; delete that file once merged.
+  merge (an image is kept or replaced, not merged); delete that file once
+  done.
 
 | To | Run |
 | --- | --- |
@@ -55,10 +58,20 @@ and replaced on every upgrade; put your own notes outside it.
 | Write the skills for another agent | `presentor setup sync --agent <name>` |
 """;
 
-/// The runner files Presentor manages, by their path below the root.
-Map<String, String> get managedRunnerFiles => {
+/// The bytes of the runner files Presentor manages, by their path below the
+/// root: the native files of [runnerFiles] and the icons of [runnerIcons].
+Map<String, List<int>> get managedRunnerFiles => {
   for (final MapEntry(:key, :value) in runnerFiles.entries)
-    "${FolderTemplate.launcherFolder}/$key": value,
+    "${FolderTemplate.launcherFolder}/$key": utf8.encode(value),
+  for (final MapEntry(:key, :value) in bundledRunnerIcons.entries)
+    "${FolderTemplate.launcherFolder}/$key": base64.decode(value),
+};
+
+/// The hashes of Flutter's stock icons, which count as untouched, by their
+/// path below the root.
+Map<String, Set<String>> get _stockRunnerIcons => {
+  for (final MapEntry(:key, :value) in runnerIcons.entries)
+    "${FolderTemplate.launcherFolder}/$key": {value},
 };
 
 /// Whether [path] belongs to the managed runner files.
@@ -76,12 +89,25 @@ Map<String, String> skillFilesFor(Iterable<String> names) => {
 
 /// The decisions for the managed runner files of the folder at [root].
 List<ManagedChange> planRunnerFiles(String root, ManagedState state) =>
-    planManaged(root, managedRunnerFiles, state, owns: ownsRunnerFile);
+    planManaged(
+      root,
+      managedRunnerFiles,
+      state,
+      owns: ownsRunnerFile,
+      stock: _stockRunnerIcons,
+    );
 
 /// The decisions for the skill files of the folder at [root], for the
 /// agents of [state].
 List<ManagedChange> planSkillFiles(String root, ManagedState state) =>
-    planManaged(root, skillFilesFor(state.agents), state, owns: ownsSkillFile);
+    planManaged(
+      root,
+      skillFilesFor(
+        state.agents,
+      ).map((path, text) => MapEntry(path, utf8.encode(text))),
+      state,
+      owns: ownsSkillFile,
+    );
 
 /// What [syncSetup] did.
 class SetupReport {

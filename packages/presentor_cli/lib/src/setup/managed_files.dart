@@ -11,8 +11,8 @@ const stateFolder = ".presentor";
 /// template, for the person (or their agent) to merge.
 const proposalSuffix = ".presentor-new";
 
-/// The sha256 of [text] in hex.
-String hashOf(String text) => sha256.convert(utf8.encode(text)).toString();
+/// The sha256 of [bytes] in hex.
+String hashOf(List<int> bytes) => sha256.convert(bytes).toString();
 
 /// What Presentor knows of one file it manages.
 class ManagedRecord {
@@ -122,7 +122,9 @@ class ManagedDecision {
 /// [template] (`null` when the file is no longer part of Presentor), whose
 /// content hashes to [current] (`null` when missing), known by [record]
 /// (`null` when Presentor has no record), with or without a proposal next to
-/// it ([proposalExists]).
+/// it ([proposalExists]). [stock] holds the hashes of content that counts as
+/// untouched though Presentor did not write it, such as what `flutter
+/// create` makes.
 ///
 /// A file nobody changed follows the template; a changed one is never
 /// overwritten.
@@ -131,6 +133,7 @@ ManagedDecision decideManaged({
   required String? current,
   required ManagedRecord? record,
   required bool proposalExists,
+  Set<String> stock = const {},
 }) {
   if (template == null) {
     if (current == null) {
@@ -153,6 +156,12 @@ ManagedDecision decideManaged({
   if (current == template) {
     return ManagedDecision(
       ManagedOutcome.current,
+      ManagedRecord.fresh(template),
+    );
+  }
+  if (stock.contains(current)) {
+    return ManagedDecision(
+      ManagedOutcome.replaced,
       ManagedRecord.fresh(template),
     );
   }
@@ -262,8 +271,9 @@ class ManagedChange {
   /// The file's path below the folder's root.
   final String path;
 
-  /// The file's template, or `null` when it is no longer part of Presentor.
-  final String? template;
+  /// The bytes of the file's template, or `null` when it is no longer part
+  /// of Presentor.
+  final List<int>? template;
 
   /// What happens to it.
   final ManagedDecision decision;
@@ -273,13 +283,16 @@ class ManagedChange {
 }
 
 /// The decisions for every file of a group in the folder at [root]: each of
-/// [templates] (by path below the root), and every recorded file that
-/// [owns] claims for the group but that is no longer among them.
+/// [templates] (their bytes by path below the root), and every recorded
+/// file that [owns] claims for the group but that is no longer among them.
+/// [stock] holds, by path, the hashes of content that counts as untouched
+/// (see [decideManaged]).
 List<ManagedChange> planManaged(
   String root,
-  Map<String, String> templates,
+  Map<String, List<int>> templates,
   ManagedState state, {
   required bool Function(String path) owns,
+  Map<String, Set<String>> stock = const {},
 }) {
   final paths = {...templates.keys, ...state.files.keys.where(owns)}.toList()
     ..sort();
@@ -290,7 +303,7 @@ List<ManagedChange> planManaged(
         templates[path],
         decideManaged(
           template: switch (templates[path]) {
-            final text? => hashOf(text),
+            final bytes? => hashOf(bytes),
             null => null,
           },
           current: _hashOfFile(p.join(root, path)),
@@ -298,6 +311,7 @@ List<ManagedChange> planManaged(
           proposalExists: File(
             p.join(root, "$path$proposalSuffix"),
           ).existsSync(),
+          stock: stock[path] ?? const {},
         ),
       ),
   ];
@@ -318,11 +332,11 @@ void applyManaged(
       case ManagedOutcome.created || ManagedOutcome.replaced:
         file
           ..parent.createSync(recursive: true)
-          ..writeAsStringSync(change.template!);
+          ..writeAsBytesSync(change.template!);
       case ManagedOutcome.removed:
         if (file.existsSync()) file.deleteSync();
       case ManagedOutcome.needsMerge:
-        proposal.writeAsStringSync(change.template!);
+        proposal.writeAsBytesSync(change.template!);
       case ManagedOutcome.current ||
           ManagedOutcome.customised ||
           ManagedOutcome.released:
@@ -351,5 +365,5 @@ List<String> describeManaged(List<ManagedChange> changes) => [
 String? _hashOfFile(String path) {
   final file = File(path);
   if (!file.existsSync()) return null;
-  return hashOf(file.readAsStringSync());
+  return hashOf(file.readAsBytesSync());
 }

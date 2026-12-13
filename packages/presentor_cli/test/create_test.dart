@@ -3,7 +3,10 @@ import "dart:io";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
+import "package:presentor_cli/src/create/runner_icons.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/setup/managed_files.dart";
+import "package:presentor_cli/src/setup/setup_sync.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
@@ -387,6 +390,19 @@ void main() {
         reason: "paper is no background at all",
       );
     });
+  });
+
+  test("the launcher gets Presentor's icon, not Flutter's", () {
+    final files = managedRunnerFiles;
+    for (final MapEntry(key: path, value: stock) in runnerIcons.entries) {
+      final icon = files["${FolderTemplate.launcherFolder}/$path"];
+      expect(icon, isNotNull, reason: "Presentor manages $path");
+      expect(
+        hashOf(icon!),
+        isNot(stock),
+        reason: "$path is Presentor's icon, not the one flutter create makes",
+      );
+    }
   });
 
   test("runner files match the launcher of this repository", () {
