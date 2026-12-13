@@ -312,6 +312,7 @@ void main() {
           "presentor_launcher",
           "presentor_test",
           "presentor_cli",
+          "presentor_studio",
         ]),
         reason:
             "the packages depend on each other by version, so each must "
