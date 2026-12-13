@@ -196,7 +196,7 @@ final codeCardSide = () {
 
 /// The part of the code, in [codeDesign] units, that the code card closes
 /// in on in scene 3: the line that sets the planet's spin.
-const spinLineView = Rect.fromLTWH(0, 241.5, 600, 43.5);
+const spinLineView = Rect.fromLTWH(0, 241.5, 612, 43.5);
 
 /// How far the code card has closed in on [spinLineView], from 0 to 1.
 final codeFocus = Signal.constant(0.0, debugLabel: "code focus");

@@ -667,13 +667,13 @@ const talkCode = """
 class DaySlide extends Slide {
   @override
   String get heading => "Day";
-
   @override
   Iterable<Performer> animation(ref) sync* {
-    ref.set(planet.spin, 1);
-    yield* ref(planet.enter(Entrance.pop));
-    yield* ref(sun.to(overPlanet, 900.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("day", () sync* {
+      ref.set(planet.spin, 1);
+      yield* ref(planet.enter());
+      yield* ref(sun.to(overhead, 900.ms));
+    });
   }
 }""";
 
