@@ -1,5 +1,6 @@
 import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
+import "package:presentor/src/core/slide.dart";
 import "package:presentor/src/platform/files.dart";
 
 /// A place in a presentation: a slide and a stage within that slide.
@@ -45,22 +46,23 @@ class PresentationPosition {
   /// Where to continue after the slide list changed from [before] to [after]
   /// during a hot reload.
   ///
-  /// Stays on the same kind of slide when it is still there, picking the one
-  /// closest to where it was, and keeps the stage. When that slide was
-  /// removed, it shows the slide now at the same index from its first stage.
+  /// Stays on the same slide, the one with the same id ([Slide.id]), when
+  /// it is still there, picking the one closest to where it was, and keeps
+  /// the stage. When that slide was removed, it shows the slide now at the
+  /// same index from its first stage.
   PresentationPosition afterSlidesChanged(
-    List<Object> before,
-    List<Object> after,
+    List<Slide> before,
+    List<Slide> after,
   ) {
     final last = after.length - 1;
     if (slide >= before.length) {
       return PresentationPosition(slide.clamp(0, last));
     }
 
-    final type = before[slide].runtimeType;
+    final id = before[slide].id;
     final closest = minBy([
       for (final (index, candidate) in after.indexed)
-        if (candidate.runtimeType == type) index,
+        if (candidate.id == id) index,
     ], (index) => (index - slide).abs());
     if (closest == null) return PresentationPosition(slide.clamp(0, last));
     return PresentationPosition(closest, stage);

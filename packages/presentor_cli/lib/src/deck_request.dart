@@ -81,7 +81,7 @@ enum DeckOption {
   /// Picks which slides to look at.
   slide(
     '3 | 3,5 | 3..5 | "head drop"',
-    "slides, from 1, or by label or type (default: all)",
+    "slides, from 1, or by label or id (default: all)",
   ),
 
   /// Picks which stages to look at.

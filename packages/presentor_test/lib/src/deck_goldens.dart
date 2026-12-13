@@ -9,8 +9,9 @@ extension DeckGoldens on Deck {
   /// slide at its last stage, or at every stage when [stages] is set, with a
   /// PNG in [directory], relative to the test file.
   ///
-  /// Every image is named after the slide index, the slide type and the
-  /// stage, such as `03_problem_gap_slide_2.png`. Slides are drawn light;
+  /// Every image is named after the slide index, the slide's id
+  /// ([Slide.id], its class name unless it has an id of its own) and the
+  /// stage, such as `03_problem_gap_slide_2.png` ([goldenName]). Slides are drawn light;
   /// with [dark] each slide is also drawn dark at its last stage, named like
   /// `03_problem_gap_slide_dark.png`. Slides are shown with
   /// [buildSlide] at [canvasSize], drawn at [scale] to keep the files small,
@@ -19,7 +20,7 @@ extension DeckGoldens on Deck {
   /// seeded, as [DeckStills.repeatable] does, so every run draws the same
   /// image.
   ///
-  /// Slides whose type is a key of [skip] get a skipped test that names the
+  /// Slides whose id is a key of [skip] get a skipped test that names the
   /// reason, for slides that differ on every run. A layout overflow does not
   /// fail the test, since the image shows it and lint reports it as an
   /// `overflow` problem.
@@ -30,17 +31,17 @@ extension DeckGoldens on Deck {
     bool stages = false,
     double scale = 0.5,
     bool dark = true,
-    Map<Type, String> skip = const {},
+    Map<String, String> skip = const {},
     DateTime? now,
   }) {
     final fixedNow = now ?? Take.now;
     for (final (index, slide) in slides.indexed) {
-      final type = slide.runtimeType;
-      final name = "${index.toString().padLeft(2, "0")}_${type.snakeCase}";
-      final reason = skip[type];
+      final id = slide.id;
+      final name = goldenName(index, slide);
+      final reason = skip[id];
       final skipped = reason == null ? "" : ": $reason";
       testWidgets(
-        "$title slide $index ($type)$skipped",
+        "$title slide $index ($id)$skipped",
         skip: reason != null,
         (tester) => tester.compareGoldens(
           this,
@@ -53,7 +54,7 @@ extension DeckGoldens on Deck {
       );
       if (!dark) continue;
       testWidgets(
-        "$title slide $index ($type) dark$skipped",
+        "$title slide $index ($id) dark$skipped",
         skip: reason != null,
         (tester) => tester.compareGoldens(
           this,
@@ -69,14 +70,20 @@ extension DeckGoldens on Deck {
   }
 }
 
-extension on Type {
-  String get snakeCase => toString()
-      .replaceAllMapped(
-        RegExp("(?<=[a-z0-9])([A-Z])|(?<=[A-Z])([A-Z])(?=[a-z])"),
-        (match) => "_${match[0]}",
-      )
-      .toLowerCase();
-}
+/// The name of the golden images of [slide] at [index] in its deck: the
+/// index and the slide's id in snake case, such as `03_problem_gap_slide`
+/// for a `ProblemGapSlide` or `03_goals` for a slide with the id `goals`.
+/// Characters a file name should not hold become `_`.
+String goldenName(int index, Slide slide) =>
+    "${index.toString().padLeft(2, "0")}_${_snakeCase(slide.id)}";
+
+String _snakeCase(String id) => id
+    .replaceAllMapped(
+      RegExp("(?<=[a-z0-9])([A-Z])|(?<=[A-Z])([A-Z])(?=[a-z])"),
+      (match) => "_${match[0]}",
+    )
+    .toLowerCase()
+    .replaceAll(RegExp("[^a-z0-9_]"), "_");
 
 extension on WidgetTester {
   /// Compares slide [index] of [deck] with `$path.png`, or with

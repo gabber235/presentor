@@ -200,10 +200,10 @@ void main() {
       expect(
         position.afterSlidesChanged(
           [a, b],
-          [_OtherSlide(), _StagedSlide("new"), b],
+          [_OtherSlide(id: "new"), _StagedSlide("a"), b],
         ),
         equals(const PresentationPosition(1, 2)),
-        reason: "The same kind of slide should be found at its new index",
+        reason: "The slide with the same id should be found at its new index",
       );
     });
 
@@ -213,6 +213,19 @@ void main() {
         position.afterSlidesChanged([b, b, a, b], [a, b, b, a, b]),
         equals(const PresentationPosition(3, 1)),
         reason: "With several matches the closest one should win",
+      );
+    });
+
+    test("follows a slide under another id, not another of its class", () {
+      final first = b.withId("first");
+      final second = b.withId("second");
+      expect(
+        const PresentationPosition(
+          1,
+          1,
+        ).afterSlidesChanged([first, second], [second, first]),
+        equals(const PresentationPosition(0, 1)),
+        reason: "Slides played under other ids are told apart by their ids",
       );
     });
 
@@ -329,7 +342,7 @@ void main() {
         reason: "Setup: the deck should be on the last stage of the slide",
       );
 
-      final reloaded = _StagedSlide("reloaded");
+      final reloaded = _StagedSlide("edited");
       tester.binding.reassembleApplication().ignore();
       await tester.pumpWidget(
         deck([_OtherSlide(id: "inserted"), _OtherSlide(), reloaded]),
@@ -337,14 +350,14 @@ void main() {
       await tester.pump();
 
       expect(
-        find.text("reloaded 2"),
+        find.text("edited 2"),
         findsOneWidget,
         reason: "After a hot reload the new slide should show the same stage",
       );
 
       await tester.pressKey(LogicalKeyboardKey.arrowLeft);
       expect(
-        find.text("reloaded 1"),
+        find.text("edited 1"),
         findsOneWidget,
         reason: "Going back after a hot reload should rewind normally",
       );

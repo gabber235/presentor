@@ -788,7 +788,7 @@ class Animator {
     final page = this.page;
     final where = page == null
         ? "an animation"
-        : "slide ${page.index + 1} (${page.slide.runtimeType})";
+        : "slide ${page.index + 1} (${page.slide.id})";
     final key = thread?.key;
     final who = switch (key) {
       null => "the script",

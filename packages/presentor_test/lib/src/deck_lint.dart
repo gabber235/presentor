@@ -15,18 +15,15 @@ extension DeckLint on Deck {
   void testLintAtRest() {
     for (final brightness in Brightness.values) {
       for (final (index, slide) in slides.indexed) {
-        testWidgets(
-          "slide ${index + 1} (${slide.runtimeType}) has no lint problems "
-          "at rest, ${brightness.name}",
-          (tester) async {
-            final take = await tester.take(this, index, brightness: brightness);
-            final problems = [
-              for (final finding in await take.lint())
-                if (finding.level == LintLevel.problem) finding,
-            ];
-            expect(problems, isEmpty);
-          },
-        );
+        testWidgets("slide ${index + 1} (${slide.id}) has no lint problems "
+            "at rest, ${brightness.name}", (tester) async {
+          final take = await tester.take(this, index, brightness: brightness);
+          final problems = [
+            for (final finding in await take.lint())
+              if (finding.level == LintLevel.problem) finding,
+          ];
+          expect(problems, isEmpty);
+        });
       }
     }
   }
