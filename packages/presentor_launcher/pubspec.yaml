@@ -2,7 +2,7 @@ name: presentor_launcher
 description: >-
   The launcher app of a Presentor talks folder: a picker with every talk, the
   presenter stage and handout export.
-version: 0.1.1
+version: 0.1.2
 homepage: https://github.com/gabber235/presentor
 repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_launcher
 issue_tracker: https://github.com/gabber235/presentor/issues
