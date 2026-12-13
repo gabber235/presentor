@@ -36,7 +36,6 @@ export "src/animation/performers/stage.dart";
 export "src/animation/performers/staggered.dart";
 export "src/animation/performers/tween.dart";
 export "src/animation/performers/wait_for.dart";
-export "src/animation/performers/wait_for_input.dart";
 export "src/animation/playthrough.dart";
 export "src/animation/slide_script.dart";
 export "src/animation/spring.dart";

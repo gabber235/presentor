@@ -102,8 +102,8 @@ class ScriptStep {
   final Duration duration;
 
   /// The key of the stage, such as `Launch/liftoff`, for a stage made with
-  /// [StageExtension.stage], or `null` for one that ends in a bare
-  /// [WaitForInputExtension.waitForInput].
+  /// [StageExtension.stage], or `null` for the stage a script without
+  /// stage blocks stays up in.
   final String? key;
 
   /// When the press that started this stage came, from the start of the

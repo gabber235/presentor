@@ -18,6 +18,7 @@ Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` packag
 ## Write slides this way
 
 - **Words and motion together.** Every step pairs one `ref.say("...")` with the change on screen that shows it. Put `ref.plan(...)` once per stage and mark callbacks with `ref.plant` and `ref.payOff`.
+- **Every stage is a named block.** Write each click as `yield* ref.stage("name", () sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. What plays after the last block, such as a slide leaving, stays outside. Name every loop (`ref.loop("pulse", build, times: 3)`), and give two slides of one class in a deck an `id` each.
 - **What flows between slides is an actor.** Make it `enter()`, move it in later slides, make it `leave`. What it keeps doing between clicks is its `behaviour`; never restart the same loop in every slide.
 - **Place actors in slots, not rects.** The page keeps room with `SlotBox`; the script names the slot. Use `Place.rect` only when no page lays out room for the actor (a deck played on one stage with no pages). Never measure a rect for something a page can lay out.
 - **Strike poses, not progress signals.** Declare a stage's `Pose`s once and go to one with `yield* ref(resting(900.ms))`.
@@ -309,6 +310,61 @@ const migrationNotes = <String, String>{
   "0.1.2": r'''
 ''',
   "0.1.3": r'''
+''',
+  "1.0.0": r'''
+Presentor 1.0.0 names every stage. The old input wait that ended a stage is gone (the method on `ref` whose name ends in `ForInput`; find each call with a search for `ForInput()`): each stage of a script is now a stage block with a name, every loop has a name, and two slides of one class in a deck need an id each. Move every talk over before you run it; the analyzer points at each place that needs a change. "Stages and beats" in the guide (`doc/guide.md` of the `presentor` package) explains the new API.
+
+### Stage blocks
+
+A stage used to be what a script played up to its next call of the old input wait. Wrap what plays before each wait in a stage block and drop the wait:
+
+```dart
+// Before, the last line being the old input wait
+ref.say("A frame starts at the left computer.");
+yield* ref(message.enter(Entrance.pop));
+yield* ref.waitFor...Input();
+
+// After
+yield* ref.stage("frame", () sync* {
+  ref.say("A frame starts at the left computer.");
+  yield* ref(message.enter(Entrance.pop));
+});
+```
+
+- **Name every stage.** A short name in lower case, words joined by `_`, in the language of the talk, that says what the stage shows; take it from the stage's `ref.say` where there is one. Names are unique within their slide and say what the stage shows, not where it stands.
+- **One block per wait.** A wait at the very start of a script becomes an empty block: `yield* ref.stage("title", () sync* {});`.
+- **What plays after the last wait stays outside** the blocks, as it was: it plays when the presenter presses next on the last stage, such as a slide leaving.
+- **Locals that cross stages** move above the first block, when they only name something (`final queue = uplinkQueue;`, a helper function). A value read at a moment of a stage and used in a later one becomes `late final` above the first block and is assigned where it was read, so it is still read at that moment.
+- **Blocks stay at the top of the script.** A Dart `for` over the stages is fine (`for (final step in steps) yield* ref.stage(step.name, ...)`); a block inside another block or inside a loop throws.
+- **Helpers that played stages** (a function that yielded waits) now yield stage blocks themselves; call them at the top of the script, not inside a block.
+- **Templates and `ref.revealEach`** make their own stage blocks: drop the old input wait that followed `reveal.play(...)` or `Reveal.staggered.play(...)` in a slide of your own. Their stages are named `reveal`, `reveal_1`, `reveal_2` (one per click) and `item_1`, `item_2`; pass `name:` to change that.
+
+Stage counts, notes, plans and timing stay as they were. Check with `presentor deck list <talk>` and `presentor deck script <talk>` before and after: the same stages, notes and plans.
+
+### Named loops
+
+`ref.loop` and `ref.loopScript` take a name first, and the number of rounds as `times:`:
+
+```dart
+// Before
+yield ref.loop(() => glow.pulse(400.ms));
+yield ref.loopScript(() sync* { ... }, 3);
+
+// After
+yield ref.loop("pulse", () => glow.pulse(400.ms));
+yield ref.loopScript("orbit", () sync* { ... }, times: 3);
+```
+
+Name the loop for what it does, unique among the loops of its stage.
+
+### Slide ids
+
+Every key of a slide starts with its `id`, by default its class name. A deck with two slides of one class now throws an `ArgumentError` that names the class. Give each of them an id of its own:
+
+- a template takes `id:`, such as `BulletPointSlide(id: "goals", title: ...)`;
+- a slide class of your own forwards it, as in `const LessonSlide({super.id})`, or sets one from what tells its slides apart: `const LessonSlide(this.topic) : super(id: topic);`.
+
+Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `ForInput()`: no call should be left.
 ''',
 };
 
