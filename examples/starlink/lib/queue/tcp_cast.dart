@@ -319,6 +319,7 @@ class BbrSender extends TcpSender {
       bool changed() => ref.read(queue.traffic) != traffic;
       if (traffic is Flooding && traffic.flows.contains(flow)) {
         final probing = ref.loop(
+          "probe",
           () => [
             dial(_bbrHigh, 1300.ms, curve: Curves.easeInOutSine),
             dial(_bbrLow, 1300.ms, curve: Curves.easeInOutSine),

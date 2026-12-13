@@ -45,51 +45,55 @@ class PacketPathSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 10));
-    ref.say("So let's follow a packet from that house.");
-    // The view pulls back from exactly where scene 2's drift left it.
-    ref
-      ..set(pathEntry, ref.read(flightTime))
-      ..set(pathTime, ref.read(flightTime))
-      ..set(pathApproach, ref.read(flightApproach))
-      ..set(flightTime.speed, 0.0)
-      ..set(pathTime.speed, 1.0)
-      ..set(pathFlow.speed, 1.0);
+    yield* ref.stage("follow_packet", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say("So let's follow a packet from that house.");
+      // The view pulls back from exactly where scene 2's drift left it.
+      ref
+        ..set(pathEntry, ref.read(flightTime))
+        ..set(pathTime, ref.read(flightTime))
+        ..set(pathApproach, ref.read(flightApproach))
+        ..set(flightTime.speed, 0.0)
+        ..set(pathTime.speed, 1.0)
+        ..set(pathFlow.speed, 1.0);
 
-    yield* ref(pathOpen(1, 2400.ms, curve: Curves.easeInOutCubic));
-    yield* ref.waitForInput();
+      yield* ref(pathOpen(1, 2400.ms, curve: Curves.easeInOutCubic));
+    });
 
-    ref.plan(const Duration(seconds: 17));
-    ref.say(
-      "When you upload something, your packet leaves the laptop and first waits in a queue inside the dish. Only then does it go up.",
-    );
+    yield* ref.stage("upload", () sync* {
+      ref.plan(const Duration(seconds: 17));
+      ref.say(
+        "When you upload something, your packet leaves the laptop and first waits in a queue inside the dish. Only then does it go up.",
+      );
 
-    yield* ref(pathUpload(1, 900.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+      yield* ref(pathUpload(1, 900.ms, curve: Curves.easeOut));
+    });
 
-    ref.plan(const Duration(seconds: 17));
-    ref.say(
-      "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
-    );
+    yield* ref.stage("download", () sync* {
+      ref.plan(const Duration(seconds: 17));
+      ref.say(
+        "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
+      );
 
-    yield* ref(pathDownload(1, 900.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+      yield* ref(pathDownload(1, 900.ms, curve: Curves.easeOut));
+    });
 
-    ref.plan(const Duration(seconds: 14));
-    ref.say(
-      "So there are two places where your packets wait. And that's where this whole talk happens.",
-    );
+    yield* ref.stage("two_queues", () sync* {
+      ref.plan(const Duration(seconds: 14));
+      ref.say(
+        "So there are two places where your packets wait. And that's where this whole talk happens.",
+      );
 
-    yield* ref(
-      [
-        pathFocus(1, 800.ms, curve: Curves.easeInOut),
+      yield* ref(
         [
-          pathPulse(1, 300.ms, curve: Curves.easeOut),
-          pathPulse(0, 500.ms, curve: Curves.easeIn),
-        ].sequence(),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+          pathFocus(1, 800.ms, curve: Curves.easeInOut),
+          [
+            pathPulse(1, 300.ms, curve: Curves.easeOut),
+            pathPulse(0, 500.ms, curve: Curves.easeIn),
+          ].sequence(),
+        ].all(),
+      );
+    });
   }
 
   @override

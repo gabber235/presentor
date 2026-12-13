@@ -48,73 +48,82 @@ class FlightSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 9));
-    ref.say(
-      "Since September, Korean Air flights have been getting free Wi-Fi from Starlink.",
-    );
-    ref.set(flightTime.speed, 1.0);
+    yield* ref.stage("free_wifi", () sync* {
+      ref.plan(const Duration(seconds: 9));
+      ref.say(
+        "Since September, Korean Air flights have been getting free Wi-Fi from Starlink.",
+      );
+      ref.set(flightTime.speed, 1.0);
 
-    ref.set(flightDive, 0.0);
-    yield* ref(
-      [
-        flightDive(1, 2400.ms, curve: Curves.linear),
-        flightPlane(1, 2400.ms, curve: Curves.easeInOutCubic).delayed(1000.ms),
-      ].all(),
-    );
-    // The title's planet kept turning while the camera dived into it.
-    ref.set(skyTime.speed, 0.0);
-    yield* ref.waitForInput();
+      ref.set(flightDive, 0.0);
+      yield* ref(
+        [
+          flightDive(1, 2400.ms, curve: Curves.linear),
+          flightPlane(
+            1,
+            2400.ms,
+            curve: Curves.easeInOutCubic,
+          ).delayed(1000.ms),
+        ].all(),
+      );
+      // The title's planet kept turning while the camera dived into it.
+      ref.set(skyTime.speed, 0.0);
+    });
 
-    ref.plan(const Duration(seconds: 8));
-    ref.say("That Wi-Fi comes from a satellite about 500 kilometres up.");
+    yield* ref.stage("satellite", () sync* {
+      ref.plan(const Duration(seconds: 8));
+      ref.say("That Wi-Fi comes from a satellite about 500 kilometres up.");
 
-    yield* ref(
-      [
-        flightSatellite(1, 1800.ms, curve: Curves.easeOutCubic),
-        flightGlow(1, 500.ms, curve: Curves.easeOut),
-      ].all(),
-    );
-    yield* ref(flightUplink(1, 600.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+      yield* ref(
+        [
+          flightSatellite(1, 1800.ms, curve: Curves.easeOutCubic),
+          flightGlow(1, 500.ms, curve: Curves.easeOut),
+        ].all(),
+      );
+      yield* ref(flightUplink(1, 600.ms, curve: Curves.easeOut));
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "The satellite relays your traffic down to a ground station, and from there out to the Internet.",
-    );
+    yield* ref.stage("ground_station", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "The satellite relays your traffic down to a ground station, and from there out to the Internet.",
+      );
 
-    yield* ref(flightDownlink(1, 700.ms, curve: Curves.easeOut));
-    yield* ref(flightInternet(1, 600.ms, curve: Curves.easeOut));
-    yield* ref.waitForInput();
+      yield* ref(flightDownlink(1, 700.ms, curve: Curves.easeOut));
+      yield* ref(flightInternet(1, 600.ms, curve: Curves.easeOut));
+    });
 
-    ref.plan(const Duration(seconds: 13));
-    ref.say(
-      "That same network serves over 13 million subscribers: homes, ships, and, starting this year, emergency links for Kepco, Korea's power company.",
-    );
+    yield* ref.stage("subscribers", () sync* {
+      ref.plan(const Duration(seconds: 13));
+      ref.say(
+        "That same network serves over 13 million subscribers: homes, ships, and, starting this year, emergency links for Kepco, Korea's power company.",
+      );
 
-    yield* ref(
-      [
-        flightZoom(1, 1600.ms, curve: Curves.easeInOutCubic),
-        flightFleet(1, 2000.ms, curve: Curves.easeOutCubic),
-      ].all(),
-    );
-    for (final part in [flightHouse, flightShip, flightOffice]) {
-      yield* ref(part(1, 600.ms, curve: Curves.easeOut));
-    }
-    yield* ref.waitForInput();
+      yield* ref(
+        [
+          flightZoom(1, 1600.ms, curve: Curves.easeInOutCubic),
+          flightFleet(1, 2000.ms, curve: Curves.easeOutCubic),
+        ].all(),
+      );
+      for (final part in [flightHouse, flightShip, flightOffice]) {
+        yield* ref(part(1, 600.ms, curve: Curves.easeOut));
+      }
+    });
 
-    ref.plan(const Duration(seconds: 8));
-    ref.say(
-      "The paper measured dishes at people's homes. It's the same network, just a different dish.",
-    );
+    yield* ref.stage("home_dishes", () sync* {
+      ref.plan(const Duration(seconds: 8));
+      ref.say(
+        "The paper measured dishes at people's homes. It's the same network, just a different dish.",
+      );
 
-    yield* ref(flightFocus(1, 800.ms, curve: Curves.easeInOut));
-    // The house's whole path to the Internet stays lit while the rest
-    // fades. The view keeps drifting towards the house, so the click lands right
-    // in the next scene.
-    yield ref.loopScript("approach", () sync* {
-      yield* ref(flightApproach(1, 14.seconds, curve: Curves.easeInOutSine));
-    }, 1);
-    yield* ref.waitForInput();
+      yield* ref(flightFocus(1, 800.ms, curve: Curves.easeInOut));
+      // The house's whole path to the Internet stays lit while the rest
+      // fades. The view keeps drifting towards the house, so the click lands right
+      // in the next scene.
+      yield ref.loopScript("approach", () sync* {
+        yield* ref(flightApproach(1, 14.seconds, curve: Curves.easeInOutSine));
+      }, times: 1);
+    });
   }
 
   @override

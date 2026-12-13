@@ -110,135 +110,144 @@ class SharedQueueSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 13));
-    ref.say(
-      "Now for our second question: how do flows share the queue? Let's start with the tap. Here we have two connections taking turns. One stops, and the other one starts.",
-    );
     final down = reconfigQueue;
     final up = sharedUpQueue;
+    yield* ref.stage("taking_turns", () sync* {
+      ref.plan(const Duration(seconds: 13));
+      ref.say(
+        "Now for our second question: how do flows share the queue? Let's start with the tap. Here we have two connections taking turns. One stops, and the other one starts.",
+      );
 
-    // The second question takes over first. Then the tap opens wide again,
-    // scene 10's chart and clock make way and the stage zooms in on the
-    // queue so the question has its room.
-    ref
-      ..set(down.colours, sharedDownColours)
-      ..set(down.traffic, _turns);
-    yield* ref(questionSharing(1, 700.ms, curve: Curves.linear));
-    yield* ref(
-      [
-        for (final actor in [reconfigChart, reconfigClock, cornerChart])
-          actor.leave(duration: 900.ms, curve: Curves.easeInOut),
-        sharedZoomed(1400.ms).delayed(300.ms),
-        reconfigTap.rate(_wide, 1200.ms, curve: Curves.easeInOut),
-        sharedTurnNames
-            .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-            .delayed(1100.ms),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+      // The second question takes over first. Then the tap opens wide again,
+      // scene 10's chart and clock make way and the stage zooms in on the
+      // queue so the question has its room.
+      ref
+        ..set(down.colours, sharedDownColours)
+        ..set(down.traffic, _turns);
+      yield* ref(questionSharing(1, 700.ms, curve: Curves.linear));
+      yield* ref(
+        [
+          for (final actor in [reconfigChart, reconfigClock, cornerChart])
+            actor.leave(duration: 900.ms, curve: Curves.easeInOut),
+          sharedZoomed(1400.ms).delayed(300.ms),
+          reconfigTap.rate(_wide, 1200.ms, curve: Curves.easeInOut),
+          sharedTurnNames
+              .fadeIn(duration: 600.ms, curve: Curves.easeOut)
+              .delayed(1100.ms),
+        ].all(),
+      );
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
-    );
+    yield* ref.stage("dish_tap", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
+      );
 
-    yield* ref(
-      reconfigTap.owner(1, 700.ms, curve: Curves.easeOut).delayed(2500.ms),
-    );
-    yield* ref.waitForInput();
+      yield* ref(
+        reconfigTap.owner(1, 700.ms, curve: Curves.easeOut).delayed(2500.ms),
+      );
+    });
 
-    ref.plan(const Duration(seconds: 9));
-    ref.say(
-      "Now let's run two flows at the same time on the downlink. One big download, and one smaller flow.",
-    );
+    yield* ref.stage("two_flows", () sync* {
+      ref.plan(const Duration(seconds: 9));
+      ref.say(
+        "Now let's run two flows at the same time on the downlink. One big download, and one smaller flow.",
+      );
 
-    // The turns stop and the line drains quickly; once it is short, every
-    // packet leaves soon, whichever flow owns it.
-    ref.set(down.traffic, _drain);
-    yield* ref(
-      [
-        sharedTurnNames.leave(duration: 400.ms, curve: Curves.easeIn),
-        sharedFlowNames
-            .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-            .delayed(400.ms),
-      ].all(),
-    );
-    yield* ref.waitUntil(() => down.isDownTo(ref, 1));
-    ref.set(down.traffic, _light);
-    yield* ref.waitForInput();
+      // The turns stop and the line drains quickly; once it is short, every
+      // packet leaves soon, whichever flow owns it.
+      ref.set(down.traffic, _drain);
+      yield* ref(
+        [
+          sharedTurnNames.leave(duration: 400.ms, curve: Curves.easeIn),
+          sharedFlowNames
+              .fadeIn(duration: 600.ms, curve: Curves.easeOut)
+              .delayed(400.ms),
+        ].all(),
+      );
+      yield* ref.waitUntil(() => down.isDownTo(ref, 1));
+      ref.set(down.traffic, _light);
+    });
 
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "The smaller flow's packets get to jump the line. They only wait about 12 milliseconds, while the download waits 77.",
-    );
+    yield* ref.stage("jump_the_line", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "The smaller flow's packets get to jump the line. They only wait about 12 milliseconds, while the download waits 77.",
+      );
 
-    ref.set(down.traffic, _hopping);
-    yield* ref(sharedDelays(1, 600.ms, curve: Curves.easeOut).delayed(800.ms));
-    yield* ref.waitForInput();
+      ref.set(down.traffic, _hopping);
+      yield* ref(
+        sharedDelays(1, 600.ms, curve: Curves.easeOut).delayed(800.ms),
+      );
+    });
 
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "But they still share one buffer. So when it fills up, the packet at the front gets dropped, no matter whose it is.",
-    );
+    yield* ref.stage("shared_buffer", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "But they still share one buffer. So when it fills up, the packet at the front gets dropped, no matter whose it is.",
+      );
 
-    ref.set(down.traffic, _dropping);
-    yield* ref.waitForInput();
+      ref.set(down.traffic, _dropping);
+    });
 
-    ref.plan(const Duration(seconds: 10));
-    ref.say(
-      "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
-    );
+    yield* ref.stage("uplink", () sync* {
+      ref.plan(const Duration(seconds: 10));
+      ref.say(
+        "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
+      );
 
-    // The stage zooms back out and the card grows for the upload queue,
-    // while the download steps back.
-    up
-      ..fill(ref, 2)
-      ..fill(ref, 1, flow: callFlow);
-    ref.set(up.traffic, _upload);
-    yield* ref(
-      [
-        sharedLowOfTwo(900.ms),
-        sharedFlowNames.leave(duration: 900.ms).delayed(300.ms),
-        sharedUploadIn(900.ms).delayed(300.ms),
-        down.presence(_dimmed, 900.ms, curve: Curves.easeInOut),
-      ].all(),
-    );
-    yield* ref.waitForInput();
+      // The stage zooms back out and the card grows for the upload queue,
+      // while the download steps back.
+      up
+        ..fill(ref, 2)
+        ..fill(ref, 1, flow: callFlow);
+      ref.set(up.traffic, _upload);
+      yield* ref(
+        [
+          sharedLowOfTwo(900.ms),
+          sharedFlowNames.leave(duration: 900.ms).delayed(300.ms),
+          sharedUploadIn(900.ms).delayed(300.ms),
+          down.presence(_dimmed, 900.ms, curve: Curves.easeInOut),
+        ].all(),
+      );
+    });
 
-    ref.plan(const Duration(seconds: 11));
-    ref.say(
-      "So back on that plane, every passenger shares one dish, one tap, and one buffer.",
-    );
+    yield* ref.stage("one_buffer", () sync* {
+      ref.plan(const Duration(seconds: 11));
+      ref.say(
+        "So back on that plane, every passenger shares one dish, one tap, and one buffer.",
+      );
 
-    // The upload queue goes and the card shrinks back. Every packet takes
-    // the colour of its seat, the line fills, and the plane rises below the
-    // card with the link fanning out from its roof to every seat.
-    ref
-      ..set(up.traffic, const Resting())
-      ..set(down.traffic, _plane);
-    yield* ref(
-      [
-        sharedUploadOut(900.ms),
-        down.presence(1, 900.ms, curve: Curves.easeInOut),
-        // The stage makes way for the plane as it rises in below.
-        sharedRaised(1500.ms),
-        sharedPlane
-            .slideIn(sharedPlaneAt, 1800.ms, offset: sharedPlaneRise)
-            .delayed(300.ms),
-        sharedSeatStreams
-            .fadeIn(duration: 900.ms, curve: Curves.easeOut)
-            .delayed(1500.ms),
-        down.recolour(PacketColours.numbered, 900.ms).delayed(1500.ms),
-      ].all(),
-    );
-    yield* ref.waitUntil(() => down.isFull(ref));
-    yield* ref(
-      questionSharingAnswered(
-        1,
-        900.ms,
-        curve: Curves.easeInOut,
-      ).delayed(1500.ms),
-    );
-    yield* ref.waitForInput();
+      // The upload queue goes and the card shrinks back. Every packet takes
+      // the colour of its seat, the line fills, and the plane rises below the
+      // card with the link fanning out from its roof to every seat.
+      ref
+        ..set(up.traffic, const Resting())
+        ..set(down.traffic, _plane);
+      yield* ref(
+        [
+          sharedUploadOut(900.ms),
+          down.presence(1, 900.ms, curve: Curves.easeInOut),
+          // The stage makes way for the plane as it rises in below.
+          sharedRaised(1500.ms),
+          sharedPlane
+              .slideIn(sharedPlaneAt, 1800.ms, offset: sharedPlaneRise)
+              .delayed(300.ms),
+          sharedSeatStreams
+              .fadeIn(duration: 900.ms, curve: Curves.easeOut)
+              .delayed(1500.ms),
+          down.recolour(PacketColours.numbered, 900.ms).delayed(1500.ms),
+        ].all(),
+      );
+      yield* ref.waitUntil(() => down.isFull(ref));
+      yield* ref(
+        questionSharingAnswered(
+          1,
+          900.ms,
+          curve: Curves.easeInOut,
+        ).delayed(1500.ms),
+      );
+    });
   }
 }

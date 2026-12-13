@@ -91,119 +91,127 @@ class FullSpeedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.plan(const Duration(seconds: 9));
-    ref.say(
-      "So, first question: what happens inside the queue? To find out, we send 500 megabits per second down to the dish, for one second. That's way more than it can carry.",
-    );
-    // Scene 4's questions are up, whichever way the talk got here.
-    for (final drop in questionDrops) {
-      ref.set(drop, 1.0);
-    }
-    ref.set(questionSettle, 1.0);
-    ref.set(skyClock.speed, 1.0);
-    // The stage comes in on a normal wired link: a router on a cable,
-    // which turns into Starlink's satellite once its own second plays.
-    ref.set(satellite.wired, 1.0);
-    // The questions move onto the stage, where the sky will not cover
-    // them. What stands in the card shows once the card comes in.
-    yield* ref(
-      [
-        questionRow.fadeIn(duration: Duration.zero),
-        cardLabel.fadeIn(duration: Duration.zero),
-        fullSpeedReplay.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
-
-    // The first question lights up and settles into its open card while
-    // the other two step aside; then scene 5's picture leaves as the
-    // satellite, the card and the chart come in over it.
-    yield* ref(
-      [
+    yield* ref.stage("full_speed", () sync* {
+      ref.plan(const Duration(seconds: 9));
+      ref.say(
+        "So, first question: what happens inside the queue? To find out, we send 500 megabits per second down to the dish, for one second. That's way more than it can carry.",
+      );
+      // Scene 4's questions are up, whichever way the talk got here.
+      for (final drop in questionDrops) {
+        ref.set(drop, 1.0);
+      }
+      ref.set(questionSettle, 1.0);
+      ref.set(skyClock.speed, 1.0);
+      // The stage comes in on a normal wired link: a router on a cable,
+      // which turns into Starlink's satellite once its own second plays.
+      ref.set(satellite.wired, 1.0);
+      // The questions move onto the stage, where the sky will not cover
+      // them. What stands in the card shows once the card comes in.
+      yield* ref(
         [
-          questionLight(1, 600.ms, curve: Curves.easeOut),
-          questionLight(0, 1600.ms, curve: Curves.easeInOut),
-        ].sequence(),
-        questionLeave(1, 800.ms, curve: Curves.easeInOut),
-        questionDock(1, 1600.ms, curve: Curves.linear).delayed(900.ms),
-        fullSpeedArrive(1, 2200.ms, curve: Curves.linear).delayed(2300.ms),
-        satellite
-            .fadeIn(duration: 990.ms, curve: Curves.linear)
-            .delayed(3070.ms),
-        fullSpeedChart
-            .fadeIn(duration: 1320.ms, curve: Curves.linear)
-            .delayed(3180.ms),
-        skyCard.fadeIn(duration: 660.ms, curve: Curves.linear).delayed(3840.ms),
-      ].all(),
-    );
-    yield* ref(sky.fadeIn(duration: Duration.zero));
-    // Scene 5's stream ran on while its picture left.
-    ref.set(probeTime.speed, 0.0);
-    yield* ref(fullSpeedSent(1, 1100.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+          questionRow.fadeIn(duration: Duration.zero),
+          cardLabel.fadeIn(duration: Duration.zero),
+          fullSpeedReplay.fadeIn(duration: Duration.zero),
+        ].all(),
+      );
 
-    ref.plan(const Duration(seconds: 12));
-    ref.say(
-      "First, here's what that does on a normal wired link. The rate that comes out levels off right away, at the link's limit. The queue fills up, so the delay rises once and then holds steady. And whatever doesn't fit gets dropped, at a steady rate.",
-    );
+      // The first question lights up and settles into its open card while
+      // the other two step aside; then scene 5's picture leaves as the
+      // satellite, the card and the chart come in over it.
+      yield* ref(
+        [
+          [
+            questionLight(1, 600.ms, curve: Curves.easeOut),
+            questionLight(0, 1600.ms, curve: Curves.easeInOut),
+          ].sequence(),
+          questionLeave(1, 800.ms, curve: Curves.easeInOut),
+          questionDock(1, 1600.ms, curve: Curves.linear).delayed(900.ms),
+          fullSpeedArrive(1, 2200.ms, curve: Curves.linear).delayed(2300.ms),
+          satellite
+              .fadeIn(duration: 990.ms, curve: Curves.linear)
+              .delayed(3070.ms),
+          fullSpeedChart
+              .fadeIn(duration: 1320.ms, curve: Curves.linear)
+              .delayed(3180.ms),
+          skyCard
+              .fadeIn(duration: 660.ms, curve: Curves.linear)
+              .delayed(3840.ms),
+        ].all(),
+      );
+      yield* ref(sky.fadeIn(duration: Duration.zero));
+      // Scene 5's stream ran on while its picture left.
+      ref.set(probeTime.speed, 0.0);
+      yield* ref(fullSpeedSent(1, 1100.ms, curve: Curves.easeInOut));
+    });
 
-    // The flat line draws; the router's queue then fills as the delay line
-    // rises, and holds.
-    yield* ref(fullSpeedExpected(1, 1100.ms, curve: Curves.easeInOut));
-    yield* ref(fullSpeedNormal(1, 2600.ms, curve: Curves.easeInOut));
-    yield* ref.waitForInput();
+    yield* ref.stage("wired_link", () sync* {
+      ref.plan(const Duration(seconds: 12));
+      ref.say(
+        "First, here's what that does on a normal wired link. The rate that comes out levels off right away, at the link's limit. The queue fills up, so the delay rises once and then holds steady. And whatever doesn't fit gets dropped, at a steady rate.",
+      );
 
-    ref.plan(const Duration(seconds: 7));
-    ref.say(
-      "Now here's what happens on Starlink. The rate that comes out doesn't level off. It keeps climbing, for almost half a second.",
-    );
+      // The flat line draws; the router's queue then fills as the delay line
+      // rises, and holds.
+      yield* ref(fullSpeedExpected(1, 1100.ms, curve: Curves.easeInOut));
+      yield* ref(fullSpeedNormal(1, 2600.ms, curve: Curves.easeInOut));
+    });
 
-    // The router flips back into the satellite and the wired queue fades,
-    // leaving Starlink's empty queue for its own second.
-    yield* ref(
-      [
-        fullSpeedGhost(0, 700.ms, curve: Curves.easeInOut),
-        satellite.wired(0, 900.ms, curve: Curves.easeInOut),
-      ].all(),
-    );
-    // Delay and loss play along faintly, so time only ever runs forward.
-    yield* ref(
-      [
-        fullSpeedPlay(450, 4500.ms, curve: Curves.easeInOutSine),
-        fullSpeedSpike(0.25, 600.ms, curve: Curves.easeInOut),
-      ].all(),
-    );
-    yield* ref(fullSpeedMarks[0](1, 500.ms, curve: Curves.linear));
-    yield* ref.waitForInput();
+    yield* ref.stage("climb", () sync* {
+      ref.plan(const Duration(seconds: 7));
+      ref.say(
+        "Now here's what happens on Starlink. The rate that comes out doesn't level off. It keeps climbing, for almost half a second.",
+      );
 
-    ref.plan(const Duration(seconds: 6));
-    ref.say(
-      "Meanwhile, delay and loss both shoot up. Then the loss falls back down, but the delay stays high.",
-    );
+      // The router flips back into the satellite and the wired queue fades,
+      // leaving Starlink's empty queue for its own second.
+      yield* ref(
+        [
+          fullSpeedGhost(0, 700.ms, curve: Curves.easeInOut),
+          satellite.wired(0, 900.ms, curve: Curves.easeInOut),
+        ].all(),
+      );
+      // Delay and loss play along faintly, so time only ever runs forward.
+      yield* ref(
+        [
+          fullSpeedPlay(450, 4500.ms, curve: Curves.easeInOutSine),
+          fullSpeedSpike(0.25, 600.ms, curve: Curves.easeInOut),
+        ].all(),
+      );
+      yield* ref(fullSpeedMarks[0](1, 500.ms, curve: Curves.linear));
+    });
 
-    yield* ref(fullSpeedSpike(1, 700.ms, curve: Curves.easeInOut));
-    yield* ref(fullSpeedMarks[1](1, 500.ms, curve: Curves.linear));
-    yield* ref(fullSpeedPlay(900, 2500.ms, curve: Curves.easeInOutSine));
-    yield* ref.waitForInput();
+    yield* ref.stage("delay_and_loss", () sync* {
+      ref.plan(const Duration(seconds: 6));
+      ref.say(
+        "Meanwhile, delay and loss both shoot up. Then the loss falls back down, but the delay stays high.",
+      );
 
-    ref.plan(const Duration(seconds: 6));
-    ref.say(
-      "And look at the very end. The delay goes up in a straight line, and suddenly nothing gets lost anymore.",
-    );
+      yield* ref(fullSpeedSpike(1, 700.ms, curve: Curves.easeInOut));
+      yield* ref(fullSpeedMarks[1](1, 500.ms, curve: Curves.linear));
+      yield* ref(fullSpeedPlay(900, 2500.ms, curve: Curves.easeInOutSine));
+    });
 
-    yield* ref(fullSpeedPlay(oneSecond, 3000.ms, curve: Curves.easeOutSine));
-    yield* ref(fullSpeedMarks[2](1, 500.ms, curve: Curves.linear));
-    yield* ref.waitForInput();
+    yield* ref.stage("straight_line", () sync* {
+      ref.plan(const Duration(seconds: 6));
+      ref.say(
+        "And look at the very end. The delay goes up in a straight line, and suddenly nothing gets lost anymore.",
+      );
 
-    ref.plan(const Duration(seconds: 6));
-    ref.say(
-      "So that's three strange things. Let's go through them one by one, starting with that climb.",
-    );
+      yield* ref(fullSpeedPlay(oneSecond, 3000.ms, curve: Curves.easeOutSine));
+      yield* ref(fullSpeedMarks[2](1, 500.ms, curve: Curves.linear));
+    });
 
-    // The labels go first; only then does the chart tuck into the corner,
-    // making room for the next scene to open the card up.
-    yield* ref(fullSpeedLabels(0, 510.ms, curve: Curves.easeInOut));
-    yield* ref(fullSpeedChart.to(const Place.rect(cornerChartSlot), 1190.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("three_strange_things", () sync* {
+      ref.plan(const Duration(seconds: 6));
+      ref.say(
+        "So that's three strange things. Let's go through them one by one, starting with that climb.",
+      );
+
+      // The labels go first; only then does the chart tuck into the corner,
+      // making room for the next scene to open the card up.
+      yield* ref(fullSpeedLabels(0, 510.ms, curve: Curves.easeInOut));
+      yield* ref(fullSpeedChart.to(const Place.rect(cornerChartSlot), 1190.ms));
+    });
     ref.set(skyClock.speed, 0.0);
     // The second is over: its replay leaves the card to the queue itself,
     // and its chart to the thumbnail the next scenes tick off.
