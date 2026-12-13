@@ -114,11 +114,12 @@ enum DeckOption {
   /// Sets the frame rate of a film.
   fps("30", "frames per second of a film (default 30; deck film 60)"),
 
-  /// Sets where `deck film` writes its mp4.
+  /// Sets where `deck film` writes its mp4, or a lossless mkv.
   output(
     "path.mp4",
     "where deck film writes the mp4 (default "
-        "build/deck/<talk>/film/<talk>-<theme>.mp4)",
+        "build/deck/<talk>/film/<talk>-<theme>.mp4); a .mkv keeps every "
+        "frame lossless, to encode again",
   ),
 
   /// Reuses the frames of an interrupted film.

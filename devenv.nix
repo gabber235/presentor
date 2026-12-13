@@ -34,6 +34,7 @@ in
     pkgs.git
     pkgs.gh # `goldens`
     pkgs.jq # `tests` lists the workspace with it
+    pkgs.libwebp # the README banner's looping webp files
   ]
   ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
     pkgs.cocoapods # the macOS build's plugins

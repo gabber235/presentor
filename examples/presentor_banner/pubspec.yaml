@@ -1,0 +1,39 @@
+name: presentor_banner
+description: "The README banner: the brand mark and the name play a seamless loop of tricks between three themes."
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.50.0"
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+  presentor:
+    path: ../../
+
+dev_dependencies:
+  presentor_test:
+    path: ../../packages/presentor_test
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+presentor:
+  deck: presentorBannerDeck
+
+flutter:
+  uses-material-design: true
+  # The ocean and ember themes' type, under the SIL Open Font License (each
+  # folder holds its OFL.txt).
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: fonts/Fraunces/Fraunces-VariableFont_SOFT,WONK,opsz,wght.ttf
+    - family: Unbounded
+      fonts:
+        - asset: fonts/Unbounded/Unbounded-VariableFont_wght.ttf

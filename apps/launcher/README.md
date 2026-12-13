@@ -1,6 +1,6 @@
 # Launcher
 
-One app that runs the example decks of this repository (`examples/presentor_tour` and `examples/starlink`). It holds the only platform
+One app that runs the example decks of this repository (`examples/presentor_banner`, `examples/presentor_tour` and `examples/starlink`). It holds the only platform
 folders; each talk is a plain package that exports a `Deck`. The app itself is
 one call to `runLauncher` from `package:presentor_launcher`, with the list of
 talks that `presentor generate` writes to `lib/talks.g.dart`.

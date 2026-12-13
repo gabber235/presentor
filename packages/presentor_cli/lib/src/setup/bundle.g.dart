@@ -47,7 +47,7 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 | How it looks | `presentor deck shoot <talk> --slide 7 --stage 2..4 --theme both`, then open the PNG and look at it |
 | How it moves | `presentor deck shoot ... --every 250ms` or `--film`; `--hold 2s` lets stages run on as when the presenter talks |
 | Which knob value | `presentor deck shoot ... --knob gap=4,8,12 --at 2s,6s` |
-| The whole loop of a deck with autoplay | `presentor deck film <talk> --theme dark --fps 60 --output tour-dark.mp4`: one loop as autoplay plays it, every frame piped to ffmpeg (needed on PATH); check the first and last frame match for a seamless loop |
+| The whole loop of a deck with autoplay | `presentor deck film <talk> --theme dark --fps 60 --output tour-dark.mp4`: one loop as autoplay plays it, every frame piped to ffmpeg (needed on PATH); check the first and last frame match for a seamless loop; `--output loop.mkv` keeps every frame lossless, to encode into an animated image without the mp4's artifacts |
 | Words, motion and timing of the talk | `presentor deck script <talk>`, `presentor rehearsals <talk>` |
 
 Results land in `build/deck/<talk>/<command>/` at the root of the talks folder. `presentor deck` counts slides and stages from 1; code counts from 0. Run one `presentor deck` command per talk at a time.

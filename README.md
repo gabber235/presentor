@@ -1,6 +1,8 @@
-# <img src="assets/brand/icon-rounded-256.png" alt="" width="56" align="center"> Presentor
-
-**Beautiful animated presentations, made by your AI coding agent.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/banner-light.webp">
+  <img alt="Presentor: beautiful animated presentations, made by your AI coding agent." src="assets/readme/banner-light.webp">
+</picture>
 
 Tell Claude Code, Codex, Gemini or Cursor what your presentation is about, or give it a paper or your notes, and it builds the slides for you. Things on screen move from one slide to the next instead of cutting, and every deck comes with a designed look in light and dark. Presentor is free and open source, and everything runs on your own computer.
 
@@ -53,7 +55,8 @@ Presentor is free under the [MIT license](LICENSE).
 
 ## Examples
 
-- [Presentor tour](examples/presentor_tour): the presentation playing at the top of this page.
+- [Presentor banner](examples/presentor_banner): the animated banner at the top of this page, one slide filmed in a seamless loop.
+- [Presentor tour](examples/presentor_tour): the presentation playing near the top of this page.
 - [Dissecting the Starlink](examples/starlink): a 15 minute presentation of a research paper, thirteen scenes on one stage.
 - [Simple presentation](examples/simple_presentation): a small standalone app started with `Deck.run()`.
 
