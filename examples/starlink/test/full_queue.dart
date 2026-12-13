@@ -10,6 +10,9 @@ Signals afterAFullQueue(QueueStage stage, {int flow = 0}) =>
 class _FullQueue extends Slide {
   const _FullQueue(this.stage, this.flow);
 
+  @override
+  String get id => "_FullQueue";
+
   final QueueStage stage;
   final int flow;
 

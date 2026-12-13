@@ -29,6 +29,9 @@ final _boxes = [
 
 class AnimatedStack extends Slide {
   const AnimatedStack();
+
+  @override
+  String get id => "AnimatedStack";
   @override
   Widget build(BuildContext context) => SlotBox(_roomSlot);
 

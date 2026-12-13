@@ -9,41 +9,49 @@ import "package:presentor_test/presentor_test.dart";
 /// The templates the style basics goldens leave out, each with a little
 /// content of its own.
 List<Slide> _templates() => [
-  BigTextSlide(text: "Tiles make the planet"),
+  BigTextSlide(id: "BigTextSlide", text: "Tiles make the planet"),
   BulletPointSlide(
+    id: "BulletPointSlide",
     title: "Why tiles",
     bullets: ["Square edges line up", "Gaps show the sea", "Easy to animate"],
   ),
   CodeSlide(
+    id: "CodeSlide",
     title: "One tile",
     language: CodeLanguage.dart,
     code: "final tile = Tile(\n  size: 34,\n  gap: 6,\n);",
   ),
   ComparisonSlide(
+    id: "ComparisonSlide",
     title: "Square or circle",
     left: "Square",
     right: "Circle",
     rows: [("Packs tightly", "Yes", "No"), ("Turns smoothly", "No", "Yes")],
   ),
   ImageSlide(
+    id: "ImageSlide",
     title: "The icon",
     caption: "Presentor",
     image: MemoryImage(File("assets/brand/icon-1024.png").readAsBytesSync()),
   ),
   PromptSlide(
+    id: "PromptSlide",
     prompt: "Build a planet",
     items: ["Pick a radius", "Lay the tiles", "Let it turn"],
     marks: PromptItems.steps,
   ),
   CardGridSlide(
+    id: "CardGridSlide",
     title: "Four kinds",
     items: ["Square", "Circle", "Arch", "Wave"],
   ),
   QuoteSlide(
+    id: "QuoteSlide",
     quote: "Every planet starts with one tile.",
     attribution: "The tile guide",
   ),
   TwoColumnSlide(
+    id: "TwoColumnSlide",
     title: "Sea and land",
     left: const _Word("Sea"),
     right: const _Word("Land"),
@@ -64,6 +72,9 @@ class _Word extends StatelessWidget {
 /// A tile planet rising from the lower right under a field of tile stars,
 /// on the sky background, at a fixed moment.
 class IngredientsSlide extends Slide {
+  @override
+  String get id => "IngredientsSlide";
+
   @override
   bool get hasFooter => false;
 

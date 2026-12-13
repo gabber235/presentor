@@ -22,11 +22,14 @@ import "package:presentor/presentor.dart";
 class ContentSlide extends Slide {
   /// Creates a slide with [title] above a centred [body].
   ContentSlide({
-    super.id,
+    required this.id,
     required this.title,
     required this.body,
     this.maxWidth = 1400,
   });
+
+  @override
+  final String id;
 
   /// The heading of the slide.
   final String title;

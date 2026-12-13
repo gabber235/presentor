@@ -14,7 +14,10 @@ final _stages = [
 /// Shows `"slide 3 stage 1"` and the like over two stages, numbered from 1
 /// like the presenter types it.
 class _NumberedSlide extends Slide {
-  const _NumberedSlide(this.index) : super(id: "slide_$index");
+  const _NumberedSlide(this.index) : id = "slide_$index";
+
+  @override
+  final String id;
 
   final int index;
 

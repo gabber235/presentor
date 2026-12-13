@@ -18,7 +18,7 @@ Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` packag
 ## Write slides this way
 
 - **Words and motion together.** Every step pairs one `ref.say("...")` with the change on screen that shows it. Put `ref.plan(...)` once per stage and mark callbacks with `ref.plant` and `ref.payOff`.
-- **Every stage is a named block.** Write each click as `yield* ref.stage("name", (ref) sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. The body gets its own `ref`, in the stage's scope: make the stage's beats and loops through it. What plays after the last block, such as a slide leaving, stays outside. Name every loop (`ref.loop("pulse", build, times: 3)`, `ref.loopScript("orbit", (ref) sync* { ... })`, `beat.loop("bounce")`), and give two slides of one class in a deck an `id` each. Names and ids may not be empty or hold `/`, `#` or `@`.
+- **Every stage is a named block.** Write each click as `yield* ref.stage("name", (ref) sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. The body gets its own `ref`, in the stage's scope: make the stage's beats and loops through it. What plays after the last block, such as a slide leaving, stays outside. A script that plays anything has at least one block. Name every loop (`ref.loop("pulse", build, times: 3)`, `ref.loopScript("orbit", (ref) sync* { ... })`, `beat.loop("bounce")`). Every slide declares its `id`: a slide class with `@override String get id => "Launch";`, a template with `id:`, unique in its deck. Names and ids may not be empty or hold `/`, `#` or `@`.
 - **What flows between slides is an actor.** Make it `enter()`, move it in later slides, make it `leave`. What it keeps doing between clicks is its `behaviour`; never restart the same loop in every slide.
 - **Place actors in slots, not rects.** The page keeps room with `SlotBox`; the script names the slot. Use `Place.rect` only when no page lays out room for the actor (a deck played on one stage with no pages). Never measure a rect for something a page can lay out.
 - **Strike poses, not progress signals.** Declare a stage's `Pose`s once and go to one with `yield* ref(resting(900.ms))`.
@@ -312,7 +312,7 @@ const migrationNotes = <String, String>{
   "0.1.3": r'''
 ''',
   "1.0.0": r'''
-Presentor 1.0.0 names every stage. `ref.waitForInput()`, which ended a stage, is gone: each stage of a script is now a stage block with a name, every loop has a name, and two slides of one class in a deck need an id each. Find each old call with a search for `waitForInput`. Move every talk over before you run it; the analyzer points at each place that needs a change. "Stages and beats" in the guide (`doc/guide.md` of the `presentor` package) explains the new API.
+Presentor 1.0.0 names every stage. `ref.waitForInput()`, which ended a stage, is gone: each stage of a script is now a stage block with a name, every loop has a name, and every slide declares an id. Find each old call with a search for `waitForInput`. Move every talk over before you run it; the analyzer points at each place that needs a change. "Stages and beats" in the guide (`doc/guide.md` of the `presentor` package) explains the new API.
 
 ### Stage blocks
 
@@ -362,13 +362,32 @@ Name the loop for what it does, unique among the loops of its stage. Names of st
 
 ### Slide ids
 
-Every key of a slide starts with its `id`, by default its class name. A deck with two slides of one class now throws an `ArgumentError` that names the class. Give each of them an id of its own:
+Every slide now declares its `id`, the first part of every key of its stages, beats and marks and the name of its golden images. It is never taken from the class name any more, which a rename or a web release build changes. The analyzer reports each slide class without one (`Missing concrete implementation of 'getter Slide.id'`) and each template made without `id:`:
 
-- a template takes `id:`, such as `BulletPointSlide(id: "goals", title: ...)`;
-- a slide class of your own forwards it, as in `const LessonSlide({super.id})`, or sets one from what tells its slides apart: `const LessonSlide(this.topic) : super(id: topic);`;
+- a slide class shown once names it in a getter; use its class name, so its keys, golden images and rehearsal times stay as they were:
+
+  ```dart
+  class LaunchSlide extends Slide {
+    const LaunchSlide();
+
+    @override
+    String get id => "LaunchSlide";
+  }
+  ```
+
+- a slide class that takes an id keeps it in a field, `@override final String id;`, set by `this.id` or from what tells its slides apart, `const LessonSlide(this.topic) : id = topic;` (the old `super.id` and `super(id: ...)` are gone);
+- a template takes `id:`, such as `BulletPointSlide(id: "goals", title: ...)`; give one that had none the name of its class, `BulletPointSlide(id: "BulletPointSlide", ...)`, to keep its names;
 - a slide played twice, or decks joined into one whose slides share ids, take another id with `slide.withId("again")`: it draws and plays as before, keyed by the new id.
 
-Every tool now names a slide by its id: the deck commands, golden image names (a slide given an id gets images named after it, so rename its golden files or redraw them) and the rehearsal steps of a slide without a label. A slide without an id of its own keeps the name of its class, so its names stay as they were.
+A deck with two slides of one id throws an `ArgumentError` that names the id. Every tool names a slide by its id: the deck commands and golden image names (a slide given a new id gets images named after it, so rename its golden files or redraw them). `testGoldens(skip:)` takes slide ids: `skip: {MySlide: "why"}` becomes `skip: {"MySlide": "why"}`.
+
+### A script needs a stage block
+
+A slide script that plays anything without a stage block now throws a `StateError` that names the slide and says to wrap it in `ref.stage(...)`. A slide whose `animation` yields nothing has no script and is not affected; its one stage is keyed by the slide's id.
+
+### Rehearsals
+
+Rehearsals keep the time of each stage under its stage key, such as `Launch/liftoff`, in place of `label#n/stage`, so a retitled or moved slide keeps its times. `slides.stepKey(slide, stage)` is gone; use `playthrough.stageKey(slide, stage)`. Rename the keys under `seconds` and `plan.steps` in a committed `rehearsals.json` to the stage keys that `presentor deck script <talk>` lists, or they no longer match.
 
 ### Overrides
 
@@ -383,14 +402,24 @@ deck.withAutoplay(autoplay);
 deck.withRehearsals(log);
 
 // After
-await tester.take(deck, 0, overrides: const Overrides(knobs: {"gap": 8}));
-Signals(overrides: const Overrides(knobs: {"gap": 8}));
-slide.script(overrides: const Overrides(knobs: {"gap": 8}));
+await tester.take(deck, 0, overrides: Overrides(knobs: {"gap": 8}));
+Signals(overrides: Overrides(knobs: {"gap": 8}));
+slide.script(overrides: Overrides(knobs: {"gap": 8}));
 deck.copyWith(autoplay: autoplay);
 deck.copyWith(rehearsals: log);
 ```
 
+`Overrides` is no longer const, and keeps copies of the maps it is given; write its times with the duration extensions, `Overrides(beats: {"Launch/liftoff/climb": 1400.ms})`. A take, a still and `deck.buildSlide` merge the overrides they are given over the deck's own, so a knob tried in a test keeps the deck's times. An entry under a key without the rounds of its loops, such as `Launch/fall/bounce/drop`, sets every round; one with a round, `bounce#2`, wins over it. `presentor deck` warns about entries that no stage, beat or mark reaches.
+
 `presentor deck --knob` works as before.
+
+### Smaller renames
+
+- `Presentation.maybeTimingOf` is `Presentation.maybeTalkTimingOf`, and `PresentationData.timing` is `PresentationData.talkTiming`.
+- `Playthrough(hold:)` is `Playthrough(pacing: StagePacing.afterRest(hold))`, and `Playthrough.hold` is `Playthrough.pacing`. `Animator.pressAt` and `Autoplay.durationOf` are gone: the pacing of a play decides every press, and a presentation with autoplay plays with `autoplay.pacing`.
+- `AnimationRef` takes a `scope:`; pass `""` for a ref outside a slide.
+- `Animator.checkName` and `Animator.scopedName` are `ScriptKey.check` and `ScriptKey.scoped`.
+- The last `ScriptStep` of a slide carries its `exit`, the part of the script after its last stage block, timed on the clock of the last stage.
 
 Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `waitForInput`: no call should be left.
 ''',

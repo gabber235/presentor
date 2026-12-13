@@ -3,7 +3,10 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 class _Slide extends Slide {
-  const _Slide({super.id, this.footer = true});
+  const _Slide({this.id = "_Slide", this.footer = true});
+
+  @override
+  final String id;
 
   final bool footer;
 

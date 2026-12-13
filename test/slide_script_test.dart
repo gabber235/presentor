@@ -10,6 +10,9 @@ class _NarratedSlide extends Slide {
   const _NarratedSlide();
 
   @override
+  String get id => "_NarratedSlide";
+
+  @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
@@ -34,6 +37,9 @@ class _NarratedSlide extends Slide {
 
 class _ScriptedSlide extends Slide {
   _ScriptedSlide(this.generator);
+
+  @override
+  String get id => "_ScriptedSlide";
 
   final AnimationGenerator generator;
 
@@ -145,11 +151,12 @@ void main() {
           notes: [],
           duration: Duration.zero,
           moves: ["cast", "slide *_opacity"],
+          key: "MockSlide",
         ),
       ],
       reason:
-          "A slide that never waits still has its first stage, which "
-          "turns its page in",
+          "A slide without a script still has its first stage, which "
+          "turns its page in and is keyed by the slide's id",
     );
   });
 

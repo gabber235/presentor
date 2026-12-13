@@ -34,6 +34,9 @@ class PacketPathSlide extends Slide {
   const PacketPathSlide();
 
   @override
+  String get id => "PacketPathSlide";
+
+  @override
   String get label => "Where your packets wait";
 
   /// Its loops play on between clicks while the presenter talks.

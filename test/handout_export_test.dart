@@ -13,6 +13,9 @@ class _ThreeStageSlide extends Slide {
   const _ThreeStageSlide();
 
   @override
+  String get id => "_ThreeStageSlide";
+
+  @override
   Widget build(BuildContext context) => Center(child: SignaledText(_step));
 
   @override
@@ -26,7 +29,10 @@ class _ThreeStageSlide extends Slide {
 }
 
 class _TextSlide extends Slide {
-  const _TextSlide(this.text) : super(id: text);
+  const _TextSlide(this.text) : id = text;
+
+  @override
+  final String id;
 
   final String text;
 
@@ -44,6 +50,9 @@ class _BrokenSlide extends Slide {
   const _BrokenSlide();
 
   @override
+  String get id => "_BrokenSlide";
+
+  @override
   Widget build(BuildContext context) => throw const FormatException("broken");
 
   @override
@@ -56,6 +65,9 @@ class _BrokenSlide extends Slide {
 /// Hosts a platform view, like a slide with a web page.
 class _WebSlide extends Slide {
   const _WebSlide();
+
+  @override
+  String get id => "_WebSlide";
 
   @override
   Widget build(BuildContext context) => PlatformViewLink(
@@ -269,7 +281,7 @@ void main() {
         tester,
         _deck([
           const _TextSlide("intro"),
-          ClosingSlide(title: "Thank you"),
+          ClosingSlide(id: "ClosingSlide", title: "Thank you"),
         ], size: const Size(1920, 1080)),
       );
 
@@ -286,7 +298,10 @@ void main() {
       final credits = await creditsPerSlide(
         tester,
         _deck(
-          [const _TextSlide("intro"), ClosingSlide(title: "Thank you")],
+          [
+            const _TextSlide("intro"),
+            ClosingSlide(id: "ClosingSlide", title: "Thank you"),
+          ],
           credit: false,
           size: const Size(1920, 1080),
         ),

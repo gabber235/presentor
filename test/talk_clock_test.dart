@@ -4,7 +4,10 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Plain extends Slide {
-  const _Plain({super.id});
+  const _Plain({this.id = "_Plain"});
+
+  @override
+  final String id;
 
   @override
   Widget build(BuildContext context) => const SizedBox();

@@ -14,9 +14,12 @@ BoxActor _actor(String name, {Actor? parent}) => BoxActor(
 class _Chapter extends Slide {
   const _Chapter(
     this.generator, {
-    super.id,
+    this.id = "_Chapter",
     Turn Function(AnimationRef ref)? turn,
   }) : _turn = turn;
+
+  @override
+  final String id;
 
   final AnimationGenerator generator;
   final Turn Function(AnimationRef ref)? _turn;

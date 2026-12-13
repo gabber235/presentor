@@ -22,7 +22,10 @@ final _drum = BoxActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator, {super.id});
+  const _Chapter(this.generator, {this.id = "_Chapter"});
+
+  @override
+  final String id;
 
   final AnimationGenerator generator;
 

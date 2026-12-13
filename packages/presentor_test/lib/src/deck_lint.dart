@@ -22,7 +22,11 @@ extension DeckLint on Deck {
             for (final finding in await take.lint())
               if (finding.level == LintLevel.problem) finding,
           ];
-          expect(problems, isEmpty);
+          expect(
+            problems,
+            isEmpty,
+            reason: "The slide should show no lint problems at rest",
+          );
         });
       }
     }

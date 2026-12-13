@@ -6,12 +6,15 @@ import "package:presentor/presentor.dart";
 class ImageSlide extends Slide {
   /// Creates a slide that shows [image].
   ImageSlide({
-    super.id,
+    required this.id,
     required this.image,
     this.title,
     this.caption,
     this.fit = BoxFit.contain,
   });
+
+  @override
+  final String id;
 
   /// The picture shown.
   final ImageProvider image;

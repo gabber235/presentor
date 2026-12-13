@@ -67,6 +67,9 @@ class _Show extends Slide {
   /// after its first stage.
   const _Show.staged(this.show, this.stages) : script = null;
 
+  @override
+  String get id => "_Show";
+
   final Widget Function() show;
   final Iterable<Performer> Function(AnimationRef ref)? script;
   final Iterable<Performer> Function(AnimationRef ref)? stages;

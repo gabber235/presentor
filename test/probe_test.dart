@@ -18,6 +18,9 @@ class _ProbedSlide extends Slide {
   const _ProbedSlide();
 
   @override
+  String get id => "_ProbedSlide";
+
+  @override
   Widget build(BuildContext context) => ConsumerBuilder(
     builder: (context, ref) => Text(
       "${ref.watch(_progress)} ${ref.watch(_lit)} ${ref.watch(_pulse)} "
@@ -48,6 +51,9 @@ final _glow = Signal.constant(0.0, debugLabel: "glow");
 /// pulsing through the two stages after it.
 class _GlowingSlide extends Slide {
   const _GlowingSlide();
+
+  @override
+  String get id => "_GlowingSlide";
 
   @override
   Widget build(BuildContext context) =>
@@ -81,6 +87,9 @@ final _corners = [
 /// keep their value throughout.
 class _CornerSlide extends Slide {
   const _CornerSlide();
+
+  @override
+  String get id => "_CornerSlide";
 
   @override
   Widget build(BuildContext context) => ConsumerBuilder(
@@ -329,6 +338,9 @@ final _never = Signal.constant(double.negativeInfinity, debugLabel: "never");
 /// Sets [_never], which starts at a time that never was, to a real time.
 class _NeverSlide extends Slide {
   const _NeverSlide();
+
+  @override
+  String get id => "_NeverSlide";
 
   @override
   Widget build(BuildContext context) =>

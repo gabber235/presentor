@@ -7,8 +7,8 @@ import "package:presentor/presentor.dart";
 /// run: the one script of the deck, with each slide as a chapter of it.
 ///
 /// Every chapter plays on the world the chapter before it left behind, a
-/// frame at a time, as if the presenter pressed next [hold] after every
-/// stage came to rest. So a chapter starts from what the audience saw last, and
+/// frame at a time, as if the presenter pressed next on every stage as
+/// its [pacing] says. So a chapter starts from what the audience saw last, and
 /// anything that keeps time, such as a loop next to the script, is where it
 /// would have been. Random choices are seeded per chapter.
 ///
@@ -25,58 +25,58 @@ import "package:presentor/presentor.dart";
 /// script keeps running next to it, such as a loop, ends with its chapter.
 class Playthrough {
   /// The play of [slides], in which every knob, stage, beat and mark that
-  /// [overrides] names has the value it gives, and the presenter presses next [hold] after every stage without a hold of
-  /// its own came to rest. The first chapter starts from the world [start],
-  /// by default one in which nothing has happened yet.
+  /// [overrides] names has the value it gives, and the presenter presses
+  /// next on every stage as [pacing] says, by default as soon as a stage
+  /// without a hold came to rest. The first chapter starts from the world
+  /// [start], by default one in which nothing has happened yet.
   ///
   /// Throws an [ArgumentError] when two of [slides] have the same
-  /// [Slide.id], such as two slides of one class without an id of their
-  /// own, since their stages, beats and marks would share their keys, and
-  /// when a slide's id cannot be part of a key ([Animator.checkName]).
+  /// [Slide.id], since their stages, beats and marks would share their
+  /// keys, and when a slide's id cannot be part of a key
+  /// ([ScriptKey.check]).
   Playthrough(
     this.slides, {
     Overrides overrides = Overrides.none,
     Map<Signal, SignalData> start = const {},
-    this.hold = Duration.zero,
+    this.pacing = const StagePacing.afterRest(),
   }) : _signals = Signals(overrides: overrides),
        _start = start {
     _checkIds(slides);
   }
 
-  /// The play of [slides] with [overrides] that everything
+  /// The play of [slides] with [overrides] and [pacing] that everything
   /// showing them on their own shares, such as thumbnails, handout pages and
   /// test takes, so the deck is played through once rather than once per
   /// view.
   ///
   /// It starts from a world in which nothing has happened yet and presses
-  /// next as soon as each stage without a hold came to rest. The same list
-  /// of slides with equal overrides gives the same play; it lasts as
-  /// long as the list does, or until [forgetShared].
+  /// next as [pacing] says, by default as soon as each stage without a
+  /// hold came to rest. The same list of slides with equal overrides and
+  /// pacing gives the same play; it lasts as long as the list does, or
+  /// until [forgetShared].
   factory Playthrough.shared(
     List<Slide> slides, {
     Overrides overrides = Overrides.none,
-  }) => (_shared[slides] ??= {}).putIfAbsent(
+    StagePacing pacing = const StagePacing.afterRest(),
+  }) => (_shared[slides] ??= {}).putIfAbsent((
     overrides,
-    () => Playthrough(slides, overrides: overrides),
-  );
+    pacing,
+  ), () => Playthrough(slides, overrides: overrides, pacing: pacing));
 
-  static Expando<Map<Overrides, Playthrough>> _shared = Expando();
+  static Expando<Map<(Overrides, StagePacing), Playthrough>> _shared =
+      Expando();
 
   static void _checkIds(List<Slide> slides) {
     final first = <String, int>{};
     for (final (index, slide) in slides.indexed) {
-      Animator.checkName(slide.id, "slide id");
+      ScriptKey.check(slide.id, "slide id");
       final earlier = first.putIfAbsent(slide.id, () => index);
       if (earlier == index) continue;
-      final type = slide.runtimeType;
-      final which = slides[earlier].runtimeType == type
-          ? "are both $type"
-          : "have the same id";
       throw ArgumentError(
-        "Slides ${earlier + 1} and ${index + 1} of the deck $which, "
-            'with the id "${slide.id}", so their stages, beats and marks would '
-            "share their keys. Give one of them an id of its own, such as "
-            '$type(id: "..."), an override of Slide.id, or slide.withId("...").',
+        "Slides ${earlier + 1} and ${index + 1} of the deck have the same "
+            'id, "${slide.id}", so their stages, beats and marks would share '
+            "their keys. Give one of them an id of its own, with the id it "
+            'is made with or slide.withId("...").',
         "slides",
       );
     }
@@ -105,15 +105,14 @@ class Playthrough {
 
   final Map<Signal, SignalData> _start;
 
-  /// How long the presenter talks past the moment each stage came to rest
-  /// before pressing next ([Animator.hold]), by default not at all.
+  /// When the presenter presses next on each stage ([Animator.pacing]),
+  /// by default as soon as a stage without a hold came to rest.
   ///
-  /// Every [Presentor] of this play lands where a presenter who waits that
-  /// long would be, so a look at a waiting stage [hold] after it came to
-  /// rest shows the world the next stage starts from, with every clock and
-  /// loop where it was, and a stage that waits for the world takes as long
-  /// as it does after that wait.
-  final Duration hold;
+  /// Every [Presentor] of this play lands where a presenter who presses
+  /// next then would be, so a look at a waiting stage at its press shows
+  /// the world the next stage starts from, with every clock and loop where
+  /// it was, and [ScriptStep.length] says when each press comes.
+  final StagePacing pacing;
 
   /// The chapters, in the order they play.
   final List<Slide> slides;
@@ -139,7 +138,7 @@ class Playthrough {
     pages[chapter].script,
     page: pages[chapter],
     start: start,
-    hold: hold,
+    pacing: pacing,
   );
 
   late final Presentor _presentor = Presentor(
@@ -175,9 +174,18 @@ class Playthrough {
   /// How many stages chapter [chapter] has.
   int stageCount(int chapter) => steps(chapter).length;
 
+  /// The key of [stage] of chapter [chapter] ([ScriptStep.key]), such as
+  /// `Launch/liftoff`: the name a rehearsal keeps the stage's time under,
+  /// which stays when slides move or are retitled. A [stage] past the last
+  /// gives the last.
+  String stageKey(int chapter, int stage) {
+    final steps = this.steps(chapter);
+    return steps[min(stage, steps.length - 1)].key!;
+  }
+
   /// The world once [stage] of chapter [chapter] came to its end, as
-  /// [Animator.skipTo] leaves it when next was pressed [hold] after every
-  /// stage before it came to rest. A [stage] past the last gives the last.
+  /// [Animator.skipTo] leaves it when next was pressed on every stage
+  /// before it as [pacing] says. A [stage] past the last gives the last.
   /// Restore it with [Signals.patchAll].
   ///
   /// It is kept from playing the deck through, so showing a stage costs no
@@ -210,6 +218,7 @@ class Playthrough {
         signals: _signals,
         presentor: _presentor,
         animator: animator,
+        scope: "",
       );
       final rests = <Map<Signal, SignalData>>[];
       _steps.add(

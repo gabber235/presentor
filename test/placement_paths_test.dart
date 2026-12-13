@@ -65,6 +65,9 @@ class _Lead extends Slide {
   const _Lead();
 
   @override
+  String get id => "_Lead";
+
+  @override
   Widget build(BuildContext context) => const Center(child: Text("lead"));
 
   @override
@@ -75,6 +78,9 @@ class _Lead extends Slide {
 
 class _EmptyStart extends Slide {
   const _EmptyStart();
+
+  @override
+  String get id => "_EmptyStart";
 
   @override
   Widget build(BuildContext context) =>
@@ -94,6 +100,9 @@ class _EmptyStart extends Slide {
 
 class _TitleFirst extends Slide {
   const _TitleFirst();
+
+  @override
+  String get id => "_TitleFirst";
 
   @override
   Widget build(BuildContext context) =>
@@ -119,6 +128,9 @@ class _FilledWhenShown extends Slide {
   const _FilledWhenShown();
 
   @override
+  String get id => "_FilledWhenShown";
+
+  @override
   Widget build(BuildContext context) =>
       SlotBox(_filledSlot, depth: SlotDepth.inPage);
 
@@ -139,6 +151,9 @@ class _FilledWhenShown extends Slide {
 
 class _ShowsAtOnce extends Slide {
   const _ShowsAtOnce();
+
+  @override
+  String get id => "_ShowsAtOnce";
 
   @override
   Widget build(BuildContext context) =>
@@ -170,6 +185,9 @@ final _note = _inRoom("note", Place.beside(_leftAnchor));
 
 class _AnchoredNote extends Slide {
   const _AnchoredNote();
+
+  @override
+  String get id => "_AnchoredNote";
 
   @override
   Widget build(BuildContext context) => SlotBox(_roomSlot);
@@ -213,6 +231,9 @@ class _RewiredGraph extends Slide {
   const _RewiredGraph();
 
   @override
+  String get id => "_RewiredGraph";
+
+  @override
   Widget build(BuildContext context) => SlotBox(_boardSlot);
 
   @override
@@ -239,6 +260,9 @@ class _RewiredGraph extends Slide {
 
 class _Next extends Slide {
   const _Next();
+
+  @override
+  String get id => "_Next";
 
   @override
   Widget build(BuildContext context) => const Center(child: Text("next"));

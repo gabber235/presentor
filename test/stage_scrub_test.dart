@@ -19,7 +19,10 @@ Iterable<Performer> _twoStages(AnimationRef ref) sync* {
 }
 
 class _TwoStageSlide extends Slide {
-  const _TwoStageSlide({super.id});
+  const _TwoStageSlide({this.id = "_TwoStageSlide"});
+
+  @override
+  final String id;
 
   @override
   Iterable<Performer> animation(AnimationRef ref) => _twoStages(ref);

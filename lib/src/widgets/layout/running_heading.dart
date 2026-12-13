@@ -25,11 +25,14 @@ final runningHeading = RunningHeading._();
 /// @override
 /// String get heading => "Why a network?";
 ///
+/// @override
 /// Turn turn(AnimationRef ref) => const Turn.slide();
 ///
 /// @override
 /// Iterable<Performer> animation(AnimationRef ref) sync* {
-///   yield* ref(runningHeading.play(bullets.enter(Entrance.item)));
+///   yield* ref.stage("bullets", (ref) sync* {
+///     yield* ref(runningHeading.play(bullets.enter(Entrance.item)));
+///   });
 /// }
 /// ```
 ///

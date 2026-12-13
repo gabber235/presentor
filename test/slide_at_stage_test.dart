@@ -11,6 +11,9 @@ class _ThreeStageSlide extends Slide {
   const _ThreeStageSlide();
 
   @override
+  String get id => "_ThreeStageSlide";
+
+  @override
   Widget build(BuildContext context) => Center(child: SignaledText(_label));
 
   @override
@@ -24,6 +27,9 @@ class _ThreeStageSlide extends Slide {
 
 class _BrokenSlide extends Slide {
   const _BrokenSlide();
+
+  @override
+  String get id => "_BrokenSlide";
 
   @override
   Widget build(BuildContext context) => throw const FormatException("broken");

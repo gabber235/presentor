@@ -7,6 +7,9 @@ class InteractiveViewerExample extends Slide {
   const InteractiveViewerExample();
 
   @override
+  String get id => "InteractiveViewerExample";
+
+  @override
   Widget build(BuildContext context) {
     return SignaledInteractiveViewer(
       signal: _viewerSignal,

@@ -35,7 +35,10 @@ final _steady = BoxActor(
 );
 
 class _Enters extends Slide {
-  const _Enters(this.actor, {super.id});
+  const _Enters(this.actor, {this.id = "_Enters"});
+
+  @override
+  final String id;
 
   final Actor actor;
 

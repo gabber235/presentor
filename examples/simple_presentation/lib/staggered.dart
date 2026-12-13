@@ -9,6 +9,9 @@ final translations = Matrix4Signal.list(
 
 class Staggered extends Slide {
   const Staggered();
+
+  @override
+  String get id => "Staggered";
   @override
   Widget build(BuildContext context) => const StaggeredWidget();
 

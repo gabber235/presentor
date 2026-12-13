@@ -95,10 +95,9 @@ void reportRehearsals(File file) {
     plannedTotal += planned ?? Duration.zero;
     usualTotal += usual ?? Duration.zero;
     final off = planned != null && usual != null ? usual - planned : null;
-    final name = key.substring(0, key.lastIndexOf("#"));
     print(
-      "| ${(step["slide"]! as int) + 1} $name "
-      "| ${(step["stage"]! as int) + 1} "
+      "| ${(step["slide"]! as int) + 1} "
+      "| ${(step["stage"]! as int) + 1} $key "
       "| ${_short(step["firstNote"] as String?)} "
       "| ${planned?.clock ?? ""} "
       "| ${usual?.clock ?? ""} "

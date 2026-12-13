@@ -18,6 +18,9 @@ final decoded = LetterTextProperties(
 
 class AnimatedText extends Slide {
   const AnimatedText();
+
+  @override
+  String get id => "AnimatedText";
   @override
   Widget build(BuildContext context) => const AnimatedTextWidget();
 

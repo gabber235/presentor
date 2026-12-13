@@ -205,7 +205,8 @@ class PlannedStep {
     firstNote: json["firstNote"] as String?,
   );
 
-  /// The step's key, as [StepKeys.stepKey] makes it.
+  /// The step's key: the key of its stage ([Playthrough.stageKey]), such
+  /// as `Launch/liftoff`.
   final String key;
 
   /// The slide and stage, counting from 0.
@@ -228,20 +229,6 @@ class PlannedStep {
     if (planned case final planned?) "plannedSeconds": planned.inSeconds,
     "firstNote": ?firstNote,
   };
-}
-
-/// Names for the steps of a deck that stay the same when slides are added,
-/// removed or moved elsewhere, so rehearsals still match afterwards.
-extension StepKeys on List<Slide> {
-  /// The key of [stage] of slide [slide], such as `A switch#1/2`: the
-  /// slide's title, or its id ([Slide.id]) without one, numbered among the
-  /// slides of the same name, and the stage.
-  String stepKey(int slide, int stage) {
-    String name(Slide slide) => slide.label ?? slide.id;
-    final named = name(this[slide]);
-    final number = take(slide + 1).where((each) => name(each) == named).length;
-    return "$named#$number/$stage";
-  }
 }
 
 /// Records how long the presenter spends on each step into [log], from the
@@ -281,9 +268,9 @@ class RehearsalRecorder {
 
   void _record(PresentationPosition step, Duration time) {
     if (time < minimumVisit) return;
-    final slides = talkClock.presentor.slides;
-    if (step.slide >= slides.length) return;
-    final key = slides.stepKey(step.slide, step.stage);
+    final presentor = talkClock.presentor;
+    if (step.slide >= presentor.slides.length) return;
+    final key = presentor.playthrough.stageKey(step.slide, step.stage);
     _run.steps.update(key, (spent) => spent + time, ifAbsent: () => time);
     _saving = _saving.then((_) async {
       final earlier = await _earlier;
@@ -424,7 +411,7 @@ extension DeckPlanning on List<Slide> {
         for (var slide = 0; slide < length; slide++)
           for (final (stage, step) in play.steps(slide).indexed)
             PlannedStep(
-              key: stepKey(slide, stage),
+              key: play.stageKey(slide, stage),
               slide: slide,
               stage: stage,
               planned: step.planned,

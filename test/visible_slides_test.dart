@@ -6,7 +6,10 @@ import "package:presentor/presentor.dart";
 /// A full screen slide that fades in and counts how often its state is
 /// created in [created].
 class _CountingSlide extends Slide {
-  _CountingSlide(this.index, this.created) : super(id: "counting_$index");
+  _CountingSlide(this.index, this.created) : id = "counting_$index";
+
+  @override
+  final String id;
 
   final int index;
   final Map<int, int> created;
@@ -261,8 +264,14 @@ void main() {
 
 /// A slide with a page that plays [script].
 class _Script extends Slide {
-  _Script(this.script, {super.id, Turn Function(AnimationRef ref)? turn})
-    : _turn = turn;
+  _Script(
+    this.script, {
+    this.id = "_Script",
+    Turn Function(AnimationRef ref)? turn,
+  }) : _turn = turn;
+
+  @override
+  final String id;
 
   final AnimationGenerator script;
   final Turn Function(AnimationRef ref)? _turn;
@@ -280,6 +289,9 @@ class _Script extends Slide {
 /// A slide that brings [actor] on stage and never takes it off.
 class _Enters extends Slide {
   _Enters(this.actor);
+
+  @override
+  String get id => "_Enters";
 
   final Actor actor;
 

@@ -130,6 +130,9 @@ class BandwidthSlide extends Slide {
   const BandwidthSlide();
 
   @override
+  String get id => "BandwidthSlide";
+
+  @override
   String get label => "The tap opens under pressure";
 
   /// Its queues play on between clicks while the presenter talks.

@@ -8,6 +8,9 @@ class PictureFrameDemo extends Slide {
   const PictureFrameDemo();
 
   @override
+  String get id => "PictureFrameDemo";
+
+  @override
   Widget build(BuildContext context) => const PictureFrameWidget();
 
   @override

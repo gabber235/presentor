@@ -1,6 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/presentor_test.dart";
 
 final _lift = Knob.duration("lift", 400.ms);
 final _height = Signal.constant(0.0, debugLabel: "height");
@@ -9,26 +10,36 @@ class _Launch extends Slide {
   const _Launch();
 
   @override
+  String get id => "_Launch";
+
+  @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("liftoff", (ref) sync* {
       yield* ref.waitFor(ref.read(_lift));
-      yield* ref.beat("climb", 1.seconds, (time) => _height(1.0, time));
+      yield* ref.beat(
+        "climb",
+        1.seconds,
+        (time) => _height(1.0, time),
+        marks: {"top": 0.5},
+      );
     });
     yield* ref.stage("orbit", (ref) sync* {});
   }
 }
 
+Overrides _overrides() => Overrides(
+  knobs: {"lift": 200},
+  beats: {"_Launch/liftoff/climb": 600.ms},
+  holds: {"_Launch/liftoff": 2.seconds},
+);
+
 void main() {
   setUp(Playthrough.forgetShared);
 
-  const overrides = Overrides(
-    knobs: {"lift": 200},
-    beats: {"_Launch/liftoff/climb": Duration(milliseconds: 600)},
-    holds: {"_Launch/liftoff": Duration(seconds: 2)},
-  );
+  final overrides = _overrides();
 
   test("one value sets the knobs and the times of a deck", () {
     final [liftoff, orbit] = Playthrough([
@@ -53,18 +64,15 @@ void main() {
 
   test("equal overrides share one play of the deck", () {
     const slides = [_Launch()];
+    final again = _overrides();
+    expect(
+      again,
+      isNot(same(overrides)),
+      reason: "The second value is made apart from the first",
+    );
     expect(
       Playthrough.shared(slides, overrides: overrides),
-      same(
-        Playthrough.shared(
-          slides,
-          overrides: const Overrides(
-            knobs: {"lift": 200},
-            beats: {"_Launch/liftoff/climb": Duration(milliseconds: 600)},
-            holds: {"_Launch/liftoff": Duration(seconds: 2)},
-          ),
-        ),
-      ),
+      same(Playthrough.shared(slides, overrides: again)),
       reason: "Overrides are compared by value",
     );
     expect(
@@ -76,22 +84,47 @@ void main() {
 
   test("merging overrides lets the later entries win", () {
     final merged = overrides.merge(
-      const Overrides(
+      Overrides(
         knobs: {"lift": 300},
-        marks: {"_Launch/liftoff/climb@top": Duration(milliseconds: 300)},
+        marks: {"_Launch/liftoff/climb@top": 300.ms},
       ),
     );
     expect(
       merged,
-      const Overrides(
+      Overrides(
         knobs: {"lift": 300},
-        beats: {"_Launch/liftoff/climb": Duration(milliseconds: 600)},
-        marks: {"_Launch/liftoff/climb@top": Duration(milliseconds: 300)},
-        holds: {"_Launch/liftoff": Duration(seconds: 2)},
+        beats: {"_Launch/liftoff/climb": 600.ms},
+        marks: {"_Launch/liftoff/climb@top": 300.ms},
+        holds: {"_Launch/liftoff": 2.seconds},
       ),
       reason: "Every kind of entry merges by key",
     );
     expect(Overrides.none.isEmpty, isTrue, reason: "No entries override");
+  });
+
+  test("overrides keep copies of the maps they are given", () {
+    final knobs = <String, Object?>{"lift": 200};
+    final holds = {"_Launch/liftoff": 2.seconds};
+    final made = Overrides(knobs: knobs, holds: holds);
+    final hash = made.hashCode;
+    knobs["lift"] = 300;
+    holds["_Launch/orbit"] = 1.seconds;
+    expect(made.knobs, {
+      "lift": 200,
+    }, reason: "A change to the caller's map does not reach the overrides");
+    expect(made.holds, {
+      "_Launch/liftoff": 2.seconds,
+    }, reason: "A change to the caller's map does not reach the overrides");
+    expect(
+      made.hashCode,
+      hash,
+      reason: "The overrides keep the hash they were made with",
+    );
+    expect(
+      () => made.beats["_Launch/liftoff/climb"] = 1.seconds,
+      throwsUnsupportedError,
+      reason: "The maps of the overrides cannot be changed",
+    );
   });
 
   test("a deck carries its overrides to every slide it builds", () {
@@ -109,5 +142,111 @@ void main() {
       overrides,
       reason: "A copy keeps what it is not given",
     );
+  });
+
+  group("overrides given for one view merge over the deck's", () {
+    final deck = Deck(
+      title: "Launch",
+      slides: const [_Launch()],
+      overrides: overrides,
+    );
+    final knob = Overrides(knobs: {"lift": 100});
+
+    testWidgets("a take keeps the deck's times when it sets a knob", (
+      tester,
+    ) async {
+      final take = await tester.take(deck, 0, overrides: knob);
+      expect(
+        take.overrides,
+        overrides.merge(knob),
+        reason: "The knob of the take joins the overrides of the deck",
+      );
+      expect(
+        take.script.first.hold,
+        2.seconds,
+        reason: "The take keeps the deck's hold of the first stage",
+      );
+      expect(
+        take.script.first.beats.single.start,
+        100.ms,
+        reason: "The take plays with its own knob",
+      );
+    });
+
+    testWidgets("a slide built with a knob keeps the deck's times", (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        deck.still(0, brightness: Brightness.light, overrides: knob),
+      );
+      final still = tester.widget<SlideAtStage>(find.byType(SlideAtStage));
+      expect(
+        still.overrides,
+        overrides.merge(knob),
+        reason: "The slide plays with the deck's overrides and the knob",
+      );
+    });
+  });
+
+  group("keys the overrides name that no play reaches", () {
+    test("a misspelled hold is reported", () {
+      final play = Playthrough(
+        const [_Launch()],
+        overrides: Overrides(
+          holds: {"_Launch/lifoff": 2.seconds, "_Launch/orbit": 1.seconds},
+        ),
+      );
+      final unreached = play.overrides.unreachedIn(play);
+      expect(unreached.holds, [
+        "_Launch/lifoff",
+      ], reason: "No stage of the deck has the misspelled key");
+      expect(
+        unreached.isEmpty,
+        isFalse,
+        reason: "A key no play reaches is something to report",
+      );
+      expect(
+        unreached.describe().join("\n"),
+        contains("_Launch/lifoff"),
+        reason: "The report names the key",
+      );
+    });
+
+    test("beats, marks and knobs no play reaches are reported", () {
+      final play = Playthrough(
+        const [_Launch()],
+        overrides: Overrides(
+          knobs: {"lift": 100, "lfit": 100},
+          beats: {
+            "_Launch/liftoff/climb": 1.seconds,
+            "_Launch/orbit/x": 1.seconds,
+          },
+          marks: {
+            "_Launch/liftoff/climb@top": 300.ms,
+            "_Launch/liftoff/climb@bottom": 300.ms,
+          },
+        ),
+      );
+      final unreached = play.overrides.unreachedIn(play, knobsRead: {"lift"});
+      expect(unreached.beats, ["_Launch/orbit/x"], reason: "No such beat");
+      expect(unreached.marks, [
+        "_Launch/liftoff/climb@bottom",
+      ], reason: "The beat has no such mark");
+      expect(unreached.knobs, ["lfit"], reason: "No slide read that knob");
+      expect(
+        play.overrides.unreachedIn(play).knobs,
+        isEmpty,
+        reason: "Without the knobs read, knobs are not checked",
+      );
+    });
+
+    test("overrides the play reaches report nothing", () {
+      final play = Playthrough(const [_Launch()], overrides: overrides);
+      expect(
+        play.overrides.unreachedIn(play, knobsRead: {"lift"}).isEmpty,
+        isTrue,
+        reason: "Every key of the overrides is reached",
+      );
+    });
   });
 }

@@ -38,6 +38,9 @@ class BackOnThePlaneSlide extends Slide {
   const BackOnThePlaneSlide();
 
   @override
+  String get id => "BackOnThePlaneSlide";
+
+  @override
   String get label => "Back on the plane";
 
   /// Its queue, clock and constellation play on between clicks while the

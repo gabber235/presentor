@@ -11,12 +11,15 @@ import "package:presentor/presentor.dart";
 class SplashScreenSlide extends Slide {
   /// Creates the opening slide of a deck called [title].
   const SplashScreenSlide({
-    super.id,
+    required this.id,
     required this.title,
     required this.subtitle,
     this.authors = const [],
     this.artwork,
   });
+
+  @override
+  final String id;
 
   /// The name of the talk.
   final String title;

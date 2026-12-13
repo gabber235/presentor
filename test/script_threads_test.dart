@@ -3,7 +3,11 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _ScriptedSlide extends Slide {
-  const _ScriptedSlide(this.generator, {this.name}) : super(id: name);
+  const _ScriptedSlide(this.generator, {this.name})
+    : id = name ?? "_ScriptedSlide";
+
+  @override
+  final String id;
 
   final AnimationGenerator generator;
   final String? name;

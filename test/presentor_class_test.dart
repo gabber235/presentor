@@ -327,7 +327,7 @@ void main() {
         );
       });
 
-      test("should keep a slide that finishes without any stage", () {
+      test("should keep a slide without a script", () {
         final testPresentor = Presentor(
           signals: signals,
           slides: [FinishedSlide("Finished Slide"), TestSlide("Next Slide")],
@@ -337,7 +337,7 @@ void main() {
           testPresentor.currentSlideIndex,
           equals(0),
           reason:
-              "A slide without stage blocks must stay visible until the presenter moves on",
+              "A slide without a script must stay visible until the presenter moves on",
         );
 
         testPresentor.nextStage();
@@ -631,14 +631,14 @@ void main() {
         );
       });
 
-      test("going back into a slide without stages keeps it on screen", () {
+      test("going back into a slide without a script keeps it on screen", () {
         final value = Signal.constant(0.0);
         final noStages =
             Presentor(
                 signals: signals,
                 slides: [
                   ScriptSlide((ref) sync* {
-                    yield* ref(value(1, Duration.zero));
+                    ref.set(value, 1.0);
                   }),
                   WaitingSlide("Second"),
                 ],
@@ -649,7 +649,7 @@ void main() {
         expect(
           noStages.currentSlideIndex,
           equals(1),
-          reason: "Next should leave the slide without stages",
+          reason: "Next should leave the slide without a script",
         );
 
         noStages
@@ -661,7 +661,7 @@ void main() {
           noStages.currentSlideIndex,
           equals(0),
           reason:
-              "The slide without stages must not be skipped when going back",
+              "The slide without a script must not be skipped when going back",
         );
         expect(
           signals.read(value),
@@ -719,6 +719,9 @@ void main() {
 class ErrorSlide extends Slide {
   ErrorSlide(this.title);
 
+  @override
+  String get id => "ErrorSlide";
+
   final String title;
 
   @override
@@ -743,6 +746,9 @@ class ErrorSlide extends Slide {
 class FinishedSlide extends Slide {
   FinishedSlide(this.title);
 
+  @override
+  String get id => "FinishedSlide";
+
   final String title;
 
   @override
@@ -763,7 +769,10 @@ class FinishedSlide extends Slide {
 }
 
 class TestSlide extends Slide {
-  TestSlide(this.title) : super(id: title);
+  TestSlide(this.title) : id = title;
+
+  @override
+  final String id;
 
   final String title;
 
@@ -779,7 +788,7 @@ class TestSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield const EmptyPerformer();
+    yield* ref.stage("show", (ref) sync* {});
   }
 
   @override
@@ -791,6 +800,9 @@ class TestSlide extends Slide {
 
 class WaitingSlide extends Slide {
   WaitingSlide(this.title);
+
+  @override
+  String get id => "WaitingSlide";
 
   final String title;
 
@@ -814,7 +826,10 @@ class WaitingSlide extends Slide {
 }
 
 class ScriptSlide extends Slide {
-  ScriptSlide(this.script, {super.id});
+  ScriptSlide(this.script, {this.id = "ScriptSlide"});
+
+  @override
+  final String id;
 
   final AnimationGenerator script;
 

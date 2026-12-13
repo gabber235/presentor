@@ -31,7 +31,7 @@ class Presentor with ChangeNotifier {
     Playthrough? playthrough,
     this.autoplay,
   }) : assert(slides.isNotEmpty, "slides must not be empty"),
-       playthrough = playthrough ?? _playthroughOf(signals, slides) {
+       playthrough = playthrough ?? _playthroughOf(signals, slides, autoplay) {
     assert(
       identical(this.playthrough.slides, slides),
       "the playthrough must play the slides that are shown",
@@ -45,14 +45,29 @@ class Presentor with ChangeNotifier {
     talkClock = TalkClock(this, clock: clock);
   }
 
-  /// The play of [slides] from the world [signals] hold: the shared one
-  /// when they hold nothing yet, else one of its own.
-  static Playthrough _playthroughOf(Signals signals, List<Slide> slides) {
+  /// The play of [slides] from the world [signals] hold, paced by
+  /// [autoplay] when it plays by itself: the shared one when they hold
+  /// nothing yet, else one of its own.
+  static Playthrough _playthroughOf(
+    Signals signals,
+    List<Slide> slides,
+    Autoplay? autoplay,
+  ) {
+    final pacing = autoplay?.pacing ?? const StagePacing.afterRest();
     final start = signals.clone();
     if (start.isEmpty) {
-      return Playthrough.shared(slides, overrides: signals.overrides);
+      return Playthrough.shared(
+        slides,
+        overrides: signals.overrides,
+        pacing: pacing,
+      );
     }
-    return Playthrough(slides, overrides: signals.overrides, start: start);
+    return Playthrough(
+      slides,
+      overrides: signals.overrides,
+      start: start,
+      pacing: pacing,
+    );
   }
 
   /// How long the talk has been going, from the first move on.
@@ -204,8 +219,12 @@ class Presentor with ChangeNotifier {
   /// What the active animation reads and writes through.
   AnimationRef get animationRef => _refFor(_activeAnimator!);
 
-  AnimationRef _refFor(Animator animator) =>
-      AnimationRef(signals: signals, presentor: this, animator: animator);
+  AnimationRef _refFor(Animator animator) => AnimationRef(
+    signals: signals,
+    presentor: this,
+    animator: animator,
+    scope: "",
+  );
 
   /// Advances the active slide's animation to [elapsed], and updates
   /// [awake].
@@ -238,13 +257,8 @@ class Presentor with ChangeNotifier {
     if (!animator.waitsForInput) return;
     final steps = playthrough.steps(_currentSlideIndex);
     final step = steps[min(animator.stage, steps.length - 1)];
-    final up = Animator.pressAt(
-      rest: step.duration,
-      hold: step.hold,
-      fallback: autoplay.durationOf(step.planned),
-    );
     // Frames a microsecond short of the grid do not press a frame late.
-    if (Animator.onFrame(animator.stageTime) < Animator.onFrame(up)) return;
+    if (Animator.onFrame(animator.stageTime) < step.length) return;
     final last =
         _currentSlideIndex == slides.length - 1 &&
         animator.stage >= steps.length - 1;
@@ -278,7 +292,7 @@ class Presentor with ChangeNotifier {
   }
 
   /// Shows [target] at once, as if next had been pressed from the start of
-  /// the deck, [Playthrough.hold] after every stage came to rest, until it
+  /// the deck, as the [Playthrough.pacing] of its play presses it, until it
   /// was reached.
   ///
   /// With a [time], it shows the stage that long after next was pressed for

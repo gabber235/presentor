@@ -31,6 +31,9 @@ class SlideTransitionsDemo extends Slide {
   const SlideTransitionsDemo();
 
   @override
+  String get id => "SlideTransitionsDemo";
+
+  @override
   Widget build(BuildContext context) => const SlideTransitionsWidget();
 
   @override

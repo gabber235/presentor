@@ -34,6 +34,7 @@ void main() {
       test("should execute empty performer and finish", () {
         final animator = Animator((ref) sync* {});
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -54,6 +55,7 @@ void main() {
           yield TestFramePerformer(signal, 42);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -91,6 +93,7 @@ void main() {
           yield const WaitingPerformer();
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -113,6 +116,7 @@ void main() {
           yield TestFramePerformer(signal2, 20);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -172,6 +176,7 @@ void main() {
           );
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -220,6 +225,7 @@ void main() {
           yield const EmptyPerformer();
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -248,6 +254,7 @@ void main() {
           yield const EmptyPerformer();
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -276,6 +283,7 @@ void main() {
       test("should not advance stage when animation is finished", () {
         final animator = Animator((ref) sync* {});
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -301,6 +309,7 @@ void main() {
           yield TestFramePerformer(signal, 20);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -343,6 +352,7 @@ void main() {
           yield* ref.stage("one", (ref) sync* {});
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -375,6 +385,7 @@ void main() {
           yield TestFramePerformer(signal, 20);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -411,6 +422,7 @@ void main() {
           yield TestFramePerformer(signal, 30);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -452,6 +464,7 @@ void main() {
           yield TestFramePerformer(signal, 30);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -481,6 +494,7 @@ void main() {
           yield TestFramePerformer(signal, 20);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -504,6 +518,7 @@ void main() {
       test("should handle empty animation in fast forward", () {
         final animator = Animator((ref) sync* {});
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -538,6 +553,7 @@ void main() {
           final local = Signals();
           return animator.finishStage(
             AnimationRef(
+              scope: "",
               signals: local,
               presentor: MockPresentor(local),
               animator: animator,
@@ -566,6 +582,7 @@ void main() {
           });
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -588,6 +605,7 @@ void main() {
           });
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -640,6 +658,7 @@ void main() {
           yield factory;
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -663,6 +682,7 @@ void main() {
           yield TestPerformerFactory([TestFramePerformer(signal, 10)]);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -694,6 +714,7 @@ void main() {
           );
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -722,6 +743,7 @@ void main() {
           yield TestPerformerFactory([TestFramePerformer(signal2, 20)]);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -757,6 +779,7 @@ void main() {
           throw Exception("Test exception");
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -774,6 +797,7 @@ void main() {
           yield ErrorFramePerformer();
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -793,6 +817,7 @@ void main() {
           yield const MultiPerformer(performers: []);
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -817,6 +842,7 @@ void main() {
           yield const EmptyPerformer();
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -841,6 +867,7 @@ void main() {
           yield const EmptyPerformer();
         });
         ref = AnimationRef(
+          scope: "",
           signals: signals,
           presentor: MockPresentor(signals),
           animator: animator,
@@ -922,6 +949,9 @@ class MockPresentor extends Presentor {
 }
 
 class MockSlide extends Slide {
+  @override
+  String get id => "MockSlide";
+
   @override
   Widget build(BuildContext context) => Container();
 

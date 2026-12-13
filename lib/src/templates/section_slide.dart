@@ -8,7 +8,15 @@ import "package:presentor/presentor.dart";
 /// times the size of a slide title, and an optional [subtitle].
 class SectionSlide extends Slide {
   /// Creates a section slide with [title].
-  SectionSlide({super.id, required this.title, this.kicker, this.subtitle});
+  SectionSlide({
+    required this.id,
+    required this.title,
+    this.kicker,
+    this.subtitle,
+  });
+
+  @override
+  final String id;
 
   /// The name of the new part.
   final String title;

@@ -10,6 +10,9 @@ class _TwoStepSlide extends Slide {
   const _TwoStepSlide();
 
   @override
+  String get id => "_TwoStepSlide";
+
+  @override
   String get label => "Switch";
 
   @override
@@ -30,6 +33,9 @@ class _QuietSlide extends Slide {
   const _QuietSlide();
 
   @override
+  String get id => "_QuietSlide";
+
+  @override
   String get label => "Router";
 
   @override
@@ -45,6 +51,9 @@ final _progress = Signal.constant(0.0, debugLabel: "progress");
 
 class _MovingSlide extends Slide {
   const _MovingSlide();
+
+  @override
+  String get id => "_MovingSlide";
 
   @override
   Widget build(BuildContext context) => const Center(child: _Progress());
@@ -78,6 +87,9 @@ class _RoomSlide extends Slide {
   const _RoomSlide();
 
   @override
+  String get id => "_RoomSlide";
+
+  @override
   Widget build(BuildContext context) => SlotBox(_roomSlot);
 
   @override
@@ -96,6 +108,9 @@ class _TimedSlide extends Slide {
   const _TimedSlide();
 
   @override
+  String get id => "_TimedSlide";
+
+  @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
@@ -112,6 +127,9 @@ class _TimedSlide extends Slide {
 
 class _PlannedSlide extends Slide {
   const _PlannedSlide();
+
+  @override
+  String get id => "_PlannedSlide";
 
   @override
   String get label => "Planned";
@@ -604,7 +622,7 @@ void main() {
             runs: [
               RehearsalRun(
                 started: DateTime(2026),
-                steps: {"Planned#1/0": const Duration(seconds: 14)},
+                steps: {"_PlannedSlide/one": const Duration(seconds: 14)},
               ),
             ],
           ),

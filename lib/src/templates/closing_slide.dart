@@ -10,11 +10,14 @@ import "package:presentor/presentor.dart";
 class ClosingSlide extends Slide {
   /// Creates a closing slide with [title].
   ClosingSlide({
-    super.id,
+    required this.id,
     required this.title,
     this.subtitle,
     this.details = const [],
   });
+
+  @override
+  final String id;
 
   /// The large centered text, such as a thank you.
   final String title;

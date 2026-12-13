@@ -9,6 +9,9 @@ class _StagedSlide extends Slide {
   const _StagedSlide();
 
   @override
+  String get id => "_StagedSlide";
+
+  @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("one", (ref) sync* {
       ref.set(_stage, 0);
@@ -25,7 +28,10 @@ class _StagedSlide extends Slide {
 }
 
 class _StaticSlide extends Slide {
-  const _StaticSlide(this.label) : super(id: label);
+  const _StaticSlide(this.label) : id = label;
+
+  @override
+  final String id;
 
   @override
   final String label;
@@ -97,7 +103,9 @@ void main() {
     );
   });
 
-  testWidgets("a slide without stages waits for the presenter", (tester) async {
+  testWidgets("a slide without a script waits for the presenter", (
+    tester,
+  ) async {
     final presentor = await _pumpDeck(tester, const [
       _StaticSlide("one"),
       _StaticSlide("two"),
@@ -107,7 +115,7 @@ void main() {
     expect(
       presentor.currentSlideIndex,
       equals(0),
-      reason: "A slide without stage blocks must not be skipped",
+      reason: "A slide without a script must not be skipped",
     );
 
     await _press(tester, LogicalKeyboardKey.space);

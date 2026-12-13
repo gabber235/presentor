@@ -14,6 +14,9 @@ class _KnobSlide extends Slide {
   const _KnobSlide();
 
   @override
+  String get id => "_KnobSlide";
+
+  @override
   Widget build(BuildContext context) => ConsumerBuilder(
     builder: (context, ref) => Text("${ref.watch(_turn)} ${ref.watch(_count)}"),
   );
@@ -31,6 +34,9 @@ final _intro = Signal.constant(true, debugLabel: "intro");
 /// Shows [_count] only in its first stage.
 class _IntroKnobSlide extends Slide {
   const _IntroKnobSlide();
+
+  @override
+  String get id => "_IntroKnobSlide";
 
   @override
   Widget build(BuildContext context) => ConsumerBuilder(
@@ -55,10 +61,15 @@ const _deck = Deck(
 
 void main() {
   test("a knob has its default until it is set", () {
-    expect(Signals().read(_turn), 0.6);
+    expect(
+      Signals().read(_turn),
+      0.6,
+      reason: "A knob that is not set has its default",
+    );
     expect(
       Signals(overrides: Overrides(knobs: {"turn": 0.9})).read(_turn),
       0.9,
+      reason: "A knob that is set has the value it is set to",
     );
   });
 
@@ -66,14 +77,17 @@ void main() {
     expect(
       Signals(overrides: Overrides(knobs: {"pour": 1200})).read(_pour),
       1200.ms,
+      reason: "A number sets a duration knob in milliseconds",
     );
     expect(
       Signals(overrides: Overrides(knobs: {"pour": "1.5s"})).read(_pour),
       1500.ms,
+      reason: "A duration knob reads seconds written out",
     );
     expect(
       Signals(overrides: Overrides(knobs: {"pour": "250ms"})).read(_pour),
       250.ms,
+      reason: "A duration knob reads milliseconds written out",
     );
   });
 
@@ -88,6 +102,7 @@ void main() {
           contains('"count"'),
         ),
       ),
+      reason: "The error names the knob whose value does not fit",
     );
   });
 
@@ -95,6 +110,7 @@ void main() {
     final harness = AnimationHarness((ref) sync* {});
     final signals = Signals(overrides: Overrides(knobs: {"turn": 0.9}));
     AnimationRef(
+        scope: "",
         presentor: harness.ref.presentor,
         signals: signals,
         animator: harness.animator,
@@ -102,7 +118,11 @@ void main() {
       ..set(_turn, 0.1)
       ..reset([_turn]);
 
-    expect(signals.read(_turn), 0.9);
+    expect(
+      signals.read(_turn),
+      0.9,
+      reason: "Resetting a knob brings back the value it was set to",
+    );
   });
 
   test("a slide's script plays with the knobs it is given", () {
@@ -112,6 +132,7 @@ void main() {
           .first
           .duration,
       within(distance: 20000, from: 2000.ms, distanceFunction: _apart),
+      reason: "The knob sets how long the first stage pours",
     );
   });
 
@@ -124,10 +145,15 @@ void main() {
       overrides: Overrides(knobs: {"turn": 0.25}),
     );
 
-    expect(take.read(_turn), 0.25);
+    expect(
+      take.read(_turn),
+      0.25,
+      reason: "The take shows the slide with the knob it is given",
+    );
     expect(
       take.knobSettings.map((knob) => (knob.name, knob.value, knob.fallback)),
       {("turn", 0.25, 0.6), ("pour", 800.ms, 800.ms), ("count", 3, 3)},
+      reason: "The take lists every knob with its value and fallback",
     );
   });
 

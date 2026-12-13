@@ -80,6 +80,9 @@ class FullSpeedSlide extends Slide {
   const FullSpeedSlide();
 
   @override
+  String get id => "FullSpeedSlide";
+
+  @override
   String get label => "One second at full speed";
 
   /// Its loops play on between clicks while the presenter talks.

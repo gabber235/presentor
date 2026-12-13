@@ -19,12 +19,13 @@ typedef AnimationGenerator = Iterable<Performer> Function(AnimationRef ref);
 /// - Build common animation sequences
 class AnimationRef {
   /// Creates a reference to [presentor], its [signals] and the [animator]
-  /// playing the script, naming what it makes in [scope].
+  /// playing the script, naming what it makes in [scope], such as the
+  /// empty scope `""` for a ref that plays no slide.
   const AnimationRef({
     required this.presentor,
     required this.signals,
     required this.animator,
-    this.scope,
+    required this.scope,
   });
 
   /// The presentation this animation plays in, for its clock and input.
@@ -37,7 +38,7 @@ class AnimationRef {
   final Animator animator;
 
   /// The scope the stages, beats and loops made through this ref are named
-  /// in, or null for none, in which case they have no key.
+  /// in, or the empty scope `""` outside a slide.
   ///
   /// The animator hands a slide's script a ref in the scope of its slide
   /// ([Slide.id]), such as `Launch`, and the behaviour of an actor one in
@@ -48,21 +49,18 @@ class AnimationRef {
   /// later, such as the next step of a sequence or a thread, keeps the
   /// scope of the ref it was made with, so a key follows from where the code
   /// is written, not from when it plays.
-  final String? scope;
+  final String scope;
 
   /// This ref in [scope].
-  AnimationRef inScope(String? scope) => AnimationRef(
+  AnimationRef inScope(String scope) => AnimationRef(
     presentor: presentor,
     signals: signals,
     animator: animator,
     scope: scope,
   );
 
-  /// The key of [name] in [scope], or null without a scope.
-  String? keyOf(String name) {
-    final scope = this.scope;
-    return scope == null ? null : Animator.scopedName(scope, name);
-  }
+  /// The key of [name] in [scope] ([ScriptKey.scoped]).
+  String keyOf(String name) => ScriptKey.scoped(scope, name);
 
   /// Stops the thread that [factory] started, such as a loop playing next to the script.
   void cancel(PerformerFactory factory) {
@@ -178,7 +176,12 @@ class Animator {
   ///
   /// Going back restores the world to [start] and plays the script again.
   /// Without [start], that is the world as it was at the first tick.
-  Animator(this.generator, {this.start, this.hold = Duration.zero, this.page});
+  Animator(
+    this.generator, {
+    this.start,
+    this.pacing = const StagePacing.afterRest(),
+    this.page,
+  });
 
   /// The script this animator plays.
   final AnimationGenerator generator;
@@ -186,17 +189,16 @@ class Animator {
   /// The page this animation turns in, when it plays a slide of a deck.
   final SlidePage? page;
 
-  /// How long the presenter talks past the moment a stage came to rest
-  /// before pressing next, wherever this animation plays its stages through
-  /// by itself: going back, jumping, seeking and [playThrough].
+  /// When next is pressed on a stage, wherever this animation plays its
+  /// stages through by itself: going back, jumping, seeking and
+  /// [playThrough].
   ///
   /// Everything that keeps running while a stage waits, such as a
-  /// [ClockSignal] or a loop next to the script, runs on for that long, so
-  /// the next stage starts from where a look at the waiting stage that long
-  /// after it came to rest left the world. Next is pressed on the frame
-  /// grid: at `onFrame(rest + hold)`, where rest is the stage's duration. A next pressed by the presenter
+  /// [ClockSignal] or a loop next to the script, runs on until that press,
+  /// so the next stage starts from where a look at the waiting stage at
+  /// that moment left the world. A next pressed by the presenter
   /// ([nextStage]) presses at its own moment.
-  final Duration hold;
+  final StagePacing pacing;
 
   /// The world this animation starts from, such as the start of its chapter
   /// in a [Playthrough], asked for when going back needs it.
@@ -279,31 +281,6 @@ class Animator {
   /// slide's id, or the empty scope when it plays no slide.
   String get _rootScope => page?.slide.id ?? "";
 
-  /// [name] in [scope]: `scope/name`, or [name] alone in the empty scope.
-  static String scopedName(String scope, String name) =>
-      scope.isEmpty ? name : "$scope/$name";
-
-  /// The characters that join names into keys: `/` between a scope and a
-  /// name, `#` before the round of a loop, and `@` before a mark or an
-  /// actor.
-  static final _separators = RegExp("[/#@]");
-
-  /// Returns [name], which [what] names, such as `stage name` or `slide
-  /// id`: a name that is part of a key.
-  ///
-  /// Throws an [ArgumentError] naming [name] when it is empty or holds one
-  /// of the characters that join names into keys (`/`, `#` and `@`), since
-  /// its keys could then be read as another's.
-  static String checkName(String name, String what) {
-    if (name.isNotEmpty && !name.contains(_separators)) return name;
-    throw ArgumentError.value(
-      name,
-      what,
-      'The $what "$name" must not be empty or hold "/", "#" or "@", '
-      "which join names into keys",
-    );
-  }
-
   /// Claims [key] for this play of the script.
   ///
   /// Throws a [StateError] naming the key when the play reached it before:
@@ -327,15 +304,13 @@ class Animator {
     final root = _rootScope;
     final scope = ref.scope;
     if (scope != root || _playing?.key != null) {
-      final where = scope == null || scope == root
-          ? "a thread beside the script"
-          : '"$scope"';
+      final where = scope == root ? "a thread beside the script" : '"$scope"';
       throw StateError(
         'The stage "$name" opens inside $where. Stage blocks follow one '
         "another at the top of a slide's script.",
       );
     }
-    final key = scopedName(root, name);
+    final key = ScriptKey.scoped(root, name);
     claim(key);
     _record(_reading).key = key;
     return key;
@@ -364,13 +339,17 @@ class Animator {
   /// hold for its key.
   Duration? _holdOf(Signals signals, int stage) {
     final key = _record(stage).key;
-    return key == null ? null : signals.overrides.holds[key];
+    return key == null ? null : signals.overrides.holdOf(key);
   }
 
   /// How long [stage], which came to rest after [rest], stays up when it
-  /// plays by itself ([pressAt]): its hold, or [hold] past its rest.
+  /// plays by itself, as [pacing] says.
   Duration _lengthOf(Signals signals, int stage, Duration rest) =>
-      pressAt(rest: rest, hold: _holdOf(signals, stage), fallback: rest + hold);
+      pacing.pressAt(
+        rest: rest,
+        hold: _holdOf(signals, stage),
+        planned: _record(stage).plan,
+      );
 
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
   void say(String note) =>
@@ -400,11 +379,15 @@ class Animator {
   ///
   /// It plays a [frame] at a time, so each stage has its duration and each
   /// note the moment it is said, from the start of its stage; a stage that
-  /// still plays at [limit] throws, as in [finishStage]. Between stages it plays on for [hold]
-  /// before pressing next; a duration counts only until the stage waits.
+  /// still plays at [limit] throws, as in [finishStage]. Between stages it
+  /// plays on until next is pressed as [pacing] says; a duration counts
+  /// only until the stage waits.
   ///
-  /// Notes and plans after the last wait for input, while the slide leaves,
-  /// belong to the end of the last stage.
+  /// What the script plays after its last stage block, while the slide
+  /// leaves, is the slide's exit: the last step carries it as
+  /// [ScriptStep.exit], timed on the clock of the last stage, and folds
+  /// what it says, plans, plants, pays off, moves and starts into the
+  /// last stage.
   ///
   /// [onRest] is called once per stage, when the signals show the stage as
   /// [skipTo] shows it: at its end, before next is pressed for the stage
@@ -429,9 +412,12 @@ class Animator {
       _holdAndPressNext(ref, frame: frame);
       playStage();
     }
-    // A script that never waits for input has one stage, which [skipTo]
-    // shows at the end of the script.
-    if (_reading < 1) onRest?.call();
+    // A slide without a script has one stage, keyed by the slide, which
+    // [skipTo] shows at the end of the script.
+    if (_reading < 1) {
+      onRest?.call();
+      _record(0).key ??= page?.slide.id;
+    }
     final count = _reading < 1 ? 1 : _reading;
     final exit = count < _stages.length ? _stages[count] : null;
     return [
@@ -441,22 +427,21 @@ class Animator {
   }
 
   /// The step of [stage] as it played, with the slide's [exit], the part
-  /// of the script after its last stage block, folded into it when [stage]
-  /// is the last: the exit plays when next is pressed on the last stage, so
-  /// what it says, plans, plants, pays off, moves and the beats it starts
-  /// belong to the end of that stage.
+  /// of the script after its last stage block, when [stage] is the last.
+  ///
+  /// The exit plays when next is pressed on the last stage, so it becomes
+  /// the step's [ScriptStep.exit], with its beats and notes moved onto the
+  /// clock of the stage, and what it says, plans, plants, pays off, moves
+  /// and starts is folded into the step.
   ScriptStep _stepOf(Signals signals, int stage, {_StageRecord? exit}) {
     final record = _stages[stage];
     final rest = record.rest!;
+    final phase = exit == null ? null : _exitOf(record, exit);
     return ScriptStep(
-      notes: [
-        ...record.notes,
-        if (exit != null)
-          for (final note in exit.notes) ScriptNote(note.text, at: rest),
-      ],
+      notes: [...record.notes, ...?phase?.notes],
       duration: rest,
       moves: [
-        ...{...record.moves, ...?exit?.moves},
+        ...{...record.moves, ...?phase?.moves},
       ]..sort(),
       plants: [...record.plants, ...?exit?.plants],
       payoffs: [...record.payoffs, ...?exit?.payoffs],
@@ -465,7 +450,32 @@ class Animator {
       start: record.at ?? Duration.zero,
       length: _lengthOf(signals, stage, rest),
       hold: _holdOf(signals, stage),
-      beats: [...record.beats, ...?exit?.beats],
+      beats: [...record.beats, ...?phase?.beats],
+      exit: phase,
+    );
+  }
+
+  /// The slide's [exit] after the last stage, [last], on the clock of that
+  /// stage: from the press that started [last].
+  static ScriptExit _exitOf(_StageRecord last, _StageRecord exit) {
+    final start = exit.at! - (last.at ?? Duration.zero);
+    return ScriptExit(
+      start: start,
+      duration: exit.rest ?? Duration.zero,
+      notes: [
+        for (final note in exit.notes)
+          ScriptNote(note.text, at: start + note.at),
+      ],
+      beats: [
+        for (final beat in exit.beats)
+          ScriptBeat(
+            key: beat.key,
+            start: start + beat.start,
+            length: beat.length,
+            marks: beat.marks,
+          ),
+      ],
+      moves: [...exit.moves]..sort(),
     );
   }
 
@@ -523,6 +533,9 @@ class Animator {
   /// returns its stage, counting from 0: the script reads on into the
   /// stage after it, which the presenter reaches by pressing next on it.
   int closeStage() => _reading++;
+
+  /// How many stage blocks the script has closed in this play of it.
+  int get closedStages => _reading;
 
   /// Stops the thread that [factory] started.
   void cancel(PerformerFactory factory) {
@@ -656,14 +669,14 @@ class Animator {
       if (cast.contains(actor)) return false;
       if (thread == null) return true;
       _factories.remove(thread);
-      final scope = "${actorScope(actor)}/";
-      _claimed.removeWhere((key) => key.startsWith(scope));
+      final scope = actorScope(actor);
+      _claimed.removeWhere((key) => ScriptKey.isWithin(key, scope));
       return true;
     });
     for (final actor in cast) {
       if (_behaviours.containsKey(actor)) continue;
       final script = actor.behaviour(ref.inScope(actorScope(actor)));
-      if (script != null) checkName(actor.name, "actor name");
+      if (script != null) ScriptKey.check(actor.name, "actor name");
       final thread = script == null ? null : _Behaviour(script);
       _behaviours[actor] = thread;
       if (thread != null) {
@@ -677,8 +690,8 @@ class Animator {
   /// `@queue/drop#4/fall` in every slide it plays in.
   ///
   /// An actor that plays a behaviour needs a name that can be part of a
-  /// key ([checkName]), unique among the actors on stage with it.
-  static String actorScope(Actor actor) => "@${actor.name}";
+  /// key ([ScriptKey.check]), unique among the actors on stage with it.
+  static String actorScope(Actor actor) => ScriptKey.actor(actor.name);
 
   /// Plays every thread next to the main one, including the threads they
   /// start during this tick, which play from this tick on, as threads the
@@ -918,15 +931,16 @@ class Animator {
   }
 
   /// Plays the script from its start through every stage up to [stage],
-  /// each to its end, with next pressed [hold] after each came to rest.
+  /// each to its end, with next pressed as [pacing] says.
   void _replayTo(AnimationRef ref, int stage) {
     _pressOnTo(ref, stage);
     if (_stage == stage) _finish(ref);
   }
 
   /// Plays the script from its start to the moment next is pressed for
-  /// [stage]: every stage before it to its end and on for [hold]. Stops
-  /// early at a stage that does not wait for input.
+  /// [stage]: every stage before it to its end and on until next is
+  /// pressed as [pacing] says. Stops early at a stage that does not wait
+  /// for input.
   void _pressOnTo(AnimationRef ref, int stage) {
     _startStage(ref, 0);
     while (_stage < stage && _finish(ref) is Waiting) {
@@ -935,8 +949,8 @@ class Animator {
   }
 
   /// Plays the stage that came to rest on while the presenter talks, then
-  /// starts the stage after it, as pressing next does: until its hold from
-  /// the [Overrides] when it has one, and otherwise for [hold] past its rest.
+  /// starts the stage after it, as pressing next does: until the press
+  /// [pacing] gives it.
   ///
   /// Next is pressed on the frame grid ([onFrame]), so no moment of the
   /// waiting stage on that grid up to the press lies past it.
@@ -995,7 +1009,7 @@ class Animator {
 
   /// Shows [stage] as it was [time] after it began, by playing this
   /// animation again from its start: every earlier stage to its end and on
-  /// for [hold], then [stage] one [frame] at a time.
+  /// until its press ([pacing]), then [stage] one [frame] at a time.
   ///
   /// Like going back a stage, this restores the signals the animation
   /// started with and runs the script again, so values made with
@@ -1026,34 +1040,6 @@ class Animator {
   /// playing on and seeking from the start agree tick for tick.
   static Duration onFrame(Duration time) =>
       _frame * (time.inMicroseconds / _frame.inMicroseconds).round();
-
-  /// When next is pressed on a stage that plays by itself: the one rule
-  /// that every play through ([Playthrough], [seek], going back) and
-  /// [Autoplay] share.
-  ///
-  /// Returns how long after the press that started it next is pressed on
-  /// a stage that came to rest [rest] after that press: the stage's [hold]
-  /// from the [Overrides] when it has one, and otherwise the [fallback] of the
-  /// path that plays it:
-  ///
-  /// - a play through presses [Playthrough.hold] past the rest, `rest +
-  ///   hold`, which is the rest itself by default;
-  /// - [Autoplay] presses at the stage's [AnimationRef.plan], a rehearsal
-  ///   budget it borrows, or at [Autoplay.step] without one.
-  ///
-  /// Next is pressed on the frame grid ([onFrame]), and never
-  /// before the stage comes to rest, so a stage whose motion takes longer
-  /// stays up until it rests. A stage with a hold is pressed at the same
-  /// moment on every path, so [ScriptStep.length] says when [Autoplay]
-  /// presses next on it.
-  static Duration pressAt({
-    required Duration rest,
-    required Duration fallback,
-    Duration? hold,
-  }) {
-    final press = onFrame(hold ?? fallback);
-    return press < rest ? rest : press;
-  }
 
   /// Plays the stage the last [seek] showed on to [time] after it began,
   /// from where it stands, without playing the animation again from its
@@ -1130,7 +1116,7 @@ class Animator {
   }
 
   /// Plays this animation on to the end of [stage], as if next had been
-  /// pressed [hold] after every stage on the way came to rest: a frame at a
+  /// pressed on every stage on the way as [pacing] says: a frame at a
   /// time, so everything that keeps time, such as a loop next to the script,
   /// is where an audience would have seen it.
   ///
@@ -1169,7 +1155,8 @@ class _StageRecord {
   /// replays of the script, so going back gives the stage the start it had.
   Duration? startedAt;
 
-  /// The key of the stage's block, or null for a script without blocks.
+  /// The key of the stage's block, the slide's id for the one stage of a
+  /// slide without a script, or null for an animation that plays no slide.
   String? key;
 
   /// When next was pressed for the stage, in [Animator.animatorTime], or

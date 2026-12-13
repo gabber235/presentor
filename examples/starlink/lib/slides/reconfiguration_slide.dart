@@ -218,6 +218,9 @@ class ReconfigurationSlide extends Slide {
   const ReconfigurationSlide();
 
   @override
+  String get id => "ReconfigurationSlide";
+
+  @override
   String get label => "Every 15 seconds, start over";
 
   /// Its queue and its planet play on between clicks while the presenter

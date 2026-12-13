@@ -49,6 +49,9 @@ class GraphDemo extends Slide {
   const GraphDemo();
 
   @override
+  String get id => "GraphDemo";
+
+  @override
   Widget build(BuildContext context) => SlotBox(_boardSlot);
 
   @override

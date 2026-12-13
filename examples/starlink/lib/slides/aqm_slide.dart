@@ -145,6 +145,9 @@ class AqmSlide extends Slide {
   const AqmSlide();
 
   @override
+  String get id => "AqmSlide";
+
+  @override
   String get label => "Starlink drops packets on purpose";
 
   /// Its queues play on between clicks while the presenter talks.

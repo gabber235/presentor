@@ -22,12 +22,12 @@ extension StageExtension on AnimationRef {
   /// and [name], such as `Launch/liftoff` ([Slide.id]). [body] gets a ref
   /// in the stage's scope ([AnimationRef.scope]), so the beats and named
   /// loops made through it are keyed below the stage. A [name] must be
-  /// unique in its slide and a valid name ([Animator.checkName]); reaching
+  /// unique in its slide and a valid name ([ScriptKey.check]); reaching
   /// the same key twice in one play throws a [StateError]. Stage blocks
   /// follow one another at the top of a slide's script, not inside each
   /// other, a loop or a thread beside the script.
   Iterable<Performer> stage(String name, StageBody body) =>
-      _StageBlock(this, Animator.checkName(name, "stage name"), body);
+      _StageBlock(this, ScriptKey.check(name, "stage name"), body);
 }
 
 /// What a stage block plays, given a ref in the stage's scope.

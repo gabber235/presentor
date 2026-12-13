@@ -3,7 +3,10 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator, {super.id});
+  const _Chapter(this.generator, {this.id = "_Chapter"});
+
+  @override
+  final String id;
 
   final AnimationGenerator generator;
 
@@ -56,7 +59,10 @@ List<Duration> _filmed(Duration end) => [
 void main() {
   late Playthrough play;
 
-  setUp(() => play = Playthrough(_slides, hold: _hold));
+  setUp(
+    () =>
+        play = Playthrough(_slides, pacing: const StagePacing.afterRest(_hold)),
+  );
 
   Presentor present() {
     final presentor = Presentor(

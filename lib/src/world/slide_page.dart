@@ -37,9 +37,25 @@ class SlidePage extends Actor {
 
   /// The script of [slide]: this page turns in as [Slide.turn] says, and
   /// then the slide's [Slide.animation] plays.
+  ///
+  /// Throws a [StateError] when the slide's animation plays without any
+  /// stage block ([StageExtension.stage]): its stage could not be held,
+  /// retimed or carry sounds by key. A slide whose animation yields
+  /// nothing has no script and shows as it is.
   Iterable<Performer> script(AnimationRef ref) sync* {
     yield* _turnIn(ref, slide.turn(ref));
-    yield* slide.animation(ref);
+    var plays = false;
+    for (final step in slide.animation(ref)) {
+      plays = true;
+      yield step;
+    }
+    if (!plays || ref.animator.closedStages > 0) return;
+    throw StateError(
+      'The script of slide ${index + 1} ("${slide.id}") plays without a '
+      "stage block. Wrap what it plays in one, such as "
+      'yield* ref.stage("intro", (ref) sync* { ... }), so its stage has a '
+      "key to be held, retimed and carry sounds by.",
+    );
   }
 
   /// Puts this page on stage over the pages there and plays its [turn]:

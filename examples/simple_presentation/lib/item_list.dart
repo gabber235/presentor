@@ -45,6 +45,9 @@ class ItemListDemo extends Slide {
   const ItemListDemo();
 
   @override
+  String get id => "ItemListDemo";
+
+  @override
   Widget build(BuildContext context) => SlotBox(_slot, depth: SlotDepth.inPage);
 
   @override

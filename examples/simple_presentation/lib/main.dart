@@ -51,6 +51,9 @@ final transform = Matrix4Signal(debugLabel: "main_transform");
 
 class MovingBoxes extends Slide {
   const MovingBoxes();
+
+  @override
+  String get id => "MovingBoxes";
   @override
   Widget build(BuildContext context) => const AnimatedBoxesWidget();
 

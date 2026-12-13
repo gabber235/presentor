@@ -7,6 +7,9 @@ import "package:presentor_test/presentor_test.dart";
 class _Still extends Slide {
   const _Still(this.children);
 
+  @override
+  String get id => "_Still";
+
   final List<Widget> children;
 
   @override
@@ -24,6 +27,9 @@ class _Still extends Slide {
 /// Shows [children] on a page that slides in over the page before it.
 class _TurnIn extends Slide {
   const _TurnIn(this.children);
+
+  @override
+  String get id => "_TurnIn";
 
   final List<Widget> children;
 
@@ -47,6 +53,9 @@ final _left = Signal.constant(-400.0, debugLabel: "left");
 /// Slides a label in from beyond the left edge in its first stage.
 class _SlideIn extends Slide {
   const _SlideIn();
+
+  @override
+  String get id => "_SlideIn";
 
   @override
   bool get hasFooter => false;
@@ -77,6 +86,9 @@ final _passing = Signal.constant(0.0, debugLabel: "passing");
 /// A packet that keeps flying past a label while the stage rests.
 class _FlyingPast extends Slide {
   const _FlyingPast();
+
+  @override
+  String get id => "_FlyingPast";
 
   @override
   bool get hasFooter => false;
@@ -135,6 +147,9 @@ final _floodLetters = [
 /// looked at, the letters are all on the hub, on top of each other.
 class _Flood extends Slide {
   const _Flood();
+
+  @override
+  String get id => "_Flood";
 
   @override
   bool get hasFooter => false;
@@ -203,6 +218,9 @@ class _Widening extends Slide {
   const _Widening();
 
   @override
+  String get id => "_Widening";
+
+  @override
   bool get hasFooter => false;
 
   @override
@@ -224,6 +242,9 @@ final _drift = Signal.constant(100.0, debugLabel: "drift");
 /// the stage rests, so it overflows while it moves.
 class _DriftingOverflow extends Slide {
   const _DriftingOverflow();
+
+  @override
+  String get id => "_DriftingOverflow";
 
   @override
   bool get hasFooter => false;
@@ -267,6 +288,9 @@ class _FadeIn extends Slide {
   const _FadeIn();
 
   @override
+  String get id => "_FadeIn";
+
+  @override
   bool get hasFooter => false;
 
   @override
@@ -302,6 +326,9 @@ final _across = Signal.constant(0.0, debugLabel: "across");
 /// clear of it.
 class _Crossing extends Slide {
   const _Crossing();
+
+  @override
+  String get id => "_Crossing";
 
   @override
   bool get hasFooter => false;
@@ -340,6 +367,9 @@ final _queued = Signal.constant(2, debugLabel: "queued");
 /// A queue of white numbers on yellow packets that grows by one each stage.
 class _GrowingQueue extends Slide {
   const _GrowingQueue();
+
+  @override
+  String get id => "_GrowingQueue";
 
   @override
   bool get hasFooter => false;

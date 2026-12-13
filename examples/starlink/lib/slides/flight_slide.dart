@@ -37,6 +37,9 @@ class FlightSlide extends Slide {
   const FlightSlide();
 
   @override
+  String get id => "FlightSlide";
+
+  @override
   String get label => "Starlink on Korean Air";
 
   /// Its loops play on between clicks while the presenter talks.

@@ -60,6 +60,9 @@ class TcpSlide extends Slide {
   const TcpSlide();
 
   @override
+  String get id => "TcpSlide";
+
+  @override
   String get label => "What this does to TCP";
 
   /// Its queue and its senders play on between clicks while the presenter

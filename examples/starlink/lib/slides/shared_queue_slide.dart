@@ -98,6 +98,9 @@ class SharedQueueSlide extends Slide {
   const SharedQueueSlide();
 
   @override
+  String get id => "SharedQueueSlide";
+
+  @override
   String get label => "One tap, one buffer";
 
   /// Its queues and its plane play on between clicks while the presenter

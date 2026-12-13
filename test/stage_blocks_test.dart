@@ -8,6 +8,9 @@ import "_test_helpers.dart";
 class Launch extends Slide {
   const Launch(this.script);
 
+  @override
+  String get id => "Launch";
+
   final AnimationGenerator script;
 
   @override
@@ -232,14 +235,14 @@ void main() {
       );
     });
 
-    test("a deck with two slides of one id throws naming the class", () {
+    test("a deck with two slides of one id throws naming the id", () {
       expect(
         () => Playthrough(const [Launch(_none), Launch(_none)]),
         throwsA(
           isA<ArgumentError>().having(
             (error) => error.message,
             "message",
-            allOf(contains("both Launch"), contains("id")),
+            allOf(contains('"Launch"'), contains("same id")),
           ),
         ),
         reason: "Two slides of one class would share their keys",
@@ -387,9 +390,7 @@ void main() {
       });
       final steps = _steps(
         slide,
-        overrides: const Overrides(
-          beats: {"Launch/liftoff/climb": Duration(seconds: 2)},
-        ),
+        overrides: Overrides(beats: {"Launch/liftoff/climb": 2.seconds}),
       );
       expect(handed, 2.seconds, reason: "The body gets the overridden length");
       final [climb, hover] = steps.single.beats;
@@ -413,8 +414,8 @@ void main() {
             yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
           });
         });
-        const overrides = Overrides(
-          marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
+        final overrides = Overrides(
+          marks: {"Launch/liftoff/climb@arrive": 300.ms},
         );
         expect(
           _seek([slide], _height, stage: 0, time: 300.ms),
@@ -448,12 +449,12 @@ void main() {
     );
 
     test("a bent beat keeps the largest speed change between frames small", () {
-      const at = Duration(milliseconds: 300);
+      final at = 300.ms;
       final harness = AnimationHarness((ref) sync* {
         yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
         });
-      }, overrides: const Overrides(marks: {"liftoff/climb@arrive": at}));
+      }, overrides: Overrides(marks: {"liftoff/climb@arrive": at}));
       final values = <double>[harness.read(_height)];
       harness.tick();
       for (var frame = 1; Animator.frame * frame < 1.seconds; frame++) {
@@ -500,10 +501,10 @@ void main() {
         });
         yield* ref.stage("coast", (ref) sync* {});
       });
-      const overrides = Overrides(
+      final overrides = Overrides(
         marks: {
-          "Launch/liftoff/climb@arrive": Duration(milliseconds: 400),
-          "Launch/liftoff/climb@turn": Duration(milliseconds: 600),
+          "Launch/liftoff/climb@arrive": 400.ms,
+          "Launch/liftoff/climb@turn": 600.ms,
         },
       );
       final playing = Presentor(
@@ -588,11 +589,7 @@ void main() {
       }
 
       expect(
-        roundsAt(
-          const Overrides(
-            marks: {"liftoff/climb@arrive": Duration(milliseconds: 200)},
-          ),
-        ),
+        roundsAt(Overrides(marks: {"liftoff/climb@arrive": 200.ms})),
         roundsAt(Overrides.none),
         reason: "A loop started in a bent beat counts rounds on steady time",
       );
@@ -751,9 +748,7 @@ void main() {
       expect(
         () => _steps(
           marked(),
-          overrides: const Overrides(
-            marks: {"Launch/liftoff/climb@turn": Duration(milliseconds: 100)},
-          ),
+          overrides: Overrides(marks: {"Launch/liftoff/climb@turn": 100.ms}),
         ),
         throwsA(
           isA<ArgumentError>().having(
@@ -770,9 +765,7 @@ void main() {
       expect(
         () => _steps(
           marked(),
-          overrides: const Overrides(
-            marks: {"Launch/liftoff/climb@turn": Duration(seconds: 2)},
-          ),
+          overrides: Overrides(marks: {"Launch/liftoff/climb@turn": 2.seconds}),
         ),
         throwsA(
           isA<ArgumentError>().having(
@@ -810,9 +803,7 @@ void main() {
           _speed,
           stage: 0,
           time: 800.ms,
-          overrides: const Overrides(
-            marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
-          ),
+          overrides: Overrides(marks: {"Launch/liftoff/climb@arrive": 300.ms}),
         ),
         closeTo(0.5, 0.001),
         reason: "The move reaches the mark at 300 ms, so the wait ends there",
@@ -966,9 +957,7 @@ void main() {
         "expected frame", () {
       final steps = _steps(
         slide,
-        overrides: const Overrides(
-          holds: {"Launch/liftoff": Duration(milliseconds: 1500)},
-        ),
+        overrides: Overrides(holds: {"Launch/liftoff": 1500.ms}),
       );
       expect(
         steps.first.length,
@@ -988,9 +977,7 @@ void main() {
 
       final short = _steps(
         slide,
-        overrides: const Overrides(
-          holds: {"Launch/liftoff": Duration(milliseconds: 500)},
-        ),
+        overrides: Overrides(holds: {"Launch/liftoff": 500.ms}),
       );
       expect(
         short.last.start,
@@ -1025,9 +1012,7 @@ void main() {
       });
       final presentor = Presentor(
         signals: Signals(
-          overrides: const Overrides(
-            holds: {"Launch/liftoff": Duration(seconds: 1)},
-          ),
+          overrides: Overrides(holds: {"Launch/liftoff": 1.seconds}),
         ),
         slides: [slide],
         autoplay: const Autoplay(loop: false),
@@ -1048,18 +1033,24 @@ void main() {
     });
 
     test("one rule says when next is pressed", () {
+      const autoplay = StagePacing.planned(Duration(seconds: 4));
       expect(
-        Animator.pressAt(rest: 300.ms, hold: 1.seconds, fallback: 4.seconds),
+        autoplay.pressAt(rest: 300.ms, hold: 1.seconds, planned: 2.seconds),
         Animator.onFrame(1.seconds),
-        reason: "A hold wins over the fallback, on the frame grid",
+        reason: "A hold wins over the plan and the step, on the frame grid",
       );
       expect(
-        Animator.pressAt(rest: 300.ms, fallback: 2.seconds),
+        autoplay.pressAt(rest: 300.ms, planned: 2.seconds),
         Animator.onFrame(2.seconds),
-        reason: "Without a hold the fallback of the path decides",
+        reason: "Without a hold an autoplay presses at the plan",
       );
       expect(
-        Animator.pressAt(rest: 1500.ms, hold: 1.seconds, fallback: 2.seconds),
+        const StagePacing.afterRest().pressAt(rest: 300.ms, planned: 2.seconds),
+        Animator.onFrame(300.ms),
+        reason: "Without a hold a play through presses at the rest",
+      );
+      expect(
+        autoplay.pressAt(rest: 1500.ms, hold: 1.seconds),
         1500.ms,
         reason: "Next is never pressed before the stage comes to rest",
       );
@@ -1075,11 +1066,8 @@ void main() {
         });
         yield* ref.stage("land", (ref) sync* {});
       });
-      const overrides = Overrides(
-        holds: {
-          "Launch/liftoff": Duration(milliseconds: 1500),
-          "Launch/orbit": Duration(milliseconds: 700),
-        },
+      final overrides = Overrides(
+        holds: {"Launch/liftoff": 1500.ms, "Launch/orbit": 700.ms},
       );
       final steps = _steps(slide, overrides: overrides);
       final presentor = Presentor(

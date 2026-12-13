@@ -5,7 +5,10 @@ import "package:presentor_test/presentor_test.dart";
 
 /// A titled slide whose body is one card that follows the title in turn.
 class _Titled extends Slide {
-  _Titled(this.heading, {String? id}) : super(id: id ?? heading);
+  _Titled(this.heading, {String? id}) : id = id ?? heading;
+
+  @override
+  final String id;
 
   @override
   final String heading;
@@ -61,6 +64,9 @@ class _Cut extends _Titled {
 /// A slide without a heading: a statement on an empty page.
 class _Untitled extends Slide {
   @override
+  String get id => "_Untitled";
+
+  @override
   Widget build(BuildContext context) =>
       const Center(child: Text("Maar er is een probleem!"));
 
@@ -76,6 +82,9 @@ class _Untitled extends Slide {
 /// A slide without a heading whose page comes at once, without a turn,
 /// such as a poster that opens a talk.
 class _Poster extends Slide {
+  @override
+  String get id => "_Poster";
+
   @override
   Widget build(BuildContext context) => const Center(child: Text("Talk 2"));
 
@@ -336,7 +345,7 @@ void main() {
   test("jumping to a slide shows what playing up to it shows", () {
     const hold = Duration(seconds: 1);
     final slides = _deck().slides;
-    final play = Playthrough(slides, hold: hold);
+    final play = Playthrough(slides, pacing: const StagePacing.afterRest(hold));
     final played = Presentor(
       signals: Signals(),
       slides: slides,

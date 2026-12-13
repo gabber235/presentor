@@ -7,6 +7,9 @@ final transform = Matrix4Signal(debugLabel: "loop_transform");
 
 class Loop extends Slide {
   const Loop();
+
+  @override
+  String get id => "Loop";
   @override
   Widget build(BuildContext context) => const LoopWidget();
 

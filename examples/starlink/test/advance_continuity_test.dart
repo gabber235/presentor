@@ -72,7 +72,10 @@ void main() {
   });
 
   test("a film of scenes 11 to 13 never shows a count or a clock go back", () {
-    final play = Playthrough(_slides, hold: _hold);
+    final play = Playthrough(
+      _slides,
+      pacing: const StagePacing.afterRest(_hold),
+    );
     final presentor = Presentor(
       signals: Signals(),
       slides: _slides,
@@ -108,7 +111,10 @@ void main() {
       "a count or a clock go back", () {
     // The play the presenter starts from talks as long, so its steps animate
     // as long as they do for this presenter.
-    final play = Playthrough(_slides, hold: _hold);
+    final play = Playthrough(
+      _slides,
+      pacing: const StagePacing.afterRest(_hold),
+    );
     final presentor = Presentor(
       signals: Signals(),
       slides: _slides,

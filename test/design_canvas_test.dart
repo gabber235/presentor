@@ -5,6 +5,9 @@ import "package:presentor/presentor.dart";
 class _CanvasSlide extends Slide {
   _CanvasSlide();
 
+  @override
+  String get id => "_CanvasSlide";
+
   final taps = <Offset>[];
   Size? mediaQuerySize;
 
