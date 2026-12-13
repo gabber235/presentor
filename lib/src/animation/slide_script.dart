@@ -111,9 +111,11 @@ class ScriptStep {
   final Duration start;
 
   /// How long the stage stays up when the slide plays by itself, from its
-  /// press to the next: its [hold] or, without one, until it comes to rest
-  /// ([duration]) and on for [Playthrough.hold], on the frame grid
-  /// ([Animator.onFrame]); never shorter than its rest.
+  /// press to the next, as [Animator.pressAt] says: its [hold] or, without
+  /// one, until it comes to rest ([duration]) and on for
+  /// [Playthrough.hold], on the frame grid; never shorter than its rest.
+  /// [Autoplay] presses next on a stage with a hold at the same moment; on
+  /// one without a hold it falls back to its plan or step instead.
   final Duration length;
 
   /// How long the [Timing] holds this stage, from its press to the next,

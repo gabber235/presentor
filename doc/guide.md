@@ -465,10 +465,15 @@ time.
 ### Playing on its own
 
 A deck can press next by itself, for a film, a kiosk or a loop on a
-screen: every stage stays up for its hold in the deck's `Timing`, else for
-the time its `ref.plan` gives it, or for `step` when it has neither, and
-after the last stage it starts over. Next is pressed on the frame grid, the
-frame a play of the deck presses it on, so a film never lands a frame late:
+screen: every stage stays up for its hold in the deck's `Timing`. A stage
+without a hold falls back to the time its `ref.plan` gives it, a rehearsal
+budget autoplay borrows, or to `step` when it has neither, and after the
+last stage it starts over. One rule, `Animator.pressAt`, says when next is
+pressed for autoplay and for every play of the deck (going back, jumping,
+seeking and the steps of a `Playthrough`): the hold when there is one, else
+the fallback of the path, on the frame grid and never before the stage
+rests. So a stage with a hold is pressed where its `ScriptStep` says, and a
+film never lands a frame late:
 
 ```dart
 Deck(title: "Tour", autoplay: const Autoplay(step: Duration(seconds: 3)), slides: [...]);
