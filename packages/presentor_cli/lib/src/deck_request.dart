@@ -56,6 +56,14 @@ enum DeckCommand {
     {DeckOption.theme, DeckOption.scale},
   ),
 
+  /// Lists every stage, beat and mark with its times and where each value
+  /// comes from, as `presentor studio show` prints it.
+  timeline(
+    "every stage, beat and mark with its start, length and hold, and "
+    "whether each comes from the code or the studio",
+    {DeckOption.slide, DeckOption.hold},
+  ),
+
   /// Films one loop of the deck as its autoplay plays it, into an mp4.
   film(
     "one loop of the talk as its autoplay plays it, every frame piped to "
@@ -227,6 +235,7 @@ class DeckRequest {
     this.out,
     this.output,
     this.rehearsals,
+    this.studio = const {},
   });
 
   /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
@@ -461,6 +470,11 @@ class DeckRequest {
     out: json["out"] as String?,
     output: json["output"] as String?,
     rehearsals: json["rehearsals"] as String?,
+    studio: {
+      for (final MapEntry(:key, :value)
+          in ((json["studio"] as Map?) ?? const {}).entries)
+        key as String: (value as Map).cast<String, int>(),
+    },
   );
 
   /// What the run does.
@@ -530,13 +544,20 @@ class DeckRequest {
   /// command line front.
   final String? rehearsals;
 
-  /// This request as the run that shows [deck] and writes into [out].
+  /// The timings of the talk's studio file, the deck plays with over its
+  /// own overrides: per table (`holds`, `beats`, `marks`), each key with
+  /// its milliseconds. Set by the command line front.
+  final Map<String, Map<String, int>> studio;
+
+  /// This request as the run that shows [deck] with the [studio] timings
+  /// and writes into [out].
   DeckRequest forRun({
     required String deck,
     required String out,
     String? rehearsals,
     String? sketch,
     String? output,
+    Map<String, Map<String, int>> studio = const {},
   }) => DeckRequest(
     command: command,
     deck: deck,
@@ -558,6 +579,7 @@ class DeckRequest {
     out: out,
     output: output ?? this.output,
     rehearsals: rehearsals,
+    studio: studio,
   );
 
   /// Everything that decides what a run renders, as JSON: not [resume] or
@@ -583,6 +605,7 @@ class DeckRequest {
     "scale": scale,
     "during": during,
     "output": output,
+    "studio": studio,
   };
 
   /// The request as JSON, for [DeckRequest.fromJson] on the Flutter side.

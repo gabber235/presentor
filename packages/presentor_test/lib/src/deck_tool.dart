@@ -15,6 +15,7 @@ import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/probe.dart";
+import "package:presentor_test/src/studio_timeline.dart";
 import "package:presentor_test/src/take.dart";
 
 /// The Flutter side of the `deck` command: renders and inspects the slides
@@ -46,7 +47,14 @@ void runDeckTool(Map<String, Deck> decks) {
           'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
         ));
     final out = Directory(request.out!)..createSync(recursive: true);
-    final report = await _DeckTool(tester, deck, request, out).run();
+    final studio = _studioOf(request);
+    final report = await _DeckTool(
+      tester,
+      deck.copyWith(overrides: deck.overrides.merge(studio)),
+      request,
+      out,
+      studio,
+    ).run();
     File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
     File("${out.path}/report.json").writeAsStringSync(
       const JsonEncoder.withIndent("  ").convert(report.json),
@@ -73,13 +81,32 @@ class _Report {
   final Map<String, Object?> json;
 }
 
+/// The studio timings [request] carries, as overrides.
+Overrides _studioOf(DeckRequest request) {
+  Map<String, Duration> times(String table) => {
+    for (final MapEntry(:key, :value)
+        in (request.studio[table] ?? const <String, int>{}).entries)
+      key: Duration(milliseconds: value),
+  };
+  return Overrides(
+    holds: times("holds"),
+    beats: times("beats"),
+    marks: times("marks"),
+  );
+}
+
 class _DeckTool {
-  _DeckTool(this.tester, this.deck, this.request, this.out);
+  _DeckTool(this.tester, this.deck, this.request, this.out, this.studio);
 
   final WidgetTester tester;
+
+  /// The deck, with the [studio] timings over its own overrides.
   final Deck deck;
   final DeckRequest request;
   final Directory out;
+
+  /// The timings of the talk's studio file.
+  final Overrides studio;
 
   late final List<int> _slides = switch (request.slides) {
     null => List.generate(deck.slides.length, (index) => index),
@@ -115,6 +142,7 @@ class _DeckTool {
       DeckCommand.probe => await _probe(),
       DeckCommand.script => await _script(),
       DeckCommand.handout => await _handout(),
+      DeckCommand.timeline => _timeline(),
       DeckCommand.film => await _filmLoop(),
     };
     return _withUnreached(report);
@@ -131,6 +159,7 @@ class _DeckTool {
     DeckCommand.list ||
     DeckCommand.script ||
     DeckCommand.handout ||
+    DeckCommand.timeline ||
     DeckCommand.film => false,
   };
 
@@ -203,6 +232,17 @@ class _DeckTool {
       slides.add({"slide": index + 1, "name": name, "stages": steps.length});
     }
     return _Report(lines.join("\n"), {"deck": deck.title, "slides": slides});
+  }
+
+  /// Every stage, beat and mark with its times and where each value comes
+  /// from ([StudioTimeline]).
+  _Report _timeline() {
+    final timeline = StudioTimeline.of(
+      _play,
+      studio: studio,
+      slides: request.slides == null ? null : _slides,
+    );
+    return _Report(timeline.text, timeline.json);
   }
 
   String _slideName(int index) {
