@@ -20,9 +20,11 @@ for theme in light dark; do
   presentor deck film presentor_banner --theme "$theme" --fps 30 \
     --output "$out/banner-$theme.mkv"
   # Lossless from the middle of the deal, where the dealer and every
-  # letter move and hide the one frame that settles the lossy error.
+  # letter move and hide the one frame that settles the lossy error, and
+  # while the ball hops over the name, where lossy blocks smudge the page
+  # around it.
   "$root/examples/presentor_banner/tool/encode_webp.sh" "$out/banner-$theme.mkv" \
-    "$root/assets/readme/banner-$theme.webp" 17.73
+    "$root/assets/readme/banner-$theme.webp" 17.73 0.6-4.85
   ffmpeg -y -loglevel error -i "$out/banner-$theme.mkv" \
     -c:v libx264 -crf 18 -pix_fmt yuv420p -an "$out/banner-$theme.mp4"
 done

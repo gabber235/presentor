@@ -52,7 +52,7 @@ class BannerLook {
         paper: palette.paper,
         name: name,
         tagline: palette.muted,
-        glow: palette.shapes[0].withValues(alpha: palette.isDark ? 0.24 : 0.12),
+        glow: palette.shapes[0].withValues(alpha: palette.isDark ? 0.5 : 0.26),
         ring: palette.shapes[1],
       );
 
@@ -316,8 +316,8 @@ class BannerView extends ConsumerWidget {
 }
 
 /// The banner at second [time] of its loop. With [castOnly] it draws only
-/// what moves, on nothing and unclipped, so a test can see whether any of
-/// it leaves the banner.
+/// what moves and the glow, on nothing and unclipped, so a test can see
+/// whether any of it reaches the banner's edges.
 class BannerPicture extends StatelessWidget {
   const BannerPicture({required this.time, this.castOnly = false, super.key});
 
@@ -377,6 +377,17 @@ class _Banner extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // The glow is drawn on its own too when only what could reach the
+        // edges is drawn, so a test sees it if it does.
+        if (castOnly) ...[
+          Positioned.fill(
+            child: _Glow(look: from, layout: layout),
+          ),
+          if (changing)
+            Positioned.fill(
+              child: _Glow(look: to, layout: layout),
+            ),
+        ],
         if (!castOnly) ...[
           Positioned.fill(
             child: _Backdrop(look: from, layout: layout),
@@ -666,8 +677,24 @@ class _Window extends StatelessWidget {
   }
 }
 
-/// The paper of one theme with a soft glow behind the icon. It only depends
-/// on the theme, so the same theme always paints the same pixels.
+/// How far the glow behind the icon keeps from the banner's edges: it has
+/// faded out completely this far inside them.
+const glowMargin = 14.0;
+
+/// The glow behind the icon: an oval as large as it can be while it fades
+/// out before the nearest edges, a little wider than tall.
+Rect glowOf(BannerLayout layout) {
+  final center = layout.icon.center;
+  final tall = math.min(center.dy, layout.size.height - center.dy) - glowMargin;
+  final wide = math.min(
+    math.min(center.dx, layout.size.width - center.dx) - glowMargin,
+    tall * 1.4,
+  );
+  return Rect.fromCenter(center: center, width: 2 * wide, height: 2 * tall);
+}
+
+/// The paper of one theme with the glow behind the icon. It only depends on
+/// the theme, so the loop's first and last frame show the same backdrop.
 class _Backdrop extends StatelessWidget {
   const _Backdrop({required this.look, required this.layout});
 
@@ -675,27 +702,60 @@ class _Backdrop extends StatelessWidget {
   final BannerLayout layout;
 
   @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: look.paper,
+    child: _Glow(look: look, layout: layout),
+  );
+}
+
+/// The glow behind the icon alone, unclipped.
+class _Glow extends StatelessWidget {
+  const _Glow({required this.look, required this.layout});
+
+  final BannerLook look;
+  final BannerLayout layout;
+
+  @override
   Widget build(BuildContext context) {
-    final center = layout.icon.center;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: look.paper,
-        gradient: RadialGradient(
-          center: Alignment(
-            center.dx / layout.size.width * 2 - 1,
-            center.dy / layout.size.height * 2 - 1,
-          ),
-          radius: 1.6,
-          colors: [
-            look.glow,
-            look.glow.withValues(alpha: 0),
-            look.paper.withValues(alpha: 0),
-          ],
-          stops: const [0, 0.55, 1],
-        ),
-      ),
+    return CustomPaint(
+      size: layout.size,
+      painter: _GlowPainter(glowOf(layout), look.glow),
     );
   }
+}
+
+/// A soft oval glow, brightest behind the icon, that fades smoothly to
+/// nothing at its edge, so it never shows a rim.
+class _GlowPainter extends CustomPainter {
+  _GlowPainter(this.oval, this.color);
+
+  final Rect oval;
+  final Color color;
+
+  static const _steps = 12;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    double fade(double s) => math.pow(1 - s * s, 2).toDouble();
+    final stops = [for (var i = 0; i <= _steps; i++) i / _steps];
+    final radius = oval.height / 2;
+    final shader = RadialGradient(
+      colors: [
+        for (final s in stops) color.withValues(alpha: color.a * fade(s)),
+      ],
+      stops: stops,
+    ).createShader(Rect.fromCircle(center: Offset.zero, radius: radius));
+    canvas
+      ..save()
+      ..translate(oval.center.dx, oval.center.dy)
+      ..scale(oval.width / oval.height, 1)
+      ..drawCircle(Offset.zero, radius, Paint()..shader = shader)
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_GlowPainter old) =>
+      old.oval != oval || old.color != color;
 }
 
 class _CircleClip extends CustomClipper<Path> {

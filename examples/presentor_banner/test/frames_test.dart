@@ -18,7 +18,7 @@ const fps = 30;
 /// Room drawn around the banner, so a part that leaves it is still seen.
 const around = 80;
 
-/// How far from the banner's edges every moving part stays.
+/// How far from the banner's edges every moving part and the glow stay.
 const margin = 6;
 
 final _key = GlobalKey();
@@ -75,41 +75,42 @@ Future<Future<Uint8List> Function(double time)> _drawer(
 
 void main() {
   for (final brightness in Brightness.values) {
-    testWidgets("nothing that moves leaves the ${brightness.name} banner", (
-      tester,
-    ) async {
-      final draw = await _drawer(
-        tester,
-        brightness,
-        castOnly: true,
-        room: around.toDouble(),
-      );
-      final width = (bannerSize.width + 2 * around).round();
-      final inside = Rect.fromLTRB(
-        around + margin.toDouble(),
-        around + margin.toDouble(),
-        around + bannerSize.width - margin,
-        around + bannerSize.height - margin,
-      );
-      final outside = <String>[];
-      final frames = (Acts.loop * fps).floor();
-      for (var frame = 0; frame < frames; frame++) {
-        final pixels = await draw(frame / fps);
-        for (var i = 3; i < pixels.length; i += 4) {
-          if (pixels[i] == 0) continue;
-          final x = (i ~/ 4) % width;
-          final y = (i ~/ 4) ~/ width;
-          if (!inside.contains(Offset(x + 0.5, y + 0.5))) {
-            outside.add(
-              "frame $frame (${(frame / fps).toStringAsFixed(2)}s) at "
-              "${x - around}, ${y - around}",
-            );
-            break;
+    testWidgets(
+      "nothing that moves or glows reaches the ${brightness.name} banner's edges",
+      (tester) async {
+        final draw = await _drawer(
+          tester,
+          brightness,
+          castOnly: true,
+          room: around.toDouble(),
+        );
+        final width = (bannerSize.width + 2 * around).round();
+        final inside = Rect.fromLTRB(
+          around + margin.toDouble(),
+          around + margin.toDouble(),
+          around + bannerSize.width - margin,
+          around + bannerSize.height - margin,
+        );
+        final outside = <String>[];
+        final frames = (Acts.loop * fps).floor();
+        for (var frame = 0; frame < frames; frame++) {
+          final pixels = await draw(frame / fps);
+          for (var i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] == 0) continue;
+            final x = (i ~/ 4) % width;
+            final y = (i ~/ 4) ~/ width;
+            if (!inside.contains(Offset(x + 0.5, y + 0.5))) {
+              outside.add(
+                "frame $frame (${(frame / fps).toStringAsFixed(2)}s) at "
+                "${x - around}, ${y - around}",
+              );
+              break;
+            }
           }
         }
-      }
-      expect(outside, isEmpty, reason: outside.take(20).join("\n"));
-    });
+        expect(outside, isEmpty, reason: outside.take(20).join("\n"));
+      },
+    );
 
     testWidgets("the ${brightness.name} banner wraps without a seam", (
       tester,
