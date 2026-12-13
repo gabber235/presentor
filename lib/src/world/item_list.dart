@@ -342,8 +342,10 @@ extension RevealEachExtension on AnimationRef {
   /// the first item to the last.
   ///
   /// Each step shows every item revealed so far, spotlights the new one for
-  /// [duration], plays [then] for it when given, and waits for input, so the
-  /// script gets one stage per item. The first item follows the running
+  /// [duration] and plays [then] for it when given, each in a stage block
+  /// ([StageExtension.stage]) of its own, so the script gets one stage per
+  /// item. Each stage is named [name] and the number of its item in [list]
+  /// from 1, such as `item_2`. The first item follows the running
   /// heading once it reads, and the heading settles once that item and its
   /// [then] have played ([RunningHeading.introduce]); with a [heading] the
   /// running heading goes to that heading instead of the slide's own:
@@ -361,6 +363,7 @@ extension RevealEachExtension on AnimationRef {
     Duration duration = const Duration(milliseconds: 600),
     Iterable<Performer> Function(int index)? then,
     String? heading,
+    String name = "item",
   }) sync* {
     final indices =
         order ?? [for (var index = 0; index < list.length; index++) index];
@@ -376,14 +379,16 @@ extension RevealEachExtension on AnimationRef {
     }
 
     for (final (step, index) in indices.indexed) {
-      yield* step == 0
-          ? runningHeading.introduce(
-              this,
-              reveal(step, index),
-              heading: heading,
-            )
-          : reveal(step, index);
-      yield* waitForInput();
+      yield* stage(
+        "${name}_${index + 1}",
+        () => step == 0
+            ? runningHeading.introduce(
+                this,
+                reveal(step, index),
+                heading: heading,
+              )
+            : reveal(step, index),
+      );
     }
   }
 }

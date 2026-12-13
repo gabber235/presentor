@@ -9,7 +9,12 @@ import "package:presentor/presentor.dart";
 /// it off with `Deck(credit: false)`.
 class ClosingSlide extends Slide {
   /// Creates a closing slide with [title].
-  ClosingSlide({required this.title, this.subtitle, this.details = const []});
+  ClosingSlide({
+    super.id,
+    required this.title,
+    this.subtitle,
+    this.details = const [],
+  });
 
   /// The large centered text, such as a thank you.
   final String title;
@@ -101,7 +106,6 @@ class ClosingSlide extends Slide {
         ],
       ),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _titleTransition = TransitionProperties.hidden(

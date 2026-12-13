@@ -29,7 +29,15 @@ enum Reveal {
   ///   (Entrance.item, bullets),
   /// ]);
   /// ```
-  Iterable<Performer> play(AnimationRef ref, List<RevealGroup> groups) sync* {
+  ///
+  /// It plays as stage blocks ([StageExtension.stage]) of the slide's
+  /// script: one stage named [name], or with [Reveal.perClick] one stage per
+  /// element, named [name] and its number from 1, such as `reveal_2`.
+  Iterable<Performer> play(
+    AnimationRef ref,
+    List<RevealGroup> groups, {
+    String name = "reveal",
+  }) sync* {
     final steps = switch (this) {
       Reveal.together => [
         _Together([
@@ -51,8 +59,8 @@ enum Reveal {
       [final first, ...final rest] => [runningHeading.play(first), ...rest],
     };
     for (final (index, stage) in stages.indexed) {
-      if (index > 0) yield* ref.waitForInput();
-      yield* ref(stage);
+      final stageName = this == Reveal.perClick ? "${name}_${index + 1}" : name;
+      yield* ref.stage(stageName, () => ref(stage));
     }
   }
 }

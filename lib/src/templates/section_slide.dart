@@ -8,7 +8,7 @@ import "package:presentor/presentor.dart";
 /// times the size of a slide title, and an optional [subtitle].
 class SectionSlide extends Slide {
   /// Creates a section slide with [title].
-  SectionSlide({required this.title, this.kicker, this.subtitle});
+  SectionSlide({super.id, required this.title, this.kicker, this.subtitle});
 
   /// The name of the new part.
   final String title;
@@ -102,7 +102,6 @@ class SectionSlide extends Slide {
       (Entrance.block, [_titleTransition]),
       if (subtitle != null) (Entrance.item, [_subtitleTransition]),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _kickerTransition = TransitionProperties.hidden(

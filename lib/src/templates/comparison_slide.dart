@@ -10,6 +10,7 @@ import "package:presentor/presentor.dart";
 class ComparisonSlide extends Slide {
   /// Creates a comparison of [left] and [right], one row per entry of [rows] as (property, left value, right value).
   ComparisonSlide({
+    super.id,
     required this.title,
     required String left,
     required String right,
@@ -45,6 +46,5 @@ class ComparisonSlide extends Slide {
       (Entrance.frame, [comparison.card]),
       (Entrance.item, comparison.rowEntrances),
     ]);
-    yield* ref.waitForInput();
   }
 }

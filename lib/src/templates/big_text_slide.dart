@@ -10,6 +10,7 @@ import "package:presentor/presentor.dart";
 class BigTextSlide extends Slide {
   /// Creates a slide that types out [text].
   BigTextSlide({
+    super.id,
     required this.text,
     this.maxWidth = 1200,
     this.textStyle,
@@ -74,12 +75,11 @@ class BigTextSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(
-      statement.type(text, typingDuration, curve: typingCurve, span: 4),
-    );
-    yield* ref.waitForInput();
-  }
+  Iterable<Performer> animation(AnimationRef ref) => ref.stage(
+    "statement",
+    () =>
+        ref(statement.type(text, typingDuration, curve: typingCurve, span: 4)),
+  );
 
   /// The statement, typed out: each letter comes into focus as a soft
   /// front runs along the text.

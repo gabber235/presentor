@@ -11,6 +11,7 @@ import "package:presentor/presentor.dart";
 class SplashScreenSlide extends Slide {
   /// Creates the opening slide of a deck called [title].
   const SplashScreenSlide({
+    super.id,
     required this.title,
     required this.subtitle,
     this.authors = const [],
@@ -36,9 +37,8 @@ class SplashScreenSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-  }
+  Iterable<Performer> animation(AnimationRef ref) =>
+      ref.stage("splash", () => const []);
 
   @override
   Widget build(BuildContext context) {
