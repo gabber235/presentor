@@ -35,15 +35,16 @@ final _steady = BoxActor(
 );
 
 class _Enters extends Slide {
-  const _Enters(this.actor);
+  const _Enters(this.actor, {super.id});
 
   final Actor actor;
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(actor.fadeIn(duration: Duration.zero));
-    yield* ref.waitFor(1.seconds);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(actor.fadeIn(duration: Duration.zero));
+      yield* ref.waitFor(1.seconds);
+    });
   }
 }
 
@@ -66,7 +67,10 @@ List<FlutterErrorDetails> _warningsDuring(void Function() body) {
 void _play(Actor actor, {int slides = 1}) {
   final presentor = Presentor(
     signals: Signals(),
-    slides: [for (var slide = 0; slide < slides; slide++) _Enters(actor)],
+    slides: [
+      for (var slide = 0; slide < slides; slide++)
+        _Enters(actor, id: "enters_${slide + 1}"),
+    ],
   );
   var frame = 0;
   for (var slide = 0; slide < slides; slide++) {

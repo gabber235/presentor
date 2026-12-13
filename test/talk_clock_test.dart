@@ -4,7 +4,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Plain extends Slide {
-  const _Plain();
+  const _Plain({super.id});
 
   @override
   Widget build(BuildContext context) => const SizedBox();
@@ -24,7 +24,11 @@ void main() {
     now = DateTime(2026, 11, 16, 20);
     presentor = Presentor(
       signals: Signals(),
-      slides: const [_Plain(), _Plain(), _Plain()],
+      slides: const [
+        _Plain(id: "opening"),
+        _Plain(id: "middle"),
+        _Plain(id: "closing"),
+      ],
       clock: Clock(() => now),
     );
   });

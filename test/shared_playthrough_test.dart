@@ -15,8 +15,9 @@ class _CountedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    plays++;
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      plays++;
+    });
   }
 }
 

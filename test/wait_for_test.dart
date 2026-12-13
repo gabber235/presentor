@@ -17,10 +17,14 @@ final _after = Signal.constant(0.0, debugLabel: "after the rest");
 /// then takes 300 ms more.
 List<ScriptStep> _rest({required double giveWayAt}) => Playthrough([
   _Chapter((ref) sync* {
-    ref.set(_clock.speed, 1.0);
-    yield* ref.waitFor(5.seconds, unless: () => ref.read(_clock) >= giveWayAt);
-    yield* ref(_after(1, 300.ms));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.set(_clock.speed, 1.0);
+      yield* ref.waitFor(
+        5.seconds,
+        unless: () => ref.read(_clock) >= giveWayAt,
+      );
+      yield* ref(_after(1, 300.ms));
+    });
   }),
 ]).steps(0);
 

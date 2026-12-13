@@ -3,7 +3,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 class _Slide extends Slide {
-  const _Slide({this.footer = true});
+  const _Slide({super.id, this.footer = true});
 
   final bool footer;
 
@@ -15,7 +15,7 @@ class _Slide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -53,7 +53,13 @@ extension on WidgetTester {
 void main() {
   const deck = Deck(
     title: "Networks",
-    slides: [_Slide(), _Slide(), _Slide(), _Slide(), _Slide()],
+    slides: [
+      _Slide(id: "one"),
+      _Slide(id: "two"),
+      _Slide(id: "three"),
+      _Slide(id: "four"),
+      _Slide(id: "five"),
+    ],
   );
 
   testWidgets("the footer shows the deck title and the slide number in bits", (

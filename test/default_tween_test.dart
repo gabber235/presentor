@@ -136,10 +136,12 @@ void main() {
     test("rewind an int animation to its earlier stage", () {
       final counter = Signal<int>(() => 0, debugLabel: "counter");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(counter(10, 100.ms));
-        yield* ref.waitForInput();
-        yield* ref(counter(20, 100.ms));
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {
+          yield* ref(counter(10, 100.ms));
+        });
+        yield* ref.stage("two", () sync* {
+          yield* ref(counter(20, 100.ms));
+        });
       })..run(200.ms);
 
       harness.animator.nextStage(harness.ref);

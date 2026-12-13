@@ -5,7 +5,7 @@ import "package:presentor_test/presentor_test.dart";
 
 /// A titled slide whose body is one card that follows the title in turn.
 class _Titled extends Slide {
-  _Titled(this.heading);
+  _Titled(this.heading, {String? id}) : super(id: id ?? heading);
 
   @override
   final String heading;
@@ -31,8 +31,9 @@ class _Titled extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(runningHeading.play([card].enter(Entrance.block)));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(runningHeading.play([card].enter(Entrance.block)));
+    });
   }
 }
 
@@ -42,8 +43,9 @@ class _Scripted extends _Titled {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* runningHeading.introduce(ref, ref.stagger([card.fadeIn(400.ms)]));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* runningHeading.introduce(ref, ref.stagger([card.fadeIn(400.ms)]));
+    });
   }
 }
 
@@ -67,7 +69,7 @@ class _Untitled extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -79,7 +81,7 @@ class _Poster extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -95,7 +97,7 @@ final _slides = <Slide>[
   _Untitled(),
   _Titled("Solution: More bits!"),
   _Titled(_long),
-  _Titled(_first),
+  _Titled(_first, id: "first_again"),
   _Scripted("A script"),
   _Poster(),
   _Titled("After the poster"),

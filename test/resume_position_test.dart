@@ -5,7 +5,9 @@ import "package:presentor/presentor.dart";
 
 /// A slide with three stages that writes its stage into [stage].
 class _StagedSlide extends Slide {
-  _StagedSlide(this.name) : stage = Signal.constant(-1, debugLabel: name);
+  _StagedSlide(this.name)
+    : stage = Signal.constant(-1, debugLabel: name),
+      super(id: name);
 
   final String name;
   final Signal<int> stage;
@@ -13,8 +15,9 @@ class _StagedSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     for (var i = 0; i < 3; i++) {
-      ref.set(stage, i);
-      yield* ref.waitForInput();
+      yield* ref.stage("stage_${i + 1}", () sync* {
+        ref.set(stage, i);
+      });
     }
   }
 
@@ -25,9 +28,11 @@ class _StagedSlide extends Slide {
 }
 
 class _OtherSlide extends Slide {
+  _OtherSlide({super.id});
+
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 
   @override
@@ -326,7 +331,9 @@ void main() {
 
       final reloaded = _StagedSlide("reloaded");
       tester.binding.reassembleApplication().ignore();
-      await tester.pumpWidget(deck([_OtherSlide(), _OtherSlide(), reloaded]));
+      await tester.pumpWidget(
+        deck([_OtherSlide(id: "inserted"), _OtherSlide(), reloaded]),
+      );
       await tester.pump();
 
       expect(

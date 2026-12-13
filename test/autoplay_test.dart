@@ -3,7 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -19,19 +19,25 @@ final _moved = Signal.constant(0.0, debugLabel: "moved");
 /// A stage planned for 2 seconds whose motion takes 1, then an unplanned
 /// stage whose motion takes 3 seconds, longer than the default step.
 Iterable<Performer> _first(AnimationRef ref) sync* {
-  ref.plan(const Duration(seconds: 2));
-  yield* ref(_moved(1, 1.seconds));
-  yield* ref.waitForInput();
-  yield* ref(_moved(2, 3.seconds));
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref.plan(const Duration(seconds: 2));
+    yield* ref(_moved(1, 1.seconds));
+  });
+  yield* ref.stage("two", () sync* {
+    yield* ref(_moved(2, 3.seconds));
+  });
 }
 
 Iterable<Performer> _second(AnimationRef ref) sync* {
-  ref.plan(const Duration(seconds: 1));
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref.plan(const Duration(seconds: 1));
+  });
 }
 
-const _slides = [_Chapter(_first), _Chapter(_second)];
+const _slides = [
+  _Chapter(_first, id: "first"),
+  _Chapter(_second, id: "second"),
+];
 
 void main() {
   test("withAutoplay keeps the deck and only changes how it plays", () {

@@ -12,8 +12,11 @@ BoxActor _actor(String name, {Actor? parent}) => BoxActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator, {Turn Function(AnimationRef ref)? turn})
-    : _turn = turn;
+  const _Chapter(
+    this.generator, {
+    super.id,
+    Turn Function(AnimationRef ref)? turn,
+  }) : _turn = turn;
 
   final AnimationGenerator generator;
   final Turn Function(AnimationRef ref)? _turn;
@@ -142,15 +145,20 @@ void main() {
     final a = _actor("a");
     final late = _actor("late");
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(a.fadeIn(duration: 100.ms));
-      final clear = [a].leaveOthers(duration: 100.ms);
-      final played = ref.leaveOthers([a], duration: 100.ms);
-      yield* ref(late.fadeIn(duration: 100.ms));
-      yield* ref.waitForInput();
-      yield* ref(clear);
-      yield* ref.waitForInput();
-      yield* ref(late.fadeIn(duration: 100.ms));
-      yield* ref.waitForInput();
+      late final Choreographer clear;
+      late final Iterable<Performer> played;
+      yield* ref.stage("built", () sync* {
+        yield* ref(a.fadeIn(duration: 100.ms));
+        clear = [a].leaveOthers(duration: 100.ms);
+        played = ref.leaveOthers([a], duration: 100.ms);
+        yield* ref(late.fadeIn(duration: 100.ms));
+      });
+      yield* ref.stage("clear", () sync* {
+        yield* ref(clear);
+      });
+      yield* ref.stage("late_again", () sync* {
+        yield* ref(late.fadeIn(duration: 100.ms));
+      });
       yield* played;
     })..run(500.ms);
     expect(harness.read(Cast.onStage).players, [a, late]);
@@ -189,19 +197,22 @@ void main() {
     final second = _actor("second");
 
     Iterable<Performer> opens(AnimationRef ref) sync* {
-      yield* ref(first.fadeIn(duration: 300.ms));
-      yield* ref.waitForInput();
-      yield* ref(second.fadeIn(duration: 300.ms));
-      yield* ref.waitForInput();
+      yield* ref.stage("one", () sync* {
+        yield* ref(first.fadeIn(duration: 300.ms));
+      });
+      yield* ref.stage("two", () sync* {
+        yield* ref(second.fadeIn(duration: 300.ms));
+      });
     }
 
     Iterable<Performer> clears(AnimationRef ref) sync* {
-      yield* ref.waitForInput();
-      yield* ref.leaveOthers([second], duration: 300.ms);
-      yield* ref.waitForInput();
+      yield* ref.stage("one", () sync* {});
+      yield* ref.stage("two", () sync* {
+        yield* ref.leaveOthers([second], duration: 300.ms);
+      });
     }
 
-    final deck = [_Chapter(opens), _Chapter(clears)];
+    final deck = [_Chapter(opens, id: "opens"), _Chapter(clears, id: "clears")];
 
     Presentor present({
       PresentationPosition start = PresentationPosition.start,
@@ -263,12 +274,17 @@ void main() {
       signals: Signals(),
       slides: [
         _Chapter((ref) sync* {
-          yield* ref(prop.fadeIn());
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {
+            yield* ref(prop.fadeIn());
+          });
         }),
-        _Chapter((ref) sync* {
-          yield* ref.waitForInput();
-        }, turn: (ref) => Turn.slide(beside: [<Actor>[].leaveOthers()])),
+        _Chapter(
+          (ref) sync* {
+            yield* ref.stage("one", () sync* {});
+          },
+          id: "clears",
+          turn: (ref) => Turn.slide(beside: [<Actor>[].leaveOthers()]),
+        ),
       ],
     );
     addTearDown(presentor.dispose);
@@ -292,7 +308,7 @@ void main() {
       slides: [
         _Chapter(
           (ref) sync* {
-            yield* ref.waitForInput();
+            yield* ref.stage("one", () sync* {});
           },
           turn: (ref) => Turn.slide(
             beside: [
@@ -307,9 +323,13 @@ void main() {
             ],
           ),
         ),
-        _Chapter((ref) sync* {
-          yield* ref.waitForInput();
-        }, turn: (ref) => const Turn.slide()),
+        _Chapter(
+          (ref) sync* {
+            yield* ref.stage("one", () sync* {});
+          },
+          id: "next",
+          turn: (ref) => const Turn.slide(),
+        ),
       ],
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
@@ -330,21 +350,26 @@ void main() {
       const Place.rect(Rect.fromLTWH(0, 0, 100, 100)).onPage,
       (context) => const SizedBox(),
     );
-    final shown = _Chapter(
+    _Chapter shown(String id) => _Chapter(
       (ref) sync* {
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {});
       },
+      id: id,
       turn: (ref) =>
           Turn.slide(beside: [board.fadeIn(duration: Duration.zero)]),
     );
     final presentor = Presentor(
       signals: Signals(),
       slides: [
-        shown,
-        _Chapter((ref) sync* {
-          yield* ref.waitForInput();
-        }, turn: (ref) => const Turn.slide()),
-        shown,
+        shown("shown"),
+        _Chapter(
+          (ref) sync* {
+            yield* ref.stage("one", () sync* {});
+          },
+          id: "next",
+          turn: (ref) => const Turn.slide(),
+        ),
+        shown("shown_again"),
       ],
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
@@ -377,8 +402,9 @@ void main() {
       slides: [
         _Chapter(
           (ref) sync* {
-            ref.set(clock.speed, 1.0);
-            yield* ref.waitForInput();
+            yield* ref.stage("one", () sync* {
+              ref.set(clock.speed, 1.0);
+            });
           },
           turn: (ref) => Turn.slide(
             beside: [
@@ -392,9 +418,13 @@ void main() {
             ],
           ),
         ),
-        _Chapter((ref) sync* {
-          yield* ref.waitForInput();
-        }, turn: (ref) => const Turn.slide()),
+        _Chapter(
+          (ref) sync* {
+            yield* ref.stage("one", () sync* {});
+          },
+          id: "next",
+          turn: (ref) => const Turn.slide(),
+        ),
       ],
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);

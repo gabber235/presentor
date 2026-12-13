@@ -40,7 +40,7 @@ final _counter = LayerActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -52,25 +52,28 @@ class _Chapter extends Slide {
 }
 
 Iterable<Performer> _layersEnter(AnimationRef ref) sync* {
-  yield* ref(
-    [
-      _backdrop.fadeIn(duration: Duration.zero),
-      _card.fadeIn(duration: Duration.zero),
-      _marks.fadeIn(duration: Duration.zero),
-    ].all(),
-  );
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(
+      [
+        _backdrop.fadeIn(duration: Duration.zero),
+        _card.fadeIn(duration: Duration.zero),
+        _marks.fadeIn(duration: Duration.zero),
+      ].all(),
+    );
+  });
 }
 
 Iterable<Performer> _counterEnters(AnimationRef ref) sync* {
-  yield* ref(_counter.fadeIn(duration: Duration.zero));
-  ref.set(_time.speed, 1.0);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(_counter.fadeIn(duration: Duration.zero));
+    ref.set(_time.speed, 1.0);
+  });
 }
 
 Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.leaveOthers(const [], duration: Duration.zero);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref.leaveOthers(const [], duration: Duration.zero);
+  });
 }
 
 extension on Presentor {
@@ -111,7 +114,7 @@ void main() {
     final take = await tester.take(
       Deck(
         title: "Layers",
-        slides: const [_Chapter(_layersEnter)],
+        slides: const [_Chapter(_layersEnter, id: "layersEnter")],
         designSize: const Size(800, 450),
       ),
       0,
@@ -128,7 +131,10 @@ void main() {
       "stop when it has left", () {
     final presentor = Presentor(
       signals: Signals(),
-      slides: const [_Chapter(_counterEnters), _Chapter(_clears)],
+      slides: const [
+        _Chapter(_counterEnters, id: "counterEnters"),
+        _Chapter(_clears, id: "clears"),
+      ],
     );
     addTearDown(presentor.dispose);
     presentor

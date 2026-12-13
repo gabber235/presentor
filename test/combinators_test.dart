@@ -134,8 +134,9 @@ void main() {
 
     test("survives an empty body that loops indefinitely", () {
       final harness = AnimationHarness((ref) sync* {
-        yield ref.loop(() => const _EmptyChoreographer());
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {
+          yield ref.loop("empty", () => const _EmptyChoreographer());
+        });
       });
 
       expect(
@@ -168,7 +169,7 @@ void main() {
         yield* ref.loop("count", () {
           built++;
           return counting;
-        }, 3);
+        }, times: 3);
       }).run(100.ms);
 
       expect(
@@ -189,7 +190,7 @@ void main() {
         yield* ref.loopScript("count", () sync* {
           ref.update(value, (old) => old + 1);
           yield* ref.waitFor(10.ms);
-        }, 4);
+        }, times: 4);
       })..run(100.ms);
 
       expect(
@@ -303,12 +304,13 @@ void main() {
     test("keeps the main thread running until the last child finished", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stagger([
-          value(1, 100.ms),
-          value(2, 100.ms),
-          value(3, 100.ms),
-        ], stagger: 100.ms);
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {
+          yield* ref.stagger([
+            value(1, 100.ms),
+            value(2, 100.ms),
+            value(3, 100.ms),
+          ], stagger: 100.ms);
+        });
       });
 
       expect(
@@ -319,7 +321,8 @@ void main() {
       expect(
         harness.run(200.ms),
         isA<Waiting>(),
-        reason: "After all children finished the script reaches waitForInput",
+        reason:
+            "After all children finished the script reaches the end of its stage",
       );
       expect(
         harness.read(value),

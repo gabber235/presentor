@@ -6,7 +6,7 @@ import "package:presentor/presentor.dart";
 /// A full screen slide that fades in and counts how often its state is
 /// created in [created].
 class _CountingSlide extends Slide {
-  _CountingSlide(this.index, this.created);
+  _CountingSlide(this.index, this.created) : super(id: "counting_$index");
 
   final int index;
   final Map<int, int> created;
@@ -219,16 +219,18 @@ void main() {
 
     await tester.pumpDeck([
       _Script((ref) sync* {
-        yield* ref.all([
-          stays.fadeIn(duration: Duration.zero),
-          leaves.fadeIn(duration: Duration.zero),
-        ]);
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {
+          yield* ref.all([
+            stays.fadeIn(duration: Duration.zero),
+            leaves.fadeIn(duration: Duration.zero),
+          ]);
+        });
       }),
       _Script(
         (ref) sync* {
-          yield* ref.waitForInput();
+          yield* ref.stage("one", () sync* {});
         },
+        id: "turn",
         turn: (ref) => Turn.slide(
           duration: 100.ms,
           beside: [
@@ -259,7 +261,8 @@ void main() {
 
 /// A slide with a page that plays [script].
 class _Script extends Slide {
-  _Script(this.script, {Turn Function(AnimationRef ref)? turn}) : _turn = turn;
+  _Script(this.script, {super.id, Turn Function(AnimationRef ref)? turn})
+    : _turn = turn;
 
   final AnimationGenerator script;
   final Turn Function(AnimationRef ref)? _turn;
@@ -282,7 +285,8 @@ class _Enters extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(actor.fadeIn(duration: Duration.zero));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(actor.fadeIn(duration: Duration.zero));
+    });
   }
 }

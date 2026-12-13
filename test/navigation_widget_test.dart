@@ -10,10 +10,12 @@ class _StagedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.set(_stage, 0);
-    yield* ref.waitForInput();
-    ref.set(_stage, 1);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.set(_stage, 0);
+    });
+    yield* ref.stage("two", () sync* {
+      ref.set(_stage, 1);
+    });
   }
 
   @override
@@ -23,7 +25,7 @@ class _StagedSlide extends Slide {
 }
 
 class _StaticSlide extends Slide {
-  const _StaticSlide(this.label);
+  const _StaticSlide(this.label) : super(id: label);
 
   @override
   final String label;
@@ -105,7 +107,7 @@ void main() {
     expect(
       presentor.currentSlideIndex,
       equals(0),
-      reason: "A slide without waitForInput must not be skipped",
+      reason: "A slide without stage blocks must not be skipped",
     );
 
     await _press(tester, LogicalKeyboardKey.space);

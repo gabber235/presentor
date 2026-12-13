@@ -17,12 +17,15 @@ class _StampFrame extends FramePerformer {
 class _StampedSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield const _StampFrame();
-    yield* ref.waitForInput();
-    yield const _StampFrame();
-    yield* ref.waitForInput();
-    yield const _StampFrame();
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield const _StampFrame();
+    });
+    yield* ref.stage("two", () sync* {
+      yield const _StampFrame();
+    });
+    yield* ref.stage("three", () sync* {
+      yield const _StampFrame();
+    });
   }
 
   @override

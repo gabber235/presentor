@@ -400,8 +400,9 @@ void main() {
       final list = _list(2);
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref(list.visibility([0], 1.seconds));
-              yield* ref.waitForInput();
+              yield* ref.stage("one", () sync* {
+                yield* ref(list.visibility([0], 1.seconds));
+              });
               yield* ref(list.visibility([0, 1], 1.seconds));
             })
             ..run(2.seconds)
@@ -450,9 +451,10 @@ void main() {
       final list = _list(2);
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref(list.visibility([0], 1.seconds));
-              ref.set(list.items[1].room.share, 1.0);
-              yield* ref.waitForInput();
+              yield* ref.stage("one", () sync* {
+                yield* ref(list.visibility([0], 1.seconds));
+                ref.set(list.items[1].room.share, 1.0);
+              });
               yield* ref(list.visibility([0, 1], 1.seconds));
             })
             ..run(2.seconds)
@@ -474,8 +476,9 @@ void main() {
       final there = 1.seconds * Spring.there;
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref(list.visibility([0], 1.seconds));
-              yield* ref.waitForInput();
+              yield* ref.stage("one", () sync* {
+                yield* ref(list.visibility([0], 1.seconds));
+              });
               yield* ref(list.visibility([0, 1], 1.seconds));
             })
             ..run(2.seconds)
@@ -517,10 +520,11 @@ void main() {
     test("show opens and closes room like visibility", () {
       final list = _list(3);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          list.show(visible: [0, 1], spotlight: [1], duration: 600.ms),
-        );
-        yield* ref.waitForInput();
+        yield* ref.stage("one", () sync* {
+          yield* ref(
+            list.show(visible: [0, 1], spotlight: [1], duration: 600.ms),
+          );
+        });
         yield* ref(
           list.show(visible: [1, 2], spotlight: [2], duration: 600.ms),
         );

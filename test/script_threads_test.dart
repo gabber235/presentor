@@ -3,7 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _ScriptedSlide extends Slide {
-  const _ScriptedSlide(this.generator, {this.name});
+  const _ScriptedSlide(this.generator, {this.name}) : super(id: name);
 
   final AnimationGenerator generator;
   final String? name;
@@ -19,23 +19,26 @@ class _ScriptedSlide extends Slide {
 }
 
 Iterable<Performer> _plantsClockAndQuestions(AnimationRef ref) sync* {
-  ref.say("Here is the clock.");
-  yield* ref.waitForInput();
-  ref
-    ..plant("clock")
-    ..plant("questions");
-  yield* ref.waitForInput();
+  yield* ref.stage("here_clock", () sync* {
+    ref.say("Here is the clock.");
+  });
+  yield* ref.stage("two", () sync* {
+    ref
+      ..plant("clock")
+      ..plant("questions");
+  });
 }
 
 Iterable<Performer> _quiet(AnimationRef ref) sync* {
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {});
 }
 
 Iterable<Performer> _paysClockAndMarker(AnimationRef ref) sync* {
-  ref
-    ..payOff("clock")
-    ..payOff("marker");
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    ref
+      ..payOff("clock")
+      ..payOff("marker");
+  });
 }
 
 final _deck = Deck(
@@ -82,8 +85,8 @@ void main() {
     final deck = Deck(
       title: "Backwards",
       slides: [
-        const _ScriptedSlide(_paysClockAndMarker),
-        const _ScriptedSlide(_plantsClockAndQuestions),
+        const _ScriptedSlide(_paysClockAndMarker, name: "Payoff"),
+        const _ScriptedSlide(_plantsClockAndQuestions, name: "Opening"),
       ],
     );
 

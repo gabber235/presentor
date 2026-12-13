@@ -3,7 +3,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -21,24 +21,27 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 /// keep running through every stage after it; the second stage waits until
 /// the clock shows 2 seconds.
 Iterable<Performer> _runs(AnimationRef ref) sync* {
-  ref.set(_clock.speed, 1.0);
-  yield ref.loopScript(() sync* {
-    yield* ref.waitFor(100.ms);
-    ref.update(_rounds, (rounds) => rounds + 1);
+  yield* ref.stage("one", () sync* {
+    ref.set(_clock.speed, 1.0);
+    yield ref.loopScript("round", () sync* {
+      yield* ref.waitFor(100.ms);
+      ref.update(_rounds, (rounds) => rounds + 1);
+    });
+    yield* ref.waitFor(500.ms);
   });
-  yield* ref.waitFor(500.ms);
-  yield* ref.waitForInput();
-  yield* ref.waitUntil(() => ref.read(_clock) >= 2);
-  yield* ref.waitForInput();
-  yield* ref.waitFor(300.ms);
-  yield* ref.waitForInput();
+  yield* ref.stage("two", () sync* {
+    yield* ref.waitUntil(() => ref.read(_clock) >= 2);
+  });
+  yield* ref.stage("three", () sync* {
+    yield* ref.waitFor(300.ms);
+  });
 }
 
 Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {});
 }
 
-const _slides = [_Chapter(_runs), _Chapter(_rests)];
+const _slides = [_Chapter(_runs, id: "runs"), _Chapter(_rests, id: "rests")];
 
 /// How long the presenter talks past the rest of every stage.
 const _hold = Duration(seconds: 1);

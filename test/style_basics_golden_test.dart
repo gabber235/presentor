@@ -7,8 +7,12 @@ import "package:presentor_test/presentor_test.dart";
 List<Slide> _starter() => [
   const SplashScreenSlide(title: "Tiles", subtitle: "A starter deck"),
   SectionSlide(title: "Why tiles", kicker: "Part one"),
-  ContentSlide(title: "Three kinds", body: const _Cards()),
-  ContentSlide(title: "Packets per second", body: const _Figure()),
+  ContentSlide(id: "kinds", title: "Three kinds", body: const _Cards()),
+  ContentSlide(
+    id: "packets",
+    title: "Packets per second",
+    body: const _Figure(),
+  ),
   ClosingSlide(title: "Thank you", subtitle: "Questions?"),
 ];
 

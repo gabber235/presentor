@@ -147,8 +147,9 @@ class _Titled extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(runningHeading.play());
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      yield* ref(runningHeading.play());
+    });
   }
 }
 

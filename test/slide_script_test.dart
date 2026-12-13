@@ -14,19 +14,21 @@ class _NarratedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref
-      ..say("A frame starts at the left computer.")
-      ..set(_step, 1);
-    yield* ref.waitForInput();
+    yield* ref.stage("frame_starts_left", () sync* {
+      ref
+        ..say("A frame starts at the left computer.")
+        ..set(_step, 1);
+    });
 
-    yield* ref.waitForInput();
+    yield* ref.stage("two", () sync* {});
 
-    ref.set(_step, 2);
-    yield* ref.waitFor(500.ms);
-    ref
-      ..say("The switch reads the MAC address.")
-      ..say("Not the IP address.");
-    yield* ref.waitForInput();
+    yield* ref.stage("switch_reads_mac", () sync* {
+      ref.set(_step, 2);
+      yield* ref.waitFor(500.ms);
+      ref
+        ..say("The switch reads the MAC address.")
+        ..say("Not the IP address.");
+    });
   }
 }
 
@@ -46,15 +48,17 @@ void main() {
   test("each stage says which labelled signals it moves", () {
     final packets = Signal.list(3, (_) => 0.0, label: "packet");
     final slide = _ScriptedSlide((ref) sync* {
-      ref.set(_step, 1);
-      yield* ref.waitForInput();
+      yield* ref.stage("one", () sync* {
+        ref.set(_step, 1);
+      });
 
-      yield* ref.waitForInput();
+      yield* ref.stage("two", () sync* {});
 
-      for (final packet in packets) {
-        yield* ref(packet(1.0, 200.ms));
-      }
-      yield* ref.waitForInput();
+      yield* ref.stage("three", () sync* {
+        for (final packet in packets) {
+          yield* ref(packet(1.0, 200.ms));
+        }
+      });
     });
 
     expect(
@@ -118,11 +122,13 @@ void main() {
 
   test("each step has the time planned for it in its script", () {
     final slide = _ScriptedSlide((ref) sync* {
-      ref.plan(30.seconds);
-      yield* ref.waitForInput();
-      yield* ref.waitForInput();
-      ref.plan(1.minutes);
-      yield* ref.waitForInput();
+      yield* ref.stage("one", () sync* {
+        ref.plan(30.seconds);
+      });
+      yield* ref.stage("two", () sync* {});
+      yield* ref.stage("three", () sync* {
+        ref.plan(1.minutes);
+      });
     });
     expect(
       [for (final step in slide.script()) step.planned],

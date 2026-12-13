@@ -20,7 +20,7 @@ final _plain = BoxActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator);
+  const _Chapter(this.generator, {super.id});
 
   final AnimationGenerator generator;
 
@@ -30,22 +30,24 @@ class _Chapter extends Slide {
 
 /// Brings both actors on and starts both clocks.
 Iterable<Performer> _enters(AnimationRef ref) sync* {
-  yield* ref(
-    [
-      _chart.fadeIn(duration: Duration.zero),
-      _plain.fadeIn(duration: Duration.zero),
-    ].all(),
-  );
-  ref
-    ..set(_time.speed, 1.0)
-    ..set(_other.speed, 1.0);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref(
+      [
+        _chart.fadeIn(duration: Duration.zero),
+        _plain.fadeIn(duration: Duration.zero),
+      ].all(),
+    );
+    ref
+      ..set(_time.speed, 1.0)
+      ..set(_other.speed, 1.0);
+  });
 }
 
 /// Clears the stage without naming anything on it.
 Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.leaveOthers(const [], duration: 500.ms);
-  yield* ref.waitForInput();
+  yield* ref.stage("one", () sync* {
+    yield* ref.leaveOthers(const [], duration: 500.ms);
+  });
 }
 
 extension on Presentor {
@@ -59,7 +61,10 @@ extension on Presentor {
 }
 
 void main() {
-  const deck = [_Chapter(_enters), _Chapter(_clears)];
+  const deck = [
+    _Chapter(_enters, id: "enters"),
+    _Chapter(_clears, id: "clears"),
+  ];
 
   Presentor present({PresentationPosition start = PresentationPosition.start}) {
     final presentor = Presentor(signals: Signals(), slides: deck, start: start);

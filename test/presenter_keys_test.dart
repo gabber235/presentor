@@ -10,12 +10,15 @@ class _StagedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    ref.set(_stage, 0);
-    yield* ref.waitForInput();
-    ref.set(_stage, 1);
-    yield* ref.waitForInput();
-    ref.set(_stage, 2);
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {
+      ref.set(_stage, 0);
+    });
+    yield* ref.stage("two", () sync* {
+      ref.set(_stage, 1);
+    });
+    yield* ref.stage("three", () sync* {
+      ref.set(_stage, 2);
+    });
   }
 
   @override

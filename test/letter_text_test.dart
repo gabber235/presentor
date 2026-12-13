@@ -59,21 +59,30 @@ List<Letter> _lettersOf(String text) {
   ];
 }
 
-/// A slide that shows [build] and plays [script] after its first stage.
+/// A slide that shows [show] and plays [script] in its second stage.
 class _Show extends Slide {
-  const _Show(this.show, [this.script]);
+  const _Show(this.show, [this.script]) : stages = null;
+
+  /// A slide that shows [show] and plays the stage blocks of [stages]
+  /// after its first stage.
+  const _Show.staged(this.show, this.stages) : script = null;
 
   final Widget Function() show;
   final Iterable<Performer> Function(AnimationRef ref)? script;
+  final Iterable<Performer> Function(AnimationRef ref)? stages;
 
   @override
   Widget build(BuildContext context) => Center(child: show());
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* script?.call(ref) ?? const [];
-    yield* ref.waitForInput();
+    yield* ref.stage("shown", () sync* {});
+    final stages = this.stages;
+    if (stages != null) {
+      yield* stages(ref);
+      return;
+    }
+    yield* ref.stage("played", () => script?.call(ref) ?? const []);
   }
 }
 
@@ -1344,7 +1353,7 @@ void main() {
       debugLabel: "address",
     );
     final deck = _deck([
-      _Show(
+      _Show.staged(
         // Held at its left edge, so the box shrinking moves no letter.
         () => SizedBox(
           width: 1200,
@@ -1354,9 +1363,11 @@ void main() {
           ),
         ),
         (ref) sync* {
-          yield* ref(strike.play(300.ms));
-          yield* ref.waitForInput();
-          yield* ref(address.type("10.0.0.42", 500.ms));
+          yield* ref.stage("struck", () => ref(strike.play(300.ms)));
+          yield* ref.stage(
+            "retyped",
+            () => ref(address.type("10.0.0.42", 500.ms)),
+          );
         },
       ),
     ]);
@@ -1520,10 +1531,11 @@ void main() {
         debugLabel: "marked",
       );
       final deck = _deck([
-        _Show(() => LetterText(properties: text, style: _style), (ref) sync* {
-          yield* ref(mark.play(1.seconds));
-          yield* ref.waitForInput();
-          yield* ref(mark.rewind(1.seconds));
+        _Show.staged(() => LetterText(properties: text, style: _style), (
+          ref,
+        ) sync* {
+          yield* ref.stage("marked", () => ref(mark.play(1.seconds)));
+          yield* ref.stage("rewound", () => ref(mark.rewind(1.seconds)));
         }),
       ]);
       List<Rect> marks(Take take) => [
@@ -1578,12 +1590,15 @@ void main() {
       debugLabel: "marked",
     );
     final deck = _deck([
-      _Show(() => LetterText(properties: text, style: _style), (ref) sync* {
-        yield* ref(mark.play(1.seconds));
-        yield* ref.waitForInput();
-        yield* ref(mark.progress.set(const LetterRunProgress(0, 0.5)));
-        yield* ref.waitForInput();
-        yield* ref(mark.rewind(1.seconds));
+      _Show.staged(() => LetterText(properties: text, style: _style), (
+        ref,
+      ) sync* {
+        yield* ref.stage("marked", () => ref(mark.play(1.seconds)));
+        yield* ref.stage(
+          "halfway",
+          () => ref(mark.progress.set(const LetterRunProgress(0, 0.5))),
+        );
+        yield* ref.stage("rewound", () => ref(mark.rewind(1.seconds)));
       }),
     ]);
     List<Rect> marks(Take take) => [
