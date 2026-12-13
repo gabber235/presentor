@@ -39,6 +39,9 @@ class PriorWorkSlide extends Slide {
   const PriorWorkSlide();
 
   @override
+  String get id => "PriorWorkSlide";
+
+  @override
   String get label => "Known, and not known";
 
   /// Its loops play on between clicks while the presenter talks.

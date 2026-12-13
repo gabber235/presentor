@@ -5,15 +5,19 @@ import "package:presentor_test/presentor_test.dart";
 
 /// A starter deck made of templates only, with no styling of its own.
 List<Slide> _starter() => [
-  const SplashScreenSlide(title: "Tiles", subtitle: "A starter deck"),
-  SectionSlide(title: "Why tiles", kicker: "Part one"),
+  const SplashScreenSlide(
+    id: "SplashScreenSlide",
+    title: "Tiles",
+    subtitle: "A starter deck",
+  ),
+  SectionSlide(id: "SectionSlide", title: "Why tiles", kicker: "Part one"),
   ContentSlide(id: "kinds", title: "Three kinds", body: const _Cards()),
   ContentSlide(
     id: "packets",
     title: "Packets per second",
     body: const _Figure(),
   ),
-  ClosingSlide(title: "Thank you", subtitle: "Questions?"),
+  ClosingSlide(id: "ClosingSlide", title: "Thank you", subtitle: "Questions?"),
 ];
 
 /// Three cards in a row, each with a tile mark and a word.
@@ -60,15 +64,29 @@ void main() {
     title: "Style basics sky background",
     background: SlideBackground.sky,
     slides: [
-      ContentSlide(title: "Three kinds", body: const _Cards()),
-      ClosingSlide(title: "Thank you", subtitle: "Questions?"),
+      ContentSlide(
+        id: "ContentSlide",
+        title: "Three kinds",
+        body: const _Cards(),
+      ),
+      ClosingSlide(
+        id: "ClosingSlide",
+        title: "Thank you",
+        subtitle: "Questions?",
+      ),
     ],
   ).testGoldens(directory: "goldens/style_basics/sky_background");
 
   Deck(
     title: "Style basics without credit",
     credit: false,
-    slides: [ClosingSlide(title: "Thank you", subtitle: "Questions?")],
+    slides: [
+      ClosingSlide(
+        id: "ClosingSlide",
+        title: "Thank you",
+        subtitle: "Questions?",
+      ),
+    ],
   ).testGoldens(directory: "goldens/style_basics/no_credit");
 
   for (final MapEntry(key: preset, value: colors)
@@ -77,7 +95,13 @@ void main() {
     Deck(
       title: "Style basics $preset",
       colors: colors,
-      slides: [ContentSlide(title: "Three kinds", body: const _Cards())],
+      slides: [
+        ContentSlide(
+          id: "ContentSlide",
+          title: "Three kinds",
+          body: const _Cards(),
+        ),
+      ],
     ).testGoldens(directory: "goldens/style_basics/$preset");
   }
 
@@ -97,8 +121,16 @@ void main() {
       ),
     ),
     slides: [
-      const SplashScreenSlide(title: "Tiles", subtitle: "A starter deck"),
-      ContentSlide(title: "Packets per second", body: const _Figure()),
+      const SplashScreenSlide(
+        id: "SplashScreenSlide",
+        title: "Tiles",
+        subtitle: "A starter deck",
+      ),
+      ContentSlide(
+        id: "ContentSlide",
+        title: "Packets per second",
+        body: const _Figure(),
+      ),
     ],
   ).testGoldens(directory: "goldens/style_basics/custom");
 }

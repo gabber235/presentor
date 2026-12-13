@@ -13,13 +13,16 @@ import "package:presentor/presentor.dart";
 class BulletPointSlide extends Slide {
   /// Creates a slide with [title] above [bullets].
   BulletPointSlide({
-    super.id,
+    required this.id,
     required this.title,
     required this.bullets,
     this.reveal = Reveal.staggered,
     this.maxWidth = 1400,
     this.bulletStyle,
   });
+
+  @override
+  final String id;
 
   /// The heading of the slide.
   final String title;

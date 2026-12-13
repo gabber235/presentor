@@ -74,6 +74,68 @@ class ScriptBeat {
   String toString() => "ScriptBeat($key, $start, $length, marks: $marks)";
 }
 
+/// The slide's exit: what its script plays after its last stage block,
+/// once next is pressed on its last stage, such as the slide leaving.
+///
+/// Its times are on the clock of the last stage, from the press that
+/// started that stage, as every time of the [ScriptStep] it belongs to.
+@immutable
+class ScriptExit {
+  /// Creates the exit that starts [start] into the last stage and plays
+  /// for [duration], with the [notes] it says, the [beats] it starts and
+  /// the signals it [moves].
+  const ScriptExit({
+    required this.start,
+    required this.duration,
+    this.notes = const [],
+    this.beats = const [],
+    this.moves = const [],
+  });
+
+  /// When next is pressed on the last stage and the exit starts, from the
+  /// press that started the last stage: the step's [ScriptStep.length].
+  final Duration start;
+
+  /// How long the exit plays, from its [start] until the script ends.
+  final Duration duration;
+
+  /// When the exit ends, from the press that started the last stage.
+  Duration get end => start + duration;
+
+  /// What the exit says, each note at its moment on the last stage's clock.
+  final List<ScriptNote> notes;
+
+  /// The beats the exit starts, each at its start on the last stage's
+  /// clock.
+  final List<ScriptBeat> beats;
+
+  /// The labelled signals the exit moves, as [ScriptStep.moves].
+  final List<String> moves;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScriptExit &&
+      other.start == start &&
+      other.duration == duration &&
+      listEquals(other.notes, notes) &&
+      listEquals(other.beats, beats) &&
+      listEquals(other.moves, moves);
+
+  @override
+  int get hashCode => Object.hash(
+    start,
+    duration,
+    Object.hashAll(notes),
+    Object.hashAll(beats),
+    Object.hashAll(moves),
+  );
+
+  @override
+  String toString() =>
+      "ScriptExit($start, $duration, notes: $notes, beats: $beats, "
+      "moves: $moves)";
+}
+
 /// One stage of a slide as the presenter rehearses it: what to say, and how
 /// long the stage animates before it waits for the next press.
 @immutable
@@ -91,9 +153,11 @@ class ScriptStep {
     Duration? length,
     this.hold,
     this.beats = const [],
+    this.exit,
   }) : length = length ?? duration;
 
-  /// The speaker notes of this stage, in the order they are said.
+  /// The speaker notes of this stage, in the order they are said, with
+  /// those of the slide's [exit] for the last stage.
   final List<ScriptNote> notes;
 
   /// How long the stage plays from its press until it waits for input, or
@@ -102,8 +166,9 @@ class ScriptStep {
   final Duration duration;
 
   /// The key of the stage, such as `Launch/liftoff`, for a stage made with
-  /// [StageExtension.stage], or `null` for the stage a script without
-  /// stage blocks stays up in.
+  /// [StageExtension.stage], or the slide's id ([Slide.id]) for the one
+  /// stage of a slide without a script. It is `null` only for an animation
+  /// that plays no slide.
   final String? key;
 
   /// When the press that started this stage came, from the start of the
@@ -111,11 +176,11 @@ class ScriptStep {
   final Duration start;
 
   /// How long the stage stays up when the slide plays by itself, from its
-  /// press to the next, as [Animator.pressAt] says: its [hold] or, without
-  /// one, until it comes to rest ([duration]) and on for
-  /// [Playthrough.hold], on the frame grid; never shorter than its rest.
-  /// [Autoplay] presses next on a stage with a hold at the same moment; on
-  /// one without a hold it falls back to its plan or step instead.
+  /// press to the next, as the [StagePacing] of its play says
+  /// ([Playthrough.pacing]): its [hold] or, without one, what the pacing
+  /// gives a stage that came to rest after [duration]; never shorter than
+  /// its rest. [Autoplay] presses next on it at this moment in a
+  /// presentation it paces.
   final Duration length;
 
   /// How long the [Overrides] holds this stage, from its press to the next,
@@ -127,8 +192,13 @@ class ScriptStep {
   Duration get end => start + length;
 
   /// Every beat that started in this stage, in the order they started,
-  /// with beats in rounds of named loops and threads beside the script.
+  /// with beats in rounds of named loops and threads beside the script,
+  /// and for the last stage those of the slide's [exit].
   final List<ScriptBeat> beats;
+
+  /// The slide's exit, on the last stage of a slide with stage blocks,
+  /// or null for any other stage and for a slide without a script.
+  final ScriptExit? exit;
 
   /// How long the presenter means to spend on this stage, from
   /// [AnimationRef.plan], or `null` without a plan.
@@ -158,7 +228,8 @@ class ScriptStep {
       other.start == start &&
       other.length == length &&
       other.hold == hold &&
-      listEquals(other.beats, beats);
+      listEquals(other.beats, beats) &&
+      other.exit == exit;
 
   @override
   int get hashCode => Object.hash(
@@ -173,13 +244,14 @@ class ScriptStep {
     length,
     hold,
     Object.hashAll(beats),
+    exit,
   );
 
   @override
   String toString() =>
       "ScriptStep($notes, $duration, planned: $planned, "
       "plants: $plants, payoffs: $payoffs, key: $key, start: $start, "
-      "length: $length, hold: $hold, beats: $beats)";
+      "length: $length, hold: $hold, beats: $beats, exit: $exit)";
 }
 
 /// Reads the script of a slide: the notes its animation writes with

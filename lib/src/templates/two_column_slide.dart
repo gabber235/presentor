@@ -8,12 +8,15 @@ import "package:presentor/presentor.dart";
 class TwoColumnSlide extends Slide {
   /// Creates a slide with [title] above [left] and [right].
   TwoColumnSlide({
-    super.id,
+    required this.id,
     required this.title,
     required this.left,
     required this.right,
     this.reveal = Reveal.staggered,
   });
+
+  @override
+  final String id;
 
   /// The heading of the slide.
   final String title;

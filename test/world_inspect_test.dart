@@ -28,6 +28,9 @@ class _Scene extends Slide {
   const _Scene();
 
   @override
+  String get id => "_Scene";
+
+  @override
   bool get hasFooter => false;
 
   @override
@@ -126,6 +129,9 @@ final _ghost = BoxActor(
 /// A ghost that is half there, then gone while it is still on stage.
 class _Fades extends Slide {
   const _Fades();
+
+  @override
+  String get id => "_Fades";
 
   @override
   bool get hasFooter => false;

@@ -9,6 +9,9 @@ class _StagedSlide extends Slide {
   const _StagedSlide();
 
   @override
+  String get id => "_StagedSlide";
+
+  @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("one", (ref) sync* {
       ref.set(_stage, 0);

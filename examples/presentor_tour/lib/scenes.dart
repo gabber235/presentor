@@ -142,6 +142,9 @@ class MarkScene extends TourScene {
   const MarkScene();
 
   @override
+  String get id => "MarkScene";
+
+  @override
   String get label => "The mark";
 
   /// The film loops back to this slide from the empty sky the last one
@@ -218,6 +221,9 @@ class AskScene extends TourScene {
   const AskScene();
 
   @override
+  String get id => "AskScene";
+
+  @override
   String get label => "Ask in words";
 
   @override
@@ -286,6 +292,9 @@ class CodeScene extends TourScene {
   const CodeScene();
 
   @override
+  String get id => "CodeScene";
+
+  @override
   String get label => "Code that moves";
 
   @override
@@ -351,6 +360,9 @@ class MotionScene extends TourScene {
   const MotionScene();
 
   @override
+  String get id => "MotionScene";
+
+  @override
   String get label => "Actors between slides";
 
   @override
@@ -395,6 +407,9 @@ class MotionScene extends TourScene {
 /// The slide in every colour preset, light and dark; one is picked.
 class LooksScene extends TourScene {
   const LooksScene();
+
+  @override
+  String get id => "LooksScene";
 
   @override
   String get label => "Every look";
@@ -458,6 +473,9 @@ class LooksScene extends TourScene {
 /// it clear.
 class ChecksScene extends TourScene {
   const ChecksScene();
+
+  @override
+  String get id => "ChecksScene";
 
   @override
   String get label => "The agent can see";
@@ -572,6 +590,9 @@ class PresentScene extends TourScene {
   const PresentScene();
 
   @override
+  String get id => "PresentScene";
+
+  @override
   String get label => "On stage and on paper";
 
   @override
@@ -655,6 +676,9 @@ class PresentScene extends TourScene {
 /// prompt with the setup line.
 class SetupScene extends TourScene {
   const SetupScene();
+
+  @override
+  String get id => "SetupScene";
 
   @override
   String get label => "One line";

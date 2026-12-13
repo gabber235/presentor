@@ -25,6 +25,9 @@ class _CodeSlide extends Slide {
   const _CodeSlide();
 
   @override
+  String get id => "_CodeSlide";
+
+  @override
   Widget build(BuildContext context) => Center(child: SignaledCode(_code));
 
   @override

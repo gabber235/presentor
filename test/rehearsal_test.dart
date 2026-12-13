@@ -4,7 +4,10 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Named extends Slide {
-  const _Named(this.label, {this.plans = const []}) : super(id: label);
+  const _Named(this.label, {this.plans = const []}) : id = label ?? "_Named";
+
+  @override
+  final String id;
 
   @override
   final String? label;
@@ -36,26 +39,33 @@ class _MemoryLog implements RehearsalLog {
 }
 
 void main() {
-  test("step keys name slides by label, numbered among equal names", () {
-    const slides = [_Named("Intro"), _Named(null), _Named("Intro")];
+  test("a step is keyed by the key of its stage", () {
+    final slides = [
+      const _Named("Intro", plans: [null, null]),
+      const _Named("Outro", plans: [null]),
+    ];
+    final play = Playthrough(slides);
     expect(
-      [slides.stepKey(0, 0), slides.stepKey(1, 2), slides.stepKey(2, 1)],
-      ["Intro#1/0", "_Named#1/2", "Intro#2/1"],
+      [play.stageKey(0, 0), play.stageKey(0, 1), play.stageKey(1, 0)],
+      ["Intro/stage_1", "Intro/stage_2", "Outro/stage_1"],
       reason:
-          "Keys should survive moving slides around, so they use names, "
-          "not positions",
+          "Rehearsals keep the key of the stage, which stays when slides "
+          "move or are retitled",
+    );
+    expect(
+      [for (final step in slides.plan(playthrough: play).steps) step.key],
+      ["Intro/stage_1", "Intro/stage_2", "Outro/stage_1"],
+      reason: "The plan saved with the runs keys its steps the same way",
     );
   });
 
-  test("step keys name slides without a label by their id", () {
-    const slide = _Named(null);
-    final slides = [slide.withId("first"), slide.withId("second"), slide];
+  test("a slide under another id keys its stages by that id", () {
+    const slide = _Named("Intro", plans: [null]);
+    final play = Playthrough([slide.withId("first"), slide.withId("second")]);
     expect(
-      [slides.stepKey(0, 0), slides.stepKey(1, 0), slides.stepKey(2, 1)],
-      ["first#1/0", "second#1/0", "_Named#1/1"],
-      reason:
-          "A slide under another id keeps its own key, and a slide without "
-          "an id of its own keeps the key of its class",
+      [play.stageKey(0, 0), play.stageKey(1, 0)],
+      ["first/stage_1", "second/stage_1"],
+      reason: "Each play of the slide keeps its own key",
     );
   });
 
@@ -65,16 +75,20 @@ void main() {
         for (final seconds in [100, 10, 20, 30, 40, 50])
           RehearsalRun(
             started: DateTime(2026),
-            steps: {"Intro#1/0": Duration(seconds: seconds)},
+            steps: {"Intro/stage_1": Duration(seconds: seconds)},
           ),
       ],
     );
     expect(
-      history.usually("Intro#1/0"),
+      history.usually("Intro/stage_1"),
       const Duration(seconds: 30),
       reason: "Only the latest five runs should count, and an outlier not much",
     );
-    expect(history.usually("Other#1/0"), isNull);
+    expect(
+      history.usually("Other/stage_1"),
+      isNull,
+      reason: "A stage that was never rehearsed has no usual time",
+    );
   });
 
   test("a history survives saving to JSON and back", () {
@@ -82,14 +96,14 @@ void main() {
       runs: [
         RehearsalRun(
           started: DateTime(2026, 11, 16, 20),
-          steps: {"Intro#1/0": const Duration(milliseconds: 12500)},
+          steps: {"Intro/stage_1": const Duration(milliseconds: 12500)},
         ),
       ],
       plan: DeckPlan(
         total: const Duration(minutes: 45),
         steps: const [
           PlannedStep(
-            key: "Intro#1/0",
+            key: "Intro/stage_1",
             slide: 0,
             stage: 0,
             planned: Duration(seconds: 40),
@@ -99,7 +113,11 @@ void main() {
       ),
     );
     final copy = RehearsalHistory.fromJson(history.toJson());
-    expect(copy.toJson(), history.toJson());
+    expect(
+      copy.toJson(),
+      history.toJson(),
+      reason: "Reading the saved history gives the same history",
+    );
   });
 
   test("steps without a plan share what the total leaves", () {
@@ -148,7 +166,11 @@ void main() {
       wait(const Duration(seconds: 30));
       presentor.nextStage();
       await timing.stopRehearsal();
-      expect(log.stored.runs, isEmpty);
+      expect(
+        log.stored.runs,
+        isEmpty,
+        reason: "Nothing is recorded before a rehearsal starts",
+      );
     });
 
     test("counts time per step from the next move on, without short visits or "
@@ -170,19 +192,19 @@ void main() {
 
       expect(
         log.stored.runs.single.steps,
-        {"A#1/1": const Duration(seconds: 45)},
+        {"A/stage_2": const Duration(seconds: 45)},
         reason:
             "The first step was shown before the rehearsal counted, the "
             "pause is left out, and one second on the last step is too "
             "short to be a rehearsal of it",
       );
       expect(log.stored.plan?.steps.map((step) => step.key), [
-        "A#1/0",
-        "A#1/1",
-        "A#1/2",
+        "A/stage_1",
+        "A/stage_2",
+        "A/stage_3",
       ], reason: "The plan is saved with the runs, for the report");
       expect(
-        timing.usually("A#1/1"),
+        timing.usually("A/stage_2"),
         const Duration(seconds: 45),
         reason: "A finished rehearsal counts right away",
       );

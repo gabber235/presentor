@@ -58,6 +58,9 @@ class TimestampSlide extends Slide {
   const TimestampSlide();
 
   @override
+  String get id => "TimestampSlide";
+
+  @override
   String get label => "Timestamp every packet";
 
   /// Its loops play on between clicks while the presenter talks.

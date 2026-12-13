@@ -1,0 +1,78 @@
+/// The keys that name the stages, beats and marks of a deck, such as
+/// `Launch/fall/bounce#2/drop@hit`: how they are built from names, read
+/// back and matched, in one place.
+///
+/// A key is a path of names from the slide down. Its separators are:
+///
+/// - `/` between a scope and a name in it ([scoped]), such as the stage
+///   `fall` of the slide `Launch`;
+/// - `#` before the round of a named loop, counted from 1 ([round]), such
+///   as `bounce#2`;
+/// - `@` before the name of an actor that plays a behaviour ([actor]),
+///   such as `@queue`, and before a mark of a beat ([mark]), such as
+///   `drop@hit`.
+///
+/// A name never holds a separator ([check]), so a key reads back one way.
+/// A key without rounds, such as `Launch/fall/bounce/drop`, names a beat or
+/// a mark in every round of its loops ([withoutRounds], [covers]): an
+/// [Overrides] entry under it sets every round, and one under the key of a
+/// round wins over it.
+extension type ScriptKey._(String _) {
+  /// The characters that join names into keys.
+  static final _separators = RegExp("[/#@]");
+
+  /// The round of a loop in a key: `#` and its number.
+  static final _rounds = RegExp("#[0-9]+");
+
+  /// Returns [name], which [what] names, such as `stage name` or `slide
+  /// id`: a name that is part of a key.
+  ///
+  /// Throws an [ArgumentError] naming [name] when it is empty or holds one
+  /// of the characters that join names into keys (`/`, `#` and `@`), since
+  /// its keys could then be read as another's.
+  static String check(String name, String what) {
+    if (name.isNotEmpty && !name.contains(_separators)) return name;
+    throw ArgumentError.value(
+      name,
+      what,
+      'The $what "$name" must not be empty or hold "/", "#" or "@", '
+      "which join names into keys",
+    );
+  }
+
+  /// [name] in [scope]: `scope/name`, or [name] alone in the empty scope.
+  static String scoped(String scope, String name) =>
+      scope.isEmpty ? name : "$scope/$name";
+
+  /// Round [number] of the loop [name], counted from 1: `name#number`.
+  static String round(String name, int number) => "$name#$number";
+
+  /// The mark [name] of the beat [beat]: `beat@name`.
+  static String mark(String beat, String name) => "$beat@$name";
+
+  /// The scope of the behaviour of the actor [name]: `@name`.
+  static String actor(String name) => "@$name";
+
+  /// Whether [key] lies in [scope]: it is [scope] or a key below it.
+  static bool isWithin(String key, String scope) =>
+      key == scope || key.startsWith("$scope/");
+
+  /// [key] with the round of every loop left out, such as
+  /// `Launch/fall/bounce/drop` for `Launch/fall/bounce#2/drop`: the key that
+  /// names it in every round.
+  static String withoutRounds(String key) => key.replaceAll(_rounds, "");
+
+  /// Whether the entry [entry] of an [Overrides] names [key]: it is [key],
+  /// or [key] without its rounds.
+  static bool covers(String entry, String key) =>
+      entry == key || entry == withoutRounds(key);
+
+  /// The value [entries] give [key]: the entry of [key] itself, or else the
+  /// entry of [key] without its rounds, or null without either.
+  static V? lookUp<V>(Map<String, V> entries, String key) {
+    final exact = entries[key];
+    if (exact != null) return exact;
+    final anyRound = withoutRounds(key);
+    return anyRound == key ? null : entries[anyRound];
+  }
+}

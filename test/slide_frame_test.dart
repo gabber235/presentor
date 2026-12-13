@@ -133,6 +133,9 @@ const _spacing = SlideSpacing();
 /// A slide with a heading and a named box below it.
 class _Titled extends Slide {
   @override
+  String get id => "_Titled";
+
+  @override
   String get heading => "Title";
 
   @override

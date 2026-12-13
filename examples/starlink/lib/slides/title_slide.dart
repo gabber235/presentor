@@ -12,6 +12,9 @@ class TitleSlide extends Slide {
   const TitleSlide();
 
   @override
+  String get id => "TitleSlide";
+
+  @override
   String get label => "Title";
 
   /// Its loops play on between clicks while the presenter talks.

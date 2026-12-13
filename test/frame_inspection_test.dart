@@ -34,6 +34,9 @@ class _Linked extends Slide {
   const _Linked();
 
   @override
+  String get id => "_Linked";
+
+  @override
   bool get hasFooter => false;
 
   @override
@@ -52,6 +55,9 @@ class _Linked extends Slide {
 
 class _Still extends Slide {
   const _Still(this.child);
+
+  @override
+  String get id => "_Still";
 
   final Widget child;
 

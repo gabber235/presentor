@@ -11,7 +11,10 @@ import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 
 class _TextSlide extends Slide {
-  const _TextSlide(this.text) : super(id: text);
+  const _TextSlide(this.text) : id = text;
+
+  @override
+  final String id;
 
   final String text;
 
@@ -28,6 +31,9 @@ class _BrokenSlide extends Slide {
   const _BrokenSlide();
 
   @override
+  String get id => "_BrokenSlide";
+
+  @override
   Widget build(BuildContext context) => throw const FormatException("broken");
 
   @override
@@ -41,6 +47,9 @@ final _label = Signal.constant("arrived", debugLabel: "staged label");
 /// Shows "built" after its first stage and "gone" in its exit animation.
 class _StagedSlide extends Slide {
   const _StagedSlide();
+
+  @override
+  String get id => "_StagedSlide";
 
   @override
   Widget build(BuildContext context) => Center(child: SignaledText(_label));
@@ -61,6 +70,9 @@ final _step = Signal.constant("unset", debugLabel: "step label");
 /// its animation runs.
 class _ThreeStageSlide extends Slide {
   const _ThreeStageSlide();
+
+  @override
+  String get id => "_ThreeStageSlide";
 
   @override
   Widget build(BuildContext context) => Center(child: SignaledText(_step));
@@ -802,7 +814,11 @@ void main() {
       const deck = Deck(
         title: "Networks",
         slides: [
-          SplashScreenSlide(title: "Networks", subtitle: "Computer Networks"),
+          SplashScreenSlide(
+            id: "SplashScreenSlide",
+            title: "Networks",
+            subtitle: "Computer Networks",
+          ),
           _TextSlide("one"),
         ],
       );

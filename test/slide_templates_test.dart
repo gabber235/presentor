@@ -78,7 +78,11 @@ void main() {
     tester,
   ) async {
     await tester.present(
-      BulletPointSlide(title: "Title", bullets: const ["One", "Two"]),
+      BulletPointSlide(
+        id: "BulletPointSlide",
+        title: "Title",
+        bullets: const ["One", "Two"],
+      ),
     );
 
     for (final text in ["Title", "One", "Two"]) {
@@ -93,6 +97,7 @@ void main() {
   testWidgets("bullet slide can reveal one bullet per click", (tester) async {
     await tester.present(
       BulletPointSlide(
+        id: "BulletPointSlide",
         title: "Title",
         bullets: const ["One", "Two"],
         reveal: Reveal.perClick,
@@ -121,6 +126,7 @@ void main() {
   testWidgets("comparison slide reveals one row per click", (tester) async {
     await tester.present(
       ComparisonSlide(
+        id: "ComparisonSlide",
         title: "Comparison",
         left: "Left",
         right: "Right",
@@ -162,11 +168,17 @@ void main() {
   testWidgets("text templates show all of their content", (tester) async {
     final cases = <String, (Slide, List<String>)>{
       "section": (
-        SectionSlide(title: "Networks", kicker: "Part B", subtitle: "How?"),
+        SectionSlide(
+          id: "SectionSlide",
+          title: "Networks",
+          kicker: "Part B",
+          subtitle: "How?",
+        ),
         ["Part B", "Networks", "How?"],
       ),
       "two columns": (
         TwoColumnSlide(
+          id: "TwoColumnSlide",
           title: "Two sides",
           left: const Text("Left"),
           right: const Text("Right"),
@@ -174,15 +186,24 @@ void main() {
         ["Two sides", "Left", "Right"],
       ),
       "quote": (
-        QuoteSlide(quote: "Learning is doing", attribution: "Speaker"),
+        QuoteSlide(
+          id: "QuoteSlide",
+          quote: "Learning is doing",
+          attribution: "Speaker",
+        ),
         ["Learning is doing", "Speaker"],
       ),
       "code": (
-        CodeSlide(title: "Code", code: "int a = 1;\nint b = 2;\n"),
+        CodeSlide(
+          id: "CodeSlide",
+          title: "Code",
+          code: "int a = 1;\nint b = 2;\n",
+        ),
         ["Code", "int a = 1;", "int b = 2;"],
       ),
       "closing": (
         ClosingSlide(
+          id: "ClosingSlide",
           title: "Thank you!",
           subtitle: "Questions?",
           details: const ["hello@example.com"],
@@ -190,11 +211,20 @@ void main() {
         ["Thank you!", "Questions?", "hello@example.com"],
       ),
       "content": (
-        ContentSlide(title: "Core", body: const Text("Middle")),
+        ContentSlide(
+          id: "ContentSlide",
+          title: "Core",
+          body: const Text("Middle"),
+        ),
         ["Core", "Middle"],
       ),
       "image": (
-        ImageSlide(image: _pixel, title: "Photo", caption: "Source: example"),
+        ImageSlide(
+          id: "ImageSlide",
+          image: _pixel,
+          title: "Photo",
+          caption: "Source: example",
+        ),
         ["Photo", "Source: example"],
       ),
     };
@@ -218,7 +248,11 @@ void main() {
 
   testWidgets("code slide can reveal one line per click", (tester) async {
     await tester.present(
-      CodeSlide(code: "eerste\ntweede", reveal: Reveal.perClick),
+      CodeSlide(
+        id: "CodeSlide",
+        code: "eerste\ntweede",
+        reveal: Reveal.perClick,
+      ),
     );
 
     expect(
@@ -239,6 +273,7 @@ void main() {
   ) async {
     await tester.present(
       const SplashScreenSlide(
+        id: "SplashScreenSlide",
         title: "Talk",
         subtitle: "Intro",
         authors: ["Speaker A", "Speaker B"],
@@ -266,7 +301,11 @@ void main() {
     );
 
     await tester.present(
-      const SplashScreenSlide(title: "Talk", subtitle: "Intro"),
+      const SplashScreenSlide(
+        id: "SplashScreenSlide",
+        title: "Talk",
+        subtitle: "Intro",
+      ),
     );
     expect(
       find.byIcon(Icons.pets),
@@ -282,7 +321,11 @@ void main() {
 
   testWidgets("splash screen keeps a long word on one line", (tester) async {
     await tester.present(
-      const SplashScreenSlide(title: "Internationalization", subtitle: "Talk"),
+      const SplashScreenSlide(
+        id: "SplashScreenSlide",
+        title: "Internationalization",
+        subtitle: "Talk",
+      ),
     );
     final title = tester.widget<Text>(find.text("Internationalization"));
     final style = title.style!;
@@ -297,7 +340,11 @@ void main() {
   testWidgets("splash screen shows the date of the clock", (tester) async {
     await withClock(Clock.fixed(DateTime(2026, 1, 5)), () async {
       await tester.present(
-        const SplashScreenSlide(title: "Talk", subtitle: "Intro"),
+        const SplashScreenSlide(
+          id: "SplashScreenSlide",
+          title: "Talk",
+          subtitle: "Intro",
+        ),
       );
     });
 
@@ -311,6 +358,7 @@ void main() {
   testWidgets("prompt slide numbers steps", (tester) async {
     await tester.present(
       PromptSlide(
+        id: "PromptSlide",
         prompt: "What will you learn?",
         items: const ["First", "Then"],
         marks: PromptItems.steps,
@@ -332,6 +380,7 @@ void main() {
   testWidgets("prompt slide marks points with shapes", (tester) async {
     await tester.present(
       PromptSlide(
+        id: "PromptSlide",
         prompt: "What will you learn?",
         items: const ["Something", "More"],
       ),
@@ -349,7 +398,11 @@ void main() {
 
   testWidgets("card grid gives every item a card, two per row", (tester) async {
     await tester.present(
-      CardGridSlide(title: "Why", items: const ["a", "b", "c"]),
+      CardGridSlide(
+        id: "CardGridSlide",
+        title: "Why",
+        items: const ["a", "b", "c"],
+      ),
     );
     final cards = [
       for (final text in ["a", "b", "c"])
@@ -367,7 +420,7 @@ void main() {
 
   testWidgets("a statement poster keeps its text readable", (tester) async {
     const text = "You are all coaches.";
-    await tester.present(BigTextSlide(text: text));
+    await tester.present(BigTextSlide(id: "BigTextSlide", text: text));
     final statement = find.byType(LetterText);
     final context = tester.element(statement);
     final poster = tester
@@ -402,6 +455,7 @@ void main() {
     const body = Key("body");
     await tester.present(
       ContentSlide(
+        id: "ContentSlide",
         title: "Core",
         body: const SizedBox(key: body, width: 600, height: 200),
       ),

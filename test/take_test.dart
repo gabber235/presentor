@@ -11,6 +11,9 @@ class _TweenSlide extends Slide {
   const _TweenSlide();
 
   @override
+  String get id => "_TweenSlide";
+
+  @override
   Widget build(BuildContext context) => Center(
     child: ConsumerBuilder(
       builder: (context, ref) => Container(
@@ -42,6 +45,9 @@ var _scriptStarts = 0;
 /// loops in the background from the first stage on.
 class _LoopingSlide extends Slide {
   const _LoopingSlide();
+
+  @override
+  String get id => "_LoopingSlide";
 
   @override
   Widget build(BuildContext context) => ConsumerBuilder(
@@ -76,6 +82,9 @@ class _BeatSlide extends Slide {
   const _BeatSlide();
 
   @override
+  String get id => "_BeatSlide";
+
+  @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
@@ -90,9 +99,7 @@ class _BeatSlide extends Slide {
   }
 }
 
-const _slower = Overrides(
-  beats: {"_BeatSlide/climb/rise": Duration(seconds: 2)},
-);
+final _slower = Overrides(beats: {"_BeatSlide/climb/rise": 2.seconds});
 
 void main() {
   testWidgets("shows a stage at a moment after it began", (tester) async {

@@ -6,6 +6,9 @@ class _ProblemGapSlide extends Slide {
   const _ProblemGapSlide();
 
   @override
+  String get id => "_ProblemGapSlide";
+
+  @override
   Iterable<Performer> animation(AnimationRef ref) sync* {}
 }
 

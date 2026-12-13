@@ -287,6 +287,9 @@ class HeadDropSlide extends Slide {
   const HeadDropSlide();
 
   @override
+  String get id => "HeadDropSlide";
+
+  @override
   String get label => "A full queue drops its oldest packet";
 
   /// Its queues play on between clicks while the presenter talks.

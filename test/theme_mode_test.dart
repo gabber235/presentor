@@ -21,6 +21,9 @@ class _Slide extends Slide {
   const _Slide();
 
   @override
+  String get id => "_Slide";
+
+  @override
   Widget build(BuildContext context) =>
       Text("slide", style: context.slide.body);
 

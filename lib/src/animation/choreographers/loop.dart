@@ -11,7 +11,7 @@ class LoopChoreographer extends Choreographer {
     required this.choreographerFactory,
     this.times,
   }) {
-    Animator.checkName(name, "loop name");
+    ScriptKey.check(name, "loop name");
   }
 
   /// The name of the loop in its scope; its rounds are scopes of their own,

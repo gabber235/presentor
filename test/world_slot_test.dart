@@ -271,6 +271,9 @@ final _sign = BoxActor(
 class _SignSlide extends Slide {
   const _SignSlide(this.depth);
 
+  @override
+  String get id => "_SignSlide";
+
   final SlotDepth depth;
 
   @override
@@ -400,6 +403,9 @@ class _NetworkSlide extends Slide {
   const _NetworkSlide();
 
   @override
+  String get id => "_NetworkSlide";
+
+  @override
   bool get hasFooter => false;
 
   @override
@@ -425,6 +431,9 @@ class _NetworkSlide extends Slide {
 /// while the page turns.
 class _ComputersSlide extends Slide {
   const _ComputersSlide();
+
+  @override
+  String get id => "_ComputersSlide";
 
   @override
   bool get hasFooter => false;

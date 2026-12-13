@@ -4,13 +4,13 @@ import "package:presentor/presentor.dart";
 /// Presses next by itself, so a deck plays on its own: as a film, a kiosk
 /// loop or a demo on a screen nobody clicks.
 ///
-/// It presses next as [Animator.pressAt] says, counted from the press that
-/// started the stage: at the stage's hold in the deck's [Overrides]. A stage
-/// without a hold falls back to the time its script plans with
-/// [AnimationRef.plan], a rehearsal budget that autoplay borrows and that
-/// is never a hold, and to [step] when it has no plan either. Next is
-/// pressed on the frame grid ([Animator.onFrame]), the frame a play through
-/// presses it on, so a held stage is pressed where its [ScriptStep] says. A
+/// It paces the deck's play by its [pacing]: next is pressed at the
+/// stage's hold in the deck's [Overrides], or without one at the time its
+/// script plans with [AnimationRef.plan], a rehearsal budget that autoplay
+/// borrows and that is never a hold, and at [step] when it has no plan
+/// either. The presentation plays the deck through with that pacing, so
+/// next is pressed where each [ScriptStep.length] of its play says, on the
+/// frame grid ([Animator.onFrame]), and a film shows every press there. A
 /// stage whose animation is still playing at that moment advances as soon
 /// as it waits for input. The presenter can still press next and back; the
 /// timer then counts from the stage they land on.
@@ -31,7 +31,6 @@ class Autoplay {
   /// as it starts when opened. Without it the deck stays on its last stage.
   final bool loop;
 
-  /// How long a stage without a hold stays up, given its [planned] time:
-  /// the plan itself, or [step] ([Animator.pressAt]).
-  Duration durationOf(Duration? planned) => planned ?? step;
+  /// When next is pressed on each stage: at its hold, its plan or [step].
+  StagePacing get pacing => StagePacing.planned(step);
 }

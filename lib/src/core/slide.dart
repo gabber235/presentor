@@ -1,5 +1,6 @@
 import "package:flutter/widgets.dart";
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/animation/script_key.dart";
 import "package:presentor/src/world/turn.dart";
 
 /// A chapter of a deck's script: what its [animation] says and moves, step
@@ -12,11 +13,8 @@ import "package:presentor/src/world/turn.dart";
 /// Turning to that page is the slide's first move, declared by [turn]; the
 /// [animation] plays once the page has turned in.
 abstract class Slide {
-  /// Creates a slide, named [id] in the keys of its stages, beats and
-  /// marks, or by its class name without one.
-  const Slide({String? id}) : _id = id;
-
-  final String? _id;
+  /// Creates a slide. Every slide names its [id].
+  const Slide();
 
   /// What this slide draws on its own page, or null for an empty page under
   /// the actors on stage.
@@ -44,19 +42,20 @@ abstract class Slide {
   String? get label => null;
 
   /// The name every key of this slide's stages, beats and marks starts
-  /// with, such as `Launch` in `Launch/liftoff/climb` ([Overrides]).
+  /// with, such as `Launch` in `Launch/liftoff/climb` ([Overrides]), and
+  /// the name of its golden images and rehearsal times.
   ///
-  /// It is the id the slide was made with, or else the name of the slide's
-  /// class, so renaming the class changes every key of the slide and drops
-  /// the times recorded for them, and so does a build that obfuscates class
-  /// names. Give the slide an id, or override this getter, to keep the keys
-  /// through a rename.
+  /// Every slide declares it, and the analyzer reports a slide class that
+  /// does not. A slide class shown once names it in a getter, such as
+  /// `@override String get id => "Launch";`, and a template takes it as
+  /// an argument, such as `BulletPointSlide(id: "goals", ...)`. It is never
+  /// derived from the class name, which a rename or a web release build
+  /// changes.
   ///
-  /// Every slide of a deck needs an id of its own: a deck with two slides
-  /// of one class, such as two [BulletPointSlide]s, gives at least one of
-  /// them an id (`BulletPointSlide(id: "goals", ...)`), or its [Playthrough]
-  /// throws an [ArgumentError].
-  String get id => _id ?? "$runtimeType";
+  /// Every slide of a deck needs an id of its own, which [ScriptKey.check]
+  /// accepts, or its [Playthrough] throws an [ArgumentError]. Play one
+  /// slide twice under another id with [withId].
+  String get id;
 
   /// The heading this slide shows in the deck's heading row
   /// ([SlideFrame.titled]), or null for a slide without one.
@@ -81,16 +80,19 @@ abstract class Slide {
   /// title slide.
   ///
   /// Throws an [ArgumentError] when [id] cannot be part of a key
-  /// ([Animator.checkName]).
+  /// ([ScriptKey.check]).
   Slide withId(String id) =>
-      _SlideWithId(this, Animator.checkName(id, "slide id"));
+      _SlideWithId(this, ScriptKey.check(id, "slide id"));
 }
 
 /// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
 class _SlideWithId extends Slide {
-  _SlideWithId(this._slide, String id) : super(id: id);
+  _SlideWithId(this._slide, this.id);
 
   final Slide _slide;
+
+  @override
+  final String id;
 
   @override
   Widget? build(BuildContext context) => _slide.build(context);

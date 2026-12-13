@@ -12,6 +12,9 @@ class _TwoStageSlide extends Slide {
   const _TwoStageSlide();
 
   @override
+  String get id => "_TwoStageSlide";
+
+  @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("one", (ref) sync* {
       yield* ref(_progress(1, 1.seconds, curve: Curves.linear));
@@ -31,6 +34,9 @@ class _TwoStageSlide extends Slide {
 /// Starts a countdown in [_countdown] and waits.
 class _CountdownSlide extends Slide {
   const _CountdownSlide({required this.shown});
+
+  @override
+  String get id => "_CountdownSlide";
 
   final bool shown;
 

@@ -24,7 +24,10 @@ final _tapped = QueueActor(
 );
 
 class _Chapter extends Slide {
-  const _Chapter(this.generator, {super.id});
+  const _Chapter(this.generator, {this.id = "_Chapter"});
+
+  @override
+  final String id;
 
   final AnimationGenerator generator;
 
@@ -522,6 +525,7 @@ void main() {
       ..traffic = const Bursting(packets: 10, tempo: 8)
       ..play(4.seconds);
     final ref = AnimationRef(
+      scope: "",
       presentor: presentor,
       signals: presentor.signals,
       animator: Animator((ref) => const []),

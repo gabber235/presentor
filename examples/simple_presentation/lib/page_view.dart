@@ -7,6 +7,9 @@ class AnimatedPageViewDemo extends Slide {
   const AnimatedPageViewDemo();
 
   @override
+  String get id => "AnimatedPageViewDemo";
+
+  @override
   Widget build(BuildContext context) => const PageViewWidget();
 
   @override

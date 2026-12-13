@@ -4,6 +4,9 @@ import "package:presentor/presentor.dart";
 class _Chapter extends Slide {
   const _Chapter(this.generator);
 
+  @override
+  String get id => "_Chapter";
+
   final AnimationGenerator generator;
 
   @override

@@ -21,12 +21,15 @@ enum PromptItems {
 class PromptSlide extends Slide {
   /// Creates a slide that asks [prompt].
   PromptSlide({
-    super.id,
+    required this.id,
     required this.prompt,
     this.items = const [],
     this.marks = PromptItems.points,
     this.reveal = Reveal.staggered,
   });
+
+  @override
+  final String id;
 
   /// The question or task, shown large.
   final String prompt;
@@ -158,11 +161,14 @@ class _Step extends StatelessWidget {
 class CardGridSlide extends Slide {
   /// Creates a grid of [items] below [title].
   CardGridSlide({
-    super.id,
+    required this.id,
     required this.title,
     required this.items,
     this.reveal = Reveal.staggered,
   });
+
+  @override
+  final String id;
 
   /// The heading of the slide.
   final String title;

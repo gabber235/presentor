@@ -55,9 +55,9 @@ extension BeatExtension on AnimationRef {
 class Beat extends Choreographer {
   /// Creates the beat [name] of [length] that plays [body].
   Beat(this.name, this.length, this.body, {this.marks = const {}}) {
-    Animator.checkName(name, "beat name");
+    ScriptKey.check(name, "beat name");
     for (final mark in marks.keys) {
-      Animator.checkName(mark, "mark name");
+      ScriptKey.check(mark, "mark name");
     }
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, "length", "A beat must take time");
@@ -107,7 +107,7 @@ class BeatPerformerFactory extends PerformerFactory {
 
   final AnimationRef _ref;
   final Beat _beat;
-  final String? _key;
+  final String _key;
 
   @override
   Iterator<Performer> get iterator => _BeatSteps(_ref, _beat, _key);
@@ -120,7 +120,7 @@ class _BeatSteps implements TimedPerformer {
 
   final AnimationRef ref;
   final Beat beat;
-  final String? key;
+  final String key;
 
   Duration? _start;
 
@@ -161,11 +161,8 @@ class _BeatSteps implements TimedPerformer {
   /// Works out the beat's times, records it, and makes the thread that
   /// plays its body.
   ({Performer body, Duration length}) _begin() {
-    final key = this.key;
     final overrides = ref.signals.overrides;
-    final length = key == null
-        ? beat.length
-        : overrides.beats[key] ?? beat.length;
+    final length = overrides.beatOf(key) ?? beat.length;
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, key, "A beat must take time");
     }
@@ -174,8 +171,8 @@ class _BeatSteps implements TimedPerformer {
     final marks = <String, Duration>{};
     var bent = false;
     for (final MapEntry(key: mark, value: share) in beat.marks.entries) {
-      final markKey = key == null ? null : "$key@$mark";
-      final moved = markKey == null ? null : overrides.marks[markKey];
+      final markKey = ScriptKey.mark(key, mark);
+      final moved = overrides.markOf(markKey);
       if (moved != null && (moved <= Duration.zero || moved >= length)) {
         throw ArgumentError.value(
           moved,
@@ -186,7 +183,7 @@ class _BeatSteps implements TimedPerformer {
       }
       bent |= moved != null;
       final at = moved ?? length * share;
-      if (markKey != null) marks[markKey] = at;
+      marks[markKey] = at;
       knots.add((
         name: mark,
         time: at,
@@ -194,14 +191,14 @@ class _BeatSteps implements TimedPerformer {
         share: share,
       ));
     }
-    if (key != null) ref.animator.beginBeat(key, length: length, marks: marks);
+    ref.animator.beginBeat(key, length: length, marks: marks);
 
     final made = beat.body(length).generate(ref);
     final body = made is PerformerFactory
         ? made
         : SequencePerformerFactory(performers: [made]);
     return (
-      body: bent ? _BentFactory(_time, body, _Bend(knots, key!), length) : body,
+      body: bent ? _BentFactory(_time, body, _Bend(knots, key), length) : body,
       length: length,
     );
   }

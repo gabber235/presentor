@@ -330,9 +330,13 @@ time. `Beat("drop", 300.ms, (time) => ...)` is the same beat as a
 choreographer, for sequences and simulations:
 `[Beat("drop", 300.ms, fall), bounce].sequence()`. Stage blocks follow one
 another at the top of a slide's script, not inside each other, a loop or a
-thread beside the script; a Dart `for` over the stages is fine. What the script plays after its last
-stage block, such as a slide leaving, plays when the presenter presses next
-on that stage.
+thread beside the script; a Dart `for` over the stages is fine. A script
+that plays anything needs at least one stage block: a script that plays
+without one throws a `StateError` that says to wrap it in `ref.stage`. A
+slide whose `animation` yields nothing has no script and shows as it is.
+What the script plays after its last stage block, such as a slide leaving,
+is the slide's exit: it plays when the presenter presses next on that
+stage.
 
 A beat's `marks` name moments of it as a share of its length:
 `ref.beat("climb", 1.2.seconds, fly, marks: {"arrive": 0.42})`. Moving a mark
@@ -367,17 +371,19 @@ round one in the round's scope. Whatever is made through a `ref` keeps its
 scope when it plays later, such as the next step of a sequence or a thread
 started inside a stage, so a beat in it is keyed in that stage.
 
-The first part is the slide's `id`, its class name by default. Renaming the
-class changes every key of the slide, so give it an id to keep them:
-`const Launch() : super(id: "Launch")`, or override `id`. Every slide of a
-deck needs an id of its own: a deck with two slides of one class gives them
-ids, such as `BulletPointSlide(id: "goals", ...)` (every template takes
-one), or it throws an `ArgumentError` naming the class. To play one slide
+The first part is the slide's `id`, which every slide declares: a slide
+class names it in a getter, `@override String get id => "Launch";`, and
+every template takes one, `BulletPointSlide(id: "goals", ...)`. A slide
+class without one does not compile (the analyzer reports the missing
+`Slide.id`). The id is never taken from the class name, which a rename or a
+web release build changes. Every slide of a deck needs an id of its own,
+or the deck throws an `ArgumentError` naming the id. To play one slide
 twice, or to join decks whose slides share ids, play it under another id with
 `slide.withId("again")`: it draws and plays as before, keyed by the new id.
 Reaching the same
 key twice in one play of a slide throws a `StateError` naming it; the rounds
-of a loop are not duplicates.
+of a loop are not duplicates. The keys are built, read and matched in one
+place, `ScriptKey`.
 
 The behaviour of an actor plays in the scope of the actor, `@` and its
 `name`, not in a slide's: the actor plays the same behaviour in every slide
@@ -398,6 +404,11 @@ The steps of a play list the keys it reached with their times:
 `duration` (when it comes to rest), `length` and `end` (when the next press
 comes as the slide plays by itself), `hold`, and `beats`, each a
 `ScriptBeat` with its `key`, `start` in the stage, `length` and `marks`.
+The last step also has the slide's `exit`, a `ScriptExit` with its `start`
+(the press on the last stage), `duration`, `notes`, `beats` and `moves`.
+Every time of the exit is on the clock of the last stage, from the press
+that started it, and its notes and beats are also listed with the step's
+own.
 
 #### Overrides
 
@@ -405,11 +416,11 @@ An `Overrides` value sets a deck's knobs and retimes it by these keys, for
 example to a recorded voice:
 
 ```dart
-const overrides = Overrides(
+final overrides = Overrides(
   knobs: {"gap": 8},
-  beats: {"Launch/liftoff/climb": Duration(milliseconds: 1400)},
-  marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 500)},
-  holds: {"Launch/liftoff": Duration(seconds: 6)},
+  beats: {"Launch/liftoff/climb": 1400.ms},
+  marks: {"Launch/liftoff/climb@arrive": 500.ms},
+  holds: {"Launch/liftoff": 6.seconds},
 );
 
 Deck(title: "Launch", overrides: overrides, slides: [...]);
@@ -422,11 +433,21 @@ a stage whose motion takes longer stays up until it rests. A key that is
 missing keeps the value of its code. `ref.plan` stays a rehearsal budget;
 holds come only from overrides.
 
-The value is immutable and compares by its entries, so two plays with equal
-overrides share one play of the deck. `a.merge(b)` gives one value with the
-entries of both, those of `b` winning. `Deck`, `Presentation`,
-`SlideAtStage`, `Playthrough`, `deck.buildSlide`, `Slide.script` and the
-takes and stills of `presentor_test` all take one, and
+A key without the rounds of its loops, such as `Launch/fall/bounce/drop`,
+sets the beat or mark in every round, also of a loop without an end; a key
+with a round, such as `Launch/fall/bounce#2/drop`, wins over it.
+`overrides.unreachedIn(play)` lists the entries no stage, beat or mark of a
+play reaches, such as a misspelled key, and the deck commands print a
+warning for each.
+
+The value is immutable, keeps copies of the maps it is given and compares
+by its entries, so two plays with equal overrides share one play of the
+deck. `a.merge(b)` gives one value with the entries of both, those of `b`
+winning. `Deck`, `Presentation`, `SlideAtStage`, `Playthrough`,
+`deck.buildSlide`, `Slide.script` and the takes and stills of
+`presentor_test` all take one; `deck.buildSlide` and the takes and stills
+merge the one they are given over the deck's own, so a knob tried in a
+test keeps the deck's times, and
 `deck.copyWith(overrides: overrides)` copies a deck with it. A new kind of
 entry is one more field on `Overrides`; every path that plays a deck already
 carries it.
@@ -477,12 +498,14 @@ A deck can press next by itself, for a film, a kiosk or a loop on a
 screen: every stage stays up for its hold in the deck's `Overrides`. A stage
 without a hold falls back to the time its `ref.plan` gives it, a rehearsal
 budget autoplay borrows, or to `step` when it has neither, and after the
-last stage it starts over. One rule, `Animator.pressAt`, says when next is
-pressed for autoplay and for every play of the deck (going back, jumping,
-seeking and the steps of a `Playthrough`): the hold when there is one, else
-the fallback of the path, on the frame grid and never before the stage
-rests. So a stage with a hold is pressed where its `ScriptStep` says, and a
-film never lands a frame late:
+last stage it starts over. One rule, the `StagePacing` of the deck's play,
+says when next is pressed for every stage (going back, jumping, seeking and
+the steps of a `Playthrough`): the hold when there is one, else what the
+pacing gives, on the frame grid and never before the stage rests. A
+presentation with autoplay plays the deck through with `autoplay.pacing`,
+so autoplay presses next where each `ScriptStep.length` of its play says,
+and a film never lands a frame late. Thumbnails and jumps without autoplay
+use `StagePacing.afterRest()`, which presses at the rest:
 
 ```dart
 Deck(title: "Tour", autoplay: const Autoplay(step: Duration(seconds: 3)), slides: [...]);
@@ -971,15 +994,15 @@ on a colored poster), `SectionSlide` (a part title under a band of tiles),
 property), `ContentSlide` (a heading with one body centred below it),
 `TwoColumnSlide`, `QuoteSlide`, `ImageSlide`, `CodeSlide`,
 `ClosingSlide` and `SplashScreenSlide`. A template's stages are stage blocks
-named `reveal`, or `reveal_1`, `reveal_2` and so on one per click. Two
-templates of one class in a deck each take an `id`, such as
-`ContentSlide(id: "steps", ...)`. Extend a template to give a slide its own
-class:
+named `reveal`, or `reveal_1`, `reveal_2` and so on one per click. Every
+template takes an `id`, such as `ContentSlide(id: "steps", ...)`. Extend a
+template to give a slide its own class:
 
 ```dart
 class IntroSlide extends BulletPointSlide {
   IntroSlide()
     : super(
+        id: "IntroSlide",
         title: "Computer networks",
         bullets: const ["How do computers tell each other apart?"],
         reveal: Reveal.perClick,
@@ -1000,11 +1023,12 @@ deck.testGoldens(directory: "goldens/starlink", stages: true);
 ```
 
 Each image is named after the slide's number and its `id`, such as
-`03_problem_gap_slide_2.png` for a slide without an id of its own or
-`03_goals_2.png` for one with the id `goals`; `skip:` takes slide ids. Every
-tool names a slide by its `id` in the same way: the deck commands, their
-`--slide` filter and warnings, the rehearsal steps of a slide without a
-label, and the slide a hot reload stays on.
+`03_problem_gap_slide_2.png` for the id `ProblemGapSlide` or
+`03_goals_2.png` for the id `goals`; `skip:` takes slide ids. Every tool
+names a slide by its `id` in the same way: the deck commands, their
+`--slide` filter and warnings, and the slide a hot reload stays on.
+Rehearsals keep the time of each stage under its stage key, such as
+`Launch/liftoff`.
 
 The images are drawn with `SlideAtStage`, with the date and `random` fixed and
 live only content such as web views replaced by placeholders (`LiveOnly`). Use `random` from

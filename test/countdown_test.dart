@@ -8,6 +8,9 @@ import "package:presentor/presentor.dart";
 class _WorkBlockSlide extends Slide {
   _WorkBlockSlide({this.signal});
 
+  @override
+  String get id => "_WorkBlockSlide";
+
   final Signal<Duration?>? signal;
 
   @override
@@ -25,6 +28,9 @@ class _WorkBlockSlide extends Slide {
 }
 
 class _PlainSlide extends Slide {
+  @override
+  String get id => "_PlainSlide";
+
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("one", (ref) sync* {});

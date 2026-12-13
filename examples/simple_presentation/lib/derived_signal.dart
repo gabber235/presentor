@@ -6,6 +6,9 @@ final derivedOpacity = Signal(defaultOpacity, debugLabel: "derived_opacity");
 
 class DerivedSignal extends Slide {
   const DerivedSignal();
+
+  @override
+  String get id => "DerivedSignal";
   @override
   Widget build(BuildContext context) => const DerivedSignalWidget();
 

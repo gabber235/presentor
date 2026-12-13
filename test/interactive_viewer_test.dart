@@ -5,6 +5,9 @@ import "package:presentor/presentor.dart";
 
 class _MockSlide extends Slide {
   @override
+  String get id => "_MockSlide";
+
+  @override
   Widget build(BuildContext context) => Container();
 
   @override
@@ -30,6 +33,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -74,6 +78,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -115,6 +120,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -158,6 +164,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -214,6 +221,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -252,6 +260,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -282,6 +291,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -320,6 +330,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,
@@ -367,6 +378,7 @@ void main() {
       });
 
       final animationRef = AnimationRef(
+        scope: "",
         presentor: presentor,
         signals: signals,
         animator: animator,

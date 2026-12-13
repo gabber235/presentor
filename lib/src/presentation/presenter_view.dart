@@ -1245,7 +1245,7 @@ class _Script extends HookWidget {
                     planned: steps[stage].planned,
                     usually: () => Presentation.maybeTalkTimingOf(
                       context,
-                    )?.usually(presentor.slides.stepKey(slide, stage)),
+                    )?.usually(presentor.playthrough.stageKey(slide, stage)),
                   ),
                 ),
                 _SizeButton(

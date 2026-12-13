@@ -165,8 +165,9 @@ class Deck {
   /// Builds slide [slide] on its own, the way the presentation shows it at
   /// [stage], or at its last stage when [stage] is `null`. See
   /// [SlideAtStage] for [time], [playthrough], [onSettled] and
-  /// [errorBuilder]. Without a [playthrough], the slide plays with
-  /// [overrides], by default the deck's own.
+  /// [errorBuilder]. Without a [playthrough], the slide plays with the
+  /// deck's own [Deck.overrides] and those of [overrides] merged over them
+  /// ([Overrides.merge]), such as a knob to try.
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
   /// the brightness of the theme around [context], and wrapped by [builder]
@@ -190,7 +191,7 @@ class Deck {
       stage: stage,
       time: time,
       overrides: playthrough == null
-          ? overrides ?? this.overrides
+          ? this.overrides.merge(overrides ?? Overrides.none)
           : Overrides.none,
       playthrough: playthrough,
       title: title,

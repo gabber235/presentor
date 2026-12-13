@@ -10,7 +10,10 @@ final _stage = Signal.constant(0, debugLabel: "ink stage");
 
 /// Shows its number and stage, over two stages.
 class _Slide extends Slide {
-  const _Slide(this.number) : super(id: "slide_$number");
+  const _Slide(this.number) : id = "slide_$number";
+
+  @override
+  final String id;
 
   final int number;
 

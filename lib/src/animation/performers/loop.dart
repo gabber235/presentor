@@ -14,7 +14,7 @@ extension LoopPerformerExtension on AnimationRef {
   /// own, the loop's name and the round counted from 1, such as
   /// `Launch/liftoff/pulse#3`, so a [Beat] in it has a key per round
   /// ([Overrides]) and the rounds are not duplicates of one another. [name]
-  /// must be a valid name ([Animator.checkName]).
+  /// must be a valid name ([ScriptKey.check]).
   LoopPerformerFactory loop(
     String name,
     Choreographer Function() build, {
@@ -74,19 +74,19 @@ class LoopPerformerFactory extends PerformerFactory {
   /// `Launch/liftoff/pulse#3` ([AnimationRef.scope]).
   ///
   /// Throws an [ArgumentError] when [name] cannot be part of a key
-  /// ([Animator.checkName]).
+  /// ([ScriptKey.check]).
   factory LoopPerformerFactory.named(
     AnimationRef ref,
     String name,
     Performer Function(AnimationRef round) round, {
     int? times,
   }) {
-    Animator.checkName(name, "loop name");
+    ScriptKey.check(name, "loop name");
     var count = 0;
     return LoopPerformerFactory(
       performerFactory: () {
         count++;
-        return round(ref.inScope(ref.keyOf("$name#$count")));
+        return round(ref.inScope(ref.keyOf(ScriptKey.round(name, count))));
       },
       times: times ?? _forever,
     );

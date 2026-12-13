@@ -4,6 +4,9 @@ import "package:presentor/presentor.dart";
 
 class MockSlide extends Slide {
   @override
+  String get id => "MockSlide";
+
+  @override
   Widget build(BuildContext context) => Container();
 
   @override
@@ -12,6 +15,9 @@ class MockSlide extends Slide {
 
 /// A slide that brings nothing on stage: no page of its own and no footer.
 class BareSlide extends Slide {
+  @override
+  String get id => "BareSlide";
+
   @override
   bool get hasFooter => false;
 
@@ -38,6 +44,7 @@ class AnimationHarness {
       signals,
       animator,
       AnimationRef(
+        scope: "",
         presentor: Presentor(signals: signals, slides: [BareSlide()]),
         signals: signals,
         animator: animator,

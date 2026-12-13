@@ -10,13 +10,16 @@ import "package:presentor/presentor.dart";
 class ComparisonSlide extends Slide {
   /// Creates a comparison of [left] and [right], one row per entry of [rows] as (property, left value, right value).
   ComparisonSlide({
-    super.id,
+    required this.id,
     required this.title,
     required String left,
     required String right,
     required List<(String, String, String)> rows,
     this.reveal = Reveal.perClick,
   }) : comparison = Comparison(title, left: left, right: right, rows: rows);
+
+  @override
+  final String id;
 
   /// The heading of the slide.
   final String title;

@@ -3,7 +3,10 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 class _TextSlide extends Slide {
-  const _TextSlide(this.text) : super(id: text);
+  const _TextSlide(this.text) : id = text;
+
+  @override
+  final String id;
 
   final String text;
 
@@ -21,6 +24,9 @@ final _stage = Signal.constant(-1, debugLabel: "stage");
 /// Shows which of its two stages it is at.
 class _StagedSlide extends Slide {
   const _StagedSlide();
+
+  @override
+  String get id => "_StagedSlide";
 
   @override
   Widget build(BuildContext context) => ConsumerBuilder(

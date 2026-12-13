@@ -12,8 +12,8 @@ import "package:presentor/presentor.dart";
 /// The slide gets its own [Signals]. From its first frame it shows the world
 /// of the deck at that position, as [Presentor.jumpTo] does: the slide
 /// starts from what the slides before it left behind, and plays to [stage]
-/// as if next had been pressed the moment every stage came to rest, or
-/// [Playthrough.hold] after it. When
+/// as if next had been pressed as the [Playthrough.pacing] of its play
+/// says, by default the moment every stage came to rest. When
 /// [stage] is `null` it stops at the last stage, with every build shown and
 /// before the animation that ends the slide.
 ///

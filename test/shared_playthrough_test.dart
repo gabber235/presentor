@@ -11,6 +11,9 @@ import "_test_helpers.dart";
 class _CountedSlide extends Slide {
   _CountedSlide();
 
+  @override
+  String get id => "_CountedSlide";
+
   int plays = 0;
 
   @override
@@ -93,9 +96,9 @@ void main() {
     final first = _CountedSlide();
     final deck = Deck(title: "knobs", slides: [first, MockSlide()]);
 
-    await tester.take(deck, 1, overrides: const Overrides(knobs: {"gap": 4}));
-    await tester.take(deck, 1, overrides: const Overrides(knobs: {"gap": 4}));
-    await tester.take(deck, 1, overrides: const Overrides(knobs: {"gap": 8}));
+    await tester.take(deck, 1, overrides: Overrides(knobs: {"gap": 4}));
+    await tester.take(deck, 1, overrides: Overrides(knobs: {"gap": 4}));
+    await tester.take(deck, 1, overrides: Overrides(knobs: {"gap": 8}));
 
     expect(
       first.plays,

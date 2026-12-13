@@ -39,7 +39,13 @@ void main() {
     final deck = Deck(
       title: "Sky",
       background: SlideBackground.sky,
-      slides: [ContentSlide(title: "Sky", body: const Text("Body"))],
+      slides: [
+        ContentSlide(
+          id: "ContentSlide",
+          title: "Sky",
+          body: const Text("Body"),
+        ),
+      ],
     );
     await tester.pumpWidget(
       MaterialApp(

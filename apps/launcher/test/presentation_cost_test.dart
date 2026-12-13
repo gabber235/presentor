@@ -23,7 +23,10 @@ final List<Slide> _allLessons = [
 
 /// Takes every actor the lesson before left off stage, at once.
 class _Curtain extends Slide {
-  const _Curtain({required super.id});
+  const _Curtain({required this.id});
+
+  @override
+  final String id;
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
@@ -46,6 +49,7 @@ extension on Playthrough {
     final presentor = Presentor(signals: signals, slides: [slides[index]]);
     final animator = animatorFor(index);
     final ref = AnimationRef(
+      scope: "",
       signals: signals,
       presentor: presentor,
       animator: animator,

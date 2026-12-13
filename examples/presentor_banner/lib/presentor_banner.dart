@@ -21,6 +21,9 @@ class BannerSlide extends Slide {
   const BannerSlide();
 
   @override
+  String get id => "BannerSlide";
+
+  @override
   String get label => "Banner";
 
   @override

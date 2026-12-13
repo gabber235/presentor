@@ -15,12 +15,15 @@ const _line = Entrance(duration: Entrance.fade);
 class CodeSlide extends Slide {
   /// Creates a slide that shows [code].
   CodeSlide({
-    super.id,
+    required this.id,
     required this.code,
     this.title,
     this.reveal = Reveal.together,
     this.language = CodeLanguage.plain,
   });
+
+  @override
+  final String id;
 
   /// The source code shown, with line breaks.
   final String code;

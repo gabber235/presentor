@@ -117,7 +117,7 @@ class _DeckTool {
       DeckCommand.handout => await _handout(),
       DeckCommand.film => await _filmLoop(),
     };
-    return _withUnreadKnobs(report);
+    return _withUnreached(report);
   }
 
   /// The names of the knobs the slides read while they were shown, to tell
@@ -136,32 +136,44 @@ class _DeckTool {
 
   void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
 
-  /// Adds a warning for every set knob no slide read, so a misspelt knob
-  /// does not look like a knob that changes nothing; a shoot that compares
-  /// the values of such a knob fails, since its columns would all be the
-  /// same picture.
-  _Report _withUnreadKnobs(_Report report) {
-    if (!_knowsKnobs) return report;
+  /// Adds a warning for every entry of the overrides the deck is shown
+  /// with that nothing reaches ([Overrides.unreachedIn]): a hold, beat or
+  /// mark key no stage, beat or mark of the play has, such as a misspelled
+  /// one, and a knob of the request that no slide shown read, where the
+  /// command shows slides. A knob that no slide reads does not look like a
+  /// knob that changes nothing; a shoot that compares the values of such a
+  /// knob fails, since its columns would all be the same picture.
+  _Report _withUnreached(_Report report) {
     if (request.vary case (
       :final knob,
       values: _,
-    ) when !_knobsRead.contains(knob)) {
+    ) when _knowsKnobs && !_knobsRead.contains(knob)) {
       throw ArgumentError(
         'No slide shown reads the knob "$knob", so all its values look the '
         "same; knobs read: ${_knobsRead.isEmpty ? "none" : _knobsRead.join(", ")}",
       );
     }
-    final unread = [
-      for (final knob in request.knobs.keys)
-        if (!_knobsRead.contains(knob)) knob,
+    final found = Overrides(
+      knobs: request.knobs,
+      beats: deck.overrides.beats,
+      marks: deck.overrides.marks,
+      holds: deck.overrides.holds,
+    ).unreachedIn(_play, knobsRead: _knowsKnobs ? _knobsRead : null);
+    if (found.isEmpty) return report;
+    final read = _knobsRead.isEmpty ? "none" : _knobsRead.join(", ");
+    final warnings = [
+      for (final line in found.describe())
+        if (line.startsWith("no slide shown reads"))
+          "warning: $line; knobs read: $read"
+        else
+          "warning: $line",
     ];
-    if (unread.isEmpty) return report;
-    final warning =
-        "warning: no slide shown reads the knob ${unread.join(", ")}; knobs "
-        "read: ${_knobsRead.isEmpty ? "none" : _knobsRead.join(", ")}";
-    return _Report("$warning\n${report.text}", {
+    return _Report("${warnings.join("\n")}\n${report.text}", {
       ...report.json,
-      "unreadKnobs": unread,
+      if (found.knobs.isNotEmpty) "unreadKnobs": found.knobs,
+      if (found.beats.isNotEmpty) "unreachedBeats": found.beats,
+      if (found.marks.isNotEmpty) "unreachedMarks": found.marks,
+      if (found.holds.isNotEmpty) "unreachedHolds": found.holds,
     });
   }
 
@@ -170,14 +182,14 @@ class _DeckTool {
   late final Playthrough _play = _playWith(request.knobs);
 
   /// The deck played through with the deck's overrides and [knobs], with
-  /// next pressed [hold] after every stage came to rest, the time every
+  /// next pressed [DeckRequest.hold] after every stage came to rest, the time every
   /// command looks past it. So a stage starts from the last moment of the
   /// stage before that a film or a sheet shows, with every clock and loop
   /// where it was.
   Playthrough _playWith(Map<String, Object?> knobs) => Playthrough(
     deck.slides,
     overrides: deck.overrides.merge(Overrides(knobs: knobs)),
-    hold: request.hold,
+    pacing: StagePacing.afterRest(request.hold),
   );
 
   _Report _list() {
@@ -446,7 +458,7 @@ class _DeckTool {
       if (!_slides.contains(index)) continue;
       final script = _play.steps(index);
       for (final (stage, step) in script.indexed) {
-        final usually = history?.usually(deck.slides.stepKey(index, stage));
+        final usually = history?.usually(_play.stageKey(index, stage));
         final flags = [
           if (step.planned == null) "no plan",
           if (step.planned case final plan? when step.duration > plan)

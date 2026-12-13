@@ -7,7 +7,10 @@ import "package:presentor/presentor.dart";
 class _StagedSlide extends Slide {
   _StagedSlide(this.name)
     : stage = Signal.constant(-1, debugLabel: name),
-      super(id: name);
+      id = name;
+
+  @override
+  final String id;
 
   final String name;
   final Signal<int> stage;
@@ -28,7 +31,10 @@ class _StagedSlide extends Slide {
 }
 
 class _OtherSlide extends Slide {
-  _OtherSlide({super.id});
+  _OtherSlide({this.id = "_OtherSlide"});
+
+  @override
+  final String id;
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {

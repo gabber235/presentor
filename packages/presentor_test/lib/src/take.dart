@@ -233,8 +233,8 @@ extension StillTester on WidgetTester {
 extension DeckTakes on WidgetTester {
   /// Shows slide [slide] of [deck] at the start of its first stage, drawn
   /// [brightness], laid out at the deck's canvas size, with the knobs and
-  /// times of [overrides], by default the deck's own ([Deck.overrides]).
-  /// Seek the take to show other moments.
+  /// times of the deck ([Deck.overrides]) and those of [overrides] merged
+  /// over them ([Overrides.merge]). Seek the take to show other moments.
   ///
   /// Takes of the same deck with equal overrides start from one play of it
   /// ([Playthrough.shared]), so the deck is played through only once. A
@@ -258,7 +258,7 @@ extension DeckTakes on WidgetTester {
       playthrough ??
           Playthrough.shared(
             deck.slides,
-            overrides: overrides ?? deck.overrides,
+            overrides: deck.overrides.merge(overrides ?? Overrides.none),
           ),
     );
     await take.seek(stage: 0);

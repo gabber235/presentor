@@ -10,13 +10,16 @@ import "package:presentor/presentor.dart";
 class BigTextSlide extends Slide {
   /// Creates a slide that types out [text].
   BigTextSlide({
-    super.id,
+    required this.id,
     required this.text,
     this.maxWidth = 1200,
     this.textStyle,
     this.typingDuration = const Duration(milliseconds: 1300),
     this.typingCurve = Curves.easeOutSine,
   });
+
+  @override
+  final String id;
 
   /// The statement typed out on the poster.
   final String text;

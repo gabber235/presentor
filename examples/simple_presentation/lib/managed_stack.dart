@@ -33,6 +33,9 @@ final _c = _box("C", Colors.green, const Place.align(Alignment(-0.5, -0.5)));
 
 class ManagedStackDemo extends Slide {
   const ManagedStackDemo();
+
+  @override
+  String get id => "ManagedStackDemo";
   @override
   Widget build(BuildContext context) => SlotBox(_roomSlot);
 

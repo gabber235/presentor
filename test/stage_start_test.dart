@@ -16,6 +16,9 @@ class _StampFrame extends FramePerformer {
 /// Stamps the start of each of its three stages.
 class _StampedSlide extends Slide {
   @override
+  String get id => "_StampedSlide";
+
+  @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("one", (ref) sync* {
       yield const _StampFrame();

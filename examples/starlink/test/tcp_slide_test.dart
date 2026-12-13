@@ -41,6 +41,9 @@ class _Waits extends Slide {
   const _Waits();
 
   @override
+  String get id => "_Waits";
+
+  @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.stage("wait", (ref) sync* {});
   }

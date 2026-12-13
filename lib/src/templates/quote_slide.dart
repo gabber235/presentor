@@ -8,11 +8,14 @@ import "package:presentor/presentor.dart";
 class QuoteSlide extends Slide {
   /// Creates a slide that shows [quote].
   QuoteSlide({
-    super.id,
+    required this.id,
     required this.quote,
     this.attribution,
     this.maxWidth = 1100,
   });
+
+  @override
+  final String id;
 
   /// The quoted text.
   final String quote;
