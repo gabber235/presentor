@@ -177,9 +177,10 @@ class MySlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(transform.translate(x: 200, 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("still", () sync* {});
+    yield* ref.stage("slide", () sync* {
+      yield* ref(transform.translate(x: 200, 1.seconds));
+    });
   }
 }
 ```
@@ -218,7 +219,8 @@ class MyWidget extends ConsumerWidget {
 ```
 
 During a presentation, the arrow keys (or swipe gestures) move between stages and
-slides. Each `waitForInput()` the animation reaches ends a stage.
+slides. Each stage block (`ref.stage`, see "Stages and beats") the animation
+reaches is a stage.
 
 | Key | Action |
 | --- | --- |
@@ -265,13 +267,14 @@ current step large:
 
 ```dart
 Iterable<Performer> animation(AnimationRef ref) sync* {
-  ref.say("A frame starts at the left computer.");
-  yield* ref(message.enter(Entrance.pop));
-  yield* ref.waitForInput();
-
-  ref.say("The switch reads the MAC address, not the IP.");
-  yield* ref(message.to(Place.beside(bigSwitch), 600.ms));
-  yield* ref.waitForInput();
+  yield* ref.stage("frame", () sync* {
+    ref.say("A frame starts at the left computer.");
+    yield* ref(message.enter(Entrance.pop));
+  });
+  yield* ref.stage("mac", () sync* {
+    ref.say("The switch reads the MAC address, not the IP.");
+    yield* ref(message.to(Place.beside(bigSwitch), 600.ms));
+  });
 }
 ```
 
@@ -299,7 +302,9 @@ run without the app sandbox so they can reach AeroSpace's command line.
 
 A stage block names a stage of the script: it starts where the block opens
 and ends where it closes, and then waits, live for the presenter to press
-next. What the block says, plans, plants and pays off belongs to its stage.
+next. Every stage of a slide is a stage block with a name of its own, short
+and in lower case, that says what the stage shows. What the block says,
+plans, plants and pays off belongs to its stage.
 Inside it, a beat names a stretch of time: it hands its length to the move
 it plays and ends exactly at that length.
 
@@ -322,8 +327,10 @@ still starts on time. Threads and loops started inside a beat keep steady
 time. `Beat("drop", 300.ms, (time) => ...)` is the same beat as a
 choreographer, for sequences and simulations:
 `[Beat("drop", 300.ms, fall), bounce].sequence()`. Stage blocks follow one
-another at the top of a slide's script; they replace `ref.waitForInput()`,
-which still works next to them for now.
+another at the top of a slide's script, not inside each other or a loop; a
+Dart `for` over the stages is fine. What the script plays after its last
+stage block, such as a slide leaving, plays when the presenter presses next
+on that stage.
 
 A beat's `marks` name moments of it as a share of its length:
 `ref.beat("climb", 1.2.seconds, fly, marks: {"arrive": 0.42})`. Moving a mark
@@ -332,12 +339,10 @@ monotone cubic through the start, every mark and the end. The moment of the
 move at 42 percent then plays at the mark's new time, the speed never jumps,
 and nothing inside the move changes.
 
-`ref.loop("spin", build)` and `ref.loopScript("orbit", script)` name a loop.
+Every loop has a name: `ref.loop("spin", build)` and
+`ref.loopScript("orbit", script)`, with `times: 3` for a loop that ends.
 Each round plays in a scope of its own, the name and the round counted from
-1, so a beat in the third round is `.../orbit#3/lap`. For now the unnamed
-forms `ref.loop(build)` and `ref.loopScript(script)` still work; while they
-do, the number of rounds follows as a plain argument:
-`ref.loop("spin", build, 3)`.
+1, so a beat in the third round is `.../orbit#3/lap`.
 
 #### Keys
 
@@ -351,12 +356,14 @@ Every stage, beat and mark has a key that names it from its slide down:
 | Beat in round 3 of the loop `orbit` | `Launch/liftoff/orbit#3/lap` |
 
 The first part is the slide's `id`, its class name by default. Renaming the
-class changes every key of the slide, so override `id` to keep them, or to
-tell apart two slides of one class in a deck. Reaching the same key twice in
-one play of a slide throws a `StateError` naming it; the rounds of a loop
-are not duplicates. A beat made where there is no scope, such as in an
-actor's behaviour or an unnamed loop, has no key and plays the times of its
-code.
+class changes every key of the slide, so give it an id to keep them:
+`const Launch() : super(id: "Launch")`, or override `id`. Every slide of a
+deck needs an id of its own: a deck with two slides of one class gives them
+ids, such as `BulletPointSlide(id: "goals", ...)` (every template takes
+one), or it throws an `ArgumentError` naming the class. Reaching the same
+key twice in one play of a slide throws a `StateError` naming it; the rounds
+of a loop are not duplicates. A beat made where there is no scope, such as
+in an actor's behaviour, has no key and plays the times of its code.
 
 The steps of a play list the keys it reached with their times:
 `ScriptStep.key`, `start` (from the start of the slide's animation),
@@ -402,10 +409,11 @@ final deck = Deck(
 );
 
 Iterable<Performer> animation(AnimationRef ref) sync* {
-  ref
-    ..plan(const Duration(seconds: 40))
-    ..say("A frame starts at the left computer.");
-  yield* ref.waitForInput();
+  yield* ref.stage("frame", () sync* {
+    ref
+      ..plan(const Duration(seconds: 40))
+      ..say("A frame starts at the left computer.");
+  });
 }
 ```
 
@@ -920,8 +928,11 @@ on a colored poster), `SectionSlide` (a part title under a band of tiles),
 `ComparisonSlide` (two things side by side in a table, one row per
 property), `ContentSlide` (a heading with one body centred below it),
 `TwoColumnSlide`, `QuoteSlide`, `ImageSlide`, `CodeSlide`,
-`ClosingSlide` and `SplashScreenSlide`. Extend a template to give a slide
-its own class:
+`ClosingSlide` and `SplashScreenSlide`. A template's stages are stage blocks
+named `reveal`, or `reveal_1`, `reveal_2` and so on one per click. Two
+templates of one class in a deck each take an `id`, such as
+`ContentSlide(id: "steps", ...)`. Extend a template to give a slide its own
+class:
 
 ```dart
 class IntroSlide extends BulletPointSlide {
@@ -1002,7 +1013,7 @@ it builds a piece to nest inside another combinator (`[a, b].all()`).
 | `ref.sequence([a, b])` | `[a, b].sequence()` | run one after another |
 | `ref.waitFor(1.seconds)` | `Choreographer.wait(1.seconds)` | pause |
 | `ref.delayed(1.seconds, a)` | `a.delayed(1.seconds)` | start after a delay |
-| `ref.loop("pulse", () => a, 3)` | `a.loop(times: 3)` | repeat; without a count forever |
+| `ref.loop("pulse", () => a, times: 3)` | `a.loop(times: 3)` | repeat; without a count forever |
 | `ref.beat("drop", 300.ms, (time) => a)` | `Beat("drop", 300.ms, (time) => a)` | a named stretch of time that ends at its length |
 
 `ref.loop` builds the choreographer again for every round, so each round can
@@ -1094,7 +1105,9 @@ it, from the first frame.
 
 `ref.revealEach(list)` shows the items of an `ItemList` one stage at a
 time, each in the spotlight when it appears (`order:` changes the order and
-`then:` plays something extra for each item), and
+`then:` plays something extra for each item). Each item is a stage block
+named `item_1`, `item_2` and so on by its place in the list (`name:` changes
+`item`), so it follows the other stage blocks of the script. And
 `transitions.spotlight([2], 600.ms)` brings any list of transitions forward
 the same way.
 
