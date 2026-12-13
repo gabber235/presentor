@@ -2,7 +2,7 @@
 # Encodes a lossless 30 fps film into a looping animated webp whose last
 # frame is exactly its first, so the loop wraps without a seam.
 #
-#   encode_webp.sh <film.mkv> <out.webp> <exact from second> [quality]
+#   encode_webp.sh <film.mkv> <out.webp> <exact from second> [from-to ...]
 #
 # A lossy animated webp only repaints what changes, so still parts carry
 # their encoding error along and no longer match the clean first frame by
@@ -10,13 +10,19 @@
 # full lossless frame and lossless to the end: from there every frame
 # equals the film, the last one included. That one frame settles the
 # error, so pick a second where nearly everything moves anyway.
-# Needs ffmpeg and libwebp.
+#
+# Each from-to span, in seconds, is lossless too. Lossy webp halves the
+# colour resolution, which leaves dark smudges around small saturated
+# shapes on a dark page; a span keeps such a moment clean. QUALITY sets the
+# lossy quality (82 by default). Needs ffmpeg and libwebp.
 set -euo pipefail
 
 film="$1"
 webp="$2"
 exact_second="$3"
-quality="${4:-82}"
+shift 3
+spans=("$@")
+quality="${QUALITY:-82}"
 
 tmp="$(mktemp -d)"
 trap 'rm -r "$tmp"' EXIT
@@ -24,14 +30,24 @@ trap 'rm -r "$tmp"' EXIT
 ffmpeg -loglevel error -i "$film" -pix_fmt rgb24 "$tmp/%04d.png"
 frames=("$tmp"/*.png)
 count=${#frames[@]}
-exact_from=$(awk -v s="$exact_second" 'BEGIN { print int(s * 30 + 0.5) }')
+frame_at() { awk -v s="$1" 'BEGIN { print int(s * 30 + 0.5) }'; }
+exact_from=$(frame_at "$exact_second")
+
+# Whether frame $1 lies in one of the lossless spans.
+in_span() {
+  local span
+  for span in "${spans[@]}"; do
+    (($1 >= $(frame_at "${span%-*}") && $1 < $(frame_at "${span#*-}"))) && return 0
+  done
+  return 1
+}
 
 # Frame i runs from round(i * 1000 / 30) ms, so the loop keeps its length.
 start_ms() { echo $(((($1) * 1000 + 15) / 30)); }
 args=(-loop 0 -m 6)
 for ((i = 0; i < count; i++)); do
   duration=$(($(start_ms $((i + 1))) - $(start_ms "$i")))
-  if ((i == 0 || i >= exact_from)); then
+  if ((i == 0 || i >= exact_from)) || in_span "$i"; then
     mode=(-lossless)
   else
     mode=(-lossy -q "$quality")
