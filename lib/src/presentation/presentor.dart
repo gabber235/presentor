@@ -21,7 +21,7 @@ class Presentor with ChangeNotifier {
   /// thumbnails of an overview, share one [playthrough] so the deck is
   /// played through only once. Without one, a presentor whose [signals]
   /// hold nothing yet shares [Playthrough.shared] of [slides] with their
-  /// knobs, so opening the same list of slides again, at any position,
+  /// knobs and timing, so opening the same list of slides again, at any position,
   /// plays the deck through no more than once.
   Presentor({
     required this.signals,
@@ -49,8 +49,19 @@ class Presentor with ChangeNotifier {
   /// when they hold nothing yet, else one of its own.
   static Playthrough _playthroughOf(Signals signals, List<Slide> slides) {
     final start = signals.clone();
-    if (start.isEmpty) return Playthrough.shared(slides, knobs: signals.knobs);
-    return Playthrough(slides, knobs: signals.knobs, start: start);
+    if (start.isEmpty) {
+      return Playthrough.shared(
+        slides,
+        knobs: signals.knobs,
+        timing: signals.timing,
+      );
+    }
+    return Playthrough(
+      slides,
+      knobs: signals.knobs,
+      timing: signals.timing,
+      start: start,
+    );
   }
 
   /// How long the talk has been going, from the first move on.

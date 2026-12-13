@@ -27,38 +27,47 @@ import "package:presentor/presentor.dart";
 /// script keeps running next to it, such as a loop, ends with its chapter.
 class Playthrough {
   /// The play of [slides], in which every [Knob] named in [knobs] has that
-  /// value and the presenter presses next [hold] after every stage came to
-  /// rest. The first chapter starts from the world [start], by default one
-  /// in which nothing has happened yet.
+  /// value, every stage, beat and mark keyed in [timing] has that time, and
+  /// the presenter presses next [hold] after every stage without a hold of
+  /// its own came to rest. The first chapter starts from the world [start],
+  /// by default one in which nothing has happened yet.
   Playthrough(
     this.slides, {
     Map<String, Object?> knobs = const {},
+    Timing timing = Timing.none,
     Map<Signal, SignalData> start = const {},
     this.hold = Duration.zero,
-  }) : _signals = Signals(knobs: knobs),
+  }) : _signals = Signals(knobs: knobs, timing: timing),
        _start = start;
 
-  /// The play of [slides] with [knobs] that everything showing them on
-  /// their own shares, such as thumbnails, handout pages and test takes, so
-  /// the deck is played through once rather than once per view.
+  /// The play of [slides] with [knobs] and [timing] that everything
+  /// showing them on their own shares, such as thumbnails, handout pages and
+  /// test takes, so the deck is played through once rather than once per
+  /// view.
   ///
   /// It starts from a world in which nothing has happened yet and presses
-  /// next as soon as each stage came to rest. The same list of slides with
-  /// equal knobs gives the same play; it lasts as long as the list does, or
-  /// until [forgetShared].
+  /// next as soon as each stage without a hold came to rest. The same list
+  /// of slides with equal knobs and timing gives the same play; it lasts as
+  /// long as the list does, or until [forgetShared].
   factory Playthrough.shared(
     List<Slide> slides, {
     Map<String, Object?> knobs = const {},
-  }) => (_shared[slides] ??= _byKnobs()).putIfAbsent(
-    knobs,
-    () => Playthrough(slides, knobs: Map.unmodifiable(knobs)),
-  );
+    Timing timing = Timing.none,
+  }) => (_shared[slides] ??= _bySettings()).putIfAbsent((
+    knobs: knobs,
+    timing: timing,
+  ), () => Playthrough(slides, knobs: Map.unmodifiable(knobs), timing: timing));
 
-  static Expando<Map<Map<String, Object?>, Playthrough>> _shared = Expando();
+  static Expando<Map<_Settings, Playthrough>> _shared = Expando();
 
-  static Map<Map<String, Object?>, Playthrough> _byKnobs() => LinkedHashMap(
-    equals: const MapEquality<String, Object?>().equals,
-    hashCode: const MapEquality<String, Object?>().hash,
+  static Map<_Settings, Playthrough> _bySettings() => LinkedHashMap(
+    equals: (a, b) =>
+        a.timing == b.timing &&
+        const MapEquality<String, Object?>().equals(a.knobs, b.knobs),
+    hashCode: (settings) => Object.hash(
+      const MapEquality<String, Object?>().hash(settings.knobs),
+      settings.timing,
+    ),
   );
 
   /// Forgets every [Playthrough.shared] play, for when the slides changed
@@ -101,6 +110,9 @@ class Playthrough {
 
   /// The values of the [Knob]s the deck plays with, by knob name.
   Map<String, Object?> get knobs => _signals.knobs;
+
+  /// The times of the stages, beats and marks the deck plays with.
+  Timing get timing => _signals.timing;
 
   /// The page of every slide, an actor that the slide's chapter turns in as
   /// its first move.
@@ -204,3 +216,6 @@ class Playthrough {
     }
   }
 }
+
+/// What a shared play is played with.
+typedef _Settings = ({Map<String, Object?> knobs, Timing timing});

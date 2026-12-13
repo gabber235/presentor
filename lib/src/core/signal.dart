@@ -431,12 +431,17 @@ class DerivedSignals {
 /// and is accessible via [AnimationRef.signals].
 class Signals {
   /// Signals with no values yet, in which every [Knob] named in [knobs] has
-  /// that value instead of its fallback.
-  Signals({Map<String, Object?> knobs = const {}})
+  /// that value instead of its fallback, and every stage, beat and mark
+  /// keyed in [timing] has that time.
+  Signals({Map<String, Object?> knobs = const {}, this.timing = Timing.none})
     : knobs = Map.unmodifiable(knobs);
 
   /// The values of the [Knob]s these signals were given, by knob name.
   final Map<String, Object?> knobs;
+
+  /// The times of the stages, beats and marks the deck plays these signals
+  /// with, in place of the times of their code.
+  final Timing timing;
 
   final Map<Signal, SignalData> _signals = {};
 

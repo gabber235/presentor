@@ -34,6 +34,7 @@ class SlideAtStage extends StatefulWidget {
     this.stage,
     this.time,
     this.knobs = const {},
+    this.timing = Timing.none,
     this.playthrough,
     this.title,
     this.onSettled,
@@ -44,6 +45,10 @@ class SlideAtStage extends StatefulWidget {
        assert(
          playthrough == null || knobs.length == 0,
          "a playthrough plays with its own knobs",
+       ),
+       assert(
+         playthrough == null || timing == Timing.none,
+         "a playthrough plays with its own timing",
        );
 
   /// The deck the slide is part of.
@@ -63,9 +68,14 @@ class SlideAtStage extends StatefulWidget {
   /// fallbacks.
   final Map<String, Object?> knobs;
 
+  /// The times of the deck's stages, beats and marks, by key, in place of
+  /// the times of their code.
+  final Timing timing;
+
   /// The play of [slides] to start from, such as the one of a presentation
   /// that shows the deck. Without it the slide starts from the play every
-  /// view of these slides with [knobs] shares ([Playthrough.shared]).
+  /// view of these slides with [knobs] and [timing] shares
+  /// ([Playthrough.shared]).
   final Playthrough? playthrough;
 
   /// The name of the deck, shown in the footer of its slides.
@@ -87,12 +97,19 @@ class SlideAtStage extends StatefulWidget {
 
 class _SlideAtStageState extends State<SlideAtStage> {
   late Playthrough _playthrough = _createPlaythrough();
-  late Signals _signals = Signals(knobs: _playthrough.knobs);
+  late Signals _signals = Signals(
+    knobs: _playthrough.knobs,
+    timing: _playthrough.timing,
+  );
   late Presentor _presentor = _createPresentor();
 
   Playthrough _createPlaythrough() =>
       widget.playthrough ??
-      Playthrough.shared(widget.slides, knobs: widget.knobs);
+      Playthrough.shared(
+        widget.slides,
+        knobs: widget.knobs,
+        timing: widget.timing,
+      );
 
   Presentor _createPresentor() => Presentor(
     signals: _signals,
@@ -113,7 +130,8 @@ class _SlideAtStageState extends State<SlideAtStage> {
     final sameDeck =
         oldWidget.playthrough == widget.playthrough &&
         listEquals(oldWidget.slides, widget.slides) &&
-        mapEquals(oldWidget.knobs, widget.knobs);
+        mapEquals(oldWidget.knobs, widget.knobs) &&
+        oldWidget.timing == widget.timing;
     if (sameDeck &&
         oldWidget.index == widget.index &&
         oldWidget.stage == widget.stage &&
@@ -123,7 +141,10 @@ class _SlideAtStageState extends State<SlideAtStage> {
     if (!sameDeck) {
       _presentor.dispose();
       _playthrough = _createPlaythrough();
-      _signals = Signals(knobs: _playthrough.knobs);
+      _signals = Signals(
+        knobs: _playthrough.knobs,
+        timing: _playthrough.timing,
+      );
       _presentor = _createPresentor();
     }
     _settle();
@@ -144,7 +165,7 @@ class _SlideAtStageState extends State<SlideAtStage> {
     if (widget.playthrough != null) return;
     _presentor.dispose();
     _playthrough = _createPlaythrough();
-    _signals = Signals(knobs: _playthrough.knobs);
+    _signals = Signals(knobs: _playthrough.knobs, timing: _playthrough.timing);
     _presentor = _createPresentor();
     _settle();
   }

@@ -18,6 +18,7 @@ class Presentation extends StatefulWidget {
     this.plannedDuration,
     this.rehearsals,
     this.autoplay,
+    this.timing = Timing.none,
     super.key,
   }) : assert(initialStage >= 0, "initialStage must not be negative");
 
@@ -37,6 +38,12 @@ class Presentation extends StatefulWidget {
   /// Presses next by itself, so the deck plays on its own, or `null` (the
   /// default) when only the presenter moves on. See [Autoplay].
   final Autoplay? autoplay;
+
+  /// The times of the deck's stages, beats and marks, by key, in place of
+  /// the times of their code. Live, a beat plays its length and marks from
+  /// it, and a stage's hold decides when [autoplay] and every play through
+  /// of a stage press next. See [Timing].
+  final Timing timing;
 
   /// The name of the deck, shown above the [SlideOverview].
   final String? title;
@@ -142,7 +149,7 @@ class _PresentationState extends State<Presentation> {
   @override
   void initState() {
     super.initState();
-    _signals = Signals();
+    _signals = Signals(timing: widget.timing);
     _presentor = _createPresentor(_startPosition());
     _timing = _createTiming();
   }
@@ -193,6 +200,18 @@ class _PresentationState extends State<Presentation> {
   void didUpdateWidget(covariant Presentation oldWidget) {
     super.didUpdateWidget(oldWidget);
     _reloadAfterReassemble(oldWidget.slides);
+    if (oldWidget.timing != widget.timing) _retime();
+  }
+
+  /// Plays the deck again with the new [Presentation.timing], from the
+  /// position it shows.
+  void _retime() {
+    final position = _presentor.position.value;
+    _timing.dispose();
+    _presentor.dispose();
+    _signals = Signals(timing: widget.timing);
+    _presentor = _createPresentor(position);
+    _timing = _createTiming();
   }
 
   void _reloadAfterReassemble(List<Slide> previousSlides) {
