@@ -10,6 +10,7 @@ Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` packag
 ## Write slides this way
 
 - **Words and motion together.** Every step pairs one `ref.say("...")` with the change on screen that shows it. Put `ref.plan(...)` once per stage and mark callbacks with `ref.plant` and `ref.payOff`.
+- **Every stage is a named block.** Write each click as `yield* ref.stage("name", () sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. What plays after the last block, such as a slide leaving, stays outside. Name every loop (`ref.loop("pulse", build, times: 3)`), and give two slides of one class in a deck an `id` each.
 - **What flows between slides is an actor.** Make it `enter()`, move it in later slides, make it `leave`. What it keeps doing between clicks is its `behaviour`; never restart the same loop in every slide.
 - **Place actors in slots, not rects.** The page keeps room with `SlotBox`; the script names the slot. Use `Place.rect` only when no page lays out room for the actor (a deck played on one stage with no pages). Never measure a rect for something a page can lay out.
 - **Strike poses, not progress signals.** Declare a stage's `Pose`s once and go to one with `yield* ref(resting(900.ms))`.
