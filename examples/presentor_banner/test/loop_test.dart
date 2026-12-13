@@ -1,3 +1,4 @@
+import "dart:math" as math;
 import "dart:ui";
 
 import "package:flutter_test/flutter_test.dart";
@@ -10,11 +11,15 @@ final layout = BannerLayout(
   size: const Size(1280, 320),
   icon: const Rect.fromLTWH(130, 68, 184, 184),
   letters: [
-    for (var i = 0; i < 9; i++) Rect.fromLTWH(372 + i * 66.0, 70, 66, 132),
+    for (final width in [66.0, 62.0, 84.0])
+      [
+        for (var i = 0; i < 9; i++)
+          Rect.fromLTWH(372 + i * width, 70, width, 132),
+      ],
   ],
-  landings: List.filled(9, 104),
+  landings: List.filled(3, List.filled(9, 104)),
   text: const Rect.fromLTWH(372, 70, 780, 180),
-  textAside: 592,
+  textAside: const [592, 600, 560],
   words: [
     for (final count in [8, 9, 9])
       [
@@ -40,6 +45,8 @@ void expectAtRest(BannerFrame frame, {int theme = 0, String reason = ""}) {
   ]) {
     expect(pose.isRest(1e-3), isTrue, reason: "$name $pose $reason");
   }
+  expect(frame.boxes, layout.letters[theme], reason: "letters $reason");
+  expect(frame.faces, everyElement(theme), reason: "fonts $reason");
   expect(frame.ghosts, closeTo(1, 1e-3), reason: reason);
   for (final pose in frame.trail) {
     expect(pose.opacity, 0, reason: reason);
@@ -52,6 +59,44 @@ void expectAtRest(BannerFrame frame, {int theme = 0, String reason = ""}) {
 }
 
 void main() {
+  test("letters slide into the new font, swapping it while edge on", () {
+    for (final (start, end) in Acts.flips) {
+      var before = frameAt(start, layout);
+      for (var t = start + 0.001; t < end; t += 0.001) {
+        final frame = frameAt(t, layout);
+        for (var i = 0; i < 9; i++) {
+          final moved = (frame.boxes[i].left - before.boxes[i].left).abs();
+          // A slide moves a letter at most a few pixels a millisecond; a
+          // swap without one would jump it by the fonts' difference.
+          expect(moved, lessThan(5), reason: "letter $i at $t jumps $moved");
+          if (frame.faces[i] != before.faces[i]) {
+            // Narrow the swap down, then look at the letter just before and
+            // just after it.
+            var (a, b) = (t - 0.001, t);
+            while (b - a > 1e-7) {
+              final mid = (a + b) / 2;
+              final f = frameAt(mid, layout).faces[i];
+              if (f == before.faces[i]) {
+                a = mid;
+              } else {
+                b = mid;
+              }
+            }
+            for (final moment in [a, b]) {
+              expect(
+                frameAt(moment, layout).letters[i].flipX.abs(),
+                closeTo(math.pi / 2, 0.01),
+                reason: "letter $i swaps its font at $moment while facing us",
+              );
+            }
+          }
+        }
+        before = frame;
+      }
+      expect(before.faces, everyElement(before.to));
+    }
+  });
+
   test("the loop ends where it starts, so the film has no seam", () {
     expectAtRest(frameAt(0, layout), reason: "at the start");
     expectAtRest(frameAt(Acts.loop - 1e-6, layout), reason: "at the end");

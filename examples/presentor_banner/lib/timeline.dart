@@ -165,6 +165,28 @@ double smooth(double a, double b, double t) {
 /// A bump that rises from 0 to 1 and back over [0, 1].
 double bump(double s) => s <= 0 || s >= 1 ? 0 : math.sin(math.pi * s);
 
+// The wave and the flips use these exact curves: Flutter's `Curves.easeIn`,
+// `easeInOutCubic` and `easeOutBack` are cubic Béziers solved to within
+// 0.001, so the wave would grow in small steps and a letter could cross its
+// edge in one, swapping fonts several degrees before it is edge on.
+
+/// Eases in and out, smoothly and without steps.
+double inOutCubic(double x) {
+  if (x < 0.5) return 4 * x * x * x;
+  final y = -2 * x + 2;
+  return 1 - y * y * y / 2;
+}
+
+/// Eases in, ending at exactly 1.
+double inCubic(double x) => x * x * x;
+
+/// Eases out past 1 and settles back, starting at exactly 0.
+double backOut(double x) {
+  const overshoot = 1.70158;
+  final y = x - 1;
+  return 1 + (overshoot + 1) * y * y * y + overshoot * y * y;
+}
+
 /// Degrees in radians.
 double deg(double degrees) => degrees * math.pi / 180;
 
@@ -188,20 +210,23 @@ class BannerLayout {
   /// The icon's square.
   final Rect icon;
 
-  /// Each letter of the name, in banner coordinates.
-  final List<Rect> letters;
+  /// Each letter of the name in each theme's font, in banner coordinates:
+  /// `letters[theme][letter]`.
+  final List<List<Rect>> letters;
 
-  /// The top of each letter's glyph, where the ball lands on it.
-  final List<double> landings;
+  /// The top of each letter's glyph in each theme's font, where the ball
+  /// lands on it: `landings[theme][letter]`.
+  final List<List<double>> landings;
 
-  /// The name and the tagline together.
+  /// The name and the tagline together, wide enough for every theme's.
   final Rect text;
 
-  /// Where [text]'s left edge stands while the parts take its room, at
-  /// [asideScale] of its size.
-  final double textAside;
+  /// Where [text]'s left edge stands in each theme while the parts take its
+  /// room, at [asideScale] of its size.
+  final List<double> textAside;
 
-  /// The words of each tagline line, in banner coordinates.
+  /// The words of each tagline line, in banner coordinates; line `k` is
+  /// theme `k`'s, in its font.
   final List<List<Rect>> words;
 
   static const asideScale = 0.8;
@@ -241,6 +266,8 @@ class BannerFrame {
     required this.ghosts,
     required this.text,
     required this.letters,
+    required this.boxes,
+    required this.faces,
     required this.lines,
   });
 
@@ -277,16 +304,15 @@ class BannerFrame {
   final Stance text;
   final List<Stance> letters;
 
+  /// Where each letter of the name stands: in its theme's font at rest, and
+  /// sliding from the old font's place to the new one's as a wave passes.
+  final List<Rect> boxes;
+
+  /// The theme whose font and colour each letter shows.
+  final List<int> faces;
+
   /// The pose of every word of every tagline line; a hidden line is faded.
   final List<List<Stance>> lines;
-
-  /// How far a point has gone from [from] to [to]: the wave's edge passes it
-  /// over [band] pixels.
-  double shift(Offset point, {double band = 90}) {
-    if (from == to) return 0;
-    final distance = (point - waveCenter).distance;
-    return ((wave - distance) / band + 0.5).clamp(0.0, 1.0);
-  }
 }
 
 /// How wide the edge of the wave is where a letter flips.
@@ -295,7 +321,7 @@ const flipBand = 170.0;
 /// The banner at second [t] of the loop.
 BannerFrame frameAt(double second, BannerLayout layout) {
   final t = second % Acts.loop;
-  final n = layout.letters.length;
+  final n = layout.letters.first.length;
 
   // Theme changes: which theme shows, and how far the wave is.
   var done = 0;
@@ -322,7 +348,7 @@ BannerFrame frameAt(double second, BannerLayout layout) {
   var ball = Stance.rest;
   if (inFlip >= 0) {
     final s = t - Acts.flips[inFlip].$1;
-    wave = waveEnd * Curves.easeInOutCubic.transform(smooth(0.3, 1.55, s));
+    wave = waveEnd * inOutCubic(smooth(0.3, 1.55, s));
     kick = ((s - 0.3) / 0.5).clamp(0.0, 1.0);
     // The ball crouches, then pops and sends the wave out.
     ball = track(s, const [
@@ -333,18 +359,54 @@ BannerFrame frameAt(double second, BannerLayout layout) {
     ]);
   }
 
-  // The name and tagline: each letter flips into the new colour as the
-  // wave's edge passes it.
+  // The name and tagline: each letter flips into the new colour and font
+  // as the wave's edge passes it, turning edge on at the moment it swaps.
+  // The name stays set as one word: every letter takes the room it has in
+  // the old font, growing or shrinking to its room in the new one while it
+  // flips, and the letters after it move along, so swapped letters sit
+  // together in the new font and the rest stay together in the old one.
+  double edge(int i) =>
+      (wave - (layout.letters[from][i].center - center).distance) / flipBand;
+  final boxes = <Rect>[];
+  if (inFlip < 0) {
+    boxes.addAll(layout.letters[from]);
+  } else {
+    final old = layout.letters[from];
+    final next = layout.letters[to];
+    double mix(double a, double b, double f) => a + (b - a) * f;
+    var x = 0.0;
+    for (var i = 0; i < n; i++) {
+      final f = inOutCubic((edge(i) + 0.5).clamp(0.0, 1.0));
+      if (i == 0) x = mix(old[0].left, next[0].left, f);
+      boxes.add(
+        Rect.fromLTWH(
+          x,
+          mix(old[i].top, next[i].top, f),
+          mix(old[i].width, next[i].width, f),
+          mix(old[i].height, next[i].height, f),
+        ),
+      );
+      if (i < n - 1) {
+        x += mix(
+          old[i + 1].left - old[i].left,
+          next[i + 1].left - next[i].left,
+          f,
+        );
+      }
+    }
+  }
+
+  int face(int i) => inFlip >= 0 && edge(i) >= 0 ? to : from;
+  final faces = List<int>.generate(n, face);
   final letters = List<Stance>.generate(n, (i) {
     if (inFlip < 0) return Stance.rest;
-    final d = (layout.letters[i].center - center).distance;
-    final u = (wave - d) / flipBand;
+    final u = edge(i);
     if (u <= -0.5 || u >= 0.5) return Stance.rest;
     if (u < 0) {
-      final f = Curves.easeIn.transform((u + 0.5) / 0.5);
+      final f = inCubic((u + 0.5) / 0.5);
       return Stance(flipX: deg(90) * f, dy: -6 * f);
     }
-    final f = Curves.easeOutBack.transform(u / 0.5);
+    final f = backOut(u / 0.5);
     return Stance(flipX: -deg(90) * (1 - f), dy: -6 * (1 - f));
   });
 
@@ -370,7 +432,7 @@ BannerFrame frameAt(double second, BannerLayout layout) {
   // Act one: the ball runs the name.
   final (runStart, runEnd) = Acts.run;
   if (t >= runStart && t < runEnd) {
-    final run = _Run(layout);
+    final run = _Run(layout, from);
     final s = t - runStart;
     ball = ball + run.ball(s);
     trail = [
@@ -388,7 +450,7 @@ BannerFrame frameAt(double second, BannerLayout layout) {
   final (breatheStart, breatheEnd) = Acts.breathe;
   if (t >= breatheStart && t < breatheEnd) {
     final s = (t - breatheStart) / (breatheEnd - breatheStart);
-    final room = _Room(layout);
+    final room = _Room(layout, from);
     text = track(s, [
       const Key(0, Stance.rest),
       Key(0.17, room.aside, Curves.easeInOutCubic),
@@ -458,7 +520,7 @@ BannerFrame frameAt(double second, BannerLayout layout) {
   // Act three: the icon swallows the name and deals it back out.
   final (dealStart, dealEnd) = Acts.deal;
   if (t >= dealStart && t < dealEnd) {
-    final deal = _Deal(layout);
+    final deal = _Deal(layout, from);
     final s = t - dealStart;
     icon = icon + deal.icon(s);
     front = front + deal.hand(s);
@@ -485,6 +547,8 @@ BannerFrame frameAt(double second, BannerLayout layout) {
     ghosts: ghosts.clamp(0, 1),
     text: text,
     letters: letters,
+    boxes: boxes,
+    faces: faces,
     lines: lines,
   );
 }
@@ -506,12 +570,12 @@ Stance _word(
   if (line == from) {
     if (u <= -0.5) return Stance.rest;
     if (u >= 0) return const Stance(opacity: 0);
-    final f = Curves.easeIn.transform((u + 0.5) / 0.5);
+    final f = inCubic((u + 0.5) / 0.5);
     return Stance(flipX: deg(90) * f, dy: -8 * f, opacity: 1 - f * f);
   }
   if (u <= 0) return const Stance(opacity: 0);
   if (u >= 0.5) return Stance.rest;
-  final f = Curves.easeOutBack.transform(u / 0.5);
+  final f = backOut(u / 0.5);
   return Stance(
     flipX: -deg(90) * (1 - f),
     dy: 10 * (1 - f),
@@ -521,23 +585,30 @@ Stance _word(
 
 /// The ball's run across the name, in seconds from the start of the act.
 class _Run {
-  _Run(this.layout) : r = layout.ballRadius;
+  _Run(this.layout, int theme)
+    : r = layout.ballRadius,
+      letters = layout.letters[theme],
+      landings = layout.landings[theme];
 
   final BannerLayout layout;
   final double r;
 
+  /// The name and its glyph tops in the font of the theme the run plays in.
+  final List<Rect> letters;
+  final List<double> landings;
+
   static const length = 4.6;
   static const firstLanding = 0.64;
   static const hop = 0.345;
-  int get count => layout.letters.length;
+  int get count => letters.length;
   double landing(int i) => firstLanding + i * hop;
   double get lastLanding => landing(count - 1);
   double get home => lastLanding + 1.0;
 
   /// Where the ball stands on letter [i], from where it rests.
   Offset spot(int i) => Offset(
-    layout.letters[i].center.dx - layout.ball.dx,
-    layout.landings[i] - r - layout.ball.dy,
+    letters[i].center.dx - layout.ball.dx,
+    landings[i] - r - layout.ball.dy,
   );
 
   Stance ball(double s) {
@@ -631,19 +702,22 @@ class _Run {
 
 /// Where the text goes while the parts take its room, and the parts' paths.
 class _Room {
-  _Room(this.layout);
+  _Room(this.layout, int theme) : textAside = layout.textAside[theme];
 
   final BannerLayout layout;
 
+  /// Where the text stands aside in the theme the act plays in.
+  final double textAside;
+
   Stance get aside => Stance(
-    dx: layout.textAside - layout.text.left,
+    dx: textAside - layout.text.left,
     sx: BannerLayout.asideScale,
     sy: BannerLayout.asideScale,
   );
 
   /// The room the parts may use: left of where the text stands aside.
   Rect get room =>
-      Rect.fromLTRB(40, 40, layout.textAside - 60, layout.size.height - 40);
+      Rect.fromLTRB(40, 40, textAside - 60, layout.size.height - 40);
 
   /// A part resting at [home] blooms out to ([x], [y]) of the room, turned
   /// [turn] degrees at [scale], swirls through ([x2], [y2]), and comes home.
@@ -685,11 +759,15 @@ class _Room {
 
 /// The icon as a dealer, in seconds from the start of the act.
 class _Deal {
-  _Deal(this.layout);
+  _Deal(this.layout, int theme) : letters = layout.letters[theme];
 
   final BannerLayout layout;
 
-  int get count => layout.letters.length;
+  /// The name in the font of the theme the deal plays in: it takes the
+  /// letters from there and deals them back there.
+  final List<Rect> letters;
+
+  int get count => letters.length;
   double takeStart(int i) => 0.5 + i * 0.12;
   static const take = 0.42;
   double gulp(int i) => takeStart(i) + take;
@@ -827,7 +905,7 @@ class _Deal {
 
   /// Letter [i] flies into the card, then is dealt back to its place.
   Stance letter(int i, double s) {
-    final home = layout.letters[i].center;
+    final home = letters[i].center;
     final into = mouth - home;
     final start = takeStart(i);
     if (s < start) return Stance.rest;

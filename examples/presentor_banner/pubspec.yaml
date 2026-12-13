@@ -28,3 +28,12 @@ presentor:
 
 flutter:
   uses-material-design: true
+  # The ocean and ember themes' type, under the SIL Open Font License (each
+  # folder holds its OFL.txt).
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: fonts/Fraunces/Fraunces-VariableFont_SOFT,WONK,opsz,wght.ttf
+    - family: Unbounded
+      fonts:
+        - asset: fonts/Unbounded/Unbounded-VariableFont_wght.ttf
