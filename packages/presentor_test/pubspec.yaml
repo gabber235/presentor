@@ -2,7 +2,7 @@ name: presentor_test
 description: >-
   Test helpers for Presentor decks: golden screenshots, lint, probes and the
   headless deck tool.
-version: 0.1.1
+version: 0.1.2
 homepage: https://github.com/gabber235/presentor
 repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_test
 issue_tracker: https://github.com/gabber235/presentor/issues

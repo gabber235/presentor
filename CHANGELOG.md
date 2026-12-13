@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2](https://github.com/gabber235/presentor/compare/presentor-v0.1.1...presentor-v0.1.2) (2026-12-13)
+
+
+### Features
+
+* animated README banner, made with Presentor ([450a004](https://github.com/gabber235/presentor/commit/450a0040a087735b8cac8b71620c43da6d97fd91))
+* **examples:** a README banner filmed from one looping slide ([6ed52d2](https://github.com/gabber235/presentor/commit/6ed52d2bcc573c7f8802dd583992ee5b3b31b8ff))
+* **examples:** each banner theme sets the name in its own font ([dc720fc](https://github.com/gabber235/presentor/commit/dc720fcf6f0057d144b70785452583567b81a3e3))
+
+
+### Bug Fixes
+
+* **examples:** banner glow fades out inside its edges, clean ball run ([2d652da](https://github.com/gabber235/presentor/commit/2d652da2ec66359feef78707f34390070dd5f6ae))
+* **examples:** banner glow fades out inside its edges, clean ball run ([c1749cb](https://github.com/gabber235/presentor/commit/c1749cb6749eb4e7f874a0aec5258e6864818db2))
+* **examples:** banner keeps the brand icon, stays inside its edges and loops cleanly ([c1cc824](https://github.com/gabber235/presentor/commit/c1cc8244568050495774b3ecc601b0cb0cd217d5))
+
 ## [0.1.1](https://github.com/gabber235/presentor/compare/presentor-v0.1.0...presentor-v0.1.1) (2026-12-13)
 
 
