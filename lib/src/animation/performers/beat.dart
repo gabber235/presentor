@@ -33,14 +33,14 @@ extension BeatExtension on AnimationRef {
 /// `liftoff` of the slide `Launch`, `Launch/liftoff/orbit#2/climb` in the
 /// second round of the named loop `orbit` ([LoopPerformerExtension.loop]),
 /// or `@queue/drop#4/fall` in the behaviour of the actor `queue`
-/// ([Actor.behaviour]). A [Timing] retimes it by that key; reaching the
+/// ([Actor.behaviour]). A [Overrides] retimes it by that key; reaching the
 /// same key twice in one play throws a [StateError]. A beat made through a
 /// ref without a scope has no key: it plays the times of its code and is
 /// not listed in [ScriptStep.beats].
 ///
 /// [marks] name moments of the beat as a share of its length in code,
 /// such as `{"arrive": 0.42}`; their keys are the beat's key, `@` and the
-/// mark's name. When a [Timing] moves a mark to another time, the beat
+/// mark's name. When a [Overrides] moves a mark to another time, the beat
 /// plays its whole [body] on a bent clock: a monotone cubic through the
 /// start, every mark and the end, so the moment of [body] at the mark's
 /// share plays at the mark's new time, the speed never jumps, and nothing
@@ -162,8 +162,10 @@ class _BeatSteps implements TimedPerformer {
   /// plays its body.
   ({Performer body, Duration length}) _begin() {
     final key = this.key;
-    final timing = ref.signals.timing;
-    final length = key == null ? beat.length : timing.beats[key] ?? beat.length;
+    final overrides = ref.signals.overrides;
+    final length = key == null
+        ? beat.length
+        : overrides.beats[key] ?? beat.length;
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, key, "A beat must take time");
     }
@@ -173,7 +175,7 @@ class _BeatSteps implements TimedPerformer {
     var bent = false;
     for (final MapEntry(key: mark, value: share) in beat.marks.entries) {
       final markKey = key == null ? null : "$key@$mark";
-      final moved = markKey == null ? null : timing.marks[markKey];
+      final moved = markKey == null ? null : overrides.marks[markKey];
       if (moved != null && (moved <= Duration.zero || moved >= length)) {
         throw ArgumentError.value(
           moved,

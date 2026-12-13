@@ -27,7 +27,7 @@ class Deck {
     this.rehearsals,
     this.credit = true,
     this.autoplay,
-    this.timing = Timing.none,
+    this.overrides = Overrides.none,
   });
 
   /// The name of the deck, used as the app title.
@@ -77,14 +77,20 @@ class Deck {
   /// own, such as a film or a loop on a screen. See [Autoplay].
   final Autoplay? autoplay;
 
-  /// The times of the deck's stages, beats and marks, by key, in place of
-  /// the times of their code, such as those of a recorded voice. See
-  /// [Timing].
-  final Timing timing;
+  /// The values of the deck's knobs and the times of its stages, beats and
+  /// marks, by key, in place of those of their code, such as the times of
+  /// a recorded voice. See [Overrides].
+  final Overrides overrides;
 
-  /// This deck, recording its rehearsals in [log], such as a
-  /// [RehearsalFile] that a host app picks for it.
-  Deck withRehearsals(RehearsalLog? log) => Deck(
+  /// This deck with [rehearsals], [autoplay] or [overrides] in place of
+  /// its own, such as the [RehearsalFile] a host app records it in, the
+  /// autoplay `presentor deck film` films it with, or the times of a
+  /// recorded voice. What it is not given stays as it is.
+  Deck copyWith({
+    RehearsalLog? rehearsals,
+    Autoplay? autoplay,
+    Overrides? overrides,
+  }) => Deck(
     title: title,
     slides: slides,
     theme: theme,
@@ -95,48 +101,10 @@ class Deck {
     group: group,
     builder: builder,
     plannedDuration: plannedDuration,
-    rehearsals: log,
+    rehearsals: rehearsals ?? this.rehearsals,
     credit: credit,
-    autoplay: autoplay,
-    timing: timing,
-  );
-
-  /// This deck, playing on its own as [autoplay] says, such as when
-  /// `presentor deck film` films one loop of it.
-  Deck withAutoplay(Autoplay? autoplay) => Deck(
-    title: title,
-    slides: slides,
-    theme: theme,
-    darkTheme: darkTheme,
-    colors: colors,
-    background: background,
-    designSize: designSize,
-    group: group,
-    builder: builder,
-    plannedDuration: plannedDuration,
-    rehearsals: rehearsals,
-    credit: credit,
-    autoplay: autoplay,
-    timing: timing,
-  );
-
-  /// This deck, playing its stages, beats and marks with the times of
-  /// [timing], such as those of a recorded voice.
-  Deck withTiming(Timing timing) => Deck(
-    title: title,
-    slides: slides,
-    theme: theme,
-    darkTheme: darkTheme,
-    colors: colors,
-    background: background,
-    designSize: designSize,
-    group: group,
-    builder: builder,
-    plannedDuration: plannedDuration,
-    rehearsals: rehearsals,
-    credit: credit,
-    autoplay: autoplay,
-    timing: timing,
+    autoplay: autoplay ?? this.autoplay,
+    overrides: overrides ?? this.overrides,
   );
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
@@ -185,7 +153,7 @@ class Deck {
       plannedDuration: plannedDuration,
       rehearsals: rehearsals,
       autoplay: autoplay,
-      timing: timing,
+      overrides: overrides,
     );
     final builder = this.builder;
     return PresentorCreditScope(
@@ -196,9 +164,9 @@ class Deck {
 
   /// Builds slide [slide] on its own, the way the presentation shows it at
   /// [stage], or at its last stage when [stage] is `null`. See
-  /// [SlideAtStage] for [time], [knobs], [playthrough], [onSettled] and
+  /// [SlideAtStage] for [time], [playthrough], [onSettled] and
   /// [errorBuilder]. Without a [playthrough], the slide plays with
-  /// [timing], by default the deck's own.
+  /// [overrides], by default the deck's own.
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
   /// the brightness of the theme around [context], and wrapped by [builder]
@@ -210,8 +178,7 @@ class Deck {
     int slide, {
     int? stage,
     Duration? time,
-    Map<String, Object?> knobs = const {},
-    Timing? timing,
+    Overrides? overrides,
     Playthrough? playthrough,
     Brightness? brightness,
     ValueChanged<int>? onSettled,
@@ -222,8 +189,9 @@ class Deck {
       index: slide,
       stage: stage,
       time: time,
-      knobs: knobs,
-      timing: playthrough == null ? timing ?? this.timing : Timing.none,
+      overrides: playthrough == null
+          ? overrides ?? this.overrides
+          : Overrides.none,
       playthrough: playthrough,
       title: title,
       onSettled: onSettled,

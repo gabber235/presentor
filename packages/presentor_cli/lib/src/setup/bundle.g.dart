@@ -370,6 +370,28 @@ Every key of a slide starts with its `id`, by default its class name. A deck wit
 
 Every tool now names a slide by its id: the deck commands, golden image names (a slide given an id gets images named after it, so rename its golden files or redraw them) and the rehearsal steps of a slide without a label. A slide without an id of its own keeps the name of its class, so its names stay as they were.
 
+### Overrides
+
+Knob values given to a tool now travel in one `Overrides` value, which also retimes beats, marks and holds by key. Wrap the knobs, and copy a deck with `copyWith`:
+
+```dart
+// Before
+await tester.take(deck, 0, knobs: {"gap": 8});
+Signals(knobs: {"gap": 8});
+slide.script(knobs: {"gap": 8});
+deck.withAutoplay(autoplay);
+deck.withRehearsals(log);
+
+// After
+await tester.take(deck, 0, overrides: const Overrides(knobs: {"gap": 8}));
+Signals(overrides: const Overrides(knobs: {"gap": 8}));
+slide.script(overrides: const Overrides(knobs: {"gap": 8}));
+deck.copyWith(autoplay: autoplay);
+deck.copyWith(rehearsals: log);
+```
+
+`presentor deck --knob` works as before.
+
 Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `waitForInput`: no call should be left.
 ''',
 };

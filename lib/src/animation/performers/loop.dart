@@ -13,7 +13,7 @@ extension LoopPerformerExtension on AnimationRef {
   /// example with a new random value. Each round plays in a scope of its
   /// own, the loop's name and the round counted from 1, such as
   /// `Launch/liftoff/pulse#3`, so a [Beat] in it has a key per round
-  /// ([Timing]) and the rounds are not duplicates of one another. [name]
+  /// ([Overrides]) and the rounds are not duplicates of one another. [name]
   /// must be a valid name ([Animator.checkName]).
   LoopPerformerFactory loop(
     String name,

@@ -33,8 +33,7 @@ class SlideAtStage extends StatefulWidget {
     this.index = 0,
     this.stage,
     this.time,
-    this.knobs = const {},
-    this.timing = Timing.none,
+    this.overrides = Overrides.none,
     this.playthrough,
     this.title,
     this.onSettled,
@@ -43,12 +42,8 @@ class SlideAtStage extends StatefulWidget {
   }) : assert(stage == null || stage >= 0, "stage must not be negative"),
        assert(time == null || stage != null, "a time needs the stage it is in"),
        assert(
-         playthrough == null || knobs.length == 0,
-         "a playthrough plays with its own knobs",
-       ),
-       assert(
-         playthrough == null || timing == Timing.none,
-         "a playthrough plays with its own timing",
+         playthrough == null || overrides == Overrides.none,
+         "a playthrough plays with its own overrides",
        );
 
   /// The deck the slide is part of.
@@ -64,17 +59,13 @@ class SlideAtStage extends StatefulWidget {
   /// show [stage] once it has animated to its end.
   final Duration? time;
 
-  /// The values of the deck's [Knob]s, by name, in place of their
-  /// fallbacks.
-  final Map<String, Object?> knobs;
-
-  /// The times of the deck's stages, beats and marks, by key, in place of
-  /// the times of their code.
-  final Timing timing;
+  /// The values of the deck's knobs and the times of its stages, beats and
+  /// marks, by key, in place of those of their code.
+  final Overrides overrides;
 
   /// The play of [slides] to start from, such as the one of a presentation
   /// that shows the deck. Without it the slide starts from the play every
-  /// view of these slides with [knobs] and [timing] shares
+  /// view of these slides with [overrides] shares
   /// ([Playthrough.shared]).
   final Playthrough? playthrough;
 
@@ -97,19 +88,12 @@ class SlideAtStage extends StatefulWidget {
 
 class _SlideAtStageState extends State<SlideAtStage> {
   late Playthrough _playthrough = _createPlaythrough();
-  late Signals _signals = Signals(
-    knobs: _playthrough.knobs,
-    timing: _playthrough.timing,
-  );
+  late Signals _signals = Signals(overrides: _playthrough.overrides);
   late Presentor _presentor = _createPresentor();
 
   Playthrough _createPlaythrough() =>
       widget.playthrough ??
-      Playthrough.shared(
-        widget.slides,
-        knobs: widget.knobs,
-        timing: widget.timing,
-      );
+      Playthrough.shared(widget.slides, overrides: widget.overrides);
 
   Presentor _createPresentor() => Presentor(
     signals: _signals,
@@ -130,8 +114,7 @@ class _SlideAtStageState extends State<SlideAtStage> {
     final sameDeck =
         oldWidget.playthrough == widget.playthrough &&
         listEquals(oldWidget.slides, widget.slides) &&
-        mapEquals(oldWidget.knobs, widget.knobs) &&
-        oldWidget.timing == widget.timing;
+        oldWidget.overrides == widget.overrides;
     if (sameDeck &&
         oldWidget.index == widget.index &&
         oldWidget.stage == widget.stage &&
@@ -141,10 +124,7 @@ class _SlideAtStageState extends State<SlideAtStage> {
     if (!sameDeck) {
       _presentor.dispose();
       _playthrough = _createPlaythrough();
-      _signals = Signals(
-        knobs: _playthrough.knobs,
-        timing: _playthrough.timing,
-      );
+      _signals = Signals(overrides: _playthrough.overrides);
       _presentor = _createPresentor();
     }
     _settle();
@@ -165,7 +145,7 @@ class _SlideAtStageState extends State<SlideAtStage> {
     if (widget.playthrough != null) return;
     _presentor.dispose();
     _playthrough = _createPlaythrough();
-    _signals = Signals(knobs: _playthrough.knobs, timing: _playthrough.timing);
+    _signals = Signals(overrides: _playthrough.overrides);
     _presentor = _createPresentor();
     _settle();
   }

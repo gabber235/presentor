@@ -46,7 +46,7 @@ void main() {
       title: "Film",
       slides: const [],
       plannedDuration: const Duration(minutes: 1),
-    ).withAutoplay(autoplay);
+    ).copyWith(autoplay: autoplay);
 
     expect(deck.autoplay, autoplay, reason: "The copy plays on its own");
     expect(deck.title, "Film", reason: "The copy is the same deck");

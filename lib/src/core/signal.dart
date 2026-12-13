@@ -430,18 +430,14 @@ class DerivedSignals {
 /// The [Signals] class is typically instantiated once per presentation
 /// and is accessible via [AnimationRef.signals].
 class Signals {
-  /// Signals with no values yet, in which every [Knob] named in [knobs] has
-  /// that value instead of its fallback, and every stage, beat and mark
-  /// keyed in [timing] has that time.
-  Signals({Map<String, Object?> knobs = const {}, this.timing = Timing.none})
-    : knobs = Map.unmodifiable(knobs);
+  /// Signals with no values yet, in which every [Knob], stage, beat and
+  /// mark that [overrides] names has the value it gives instead of the one
+  /// of its code.
+  Signals({this.overrides = Overrides.none});
 
-  /// The values of the [Knob]s these signals were given, by knob name.
-  final Map<String, Object?> knobs;
-
-  /// The times of the stages, beats and marks the deck plays these signals
-  /// with, in place of the times of their code.
-  final Timing timing;
+  /// The values from outside the code the deck plays these signals with:
+  /// its knobs and the times of its stages, beats and marks, by key.
+  final Overrides overrides;
 
   final Map<Signal, SignalData> _signals = {};
 
@@ -801,7 +797,7 @@ class Signals {
   }
 
   /// The data [signal] starts with in these signals: its default, or for a
-  /// [Knob] named in [knobs], the value it was given.
+  /// [Knob] named in [overrides], the value it was given.
   // The signal decides, so every reader agrees on where a signal starts.
   SignalData<T> initialData<T>(Signal<T> signal) =>
       signal.identity.startIn(this);

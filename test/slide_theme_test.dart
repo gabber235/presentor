@@ -215,7 +215,7 @@ void _colorTests() {
       reason: "Deck colors should restyle the light and the dark theme",
     );
     expect(
-      deck.withRehearsals(null).colors,
+      deck.copyWith().colors,
       equals(SlideColors.ocean),
       reason: "A copy of the deck should keep its colors",
     );

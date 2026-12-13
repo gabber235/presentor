@@ -336,7 +336,7 @@ on that stage.
 
 A beat's `marks` name moments of it as a share of its length:
 `ref.beat("climb", 1.2.seconds, fly, marks: {"arrive": 0.42})`. Moving a mark
-to another time (see `Timing` below) plays the whole beat on a bent clock: a
+to another time (see `Overrides` below) plays the whole beat on a bent clock: a
 monotone cubic through the start, every mark and the end. The moment of the
 move at 42 percent then plays at the mark's new time, the speed never jumps,
 and nothing inside the move changes.
@@ -399,28 +399,37 @@ The steps of a play list the keys it reached with their times:
 comes as the slide plays by itself), `hold`, and `beats`, each a
 `ScriptBeat` with its `key`, `start` in the stage, `length` and `marks`.
 
-#### Timing
+#### Overrides
 
-A `Timing` retimes a deck by these keys, for example to a recorded voice:
+An `Overrides` value sets a deck's knobs and retimes it by these keys, for
+example to a recorded voice:
 
 ```dart
-const timing = Timing(
+const overrides = Overrides(
+  knobs: {"gap": 8},
   beats: {"Launch/liftoff/climb": Duration(milliseconds: 1400)},
   marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 500)},
   holds: {"Launch/liftoff": Duration(seconds: 6)},
 );
 
-Deck(title: "Launch", timing: timing, slides: [...]);
+Deck(title: "Launch", overrides: overrides, slides: [...]);
 ```
 
-`beats` sets how long a beat lasts, `marks` when a mark lies within its beat,
-and `holds` how long a stage stays up, from its press to the next, when the
-deck plays by itself; a stage whose motion takes longer stays up until it
-rests. A key that is missing keeps the time of its code. `ref.plan` stays a
-rehearsal budget; holds come only from a `Timing`. `Deck`, `Presentation`,
-`SlideAtStage`, `Playthrough`, `deck.buildSlide` and the takes and stills of
-`presentor_test` all take one, and `deck.withTiming(timing)` copies a deck
-with it.
+`knobs` sets a `Knob` by its name in place of its fallback, `beats` how long
+a beat lasts, `marks` when a mark lies within its beat, and `holds` how long
+a stage stays up, from its press to the next, when the deck plays by itself;
+a stage whose motion takes longer stays up until it rests. A key that is
+missing keeps the value of its code. `ref.plan` stays a rehearsal budget;
+holds come only from overrides.
+
+The value is immutable and compares by its entries, so two plays with equal
+overrides share one play of the deck. `a.merge(b)` gives one value with the
+entries of both, those of `b` winning. `Deck`, `Presentation`,
+`SlideAtStage`, `Playthrough`, `deck.buildSlide`, `Slide.script` and the
+takes and stills of `presentor_test` all take one, and
+`deck.copyWith(overrides: overrides)` copies a deck with it. A new kind of
+entry is one more field on `Overrides`; every path that plays a deck already
+carries it.
 
 ### Timing and rehearsals
 
@@ -465,7 +474,7 @@ time.
 ### Playing on its own
 
 A deck can press next by itself, for a film, a kiosk or a loop on a
-screen: every stage stays up for its hold in the deck's `Timing`. A stage
+screen: every stage stays up for its hold in the deck's `Overrides`. A stage
 without a hold falls back to the time its `ref.plan` gives it, a rehearsal
 budget autoplay borrows, or to `step` when it has neither, and after the
 last stage it starts over. One rule, `Animator.pressAt`, says when next is

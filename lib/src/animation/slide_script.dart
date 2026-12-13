@@ -38,13 +38,13 @@ class ScriptBeat {
   });
 
   /// The key of the beat, such as `Launch/liftoff/climb`, by which a
-  /// [Timing] retimes it.
+  /// [Overrides] retimes it.
   final String key;
 
   /// How long after the press that started its stage the beat started.
   final Duration start;
 
-  /// How long the beat lasted: its length in code, or in the [Timing].
+  /// How long the beat lasted: its length in code, or in the [Overrides].
   final Duration length;
 
   /// When each mark of the beat lies, from the beat's start, by the mark's
@@ -118,7 +118,7 @@ class ScriptStep {
   /// one without a hold it falls back to its plan or step instead.
   final Duration length;
 
-  /// How long the [Timing] holds this stage, from its press to the next,
+  /// How long the [Overrides] holds this stage, from its press to the next,
   /// or `null` when it gives no hold for its [key].
   final Duration? hold;
 
@@ -191,10 +191,10 @@ extension SlideScript on Slide {
   /// changes nothing that is shown. For a slide in a deck, ask the play of
   /// the deck instead ([Playthrough.steps]), where the slide starts from
   /// what the slides before it left behind. The slide is not built, so
-  /// notes and plans must not depend on measured sizes. Every [Knob] named
-  /// in [knobs] has that value.
-  List<ScriptStep> script({Map<String, Object?> knobs = const {}}) =>
-      Playthrough([this], knobs: knobs).steps(0);
+  /// notes and plans must not depend on measured sizes. Every knob, stage,
+  /// beat and mark that [overrides] names has the value it gives.
+  List<ScriptStep> script({Overrides overrides = Overrides.none}) =>
+      Playthrough([this], overrides: overrides).steps(0);
 }
 
 /// A stage of a slide in a deck.

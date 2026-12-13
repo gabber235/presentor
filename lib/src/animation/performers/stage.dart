@@ -14,7 +14,7 @@ extension StageExtension on AnimationRef {
   /// The stage starts where the block opens and ends where it closes. Then
   /// it waits: live for the presenter to press next, and when the slide
   /// plays by itself, as [Autoplay], a film or a jump plays it, for the
-  /// stage's hold in the [Timing], or until it comes to rest without one.
+  /// stage's hold in the [Overrides], or until it comes to rest without one.
   ///
   /// What the block says, plans, plants and pays off ([AnimationRef.say],
   /// [AnimationRef.plan], [AnimationRef.plant], [AnimationRef.payOff])

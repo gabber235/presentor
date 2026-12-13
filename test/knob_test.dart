@@ -56,18 +56,31 @@ const _deck = Deck(
 void main() {
   test("a knob has its default until it is set", () {
     expect(Signals().read(_turn), 0.6);
-    expect(Signals(knobs: {"turn": 0.9}).read(_turn), 0.9);
+    expect(
+      Signals(overrides: Overrides(knobs: {"turn": 0.9})).read(_turn),
+      0.9,
+    );
   });
 
   test("a duration knob takes milliseconds or written durations", () {
-    expect(Signals(knobs: {"pour": 1200}).read(_pour), 1200.ms);
-    expect(Signals(knobs: {"pour": "1.5s"}).read(_pour), 1500.ms);
-    expect(Signals(knobs: {"pour": "250ms"}).read(_pour), 250.ms);
+    expect(
+      Signals(overrides: Overrides(knobs: {"pour": 1200})).read(_pour),
+      1200.ms,
+    );
+    expect(
+      Signals(overrides: Overrides(knobs: {"pour": "1.5s"})).read(_pour),
+      1500.ms,
+    );
+    expect(
+      Signals(overrides: Overrides(knobs: {"pour": "250ms"})).read(_pour),
+      250.ms,
+    );
   });
 
   test("a value that does not fit the knob names the knob", () {
     expect(
-      () => Signals(knobs: {"count": "many"}).read(_count),
+      () =>
+          Signals(overrides: Overrides(knobs: {"count": "many"})).read(_count),
       throwsA(
         isA<ArgumentError>().having(
           (error) => error.message,
@@ -80,7 +93,7 @@ void main() {
 
   test("resetting a knob brings back the value it was set to", () {
     final harness = AnimationHarness((ref) sync* {});
-    final signals = Signals(knobs: {"turn": 0.9});
+    final signals = Signals(overrides: Overrides(knobs: {"turn": 0.9}));
     AnimationRef(
         presentor: harness.ref.presentor,
         signals: signals,
@@ -94,7 +107,10 @@ void main() {
 
   test("a slide's script plays with the knobs it is given", () {
     expect(
-      const _KnobSlide().script(knobs: {"pour": 2000}).first.duration,
+      const _KnobSlide()
+          .script(overrides: Overrides(knobs: {"pour": 2000}))
+          .first
+          .duration,
       within(distance: 20000, from: 2000.ms, distanceFunction: _apart),
     );
   });
@@ -102,7 +118,11 @@ void main() {
   testWidgets("a take shows the slide with its knobs, and lists them", (
     tester,
   ) async {
-    final take = await tester.take(_deck, 0, knobs: {"turn": 0.25});
+    final take = await tester.take(
+      _deck,
+      0,
+      overrides: Overrides(knobs: {"turn": 0.25}),
+    );
 
     expect(take.read(_turn), 0.25);
     expect(
@@ -119,7 +139,7 @@ void main() {
         designSize: Size(800, 450),
       ),
       0,
-      knobs: {"count": 5},
+      overrides: Overrides(knobs: {"count": 5}),
     );
     await take.seek(stage: 1);
 

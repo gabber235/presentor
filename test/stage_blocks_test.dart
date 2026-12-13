@@ -33,9 +33,9 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 /// microseconds, a little shorter than [Animator.frame].
 const _filmFrame = Duration(microseconds: 16666);
 
-/// The steps of [slide] played through on its own with [timing].
-List<ScriptStep> _steps(Slide slide, {Timing timing = Timing.none}) =>
-    Playthrough([slide], timing: timing).steps(0);
+/// The steps of [slide] played through on its own with [overrides].
+List<ScriptStep> _steps(Slide slide, {Overrides overrides = Overrides.none}) =>
+    Playthrough([slide], overrides: overrides).steps(0);
 
 /// The value of [signal] in a presentor of [slides] at [stage] of the first
 /// slide, [time] after next was pressed for it.
@@ -44,10 +44,10 @@ double _seek(
   Signal<double> signal, {
   required int stage,
   required Duration time,
-  Timing timing = Timing.none,
+  Overrides overrides = Overrides.none,
 }) {
   final presentor = Presentor(
-    signals: Signals(timing: timing),
+    signals: Signals(overrides: overrides),
     slides: slides,
   )..jumpTo(PresentationPosition(0, stage), time: time);
   addTearDown(presentor.dispose);
@@ -374,7 +374,7 @@ void main() {
       );
     });
 
-    test("a beat's length is overridden by Timing", () {
+    test("a beat's length is overridden by Overrides", () {
       Duration? handed;
       final slide = Launch((ref) sync* {
         yield* ref.stage("liftoff", (ref) sync* {
@@ -387,7 +387,7 @@ void main() {
       });
       final steps = _steps(
         slide,
-        timing: const Timing(
+        overrides: const Overrides(
           beats: {"Launch/liftoff/climb": Duration(seconds: 2)},
         ),
       );
@@ -405,38 +405,47 @@ void main() {
       );
     });
 
-    test("a mark's time is overridden by Timing and the body follows it", () {
-      final slide = Launch((ref) sync* {
-        yield* ref.stage("liftoff", (ref) sync* {
-          yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
+    test(
+      "a mark's time is overridden by Overrides and the body follows it",
+      () {
+        final slide = Launch((ref) sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
+            yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
+          });
         });
-      });
-      const timing = Timing(
-        marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
-      );
-      expect(
-        _seek([slide], _height, stage: 0, time: 300.ms),
-        closeTo(0.3, 0.001),
-        reason: "Without an override the move keeps its own speed",
-      );
-      expect(
-        _seek([slide], _height, stage: 0, time: 300.ms, timing: timing),
-        closeTo(0.5, 0.001),
-        reason: "The moment marked at half the move plays at 300 ms",
-      );
-      expect(
-        _seek([slide], _height, stage: 0, time: 1.seconds, timing: timing),
-        1.0,
-        reason: "The bent body still ends with the beat",
-      );
-      final steps = _steps(slide, timing: timing);
-      expect(steps.single.beats.single.marks, {
-        "Launch/liftoff/climb@arrive": 300.ms,
-      }, reason: "The timeline lists the mark at its overridden time");
-      expect(_steps(slide).single.beats.single.marks, {
-        "Launch/liftoff/climb@arrive": 500.ms,
-      }, reason: "Without an override a mark lies at its share of the beat");
-    });
+        const overrides = Overrides(
+          marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
+        );
+        expect(
+          _seek([slide], _height, stage: 0, time: 300.ms),
+          closeTo(0.3, 0.001),
+          reason: "Without an override the move keeps its own speed",
+        );
+        expect(
+          _seek([slide], _height, stage: 0, time: 300.ms, overrides: overrides),
+          closeTo(0.5, 0.001),
+          reason: "The moment marked at half the move plays at 300 ms",
+        );
+        expect(
+          _seek(
+            [slide],
+            _height,
+            stage: 0,
+            time: 1.seconds,
+            overrides: overrides,
+          ),
+          1.0,
+          reason: "The bent body still ends with the beat",
+        );
+        final steps = _steps(slide, overrides: overrides);
+        expect(steps.single.beats.single.marks, {
+          "Launch/liftoff/climb@arrive": 300.ms,
+        }, reason: "The timeline lists the mark at its overridden time");
+        expect(_steps(slide).single.beats.single.marks, {
+          "Launch/liftoff/climb@arrive": 500.ms,
+        }, reason: "Without an override a mark lies at its share of the beat");
+      },
+    );
 
     test("a bent beat keeps the largest speed change between frames small", () {
       const at = Duration(milliseconds: 300);
@@ -444,7 +453,7 @@ void main() {
         yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
         });
-      }, timing: const Timing(marks: {"liftoff/climb@arrive": at}));
+      }, overrides: const Overrides(marks: {"liftoff/climb@arrive": at}));
       final values = <double>[harness.read(_height)];
       harness.tick();
       for (var frame = 1; Animator.frame * frame < 1.seconds; frame++) {
@@ -491,14 +500,14 @@ void main() {
         });
         yield* ref.stage("coast", (ref) sync* {});
       });
-      const timing = Timing(
+      const overrides = Overrides(
         marks: {
           "Launch/liftoff/climb@arrive": Duration(milliseconds: 400),
           "Launch/liftoff/climb@turn": Duration(milliseconds: 600),
         },
       );
       final playing = Presentor(
-        signals: Signals(timing: timing),
+        signals: Signals(overrides: overrides),
         slides: [slide],
       );
       addTearDown(playing.dispose);
@@ -507,14 +516,20 @@ void main() {
         playing.jumpTo(const PresentationPosition(0, 1), time: onFrame);
         expect(
           playing.signals.read(_height),
-          _seek([slide], _height, stage: 1, time: onFrame, timing: timing),
+          _seek(
+            [slide],
+            _height,
+            stage: 1,
+            time: onFrame,
+            overrides: overrides,
+          ),
           reason: "Playing on and seeking from the start agree at $time",
         );
       }
 
       final back =
           Presentor(
-              signals: Signals(timing: timing),
+              signals: Signals(overrides: overrides),
               slides: [slide],
             )
             ..nextStage()
@@ -541,17 +556,19 @@ void main() {
         forward,
         reason: "Going back a stage shows the bent stage as it rested",
       );
-      final rest = Playthrough([slide], timing: timing).steps(0)[1].duration;
+      final rest = Playthrough([
+        slide,
+      ], overrides: overrides).steps(0)[1].duration;
       expect(
-        _seek([slide], _height, stage: 1, time: rest, timing: timing),
+        _seek([slide], _height, stage: 1, time: rest, overrides: overrides),
         forward,
         reason: "Seeking to the rest of the bent stage shows the same world",
       );
     });
 
     test("threads and loops started inside a bent beat keep steady time", () {
-      int roundsAt(Timing timing) {
-        final harness = AnimationHarness(timing: timing, (ref) sync* {
+      int roundsAt(Overrides overrides) {
+        final harness = AnimationHarness(overrides: overrides, (ref) sync* {
           yield* ref.stage("liftoff", (ref) sync* {
             yield* ref.beat(
               "climb",
@@ -572,14 +589,14 @@ void main() {
 
       expect(
         roundsAt(
-          const Timing(
+          const Overrides(
             marks: {"liftoff/climb@arrive": Duration(milliseconds: 200)},
           ),
         ),
-        roundsAt(Timing.none),
+        roundsAt(Overrides.none),
         reason: "A loop started in a bent beat counts rounds on steady time",
       );
-      expect(roundsAt(Timing.none), 5, reason: "Five rounds fit in 550 ms");
+      expect(roundsAt(Overrides.none), 5, reason: "Five rounds fit in 550 ms");
     });
 
     test("a beat works as a choreographer in a loop", () {
@@ -734,7 +751,7 @@ void main() {
       expect(
         () => _steps(
           marked(),
-          timing: const Timing(
+          overrides: const Overrides(
             marks: {"Launch/liftoff/climb@turn": Duration(milliseconds: 100)},
           ),
         ),
@@ -753,7 +770,7 @@ void main() {
       expect(
         () => _steps(
           marked(),
-          timing: const Timing(
+          overrides: const Overrides(
             marks: {"Launch/liftoff/climb@turn": Duration(seconds: 2)},
           ),
         ),
@@ -793,7 +810,7 @@ void main() {
           _speed,
           stage: 0,
           time: 800.ms,
-          timing: const Timing(
+          overrides: const Overrides(
             marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
           ),
         ),
@@ -945,11 +962,11 @@ void main() {
       });
     });
 
-    test("a stage hold from Timing places the next stage start on the "
+    test("a stage hold from Overrides places the next stage start on the "
         "expected frame", () {
       final steps = _steps(
         slide,
-        timing: const Timing(
+        overrides: const Overrides(
           holds: {"Launch/liftoff": Duration(milliseconds: 1500)},
         ),
       );
@@ -971,7 +988,7 @@ void main() {
 
       final short = _steps(
         slide,
-        timing: const Timing(
+        overrides: const Overrides(
           holds: {"Launch/liftoff": Duration(milliseconds: 500)},
         ),
       );
@@ -1008,7 +1025,9 @@ void main() {
       });
       final presentor = Presentor(
         signals: Signals(
-          timing: const Timing(holds: {"Launch/liftoff": Duration(seconds: 1)}),
+          overrides: const Overrides(
+            holds: {"Launch/liftoff": Duration(seconds: 1)},
+          ),
         ),
         slides: [slide],
         autoplay: const Autoplay(loop: false),
@@ -1056,15 +1075,15 @@ void main() {
         });
         yield* ref.stage("land", (ref) sync* {});
       });
-      const timing = Timing(
+      const overrides = Overrides(
         holds: {
           "Launch/liftoff": Duration(milliseconds: 1500),
           "Launch/orbit": Duration(milliseconds: 700),
         },
       );
-      final steps = _steps(slide, timing: timing);
+      final steps = _steps(slide, overrides: overrides);
       final presentor = Presentor(
-        signals: Signals(timing: timing),
+        signals: Signals(overrides: overrides),
         slides: [slide],
         autoplay: const Autoplay(loop: false),
       );

@@ -169,14 +169,14 @@ class _DeckTool {
   /// command and take that shows it with those knobs.
   late final Playthrough _play = _playWith(request.knobs);
 
-  /// The deck played through with [knobs], with next pressed [hold] after
-  /// every stage came to rest, the time every command looks past it. So a
-  /// stage starts from the last moment of the stage before that a film or a
-  /// sheet shows, with every clock and loop where it was.
+  /// The deck played through with the deck's overrides and [knobs], with
+  /// next pressed [hold] after every stage came to rest, the time every
+  /// command looks past it. So a stage starts from the last moment of the
+  /// stage before that a film or a sheet shows, with every clock and loop
+  /// where it was.
   Playthrough _playWith(Map<String, Object?> knobs) => Playthrough(
     deck.slides,
-    knobs: knobs,
-    timing: deck.timing,
+    overrides: deck.overrides.merge(Overrides(knobs: knobs)),
     hold: request.hold,
   );
 
@@ -579,7 +579,7 @@ class _DeckTool {
   /// [Autoplay]; one that does not loop is filmed as if it did.
   Future<_Report> _filmLoop() async {
     final autoplay = deck.autoplay ?? const Autoplay();
-    final looping = deck.withAutoplay(Autoplay(step: autoplay.step));
+    final looping = deck.copyWith(autoplay: Autoplay(step: autoplay.step));
     final theme = _themes.single;
     final size = deck.canvasSize;
     final width = size.width.round();
