@@ -16,7 +16,7 @@ extension CountdownExtension on AnimationRef {
   /// [presentationCountdown].
   ///
   /// The countdown runs in real time next to the animation, which continues
-  /// at once; follow it with `waitForInput` to keep the slide up. The
+  /// at once; start it in a stage block to keep the slide up. The
   /// remaining time is rounded up to whole seconds and stops at zero.
   ///
   /// Skipping or replaying stages never runs it down, and going back a stage
@@ -24,8 +24,7 @@ extension CountdownExtension on AnimationRef {
   /// from the slide before it starts a new countdown.
   ///
   /// ```dart
-  /// yield* ref.countdown(10.minutes);
-  /// yield* ref.waitForInput();
+  /// yield* ref.stage("exercise", () => ref.countdown(10.minutes));
   /// ```
   Iterable<Performer> countdown(
     Duration duration, {

@@ -13,6 +13,7 @@ import "package:presentor/presentor.dart";
 class BulletPointSlide extends Slide {
   /// Creates a slide with [title] above [bullets].
   BulletPointSlide({
+    super.id,
     required this.title,
     required this.bullets,
     this.reveal = Reveal.staggered,
@@ -76,7 +77,6 @@ class BulletPointSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* reveal.play(ref, [(Entrance.item, _bulletTransitions)]);
-    yield* ref.waitForInput();
   }
 
   late final List<TransitionProperties> _bulletTransitions = List.generate(

@@ -21,7 +21,12 @@ import "package:presentor/presentor.dart";
 /// ```
 class ContentSlide extends Slide {
   /// Creates a slide with [title] above a centred [body].
-  ContentSlide({required this.title, required this.body, this.maxWidth = 1400});
+  ContentSlide({
+    super.id,
+    required this.title,
+    required this.body,
+    this.maxWidth = 1400,
+  });
 
   /// The heading of the slide.
   final String title;
@@ -58,7 +63,6 @@ class ContentSlide extends Slide {
     yield* Reveal.together.play(ref, [
       (Entrance.block, [_bodyTransition]),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _bodyTransition = TransitionProperties.hidden(

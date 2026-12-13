@@ -59,10 +59,11 @@ class LineFocus {
 /// }
 /// """, debugLabel: "sum");
 ///
-/// yield* ref(code.highlight(lines: [2, 3]));
-/// yield* ref.waitForInput();
-/// yield* ref(code.highlight(lines: []));
-/// yield* ref(code.morph("final total = prices.sum;", 1.seconds));
+/// yield* ref.stage("loop", () => ref(code.highlight(lines: [2, 3])));
+/// yield* ref.stage("sum", () sync* {
+///   yield* ref(code.highlight(lines: []));
+///   yield* ref(code.morph("final total = prices.sum;", 1.seconds));
+/// });
 /// ```
 class CodeProperties {
   /// Creates the properties of [code], colored as [language].

@@ -6,6 +6,7 @@ import "package:presentor/presentor.dart";
 class ImageSlide extends Slide {
   /// Creates a slide that shows [image].
   ImageSlide({
+    super.id,
     required this.image,
     this.title,
     this.caption,
@@ -72,7 +73,6 @@ class ImageSlide extends Slide {
       (Entrance.block, [_imageTransition]),
       if (caption != null) (Entrance.item, [_captionTransition]),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _imageTransition = TransitionProperties.hidden(

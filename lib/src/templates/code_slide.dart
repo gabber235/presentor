@@ -15,6 +15,7 @@ const _line = Entrance(duration: Entrance.fade);
 class CodeSlide extends Slide {
   /// Creates a slide that shows [code].
   CodeSlide({
+    super.id,
     required this.code,
     this.title,
     this.reveal = Reveal.together,
@@ -96,7 +97,6 @@ class CodeSlide extends Slide {
     yield* reveal.play(ref, [
       for (final transition in _lineTransitions) (_line, [transition]),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final List<TransitionProperties> _lineTransitions = List.generate(

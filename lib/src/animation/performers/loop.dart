@@ -14,17 +14,11 @@ extension LoopPerformerExtension on AnimationRef {
   /// own, the loop's name and the round counted from 1, such as
   /// `Launch/liftoff/pulse#3`, so a [Beat] in it has a key per round
   /// ([Timing]) and the rounds are not duplicates of one another.
-  ///
-  /// The unnamed form `loop(build)` still works, with rounds that have no
-  /// scope. While it does, [times] follows [build] as a plain argument:
-  /// `loop("pulse", build, 3)`.
-  // TODO(stage-blocks): drop the unnamed form once every caller names its
-  // loop, and make [name] a String and [times] a named argument again.
   LoopPerformerFactory loop(
-    Object name, [
-    Choreographer Function()? build,
+    String name,
+    Choreographer Function() build, {
     int? times,
-  ]) => _loop(name, build, times, (build) => build().generate(this));
+  }) => _loop(name, times, () => build().generate(this));
 
   /// The loop [name]: plays the animation script [script] returns, [times]
   /// times, or forever without [times].
@@ -34,37 +28,17 @@ extension LoopPerformerExtension on AnimationRef {
   /// own thread and the round plays on. Cancelling the loop stops its
   /// rounds; what they started plays on to its end. Each round plays in a
   /// scope of its own, as in [loop].
-  ///
-  /// The unnamed form `loopScript(script)` still works, with rounds that
-  /// have no scope; [times] follows [script] as in [loop].
-  // TODO(stage-blocks): drop the unnamed form once every caller names its
-  // loop, and make [name] a String and [times] a named argument again.
   LoopPerformerFactory loopScript(
-    Object name, [
-    Iterable<Performer> Function()? script,
+    String name,
+    Iterable<Performer> Function() script, {
     int? times,
-  ]) => _loop(name, script, times, (script) => _ScriptRound(script()));
+  }) => _loop(name, times, () => _ScriptRound(script()));
 
-  LoopPerformerFactory _loop<B extends Function>(
-    Object name,
-    B? build,
+  LoopPerformerFactory _loop(
+    String name,
     int? times,
-    Performer Function(B build) round,
+    Performer Function() round,
   ) {
-    final (label, make) = switch ((name, build)) {
-      (final String label, final B make?) => (label, make),
-      (final B make, null) => (null, make),
-      _ => throw ArgumentError(
-        "A loop takes its name and what it plays, such as "
-        'loop("pulse", () => ...)',
-      ),
-    };
-    if (label == null) {
-      return LoopPerformerFactory(
-        performerFactory: () => round(make),
-        times: times ?? _forever,
-      );
-    }
     final parent = animator.scope;
     var count = 0;
     return LoopPerformerFactory(
@@ -72,12 +46,8 @@ extension LoopPerformerExtension on AnimationRef {
         count++;
         final scope = parent == null
             ? null
-            : Animator.scopedName(parent, "$label#$count");
-        return _ScopedRound(
-          animator,
-          scope,
-          animator.inScope(scope, () => round(make)),
-        );
+            : Animator.scopedName(parent, "$name#$count");
+        return _ScopedRound(animator, scope, animator.inScope(scope, round));
       },
       times: times ?? _forever,
     );

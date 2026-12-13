@@ -7,7 +7,12 @@ import "package:presentor/presentor.dart";
 /// attribution appears below it after the quote has entered.
 class QuoteSlide extends Slide {
   /// Creates a slide that shows [quote].
-  QuoteSlide({required this.quote, this.attribution, this.maxWidth = 1100});
+  QuoteSlide({
+    super.id,
+    required this.quote,
+    this.attribution,
+    this.maxWidth = 1100,
+  });
 
   /// The quoted text.
   final String quote;
@@ -78,7 +83,6 @@ class QuoteSlide extends Slide {
       (Entrance.block, [_quoteTransition]),
       if (attribution != null) (Entrance.item, [_attributionTransition]),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _quoteTransition = TransitionProperties.hidden(

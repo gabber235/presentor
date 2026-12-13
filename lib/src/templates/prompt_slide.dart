@@ -21,6 +21,7 @@ enum PromptItems {
 class PromptSlide extends Slide {
   /// Creates a slide that asks [prompt].
   PromptSlide({
+    super.id,
     required this.prompt,
     this.items = const [],
     this.marks = PromptItems.points,
@@ -104,7 +105,6 @@ class PromptSlide extends Slide {
       (Entrance.block, [_promptTransition]),
       (Entrance.item, _itemTransitions),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _promptTransition = TransitionProperties.hidden(
@@ -158,6 +158,7 @@ class _Step extends StatelessWidget {
 class CardGridSlide extends Slide {
   /// Creates a grid of [items] below [title].
   CardGridSlide({
+    super.id,
     required this.title,
     required this.items,
     this.reveal = Reveal.staggered,
@@ -223,7 +224,6 @@ class CardGridSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* reveal.play(ref, [(Entrance.card, _cardTransitions)]);
-    yield* ref.waitForInput();
   }
 
   late final List<TransitionProperties> _cardTransitions = List.generate(

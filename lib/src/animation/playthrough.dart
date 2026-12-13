@@ -31,6 +31,10 @@ class Playthrough {
   /// the presenter presses next [hold] after every stage without a hold of
   /// its own came to rest. The first chapter starts from the world [start],
   /// by default one in which nothing has happened yet.
+  ///
+  /// Throws an [ArgumentError] when two of [slides] have the same
+  /// [Slide.id], such as two slides of one class without an id of their
+  /// own, since their stages, beats and marks would share their keys.
   Playthrough(
     this.slides, {
     Map<String, Object?> knobs = const {},
@@ -38,7 +42,9 @@ class Playthrough {
     Map<Signal, SignalData> start = const {},
     this.hold = Duration.zero,
   }) : _signals = Signals(knobs: knobs, timing: timing),
-       _start = start;
+       _start = start {
+    _checkIds(slides);
+  }
 
   /// The play of [slides] with [knobs] and [timing] that everything
   /// showing them on their own shares, such as thumbnails, handout pages and
@@ -59,6 +65,25 @@ class Playthrough {
   ), () => Playthrough(slides, knobs: Map.unmodifiable(knobs), timing: timing));
 
   static Expando<Map<_Settings, Playthrough>> _shared = Expando();
+
+  static void _checkIds(List<Slide> slides) {
+    final first = <String, int>{};
+    for (final (index, slide) in slides.indexed) {
+      final earlier = first.putIfAbsent(slide.id, () => index);
+      if (earlier == index) continue;
+      final type = slide.runtimeType;
+      final which = slides[earlier].runtimeType == type
+          ? "are both $type"
+          : "have the same id";
+      throw ArgumentError(
+        "Slides ${earlier + 1} and ${index + 1} of the deck $which, "
+            'with the id "${slide.id}", so their stages, beats and marks would '
+            "share their keys. Give one of them an id of its own, such as "
+            '$type(id: "...") or an override of Slide.id.',
+        "slides",
+      );
+    }
+  }
 
   static Map<_Settings, Playthrough> _bySettings() => LinkedHashMap(
     equals: (a, b) =>

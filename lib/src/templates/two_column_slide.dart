@@ -8,6 +8,7 @@ import "package:presentor/presentor.dart";
 class TwoColumnSlide extends Slide {
   /// Creates a slide with [title] above [left] and [right].
   TwoColumnSlide({
+    super.id,
     required this.title,
     required this.left,
     required this.right,
@@ -61,7 +62,6 @@ class TwoColumnSlide extends Slide {
       (Entrance.block, [_leftTransition]),
       (Entrance.block, [_rightTransition]),
     ]);
-    yield* ref.waitForInput();
   }
 
   late final _leftTransition = TransitionProperties.hidden(

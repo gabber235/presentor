@@ -12,8 +12,11 @@ import "package:presentor/src/world/turn.dart";
 /// Turning to that page is the slide's first move, declared by [turn]; the
 /// [animation] plays once the page has turned in.
 abstract class Slide {
-  /// Creates a slide.
-  const Slide();
+  /// Creates a slide, named [id] in the keys of its stages, beats and
+  /// marks, or by its class name without one.
+  const Slide({String? id}) : _id = id;
+
+  final String? _id;
 
   /// What this slide draws on its own page, or null for an empty page under
   /// the actors on stage.
@@ -43,12 +46,17 @@ abstract class Slide {
   /// The name every key of this slide's stages, beats and marks starts
   /// with, such as `Launch` in `Launch/liftoff/climb` ([Timing]).
   ///
-  /// It is the name of the slide's class by default, so renaming the class
-  /// changes every key of the slide and drops the times recorded for them,
-  /// and so does a build that obfuscates class names. Override it to keep the keys through a rename, or to tell apart two
-  /// slides of one class in a deck, which otherwise share their keys and
-  /// their times.
-  String get id => "$runtimeType";
+  /// It is the id the slide was made with, or else the name of the slide's
+  /// class, so renaming the class changes every key of the slide and drops
+  /// the times recorded for them, and so does a build that obfuscates class
+  /// names. Give the slide an id, or override this getter, to keep the keys
+  /// through a rename.
+  ///
+  /// Every slide of a deck needs an id of its own: a deck with two slides
+  /// of one class, such as two [BulletPointSlide]s, gives at least one of
+  /// them an id (`BulletPointSlide(id: "goals", ...)`), or its [Playthrough]
+  /// throws an [ArgumentError].
+  String get id => _id ?? "$runtimeType";
 
   /// The heading this slide shows in the deck's heading row
   /// ([SlideFrame.titled]), or null for a slide without one.
