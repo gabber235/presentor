@@ -165,10 +165,10 @@ void main() {
       var built = 0;
       final counting = CountingChoreographer();
       AnimationHarness((ref) sync* {
-        yield* ref.loop(() {
+        yield* ref.loop("count", () {
           built++;
           return counting;
-        }, times: 3);
+        }, 3);
       }).run(100.ms);
 
       expect(
@@ -186,10 +186,10 @@ void main() {
     test("plays a script again for every round", () {
       final value = Signal.constant(0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.loopScript(() sync* {
+        yield* ref.loopScript("count", () sync* {
           ref.update(value, (old) => old + 1);
           yield* ref.waitFor(10.ms);
-        }, times: 4);
+        }, 4);
       })..run(100.ms);
 
       expect(

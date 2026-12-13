@@ -550,12 +550,12 @@ void main() {
       test("a thread may start threads of its own", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield ref.loopScript(() sync* {
-            yield ref.loopScript(() sync* {
+          yield ref.loopScript("outer", () sync* {
+            yield ref.loopScript("inner", () sync* {
               yield TestPerformerFactory([TestFramePerformer(signal, 7)]);
-            }, times: 1);
+            }, 1);
             yield* ref.waitFor(10.ms);
-          }, times: 3);
+          }, 3);
           yield* ref.waitForInput();
         });
         ref = AnimationRef(

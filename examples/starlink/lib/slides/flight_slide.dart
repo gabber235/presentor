@@ -111,9 +111,9 @@ class FlightSlide extends Slide {
     // The house's whole path to the Internet stays lit while the rest
     // fades. The view keeps drifting towards the house, so the click lands right
     // in the next scene.
-    yield ref.loopScript(() sync* {
+    yield ref.loopScript("approach", () sync* {
       yield* ref(flightApproach(1, 14.seconds, curve: Curves.easeInOutSine));
-    }, times: 1);
+    }, 1);
     yield* ref.waitForInput();
   }
 
