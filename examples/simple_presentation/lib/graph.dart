@@ -57,60 +57,63 @@ class GraphDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref(
-      _graphProperties.visibility({
-        for (final node in [1, 2, 4, 5]) _nodes[node],
-        _message,
-      }),
-    );
+    yield* ref.stage("first_route", () sync* {
+      yield* ref(
+        _graphProperties.visibility({
+          for (final node in [1, 2, 4, 5]) _nodes[node],
+          _message,
+        }),
+      );
 
-    var currentIndex = -1;
-    final handle = ref.loop(() {
-      final possibleIndices = _nodes.length.indices
-          .where(
-            (index) =>
-                index != currentIndex &&
-                _graphProperties.isNodeVisible(ref, index),
-          )
-          .toList();
+      var currentIndex = -1;
+      final handle = ref.loop("message", () {
+        final possibleIndices = _nodes.length.indices
+            .where(
+              (index) =>
+                  index != currentIndex &&
+                  _graphProperties.isNodeVisible(ref, index),
+            )
+            .toList();
 
-      final connectedIndecies = possibleIndices.where((index) {
-        final edges = ref.read(_graphProperties.wiring).edgeLayout.edges;
-        return edges.contains((currentIndex, index)) ||
-            edges.contains((index, currentIndex));
-      }).toList();
+        final connectedIndecies = possibleIndices.where((index) {
+          final edges = ref.read(_graphProperties.wiring).edgeLayout.edges;
+          return edges.contains((currentIndex, index)) ||
+              edges.contains((index, currentIndex));
+        }).toList();
 
-      final nextIndex =
-          connectedIndecies.randomOrNull() ?? possibleIndices.randomOrNull();
-      if (nextIndex == null) {
+        final nextIndex =
+            connectedIndecies.randomOrNull() ?? possibleIndices.randomOrNull();
+        if (nextIndex == null) {
+          return _message.to(
+            const Place.align(Alignment.center),
+            1000.ms,
+            arc: true,
+          );
+        }
+        currentIndex = nextIndex;
+
         return _message.to(
-          const Place.align(Alignment.center),
+          Place.beside(_nodes[currentIndex]),
           1000.ms,
           arc: true,
         );
-      }
-      currentIndex = nextIndex;
+      });
 
-      return _message.to(
-        Place.beside(_nodes[currentIndex]),
-        1000.ms,
-        arc: true,
+      yield handle;
+    });
+
+    yield* ref.stage("second_route", () sync* {
+      yield* ref(
+        _graphProperties.visibility({
+          for (final node in [0, 2, 4, 5]) _nodes[node],
+          _message,
+        }),
       );
     });
 
-    yield handle;
-
-    yield* ref.waitForInput();
-    yield* ref(
-      _graphProperties.visibility({
-        for (final node in [0, 2, 4, 5]) _nodes[node],
-        _message,
-      }),
-    );
-
-    yield* ref.waitForInput();
-    yield* ref(_graphProperties.visibility({..._nodes, _message}));
-    yield* ref.waitForInput();
+    yield* ref.stage("every_node", () sync* {
+      yield* ref(_graphProperties.visibility({..._nodes, _message}));
+    });
   }
 }
 

@@ -46,20 +46,23 @@ class InteractiveViewerExample extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(_viewerSignal.scale(1.5, 800.milliseconds));
+    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("zoom_in", () sync* {
+      yield* ref(_viewerSignal.scale(1.5, 800.milliseconds));
+    });
 
-    yield* ref.waitForInput();
-    yield* ref(_viewerSignal.translate(600.milliseconds, x: 100, y: 50));
+    yield* ref.stage("pan", () sync* {
+      yield* ref(_viewerSignal.translate(600.milliseconds, x: 100, y: 50));
+    });
 
-    yield* ref.waitForInput();
-    yield* ref(
-      _viewerSignal
-          .scale(2.0, 500.milliseconds)
-          .scaleTo(1.0, duration: 500.milliseconds),
-    );
+    yield* ref.stage("bounce", () sync* {
+      yield* ref(
+        _viewerSignal
+            .scale(2.0, 500.milliseconds)
+            .scaleTo(1.0, duration: 500.milliseconds),
+      );
+    });
 
-    yield* ref.waitForInput();
     yield* ref(_viewerSignal(Matrix4.identity(), 1.seconds));
   }
 }

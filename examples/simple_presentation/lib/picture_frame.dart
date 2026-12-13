@@ -15,30 +15,30 @@ class PictureFrameDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("start", () sync* {});
 
-    yield* ref.all([
-      pictureFrameProperties(1, 1800.ms),
-      pictureFrameProperties.interactiveViewers[1]
-          .transform(
-            Matrix4Transform().scale(1.2).rotate(0.05),
-            800.ms,
-            curve: Curves.easeOutCubic,
-          )
-          .delayed(1600.ms),
-    ]);
+    yield* ref.stage("second_frame", () sync* {
+      yield* ref.all([
+        pictureFrameProperties(1, 1800.ms),
+        pictureFrameProperties.interactiveViewers[1]
+            .transform(
+              Matrix4Transform().scale(1.2).rotate(0.05),
+              800.ms,
+              curve: Curves.easeOutCubic,
+            )
+            .delayed(1600.ms),
+      ]);
+    });
 
-    yield* ref.waitForInput();
+    yield* ref.stage("rounded", () sync* {
+      yield* ref(pictureFrameProperties(2, 1800.ms, maxOuterRadius: 32.0));
+    });
 
-    yield* ref(pictureFrameProperties(2, 1800.ms, maxOuterRadius: 32.0));
-
-    yield* ref.waitForInput();
-
-    yield* ref(
-      pictureFrameProperties(0, 3000.ms, curve: Curves.easeInOutQuart),
-    );
-
-    yield* ref.waitForInput();
+    yield* ref.stage("back", () sync* {
+      yield* ref(
+        pictureFrameProperties(0, 3000.ms, curve: Curves.easeInOutQuart),
+      );
+    });
   }
 }
 

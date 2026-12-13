@@ -17,26 +17,27 @@ class Staggered extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref.stagger(
-      translations.map(
-        (translation) => translation
-            .translate(500.ms, y: -200)
-            .translateTo(y: 200, duration: 1000.ms)
-            .translateTo(y: 0, duration: 500.ms),
-      ),
-    );
-    yield* ref.stagger(
-      translations.map(
-        (translation) => translation
-            .scale(0.8, 200.ms)
-            .scaleTo(1.2)
-            .scaleTo(0.95)
-            .scaleTo(1),
-      ),
-      stagger: 20.ms,
-    );
-    yield* ref.waitForInput();
+    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("rise", () sync* {
+      yield* ref.stagger(
+        translations.map(
+          (translation) => translation
+              .translate(500.ms, y: -200)
+              .translateTo(y: 200, duration: 1000.ms)
+              .translateTo(y: 0, duration: 500.ms),
+        ),
+      );
+      yield* ref.stagger(
+        translations.map(
+          (translation) => translation
+              .scale(0.8, 200.ms)
+              .scaleTo(1.2)
+              .scaleTo(0.95)
+              .scaleTo(1),
+        ),
+        stagger: 20.ms,
+      );
+    });
   }
 }
 

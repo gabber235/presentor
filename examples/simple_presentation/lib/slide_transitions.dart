@@ -38,29 +38,33 @@ class SlideTransitionsDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("start", () sync* {});
 
-    yield* ref(_title.slideIn(400.ms, from: Edge.top, distance: 20));
-    yield* ref.waitFor(200.ms);
+    yield* ref.stage("titles", () sync* {
+      yield* ref(_title.slideIn(400.ms, from: Edge.top, distance: 20));
+      yield* ref.waitFor(200.ms);
 
-    yield* ref(_subtitle.slideIn(400.ms, from: Edge.bottom, distance: 20));
-    yield* ref.waitForInput();
+      yield* ref(_subtitle.slideIn(400.ms, from: Edge.bottom, distance: 20));
+    });
 
-    yield* ref.stagger([
-      _leftBox.slideIn(300.ms, from: Edge.left, distance: 30),
-      _rightBox.slideIn(300.ms, from: Edge.right, distance: 30),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("side_boxes", () sync* {
+      yield* ref.stagger([
+        _leftBox.slideIn(300.ms, from: Edge.left, distance: 30),
+        _rightBox.slideIn(300.ms, from: Edge.right, distance: 30),
+      ]);
+    });
 
-    yield* ref(_centerBox.slideIn(500.ms, from: Edge.bottom, distance: 40));
-    yield* ref.waitForInput();
+    yield* ref.stage("center_box", () sync* {
+      yield* ref(_centerBox.slideIn(500.ms, from: Edge.bottom, distance: 40));
+    });
 
-    yield* ref.all([
-      _leftBox.slideOut(300.ms, to: Edge.left, distance: 50),
-      _rightBox.slideOut(300.ms, to: Edge.right, distance: 50),
-      _centerBox.slideOut(300.ms, to: Edge.top, distance: 50),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("slide_out", () sync* {
+      yield* ref.all([
+        _leftBox.slideOut(300.ms, to: Edge.left, distance: 50),
+        _rightBox.slideOut(300.ms, to: Edge.right, distance: 50),
+        _centerBox.slideOut(300.ms, to: Edge.top, distance: 50),
+      ]);
+    });
   }
 }
 
