@@ -38,27 +38,27 @@ class SlideTransitionsDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("start", (ref) sync* {});
 
-    yield* ref.stage("titles", () sync* {
+    yield* ref.stage("titles", (ref) sync* {
       yield* ref(_title.slideIn(400.ms, from: Edge.top, distance: 20));
       yield* ref.waitFor(200.ms);
 
       yield* ref(_subtitle.slideIn(400.ms, from: Edge.bottom, distance: 20));
     });
 
-    yield* ref.stage("side_boxes", () sync* {
+    yield* ref.stage("side_boxes", (ref) sync* {
       yield* ref.stagger([
         _leftBox.slideIn(300.ms, from: Edge.left, distance: 30),
         _rightBox.slideIn(300.ms, from: Edge.right, distance: 30),
       ]);
     });
 
-    yield* ref.stage("center_box", () sync* {
+    yield* ref.stage("center_box", (ref) sync* {
       yield* ref(_centerBox.slideIn(500.ms, from: Edge.bottom, distance: 40));
     });
 
-    yield* ref.stage("slide_out", () sync* {
+    yield* ref.stage("slide_out", (ref) sync* {
       yield* ref.all([
         _leftBox.slideOut(300.ms, to: Edge.left, distance: 50),
         _rightBox.slideOut(300.ms, to: Edge.right, distance: 50),

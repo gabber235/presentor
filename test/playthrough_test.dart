@@ -20,7 +20,7 @@ final _dice = Signal.constant(0, debugLabel: "dice");
 
 /// Raises the height to 10 and waits, then to 20 while it leaves.
 Iterable<Performer> _raise(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_height(10, 500.ms));
   });
   yield* ref(_height(20, 500.ms));
@@ -28,19 +28,19 @@ Iterable<Performer> _raise(AnimationRef ref) sync* {
 
 /// Adds 5 to whatever height the chapter before left, in two stages.
 Iterable<Performer> _raiseFurther(AnimationRef ref) sync* {
-  yield* ref.stage("higher_still", () sync* {
+  yield* ref.stage("higher_still", (ref) sync* {
     ref.say("Higher still.");
     yield* ref(_height(ref.read(_height) + 5, 300.ms));
   });
-  yield* ref.stage("two", () sync* {
+  yield* ref.stage("two", (ref) sync* {
     yield* ref(_height(ref.read(_height) + 5, 300.ms));
   });
 }
 
 /// Counts a round every 100 ms next to a script that takes 450 ms.
 Iterable<Performer> _counts(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
-    yield ref.loopScript("round", () sync* {
+  yield* ref.stage("one", (ref) sync* {
+    yield ref.loopScript("round", (ref) sync* {
       yield* ref.waitFor(100.ms);
       ref.update(_rounds, (rounds) => rounds + 1);
     });
@@ -49,13 +49,13 @@ Iterable<Performer> _counts(AnimationRef ref) sync* {
 }
 
 Iterable<Performer> _rolls(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     ref.set(_dice, random.nextInt(1 << 30));
   });
 }
 
 Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {});
+  yield* ref.stage("one", (ref) sync* {});
 }
 
 extension on Presentor {

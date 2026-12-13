@@ -51,7 +51,7 @@ class BackOnThePlaneSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     double now() => ref.read(reconfigTime);
-    yield* ref.stage("back_on_board", () sync* {
+    yield* ref.stage("back_on_board", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "So, back on that Korean Air flight. Now you can picture what's happening to your packets up there.",
@@ -95,7 +95,7 @@ class BackOnThePlaneSlide extends Slide {
       );
     });
 
-    yield* ref.stage("video_call", () sync* {
+    yield* ref.stage("video_call", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "And if your video call stutters every 15 seconds, now you know why.",
@@ -129,7 +129,7 @@ class BackOnThePlaneSlide extends Slide {
       ref.set(reconfigCourse, _lingering);
     });
 
-    yield* ref.stage("thanks", () sync* {
+    yield* ref.stage("thanks", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say("Thank you. Any questions?");
 

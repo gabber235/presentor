@@ -232,7 +232,7 @@ class ReconfigurationSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     final queue = reconfigQueue;
     double now() => ref.read(reconfigTime);
-    yield* ref.stage("dips", () sync* {
+    yield* ref.stage("dips", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Remember those dips from the earlier studies? Every 15 seconds, the speed fell off a cliff. We haven't explained those yet.",
@@ -255,7 +255,7 @@ class ReconfigurationSlide extends Slide {
       );
     });
 
-    yield* ref.stage("reconfigures", () sync* {
+    yield* ref.stage("reconfigures", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Here's why. Every 15 seconds, Starlink reconfigures its entire network. All over the world, at the exact same moment.",
@@ -274,7 +274,7 @@ class ReconfigurationSlide extends Slide {
       );
     });
 
-    yield* ref.stage("clock", () sync* {
+    yield* ref.stage("clock", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say("Always at 12, 27, 42, and 57 seconds past the minute.");
 
@@ -313,7 +313,7 @@ class ReconfigurationSlide extends Slide {
       yield* ref.waitUntil(() => reconfigClockShows(ref, _swept));
     });
 
-    yield* ref.stage("drop_out", () sync* {
+    yield* ref.stage("drop_out", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "So say we've got our wide tap. The clock hits 12 seconds, and the connection just drops out for about 50 milliseconds.",
@@ -358,7 +358,7 @@ class ReconfigurationSlide extends Slide {
       yield* ref(reconfigBreakNote(1, 500.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("new_level", () sync* {
+    yield* ref.stage("new_level", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And when it comes back, it's at a different level, often a quarter of the top speed higher or lower than before.",
@@ -379,7 +379,7 @@ class ReconfigurationSlide extends Slide {
       yield* ref(reconfigBracket(1, 800.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("either_way", () sync* {
+    yield* ref.stage("either_way", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And this happens whether you switch satellites or not. It looks exactly the same either way.",
@@ -390,7 +390,7 @@ class ReconfigurationSlide extends Slide {
       yield* ref(reconfigSame(1, 2200.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("first_answer", () sync* {
+    yield* ref.stage("first_answer", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "So those are the dips. Four times a minute, you lose the tap you worked for. And that answers our first question.",

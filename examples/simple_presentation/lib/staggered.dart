@@ -17,8 +17,8 @@ class Staggered extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
-    yield* ref.stage("rise", () sync* {
+    yield* ref.stage("start", (ref) sync* {});
+    yield* ref.stage("rise", (ref) sync* {
       yield* ref.stagger(
         translations.map(
           (translation) => translation

@@ -33,7 +33,7 @@ class _Chapter extends Slide {
 /// Brings the drum on stage and starts its clock, then rests for 2 seconds
 /// before it waits.
 Iterable<Performer> _drumEnters(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_drum.fadeIn(duration: Duration.zero));
     ref.set(_clock.speed, 1.0);
     yield* ref.waitFor(2.seconds);
@@ -41,13 +41,13 @@ Iterable<Performer> _drumEnters(AnimationRef ref) sync* {
 }
 
 Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref.waitFor(2.seconds);
   });
 }
 
 Iterable<Performer> _drumLeaves(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_drum.leave(duration: Duration.zero));
     yield* ref.waitFor(2.seconds);
   });
@@ -158,7 +158,7 @@ void main() {
       signals: Signals(),
       slides: [
         _Chapter((ref) sync* {
-          yield* ref.stage("one", () sync* {
+          yield* ref.stage("one", (ref) sync* {
             yield* ref(prop.fadeIn(duration: 100.ms));
             yield* ref(prop.leave(duration: 100.ms));
             ref.set(_tempo, 7.0);

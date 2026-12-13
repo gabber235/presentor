@@ -15,14 +15,14 @@ double _ideal(Duration time) =>
 
 /// Three steps in one choreography.
 Iterable<Performer> _chained(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_x(1, _step, curve: Curves.linear).to(2).to(3));
   });
 }
 
 /// Three steps on lines of their own.
 Iterable<Performer> _separate(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_x(1, _step, curve: Curves.linear));
     yield* ref(_x(2, _step, curve: Curves.linear));
     yield* ref(_x(3, _step, curve: Curves.linear));
@@ -31,7 +31,7 @@ Iterable<Performer> _separate(AnimationRef ref) sync* {
 
 /// Three steps with instant sets of another signal between them.
 Iterable<Performer> _withSets(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_x(1, _step, curve: Curves.linear));
     yield* ref(_y.set(1));
     yield* ref(_y.set(2));
@@ -115,7 +115,7 @@ void main() {
   test("a loop of steps that take no time does not hold up a tick", () {
     final counting = _CountingSet();
     AnimationHarness((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield ref.loop("count", () => counting);
       });
     }).tick();
@@ -129,7 +129,7 @@ void main() {
 
   test("bare frames a script yields still take one frame each", () {
     final harness = AnimationHarness((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         for (var frame = 1; frame <= 3; frame++) {
           yield SignalFrame.constant(_x, frame.toDouble());
         }

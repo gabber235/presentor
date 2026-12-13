@@ -7,10 +7,10 @@ final _step = Signal.constant(0, debugLabel: "step");
 
 /// Two stages, each showing its step.
 Iterable<Performer> _twoStages(AnimationRef ref) sync* {
-  yield* ref.stage("first", () sync* {
+  yield* ref.stage("first", (ref) sync* {
     ref.set(_step, 1);
   });
-  yield* ref.stage("second", () sync* {
+  yield* ref.stage("second", (ref) sync* {
     ref.set(_step, 2);
   });
 }
@@ -19,17 +19,17 @@ Iterable<Performer> _twoStages(AnimationRef ref) sync* {
 /// stage but only reached after it.
 Iterable<Performer> _withLateStages(AnimationRef ref) sync* {
   final later = _laterStages(ref);
-  yield* ref.stage("first", () sync* {
+  yield* ref.stage("first", (ref) sync* {
     ref.set(_step, 1);
   });
   yield* later;
 }
 
 Iterable<Performer> _laterStages(AnimationRef ref) sync* {
-  yield* ref.stage("second", () sync* {
+  yield* ref.stage("second", (ref) sync* {
     ref.set(_step, 2);
   });
-  yield* ref.stage("third", () sync* {
+  yield* ref.stage("third", (ref) sync* {
     ref.set(_step, 3);
   });
 }

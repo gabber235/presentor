@@ -15,9 +15,9 @@ class PictureFrameDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("start", (ref) sync* {});
 
-    yield* ref.stage("second_frame", () sync* {
+    yield* ref.stage("second_frame", (ref) sync* {
       yield* ref.all([
         pictureFrameProperties(1, 1800.ms),
         pictureFrameProperties.interactiveViewers[1]
@@ -30,11 +30,11 @@ class PictureFrameDemo extends Slide {
       ]);
     });
 
-    yield* ref.stage("rounded", () sync* {
+    yield* ref.stage("rounded", (ref) sync* {
       yield* ref(pictureFrameProperties(2, 1800.ms, maxOuterRadius: 32.0));
     });
 
-    yield* ref.stage("back", () sync* {
+    yield* ref.stage("back", (ref) sync* {
       yield* ref(
         pictureFrameProperties(0, 3000.ms, curve: Curves.easeInOutQuart),
       );

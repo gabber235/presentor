@@ -70,7 +70,7 @@ class TimestampSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     late final LoopPerformerFactory drift;
-    yield* ref.stage("both_ends", () sync* {
+    yield* ref.stage("both_ends", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "The problem is, Starlink is a black box. We can't look inside. But the authors do control both ends: a computer behind the dish, and a server in the cloud.",
@@ -90,7 +90,7 @@ class TimestampSlide extends Slide {
       yield* ref(probeStream(0.35, 1200.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("leaves", () sync* {
+    yield* ref.stage("leaves", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say("So every packet gets a timestamp when it leaves,");
 
@@ -104,13 +104,13 @@ class TimestampSlide extends Slide {
       // The stamped packet drifts on towards Starlink until the next click.
       drift = ref.loopScript(
         "drift",
-        () => ref(probeHeroOut(0.85, 7.seconds, curve: Curves.linear)),
+        (ref) => ref(probeHeroOut(0.85, 7.seconds, curve: Curves.linear)),
         times: 1,
       );
       yield drift;
     });
 
-    yield* ref.stage("arrives", () sync* {
+    yield* ref.stage("arrives", (ref) sync* {
       ref.plan(const Duration(seconds: 7));
       ref.say(
         "and another one when it arrives. The difference between the two is the delay.",
@@ -124,7 +124,7 @@ class TimestampSlide extends Slide {
       yield* ref(probeBracket(1, 800.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("arrivals", () sync* {
+    yield* ref.stage("arrivals", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say(
         "At the server, we line the packets up as they come in, one after another. And see those gaps? Some packets never show up at all. Those are the ones that got lost.",
@@ -145,7 +145,7 @@ class TimestampSlide extends Slide {
       );
     });
 
-    yield* ref.stage("queue_level", () sync* {
+    yield* ref.stage("queue_level", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "Now if you count how many packets went in, and how many came out or got lost, you know how full the queue is at any moment.",
@@ -156,7 +156,7 @@ class TimestampSlide extends Slide {
       yield* ref(probeOpen(1, 1.seconds, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("chart", () sync* {
+    yield* ref.stage("chart", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say(
         "Put all of that together, and you get a chart like this: how full the queue is, moment by moment.",
@@ -167,7 +167,7 @@ class TimestampSlide extends Slide {
       yield* ref(probeChart(1, 1200.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("three_dishes", () sync* {
+    yield* ref.stage("three_dishes", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "They did this from three dishes, one in Munich and one on each U.S. coast, and ended up with about 400 gigabytes of packet traces.",

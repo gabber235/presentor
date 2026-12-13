@@ -24,8 +24,8 @@ void main() {
           signals: Signals(),
           slides: [
             ScriptSlide((ref) sync* {
-              yield* ref.stage("one", () sync* {});
-              yield* ref.stage("two", () sync* {});
+              yield* ref.stage("one", (ref) sync* {});
+              yield* ref.stage("two", (ref) sync* {});
             }),
           ],
         )..tick(Duration.zero);
@@ -357,7 +357,7 @@ void main() {
                 signals: signals,
                 slides: [
                   ScriptSlide((ref) sync* {
-                    yield* ref.stage("one", () sync* {});
+                    yield* ref.stage("one", (ref) sync* {});
                     yield* ref(value(1, 100.ms));
                   }),
                   TestSlide("Next Slide"),
@@ -546,15 +546,15 @@ void main() {
           signals: signals,
           slides: [
             ScriptSlide(id: "progress", (ref) sync* {
-              yield* ref.stage("one", () sync* {
+              yield* ref.stage("one", (ref) sync* {
                 yield* ref(progress(1, Duration.zero));
               });
-              yield* ref.stage("two", () sync* {
+              yield* ref.stage("two", (ref) sync* {
                 yield* ref(progress(2, Duration.zero));
               });
             }),
             ScriptSlide(id: "after", (ref) sync* {
-              yield* ref.stage("one", () sync* {});
+              yield* ref.stage("one", (ref) sync* {});
             }),
           ],
         )..tick(16.ms);
@@ -806,7 +806,7 @@ class WaitingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 
   @override

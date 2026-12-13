@@ -62,7 +62,7 @@ void main() {
     group("Branches played with $name", () {
       test("a timed sibling that ends does not step frames twice", () {
         final harness = AnimationHarness((ref) sync* {
-          yield* ref.stage("one", () sync* {
+          yield* ref.stage("one", (ref) sync* {
             yield* together(ref, [
               Choreographer.wait(45.ms),
               const _Frames(20),
@@ -81,7 +81,7 @@ void main() {
 
       test("a wait that another thread ends does not step frames twice", () {
         final harness = AnimationHarness((ref) sync* {
-          yield* ref.stage("one", () sync* {
+          yield* ref.stage("one", (ref) sync* {
             // A thread next to the script raises the flag after 50 ms, in
             // its turn after the script's.
             yield SequencePerformerFactory(

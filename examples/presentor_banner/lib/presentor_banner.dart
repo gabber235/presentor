@@ -46,7 +46,7 @@ class BannerSlide extends Slide {
     for (final (index, end) in Acts.stageEnds.indexed) {
       final length = Duration(microseconds: ((end - start) * 1e6).round());
       final (name, say) = _acts[index];
-      yield* ref.stage(name, () sync* {
+      yield* ref.stage(name, (ref) sync* {
         ref
           ..plan(length)
           ..say(say);

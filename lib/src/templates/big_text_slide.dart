@@ -77,7 +77,7 @@ class BigTextSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) => ref.stage(
     "statement",
-    () =>
+    (ref) =>
         ref(statement.type(text, typingDuration, curve: typingCurve, span: 4)),
   );
 

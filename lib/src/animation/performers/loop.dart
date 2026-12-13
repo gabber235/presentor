@@ -13,12 +13,13 @@ extension LoopPerformerExtension on AnimationRef {
   /// example with a new random value. Each round plays in a scope of its
   /// own, the loop's name and the round counted from 1, such as
   /// `Launch/liftoff/pulse#3`, so a [Beat] in it has a key per round
-  /// ([Timing]) and the rounds are not duplicates of one another.
+  /// ([Timing]) and the rounds are not duplicates of one another. [name]
+  /// must be a valid name ([Animator.checkName]).
   LoopPerformerFactory loop(
     String name,
     Choreographer Function() build, {
     int? times,
-  }) => _loop(name, times, () => build().generate(this));
+  }) => _loop(name, times, (round) => build().generate(round));
 
   /// The loop [name]: plays the animation script [script] returns, [times]
   /// times, or forever without [times].
@@ -27,70 +28,24 @@ extension LoopPerformerExtension on AnimationRef {
   /// plays as one: a factory it yields, such as another loop, starts its
   /// own thread and the round plays on. Cancelling the loop stops its
   /// rounds; what they started plays on to its end. Each round plays in a
-  /// scope of its own, as in [loop].
+  /// scope of its own, as in [loop]: [script] gets a ref in it.
+  ///
+  /// ```dart
+  /// yield ref.loopScript("orbit", (ref) sync* {
+  ///   yield* ref.beat("lap", 2.seconds, (time) => ship.circle(time));
+  /// });
+  /// ```
   LoopPerformerFactory loopScript(
     String name,
-    Iterable<Performer> Function() script, {
+    AnimationGenerator script, {
     int? times,
-  }) => _loop(name, times, () => _ScriptRound(script()));
+  }) => _loop(name, times, (round) => _ScriptRound(script(round)));
 
   LoopPerformerFactory _loop(
     String name,
     int? times,
-    Performer Function() round,
-  ) {
-    final parent = animator.scope;
-    var count = 0;
-    return LoopPerformerFactory(
-      performerFactory: () {
-        count++;
-        final scope = parent == null
-            ? null
-            : Animator.scopedName(parent, "$name#$count");
-        return _ScopedRound(animator, scope, animator.inScope(scope, round));
-      },
-      times: times ?? _forever,
-    );
-  }
-}
-
-/// A round of a named loop, whose every step plays in its [scope].
-class _ScopedRound extends PerformerFactory {
-  const _ScopedRound(this.animator, this.scope, this.round);
-
-  final Animator animator;
-  final String? scope;
-  final Performer round;
-
-  @override
-  Iterator<Performer> get iterator =>
-      _ScopedSteps(animator, scope, round.performers.iterator);
-}
-
-class _ScopedSteps implements TimedPerformer {
-  _ScopedSteps(this.animator, this.scope, this.steps);
-
-  final Animator animator;
-  final String? scope;
-  final Iterator<Performer> steps;
-
-  @override
-  Performer get current => steps.current;
-
-  @override
-  Duration? get finishedAt {
-    final steps = this.steps;
-    return steps is TimedPerformer ? steps.finishedAt : null;
-  }
-
-  @override
-  void startAt(Duration start) {
-    final steps = this.steps;
-    if (steps is TimedPerformer) steps.startAt(start);
-  }
-
-  @override
-  bool moveNext() => animator.inScope(scope, steps.moveNext);
+    Performer Function(AnimationRef round) round,
+  ) => LoopPerformerFactory.named(this, name, round, times: times);
 }
 
 /// One round of a [LoopPerformerExtension.loopScript]: the performers of
@@ -112,6 +67,30 @@ final _forever = double.maxFinite.toInt();
 class LoopPerformerFactory extends PerformerFactory {
   /// Creates a loop of [times] rounds.
   const LoopPerformerFactory({required this.performerFactory, this.times = 1});
+
+  /// The loop [name] in the scope of [ref]: [times] rounds, or forever
+  /// without [times], each made by [round], given a ref in the round's own
+  /// scope, the loop's name and the round counted from 1, such as
+  /// `Launch/liftoff/pulse#3` ([AnimationRef.scope]).
+  ///
+  /// Throws an [ArgumentError] when [name] cannot be part of a key
+  /// ([Animator.checkName]).
+  factory LoopPerformerFactory.named(
+    AnimationRef ref,
+    String name,
+    Performer Function(AnimationRef round) round, {
+    int? times,
+  }) {
+    Animator.checkName(name, "loop name");
+    var count = 0;
+    return LoopPerformerFactory(
+      performerFactory: () {
+        count++;
+        return round(ref.inScope(ref.keyOf("$name#$count")));
+      },
+      times: times ?? _forever,
+    );
+  }
 
   /// Makes the performer of each round.
   final Performer Function() performerFactory;

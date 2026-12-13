@@ -41,7 +41,7 @@ class _Enters extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(actor.fadeIn(duration: Duration.zero));
       yield* ref.waitFor(1.seconds);
     });

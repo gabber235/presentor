@@ -14,15 +14,15 @@ class _NarratedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("frame_starts_left", () sync* {
+    yield* ref.stage("frame_starts_left", (ref) sync* {
       ref
         ..say("A frame starts at the left computer.")
         ..set(_step, 1);
     });
 
-    yield* ref.stage("two", () sync* {});
+    yield* ref.stage("two", (ref) sync* {});
 
-    yield* ref.stage("switch_reads_mac", () sync* {
+    yield* ref.stage("switch_reads_mac", (ref) sync* {
       ref.set(_step, 2);
       yield* ref.waitFor(500.ms);
       ref
@@ -48,13 +48,13 @@ void main() {
   test("each stage says which labelled signals it moves", () {
     final packets = Signal.list(3, (_) => 0.0, label: "packet");
     final slide = _ScriptedSlide((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         ref.set(_step, 1);
       });
 
-      yield* ref.stage("two", () sync* {});
+      yield* ref.stage("two", (ref) sync* {});
 
-      yield* ref.stage("three", () sync* {
+      yield* ref.stage("three", (ref) sync* {
         for (final packet in packets) {
           yield* ref(packet(1.0, 200.ms));
         }
@@ -122,11 +122,11 @@ void main() {
 
   test("each step has the time planned for it in its script", () {
     final slide = _ScriptedSlide((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         ref.plan(30.seconds);
       });
-      yield* ref.stage("two", () sync* {});
-      yield* ref.stage("three", () sync* {
+      yield* ref.stage("two", (ref) sync* {});
+      yield* ref.stage("three", (ref) sync* {
         ref.plan(1.minutes);
       });
     });

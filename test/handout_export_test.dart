@@ -18,7 +18,7 @@ class _ThreeStageSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     for (final label in ["one", "two", "three"]) {
-      yield* ref.stage(label, () sync* {
+      yield* ref.stage(label, (ref) sync* {
         ref.set(_step, label);
       });
     }
@@ -35,7 +35,7 @@ class _TextSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -48,8 +48,8 @@ class _BrokenSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
-    yield* ref.stage("two", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
+    yield* ref.stage("two", (ref) sync* {});
   }
 }
 
@@ -66,7 +66,7 @@ class _WebSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 

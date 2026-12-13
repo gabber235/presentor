@@ -30,7 +30,7 @@ class _Chapter extends Slide {
 
 /// Brings both actors on and starts both clocks.
 Iterable<Performer> _enters(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(
       [
         _chart.fadeIn(duration: Duration.zero),
@@ -45,7 +45,7 @@ Iterable<Performer> _enters(AnimationRef ref) sync* {
 
 /// Clears the stage without naming anything on it.
 Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref.leaveOthers(const [], duration: 500.ms);
   });
 }

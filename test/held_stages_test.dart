@@ -21,24 +21,24 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 /// keep running through every stage after it; the second stage waits until
 /// the clock shows 2 seconds.
 Iterable<Performer> _runs(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 1.0);
-    yield ref.loopScript("round", () sync* {
+    yield ref.loopScript("round", (ref) sync* {
       yield* ref.waitFor(100.ms);
       ref.update(_rounds, (rounds) => rounds + 1);
     });
     yield* ref.waitFor(500.ms);
   });
-  yield* ref.stage("two", () sync* {
+  yield* ref.stage("two", (ref) sync* {
     yield* ref.waitUntil(() => ref.read(_clock) >= 2);
   });
-  yield* ref.stage("three", () sync* {
+  yield* ref.stage("three", (ref) sync* {
     yield* ref.waitFor(300.ms);
   });
 }
 
 Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {});
+  yield* ref.stage("one", (ref) sync* {});
 }
 
 const _slides = [_Chapter(_runs, id: "runs"), _Chapter(_rests, id: "rests")];

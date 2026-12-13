@@ -400,7 +400,7 @@ void main() {
       final list = _list(2);
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref.stage("one", () sync* {
+              yield* ref.stage("one", (ref) sync* {
                 yield* ref(list.visibility([0], 1.seconds));
               });
               yield* ref(list.visibility([0, 1], 1.seconds));
@@ -451,7 +451,7 @@ void main() {
       final list = _list(2);
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref.stage("one", () sync* {
+              yield* ref.stage("one", (ref) sync* {
                 yield* ref(list.visibility([0], 1.seconds));
                 ref.set(list.items[1].room.share, 1.0);
               });
@@ -476,7 +476,7 @@ void main() {
       final there = 1.seconds * Spring.there;
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref.stage("one", () sync* {
+              yield* ref.stage("one", (ref) sync* {
                 yield* ref(list.visibility([0], 1.seconds));
               });
               yield* ref(list.visibility([0, 1], 1.seconds));
@@ -520,7 +520,7 @@ void main() {
     test("show opens and closes room like visibility", () {
       final list = _list(3);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield* ref(
             list.show(visible: [0, 1], spotlight: [1], duration: 600.ms),
           );
@@ -553,7 +553,7 @@ void main() {
         (ref) => ref.revealEach(
           row,
           order: [0, 2, 1],
-          then: (index) sync* {
+          then: (ref, index) sync* {
             played.add(index);
           },
         ),

@@ -57,7 +57,7 @@ class GraphDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("first_route", () sync* {
+    yield* ref.stage("first_route", (ref) sync* {
       yield* ref(
         _graphProperties.visibility({
           for (final node in [1, 2, 4, 5]) _nodes[node],
@@ -102,7 +102,7 @@ class GraphDemo extends Slide {
       yield handle;
     });
 
-    yield* ref.stage("second_route", () sync* {
+    yield* ref.stage("second_route", (ref) sync* {
       yield* ref(
         _graphProperties.visibility({
           for (final node in [0, 2, 4, 5]) _nodes[node],
@@ -111,7 +111,7 @@ class GraphDemo extends Slide {
       );
     });
 
-    yield* ref.stage("every_node", () sync* {
+    yield* ref.stage("every_node", (ref) sync* {
       yield* ref(_graphProperties.visibility({..._nodes, _message}));
     });
   }

@@ -34,7 +34,8 @@ class Playthrough {
   ///
   /// Throws an [ArgumentError] when two of [slides] have the same
   /// [Slide.id], such as two slides of one class without an id of their
-  /// own, since their stages, beats and marks would share their keys.
+  /// own, since their stages, beats and marks would share their keys, and
+  /// when a slide's id cannot be part of a key ([Animator.checkName]).
   Playthrough(
     this.slides, {
     Map<String, Object?> knobs = const {},
@@ -69,6 +70,7 @@ class Playthrough {
   static void _checkIds(List<Slide> slides) {
     final first = <String, int>{};
     for (final (index, slide) in slides.indexed) {
+      Animator.checkName(slide.id, "slide id");
       final earlier = first.putIfAbsent(slide.id, () => index);
       if (earlier == index) continue;
       final type = slide.runtimeType;

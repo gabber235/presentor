@@ -46,16 +46,16 @@ class InteractiveViewerExample extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
-    yield* ref.stage("zoom_in", () sync* {
+    yield* ref.stage("start", (ref) sync* {});
+    yield* ref.stage("zoom_in", (ref) sync* {
       yield* ref(_viewerSignal.scale(1.5, 800.milliseconds));
     });
 
-    yield* ref.stage("pan", () sync* {
+    yield* ref.stage("pan", (ref) sync* {
       yield* ref(_viewerSignal.translate(600.milliseconds, x: 100, y: 50));
     });
 
-    yield* ref.stage("bounce", () sync* {
+    yield* ref.stage("bounce", (ref) sync* {
       yield* ref(
         _viewerSignal
             .scale(2.0, 500.milliseconds)

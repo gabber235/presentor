@@ -59,8 +59,8 @@ class LineFocus {
 /// }
 /// """, debugLabel: "sum");
 ///
-/// yield* ref.stage("loop", () => ref(code.highlight(lines: [2, 3])));
-/// yield* ref.stage("sum", () sync* {
+/// yield* ref.stage("loop", (ref) => ref(code.highlight(lines: [2, 3])));
+/// yield* ref.stage("sum", (ref) sync* {
 ///   yield* ref(code.highlight(lines: []));
 ///   yield* ref(code.morph("final total = prices.sum;", 1.seconds));
 /// });

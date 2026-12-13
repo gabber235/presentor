@@ -382,7 +382,7 @@ class _AllottedQueue extends QueueActor {
 
   @override
   Iterable<Performer> behaviour(AnimationRef ref) sync* {
-    yield ref.loopScript("allot", () => _allot(ref));
+    yield ref.loopScript("allot", _allot);
     yield* super.behaviour(ref);
   }
 

@@ -48,7 +48,7 @@ class FlightSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("free_wifi", () sync* {
+    yield* ref.stage("free_wifi", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "Since September, Korean Air flights have been getting free Wi-Fi from Starlink.",
@@ -70,7 +70,7 @@ class FlightSlide extends Slide {
       ref.set(skyTime.speed, 0.0);
     });
 
-    yield* ref.stage("satellite", () sync* {
+    yield* ref.stage("satellite", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say("That Wi-Fi comes from a satellite about 500 kilometres up.");
 
@@ -83,7 +83,7 @@ class FlightSlide extends Slide {
       yield* ref(flightUplink(1, 600.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("ground_station", () sync* {
+    yield* ref.stage("ground_station", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "The satellite relays your traffic down to a ground station, and from there out to the Internet.",
@@ -93,7 +93,7 @@ class FlightSlide extends Slide {
       yield* ref(flightInternet(1, 600.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("subscribers", () sync* {
+    yield* ref.stage("subscribers", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "That same network serves over 13 million subscribers: homes, ships, and, starting this year, emergency links for Kepco, Korea's power company.",
@@ -110,7 +110,7 @@ class FlightSlide extends Slide {
       }
     });
 
-    yield* ref.stage("home_dishes", () sync* {
+    yield* ref.stage("home_dishes", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say(
         "The paper measured dishes at people's homes. It's the same network, just a different dish.",
@@ -120,7 +120,7 @@ class FlightSlide extends Slide {
       // The house's whole path to the Internet stays lit while the rest
       // fades. The view keeps drifting towards the house, so the click lands right
       // in the next scene.
-      yield ref.loopScript("approach", () sync* {
+      yield ref.loopScript("approach", (ref) sync* {
         yield* ref(flightApproach(1, 14.seconds, curve: Curves.easeInOutSine));
       }, times: 1);
     });

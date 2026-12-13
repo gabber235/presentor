@@ -11,13 +11,13 @@ class DerivedSignal extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("derive", () sync* {
+    yield* ref.stage("derive", (ref) sync* {
       ref.derive(derivedOpacity, (signals) {
         final value = signals.read(primaryOpacity);
         return 1.0 - value;
       });
     });
-    yield* ref.stage("fade", () sync* {
+    yield* ref.stage("fade", (ref) sync* {
       yield* ref(
         primaryOpacity(1, 1.seconds, curve: Curves.linear).to(0).to(1),
       );

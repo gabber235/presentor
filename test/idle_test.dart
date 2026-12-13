@@ -13,10 +13,10 @@ class _TwoStageSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_progress(1, 1.seconds, curve: Curves.linear));
     });
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("two", (ref) sync* {
       yield* ref(_progress(2, 1.seconds, curve: Curves.linear));
     });
   }
@@ -36,7 +36,7 @@ class _CountdownSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref.countdown(1.minutes, signal: _countdown);
     });
   }

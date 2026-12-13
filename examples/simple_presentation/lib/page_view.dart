@@ -14,19 +14,19 @@ class AnimatedPageViewDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("first_page", () sync* {});
+    yield* ref.stage("first_page", (ref) sync* {});
 
-    yield* ref.stage("second_page", () sync* {
+    yield* ref.stage("second_page", (ref) sync* {
       yield* ref(pageSignal(1, 1300.milliseconds));
     });
 
-    yield* ref.stage("bounce", () sync* {
+    yield* ref.stage("bounce", (ref) sync* {
       yield* ref(
         pageSignal(1.5, 750.milliseconds, curve: ElasticOutCurve(0.9)),
       );
     });
 
-    yield* ref.stage("third_page", () sync* {
+    yield* ref.stage("third_page", (ref) sync* {
       yield* ref(pageSignal(2, 600.milliseconds));
     });
   }

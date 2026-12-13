@@ -156,7 +156,7 @@ class BandwidthSlide extends Slide {
       ref.read(track).glide(at ?? now(), to, seconds: seconds, curve: curve),
     );
 
-    yield* ref.stage("gentle", () sync* {
+    yield* ref.stage("gentle", (ref) sync* {
       ref.plan(const Duration(seconds: 20));
       ref.say(
         "To explain it, let's picture the queue like this. Packets wait in line, and they leave through this tap. How wide the tap is open sets how fast the queue drains. If you send gently, say 50 megabits per second, everything flows straight through. The queue stays empty.",
@@ -178,7 +178,7 @@ class BandwidthSlide extends Slide {
       );
     });
 
-    yield* ref.stage("push_hard", () sync* {
+    yield* ref.stage("push_hard", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "But now we push hard, 500 megabits per second. At first, Starlink only gives you about 100, so the queue starts filling up.",
@@ -190,7 +190,7 @@ class BandwidthSlide extends Slide {
       yield* ref.waitUntil(() => down.isFull(ref));
     });
 
-    yield* ref.stage("tap_opens", () sync* {
+    yield* ref.stage("tap_opens", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "And here's the trick. If you keep that queue full, Starlink opens the tap. Within about 400 milliseconds, it's 3.4 times as wide.",
@@ -212,7 +212,7 @@ class BandwidthSlide extends Slide {
       );
     });
 
-    yield* ref.stage("uplink", () sync* {
+    yield* ref.stage("uplink", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "The uplink does the same thing. It climbs from about 30 megabits per second to about 60.",
@@ -236,7 +236,7 @@ class BandwidthSlide extends Slide {
       yield* ref(_focusWhileChanging(uploadTap, _ramp));
     });
 
-    yield* ref.stage("tap_closes", () sync* {
+    yield* ref.stage("tap_closes", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "And as soon as you stop sending, the tap closes again, within about 200 milliseconds. So that's our climb: it's the tap opening up.",

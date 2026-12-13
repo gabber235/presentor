@@ -28,14 +28,15 @@ extension BeatExtension on AnimationRef {
 /// comes after it starts on time. A move in [body] that takes longer plays
 /// on beside the script; threads and loops it starts keep steady time.
 ///
-/// Its key is its [name] in the scope it is made in, such as
-/// `Launch/liftoff/climb` in the stage `liftoff` of the slide `Launch`, or
-/// `Launch/liftoff/orbit#2/climb` in the second round of the named loop
-/// `orbit` ([LoopPerformerExtension.loop]). A [Timing] retimes it by that
-/// key; reaching the same key twice in one play throws a [StateError]. A
-/// beat made where there is no scope, such as in the behaviour of an
-/// actor or a loop without a name, has no key: it plays the times of its
-/// code and is not listed in [ScriptStep.beats].
+/// Its key is its [name] in the scope of the ref it is made with
+/// ([AnimationRef.scope]), such as `Launch/liftoff/climb` in the stage
+/// `liftoff` of the slide `Launch`, `Launch/liftoff/orbit#2/climb` in the
+/// second round of the named loop `orbit` ([LoopPerformerExtension.loop]),
+/// or `@queue/drop#4/fall` in the behaviour of the actor `queue`
+/// ([Actor.behaviour]). A [Timing] retimes it by that key; reaching the
+/// same key twice in one play throws a [StateError]. A beat made through a
+/// ref without a scope has no key: it plays the times of its code and is
+/// not listed in [ScriptStep.beats].
 ///
 /// [marks] name moments of the beat as a share of its length in code,
 /// such as `{"arrive": 0.42}`; their keys are the beat's key, `@` and the
@@ -54,6 +55,10 @@ extension BeatExtension on AnimationRef {
 class Beat extends Choreographer {
   /// Creates the beat [name] of [length] that plays [body].
   Beat(this.name, this.length, this.body, {this.marks = const {}}) {
+    Animator.checkName(name, "beat name");
+    for (final mark in marks.keys) {
+      Animator.checkName(mark, "mark name");
+    }
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, "length", "A beat must take time");
     }
@@ -62,7 +67,19 @@ class Beat extends Choreographer {
       throw ArgumentError.value(
         share,
         "marks",
-        'The mark "$mark" must lie inside its beat, between 0 and 1',
+        'The mark "$mark" of the beat "$name" must lie inside its beat, '
+            "between 0 and 1",
+      );
+    }
+    final byShare = <double, String>{};
+    for (final MapEntry(key: mark, value: share) in marks.entries) {
+      final other = byShare.putIfAbsent(share, () => mark);
+      if (other == mark) continue;
+      throw ArgumentError.value(
+        share,
+        "marks",
+        'The marks "$other" and "$mark" of the beat "$name" lie at the same '
+            "share; give each mark a moment of its own",
       );
     }
   }
@@ -80,14 +97,8 @@ class Beat extends Choreographer {
   final Map<String, double> marks;
 
   @override
-  BeatPerformerFactory generate(AnimationRef ref) {
-    final scope = ref.animator.scope;
-    return BeatPerformerFactory._(
-      ref,
-      this,
-      scope == null ? null : Animator.scopedName(scope, name),
-    );
-  }
+  BeatPerformerFactory generate(AnimationRef ref) =>
+      BeatPerformerFactory._(ref, this, ref.keyOf(name));
 }
 
 /// Plays a [Beat]. Made by [Beat.generate] and [BeatExtension.beat].
@@ -157,25 +168,29 @@ class _BeatSteps implements TimedPerformer {
       throw ArgumentError.value(length, key, "A beat must take time");
     }
 
-    final knots = <({double at, double share})>[];
+    final knots = <_Knot>[];
     final marks = <String, Duration>{};
     var bent = false;
     for (final MapEntry(key: mark, value: share) in beat.marks.entries) {
       final markKey = key == null ? null : "$key@$mark";
       final moved = markKey == null ? null : timing.marks[markKey];
-      final at = moved ?? length * share;
-      if (moved != null) {
-        bent = true;
-        if (moved <= Duration.zero || moved >= length) {
-          throw ArgumentError.value(
-            moved,
-            markKey,
-            "A mark must lie inside its beat of $length",
-          );
-        }
+      if (moved != null && (moved <= Duration.zero || moved >= length)) {
+        throw ArgumentError.value(
+          moved,
+          markKey,
+          'The mark "$mark" of the beat $key must lie inside its beat of '
+          "$length",
+        );
       }
+      bent |= moved != null;
+      final at = moved ?? length * share;
       if (markKey != null) marks[markKey] = at;
-      knots.add((at: at.inMicroseconds / length.inMicroseconds, share: share));
+      knots.add((
+        name: mark,
+        time: at,
+        at: at.inMicroseconds / length.inMicroseconds,
+        share: share,
+      ));
     }
     if (key != null) ref.animator.beginBeat(key, length: length, marks: marks);
 
@@ -225,8 +240,19 @@ class _BentSteps implements TimedPerformer {
   Duration _toBent(Duration moment) => _map(moment, bend.at);
   Duration _toSteady(Duration moment) => _map(moment, bend.inverse);
 
+  /// The step the body took, with the moment of every frame that knows it
+  /// ([FramePerformer.at]) back on the steady clock: the animator performs
+  /// it once the bent clock no longer plays.
   @override
-  Performer get current => steps.current;
+  Performer get current => _steady(steps.current);
+
+  Performer _steady(Performer step) => switch (step) {
+    FramePerformer(:final at?) => _SteadyFrame(step, _toSteady(at)),
+    MultiPerformer(:final performers) => MultiPerformer(
+      performers: [for (final performer in performers) _steady(performer)],
+    ),
+    _ => step,
+  };
 
   @override
   Duration? get finishedAt {
@@ -253,6 +279,24 @@ class _BentSteps implements TimedPerformer {
   }
 }
 
+/// A mark of a beat as the bend passes through it: its [name], its [time]
+/// from the beat's start, and both [time] ([at]) and its moment in code
+/// ([share]) as a share of the beat's length.
+typedef _Knot = ({String name, Duration time, double at, double share});
+
+/// A frame of a bent body, shown at its moment on the steady clock.
+class _SteadyFrame extends FramePerformer {
+  const _SteadyFrame(this.frame, this.at);
+
+  final FramePerformer frame;
+
+  @override
+  final Duration at;
+
+  @override
+  void apply(AnimationRef ref) => frame.apply(ref);
+}
+
 /// A monotone cubic from the clock of a beat to the beat's own time, both
 /// as a share of its length: through (0, 0), every knot and (1, 1).
 ///
@@ -260,16 +304,19 @@ class _BentSteps implements TimedPerformer {
 /// its speed has no corner; at both ends it keeps the steady speed of 1
 /// where the knots leave room for it.
 class _Bend {
-  _Bend(Iterable<({double at, double share})> knots, String key) {
+  _Bend(Iterable<_Knot> knots, String key) {
     final sorted = knots.toList()..sort((a, b) => a.share.compareTo(b.share));
-    _x = [0, for (final knot in sorted) knot.at, 1];
-    _y = [0, for (final knot in sorted) knot.share, 1];
-    for (var index = 1; index < _x.length; index++) {
-      if (_x[index] > _x[index - 1]) continue;
+    for (var index = 1; index < sorted.length; index++) {
+      final (earlier, later) = (sorted[index - 1], sorted[index]);
+      if (later.at > earlier.at) continue;
       throw ArgumentError(
-        "The marks of $key must keep their order inside the beat",
+        'The mark "${later.name}" of the beat $key lies at ${later.time}, '
+        'not after the mark "${earlier.name}" at ${earlier.time}; the marks '
+        "of a beat must keep their order",
       );
     }
+    _x = [0, for (final knot in sorted) knot.at, 1];
+    _y = [0, for (final knot in sorted) knot.share, 1];
     final count = _x.length;
     final slopes = [
       for (var index = 0; index < count - 1; index++)

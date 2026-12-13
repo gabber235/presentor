@@ -38,7 +38,7 @@ class SplashScreenSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) =>
-      ref.stage("splash", () => const []);
+      ref.stage("splash", (ref) => const []);
 
   @override
   Widget build(BuildContext context) {

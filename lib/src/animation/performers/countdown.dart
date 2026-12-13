@@ -24,7 +24,7 @@ extension CountdownExtension on AnimationRef {
   /// from the slide before it starts a new countdown.
   ///
   /// ```dart
-  /// yield* ref.stage("exercise", () => ref.countdown(10.minutes));
+  /// yield* ref.stage("exercise", (ref) => ref.countdown(10.minutes));
   /// ```
   Iterable<Performer> countdown(
     Duration duration, {

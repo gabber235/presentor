@@ -344,7 +344,7 @@ extension RevealEachExtension on AnimationRef {
   /// Each step shows every item revealed so far, spotlights the new one for
   /// [duration] and plays [then] for it when given, each in a stage block
   /// ([StageExtension.stage]) of its own, so the script gets one stage per
-  /// item. Each stage is named [name] and the number of its item in [list]
+  /// item; [then] gets a ref in that stage's scope. Each stage is named [name] and the number of its item in [list]
   /// from 1, such as `item_2`. The first item follows the running
   /// heading once it reads, and the heading settles once that item and its
   /// [then] have played ([RunningHeading.introduce]); with a [heading] the
@@ -354,40 +354,40 @@ extension RevealEachExtension on AnimationRef {
   /// yield* ref.revealEach(
   ///   pillars,
   ///   order: [0, 2, 1],
-  ///   then: (index) => ref.stagger([icons[index].popIn(400.ms)]),
+  ///   then: (ref, index) => ref.stagger([icons[index].popIn(400.ms)]),
   /// );
   /// ```
   Iterable<Performer> revealEach(
     ItemList list, {
     List<int>? order,
     Duration duration = const Duration(milliseconds: 600),
-    Iterable<Performer> Function(int index)? then,
+    Iterable<Performer> Function(AnimationRef ref, int index)? then,
     String? heading,
     String name = "item",
   }) sync* {
     final indices =
         order ?? [for (var index = 0; index < list.length; index++) index];
-    Iterable<Performer> reveal(int step, int index) sync* {
-      yield* this(
+    Iterable<Performer> reveal(AnimationRef ref, int step, int index) sync* {
+      yield* ref(
         list.show(
           visible: indices.sublist(0, step + 1),
           spotlight: [index],
           duration: duration,
         ),
       );
-      if (then != null) yield* then(index);
+      if (then != null) yield* then(ref, index);
     }
 
     for (final (step, index) in indices.indexed) {
       yield* stage(
         "${name}_${index + 1}",
-        () => step == 0
+        (ref) => step == 0
             ? runningHeading.introduce(
-                this,
-                reveal(step, index),
+                ref,
+                reveal(ref, step, index),
                 heading: heading,
               )
-            : reveal(step, index),
+            : reveal(ref, step, index),
       );
     }
   }

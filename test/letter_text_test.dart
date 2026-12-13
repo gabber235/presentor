@@ -76,13 +76,13 @@ class _Show extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("shown", () sync* {});
+    yield* ref.stage("shown", (ref) sync* {});
     final stages = this.stages;
     if (stages != null) {
       yield* stages(ref);
       return;
     }
-    yield* ref.stage("played", () => script?.call(ref) ?? const []);
+    yield* ref.stage("played", (ref) => script?.call(ref) ?? const []);
   }
 }
 
@@ -1363,10 +1363,10 @@ void main() {
           ),
         ),
         (ref) sync* {
-          yield* ref.stage("struck", () => ref(strike.play(300.ms)));
+          yield* ref.stage("struck", (ref) => ref(strike.play(300.ms)));
           yield* ref.stage(
             "retyped",
-            () => ref(address.type("10.0.0.42", 500.ms)),
+            (ref) => ref(address.type("10.0.0.42", 500.ms)),
           );
         },
       ),
@@ -1534,8 +1534,8 @@ void main() {
         _Show.staged(() => LetterText(properties: text, style: _style), (
           ref,
         ) sync* {
-          yield* ref.stage("marked", () => ref(mark.play(1.seconds)));
-          yield* ref.stage("rewound", () => ref(mark.rewind(1.seconds)));
+          yield* ref.stage("marked", (ref) => ref(mark.play(1.seconds)));
+          yield* ref.stage("rewound", (ref) => ref(mark.rewind(1.seconds)));
         }),
       ]);
       List<Rect> marks(Take take) => [
@@ -1593,12 +1593,12 @@ void main() {
       _Show.staged(() => LetterText(properties: text, style: _style), (
         ref,
       ) sync* {
-        yield* ref.stage("marked", () => ref(mark.play(1.seconds)));
+        yield* ref.stage("marked", (ref) => ref(mark.play(1.seconds)));
         yield* ref.stage(
           "halfway",
-          () => ref(mark.progress.set(const LetterRunProgress(0, 0.5))),
+          (ref) => ref(mark.progress.set(const LetterRunProgress(0, 0.5))),
         );
-        yield* ref.stage("rewound", () => ref(mark.rewind(1.seconds)));
+        yield* ref.stage("rewound", (ref) => ref(mark.rewind(1.seconds)));
       }),
     ]);
     List<Rect> marks(Take take) => [

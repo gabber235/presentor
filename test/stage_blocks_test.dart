@@ -64,10 +64,10 @@ void main() {
     test("a stage block adds exactly one stage and ends in a wait", () {
       final steps = _steps(
         Launch((ref) sync* {
-          yield* ref.stage("liftoff", () sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
             yield* ref(_height(1.0, 1.seconds));
           });
-          yield* ref.stage("orbit", () sync* {
+          yield* ref.stage("orbit", (ref) sync* {
             yield* ref(_height(2.0, 500.ms));
           });
         }),
@@ -84,7 +84,7 @@ void main() {
       ], reason: "Each stage is keyed by the slide id and its name");
 
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("liftoff", () sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
           yield* ref(_height(1.0, 1.seconds));
         });
         ref.set(_rounds, 1);
@@ -105,14 +105,14 @@ void main() {
     test("notes, plans and threads inside a block land in its stage", () {
       final steps = _steps(
         Launch((ref) sync* {
-          yield* ref.stage("intro", () sync* {
+          yield* ref.stage("intro", (ref) sync* {
             ref
               ..say("Hello")
               ..plan(3.seconds)
               ..plant("rocket");
             yield* ref.waitFor(200.ms);
           });
-          yield* ref.stage("liftoff", () sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
             yield* ref.waitFor(100.ms);
             ref
               ..say("Up it goes")
@@ -148,8 +148,8 @@ void main() {
       expect(
         () => _steps(
           Launch((ref) sync* {
-            yield* ref.stage("intro", () sync* {});
-            yield* ref.stage("intro", () sync* {});
+            yield* ref.stage("intro", (ref) sync* {});
+            yield* ref.stage("intro", (ref) sync* {});
           }),
         ),
         throwsA(
@@ -167,8 +167,8 @@ void main() {
       expect(
         () => _steps(
           Launch((ref) sync* {
-            yield* ref.stage("outer", () sync* {
-              yield* ref.stage("inner", () sync* {});
+            yield* ref.stage("outer", (ref) sync* {
+              yield* ref.stage("inner", (ref) sync* {});
             });
           }),
         ),
@@ -186,7 +186,7 @@ void main() {
     test("the slide id is used in keys and can be named", () {
       final steps = _steps(
         _Renamed((ref) sync* {
-          yield* ref.stage("touchdown", () sync* {
+          yield* ref.stage("touchdown", (ref) sync* {
             yield* ref.beat("flare", 200.ms, _climb);
           });
         }),
@@ -292,7 +292,7 @@ void main() {
         "its body runs longer", () {
       Duration? handed;
       final slide = Launch((ref) sync* {
-        yield* ref.stage("liftoff", () sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat("climb", 1.seconds, (time) {
             handed = time;
             return _height(1.0, time * 3, curve: Curves.linear);
@@ -333,7 +333,7 @@ void main() {
     test("a beat's length is overridden by Timing", () {
       Duration? handed;
       final slide = Launch((ref) sync* {
-        yield* ref.stage("liftoff", () sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat("climb", 1.seconds, (time) {
             handed = time;
             return _climb(time);
@@ -363,7 +363,7 @@ void main() {
 
     test("a mark's time is overridden by Timing and the body follows it", () {
       final slide = Launch((ref) sync* {
-        yield* ref.stage("liftoff", () sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
         });
       });
@@ -397,7 +397,7 @@ void main() {
     test("a bent beat keeps the largest speed change between frames small", () {
       const at = Duration(milliseconds: 300);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("liftoff", () sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
         });
       }, timing: const Timing(marks: {"liftoff/climb@arrive": at}));
@@ -434,10 +434,10 @@ void main() {
 
     test("seeking and going back a stage inside a bent beat agree", () {
       final slide = Launch((ref) sync* {
-        yield* ref.stage("ready", () sync* {
+        yield* ref.stage("ready", (ref) sync* {
           yield* ref.waitFor(100.ms);
         });
-        yield* ref.stage("liftoff", () sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
           yield* ref.beat(
             "climb",
             1.seconds,
@@ -445,7 +445,7 @@ void main() {
             marks: {"arrive": 0.25, "turn": 0.5},
           );
         });
-        yield* ref.stage("coast", () sync* {});
+        yield* ref.stage("coast", (ref) sync* {});
       });
       const timing = Timing(
         marks: {
@@ -508,12 +508,12 @@ void main() {
     test("threads and loops started inside a bent beat keep steady time", () {
       int roundsAt(Timing timing) {
         final harness = AnimationHarness(timing: timing, (ref) sync* {
-          yield* ref.stage("liftoff", () sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
             yield* ref.beat(
               "climb",
               1.seconds,
               (time) => _Starting(
-                ref.loopScript("count", () sync* {
+                ref.loopScript("count", (ref) sync* {
                   yield* ref.waitFor(100.ms);
                   ref.update(_rounds, (rounds) => rounds + 1);
                 }),
@@ -540,7 +540,7 @@ void main() {
 
     test("a beat works as a choreographer in a loop", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("fall", () sync* {
+        yield* ref.stage("fall", (ref) sync* {
           yield ref.loop(
             "bounce",
             () => [
@@ -581,7 +581,7 @@ void main() {
     test("beats in a sequence of a stage are keyed in that stage", () {
       expect(
         beatKeys(
-          (ref) => ref.stage("fall", () sync* {
+          (ref) => ref.stage("fall", (ref) sync* {
             yield* ref(
               [
                 Beat("drop", 100.ms, _climb),
@@ -599,7 +599,7 @@ void main() {
     test("beats in a thread started in a stage are keyed in that stage", () {
       expect(
         beatKeys(
-          (ref) => ref.stage("fall", () sync* {
+          (ref) => ref.stage("fall", (ref) sync* {
             yield ref([Beat("drop", 100.ms, _climb)].sequence());
             yield* ref.waitFor(200.ms);
           }),
@@ -612,22 +612,212 @@ void main() {
     test("a beat looped as a choreographer counts its rounds", () {
       expect(
         beatKeys(
-          (ref) => ref.stage("fall", () sync* {
-            yield* ref(Beat("drop", 100.ms, _climb).loop(times: 2));
+          (ref) => ref.stage("fall", (ref) sync* {
+            yield* ref(Beat("drop", 100.ms, _climb).loop("bounce", times: 2));
           }),
         ),
-        ["Launch/fall/drop#1", "Launch/fall/drop#2"],
-        reason: "Rounds of a looped beat are repeats, not duplicates",
+        ["Launch/fall/bounce#1/drop", "Launch/fall/bounce#2/drop"],
+        reason: "Rounds of a looped beat are scopes of their own",
       );
     });
+
+    test("beats in an actor's behaviour are keyed by the actor", () {
+      final lamp = _lamp((ref) sync* {
+        yield* ref.beat("blink", 100.ms, _climb);
+        yield* ref.loop("drop", () => Beat("fall", 100.ms, _climb), times: 2);
+      });
+      expect(
+        beatKeys(
+          (ref) => ref.stage("lit", (ref) sync* {
+            yield* ref(lamp.enter());
+            yield* ref.waitFor(400.ms);
+          }),
+        ),
+        ["@lamp/blink", "@lamp/drop#1/fall", "@lamp/drop#2/fall"],
+        reason: "A behaviour keys its beats by its actor, rounds as usual",
+      );
+    });
+
+    test("an actor that comes back plays its behaviour's beats again", () {
+      final lamp = _lamp((ref) sync* {
+        yield* ref.beat("blink", 100.ms, _climb);
+      });
+      expect(
+        beatKeys(
+          (ref) => ref.stage("lit", (ref) sync* {
+            yield* ref(lamp.enter());
+            yield* ref.waitFor(200.ms);
+            yield* ref(lamp.leave());
+            yield* ref.waitFor(100.ms);
+            yield* ref(lamp.enter());
+            yield* ref.waitFor(200.ms);
+          }),
+        ),
+        ["@lamp/blink", "@lamp/blink"],
+        reason: "A behaviour that starts again reaches its keys again",
+      );
+    });
+  });
+
+  group("marks", () {
+    test("two marks at one share are rejected naming the beat and mark", () {
+      expect(
+        () =>
+            Beat("climb", 1.seconds, _climb, marks: {"hit": 0.5, "flash": 0.5}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            "message",
+            allOf(contains("climb"), contains("flash"), contains("hit")),
+          ),
+        ),
+        reason: "Equal shares leave the bend without a slope",
+      );
+    });
+
+    Slide marked() => Launch((ref) sync* {
+      yield* ref.stage("liftoff", (ref) sync* {
+        yield* ref.beat(
+          "climb",
+          1.seconds,
+          _climb,
+          marks: {"arrive": 0.25, "turn": 0.5},
+        );
+      });
+    });
+
+    test("mark times out of order are rejected naming the beat and mark", () {
+      expect(
+        () => _steps(
+          marked(),
+          timing: const Timing(
+            marks: {"Launch/liftoff/climb@turn": Duration(milliseconds: 100)},
+          ),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            "message",
+            allOf(contains("Launch/liftoff/climb"), contains("turn")),
+          ),
+        ),
+        reason: "A mark moved before an earlier mark breaks their order",
+      );
+    });
+
+    test("a mark time outside its beat is rejected naming beat and mark", () {
+      expect(
+        () => _steps(
+          marked(),
+          timing: const Timing(
+            marks: {"Launch/liftoff/climb@turn": Duration(seconds: 2)},
+          ),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => "${error.name} ${error.message}",
+            "name and message",
+            allOf(contains("Launch/liftoff/climb"), contains("turn")),
+          ),
+        ),
+        reason: "A mark must lie inside its beat",
+      );
+    });
+
+    test("a thread waiting on a move that ends at a moved mark wakes at the "
+        "retimed moment", () {
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
+          yield ref.loopScript("watch", (ref) sync* {
+            yield* ref.waitUntil(() => ref.read(_height) >= 0.5);
+            yield* ref(_speed(1.0, 1.seconds, curve: Curves.linear));
+          }, times: 1);
+          yield* ref.beat(
+            "climb",
+            1.seconds,
+            (time) => [
+              _height(0.5, time ~/ 2, curve: Curves.linear),
+              _height(1.0, time ~/ 2, curve: Curves.linear),
+            ].sequence(),
+            marks: {"arrive": 0.5},
+          );
+        });
+      });
+      expect(
+        _seek(
+          [slide],
+          _speed,
+          stage: 0,
+          time: 800.ms,
+          timing: const Timing(
+            marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 300)},
+          ),
+        ),
+        closeTo(0.5, 0.001),
+        reason: "The move reaches the mark at 300 ms, so the wait ends there",
+      );
+    });
+  });
+
+  group("key grammar", () {
+    Matcher namesBad(String text) => throwsA(
+      isA<ArgumentError>().having(
+        (error) => "${error.message}",
+        "message",
+        contains('"$text"'),
+      ),
+    );
+
+    for (final bad in ["a/b", "a#2", "a@b", ""]) {
+      test('the name "$bad" is rejected everywhere it makes a key', () {
+        expect(
+          () => _steps(Launch((ref) => ref.stage(bad, (ref) sync* {}))),
+          namesBad(bad),
+          reason: "A stage name may not hold a key separator",
+        );
+        expect(
+          () => Beat(bad, 100.ms, _climb),
+          namesBad(bad),
+          reason: "A beat name may not hold a key separator",
+        );
+        expect(
+          () => Beat("climb", 100.ms, _climb, marks: {bad: 0.5}),
+          namesBad(bad),
+          reason: "A mark name may not hold a key separator",
+        );
+        expect(
+          () => _steps(
+            Launch((ref) sync* {
+              yield ref.loop(bad, () => Beat("drop", 100.ms, _climb));
+            }),
+          ),
+          namesBad(bad),
+          reason: "A loop name may not hold a key separator",
+        );
+        expect(
+          () => Playthrough([const Launch(_none).withId(bad)]),
+          namesBad(bad),
+          reason: "A slide id may not hold a key separator",
+        );
+        expect(
+          () => _steps(
+            Launch((ref) sync* {
+              yield* ref(_lamp((ref) sync* {}, name: bad).enter());
+            }),
+          ),
+          namesBad(bad),
+          reason: "An actor that plays a behaviour may not hold one either",
+        );
+      });
+    }
   });
 
   group("named loops", () {
     test("loop rounds are scoped and counted", () {
       final steps = _steps(
         Launch((ref) sync* {
-          yield* ref.stage("liftoff", () sync* {
-            yield ref.loopScript("orbit", () sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
+            yield ref.loopScript("orbit", (ref) sync* {
               yield* ref.beat("lap", 100.ms, _climb);
             }, times: 3);
             yield* ref.waitFor(400.ms);
@@ -649,7 +839,7 @@ void main() {
     test("a named loop of choreographers scopes its rounds too", () {
       final steps = _steps(
         Launch((ref) sync* {
-          yield* ref.stage("liftoff", () sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
             yield ref.loop(
               "pulse",
               () => Beat("beat", 100.ms, _climb),
@@ -669,7 +859,7 @@ void main() {
       expect(
         () => _steps(
           Launch((ref) sync* {
-            yield* ref.stage("liftoff", () sync* {
+            yield* ref.stage("liftoff", (ref) sync* {
               yield* ref.beat("climb", 100.ms, _climb);
               yield* ref.beat("climb", 100.ms, _climb);
             });
@@ -687,8 +877,8 @@ void main() {
       expect(
         () => _steps(
           Launch((ref) sync* {
-            yield* ref.stage("liftoff", () sync* {
-              yield ref.loopScript("orbit", () sync* {
+            yield* ref.stage("liftoff", (ref) sync* {
+              yield ref.loopScript("orbit", (ref) sync* {
                 yield* ref.beat("lap", 100.ms, _climb);
               }, times: 4);
               yield* ref.waitFor(500.ms);
@@ -703,10 +893,10 @@ void main() {
 
   group("stage holds", () {
     final slide = Launch((ref) sync* {
-      yield* ref.stage("liftoff", () sync* {
+      yield* ref.stage("liftoff", (ref) sync* {
         yield* ref.beat("climb", 1.seconds, _climb);
       });
-      yield* ref.stage("orbit", () sync* {
+      yield* ref.stage("orbit", (ref) sync* {
         yield* ref.waitFor(200.ms);
       });
     });
@@ -769,8 +959,8 @@ void main() {
 
     test("a stage held to land on a frame lands on that frame", () {
       final slide = Launch((ref) sync* {
-        yield* ref.stage("liftoff", () sync* {});
-        yield* ref.stage("orbit", () sync* {});
+        yield* ref.stage("liftoff", (ref) sync* {});
+        yield* ref.stage("orbit", (ref) sync* {});
       });
       final presentor = Presentor(
         signals: Signals(
@@ -796,10 +986,10 @@ void main() {
 
     test("a planned stage does not drift a frame", () {
       final slide = Launch((ref) sync* {
-        yield* ref.stage("planned", () sync* {
+        yield* ref.stage("planned", (ref) sync* {
           ref.plan(1.seconds);
         });
-        yield* ref.stage("next", () sync* {});
+        yield* ref.stage("next", (ref) sync* {});
       });
       final presentor = Presentor(
         signals: Signals(),
@@ -821,6 +1011,15 @@ void main() {
 
 Iterable<Performer> _none(AnimationRef ref) sync* {}
 
+/// An actor called [name] that plays [behaviour] while it is on stage.
+BoxActor _lamp(AnimationGenerator behaviour, {String name = "lamp"}) =>
+    BoxActor(
+      name,
+      Place.fill,
+      (context) => const SizedBox(),
+      behaviour: behaviour,
+    );
+
 /// Starts [thread] beside it, then plays [move].
 class _Starting extends Choreographer {
   const _Starting(this.thread, this.move);
@@ -838,7 +1037,7 @@ class _Starting extends Choreographer {
 }
 
 Iterable<Performer> _oneStage(AnimationRef ref) sync* {
-  yield* ref.stage("liftoff", () sync* {
+  yield* ref.stage("liftoff", (ref) sync* {
     yield* ref.waitFor(300.ms);
   });
 }

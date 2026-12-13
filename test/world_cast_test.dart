@@ -147,16 +147,16 @@ void main() {
     final harness = AnimationHarness((ref) sync* {
       late final Choreographer clear;
       late final Iterable<Performer> played;
-      yield* ref.stage("built", () sync* {
+      yield* ref.stage("built", (ref) sync* {
         yield* ref(a.fadeIn(duration: 100.ms));
         clear = [a].leaveOthers(duration: 100.ms);
         played = ref.leaveOthers([a], duration: 100.ms);
         yield* ref(late.fadeIn(duration: 100.ms));
       });
-      yield* ref.stage("clear", () sync* {
+      yield* ref.stage("clear", (ref) sync* {
         yield* ref(clear);
       });
-      yield* ref.stage("late_again", () sync* {
+      yield* ref.stage("late_again", (ref) sync* {
         yield* ref(late.fadeIn(duration: 100.ms));
       });
       yield* played;
@@ -197,17 +197,17 @@ void main() {
     final second = _actor("second");
 
     Iterable<Performer> opens(AnimationRef ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(first.fadeIn(duration: 300.ms));
       });
-      yield* ref.stage("two", () sync* {
+      yield* ref.stage("two", (ref) sync* {
         yield* ref(second.fadeIn(duration: 300.ms));
       });
     }
 
     Iterable<Performer> clears(AnimationRef ref) sync* {
-      yield* ref.stage("one", () sync* {});
-      yield* ref.stage("two", () sync* {
+      yield* ref.stage("one", (ref) sync* {});
+      yield* ref.stage("two", (ref) sync* {
         yield* ref.leaveOthers([second], duration: 300.ms);
       });
     }
@@ -274,13 +274,13 @@ void main() {
       signals: Signals(),
       slides: [
         _Chapter((ref) sync* {
-          yield* ref.stage("one", () sync* {
+          yield* ref.stage("one", (ref) sync* {
             yield* ref(prop.fadeIn());
           });
         }),
         _Chapter(
           (ref) sync* {
-            yield* ref.stage("one", () sync* {});
+            yield* ref.stage("one", (ref) sync* {});
           },
           id: "clears",
           turn: (ref) => Turn.slide(beside: [<Actor>[].leaveOthers()]),
@@ -308,7 +308,7 @@ void main() {
       slides: [
         _Chapter(
           (ref) sync* {
-            yield* ref.stage("one", () sync* {});
+            yield* ref.stage("one", (ref) sync* {});
           },
           turn: (ref) => Turn.slide(
             beside: [
@@ -325,7 +325,7 @@ void main() {
         ),
         _Chapter(
           (ref) sync* {
-            yield* ref.stage("one", () sync* {});
+            yield* ref.stage("one", (ref) sync* {});
           },
           id: "next",
           turn: (ref) => const Turn.slide(),
@@ -352,7 +352,7 @@ void main() {
     );
     _Chapter shown(String id) => _Chapter(
       (ref) sync* {
-        yield* ref.stage("one", () sync* {});
+        yield* ref.stage("one", (ref) sync* {});
       },
       id: id,
       turn: (ref) =>
@@ -364,7 +364,7 @@ void main() {
         shown("shown"),
         _Chapter(
           (ref) sync* {
-            yield* ref.stage("one", () sync* {});
+            yield* ref.stage("one", (ref) sync* {});
           },
           id: "next",
           turn: (ref) => const Turn.slide(),
@@ -402,7 +402,7 @@ void main() {
       slides: [
         _Chapter(
           (ref) sync* {
-            yield* ref.stage("one", () sync* {
+            yield* ref.stage("one", (ref) sync* {
               ref.set(clock.speed, 1.0);
             });
           },
@@ -420,7 +420,7 @@ void main() {
         ),
         _Chapter(
           (ref) sync* {
-            yield* ref.stage("one", () sync* {});
+            yield* ref.stage("one", (ref) sync* {});
           },
           id: "next",
           turn: (ref) => const Turn.slide(),

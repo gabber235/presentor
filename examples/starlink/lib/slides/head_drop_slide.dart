@@ -302,7 +302,7 @@ class HeadDropSlide extends Slide {
     final burst = headDropBurstQueue;
     final up = headDropUpQueue;
     int dropped() => ref.read(queue.stage.queue).dropped;
-    yield* ref.stage("tail_drop", () sync* {
+    yield* ref.stage("tail_drop", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So when a queue does drop a packet, which one goes? Most routers do something called tail drop. If the queue is full, the new packet just doesn't get in.",
@@ -346,7 +346,7 @@ class HeadDropSlide extends Slide {
       yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
     });
 
-    yield* ref.stage("head_drop", () sync* {
+    yield* ref.stage("head_drop", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "Starlink does the opposite. It uses head drop. The new packet does get in, and the oldest one, at the front, gets thrown out instead. Keep pushing, and it's always the front one that goes.",
@@ -357,7 +357,7 @@ class HeadDropSlide extends Slide {
       yield* ref.waitUntil(() => queue.hasDropped(ref, bounced + 1));
     });
 
-    yield* ref.stage("shorter_waits", () sync* {
+    yield* ref.stage("shorter_waits", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Why would you do that? Well, the packet at the front has already waited the longest. Throw that one out, and everyone behind it waits a little less.",
@@ -366,7 +366,7 @@ class HeadDropSlide extends Slide {
       yield* ref(queue.stage.waitLabels(1, 500.ms));
     });
 
-    yield* ref.stage("sooner_notice", () sync* {
+    yield* ref.stage("sooner_notice", (ref) sync* {
       ref.plan(const Duration(seconds: 15));
       ref.say(
         "And there's a second bonus. The receiver spots the missing packet right away, instead of waiting for the whole queue to drain. So the sender finds out much sooner that it should slow down.",
@@ -387,7 +387,7 @@ class HeadDropSlide extends Slide {
       yield* ref.waitUntil(() => headDropLanesPlayed(ref));
     });
 
-    yield* ref.stage("burst", () sync* {
+    yield* ref.stage("burst", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "So how do the authors know this? They send a burst of 3,000 packets, all at once.",
@@ -424,7 +424,7 @@ class HeadDropSlide extends Slide {
       yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
     });
 
-    yield* ref.stage("last_survive", () sync* {
+    yield* ref.stage("last_survive", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "With tail drop, the first packets would make it through. But here, it's the last ones that survive.",
@@ -434,7 +434,7 @@ class HeadDropSlide extends Slide {
       yield* ref.waitUntil(() => burst.isEmpty(ref));
     });
 
-    yield* ref.stage("queue_sizes", () sync* {
+    yield* ref.stage("queue_sizes", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "And where the survivors start tells us how big the queue is. About fifteen hundred packets on the downlink, and four thousand on the uplink. So on the uplink, A.Q.M. keeps the queue at just an eighth of what it could hold.",
@@ -475,7 +475,7 @@ class HeadDropSlide extends Slide {
       );
     });
 
-    yield* ref.stage("drain_in_order", () sync* {
+    yield* ref.stage("drain_in_order", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "And this also explains that strange ending. Once we stop sending, nothing pushes packets out of the front anymore. So the drops stop, and the packets drain in order, each one waiting a little longer than the one before.",

@@ -50,7 +50,7 @@ class PriorWorkSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("earlier_studies", () sync* {
+    yield* ref.stage("earlier_studies", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "Now, people have measured Starlink before. They found that the speed dips every 15 seconds, and that BBR does better than Cubic.",
@@ -69,14 +69,14 @@ class PriorWorkSlide extends Slide {
       );
     });
 
-    yield* ref.stage("whole_seconds", () sync* {
+    yield* ref.stage("whole_seconds", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "But they looked at whole seconds and minutes. Nobody looked at what happens within a single second.",
       );
 
       yield* ref(priorBox(1, 400.ms, curve: Curves.easeOut));
-      yield ref.loopScript("breath", () sync* {
+      yield ref.loopScript("breath", (ref) sync* {
         yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
         yield* ref(priorBreath(0, 1.seconds, curve: Curves.easeInOut));
       });
@@ -85,7 +85,7 @@ class PriorWorkSlide extends Slide {
       yield* ref(priorZoom(1, 1700.ms, curve: Curves.linear));
     });
 
-    yield* ref.stage("three_questions", () sync* {
+    yield* ref.stage("three_questions", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "And that's exactly what this paper does. It zooms in on one second, and asks three questions. What happens inside the queue? How do different flows share it? And what does that mean for TCP?",

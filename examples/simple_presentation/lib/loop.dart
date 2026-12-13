@@ -13,8 +13,8 @@ class Loop extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     late final LoopPerformerFactory looper;
-    yield* ref.stage("start", () sync* {});
-    yield* ref.stage("wobble", () sync* {
+    yield* ref.stage("start", (ref) sync* {});
+    yield* ref.stage("wobble", (ref) sync* {
       yield* ref.loop(
         "wobble",
         () => transform
@@ -26,7 +26,7 @@ class Loop extends Slide {
         times: 3,
       );
     });
-    yield* ref.stage("circle", () sync* {
+    yield* ref.stage("circle", (ref) sync* {
       yield* ref(transform.translate(1.seconds, x: -200, y: 200));
       looper = ref.loop(
         "circle",
