@@ -241,36 +241,36 @@ class Animator {
   int _tick = 0;
   int _wakes = 0;
 
+  /// The stage the presenter is at: the index of its record in [_stages].
   int _stage = 0;
-  int _reachedWaits = 0;
+
+  /// The stage the script reads into: the index of the record whose block
+  /// the script is in, or whose block it reaches next. Once the script has
+  /// closed its last block, this is the slide's exit ([_StageRecord]).
+  int _reading = 0;
+
   Duration _stageTime = Duration.zero;
   AnimatorResult? _lastResult;
 
   Map<Signal, SignalData>? _startingSignals;
 
-  /// When each stage was first entered, in [Presentor.elapsed], by stage.
-  final _stageStarts = <Duration>[];
+  /// One record per stage, by stage, and after the last one the record of
+  /// the slide's exit once the script has played it.
+  final _stages = <_StageRecord>[];
 
   final _remembered = <Object?>[];
   int _rememberIndex = 0;
 
-  final _notes = <List<ScriptNote>>[];
-  final _plans = <int, Duration>{};
-  final _plants = <int, List<String>>{};
-  final _payoffs = <int, List<String>>{};
-
   /// Every key this play of the script has reached.
   final _claimed = <String>{};
 
-  /// The key of every stage block the script has read, by stage.
-  final _stageKeys = <int, String>{};
-
-  /// When each stage began, in [animatorTime], by stage; a stage missing
-  /// here began at the start.
-  final _stageAt = <int, Duration>{};
-
-  /// Every beat that started, by the stage it started in.
-  final _beats = <int, List<ScriptBeat>>{};
+  /// The record of [stage], made when first asked for.
+  _StageRecord _record(int stage) {
+    while (_stages.length <= stage) {
+      _stages.add(_StageRecord());
+    }
+    return _stages[stage];
+  }
 
   /// The stage the animation is at, counting from 0.
   int get stage => _stage;
@@ -337,7 +337,7 @@ class Animator {
     }
     final key = scopedName(root, name);
     claim(key);
-    _stageKeys[_reachedWaits] = key;
+    _record(_reading).key = key;
     return key;
   }
 
@@ -351,10 +351,11 @@ class Animator {
     Map<String, Duration> marks = const {},
   }) {
     claim(key);
+    final stage = _record(_stage);
     final start =
         animatorTime.steady(animatorTime.nextStart) -
-        (_stageAt[_stage] ?? Duration.zero);
-    (_beats[_stage] ??= []).add(
+        (stage.at ?? Duration.zero);
+    stage.beats.add(
       ScriptBeat(key: key, start: start, length: length, marks: marks),
     );
   }
@@ -362,7 +363,7 @@ class Animator {
   /// How long the [Timing] in [signals] holds [stage], or `null` without a
   /// hold for its key.
   Duration? _holdOf(Signals signals, int stage) {
-    final key = _stageKeys[stage];
+    final key = _record(stage).key;
     return key == null ? null : signals.timing.holds[key];
   }
 
@@ -376,30 +377,26 @@ class Animator {
   }
 
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
-  void say(String note) {
-    final stage = _reachedWaits;
-    while (_notes.length <= stage) {
-      _notes.add([]);
-    }
-    _notes[stage].add(ScriptNote(note, at: _stageTime));
-  }
+  void say(String note) =>
+      _record(_reading).notes.add(ScriptNote(note, at: _stageTime));
 
   /// Plans [time] for the stage the script is playing, as
   /// [AnimationRef.plan].
-  void plan(Duration time) => _plans[_reachedWaits] = time;
+  // ignore: use_setters_to_change_properties
+  void plan(Duration time) => _record(_reading).plan = time;
 
   /// Marks that the stage the script is playing plants or pays off
   /// [thread], as [AnimationRef.plant] and [AnimationRef.payOff].
-  void mark(String thread, {required bool payoff}) =>
-      (payoff ? _payoffs : _plants)
-          .putIfAbsent(_reachedWaits, () => [])
-          .add(thread);
+  void mark(String thread, {required bool payoff}) {
+    final stage = _record(_reading);
+    (payoff ? stage.payoffs : stage.plants).add(thread);
+  }
 
   /// The speaker notes of [stage] that the script has reached so far, in the
   /// order they were said.
   List<String> notesAt(int stage) => [
-    if (stage < _notes.length)
-      for (final note in _notes[stage]) note.text,
+    if (stage < _stages.length)
+      for (final note in _stages[stage].notes) note.text,
   ];
 
   /// Plays this animation through every stage to its end and returns the
@@ -422,69 +419,58 @@ class Animator {
     Duration frame = _frame,
     void Function()? onRest,
   }) {
-    final moves = <List<String>>[];
-    Duration playStage() {
+    void playStage() {
       final before = ref.signals.debugValues;
-      final duration = finishStage(ref, limit: limit, frame: frame);
-      moves.add(_moved(ref.signals, before));
+      final rest = finishStage(ref, limit: limit, frame: frame);
+      _record(_stage)
+        ..rest = rest
+        ..moves = _moved(ref.signals, before);
       if (_lastResult is Waiting) onRest?.call();
-      return duration;
     }
 
-    final durations = [playStage()];
-    final starts = [Duration.zero];
+    playStage();
     while (_lastResult is Waiting) {
       _holdAndPressNext(ref, frame: frame);
-      starts.add(_stageAt[_stage]!);
-      durations.add(playStage());
+      playStage();
     }
     // A script that never waits for input has one stage, which [skipTo]
     // shows at the end of the script.
-    if (_reachedWaits < 1) onRest?.call();
-    final stageCount = _reachedWaits < 1 ? 1 : _reachedWaits;
-    // Marks after the last wait for input belong to the last stage.
-    List<String> marked(Map<int, List<String>> marks, int stage) => [
-      for (final MapEntry(key: at, value: threads) in marks.entries)
-        if (at == stage || stage == stageCount - 1 && at > stage) ...threads,
-    ];
+    if (_reading < 1) onRest?.call();
+    final count = _reading < 1 ? 1 : _reading;
+    final exit = count < _stages.length ? _stages[count] : null;
     return [
-      for (var stage = 0; stage < stageCount; stage++)
-        ScriptStep(
-          notes: [
-            if (stage < _notes.length) ..._notes[stage],
-            if (stage == stageCount - 1)
-              for (var after = stageCount; after < _notes.length; after++)
-                for (final note in _notes[after])
-                  ScriptNote(note.text, at: durations[stage]),
-          ],
-          duration: durations[stage],
-          moves: [
-            ...{
-              ...moves[stage],
-              if (stage == stageCount - 1)
-                for (var after = stageCount; after < moves.length; after++)
-                  ...moves[after],
-            },
-          ]..sort(),
-          plants: marked(_plants, stage),
-          payoffs: marked(_payoffs, stage),
-          planned: stage == stageCount - 1
-              ? _plans.entries
-                    .where((entry) => entry.key >= stage)
-                    .map((entry) => entry.value)
-                    .lastOrNull
-              : _plans[stage],
-          key: _stageKeys[stage],
-          start: starts[stage],
-          length: _lengthOf(ref.signals, stage, durations[stage]),
-          hold: _holdOf(ref.signals, stage),
-          beats: [
-            for (final MapEntry(key: at, value: beats) in _beats.entries)
-              if (at == stage || stage == stageCount - 1 && at > stage)
-                ...beats,
-          ],
-        ),
+      for (var stage = 0; stage < count; stage++)
+        _stepOf(ref.signals, stage, exit: stage == count - 1 ? exit : null),
     ];
+  }
+
+  /// The step of [stage] as it played, with the slide's [exit], the part
+  /// of the script after its last stage block, folded into it when [stage]
+  /// is the last: the exit plays when next is pressed on the last stage, so
+  /// what it says, plans, plants, pays off, moves and the beats it starts
+  /// belong to the end of that stage.
+  ScriptStep _stepOf(Signals signals, int stage, {_StageRecord? exit}) {
+    final record = _stages[stage];
+    final rest = record.rest!;
+    return ScriptStep(
+      notes: [
+        ...record.notes,
+        if (exit != null)
+          for (final note in exit.notes) ScriptNote(note.text, at: rest),
+      ],
+      duration: rest,
+      moves: [
+        ...{...record.moves, ...?exit?.moves},
+      ]..sort(),
+      plants: [...record.plants, ...?exit?.plants],
+      payoffs: [...record.payoffs, ...?exit?.payoffs],
+      planned: exit?.plan ?? record.plan,
+      key: record.key,
+      start: record.at ?? Duration.zero,
+      length: _lengthOf(signals, stage, rest),
+      hold: _holdOf(signals, stage),
+      beats: [...record.beats, ...?exit?.beats],
+    );
   }
 
   /// The labelled signals of [signals] whose value differs from [before],
@@ -533,13 +519,14 @@ class Animator {
   /// back forgets the stages after the one it lands on, so entering one of
   /// them again begins it anew.
   Duration get stageStartedAt {
-    final scriptStage = _reachedWaits < _stage ? _reachedWaits : _stage;
-    return _stageStarts[scriptStage];
+    final scriptStage = _reading < _stage ? _reading : _stage;
+    return _stages[scriptStage].startedAt!;
   }
 
-  /// Counts a stage block whose wait the animation just reached, and
-  /// returns the stage it ends: 1 for the first, 2 for the second and so on.
-  int get nextWaitingStage => ++_reachedWaits;
+  /// Closes the stage block whose body the script has just played, and
+  /// returns its stage, counting from 0: the script reads on into the
+  /// stage after it, which the presenter reaches by pressing next on it.
+  int closeStage() => _reading++;
 
   /// Stops the thread that [factory] started.
   void cancel(PerformerFactory factory) {
@@ -592,7 +579,7 @@ class Animator {
 
     if (start == null) _startingSignals ??= ref.signals.clone();
     ref.signals.tick(deltaTime);
-    if (_stageStarts.isEmpty) _stageStarts.add(ref.presentor.elapsed);
+    _record(0).startedAt ??= ref.presentor.elapsed;
 
     _world = ref;
     _tick++;
@@ -902,14 +889,14 @@ class Animator {
   void _startStage(AnimationRef ref, int stage) {
     _stage = stage;
     _stageTime = Duration.zero;
-    _stageAt[stage] = animatorTime.elapsed;
-    while (_stageStarts.length <= stage) {
-      _stageStarts.add(ref.presentor.elapsed);
+    for (var index = 0; index <= stage; index++) {
+      _record(index).startedAt ??= ref.presentor.elapsed;
     }
+    _record(stage).at = animatorTime.elapsed;
   }
 
   void _forgetStagesAfter(int stage) {
-    if (_stageStarts.length > stage + 1) _stageStarts.length = stage + 1;
+    if (_stages.length > stage + 1) _stages.length = stage + 1;
   }
 
   // Returns true if the stage was changed.
@@ -1002,16 +989,12 @@ class Animator {
     _lastResult = null;
     animatorTime.elapsed = Duration.zero;
     _stageTime = Duration.zero;
-    _reachedWaits = 0;
+    _reading = 0;
     _rememberIndex = 0;
-    _notes.clear();
-    _plans.clear();
-    _plants.clear();
-    _payoffs.clear();
+    for (final stage in _stages) {
+      stage.forget();
+    }
     _claimed.clear();
-    _stageKeys.clear();
-    _stageAt.clear();
-    _beats.clear();
   }
 
   /// Shows [stage] as it was [time] after it began, by playing this
@@ -1147,6 +1130,50 @@ class Animator {
     if (result is! Finished) return null;
     previousStage(ref);
     return _stage + 1;
+  }
+}
+
+/// What one stage of a play of the script came to: the key of its block,
+/// when it began and came to rest, and what the script said, planned,
+/// planted, paid off, moved and started in it.
+///
+/// The record after the last stage is the slide's exit: what the script
+/// plays once next is pressed on its last stage, such as the slide
+/// leaving, which [Animator.playThrough] folds into the last stage.
+class _StageRecord {
+  /// When the stage was first entered, in [Presentor.elapsed]. It outlives
+  /// replays of the script, so going back gives the stage the start it had.
+  Duration? startedAt;
+
+  /// The key of the stage's block, or null for a script without blocks.
+  String? key;
+
+  /// When next was pressed for the stage, in [Animator.animatorTime], or
+  /// null for the first stage, which begins at the start.
+  Duration? at;
+
+  /// How long the stage played from its press until it came to rest.
+  Duration? rest;
+
+  final notes = <ScriptNote>[];
+  Duration? plan;
+  final plants = <String>[];
+  final payoffs = <String>[];
+  final beats = <ScriptBeat>[];
+  List<String> moves = const [];
+
+  /// Forgets what a play of the script recorded, for a replay; when the
+  /// stage was first entered stays.
+  void forget() {
+    key = null;
+    at = null;
+    rest = null;
+    notes.clear();
+    plan = null;
+    plants.clear();
+    payoffs.clear();
+    beats.clear();
+    moves = const [];
   }
 }
 
