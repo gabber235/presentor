@@ -308,6 +308,8 @@ const migrationNotes = <String, String>{
 ''',
   "0.1.2": r'''
 ''',
+  "0.1.3": r'''
+''',
 };
 
 /// The launcher icons in base64, by their path in the launcher.
