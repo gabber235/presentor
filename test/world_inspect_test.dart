@@ -35,13 +35,13 @@ class _Scene extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref.all([
         _card.presence(1, 200.ms),
         _label.fadeIn(duration: 200.ms),
       ]);
     });
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("two", (ref) sync* {
       yield* ref(_camera(const Rect.fromLTWH(0, 0, 400, 225), 200.ms));
     });
   }
@@ -132,11 +132,11 @@ class _Fades extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_ghost.fadeIn(duration: Duration.zero));
       ref.set(_ghost.presence, 0.5);
     });
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("two", (ref) sync* {
       ref.set(_ghost.presence, 0.0);
     });
   }

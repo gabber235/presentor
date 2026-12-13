@@ -20,7 +20,7 @@ class _KnobSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref.waitFor(ref.read(_pour));
     });
   }
@@ -40,8 +40,8 @@ class _IntroKnobSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("one", (ref) sync* {});
+    yield* ref.stage("two", (ref) sync* {
       ref.set(_intro, false);
     });
   }

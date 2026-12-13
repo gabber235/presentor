@@ -69,7 +69,7 @@ void main() {
     const duration = Duration(milliseconds: 800);
 
     Iterable<Performer> script(AnimationRef ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(x(100, duration, curve: spring));
       });
     }

@@ -18,11 +18,13 @@ typedef AnimationGenerator = Iterable<Performer> Function(AnimationRef ref);
 /// - Cancel ongoing animations
 /// - Build common animation sequences
 class AnimationRef {
-  /// Creates a reference to [presentor], its [signals] and the [animator] playing the script.
+  /// Creates a reference to [presentor], its [signals] and the [animator]
+  /// playing the script, naming what it makes in [scope].
   const AnimationRef({
     required this.presentor,
     required this.signals,
     required this.animator,
+    this.scope,
   });
 
   /// The presentation this animation plays in, for its clock and input.
@@ -33,6 +35,34 @@ class AnimationRef {
 
   /// The animator that plays the script.
   final Animator animator;
+
+  /// The scope the stages, beats and loops made through this ref are named
+  /// in, or null for none, in which case they have no key.
+  ///
+  /// The animator hands a slide's script a ref in the scope of its slide
+  /// ([Slide.id]), such as `Launch`, and the behaviour of an actor one in
+  /// the scope of the actor, `@` and its [Actor.name], such as `@queue`. A
+  /// stage block hands its body a ref in the scope of the stage, such as
+  /// `Launch/liftoff`, and a named loop each round one in the scope of the
+  /// round, such as `Launch/liftoff/pulse#3`. What a choreographer starts
+  /// later, such as the next step of a sequence or a thread, keeps the
+  /// scope of the ref it was made with, so a key follows from where the code
+  /// is written, not from when it plays.
+  final String? scope;
+
+  /// This ref in [scope].
+  AnimationRef inScope(String? scope) => AnimationRef(
+    presentor: presentor,
+    signals: signals,
+    animator: animator,
+    scope: scope,
+  );
+
+  /// The key of [name] in [scope], or null without a scope.
+  String? keyOf(String name) {
+    final scope = this.scope;
+    return scope == null ? null : Animator.scopedName(scope, name);
+  }
 
   /// Stops the thread that [factory] started, such as a loop playing next to the script.
   void cancel(PerformerFactory factory) {
@@ -229,10 +259,6 @@ class Animator {
   final _plants = <int, List<String>>{};
   final _payoffs = <int, List<String>>{};
 
-  /// The scope the step being played names its stages, beats and loops
-  /// in, or null in a thread that has none.
-  String? _scope;
-
   /// Every key this play of the script has reached.
   final _claimed = <String>{};
 
@@ -249,32 +275,33 @@ class Animator {
   /// The stage the animation is at, counting from 0.
   int get stage => _stage;
 
-  /// The scope the step being played names its stages, beats and loops in,
-  /// such as `Launch/liftoff` inside the stage block `liftoff` of the slide
-  /// `Launch`, or `null` in a thread that has none, such as the behaviour
-  /// of an actor.
-  ///
-  /// The script itself plays in the scope of its slide ([Slide.id]), or
-  /// the empty scope when it plays no slide.
-  String? get scope => _scope;
-
-  /// The scope the script itself plays in.
+  /// The scope the script itself plays in ([AnimationRef.scope]): its
+  /// slide's id, or the empty scope when it plays no slide.
   String get _rootScope => page?.slide.id ?? "";
 
   /// [name] in [scope]: `scope/name`, or [name] alone in the empty scope.
   static String scopedName(String scope, String name) =>
       scope.isEmpty ? name : "$scope/$name";
 
-  /// Runs [body] in [scope]: whatever names a stage, beat or loop in it
-  /// names it below [scope]. A null [scope] runs it in no scope.
-  T inScope<T>(String? scope, T Function() body) {
-    final outer = _scope;
-    _scope = scope;
-    try {
-      return body();
-    } finally {
-      _scope = outer;
-    }
+  /// The characters that join names into keys: `/` between a scope and a
+  /// name, `#` before the round of a loop, and `@` before a mark or an
+  /// actor.
+  static final _separators = RegExp("[/#@]");
+
+  /// Returns [name], which [what] names, such as `stage name` or `slide
+  /// id`: a name that is part of a key.
+  ///
+  /// Throws an [ArgumentError] naming [name] when it is empty or holds one
+  /// of the characters that join names into keys (`/`, `#` and `@`), since
+  /// its keys could then be read as another's.
+  static String checkName(String name, String what) {
+    if (name.isNotEmpty && !name.contains(_separators)) return name;
+    throw ArgumentError.value(
+      name,
+      what,
+      'The $what "$name" must not be empty or hold "/", "#" or "@", '
+      "which join names into keys",
+    );
   }
 
   /// Claims [key] for this play of the script.
@@ -290,17 +317,19 @@ class Animator {
     );
   }
 
-  /// Enters the stage block [name] the script is reading
-  /// ([StageExtension.stage]) and returns its key.
+  /// Enters the stage block [name] that [ref] makes ([StageExtension.stage])
+  /// and returns its key.
   ///
-  /// Throws a [StateError] when the script is not at its top level, such
-  /// as inside another stage block or a loop, and when the key was reached
-  /// before.
-  String enterStage(String name) {
+  /// Throws a [StateError] when the block is not at the top level of the
+  /// script, such as inside another stage block, a loop or a thread beside
+  /// the script, and when the key was reached before.
+  String enterStage(AnimationRef ref, String name) {
     final root = _rootScope;
-    final scope = _scope;
-    if (scope != root) {
-      final where = scope == null ? "a thread beside the script" : '"$scope"';
+    final scope = ref.scope;
+    if (scope != root || _playing?.key != null) {
+      final where = scope == null || scope == root
+          ? "a thread beside the script"
+          : '"$scope"';
       throw StateError(
         'The stage "$name" opens inside $where. Stage blocks follow one '
         "another at the top of a slide's script.",
@@ -570,7 +599,7 @@ class Animator {
     _wakes = 0;
     final script = _factories.putIfAbsent(
       null,
-      () => _Thread(null, generator(ref).iterator),
+      () => _Thread(null, generator(ref.inScope(_rootScope)).iterator),
     );
 
     // What changed since the script last played, such as a clock that ran
@@ -642,12 +671,16 @@ class Animator {
     final cast = onStage.actors;
     _behaviours.removeWhere((actor, thread) {
       if (cast.contains(actor)) return false;
-      if (thread != null) _factories.remove(thread);
+      if (thread == null) return true;
+      _factories.remove(thread);
+      final scope = "${actorScope(actor)}/";
+      _claimed.removeWhere((key) => key.startsWith(scope));
       return true;
     });
     for (final actor in cast) {
       if (_behaviours.containsKey(actor)) continue;
-      final script = actor.behaviour(ref);
+      final script = actor.behaviour(ref.inScope(actorScope(actor)));
+      if (script != null) checkName(actor.name, "actor name");
       final thread = script == null ? null : _Behaviour(script);
       _behaviours[actor] = thread;
       if (thread != null) {
@@ -655,6 +688,14 @@ class Animator {
       }
     }
   }
+
+  /// The scope the behaviour of [actor] plays in: `@` and its name, such as
+  /// `@queue`, so the beats of its behaviour have keys such as
+  /// `@queue/drop#4/fall` in every slide it plays in.
+  ///
+  /// An actor that plays a behaviour needs a name that can be part of a
+  /// key ([checkName]), unique among the actors on stage with it.
+  static String actorScope(Actor actor) => "@${actor.name}";
 
   /// Plays every thread next to the main one, including the threads they
   /// start during this tick, which play from this tick on, as threads the
@@ -787,7 +828,6 @@ class Animator {
       .._ended = false
       .._awaited = false;
     _playing = thread;
-    _scope = thread.key == null ? _rootScope : null;
     // The step says again what the thread still waits for.
     if (thread.milestones.isNotEmpty) {
       thread.milestones.clear();

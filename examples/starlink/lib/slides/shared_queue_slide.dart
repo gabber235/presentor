@@ -112,7 +112,7 @@ class SharedQueueSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     final down = reconfigQueue;
     final up = sharedUpQueue;
-    yield* ref.stage("taking_turns", () sync* {
+    yield* ref.stage("taking_turns", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "Now for our second question: how do flows share the queue? Let's start with the tap. Here we have two connections taking turns. One stops, and the other one starts.",
@@ -138,7 +138,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("dish_tap", () sync* {
+    yield* ref.stage("dish_tap", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
@@ -149,7 +149,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("two_flows", () sync* {
+    yield* ref.stage("two_flows", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "Now let's run two flows at the same time on the downlink. One big download, and one smaller flow.",
@@ -170,7 +170,7 @@ class SharedQueueSlide extends Slide {
       ref.set(down.traffic, _light);
     });
 
-    yield* ref.stage("jump_the_line", () sync* {
+    yield* ref.stage("jump_the_line", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "The smaller flow's packets get to jump the line. They only wait about 12 milliseconds, while the download waits 77.",
@@ -182,7 +182,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("shared_buffer", () sync* {
+    yield* ref.stage("shared_buffer", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "But they still share one buffer. So when it fills up, the packet at the front gets dropped, no matter whose it is.",
@@ -191,7 +191,7 @@ class SharedQueueSlide extends Slide {
       ref.set(down.traffic, _dropping);
     });
 
-    yield* ref.stage("uplink", () sync* {
+    yield* ref.stage("uplink", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
@@ -213,7 +213,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("one_buffer", () sync* {
+    yield* ref.stage("one_buffer", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So back on that plane, every passenger shares one dish, one tap, and one buffer.",

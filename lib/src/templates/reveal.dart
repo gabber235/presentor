@@ -60,7 +60,7 @@ enum Reveal {
     };
     for (final (index, stage) in stages.indexed) {
       final stageName = this == Reveal.perClick ? "${name}_${index + 1}" : name;
-      yield* ref.stage(stageName, () => ref(stage));
+      yield* ref.stage(stageName, (ref) => ref(stage));
     }
   }
 }

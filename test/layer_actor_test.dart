@@ -52,7 +52,7 @@ class _Chapter extends Slide {
 }
 
 Iterable<Performer> _layersEnter(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(
       [
         _backdrop.fadeIn(duration: Duration.zero),
@@ -64,14 +64,14 @@ Iterable<Performer> _layersEnter(AnimationRef ref) sync* {
 }
 
 Iterable<Performer> _counterEnters(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref(_counter.fadeIn(duration: Duration.zero));
     ref.set(_time.speed, 1.0);
   });
 }
 
 Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     yield* ref.leaveOthers(const [], duration: Duration.zero);
   });
 }

@@ -10,7 +10,7 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 /// A loop whose rounds start a one second animation in the background, as
 /// a main script would, then wait half a second.
 LoopPerformerFactory _sender(AnimationRef ref) =>
-    ref.loopScript("send", () sync* {
+    ref.loopScript("send", (ref) sync* {
       ref
         ..set(_rounds, ref.read(_rounds) + 1)
         ..set(_progress, 0.0);
@@ -25,7 +25,7 @@ void main() {
       "plays", () {
     final harness =
         AnimationHarness((ref) sync* {
-            yield* ref.stage("one", () sync* {
+            yield* ref.stage("one", (ref) sync* {
               yield _sender(ref);
             });
           })
@@ -45,11 +45,11 @@ void main() {
     late LoopPerformerFactory loop;
     final harness =
         AnimationHarness((ref) sync* {
-            yield* ref.stage("one", () sync* {
+            yield* ref.stage("one", (ref) sync* {
               loop = _sender(ref);
               yield loop;
             });
-            yield* ref.stage("two", () sync* {
+            yield* ref.stage("two", (ref) sync* {
               ref.cancel(loop);
             });
           })

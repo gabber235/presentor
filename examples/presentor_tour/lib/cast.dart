@@ -669,7 +669,7 @@ class DaySlide extends Slide {
   String get heading => "Day";
   @override
   Iterable<Performer> animation(ref) sync* {
-    yield* ref.stage("day", () sync* {
+    yield* ref.stage("day", (ref) sync* {
       ref.set(planet.spin, 1);
       yield* ref(planet.enter());
       yield* ref(sun.to(overhead, 900.ms));

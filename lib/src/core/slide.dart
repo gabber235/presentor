@@ -79,7 +79,11 @@ abstract class Slide {
   /// Use it to play one slide twice in a deck, or to join decks whose
   /// slides share ids, such as two decks that each open with the same
   /// title slide.
-  Slide withId(String id) => _SlideWithId(this, id);
+  ///
+  /// Throws an [ArgumentError] when [id] cannot be part of a key
+  /// ([Animator.checkName]).
+  Slide withId(String id) =>
+      _SlideWithId(this, Animator.checkName(id, "slide id"));
 }
 
 /// A slide that plays [_slide] under another [id]. Made by [Slide.withId].

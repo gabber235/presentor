@@ -19,10 +19,10 @@ class _ScriptedSlide extends Slide {
 }
 
 Iterable<Performer> _plantsClockAndQuestions(AnimationRef ref) sync* {
-  yield* ref.stage("here_clock", () sync* {
+  yield* ref.stage("here_clock", (ref) sync* {
     ref.say("Here is the clock.");
   });
-  yield* ref.stage("two", () sync* {
+  yield* ref.stage("two", (ref) sync* {
     ref
       ..plant("clock")
       ..plant("questions");
@@ -30,11 +30,11 @@ Iterable<Performer> _plantsClockAndQuestions(AnimationRef ref) sync* {
 }
 
 Iterable<Performer> _quiet(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {});
+  yield* ref.stage("one", (ref) sync* {});
 }
 
 Iterable<Performer> _paysClockAndMarker(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     ref
       ..payOff("clock")
       ..payOff("marker");

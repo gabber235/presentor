@@ -177,8 +177,8 @@ class MySlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("still", () sync* {});
-    yield* ref.stage("slide", () sync* {
+    yield* ref.stage("still", (ref) sync* {});
+    yield* ref.stage("slide", (ref) sync* {
       yield* ref(transform.translate(x: 200, 1.seconds));
     });
   }
@@ -267,11 +267,11 @@ current step large:
 
 ```dart
 Iterable<Performer> animation(AnimationRef ref) sync* {
-  yield* ref.stage("frame", () sync* {
+  yield* ref.stage("frame", (ref) sync* {
     ref.say("A frame starts at the left computer.");
     yield* ref(message.enter(Entrance.pop));
   });
-  yield* ref.stage("mac", () sync* {
+  yield* ref.stage("mac", (ref) sync* {
     ref.say("The switch reads the MAC address, not the IP.");
     yield* ref(message.to(Place.beside(bigSwitch), 600.ms));
   });
@@ -303,19 +303,21 @@ run without the app sandbox so they can reach AeroSpace's command line.
 A stage block names a stage of the script: it starts where the block opens
 and ends where it closes, and then waits, live for the presenter to press
 next. Every stage of a slide is a stage block with a name of its own, short
-and in lower case, that says what the stage shows. What the block says,
+and in lower case, that says what the stage shows. The block's body gets a
+`ref` of its own, in the stage's scope, so write it as `(ref) sync* { ... }`
+and make what belongs to the stage through that `ref`. What the block says,
 plans, plants and pays off belongs to its stage.
 Inside it, a beat names a stretch of time: it hands its length to the move
 it plays and ends exactly at that length.
 
 ```dart
 Iterable<Performer> animation(AnimationRef ref) sync* {
-  yield* ref.stage("liftoff", () sync* {
+  yield* ref.stage("liftoff", (ref) sync* {
     ref.say("Up it goes.");
     yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
     yield* ref.beat("turn", 400.ms, (time) => rocket.turn(0.25, time));
   });
-  yield* ref.stage("orbit", () sync* {
+  yield* ref.stage("orbit", (ref) sync* {
     ref.say("And it stays up.");
     yield ref.loop("spin", () => Beat("lap", 2.seconds, (time) => earth.spin(time)));
   });
@@ -327,8 +329,8 @@ still starts on time. Threads and loops started inside a beat keep steady
 time. `Beat("drop", 300.ms, (time) => ...)` is the same beat as a
 choreographer, for sequences and simulations:
 `[Beat("drop", 300.ms, fall), bounce].sequence()`. Stage blocks follow one
-another at the top of a slide's script, not inside each other or a loop; a
-Dart `for` over the stages is fine. What the script plays after its last
+another at the top of a slide's script, not inside each other, a loop or a
+thread beside the script; a Dart `for` over the stages is fine. What the script plays after its last
 stage block, such as a slide leaving, plays when the presenter presses next
 on that stage.
 
@@ -339,10 +341,12 @@ monotone cubic through the start, every mark and the end. The moment of the
 move at 42 percent then plays at the mark's new time, the speed never jumps,
 and nothing inside the move changes.
 
-Every loop has a name: `ref.loop("spin", build)` and
-`ref.loopScript("orbit", script)`, with `times: 3` for a loop that ends.
-Each round plays in a scope of its own, the name and the round counted from
-1, so a beat in the third round is `.../orbit#3/lap`.
+Every loop has a name: `ref.loop("spin", build)`,
+`ref.loopScript("orbit", (ref) sync* { ... })` and, for a choreographer,
+`Beat("drop", 300.ms, fall).loop("bounce")`, with `times: 3` for a loop that
+ends. Each round plays in a scope of its own, the name and the round counted
+from 1, so a beat in the third round is `.../orbit#3/lap`. A loop script
+gets the `ref` of its round, as a stage body does.
 
 #### Keys
 
@@ -354,6 +358,14 @@ Every stage, beat and mark has a key that names it from its slide down:
 | Beat | `Launch/liftoff/climb` |
 | Mark | `Launch/liftoff/climb@arrive` |
 | Beat in round 3 of the loop `orbit` | `Launch/liftoff/orbit#3/lap` |
+| Beat in the behaviour of the actor `queue` | `@queue/drop#4/fall` |
+
+A key comes from the `ref` its stage, beat or loop is made with, so it
+follows from where the code is written. The script of a slide gets a `ref`
+in the slide's scope, a stage body one in the stage's scope and a loop's
+round one in the round's scope. Whatever is made through a `ref` keeps its
+scope when it plays later, such as the next step of a sequence or a thread
+started inside a stage, so a beat in it is keyed in that stage.
 
 The first part is the slide's `id`, its class name by default. Renaming the
 class changes every key of the slide, so give it an id to keep them:
@@ -365,8 +377,21 @@ twice, or to join decks whose slides share ids, play it under another id with
 `slide.withId("again")`: it draws and plays as before, keyed by the new id.
 Reaching the same
 key twice in one play of a slide throws a `StateError` naming it; the rounds
-of a loop are not duplicates. A beat made where there is no scope, such as
-in an actor's behaviour, has no key and plays the times of its code.
+of a loop are not duplicates.
+
+The behaviour of an actor plays in the scope of the actor, `@` and its
+`name`, not in a slide's: the actor plays the same behaviour in every slide
+it is on stage in, so its beats get one key wherever they play, such as
+`@queue/drop#4/fall`, and one recorded time or sound retimes them in every
+slide. The name is the actor's own, which its signals' labels already use,
+so it stays put when the slides around it change. An actor whose behaviour
+plays beats needs a name no other actor on stage with it has. A behaviour
+that starts again, when its actor comes back on stage, reaches its keys
+again.
+
+Names are part of keys, so a slide id, actor name, or stage, beat, mark or
+loop name may not be empty or hold `/`, `#` or `@`: each throws an
+`ArgumentError` naming the text where it is made.
 
 The steps of a play list the keys it reached with their times:
 `ScriptStep.key`, `start` (from the start of the slide's animation),
@@ -412,7 +437,7 @@ final deck = Deck(
 );
 
 Iterable<Performer> animation(AnimationRef ref) sync* {
-  yield* ref.stage("frame", () sync* {
+  yield* ref.stage("frame", (ref) sync* {
     ref
       ..plan(const Duration(seconds: 40))
       ..say("A frame starts at the left computer.");
@@ -1016,11 +1041,11 @@ it builds a piece to nest inside another combinator (`[a, b].all()`).
 | `ref.sequence([a, b])` | `[a, b].sequence()` | run one after another |
 | `ref.waitFor(1.seconds)` | `Choreographer.wait(1.seconds)` | pause |
 | `ref.delayed(1.seconds, a)` | `a.delayed(1.seconds)` | start after a delay |
-| `ref.loop("pulse", () => a, times: 3)` | `a.loop(times: 3)` | repeat; without a count forever |
+| `ref.loop("pulse", () => a, times: 3)` | `a.loop("pulse", times: 3)` | repeat; without a count forever |
 | `ref.beat("drop", 300.ms, (time) => a)` | `Beat("drop", 300.ms, (time) => a)` | a named stretch of time that ends at its length |
 
 `ref.loop` builds the choreographer again for every round, so each round can
-differ, and `ref.loopScript("orbit", () => script(ref))` repeats a whole
+differ, and `ref.loopScript("orbit", script)` repeats a whole
 script; each round of a named loop is a scope of its own (see "Stages and
 beats"). A loop
 script plays as a slide's script does: a loop or other factory it yields plays

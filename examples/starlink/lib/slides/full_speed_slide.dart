@@ -91,7 +91,7 @@ class FullSpeedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("full_speed", () sync* {
+    yield* ref.stage("full_speed", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "So, first question: what happens inside the queue? To find out, we send 500 megabits per second down to the dish, for one second. That's way more than it can carry.",
@@ -144,7 +144,7 @@ class FullSpeedSlide extends Slide {
       yield* ref(fullSpeedSent(1, 1100.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("wired_link", () sync* {
+    yield* ref.stage("wired_link", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "First, here's what that does on a normal wired link. The rate that comes out levels off right away, at the link's limit. The queue fills up, so the delay rises once and then holds steady. And whatever doesn't fit gets dropped, at a steady rate.",
@@ -156,7 +156,7 @@ class FullSpeedSlide extends Slide {
       yield* ref(fullSpeedNormal(1, 2600.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("climb", () sync* {
+    yield* ref.stage("climb", (ref) sync* {
       ref.plan(const Duration(seconds: 7));
       ref.say(
         "Now here's what happens on Starlink. The rate that comes out doesn't level off. It keeps climbing, for almost half a second.",
@@ -180,7 +180,7 @@ class FullSpeedSlide extends Slide {
       yield* ref(fullSpeedMarks[0](1, 500.ms, curve: Curves.linear));
     });
 
-    yield* ref.stage("delay_and_loss", () sync* {
+    yield* ref.stage("delay_and_loss", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say(
         "Meanwhile, delay and loss both shoot up. Then the loss falls back down, but the delay stays high.",
@@ -191,7 +191,7 @@ class FullSpeedSlide extends Slide {
       yield* ref(fullSpeedPlay(900, 2500.ms, curve: Curves.easeInOutSine));
     });
 
-    yield* ref.stage("straight_line", () sync* {
+    yield* ref.stage("straight_line", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say(
         "And look at the very end. The delay goes up in a straight line, and suddenly nothing gets lost anymore.",
@@ -201,7 +201,7 @@ class FullSpeedSlide extends Slide {
       yield* ref(fullSpeedMarks[2](1, 500.ms, curve: Curves.linear));
     });
 
-    yield* ref.stage("three_strange_things", () sync* {
+    yield* ref.stage("three_strange_things", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say(
         "So that's three strange things. Let's go through them one by one, starting with that climb.",

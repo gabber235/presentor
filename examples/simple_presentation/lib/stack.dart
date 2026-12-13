@@ -43,8 +43,8 @@ class AnimatedStack extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
-    yield* ref.stage("scatter", () sync* {
+    yield* ref.stage("start", (ref) sync* {});
+    yield* ref.stage("scatter", (ref) sync* {
       yield* ref.stagger([
         _boxes[0].to(const Place.at(Offset(100, 500)), 500.ms),
         _boxes[1].to(const Place.at(Offset(500, 100)), 500.ms, arc: true),

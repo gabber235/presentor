@@ -45,7 +45,7 @@ class PacketPathSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("follow_packet", () sync* {
+    yield* ref.stage("follow_packet", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say("So let's follow a packet from that house.");
       // The view pulls back from exactly where scene 2's drift left it.
@@ -60,7 +60,7 @@ class PacketPathSlide extends Slide {
       yield* ref(pathOpen(1, 2400.ms, curve: Curves.easeInOutCubic));
     });
 
-    yield* ref.stage("upload", () sync* {
+    yield* ref.stage("upload", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "When you upload something, your packet leaves the laptop and first waits in a queue inside the dish. Only then does it go up.",
@@ -69,7 +69,7 @@ class PacketPathSlide extends Slide {
       yield* ref(pathUpload(1, 900.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("download", () sync* {
+    yield* ref.stage("download", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
@@ -78,7 +78,7 @@ class PacketPathSlide extends Slide {
       yield* ref(pathDownload(1, 900.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("two_queues", () sync* {
+    yield* ref.stage("two_queues", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "So there are two places where your packets wait. And that's where this whole talk happens.",

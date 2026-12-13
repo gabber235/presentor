@@ -77,7 +77,7 @@ void main() {
       final transition = TransitionProperties(debugLabel: "card");
       final moved = Matrix4.translationValues(10, 0, 0);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           ref.set(transition.transform, moved);
           yield* ref(transition.hide());
         });
@@ -147,13 +147,13 @@ void main() {
       ];
       final transition = TransitionProperties.hidden(debugLabel: "card");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield* ref.stagger([
             for (final (i, digit) in digits.indexed) digit.set(i + 1),
             transition.show(),
           ], stagger: 100.ms);
         });
-        yield* ref.stage("two", () sync* {
+        yield* ref.stage("two", (ref) sync* {
           ref.reset(digits);
           yield* ref(transition.hide());
         });

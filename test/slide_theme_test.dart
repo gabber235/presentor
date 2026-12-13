@@ -7,7 +7,7 @@ class _TitleSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 
   @override

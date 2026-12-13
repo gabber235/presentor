@@ -17,7 +17,7 @@ class _Still extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -38,7 +38,7 @@ class _TurnIn extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -66,7 +66,7 @@ class _SlideIn extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_left(100.0, 1.seconds));
     });
   }
@@ -104,7 +104,7 @@ class _FlyingPast extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       // Over the label at every whole second, where the stage is looked at.
       yield ref.loop(
         "pass",
@@ -157,7 +157,7 @@ class _Flood extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(
         [
           for (final letter in _floodLetters)
@@ -212,7 +212,7 @@ class _Widening extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_width(1200.0, 1.seconds));
     });
   }
@@ -251,7 +251,7 @@ class _DriftingOverflow extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield ref.loop(
         "drift",
         () => _drift(400.0, 700.ms, from: 100, curve: Curves.linear),
@@ -290,7 +290,7 @@ class _FadeIn extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_shown(1.0, 1.seconds, curve: Curves.linear));
     });
   }
@@ -329,7 +329,7 @@ class _Crossing extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_across(1200.0, 1.seconds, curve: Curves.linear));
     });
   }
@@ -369,8 +369,8 @@ class _GrowingQueue extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("one", (ref) sync* {});
+    yield* ref.stage("two", (ref) sync* {
       ref.set(_queued, 3);
     });
   }

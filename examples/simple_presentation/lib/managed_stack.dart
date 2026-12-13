@@ -42,16 +42,16 @@ class ManagedStackDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("boxes", () sync* {
+    yield* ref.stage("boxes", (ref) sync* {
       yield* ref.all([
         for (final box in [_a, _b, _c]) box.fadeIn(duration: Duration.zero),
       ]);
     });
 
-    yield* ref.stage("move_a", () sync* {
+    yield* ref.stage("move_a", (ref) sync* {
       yield* ref(_a.to(const Place.align(Alignment(0.5, 0.5)), 600.ms));
     });
-    yield* ref.stage("around", () sync* {
+    yield* ref.stage("around", (ref) sync* {
       yield* ref(
         [
           for (final anchor in [_c, _a])

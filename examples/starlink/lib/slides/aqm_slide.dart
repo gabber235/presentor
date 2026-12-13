@@ -158,7 +158,7 @@ class AqmSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     final up = farUpQueue;
     final down = farDownQueue;
-    yield* ref.stage("burst", () sync* {
+    yield* ref.stage("burst", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "Now for the second strange thing, that burst of loss. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
@@ -194,13 +194,13 @@ class AqmSlide extends Slide {
 
       ref.set(up.traffic, _pushed);
       // The level shows as the queue reaches it, also while the step waits.
-      yield ref.loopScript("level", () sync* {
+      yield ref.loopScript("level", (ref) sync* {
         yield* ref.waitUntil(() => up.holds(ref, _thousand));
         yield* ref(aqmThousand(1, 900.ms, curve: Curves.easeOut));
       }, times: 1);
     });
 
-    yield* ref.stage("expected_growth", () sync* {
+    yield* ref.stage("expected_growth", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "If the only limit were the size of the queue, you'd expect it to keep growing until it's full.",
@@ -217,7 +217,7 @@ class AqmSlide extends Slide {
       yield* ref(aqmGhost(1, 2600.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("shrinks", () sync* {
+    yield* ref.stage("shrinks", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "But it doesn't. It shrinks back down, to under 500, even though we're still sending way too much.",
@@ -227,7 +227,7 @@ class AqmSlide extends Slide {
       yield* ref(aqmHalf(1, 800.ms, curve: Curves.easeOut).delayed(1800.ms));
     });
 
-    yield* ref.stage("drops_on_purpose", () sync* {
+    yield* ref.stage("drops_on_purpose", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So something is throwing packets away on purpose. And the fuller the queue gets, the more it throws away.",
@@ -247,7 +247,7 @@ class AqmSlide extends Slide {
       yield* ref(aqmUpDot(1, 400.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("aqm", () sync* {
+    yield* ref.stage("aqm", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "That's called active queue management, or A.Q.M. Think of RED, or CoDel. And Starlink has confirmed they run their own version of it.",
@@ -261,7 +261,7 @@ class AqmSlide extends Slide {
       );
     });
 
-    yield* ref.stage("downlink", () sync* {
+    yield* ref.stage("downlink", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "The downlink does it too, just more gently. There, the queue gets almost full before the drops really kick in.",
@@ -300,7 +300,7 @@ class AqmSlide extends Slide {
       );
     });
 
-    yield* ref.stage("drops_die_down", () sync* {
+    yield* ref.stage("drops_die_down", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And that's our second strange thing. While the tap is still narrow, the queue fills up and packets get dropped. Then the tap opens, and the drops die down.",

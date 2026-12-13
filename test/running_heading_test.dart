@@ -31,7 +31,7 @@ class _Titled extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(runningHeading.play([card].enter(Entrance.block)));
     });
   }
@@ -43,7 +43,7 @@ class _Scripted extends _Titled {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* runningHeading.introduce(ref, ref.stagger([card.fadeIn(400.ms)]));
     });
   }
@@ -69,7 +69,7 @@ class _Untitled extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -81,7 +81,7 @@ class _Poster extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 

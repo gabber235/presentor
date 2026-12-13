@@ -74,7 +74,7 @@ class TcpSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     final queue = reconfigQueue;
     double now() => ref.read(reconfigTime);
-    yield* ref.stage("cubic", () sync* {
+    yield* ref.stage("cubic", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "And that brings us to our last question. What does all of this mean for TCP?",
@@ -106,7 +106,7 @@ class TcpSlide extends Slide {
       yield* ref(cubicSender.fadeIn(duration: 600.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("full_queue", () sync* {
+    yield* ref.stage("full_queue", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "Remember, to get that wide tap, you have to keep the queue full.",
@@ -124,7 +124,7 @@ class TcpSlide extends Slide {
       yield* ref(tcpRailGlow.fadeIn(duration: 600.ms, curve: Curves.easeOut));
     });
 
-    yield* ref.stage("drops", () sync* {
+    yield* ref.stage("drops", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say("But a full queue is exactly what makes Starlink drop packets.");
 
@@ -139,7 +139,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("backs_off", () sync* {
+    yield* ref.stage("backs_off", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "And Cubic sees every drop as a sign of congestion, so it backs off.",
@@ -161,7 +161,7 @@ class TcpSlide extends Slide {
       yield* ref(cubicSender.backOff(cubicLow));
     });
 
-    yield* ref.stage("over_and_over", () sync* {
+    yield* ref.stage("over_and_over", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "So the queue empties out, the tap closes, and we're back where we started. Over and over.",
@@ -176,7 +176,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("clock_resets", () sync* {
+    yield* ref.stage("clock_resets", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And on top of that, every 15 seconds the clock resets the tap anyway.",
@@ -222,7 +222,7 @@ class TcpSlide extends Slide {
       ref.set(reconfigCourse, const Pacing(_ticking));
     });
 
-    yield* ref.stage("bbr", () sync* {
+    yield* ref.stage("bbr", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "BBR works differently. It measures the link itself, and mostly ignores the odd drop.",
@@ -237,7 +237,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("measurements", () sync* {
+    yield* ref.stage("measurements", (ref) sync* {
       ref.plan(const Duration(seconds: 15));
       ref.say(
         "And you can see that in the measurements. Around a reconfiguration, BBR gets close to the maximum, while Cubic stays way below.",
@@ -263,7 +263,7 @@ class TcpSlide extends Slide {
       yield* ref(tcpDraw(1, 2600.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("careful_designs", () sync* {
+    yield* ref.stage("careful_designs", (ref) sync* {
       ref.plan(const Duration(seconds: 18));
       ref.say(
         "Even the more careful designs struggle. HyStart stops growing too early, so it never gets the wide tap. And SatPipe pauses at the reset, and then takes too long to recover.",
@@ -272,7 +272,7 @@ class TcpSlide extends Slide {
       yield* ref(tcpFlags(1, 2200.ms, curve: Curves.easeInOut));
     });
 
-    yield* ref.stage("lesson", () sync* {
+    yield* ref.stage("lesson", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So the lesson is: on Starlink, a dropped packet doesn't always mean you should slow down.",

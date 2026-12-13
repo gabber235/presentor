@@ -17,10 +17,10 @@ class _TwoStepSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("frame_starts_left", () sync* {
+    yield* ref.stage("frame_starts_left", (ref) sync* {
       ref.say("A frame starts at the left computer.");
     });
-    yield* ref.stage("switch_reads_mac", () sync* {
+    yield* ref.stage("switch_reads_mac", (ref) sync* {
       ref.say("The switch reads the MAC address.");
     });
   }
@@ -37,7 +37,7 @@ class _QuietSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -51,8 +51,8 @@ class _MovingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("one", (ref) sync* {});
+    yield* ref.stage("two", (ref) sync* {
       yield* ref(_progress(10.0, 1000.ms));
     });
   }
@@ -82,7 +82,7 @@ class _RoomSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref.all([
         _room.to(_roomSlot.inside(ref.page), Duration.zero),
         for (final actor in [_room, _anchor, _note])
@@ -100,8 +100,8 @@ class _TimedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
-    yield* ref.stage("frame_leaves_computer", () sync* {
+    yield* ref.stage("one", (ref) sync* {});
+    yield* ref.stage("frame_leaves_computer", (ref) sync* {
       ref.say("A frame leaves the computer.");
       yield* ref.waitFor(2.seconds);
       ref.say("It reaches the switch.");
@@ -121,10 +121,10 @@ class _PlannedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       ref.plan(10.seconds);
     });
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("two", (ref) sync* {
       ref.plan(20.seconds);
     });
   }

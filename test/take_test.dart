@@ -23,10 +23,10 @@ class _TweenSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
     });
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("two", (ref) sync* {
       yield* ref(_progress(2.0, 1.seconds, curve: Curves.linear));
     });
   }
@@ -51,15 +51,15 @@ class _LoopingSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {
+    yield* ref.stage("one", (ref) sync* {
       _scriptStarts++;
-      yield ref.loopScript("glow", () sync* {
+      yield ref.loopScript("glow", (ref) sync* {
         yield* ref(_glow(1.0, 300.ms));
         ref.set(_seed, random.nextDouble());
         yield* ref(_glow(0.0, 170.ms));
       });
     });
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("two", (ref) sync* {
       yield* ref(_progress(1.0 + random.nextDouble(), 1.seconds));
     });
   }
@@ -80,7 +80,7 @@ class _BeatSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("climb", () sync* {
+    yield* ref.stage("climb", (ref) sync* {
       yield* ref.beat(
         "rise",
         1.seconds,

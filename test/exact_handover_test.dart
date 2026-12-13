@@ -99,7 +99,7 @@ Map<String, List<Duration>> _play(AnimationGenerator script) => {
 void main() {
   test("a script that waits for a move of an actor goes on where it ended", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(_mover.fadeIn(duration: Duration.zero));
         yield* ref.waitUntil(() => ref.read(_landed) > 0);
         ref.note();
@@ -121,7 +121,7 @@ void main() {
 
   test("an actor that waits for a script goes on where the script set it", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(_rester.fadeIn(duration: Duration.zero));
         yield* ref(_y(1, 250.ms));
         ref.set(_go, 1);
@@ -143,7 +143,7 @@ void main() {
   test("a talk of many hand overs lasts as long at any frame rate", () {
     const rounds = 7;
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(_follower.fadeIn(duration: Duration.zero));
         for (var round = 1; round <= rounds; round++) {
           yield* ref(_y(round.toDouble(), 130.ms));
@@ -167,7 +167,7 @@ void main() {
 
   test("an actor that comes on stage inside a tick starts at that moment", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(_y(1, 130.ms));
         yield* ref(_mover.fadeIn(duration: 400.ms));
         yield* ref.waitUntil(() => ref.read(_landed) > 0);
@@ -188,7 +188,7 @@ void main() {
 
   test("a wait sees a value that only holds for part of a tick", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield* ref(_blinker.fadeIn(duration: Duration.zero));
         yield* ref.waitUntil(() => ref.read(_landed) > 0);
         ref.note();
@@ -208,7 +208,7 @@ void main() {
 
   test("a wait for a step of a group ends when that step did", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         yield ref.stagger([_x.set(1), _y.set(1)], stagger: 100.ms);
         yield ref.all([_z(1, 130.ms), _landed(1, 900.ms)]);
         yield* ref.waitUntil(() => ref.read(_y) == 1);
@@ -232,7 +232,7 @@ void main() {
   test("a wait for a clock ends at the tick in which the clock got there", () {
     const frame = Duration(microseconds: 16667);
     final noted = AnimationHarness((ref) sync* {
-      yield* ref.stage("one", () sync* {
+      yield* ref.stage("one", (ref) sync* {
         ref.set(_clock.speed, 1.0);
         yield* ref.waitUntil(() => ref.read(_clock) >= 0.1);
         ref.note();
@@ -247,7 +247,7 @@ void main() {
   test("the same ticks always play the same way", () {
     List<Object?> world() {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield* ref(
             [
               _follower.fadeIn(duration: Duration.zero),
@@ -275,7 +275,7 @@ void main() {
     final ping = Signal.constant(0, debugLabel: "ping");
     final pong = Signal.constant(0, debugLabel: "pong");
     final harness = AnimationHarness((ref) sync* {
-      yield ref.loopScript("pong", () sync* {
+      yield ref.loopScript("pong", (ref) sync* {
         yield* ref.waitUntil(() => ref.read(ping) > ref.read(pong));
         ref.set(pong, ref.read(ping));
       });
@@ -307,7 +307,7 @@ void main() {
     final after = _actor("after", (ref) sync* {});
     for (final MapEntry(key: rate, value: frame) in _frames.entries) {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield* ref(before.fadeIn(duration: Duration.zero));
           yield* ref(
             [

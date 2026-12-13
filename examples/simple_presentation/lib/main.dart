@@ -56,17 +56,17 @@ class MovingBoxes extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("start", (ref) sync* {});
 
-    yield* ref.stage("left", () sync* {
+    yield* ref.stage("left", (ref) sync* {
       yield* ref(transform.translate(x: -200, 1.seconds));
     });
 
-    yield* ref.stage("down", () sync* {
+    yield* ref.stage("down", (ref) sync* {
       yield* ref(transform.translate(y: 200, 1.seconds));
     });
 
-    yield* ref.stage("up_right", () sync* {
+    yield* ref.stage("up_right", (ref) sync* {
       yield* ref(transform.translate(x: 400, y: -200, 1.seconds));
     });
 

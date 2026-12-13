@@ -19,7 +19,7 @@ final _seen = Signal.constant(0.0, debugLabel: "seen");
 
 /// Starts the clock, lets it run for a second and waits with it running.
 Iterable<Performer> _starts(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 1.0);
     yield* ref.waitFor(1.seconds);
   });
@@ -27,7 +27,7 @@ Iterable<Performer> _starts(AnimationRef ref) sync* {
 
 /// Notes what the clock shows, then stops it half a second later.
 Iterable<Performer> _stops(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     ref.set(_seen, ref.read(_clock));
     yield* ref.waitFor(500.ms);
     ref.set(_clock.speed, 0.0);
@@ -36,7 +36,7 @@ Iterable<Performer> _stops(AnimationRef ref) sync* {
 
 /// Waits until the clock has passed 3 seconds.
 Iterable<Performer> _waitsForThree(AnimationRef ref) sync* {
-  yield* ref.stage("one", () sync* {
+  yield* ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 2.0);
     yield* ref.waitUntil(() => ref.read(_clock) >= 3);
     ref.set(_clock.speed, 0.0);

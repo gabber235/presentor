@@ -52,13 +52,13 @@ class ItemListDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", () sync* {
+    yield* ref.stage("intro", (ref) sync* {
       ref
         ..plan(const Duration(seconds: 20))
         ..say("A list shows and hides its items by index.");
     });
 
-    yield* ref.stage("visibility", () sync* {
+    yield* ref.stage("visibility", (ref) sync* {
       ref
         ..plan(const Duration(seconds: 30))
         ..say("Each call names the items that should be visible.");
@@ -75,11 +75,11 @@ class ItemListDemo extends Slide {
       yield* ref(_squares.visibility([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 3000.ms));
     });
 
-    yield* ref.stage("spotlight", () sync* {
+    yield* ref.stage("spotlight", (ref) sync* {
       ref.say("A spotlight dims everything except the items you talk about.");
       yield* ref(_squares.spotlight([1, 4, 7], 1000.ms));
     });
-    yield* ref.stage("spotlight_off", () sync* {
+    yield* ref.stage("spotlight_off", (ref) sync* {
       ref.say("An empty spotlight brings every item back.");
       yield* ref(_squares.spotlight([], 1000.ms));
     });

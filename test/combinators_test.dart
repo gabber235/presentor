@@ -53,7 +53,7 @@ void main() {
     test("is regenerated for each loop iteration", () {
       final counting = CountingChoreographer();
       AnimationHarness((ref) sync* {
-        yield* ref([counting].sequence().loop(times: 3));
+        yield* ref([counting].sequence().loop("count", times: 3));
       }).run(100.ms);
 
       expect(
@@ -122,7 +122,7 @@ void main() {
     test("repeats its body the requested number of times", () {
       final counting = CountingChoreographer();
       AnimationHarness((ref) sync* {
-        yield* ref(counting.loop(times: 4));
+        yield* ref(counting.loop("count", times: 4));
       }).run(100.ms);
 
       expect(
@@ -134,7 +134,7 @@ void main() {
 
     test("survives an empty body that loops indefinitely", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield ref.loop("empty", () => const _EmptyChoreographer());
         });
       });
@@ -150,7 +150,12 @@ void main() {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
         yield* ref(
-          value(1, 100.ms, from: 0, curve: Curves.linear).loop(times: 3),
+          value(
+            1,
+            100.ms,
+            from: 0,
+            curve: Curves.linear,
+          ).loop("rise", times: 3),
         );
       })..run(250.ms);
 
@@ -187,7 +192,7 @@ void main() {
     test("plays a script again for every round", () {
       final value = Signal.constant(0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.loopScript("count", () sync* {
+        yield* ref.loopScript("count", (ref) sync* {
           ref.update(value, (old) => old + 1);
           yield* ref.waitFor(10.ms);
         }, times: 4);
@@ -304,7 +309,7 @@ void main() {
     test("keeps the main thread running until the last child finished", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield* ref.stagger([
             value(1, 100.ms),
             value(2, 100.ms),

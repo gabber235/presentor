@@ -26,8 +26,8 @@ class AnimatedText extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", () sync* {});
-    yield* ref.stage("decode", () sync* {
+    yield* ref.stage("start", (ref) sync* {});
+    yield* ref.stage("decode", (ref) sync* {
       yield* ref(
         decoded.type("A very long string that will be animated", 1.seconds),
       );
@@ -44,7 +44,7 @@ class AnimatedText extends Slide {
         text.type("Lets Go! On a journey to the future", 1.seconds, span: 3),
       );
     });
-    yield* ref.stage("grow", () sync* {
+    yield* ref.stage("grow", (ref) sync* {
       yield* ref(
         text.type(
           "Lets Grow! On a journey to new beginnings",

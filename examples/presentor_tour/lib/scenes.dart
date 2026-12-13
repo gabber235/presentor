@@ -152,7 +152,7 @@ class MarkScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("presentor", () sync* {
+    yield* ref.stage("presentor", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2800))
         ..say("This is Presentor.");
@@ -249,14 +249,14 @@ class AskScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("ask", () sync* {
+    yield* ref.stage("ask", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 4400))
         ..say("You tell your agent what you want.");
       yield* ref(runningHeading.play());
     });
 
-    yield* ref.stage("deck", () sync* {
+    yield* ref.stage("deck", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3500))
         ..say("And it writes the deck.");
@@ -316,14 +316,14 @@ class CodeScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("plays", () sync* {
+    yield* ref.stage("plays", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2800))
         ..say("The slide is code, so it plays the moment it's written.");
       yield* ref(runningHeading.play());
     });
 
-    yield* ref.stage("change_number", () sync* {
+    yield* ref.stage("change_number", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3000))
         ..say("Change a number, and the slide follows.");
@@ -369,7 +369,7 @@ class MotionScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("actors", () sync* {
+    yield* ref.stage("actors", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3600))
         ..say(
@@ -379,7 +379,7 @@ class MotionScene extends TourScene {
       yield* ref(runningHeading.play());
     });
 
-    yield* ref.stage("one_thing_moves", () sync* {
+    yield* ref.stage("one_thing_moves", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2400))
         ..say("And the one thing you talk about is the one thing that moves.");
@@ -417,14 +417,14 @@ class LooksScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("pick_look", () sync* {
+    yield* ref.stage("pick_look", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2900))
         ..say("Pick a look in one click.");
       yield* ref(runningHeading.play());
     });
 
-    yield* ref.stage("whole_deck", () sync* {
+    yield* ref.stage("whole_deck", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2900))
         ..say("Your whole deck changes with it.");
@@ -503,7 +503,7 @@ class ChecksScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("sees", () sync* {
+    yield* ref.stage("sees", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 5600))
         ..say(
@@ -530,7 +530,7 @@ class ChecksScene extends TourScene {
       );
     });
 
-    yield* ref.stage("fixes", () sync* {
+    yield* ref.stage("fixes", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3300))
         ..say("It finds what's wrong, and fixes it.");
@@ -609,7 +609,7 @@ class PresentScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("second_screen", () sync* {
+    yield* ref.stage("second_screen", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 4300))
         ..say("Present it on a second screen, with your notes beside it.");
@@ -621,7 +621,7 @@ class PresentScene extends TourScene {
       ]);
     });
 
-    yield* ref.stage("web_or_desktop", () sync* {
+    yield* ref.stage("web_or_desktop", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 1800))
         ..say("On the web, or as a desktop app.");
@@ -631,7 +631,7 @@ class PresentScene extends TourScene {
       ]);
     });
 
-    yield* ref.stage("handout", () sync* {
+    yield* ref.stage("handout", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2600))
         ..say("And hand it out after.");
@@ -718,14 +718,14 @@ class SetupScene extends TourScene {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one_line", () sync* {
+    yield* ref.stage("one_line", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 6500))
         ..say("Want one? Give your agent one line.");
       yield* ref(runningHeading.play());
     });
 
-    yield* ref.stage("thanks", () sync* {
+    yield* ref.stage("thanks", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3000))
         ..say("Thanks for watching.");

@@ -98,10 +98,10 @@ void main() {
     test("restores list members to their earlier stage", () {
       final cards = TransitionProperties.hiddenList(3, label: "card");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", () sync* {
+        yield* ref.stage("one", (ref) sync* {
           yield* ref.stagger([for (final card in cards) card.fadeIn(100.ms)]);
         });
-        yield* ref.stage("two", () sync* {
+        yield* ref.stage("two", (ref) sync* {
           yield* ref.all([for (final card in cards) card.hide()]);
         });
       })..run(1.seconds);

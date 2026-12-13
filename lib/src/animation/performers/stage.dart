@@ -5,7 +5,7 @@ extension StageExtension on AnimationRef {
   /// The stage [name]: [body] plays, then the stage waits.
   ///
   /// ```dart
-  /// yield* ref.stage("liftoff", () sync* {
+  /// yield* ref.stage("liftoff", (ref) sync* {
   ///   ref.say("Up it goes.");
   ///   yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
   /// });
@@ -19,36 +19,39 @@ extension StageExtension on AnimationRef {
   /// What the block says, plans, plants and pays off ([AnimationRef.say],
   /// [AnimationRef.plan], [AnimationRef.plant], [AnimationRef.payOff])
   /// belongs to this stage. Its key is the slide's id
-  /// and [name], such as `Launch/liftoff` ([Slide.id]), and the beats and
-  /// named loops in it are keyed below it. A [name] must be unique in its
-  /// slide; reaching the same key twice in one play throws a [StateError].
-  /// Stage blocks follow one another at the top of a slide's script, not
-  /// inside each other or a loop.
-  Iterable<Performer> stage(String name, Iterable<Performer> Function() body) =>
-      _StageBlock(this, name, body);
+  /// and [name], such as `Launch/liftoff` ([Slide.id]). [body] gets a ref
+  /// in the stage's scope ([AnimationRef.scope]), so the beats and named
+  /// loops made through it are keyed below the stage. A [name] must be
+  /// unique in its slide and a valid name ([Animator.checkName]); reaching
+  /// the same key twice in one play throws a [StateError]. Stage blocks
+  /// follow one another at the top of a slide's script, not inside each
+  /// other, a loop or a thread beside the script.
+  Iterable<Performer> stage(String name, StageBody body) =>
+      _StageBlock(this, Animator.checkName(name, "stage name"), body);
 }
+
+/// What a stage block plays, given a ref in the stage's scope.
+typedef StageBody = Iterable<Performer> Function(AnimationRef ref);
 
 class _StageBlock extends Iterable<Performer> {
   const _StageBlock(this.ref, this.name, this.body);
 
   final AnimationRef ref;
   final String name;
-  final Iterable<Performer> Function() body;
+  final StageBody body;
 
   @override
   Iterator<Performer> get iterator => _StageSteps(ref, name, body);
 }
 
-/// Plays the body of a stage block in its scope, then waits for the
-/// presenter.
+/// Plays the body of a stage block, then waits for the presenter.
 class _StageSteps implements Iterator<Performer> {
   _StageSteps(this.ref, this.name, this.body);
 
   final AnimationRef ref;
   final String name;
-  final Iterable<Performer> Function() body;
+  final StageBody body;
 
-  String? _key;
   Iterator<Performer>? _steps;
   Iterator<Performer>? _wait;
 
@@ -60,17 +63,12 @@ class _StageSteps implements Iterator<Performer> {
     final wait = _wait;
     if (wait != null) return wait.moveNext();
 
-    final animator = ref.animator;
-    final key = _key ??= animator.enterStage(name);
-    final steps =
-        _steps ??
-        (_steps = animator.inScope<Iterator<Performer>>(
-          key,
-          () => body().iterator,
-        ));
-    if (animator.inScope(key, steps.moveNext)) return true;
+    final steps = _steps ??= body(
+      ref.inScope(ref.animator.enterStage(ref, name)),
+    ).iterator;
+    if (steps.moveNext()) return true;
 
-    final waiting = _Wait(animator);
+    final waiting = _Wait(ref.animator);
     _wait = waiting;
     return waiting.moveNext();
   }

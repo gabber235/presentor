@@ -29,11 +29,11 @@ class _CodeSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", () sync* {});
-    yield* ref.stage("two", () sync* {
+    yield* ref.stage("one", (ref) sync* {});
+    yield* ref.stage("two", (ref) sync* {
       yield* ref(_code.highlight(lines: [2, 3], duration: 100.ms));
     });
-    yield* ref.stage("three", () sync* {
+    yield* ref.stage("three", (ref) sync* {
       yield* ref(_code.morph("final total = prices.sum;", 100.ms));
     });
   }
