@@ -250,6 +250,41 @@ void main() {
         reason: "A slide with an id of its own is told apart",
       );
     });
+
+    test("a slide played under another id keys its stages by that id", () {
+      const slide = Launch(_oneStage);
+      expect(
+        () => Playthrough([slide, slide.withId("again")]),
+        returnsNormally,
+        reason: "A slide given another id is told apart from itself",
+      );
+      expect(
+        [for (final step in _steps(slide.withId("again"))) step.key],
+        ["again/liftoff"],
+        reason: "The keys of a slide under another id start with that id",
+      );
+    });
+
+    test("a slide played under another id plays and looks the same", () {
+      const slide = _Dressed(_oneStage);
+      final renamed = slide.withId("again");
+      expect(
+        [renamed.hasFooter, renamed.label, renamed.heading],
+        [slide.hasFooter, slide.label, slide.heading],
+        reason: "A slide under another id keeps its footer, label and heading",
+      );
+      expect(
+        renamed.movesWhileWaiting,
+        slide.movesWhileWaiting,
+        reason:
+            "A slide under another id keeps moving while it waits as before",
+      );
+      expect(
+        [for (final step in _steps(renamed)) step.duration],
+        [for (final step in _steps(slide)) step.duration],
+        reason: "A slide under another id plays its own script",
+      );
+    });
   });
 
   group("beats", () {
@@ -750,4 +785,27 @@ class _Starting extends Choreographer {
       move.generate(ref),
     ],
   );
+}
+
+Iterable<Performer> _oneStage(AnimationRef ref) sync* {
+  yield* ref.stage("liftoff", () sync* {
+    yield* ref.waitFor(300.ms);
+  });
+}
+
+/// A slide like [Launch] with its own footer, label, heading and motion.
+class _Dressed extends Launch {
+  const _Dressed(super.script);
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  String get label => "Dressed";
+
+  @override
+  String get heading => "A heading";
+
+  @override
+  bool get movesWhileWaiting => true;
 }

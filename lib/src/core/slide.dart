@@ -72,4 +72,43 @@ abstract class Slide {
   /// draws nothing; the launcher's cost tests hold every other slide to
   /// that.
   bool get movesWhileWaiting => false;
+
+  /// This slide under [id]: it draws, turns and plays as this slide does,
+  /// but the keys of its stages, beats and marks start with [id].
+  ///
+  /// Use it to play one slide twice in a deck, or to join decks whose
+  /// slides share ids, such as two decks that each open with the same
+  /// title slide.
+  Slide withId(String id) => _SlideWithId(this, id);
+}
+
+/// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
+class _SlideWithId extends Slide {
+  _SlideWithId(this._slide, String id) : super(id: id);
+
+  final Slide _slide;
+
+  @override
+  Widget? build(BuildContext context) => _slide.build(context);
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) => _slide.animation(ref);
+
+  @override
+  Turn turn(AnimationRef ref) => _slide.turn(ref);
+
+  @override
+  bool get hasFooter => _slide.hasFooter;
+
+  @override
+  String? get label => _slide.label;
+
+  @override
+  String? get heading => _slide.heading;
+
+  @override
+  bool get movesWhileWaiting => _slide.movesWhileWaiting;
+
+  @override
+  Slide withId(String id) => _slide.withId(id);
 }

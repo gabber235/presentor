@@ -360,7 +360,10 @@ class changes every key of the slide, so give it an id to keep them:
 `const Launch() : super(id: "Launch")`, or override `id`. Every slide of a
 deck needs an id of its own: a deck with two slides of one class gives them
 ids, such as `BulletPointSlide(id: "goals", ...)` (every template takes
-one), or it throws an `ArgumentError` naming the class. Reaching the same
+one), or it throws an `ArgumentError` naming the class. To play one slide
+twice, or to join decks whose slides share ids, play it under another id with
+`slide.withId("again")`: it draws and plays as before, keyed by the new id.
+Reaching the same
 key twice in one play of a slide throws a `StateError` naming it; the rounds
 of a loop are not duplicates. A beat made where there is no scope, such as
 in an actor's behaviour, has no key and plays the times of its code.
