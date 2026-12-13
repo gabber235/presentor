@@ -295,6 +295,98 @@ fill the windows, since AeroSpace moves back windows an app moves itself;
 otherwise each window enters macOS fullscreen on its screen. Release builds
 run without the app sandbox so they can reach AeroSpace's command line.
 
+### Stages and beats
+
+A stage block names a stage of the script: it starts where the block opens
+and ends where it closes, and then waits, live for the presenter to press
+next. What the block says, plans, plants and pays off belongs to its stage.
+Inside it, a beat names a stretch of time: it hands its length to the move
+it plays and ends exactly at that length.
+
+```dart
+Iterable<Performer> animation(AnimationRef ref) sync* {
+  yield* ref.stage("liftoff", () sync* {
+    ref.say("Up it goes.");
+    yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
+    yield* ref.beat("turn", 400.ms, (time) => rocket.turn(0.25, time));
+  });
+  yield* ref.stage("orbit", () sync* {
+    ref.say("And it stays up.");
+    yield ref.loop("spin", () => Beat("lap", 2.seconds, (time) => earth.spin(time)));
+  });
+}
+```
+
+A move longer than its beat plays on beside the script, and the next beat
+still starts on time. Threads and loops started inside a beat keep steady
+time. `Beat("drop", 300.ms, (time) => ...)` is the same beat as a
+choreographer, for sequences and simulations:
+`[Beat("drop", 300.ms, fall), bounce].sequence()`. Stage blocks follow one
+another at the top of a slide's script; they replace `ref.waitForInput()`,
+which still works next to them for now.
+
+A beat's `marks` name moments of it as a share of its length:
+`ref.beat("climb", 1.2.seconds, fly, marks: {"arrive": 0.42})`. Moving a mark
+to another time (see `Timing` below) plays the whole beat on a bent clock: a
+monotone cubic through the start, every mark and the end. The moment of the
+move at 42 percent then plays at the mark's new time, the speed never jumps,
+and nothing inside the move changes.
+
+`ref.loop("spin", build)` and `ref.loopScript("orbit", script)` name a loop.
+Each round plays in a scope of its own, the name and the round counted from
+1, so a beat in the third round is `.../orbit#3/lap`. For now the unnamed
+forms `ref.loop(build)` and `ref.loopScript(script)` still work; while they
+do, the number of rounds follows as a plain argument:
+`ref.loop("spin", build, 3)`.
+
+#### Keys
+
+Every stage, beat and mark has a key that names it from its slide down:
+
+| What | Key |
+| --- | --- |
+| Stage | `Launch/liftoff` |
+| Beat | `Launch/liftoff/climb` |
+| Mark | `Launch/liftoff/climb@arrive` |
+| Beat in round 3 of the loop `orbit` | `Launch/liftoff/orbit#3/lap` |
+
+The first part is the slide's `id`, its class name by default. Renaming the
+class changes every key of the slide, so override `id` to keep them, or to
+tell apart two slides of one class in a deck. Reaching the same key twice in
+one play of a slide throws a `StateError` naming it; the rounds of a loop
+are not duplicates. A beat made where there is no scope, such as in an
+actor's behaviour or an unnamed loop, has no key and plays the times of its
+code.
+
+The steps of a play list the keys it reached with their times:
+`ScriptStep.key`, `start` (from the start of the slide's animation),
+`duration` (when it comes to rest), `length` and `end` (when the next press
+comes as the slide plays by itself), `hold`, and `beats`, each a
+`ScriptBeat` with its `key`, `start` in the stage, `length` and `marks`.
+
+#### Timing
+
+A `Timing` retimes a deck by these keys, for example to a recorded voice:
+
+```dart
+const timing = Timing(
+  beats: {"Launch/liftoff/climb": Duration(milliseconds: 1400)},
+  marks: {"Launch/liftoff/climb@arrive": Duration(milliseconds: 500)},
+  holds: {"Launch/liftoff": Duration(seconds: 6)},
+);
+
+Deck(title: "Launch", timing: timing, slides: [...]);
+```
+
+`beats` sets how long a beat lasts, `marks` when a mark lies within its beat,
+and `holds` how long a stage stays up, from its press to the next, when the
+deck plays by itself; a stage whose motion takes longer stays up until it
+rests. A key that is missing keeps the time of its code. `ref.plan` stays a
+rehearsal budget; holds come only from a `Timing`. `Deck`, `Presentation`,
+`SlideAtStage`, `Playthrough`, `deck.buildSlide` and the takes and stills of
+`presentor_test` all take one, and `deck.withTiming(timing)` copies a deck
+with it.
+
 ### Timing and rehearsals
 
 Plan the time of a talk in code, next to its notes: the whole deck with
@@ -337,8 +429,10 @@ time.
 ### Playing on its own
 
 A deck can press next by itself, for a film, a kiosk or a loop on a
-screen: every stage stays up for the time its `ref.plan` gives it, or for
-`step` when it plans none, and after the last stage it starts over:
+screen: every stage stays up for its hold in the deck's `Timing`, else for
+the time its `ref.plan` gives it, or for `step` when it has neither, and
+after the last stage it starts over. Next is pressed on the frame grid, the
+frame a play of the deck presses it on, so a film never lands a frame late:
 
 ```dart
 Deck(title: "Tour", autoplay: const Autoplay(step: Duration(seconds: 3)), slides: [...]);
@@ -908,10 +1002,13 @@ it builds a piece to nest inside another combinator (`[a, b].all()`).
 | `ref.sequence([a, b])` | `[a, b].sequence()` | run one after another |
 | `ref.waitFor(1.seconds)` | `Choreographer.wait(1.seconds)` | pause |
 | `ref.delayed(1.seconds, a)` | `a.delayed(1.seconds)` | start after a delay |
-| `ref.loop(() => a, times: 3)` | `a.loop(times: 3)` | repeat; without `times` forever |
+| `ref.loop("pulse", () => a, 3)` | `a.loop(times: 3)` | repeat; without a count forever |
+| `ref.beat("drop", 300.ms, (time) => a)` | `Beat("drop", 300.ms, (time) => a)` | a named stretch of time that ends at its length |
 
 `ref.loop` builds the choreographer again for every round, so each round can
-differ, and `ref.loopScript(() => script(ref))` repeats a whole script. A loop
+differ, and `ref.loopScript("orbit", () => script(ref))` repeats a whole
+script; each round of a named loop is a scope of its own (see "Stages and
+beats"). A loop
 script plays as a slide's script does: a loop or other factory it yields plays
 next to it, and `ref.cancel(loop)` stops the rounds while what they started
 plays on to its end. A
