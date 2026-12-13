@@ -368,6 +368,8 @@ Every key of a slide starts with its `id`, by default its class name. A deck wit
 - a slide class of your own forwards it, as in `const LessonSlide({super.id})`, or sets one from what tells its slides apart: `const LessonSlide(this.topic) : super(id: topic);`;
 - a slide played twice, or decks joined into one whose slides share ids, take another id with `slide.withId("again")`: it draws and plays as before, keyed by the new id.
 
+Every tool now names a slide by its id: the deck commands, golden image names (a slide given an id gets images named after it, so rename its golden files or redraw them) and the rehearsal steps of a slide without a label. A slide without an id of its own keeps the name of its class, so its names stay as they were.
+
 Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `waitForInput`: no call should be left.
 ''',
 };

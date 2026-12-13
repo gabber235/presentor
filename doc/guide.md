@@ -985,6 +985,13 @@ a change that moves a pixel on any slide shows up in CI. In this repository
 deck.testGoldens(directory: "goldens/starlink", stages: true);
 ```
 
+Each image is named after the slide's number and its `id`, such as
+`03_problem_gap_slide_2.png` for a slide without an id of its own or
+`03_goals_2.png` for one with the id `goals`; `skip:` takes slide ids. Every
+tool names a slide by its `id` in the same way: the deck commands, their
+`--slide` filter and warnings, the rehearsal steps of a slide without a
+label, and the slide a hot reload stays on.
+
 The images are drawn with `SlideAtStage`, with the date and `random` fixed and
 live only content such as web views replaced by placeholders (`LiveOnly`). Use `random` from
 Presentor instead of `Random()` in slides, so their goldens stay the same.

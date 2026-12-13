@@ -234,10 +234,10 @@ class PlannedStep {
 /// removed or moved elsewhere, so rehearsals still match afterwards.
 extension StepKeys on List<Slide> {
   /// The key of [stage] of slide [slide], such as `A switch#1/2`: the
-  /// slide's title, or its type without one, numbered among the slides of
-  /// the same name, and the stage.
+  /// slide's title, or its id ([Slide.id]) without one, numbered among the
+  /// slides of the same name, and the stage.
   String stepKey(int slide, int stage) {
-    String name(Slide slide) => slide.label ?? "${slide.runtimeType}";
+    String name(Slide slide) => slide.label ?? slide.id;
     final named = name(this[slide]);
     final number = take(slide + 1).where((each) => name(each) == named).length;
     return "$named#$number/$stage";

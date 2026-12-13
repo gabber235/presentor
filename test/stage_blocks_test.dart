@@ -265,6 +265,50 @@ void main() {
       );
     });
 
+    test("a slide under another id forwards every member of Slide", () {
+      const slide = _Dressed(_oneStage);
+      final renamed = slide.withId("again");
+      final context = _FakeContext();
+      expect(
+        renamed.build(context),
+        same(slide.build(context)),
+        reason: "A slide under another id draws as the slide does",
+      );
+      expect(
+        [
+          renamed.hasFooter,
+          renamed.label,
+          renamed.heading,
+          renamed.movesWhileWaiting,
+          renamed.id,
+          renamed.withId("third").id,
+        ],
+        [
+          slide.hasFooter,
+          slide.label,
+          slide.heading,
+          slide.movesWhileWaiting,
+          "again",
+          "third",
+        ],
+        reason: "Every getter of Slide is forwarded, and only the id differs",
+      );
+      final presentor = Presentor(signals: Signals(), slides: [renamed]);
+      addTearDown(presentor.dispose);
+      final ref = presentor.animationRef;
+      expect(
+        renamed.turn(ref).isCut,
+        slide.turn(ref).isCut,
+        reason: "A slide under another id turns in as the slide does",
+      );
+      final script = <Performer>[];
+      expect(
+        _Dressed((ref) => script).withId("again").animation(ref),
+        same(script),
+        reason: "A slide under another id plays the slide's script",
+      );
+    });
+
     test("a slide played under another id plays and looks the same", () {
       const slide = _Dressed(_oneStage);
       final renamed = slide.withId("again");
@@ -1011,6 +1055,9 @@ void main() {
 
 Iterable<Performer> _none(AnimationRef ref) sync* {}
 
+/// A context for building a page that reads nothing from it.
+class _FakeContext extends Fake implements BuildContext {}
+
 /// An actor called [name] that plays [behaviour] while it is on stage.
 BoxActor _lamp(AnimationGenerator behaviour, {String name = "lamp"}) =>
     BoxActor(
@@ -1042,9 +1089,18 @@ Iterable<Performer> _oneStage(AnimationRef ref) sync* {
   });
 }
 
-/// A slide like [Launch] with its own footer, label, heading and motion.
+/// A slide like [Launch] with its own page, turn, footer, label, heading
+/// and motion.
 class _Dressed extends Launch {
   const _Dressed(super.script);
+
+  static const _page = SizedBox(width: 7);
+
+  @override
+  Widget build(BuildContext context) => _page;
+
+  @override
+  Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
   bool get hasFooter => false;

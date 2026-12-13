@@ -47,6 +47,18 @@ void main() {
     );
   });
 
+  test("step keys name slides without a label by their id", () {
+    const slide = _Named(null);
+    final slides = [slide.withId("first"), slide.withId("second"), slide];
+    expect(
+      [slides.stepKey(0, 0), slides.stepKey(1, 0), slides.stepKey(2, 1)],
+      ["first#1/0", "second#1/0", "_Named#1/1"],
+      reason:
+          "A slide under another id keeps its own key, and a slide without "
+          "an id of its own keeps the key of its class",
+    );
+  });
+
   test("usually is the median of the latest runs", () {
     final history = RehearsalHistory(
       runs: [

@@ -195,10 +195,9 @@ class _DeckTool {
 
   String _slideName(int index) {
     final slide = deck.slides[index];
-    final type = "${slide.runtimeType}";
     return switch (slide.label) {
-      final label? => "$label [$type]",
-      null => type,
+      final label? => "$label [${slide.id}]",
+      null => slide.id,
     };
   }
 
@@ -461,7 +460,7 @@ class _DeckTool {
         animates += step.duration;
         final says = step.notes.map((note) => note.text).join(" ");
         lines.add(
-          "| ${index + 1}.${stage + 1} | ${deck.slides[index].label ?? deck.slides[index].runtimeType} "
+          "| ${index + 1}.${stage + 1} | ${deck.slides[index].label ?? deck.slides[index].id} "
           "| ${_short(says, 60)} | ${_short(step.moves.join(", "), 40)} "
           "| ${formatSeconds(step.duration)} "
           "| ${_clock(step.planned)} | ${_clock(usually)} | ${flags.join("; ")} |",
@@ -709,7 +708,7 @@ class _DeckTool {
   }
 
   String _file(int slide) =>
-      "${"${slide + 1}".padLeft(2, "0")}_${_snake("${deck.slides[slide].runtimeType}")}";
+      "${"${slide + 1}".padLeft(2, "0")}_${_snake(deck.slides[slide].id)}";
 
   /// Lays [rows] of pictures out in a grid, each with its label above it,
   /// on the background of [theme].
@@ -798,10 +797,11 @@ String _short(String text, int length) {
   return line.length <= length ? line : "${line.substring(0, length - 3)}...";
 }
 
-String _snake(String type) => type
+String _snake(String id) => id
     .replaceAll(RegExp("^_"), "")
     .replaceAllMapped(RegExp("(?<=[a-z0-9])([A-Z])"), (match) => "_${match[0]}")
-    .toLowerCase();
+    .toLowerCase()
+    .replaceAll(RegExp("[^a-z0-9_]"), "_");
 
 String _indent(String text) =>
     text.split("\n").map((line) => "  $line").join("\n");
