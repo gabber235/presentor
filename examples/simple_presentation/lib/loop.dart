@@ -14,13 +14,14 @@ class Loop extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     yield* ref.waitForInput();
     yield* ref.loop(
+      "wobble",
       () => transform
           .scale(0.8, 200.ms)
           .scaleTo(1.2)
           .scaleTo(0.95)
           .scaleTo(1)
           .rotateTo(pi),
-      times: 3,
+      3,
     );
     yield* ref.waitForInput();
     yield* ref(transform.translate(1.seconds, x: -200, y: 200));

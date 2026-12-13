@@ -100,8 +100,9 @@ class TimestampSlide extends Slide {
     yield* ref(probeSent(1, 700.ms, curve: Curves.linear));
     // The stamped packet drifts on towards Starlink until the next click.
     final drift = ref.loopScript(
+      "drift",
       () => ref(probeHeroOut(0.85, 7.seconds, curve: Curves.linear)),
-      times: 1,
+      1,
     );
     yield drift;
     yield* ref.waitForInput();

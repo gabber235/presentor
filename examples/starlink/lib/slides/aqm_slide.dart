@@ -193,10 +193,10 @@ class AqmSlide extends Slide {
 
     ref.set(up.traffic, _pushed);
     // The level shows as the queue reaches it, also while the step waits.
-    yield ref.loopScript(() sync* {
+    yield ref.loopScript("level", () sync* {
       yield* ref.waitUntil(() => up.holds(ref, _thousand));
       yield* ref(aqmThousand(1, 900.ms, curve: Curves.easeOut));
-    }, times: 1);
+    }, 1);
     yield* ref.waitForInput();
 
     ref.plan(const Duration(seconds: 10));
