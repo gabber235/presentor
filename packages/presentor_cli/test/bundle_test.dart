@@ -14,10 +14,12 @@ void main() {
       tool.bundleSource(
         skills: tool.skillsFolder,
         migrations: tool.migrationsFolder,
+        launcher: tool.launcherFolder,
       ),
       reason:
-          "a skill in .claude/skills or a note in migrations/ changed; run "
-          "dart run tool/bundle.dart in packages/presentor_cli",
+          "a skill in .claude/skills, a note in migrations/ or an icon in "
+          "apps/launcher changed; run dart run tool/bundle.dart in "
+          "packages/presentor_cli",
     );
   });
 

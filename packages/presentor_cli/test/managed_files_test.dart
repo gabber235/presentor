@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -146,6 +147,26 @@ void main() {
       );
     });
 
+    test("replaces stock content that predates the records", () {
+      final decision = decideManaged(
+        template: fresh,
+        current: old,
+        record: null,
+        proposalExists: false,
+        stock: {old},
+      );
+      expect(
+        decision.outcome,
+        ManagedOutcome.replaced,
+        reason: "content flutter create made counts as untouched",
+      );
+      expect(
+        decision.record,
+        const ManagedRecord.fresh(fresh),
+        reason: "the record follows the template written",
+      );
+    });
+
     test("removes an untouched file that left Presentor", () {
       expect(
         decideManaged(
@@ -196,7 +217,7 @@ void main() {
       final state = ManagedState.read(root.path);
       final changes = planManaged(
         root.path,
-        templates,
+        templates.map((path, text) => MapEntry(path, utf8.encode(text))),
         state,
         owns: (path) => path.startsWith("app/"),
       );
