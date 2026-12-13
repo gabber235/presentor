@@ -42,28 +42,31 @@ class ManagedStackDemo extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.all([
-      for (final box in [_a, _b, _c]) box.fadeIn(duration: Duration.zero),
-    ]);
-    yield* ref.waitForInput();
+    yield* ref.stage("boxes", () sync* {
+      yield* ref.all([
+        for (final box in [_a, _b, _c]) box.fadeIn(duration: Duration.zero),
+      ]);
+    });
 
-    yield* ref(_a.to(const Place.align(Alignment(0.5, 0.5)), 600.ms));
-    yield* ref.waitForInput();
-    yield* ref(
-      [
-        for (final anchor in [_c, _a])
-          _b.to(Place.beside(anchor), 1600.ms, arc: true),
-      ].sequence(),
-    );
+    yield* ref.stage("move_a", () sync* {
+      yield* ref(_a.to(const Place.align(Alignment(0.5, 0.5)), 600.ms));
+    });
+    yield* ref.stage("around", () sync* {
+      yield* ref(
+        [
+          for (final anchor in [_c, _a])
+            _b.to(Place.beside(anchor), 1600.ms, arc: true),
+        ].sequence(),
+      );
 
-    yield* ref.all([
-      _c.to(
-        Place.beside(_b, side: Alignment.centerLeft, gap: 4),
-        1600.ms,
-        arc: true,
-      ),
-      _a.to(const Place.align(Alignment(-0.4, 0.3)), 1600.ms),
-    ]);
-    yield* ref.waitForInput();
+      yield* ref.all([
+        _c.to(
+          Place.beside(_b, side: Alignment.centerLeft, gap: 4),
+          1600.ms,
+          arc: true,
+        ),
+        _a.to(const Place.align(Alignment(-0.4, 0.3)), 1600.ms),
+      ]);
+    });
   }
 }

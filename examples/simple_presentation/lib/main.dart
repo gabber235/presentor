@@ -56,16 +56,19 @@ class MovingBoxes extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("start", () sync* {});
 
-    yield* ref(transform.translate(x: -200, 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("left", () sync* {
+      yield* ref(transform.translate(x: -200, 1.seconds));
+    });
 
-    yield* ref(transform.translate(y: 200, 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("down", () sync* {
+      yield* ref(transform.translate(y: 200, 1.seconds));
+    });
 
-    yield* ref(transform.translate(x: 400, y: -200, 1.seconds));
-    yield* ref.waitForInput();
+    yield* ref.stage("up_right", () sync* {
+      yield* ref(transform.translate(x: 400, y: -200, 1.seconds));
+    });
 
     yield* ref.all([
       opacity(0.5, 1.seconds).to(1.0),

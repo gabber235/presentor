@@ -26,31 +26,33 @@ class AnimatedText extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(
-      decoded.type("A very long string that will be animated", 1.seconds),
-    );
-    yield* ref.waitFor(1.seconds);
-    yield* ref(decoded.type("Go now", 1.seconds, span: 3));
-    yield* ref.waitFor(1.seconds);
-    yield* ref(text.type("Go at a later time", 1.seconds, span: 3));
-    yield* ref.waitFor(1.seconds);
-    yield* ref(
-      text.type("Go at a later time in the future", 1.seconds, span: 3),
-    );
-    yield* ref.waitFor(1.seconds);
-    yield* ref(
-      text.type("Lets Go! On a journey to the future", 1.seconds, span: 3),
-    );
-    yield* ref.waitForInput();
-    yield* ref(
-      text.type(
-        "Lets Grow! On a journey to new beginnings",
-        1.seconds,
-        span: 3,
-      ),
-    );
-    yield* ref.waitForInput();
+    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("decode", () sync* {
+      yield* ref(
+        decoded.type("A very long string that will be animated", 1.seconds),
+      );
+      yield* ref.waitFor(1.seconds);
+      yield* ref(decoded.type("Go now", 1.seconds, span: 3));
+      yield* ref.waitFor(1.seconds);
+      yield* ref(text.type("Go at a later time", 1.seconds, span: 3));
+      yield* ref.waitFor(1.seconds);
+      yield* ref(
+        text.type("Go at a later time in the future", 1.seconds, span: 3),
+      );
+      yield* ref.waitFor(1.seconds);
+      yield* ref(
+        text.type("Lets Go! On a journey to the future", 1.seconds, span: 3),
+      );
+    });
+    yield* ref.stage("grow", () sync* {
+      yield* ref(
+        text.type(
+          "Lets Grow! On a journey to new beginnings",
+          1.seconds,
+          span: 3,
+        ),
+      );
+    });
   }
 }
 

@@ -12,28 +12,32 @@ class Loop extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref.loop(
-      "wobble",
-      () => transform
-          .scale(0.8, 200.ms)
-          .scaleTo(1.2)
-          .scaleTo(0.95)
-          .scaleTo(1)
-          .rotateTo(pi),
-      3,
-    );
-    yield* ref.waitForInput();
-    yield* ref(transform.translate(1.seconds, x: -200, y: 200));
-    final looper = ref.loop(
-      () => transform
-          .translate(1.seconds, x: -200, y: -200)
-          .translateTo(x: 200, y: -200)
-          .translateTo(x: 200, y: 200)
-          .translateTo(x: -200, y: 200),
-    );
-    yield looper;
-    yield* ref.waitForInput();
+    late final LoopPerformerFactory looper;
+    yield* ref.stage("start", () sync* {});
+    yield* ref.stage("wobble", () sync* {
+      yield* ref.loop(
+        "wobble",
+        () => transform
+            .scale(0.8, 200.ms)
+            .scaleTo(1.2)
+            .scaleTo(0.95)
+            .scaleTo(1)
+            .rotateTo(pi),
+        times: 3,
+      );
+    });
+    yield* ref.stage("circle", () sync* {
+      yield* ref(transform.translate(1.seconds, x: -200, y: 200));
+      looper = ref.loop(
+        "circle",
+        () => transform
+            .translate(1.seconds, x: -200, y: -200)
+            .translateTo(x: 200, y: -200)
+            .translateTo(x: 200, y: 200)
+            .translateTo(x: -200, y: 200),
+      );
+      yield looper;
+    });
     ref.cancel(looper);
     yield* ref(transform.translate(x: 0, y: 0, 1.seconds));
   }
