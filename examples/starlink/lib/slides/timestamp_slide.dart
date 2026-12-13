@@ -108,7 +108,7 @@ class TimestampSlide extends Slide {
 
     ref.plan(const Duration(seconds: 7));
     ref.say(
-      "and another one when it arrives. The gap between the two is the delay.",
+      "and another one when it arrives. The difference between the two is the delay.",
     );
 
     ref.cancel(drift);
@@ -141,7 +141,7 @@ class TimestampSlide extends Slide {
 
     ref.plan(const Duration(seconds: 10));
     ref.say(
-      "Now if you count how many packets went in, and how many came out, you know how full the queue is at any moment.",
+      "Now if you count how many packets went in, and how many came out or got lost, you know how full the queue is at any moment.",
     );
 
     // The box opens and grows big enough to read its queue; the row of
@@ -151,7 +151,7 @@ class TimestampSlide extends Slide {
 
     ref.plan(const Duration(seconds: 8));
     ref.say(
-      "Put all of that together, and you get a chart like this. We'll be looking at this chart a lot.",
+      "Put all of that together, and you get a chart like this: how full the queue is, moment by moment.",
     );
 
     // The row of arrivals steps down a little to make room for the chart
@@ -161,7 +161,7 @@ class TimestampSlide extends Slide {
 
     ref.plan(const Duration(seconds: 10));
     ref.say(
-      "They did this from three dishes, one in Munich and one on each US coast, and ended up with about 400 gigabytes of packet traces.",
+      "They did this from three dishes, one in Munich and one on each U.S. coast, and ended up with about 400 gigabytes of packet traces.",
     );
 
     yield* ref(

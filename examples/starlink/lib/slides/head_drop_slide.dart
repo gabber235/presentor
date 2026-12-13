@@ -300,7 +300,7 @@ class HeadDropSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 11));
     ref.say(
-      "Most routers do something called tail drop. If the queue is full, the new packet just doesn't get in.",
+      "So when a queue does drop a packet, which one goes? Most routers do something called tail drop. If the queue is full, the new packet just doesn't get in.",
     );
     final queue = headDropDownQueue;
     final burst = headDropBurstQueue;
@@ -345,7 +345,7 @@ class HeadDropSlide extends Slide {
 
     ref.plan(const Duration(seconds: 16));
     ref.say(
-      "Starlink does the opposite. It uses head drop. The new packet does get in, and instead the oldest one, at the front, gets thrown out. And if you keep pushing, it's always the front one that goes.",
+      "Starlink does the opposite. It uses head drop. The new packet does get in, and the oldest one, at the front, gets thrown out instead. Keep pushing, and it's always the front one that goes.",
     );
 
     final bounced = dropped();
@@ -363,7 +363,7 @@ class HeadDropSlide extends Slide {
 
     ref.plan(const Duration(seconds: 15));
     ref.say(
-      "And there's a second bonus. The receiver notices the missing packet right away, instead of only after the whole queue has drained. So the sender finds out much sooner that it should slow down.",
+      "And there's a second bonus. The receiver spots the missing packet right away, instead of waiting for the whole queue to drain. So the sender finds out much sooner that it should slow down.",
     );
 
     // The queue rests, so the eye goes to the receiver, and the stage
@@ -428,7 +428,7 @@ class HeadDropSlide extends Slide {
 
     ref.plan(const Duration(seconds: 16));
     ref.say(
-      "And where the survivors start tells us how big the queue is. About fifteen hundred packets on the downlink, and four thousand on the uplink. So on the uplink, AQM keeps the queue at just an eighth of what it could hold.",
+      "And where the survivors start tells us how big the queue is. About fifteen hundred packets on the downlink, and four thousand on the uplink. So on the uplink, A.Q.M. keeps the queue at just an eighth of what it could hold.",
     );
 
     // The uplink holds the 500 its queue management lets it keep.
@@ -468,7 +468,7 @@ class HeadDropSlide extends Slide {
 
     ref.plan(const Duration(seconds: 17));
     ref.say(
-      "And this also explains that strange ending. Once we stop sending, nothing pushes packets out of the front anymore. They just drain in order, each one having waited a bit longer than the one before, and nothing gets dropped.",
+      "And this also explains that strange ending. Once we stop sending, nothing pushes packets out of the front anymore. So the drops stop, and the packets drain in order, each one waiting a little longer than the one before.",
     );
 
     // The card shrinks back only once the uplink has gone, so its edge

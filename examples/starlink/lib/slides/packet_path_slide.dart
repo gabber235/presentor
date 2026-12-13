@@ -69,7 +69,7 @@ class PacketPathSlide extends Slide {
 
     ref.plan(const Duration(seconds: 17));
     ref.say(
-      "And when you download, it's the other way round. The packet comes from the server, and waits in a queue on the satellite before it comes down to you.",
+      "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
     );
 
     yield* ref(pathDownload(1, 900.ms, curve: Curves.easeOut));

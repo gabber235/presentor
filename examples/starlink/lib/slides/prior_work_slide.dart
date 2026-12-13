@@ -52,7 +52,7 @@ class PriorWorkSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 13));
     ref.say(
-      "Now, people have measured Starlink before. They found that the speed jumps around every 15 seconds, and that BBR does better than CUBIC.",
+      "Now, people have measured Starlink before. They found that the speed dips every 15 seconds, and that BBR does better than Cubic.",
     );
     // Scene 3's world keeps moving while it sinks.
 

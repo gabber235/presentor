@@ -52,7 +52,7 @@ class BackOnThePlaneSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 16));
     ref.say(
-      "So, back on that Korean Air flight. Now we know what's happening to your packets up there.",
+      "So, back on that Korean Air flight. Now you can picture what's happening to your packets up there.",
     );
     double now() => ref.read(reconfigTime);
 
@@ -93,7 +93,7 @@ class BackOnThePlaneSlide extends Slide {
 
     ref.plan(const Duration(seconds: 16));
     ref.say(
-      "And if your video call stutters every 15 seconds, well, now you know why.",
+      "And if your video call stutters every 15 seconds, now you know why.",
     );
 
     // The plane moves aside as a video call comes in beside it, and the

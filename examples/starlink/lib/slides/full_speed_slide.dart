@@ -93,7 +93,7 @@ class FullSpeedSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     ref.plan(const Duration(seconds: 9));
     ref.say(
-      "So, first question: what happens inside the queue? And how do we find out? Well, what we'll do is send 500 megabits per second at the dish, for one second. Way more than it can carry.",
+      "So, first question: what happens inside the queue? To find out, we send 500 megabits per second down to the dish, for one second. That's way more than it can carry.",
     );
     // Scene 4's questions are up, whichever way the talk got here.
     for (final drop in questionDrops) {
@@ -143,7 +143,7 @@ class FullSpeedSlide extends Slide {
 
     ref.plan(const Duration(seconds: 12));
     ref.say(
-      "Let's first see what that does on a normal wired link. What comes out goes flat straight away, at whatever the link can carry. The queue fills up, so the delay rises once and then stays put. And whatever doesn't fit gets dropped, at a steady rate.",
+      "First, here's what that does on a normal wired link. The rate that comes out levels off right away, at the link's limit. The queue fills up, so the delay rises once and then holds steady. And whatever doesn't fit gets dropped, at a steady rate.",
     );
 
     // The flat line draws; the router's queue then fills as the delay line
@@ -154,7 +154,7 @@ class FullSpeedSlide extends Slide {
 
     ref.plan(const Duration(seconds: 7));
     ref.say(
-      "Now here's what happened on Starlink. What comes out doesn't go flat. It keeps climbing, for almost half a second.",
+      "Now here's what happens on Starlink. The rate that comes out doesn't level off. It keeps climbing, for almost half a second.",
     );
 
     // The router flips back into the satellite and the wired queue fades,
@@ -177,7 +177,7 @@ class FullSpeedSlide extends Slide {
 
     ref.plan(const Duration(seconds: 6));
     ref.say(
-      "Meanwhile, delay and loss both shoot up. Then the loss drops back down, but the delay stays high.",
+      "Meanwhile, delay and loss both shoot up. Then the loss falls back down, but the delay stays high.",
     );
 
     yield* ref(fullSpeedSpike(1, 700.ms, curve: Curves.easeInOut));

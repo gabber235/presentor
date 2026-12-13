@@ -134,7 +134,7 @@ class TcpSlide extends Slide {
 
     ref.plan(const Duration(seconds: 11));
     ref.say(
-      "And CUBIC sees every drop as a sign of congestion, so it backs off.",
+      "And Cubic sees every drop as a sign of congestion, so it backs off.",
     );
 
     // One more drop flashes at the sender, and its dial snaps down hard.
@@ -167,7 +167,7 @@ class TcpSlide extends Slide {
 
     ref.plan(const Duration(seconds: 12));
     ref.say(
-      "And on top of that, every 15 seconds, the clock resets the tap anyway.",
+      "And on top of that, every 15 seconds the clock resets the tap anyway.",
     );
 
     // Scene 10's clock comes back beside the card and starts to crawl.
@@ -210,7 +210,7 @@ class TcpSlide extends Slide {
 
     ref.plan(const Duration(seconds: 13));
     ref.say(
-      "BBR works differently. It measures the link itself, and mostly doesn't care about the odd drop.",
+      "BBR works differently. It measures the link itself, and mostly ignores the odd drop.",
     );
 
     // CUBIC's loop goes and a BBR sender takes the entrance. It keeps the
@@ -224,7 +224,7 @@ class TcpSlide extends Slide {
 
     ref.plan(const Duration(seconds: 15));
     ref.say(
-      "And you can see that in the measurements. Around a reconfiguration, BBR gets close to the maximum, while CUBIC stays way below.",
+      "And you can see that in the measurements. Around a reconfiguration, BBR gets close to the maximum, while Cubic stays way below.",
     );
 
     // The clock slows to a stop and the queue comes to rest full, and the
