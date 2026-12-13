@@ -9,6 +9,7 @@ import "package:presentor_cli/src/setup/agents.dart";
 import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_cli/src/version.dart";
 
 /// The file every agent reads for how to work in the folder.
@@ -51,6 +52,7 @@ and replaced on every upgrade; put your own notes outside it.
 | List the talks | `presentor talks` |
 | Present a talk | `presentor run <talk>` |
 | Render or check slides headless | `presentor deck help` |
+| Show or set a talk's studio timings | `presentor studio help` |
 | Rewrite the launcher's talk list and each talk's style | `presentor generate` |
 | Build an app for one talk | `presentor build <talk> [platform]` |
 | Check the folder | `presentor doctor` |
@@ -111,9 +113,10 @@ List<ManagedChange> planSkillFiles(String root, ManagedState state) =>
 
 /// What [syncSetup] did.
 class SetupReport {
-  /// A report of the [agents] written for, the [changes] to skill files, and
-  /// the instructions files that were written or got a pointer.
-  const SetupReport(this.agents, this.changes, this.instructions);
+  /// A report of the [agents] written for, the [changes] to skill files,
+  /// the instructions files that were written or got a pointer, and the
+  /// [git] setup of studio files that was written.
+  const SetupReport(this.agents, this.changes, this.instructions, this.git);
 
   /// The agents the folder now has skills for.
   final Set<String> agents;
@@ -123,12 +126,17 @@ class SetupReport {
 
   /// The instructions files that were written or changed.
   final List<String> instructions;
+
+  /// What was written of the git setup of studio files
+  /// ([syncStudioGit]).
+  final List<String> git;
 }
 
 /// Writes the skills for [agents] (see [pickAgents] for how they are
 /// chosen), the managed block of [agentsFile] and a pointer to it in each
 /// agent's own instructions file, into the folder at [root]. Records the
 /// skills in [ManagedState] so later syncs replace only untouched ones.
+/// Sets up git to merge, add and diff studio files ([syncStudioGit]).
 ///
 /// Throws a [FormatException] when an agent name is unknown or the block of
 /// [agentsFile] is broken.
@@ -154,7 +162,7 @@ SetupReport syncSetup(String root, {Iterable<String> agents = const []}) {
   state
     ..version = cliVersion
     ..write(root);
-  return SetupReport(state.agents, changes, instructions);
+  return SetupReport(state.agents, changes, instructions, syncStudioGit(root));
 }
 
 /// Adds [pointerLine] to the instructions file of agent [name] when it does
@@ -191,8 +199,10 @@ presentor setup sync [--agent <name>]...
 
 Writes Presentor's skills into this talks folder for each coding agent it
 finds (or those named), the Presentor part of AGENTS.md between the
-presentor markers, and a line pointing to AGENTS.md in CLAUDE.md or
-GEMINI.md. Your own text outside the markers stays as it is; a skill file
+presentor markers, a line pointing to AGENTS.md in CLAUDE.md or
+GEMINI.md, and the git setup of studio files: the studio.db lines of
+.gitattributes and .gitignore, and the local git config of the merge
+driver, the clean filter and the diff (each clone needs it once). Your own text outside the markers stays as it is; a skill file
 you changed is kept, with the new one next to it as <file>.presentor-new.
 
 Options
@@ -224,5 +234,8 @@ void printSetupReport(SetupReport report) {
   describeManaged(report.changes).forEach(stdout.writeln);
   for (final file in report.instructions) {
     stdout.writeln("  $file: written");
+  }
+  for (final line in report.git) {
+    stdout.writeln("  $line: written");
   }
 }

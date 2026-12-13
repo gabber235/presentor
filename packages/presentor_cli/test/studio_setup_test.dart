@@ -1,0 +1,109 @@
+import "dart:io";
+
+import "package:path/path.dart" as p;
+import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
+import "package:test/test.dart";
+
+void main() {
+  late Directory root;
+  String read(String name) => File(p.join(root.path, name)).readAsStringSync();
+  String? config(String key) {
+    final result = Process.runSync("git", [
+      "config",
+      "--local",
+      "--get",
+      key,
+    ], workingDirectory: root.path);
+    return result.exitCode == 0 ? (result.stdout as String).trim() : null;
+  }
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync("studio_setup");
+    Process.runSync("git", ["init", "-q"], workingDirectory: root.path);
+  });
+  tearDown(() => root.deleteSync(recursive: true));
+
+  test(
+    "doctor writes gitattributes and gitignore and checks the git config",
+    () {
+      File(p.join(root.path, ".gitignore")).writeAsStringSync("build/\n");
+      File(
+        p.join(root.path, ".gitattributes"),
+      ).writeAsStringSync("*.png binary\n");
+
+      final before = studioGitFinding(root.path);
+      expect(
+        before.level,
+        DoctorLevel.problem,
+        reason: "nothing is set up yet",
+      );
+      expect(
+        before.fix,
+        contains("presentor setup sync"),
+        reason: "the fix should be the setup command",
+      );
+      expect(
+        missingStudioGit(root.path),
+        containsAll([
+          ".gitattributes: $studioAttributes",
+          for (final line in studioIgnores) ".gitignore: $line",
+          for (final key in studioGitConfig.keys) "git config $key",
+        ]),
+        reason: "every missing part should be named",
+      );
+
+      final written = syncStudioGit(root.path);
+
+      expect(written, isNotEmpty, reason: "the sync should say what it wrote");
+      expect(
+        read(".gitattributes"),
+        "*.png binary\n$studioAttributes\n",
+        reason: "the line should be added after the folder's own",
+      );
+      expect(
+        read(".gitignore"),
+        "build/\n${studioIgnores.join("\n")}\n",
+        reason: "the side files should be ignored after the folder's own lines",
+      );
+      for (final MapEntry(:key, :value) in studioGitConfig.entries) {
+        expect(config(key), value, reason: "git config $key should be set");
+      }
+      expect(
+        studioGitFinding(root.path).level,
+        DoctorLevel.ok,
+        reason: "doctor should be content once it is set up",
+      );
+      expect(
+        syncStudioGit(root.path),
+        isEmpty,
+        reason: "a second sync should change nothing",
+      );
+
+      Process.runSync("git", [
+        "config",
+        "--local",
+        "filter.presentor-studio.clean",
+        "cat",
+      ], workingDirectory: root.path);
+      expect(missingStudioGit(root.path), [
+        "git config filter.presentor-studio.clean",
+      ], reason: "a changed git config value should be found");
+    },
+  );
+
+  test("a folder outside git needs no git setup", () {
+    final plain = Directory.systemTemp.createTempSync("studio_plain");
+    addTearDown(() => plain.deleteSync(recursive: true));
+    expect(
+      missingStudioGit(plain.path),
+      isEmpty,
+      reason: "without git there is nothing to merge",
+    );
+    expect(
+      studioGitFinding(plain.path).level,
+      DoctorLevel.ok,
+      reason: "doctor should not fail a folder that is not in git",
+    );
+  });
+}

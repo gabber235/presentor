@@ -114,7 +114,11 @@ A talks folder is meant to be looked after by the presenter's coding agent
   `presentor doctor` when something is off. Text outside the markers is
   never touched;
 - `CLAUDE.md` and `GEMINI.md` with a line `@AGENTS.md`, or that line added
-  to an existing one that does not mention `AGENTS.md` yet.
+  to an existing one that does not mention `AGENTS.md` yet;
+- in a git repository, the git setup of studio files (see
+  [Studio timings](#studio-timings)): the `studio.db` lines of
+  `.gitattributes` and `.gitignore` and the local git config of their merge
+  driver, clean filter and diff.
 
 `.presentor/managed.json` records the sha256 of every file Presentor
 manages (the launcher's runner files and the skills). `presentor upgrade`
@@ -451,6 +455,47 @@ test keeps the deck's times, and
 `deck.copyWith(overrides: overrides)` copies a deck with it. A new kind of
 entry is one more field on `Overrides`; every path that plays a deck already
 carries it.
+
+#### Studio timings
+
+A talk's timings can also live outside its code, in `talks/<talk>/studio.db`:
+a plain SQLite file, committed to git, with a table each of stage holds,
+beat lengths and mark times by key. The launcher and an agent's command
+line both read and write it through `StudioStore` (package
+`presentor_studio`), which notices another process's write within a frame,
+and a file git replaced on a branch switch. An agent works with it through
+`presentor studio`:
+
+```sh
+presentor studio show bits_and_binary          # every stage, beat and mark, with its
+                                               # start, length and hold, from code or studio
+presentor studio set bits_and_binary BaseComparisonSlide/decimaal 6s   # a stage key: a hold
+presentor studio set bits_and_binary Launch/fall/bounce/drop 300ms     # a beat in every round
+presentor studio set bits_and_binary Launch/liftoff/climb@arrive 450ms # a mark
+presentor studio unset bits_and_binary BaseComparisonSlide/decimaal    # back to the code
+presentor studio check bits_and_binary         # rows no play reaches; exits 1 on any
+```
+
+The key decides what `set` sets, and an unknown key is refused with the
+nearest keys of the talk. `show --json` gives the same timeline as JSON.
+`presentor generate` writes each talk's rows as Dart, `lib/studio.g.dart`,
+and the launcher's talk list plays the deck with them over its own
+overrides, so presenting, built apps and web builds play the studio timings
+without a database. A talk without a `studio.db` gets no file and plays as
+before.
+
+Git merges the file row by row: `presentor setup sync` adds `studio.db`
+to `.gitattributes` with a merge driver, a clean filter and a diff, ignores
+`studio.db-journal` and `studio.db.conflicts.txt`, and sets the local git
+config they need (every clone runs it once; `presentor doctor` checks it).
+A change, an added row or a removed row on one branch merges in; both
+branches changing one cell differently, a change against a removal, and a
+schema change other than an added table or column are conflicts. The file
+then holds your side and every clean change, and the report, printed and
+written to `studio.db.conflicts.txt`, shows base, ours and theirs with the
+one `presentor studio set` or `unset` that takes either side; each clears
+its conflict from the report. `git diff` and `git log -p` show one
+`table key column value` line per cell.
 
 ### Timing and rehearsals
 
@@ -1061,6 +1106,7 @@ deck lint starlink --theme both            # covered, cut off, small, unreadable
 deck probe starlink --slide 7              # every named signal per stage, and the knobs
 deck script starlink                       # says, moves, animates, plan, rehearsed, threads
 deck handout starlink                      # the PDF handout, one page per break point
+deck timeline starlink                     # every stage, beat and mark with its times
 deck shoot --sketch burst.dart             # a draft scene outside any talk
 ```
 

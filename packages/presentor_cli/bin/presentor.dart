@@ -10,6 +10,7 @@ import "package:presentor_cli/src/doctor_command.dart";
 import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:presentor_cli/src/run_command.dart";
 import "package:presentor_cli/src/setup_command.dart";
+import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/upgrade/update_check.dart";
 import "package:presentor_cli/src/upgrade_command.dart";
@@ -28,6 +29,11 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
     "<command> <talk> [options]: shoot, lint, probe, script or handout "
         "a talk headless; presentor deck help",
     runDeck,
+  ),
+  "studio": (
+    "<command> <talk> ...: show and set a talk's studio timings (holds, "
+        "beats, marks), and git's merge driver; presentor studio help",
+    runStudio,
   ),
   "rehearsals": (
     "[talk]: time per step from recorded rehearsals",
@@ -55,9 +61,9 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
   "doctor": ("check the folder and say how to fix what is wrong", runDoctor),
 };
 
-/// Commands that skip the daily update check: they ask pub.dev themselves
-/// or run before a folder exists.
-const _noUpdateCheck = {"create", "upgrade"};
+/// Commands that skip the daily update check: they ask pub.dev themselves,
+/// run before a folder exists, or run for git many times over.
+const _noUpdateCheck = {"create", "upgrade", "studio"};
 
 Future<void> main(List<String> arguments) async {
   if (arguments.isEmpty ||

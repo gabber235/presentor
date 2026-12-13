@@ -50,6 +50,8 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 | Which knob value | `presentor deck shoot ... --knob gap=4,8,12 --at 2s,6s` |
 | The whole loop of a deck with autoplay | `presentor deck film <talk> --theme dark --fps 60 --output tour-dark.mp4`: one loop as autoplay plays it, every frame piped to ffmpeg (needed on PATH); check the first and last frame match for a seamless loop; `--output loop.mkv` keeps every frame lossless, to encode into an animated image without the mp4's artifacts |
 | Words, motion and timing of the talk | `presentor deck script <talk>`, `presentor rehearsals <talk>` |
+| Studio timings: every stage, beat and mark with its start, length, hold and source | `presentor studio show <talk> [--json]` |
+| Retime a stage, beat or mark for the video | `presentor studio set <talk> <key> 6s`: a stage key sets a hold, a beat key a length, `beat@mark` a mark time; a loop key without `#round` sets every round. `presentor studio unset <talk> <key>` goes back to the code; `presentor studio check <talk>` lists rows no play reaches. Never edit `studio.db` or `lib/studio.g.dart` by hand. |
 
 Results land in `build/deck/<talk>/<command>/` at the root of the talks folder. `presentor deck` counts slides and stages from 1; code counts from 0. Run one `presentor deck` command per talk at a time.
 

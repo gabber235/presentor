@@ -15,6 +15,7 @@ import "dart:io";
 
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 
 /// Runs `presentor deck` with the command line [arguments]: renders or inspects a talk headless and writes the results under `build/deck`.
@@ -36,13 +37,32 @@ Future<void> runDeck(List<String> arguments) async {
     return;
   }
 
+  final out = await deckRun(asked);
+  if (out == null) return;
+  final request = DeckRequest.fromJson(
+    jsonDecode(File("${out.path}/request.json").readAsStringSync())
+        as Map<String, Object?>,
+  );
+  stdout.write(
+    File(
+      "${out.path}/report.${request.json ? "json" : "txt"}",
+    ).readAsStringSync(),
+  );
+  if (request.film) await _encodeFilms(out, request.fps);
+}
+
+/// Runs [asked] headless on the Flutter side, with the talk's studio
+/// timings, and returns the folder it wrote its report and pictures into,
+/// or `null` (after saying why, with [exitCode] set) when it did not run.
+/// Without a talk or sketch it lists the talks and returns `null`.
+Future<Directory?> deckRun(DeckRequest asked) async {
   final folder = await TalksFolder.find();
   final root = folder.root;
   final sketch = asked.sketch == null ? null : File(asked.sketch!).absolute;
   if (sketch != null && !sketch.existsSync()) {
     stderr.writeln("No sketch file ${sketch.path}");
     exitCode = 64;
-    return;
+    return null;
   }
   final deck = sketch == null ? asked.deck : "sketch";
   if (deck == null) {
@@ -50,7 +70,7 @@ Future<void> runDeck(List<String> arguments) async {
     for (final talk in folder.talks) {
       print("  ${talk.id}");
     }
-    return;
+    return null;
   }
   final talk = folder.talk(deck);
   if (sketch == null && talk == null) {
@@ -59,7 +79,7 @@ Future<void> runDeck(List<String> arguments) async {
       "${folder.talks.map((talk) => talk.id).join(", ")}",
     );
     exitCode = 64;
-    return;
+    return null;
   }
   if (asked.command == DeckCommand.film && !await hasFfmpeg()) {
     stderr.writeln(
@@ -67,10 +87,10 @@ Future<void> runDeck(List<String> arguments) async {
       "ffmpeg (for example with your package manager) and run it again.",
     );
     exitCode = 69;
-    return;
+    return null;
   }
   final launcher = await generate(folder);
-  if (launcher == null) return;
+  if (launcher == null) return null;
 
   final out = Directory("$root/build/deck/$deck/${asked.command.name}");
   final request = asked.forRun(
@@ -78,6 +98,7 @@ Future<void> runDeck(List<String> arguments) async {
     out: out.path,
     sketch: sketch?.path,
     rehearsals: talk?.rehearsals,
+    studio: talk == null ? const {} : readStudio(talk).toJson(),
     output: asked.command == DeckCommand.film
         ? (asked.output == null
               ? "${out.path}/$deck-${asked.themes.single}.mp4"
@@ -97,7 +118,7 @@ Future<void> runDeck(List<String> arguments) async {
         "else. Run it again without --resume.",
       );
       exitCode = 64;
-      return;
+      return null;
     }
     // Keeps the film frames, which the run skips, and starts the rest anew.
     for (final entity in out.listSync()) {
@@ -130,15 +151,9 @@ Future<void> runDeck(List<String> arguments) async {
       );
     }
     exitCode = 1;
-    return;
+    return null;
   }
-
-  stdout.write(
-    File(
-      "${out.path}/report.${request.json ? "json" : "txt"}",
-    ).readAsStringSync(),
-  );
-  if (request.film) await _encodeFilms(out, request.fps);
+  return out;
 }
 
 /// Whether ffmpeg runs from PATH, which `deck film` and `deck shoot --film`

@@ -10,8 +10,10 @@ import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
+import "package:presentor_cli/src/studio/studio_source.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -209,6 +211,34 @@ void main() {
           reason: "${finding.check} must say how to fix it",
         );
       }
+    });
+
+    test("names a missing or stale studio timings file", () {
+      makeFolder();
+      final talk = TalksFolder.read(root.path).talks.single;
+      StudioStore.open(p.join(talk.package.path, StudioStore.file))
+        ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 6))
+        ..close();
+
+      final generated = doctorFolder(
+        root.path,
+        flutterVersion: "3.50.3",
+      ).where((finding) => finding.check == "Generated files").single;
+      expect(
+        generated.level,
+        DoctorLevel.problem,
+        reason: "a studio file without its Dart timings is out of date",
+      );
+      expect(
+        generated.message,
+        allOf(contains(studioSourceFile), contains(talksFile)),
+        reason: "the timings and the talk list that imports them are named",
+      );
+      expect(
+        generated.fix,
+        contains("presentor generate"),
+        reason: "generate writes them",
+      );
     });
 
     test("warns about hard to read custom colours", () {

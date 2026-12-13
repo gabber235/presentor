@@ -7,6 +7,9 @@ import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
+import "package:presentor_cli/src/studio/studio_files.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
+import "package:presentor_cli/src/studio/studio_source.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
@@ -83,6 +86,7 @@ List<DoctorFinding> doctorFolder(
         style.every((finding) => finding.level != DoctorLevel.problem))
       ..._generated(folder),
     ..._managed(root),
+    studioGitFinding(root),
   ];
 }
 
@@ -250,7 +254,7 @@ List<DoctorFinding> _generated(TalksFolder folder) {
   final stale = <String>[
     if (!_sameCode(
       File(p.join(launcher.path, talksFile)),
-      talksSource(folder.talks),
+      talksSource(folder.talks, studios: studioTalks(folder)),
     ))
       p.relative(p.join(launcher.path, talksFile), from: folder.root),
     for (final talk in folder.talks)
@@ -261,6 +265,12 @@ List<DoctorFinding> _generated(TalksFolder folder) {
           ))
         p.relative(
           p.join(talk.package.path, TalkStyle.file),
+          from: folder.root,
+        ),
+    for (final talk in folder.talks)
+      if (_staleStudio(talk))
+        p.relative(
+          p.join(talk.package.path, studioSourceFile),
           from: folder.root,
         ),
   ];
@@ -431,6 +441,14 @@ DoctorFinding _skills(String root, ManagedState state) {
   );
 }
 
+/// Whether the generated studio timings of [talk] are missing, out of date
+/// or left behind by a studio file that is gone.
+bool _staleStudio(Talk talk) {
+  final file = File(p.join(talk.package.path, studioSourceFile));
+  if (!File(studioFileOf(talk)).existsSync()) return file.existsSync();
+  return !_sameCode(file, studioSource(readStudio(talk)));
+}
+
 /// Whether [file] holds [source], ignoring white space, which `dart format`
 /// changes.
 bool _sameCode(File file, String source) {
@@ -463,8 +481,9 @@ Future<void> runDoctor(List<String> arguments) async {
 presentor doctor
 
 Checks this talks folder: the Flutter version, the workspace, the launcher,
-the talks, the generated files, the files Presentor manages and the agent
-skills. Prints a fix for each problem and exits non zero when there is one.
+the talks, the generated files, the files Presentor manages, the agent
+skills and the git setup of studio files. Prints a fix for each problem
+and exits non zero when there is one.
 """);
     return;
   }
@@ -491,4 +510,25 @@ skills. Prints a fix for each problem and exits non zero when there is one.
         : "\n$problems ${problems == 1 ? "problem" : "problems"} in $root.",
   );
   if (problems > 0) exitCode = 1;
+}
+
+/// Whether the talks folder at [root] has git merge, add and diff studio
+/// files through `presentor studio` ([missingStudioGit]).
+DoctorFinding studioGitFinding(String root) {
+  const check = "Studio in git";
+  final missing = missingStudioGit(root);
+  if (missing.isEmpty) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.ok,
+      "studio.db files merge, add and diff through presentor studio",
+    );
+  }
+  return DoctorFinding(
+    check,
+    DoctorLevel.problem,
+    "Missing: ${missing.join("; ")}.",
+    "Run presentor setup sync: it writes the lines and the local git "
+        "config, which every clone needs once.",
+  );
 }
