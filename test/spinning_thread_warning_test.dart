@@ -100,7 +100,7 @@ void main() {
     final message = warnings.single.exceptionAsString();
     for (final part in [
       "the behaviour of actor \"spinning gauge\"",
-      "slide 1 (_Enters)",
+      "slide 1 (enters_1)",
       "ends a wait",
       "without time passing",
       "Wait only while the condition is false",
