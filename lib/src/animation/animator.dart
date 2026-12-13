@@ -360,11 +360,11 @@ class Animator {
     );
   }
 
-  /// How long the [Timing] in [signals] holds [stage], or `null` without a
+  /// How long the [Overrides] in [signals] holds [stage], or `null` without a
   /// hold for its key.
   Duration? _holdOf(Signals signals, int stage) {
     final key = _record(stage).key;
-    return key == null ? null : signals.timing.holds[key];
+    return key == null ? null : signals.overrides.holds[key];
   }
 
   /// How long [stage], which came to rest after [rest], stays up when it
@@ -936,7 +936,7 @@ class Animator {
 
   /// Plays the stage that came to rest on while the presenter talks, then
   /// starts the stage after it, as pressing next does: until its hold from
-  /// the [Timing] when it has one, and otherwise for [hold] past its rest.
+  /// the [Overrides] when it has one, and otherwise for [hold] past its rest.
   ///
   /// Next is pressed on the frame grid ([onFrame]), so no moment of the
   /// waiting stage on that grid up to the press lies past it.
@@ -1033,7 +1033,7 @@ class Animator {
   ///
   /// Returns how long after the press that started it next is pressed on
   /// a stage that came to rest [rest] after that press: the stage's [hold]
-  /// from the [Timing] when it has one, and otherwise the [fallback] of the
+  /// from the [Overrides] when it has one, and otherwise the [fallback] of the
   /// path that plays it:
   ///
   /// - a play through presses [Playthrough.hold] past the rest, `rest +

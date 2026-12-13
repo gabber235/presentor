@@ -44,7 +44,7 @@ abstract class Slide {
   String? get label => null;
 
   /// The name every key of this slide's stages, beats and marks starts
-  /// with, such as `Launch` in `Launch/liftoff/climb` ([Timing]).
+  /// with, such as `Launch` in `Launch/liftoff/climb` ([Overrides]).
   ///
   /// It is the id the slide was made with, or else the name of the slide's
   /// class, so renaming the class changes every key of the slide and drops

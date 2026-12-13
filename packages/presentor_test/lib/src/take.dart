@@ -45,12 +45,9 @@ class Take {
   /// The play of [deck] the slide starts from.
   final Playthrough playthrough;
 
-  /// The values of the deck's [Knob]s, by name, in place of their
-  /// fallbacks.
-  Map<String, Object?> get knobs => playthrough.knobs;
-
-  /// The times of the deck's stages, beats and marks the slide plays with.
-  Timing get timing => playthrough.timing;
+  /// The knobs and the times of the stages, beats and marks the slide plays
+  /// with, by key.
+  Overrides get overrides => playthrough.overrides;
 
   /// Every knob the deck has read by the moment shown now, with its value.
   List<KnobSetting> get knobSettings => signals.knobSettings;
@@ -164,8 +161,7 @@ extension DeckStills on Deck {
     required Brightness brightness,
     int? stage,
     Duration? time,
-    Map<String, Object?> knobs = const {},
-    Timing? timing,
+    Overrides? overrides,
     Playthrough? playthrough,
     ValueChanged<int>? onSettled,
     bool fit = false,
@@ -178,8 +174,7 @@ extension DeckStills on Deck {
           slide,
           stage: stage,
           time: time,
-          knobs: knobs,
-          timing: timing,
+          overrides: overrides,
           playthrough: playthrough,
           brightness: brightness,
           onSettled: onSettled,
@@ -237,20 +232,18 @@ extension StillTester on WidgetTester {
 /// Takes of the slides of a deck.
 extension DeckTakes on WidgetTester {
   /// Shows slide [slide] of [deck] at the start of its first stage, drawn
-  /// [brightness], laid out at the deck's canvas size, with the values in
-  /// [knobs] for its [Knob]s and the times of [timing], by default the
-  /// deck's own ([Deck.timing]), for its stages, beats and marks. Seek the
-  /// take to show other moments.
+  /// [brightness], laid out at the deck's canvas size, with the knobs and
+  /// times of [overrides], by default the deck's own ([Deck.overrides]).
+  /// Seek the take to show other moments.
   ///
-  /// Takes of the same deck with equal knobs and timing start from one play
-  /// of it ([Playthrough.shared]), so the deck is played through only once.
-  /// A [playthrough] given here replaces that play, [knobs] and [timing].
+  /// Takes of the same deck with equal overrides start from one play of it
+  /// ([Playthrough.shared]), so the deck is played through only once. A
+  /// [playthrough] given here replaces that play and [overrides].
   Future<Take> take(
     Deck deck,
     int slide, {
     Brightness brightness = Brightness.light,
-    Map<String, Object?> knobs = const {},
-    Timing? timing,
+    Overrides? overrides,
     Playthrough? playthrough,
   }) async {
     view
@@ -265,8 +258,7 @@ extension DeckTakes on WidgetTester {
       playthrough ??
           Playthrough.shared(
             deck.slides,
-            knobs: knobs,
-            timing: timing ?? deck.timing,
+            overrides: overrides ?? deck.overrides,
           ),
     );
     await take.seek(stage: 0);

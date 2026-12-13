@@ -5,10 +5,10 @@ import "package:presentor/presentor.dart";
 ///
 /// A knob is a [Signal]: read it with `ref.read` in an animation script or
 /// `ref.watch` in a widget, like any other signal. It has its [fallback]
-/// until the [Signals] it is read from were given a value for its [name],
-/// for example by a tool that draws a slide with several values side by
-/// side to pick the best one, or by a file of timings that retimes a deck
-/// to a recorded voiceover. Its value is fixed from where the slide starts;
+/// until the [Overrides] of the [Signals] it is read from give a value for
+/// its [name], for example a tool that draws a slide with several values
+/// side by side to pick the best one. Its value is fixed from where the
+/// slide starts;
 /// an animation may still set or animate it like any signal, and going back
 /// a stage starts it from that value again.
 ///
@@ -54,11 +54,14 @@ class Knob<T> extends Signal<T> {
 
   final T? Function(Object? value) _decode;
 
-  /// Starts with the value [signals] were given for [name], if any.
+  /// Starts with the value the [Overrides] of [signals] give for [name], if
+  /// any.
   @override
-  SignalData<T> startIn(Signals signals) => signals.knobs.containsKey(name)
-      ? ConstantSignalData<T>(decode(signals.knobs[name]), debugLabel: name)
-      : super.startIn(signals);
+  SignalData<T> startIn(Signals signals) {
+    final knobs = signals.overrides.knobs;
+    if (!knobs.containsKey(name)) return super.startIn(signals);
+    return ConstantSignalData<T>(decode(knobs[name]), debugLabel: name);
+  }
 
   /// The value [value], given from outside, means for this knob.
   ///

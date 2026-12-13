@@ -90,7 +90,9 @@ class _BeatSlide extends Slide {
   }
 }
 
-const _slower = Timing(beats: {"_BeatSlide/climb/rise": Duration(seconds: 2)});
+const _slower = Overrides(
+  beats: {"_BeatSlide/climb/rise": Duration(seconds: 2)},
+);
 
 void main() {
   testWidgets("shows a stage at a moment after it began", (tester) async {
@@ -121,14 +123,14 @@ void main() {
       slides: [_BeatSlide()],
       designSize: Size(800, 450),
     );
-    final timed = await tester.take(deck.withTiming(_slower), 0);
+    final timed = await tester.take(deck.copyWith(overrides: _slower), 0);
     await timed.seek(stage: 0, time: 1.seconds);
     expect(
       timed.read(_progress),
       closeTo(0.5, 0.01),
       reason: "The deck's timing makes the beat last two seconds",
     );
-    final given = await tester.take(deck, 0, timing: _slower);
+    final given = await tester.take(deck, 0, overrides: _slower);
     await given.seek(stage: 0, time: 1.seconds);
     expect(
       given.read(_progress),

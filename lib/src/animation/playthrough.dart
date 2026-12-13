@@ -1,7 +1,5 @@
-import "dart:collection";
 import "dart:math";
 
-import "package:collection/collection.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 
@@ -26,9 +24,8 @@ import "package:presentor/presentor.dart";
 /// holds signals only: what a
 /// script keeps running next to it, such as a loop, ends with its chapter.
 class Playthrough {
-  /// The play of [slides], in which every [Knob] named in [knobs] has that
-  /// value, every stage, beat and mark keyed in [timing] has that time, and
-  /// the presenter presses next [hold] after every stage without a hold of
+  /// The play of [slides], in which every knob, stage, beat and mark that
+  /// [overrides] names has the value it gives, and the presenter presses next [hold] after every stage without a hold of
   /// its own came to rest. The first chapter starts from the world [start],
   /// by default one in which nothing has happened yet.
   ///
@@ -38,34 +35,32 @@ class Playthrough {
   /// when a slide's id cannot be part of a key ([Animator.checkName]).
   Playthrough(
     this.slides, {
-    Map<String, Object?> knobs = const {},
-    Timing timing = Timing.none,
+    Overrides overrides = Overrides.none,
     Map<Signal, SignalData> start = const {},
     this.hold = Duration.zero,
-  }) : _signals = Signals(knobs: knobs, timing: timing),
+  }) : _signals = Signals(overrides: overrides),
        _start = start {
     _checkIds(slides);
   }
 
-  /// The play of [slides] with [knobs] and [timing] that everything
+  /// The play of [slides] with [overrides] that everything
   /// showing them on their own shares, such as thumbnails, handout pages and
   /// test takes, so the deck is played through once rather than once per
   /// view.
   ///
   /// It starts from a world in which nothing has happened yet and presses
   /// next as soon as each stage without a hold came to rest. The same list
-  /// of slides with equal knobs and timing gives the same play; it lasts as
+  /// of slides with equal overrides gives the same play; it lasts as
   /// long as the list does, or until [forgetShared].
   factory Playthrough.shared(
     List<Slide> slides, {
-    Map<String, Object?> knobs = const {},
-    Timing timing = Timing.none,
-  }) => (_shared[slides] ??= _bySettings()).putIfAbsent((
-    knobs: knobs,
-    timing: timing,
-  ), () => Playthrough(slides, knobs: Map.unmodifiable(knobs), timing: timing));
+    Overrides overrides = Overrides.none,
+  }) => (_shared[slides] ??= {}).putIfAbsent(
+    overrides,
+    () => Playthrough(slides, overrides: overrides),
+  );
 
-  static Expando<Map<_Settings, Playthrough>> _shared = Expando();
+  static Expando<Map<Overrides, Playthrough>> _shared = Expando();
 
   static void _checkIds(List<Slide> slides) {
     final first = <String, int>{};
@@ -86,16 +81,6 @@ class Playthrough {
       );
     }
   }
-
-  static Map<_Settings, Playthrough> _bySettings() => LinkedHashMap(
-    equals: (a, b) =>
-        a.timing == b.timing &&
-        const MapEquality<String, Object?>().equals(a.knobs, b.knobs),
-    hashCode: (settings) => Object.hash(
-      const MapEquality<String, Object?>().hash(settings.knobs),
-      settings.timing,
-    ),
-  );
 
   /// Forgets every [Playthrough.shared] play, for when the slides changed
   /// in place, as after a hot reload.
@@ -135,11 +120,9 @@ class Playthrough {
 
   final Signals _signals;
 
-  /// The values of the [Knob]s the deck plays with, by knob name.
-  Map<String, Object?> get knobs => _signals.knobs;
-
-  /// The times of the stages, beats and marks the deck plays with.
-  Timing get timing => _signals.timing;
+  /// The knobs and the times of the stages, beats and marks the deck plays
+  /// with, by key.
+  Overrides get overrides => _signals.overrides;
 
   /// The page of every slide, an actor that the slide's chapter turns in as
   /// its first move.
@@ -243,6 +226,3 @@ class Playthrough {
     }
   }
 }
-
-/// What a shared play is played with.
-typedef _Settings = ({Map<String, Object?> knobs, Timing timing});

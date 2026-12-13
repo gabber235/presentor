@@ -30,9 +30,9 @@ Widget presentationHarness(Signals signals, Widget child) => PresentationData(
 class AnimationHarness {
   factory AnimationHarness(
     AnimationGenerator animation, {
-    Timing timing = Timing.none,
+    Overrides overrides = Overrides.none,
   }) {
-    final signals = Signals(timing: timing);
+    final signals = Signals(overrides: overrides);
     final animator = Animator(animation);
     return AnimationHarness._(
       signals,

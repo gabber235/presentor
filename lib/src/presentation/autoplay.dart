@@ -5,7 +5,7 @@ import "package:presentor/presentor.dart";
 /// loop or a demo on a screen nobody clicks.
 ///
 /// It presses next as [Animator.pressAt] says, counted from the press that
-/// started the stage: at the stage's hold in the deck's [Timing]. A stage
+/// started the stage: at the stage's hold in the deck's [Overrides]. A stage
 /// without a hold falls back to the time its script plans with
 /// [AnimationRef.plan], a rehearsal budget that autoplay borrows and that
 /// is never a hold, and to [step] when it has no plan either. Next is
