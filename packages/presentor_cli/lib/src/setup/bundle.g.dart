@@ -305,4 +305,6 @@ const migrationNotes = <String, String>{
 ''',
   "0.1.1": r'''
 ''',
+  "0.1.2": r'''
+''',
 };
