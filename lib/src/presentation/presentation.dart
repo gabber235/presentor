@@ -119,13 +119,13 @@ class Presentation extends StatefulWidget {
 
   /// The plan and the rehearsals of the closest presentation around
   /// [context], without depending on it.
-  static TalkTiming? maybeTimingOf(BuildContext context) {
+  static TalkTiming? maybeTalkTimingOf(BuildContext context) {
     final data =
         context
                 .getElementForInheritedWidgetOfExactType<PresentationData>()
                 ?.widget
             as PresentationData?;
-    return data?.timing;
+    return data?.talkTiming;
   }
 
   /// The signals of the presentation around [context]; throws outside one.
@@ -143,7 +143,7 @@ class Presentation extends StatefulWidget {
 class _PresentationState extends State<Presentation> {
   late Presentor _presentor;
   late Signals _signals;
-  late TalkTiming _timing;
+  late TalkTiming _talkTiming;
   bool _reassembled = false;
 
   @override
@@ -151,10 +151,10 @@ class _PresentationState extends State<Presentation> {
     super.initState();
     _signals = Signals(timing: widget.timing);
     _presentor = _createPresentor(_startPosition());
-    _timing = _createTiming();
+    _talkTiming = _createTalkTiming();
   }
 
-  TalkTiming _createTiming() => TalkTiming(
+  TalkTiming _createTalkTiming() => TalkTiming(
     presentor: _presentor,
     plannedDuration: widget.plannedDuration,
     log: widget.rehearsals,
@@ -207,11 +207,11 @@ class _PresentationState extends State<Presentation> {
   /// position it shows.
   void _retime() {
     final position = _presentor.position.value;
-    _timing.dispose();
+    _talkTiming.dispose();
     _presentor.dispose();
     _signals = Signals(timing: widget.timing);
     _presentor = _createPresentor(position);
-    _timing = _createTiming();
+    _talkTiming = _createTalkTiming();
   }
 
   void _reloadAfterReassemble(List<Slide> previousSlides) {
@@ -222,16 +222,16 @@ class _PresentationState extends State<Presentation> {
       previousSlides,
       widget.slides,
     );
-    _timing.dispose();
+    _talkTiming.dispose();
     _presentor.dispose();
     _signals.patchAll(const {});
     _presentor = _createPresentor(position);
-    _timing = _createTiming();
+    _talkTiming = _createTalkTiming();
   }
 
   @override
   void dispose() {
-    _timing.dispose();
+    _talkTiming.dispose();
     _presentor.dispose();
     super.dispose();
   }
@@ -242,7 +242,7 @@ class _PresentationState extends State<Presentation> {
     return PresentationData(
       presentor: _presentor,
       signals: _signals,
-      timing: _timing,
+      talkTiming: _talkTiming,
       child: PresentationView(
         presentor: _presentor,
         designSize: widget.designSize,
@@ -261,7 +261,7 @@ class PresentationData extends InheritedWidget {
     required super.child,
     required this.presentor,
     required this.signals,
-    this.timing,
+    this.talkTiming,
     super.key,
   });
 
@@ -272,13 +272,13 @@ class PresentationData extends InheritedWidget {
   final Signals signals;
 
   /// The plan and rehearsals of the talk, when there are any.
-  final TalkTiming? timing;
+  final TalkTiming? talkTiming;
 
   @override
   bool updateShouldNotify(covariant PresentationData oldWidget) {
     return presentor != oldWidget.presentor ||
         signals != oldWidget.signals ||
-        timing != oldWidget.timing;
+        talkTiming != oldWidget.talkTiming;
   }
 }
 

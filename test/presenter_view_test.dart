@@ -194,7 +194,7 @@ extension on WidgetTester {
           child: PresentationData(
             presentor: presentor,
             signals: presentor.signals,
-            timing: timing?.call(presentor),
+            talkTiming: timing?.call(presentor),
             child: PresenterView(
               presentor: presentor,
               canvasSize: const Size(1920, 1080),
