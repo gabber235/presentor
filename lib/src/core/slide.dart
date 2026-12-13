@@ -40,6 +40,16 @@ abstract class Slide {
   /// strip of the presenter view, or `null` when it has none.
   String? get label => null;
 
+  /// The name every key of this slide's stages, beats and marks starts
+  /// with, such as `Launch` in `Launch/liftoff/climb` ([Timing]).
+  ///
+  /// It is the name of the slide's class by default, so renaming the class
+  /// changes every key of the slide and drops the times recorded for them,
+  /// and so does a build that obfuscates class names. Override it to keep the keys through a rename, or to tell apart two
+  /// slides of one class in a deck, which otherwise share their keys and
+  /// their times.
+  String get id => "$runtimeType";
+
   /// The heading this slide shows in the deck's heading row
   /// ([SlideFrame.titled]), or null for a slide without one.
   ///

@@ -229,8 +229,122 @@ class Animator {
   final _plants = <int, List<String>>{};
   final _payoffs = <int, List<String>>{};
 
+  /// The scope the step being played names its stages, beats and loops
+  /// in, or null in a thread that has none.
+  String? _scope;
+
+  /// Every key this play of the script has reached.
+  final _claimed = <String>{};
+
+  /// The key of every stage block the script has read, by stage.
+  final _stageKeys = <int, String>{};
+
+  /// When each stage began, in [animatorTime], by stage; a stage missing
+  /// here began at the start.
+  final _stageAt = <int, Duration>{};
+
+  /// Every beat that started, by the stage it started in.
+  final _beats = <int, List<ScriptBeat>>{};
+
   /// The stage the animation is at, counting from 0.
   int get stage => _stage;
+
+  /// The scope the step being played names its stages, beats and loops in,
+  /// such as `Launch/liftoff` inside the stage block `liftoff` of the slide
+  /// `Launch`, or `null` in a thread that has none, such as the behaviour
+  /// of an actor.
+  ///
+  /// The script itself plays in the scope of its slide ([Slide.id]), or
+  /// the empty scope when it plays no slide.
+  String? get scope => _scope;
+
+  /// The scope the script itself plays in.
+  String get _rootScope => page?.slide.id ?? "";
+
+  /// [name] in [scope]: `scope/name`, or [name] alone in the empty scope.
+  static String scopedName(String scope, String name) =>
+      scope.isEmpty ? name : "$scope/$name";
+
+  /// Runs [body] in [scope]: whatever names a stage, beat or loop in it
+  /// names it below [scope]. A null [scope] runs it in no scope.
+  T inScope<T>(String? scope, T Function() body) {
+    final outer = _scope;
+    _scope = scope;
+    try {
+      return body();
+    } finally {
+      _scope = outer;
+    }
+  }
+
+  /// Claims [key] for this play of the script.
+  ///
+  /// Throws a [StateError] naming the key when the play reached it before:
+  /// two stages or beats of one name in one scope.
+  void claim(String key) {
+    if (_claimed.add(key)) return;
+    throw StateError(
+      'The key "$key" is reached twice in one play of the script. Give '
+      "each stage and beat of one scope its own name; rounds of a named "
+      "loop are scopes of their own.",
+    );
+  }
+
+  /// Enters the stage block [name] the script is reading
+  /// ([StageExtension.stage]) and returns its key.
+  ///
+  /// Throws a [StateError] when the script is not at its top level, such
+  /// as inside another stage block or a loop, and when the key was reached
+  /// before.
+  String enterStage(String name) {
+    final root = _rootScope;
+    final scope = _scope;
+    if (scope != root) {
+      final where = scope == null ? "a thread beside the script" : '"$scope"';
+      throw StateError(
+        'The stage "$name" opens inside $where. Stage blocks follow one '
+        "another at the top of a slide's script.",
+      );
+    }
+    final key = scopedName(root, name);
+    claim(key);
+    _stageKeys[_reachedWaits] = key;
+    return key;
+  }
+
+  /// Records that the beat [key] starts now, in the stage being played,
+  /// lasting [length], with its [marks] at their times in it, by key.
+  ///
+  /// Throws a [StateError] when the key was reached before.
+  void beginBeat(
+    String key, {
+    required Duration length,
+    Map<String, Duration> marks = const {},
+  }) {
+    claim(key);
+    final start =
+        animatorTime.steady(animatorTime.nextStart) -
+        (_stageAt[_stage] ?? Duration.zero);
+    (_beats[_stage] ??= []).add(
+      ScriptBeat(key: key, start: start, length: length, marks: marks),
+    );
+  }
+
+  /// How long the [Timing] in [signals] holds [stage], or `null` without a
+  /// hold for its key.
+  Duration? _holdOf(Signals signals, int stage) {
+    final key = _stageKeys[stage];
+    return key == null ? null : signals.timing.holds[key];
+  }
+
+  /// How long [stage], which came to rest after [rest], stays up when it
+  /// plays by itself: its hold, or [hold] past its rest, on the frame grid,
+  /// and never shorter than its rest.
+  Duration _lengthOf(Signals signals, int stage, Duration rest) {
+    final held = _holdOf(signals, stage);
+    final length = onFrame(held ?? rest + hold);
+    return length < rest ? rest : length;
+  }
 
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
   void say(String note) {
@@ -289,8 +403,10 @@ class Animator {
     }
 
     final durations = [playStage()];
+    final starts = [Duration.zero];
     while (_lastResult is Waiting) {
       _holdAndPressNext(ref, frame: frame);
+      starts.add(_stageAt[_stage]!);
       durations.add(playStage());
     }
     // A script that never waits for input has one stage, which [skipTo]
@@ -329,6 +445,15 @@ class Animator {
                     .map((entry) => entry.value)
                     .lastOrNull
               : _plans[stage],
+          key: _stageKeys[stage],
+          start: starts[stage],
+          length: _lengthOf(ref.signals, stage, durations[stage]),
+          hold: _holdOf(ref.signals, stage),
+          beats: [
+            for (final MapEntry(key: at, value: beats) in _beats.entries)
+              if (at == stage || stage == stageCount - 1 && at > stage)
+                ...beats,
+          ],
         ),
     ];
   }
@@ -467,7 +592,8 @@ class Animator {
   ///
   /// It looks after everything that can change the world, so a milestone
   /// that is reached now was reached by what happened since the last look.
-  void _notice(AnimationRef ref, Duration moment) {
+  void _notice(AnimationRef ref, Duration bentMoment) {
+    final moment = animatorTime.steady(bentMoment);
     final byScript = _playing?.key == null;
     if (_waiting.isEmpty && !byScript) return;
 
@@ -661,6 +787,7 @@ class Animator {
       .._ended = false
       .._awaited = false;
     _playing = thread;
+    _scope = thread.key == null ? _rootScope : null;
     // The step says again what the thread still waits for.
     if (thread.milestones.isNotEmpty) {
       thread.milestones.clear();
@@ -711,7 +838,7 @@ class Animator {
         final steps = performer.iterator;
         _factories[performer] = _Thread(performer, steps);
         if (steps is TimedPerformer) {
-          steps.startAt(animatorTime.nextStart);
+          steps.startAt(animatorTime.steady(animatorTime.nextStart));
         }
         // Starting a thread takes no time, so the script plays on.
         animatorTime._startedThread();
@@ -735,6 +862,7 @@ class Animator {
   void _startStage(AnimationRef ref, int stage) {
     _stage = stage;
     _stageTime = Duration.zero;
+    _stageAt[stage] = animatorTime.elapsed;
     while (_stageStarts.length <= stage) {
       _stageStarts.add(ref.presentor.elapsed);
     }
@@ -783,19 +911,27 @@ class Animator {
     }
   }
 
-  /// Plays the stage that came to rest on for [hold], while the presenter
-  /// talks, then starts the stage after it, as pressing next does.
+  /// Plays the stage that came to rest on while the presenter talks, then
+  /// starts the stage after it, as pressing next does: until its hold from
+  /// the [Timing] when it has one, and otherwise for [hold] past its rest.
   ///
   /// Next is pressed on the frame grid ([onFrame]), so no moment of the
-  /// waiting stage on that grid up to [hold] after its rest lies past it.
+  /// waiting stage on that grid up to the press lies past it.
   void _holdAndPressNext(AnimationRef ref, {Duration frame = _frame}) {
+    final press = _lengthOf(ref.signals, _stage, _stageTime);
     _playStage(
       ref,
-      until: onFrame(_stageTime + hold),
+      until: press,
       frame: frame,
       throughWait: true,
       resume: true,
     );
+    // A stage that settled early changes nothing while it waits, so its
+    // clock runs on to the press without playing.
+    if (_stageTime < press) {
+      animatorTime.elapsed += press - _stageTime;
+      _stageTime = press;
+    }
     _startStage(ref, _stage + 1);
   }
 
@@ -832,6 +968,10 @@ class Animator {
     _plans.clear();
     _plants.clear();
     _payoffs.clear();
+    _claimed.clear();
+    _stageKeys.clear();
+    _stageAt.clear();
+    _beats.clear();
   }
 
   /// Shows [stage] as it was [time] after it began, by playing this
@@ -1198,6 +1338,59 @@ class AnimatorTime {
   /// Reports that a timed performer is still playing at [elapsed].
   void playing() => _playing = true;
 
+  /// Maps a moment of the bent clock being played to steady time, and
+  /// back, while [playBent] plays; null on the steady clock.
+  Duration Function(Duration)? _toSteady;
+  Duration Function(Duration)? _toBent;
+
+  /// [moment] of the clock being played, on the steady clock: the same
+  /// moment, unless [playBent] plays a bent clock.
+  ///
+  /// A thread started on a bent clock starts at the steady moment, so it
+  /// keeps steady time ([Beat]).
+  Duration steady(Duration moment) => _toSteady?.call(moment) ?? moment;
+
+  /// Plays [body] on a bent clock: [elapsed] and the moment the next step
+  /// starts read as [toBent] makes of them, and a moment [body] hands on,
+  /// such as the end of a move, goes back to this clock through
+  /// [toSteady], the inverse of [toBent].
+  ///
+  /// [toBent] must keep the order of moments, so a bent move still plays
+  /// forward. What [body] starts or reaches, such as a thread next to it or
+  /// a milestone it waits for, keeps steady time.
+  T playBent<T>({
+    required Duration Function(Duration) toBent,
+    required Duration Function(Duration) toSteady,
+    required T Function() body,
+  }) {
+    final steadyElapsed = elapsed;
+    final steadyHandoff = _handoff;
+    final outerToSteady = _toSteady;
+    final outerToBent = _toBent;
+    final bentHandoff = steadyHandoff == null ? null : toBent(steadyHandoff);
+    elapsed = toBent(steadyElapsed);
+    _handoff = bentHandoff;
+    _toSteady = outerToSteady == null
+        ? toSteady
+        : (moment) => outerToSteady(toSteady(moment));
+    _toBent = outerToBent == null
+        ? toBent
+        : (moment) => toBent(outerToBent(moment));
+    try {
+      return body();
+    } finally {
+      final handoff = _handoff;
+      _handoff = identical(handoff, bentHandoff) || handoff == bentHandoff
+          ? steadyHandoff
+          : handoff == null
+          ? null
+          : toSteady(handoff);
+      elapsed = steadyElapsed;
+      _toSteady = outerToSteady;
+      _toBent = outerToBent;
+    }
+  }
+
   /// When a timed performer that ends at [end] ended, or null while it is
   /// still [playing] at [elapsed]. The step after it starts at [end].
   Duration? endedAt(Duration end) {
@@ -1231,12 +1424,15 @@ class AnimatorTime {
   ///
   /// Once reached, a milestone stays reached, also when the world moves on.
   Duration? reachedAt(Milestone milestone) {
-    final at = milestone._reachedAt ??= milestone.reached() ? nextStart : null;
+    final at = milestone._reachedAt ??= milestone.reached()
+        ? steady(nextStart)
+        : null;
     if (at == null) {
       _awaited = true;
       _animator?._await(milestone);
+      return null;
     }
-    return at;
+    return _toBent?.call(at) ?? at;
   }
 
   /// Whether the last step waits for a [Milestone] ([reachedAt]).
