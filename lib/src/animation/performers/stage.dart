@@ -70,8 +70,26 @@ class _StageSteps implements Iterator<Performer> {
         ));
     if (animator.inScope(key, steps.moveNext)) return true;
 
-    final waiting = ref.waitForInput().iterator;
+    final waiting = _Wait(animator);
     _wait = waiting;
     return waiting.moveNext();
   }
+}
+
+/// Waits until the animator has moved past the stage this wait ends.
+///
+/// The stage is counted when the wait is first reached, not when it is
+/// made, so stage numbers follow the order in which the presenter sees
+/// them.
+class _Wait implements Iterator<Performer> {
+  _Wait(this.animator);
+
+  final Animator animator;
+  late final int _stage = animator.nextWaitingStage;
+
+  @override
+  Performer get current => const WaitingPerformer();
+
+  @override
+  bool moveNext() => animator.stage < _stage;
 }

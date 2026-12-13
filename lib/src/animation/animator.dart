@@ -483,8 +483,8 @@ class Animator {
       };
 
   /// Whether the script waits for the presenter to press next: a stage
-  /// has played to its `waitForInput`, or the script has ended and the
-  /// slide stays up until next.
+  /// has played to the end of its stage block, or the script has ended and
+  /// the slide stays up until next.
   bool get waitsForInput => _lastResult is Waiting || _lastResult is Finished;
 
   /// How long the current stage has played since next was pressed for it,
@@ -508,8 +508,8 @@ class Animator {
     return _stageStarts[scriptStage];
   }
 
-  /// Counts a wait for input that the animation just reached, and returns
-  /// the stage it ends: 1 for the first wait, 2 for the second and so on.
+  /// Counts a stage block whose wait the animation just reached, and
+  /// returns the stage it ends: 1 for the first, 2 for the second and so on.
   int get nextWaitingStage => ++_reachedWaits;
 
   /// Stops the thread that [factory] started.
