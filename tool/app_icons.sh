@@ -4,8 +4,9 @@
 # Writes Presentor's icon, assets/brand/icon-1024.png, over the icons that
 # `flutter create` made in each app folder, for every platform the app has:
 # macOS gets the rounded square on Apple's grid, Windows and the web
-# favicon a rounded square without margin, iOS and the web icons the full
-# square (iOS rounds it itself). Needs ImageMagick 7.
+# favicon and Android a rounded square without margin, iOS and the web
+# icons the full square (iOS rounds it itself), and the maskable web icons
+# the art shrunk into the safe circle. Needs ImageMagick 7.
 #
 # After running it on apps/launcher, run dart run tool/bundle.dart in
 # packages/presentor_cli so presentor create and upgrade carry the icons.
@@ -33,6 +34,8 @@ rounded() {
 
 rounded 824 "$work/macos.png"
 rounded 1024 "$work/square.png"
+magick "$master" \( "$master" -resize 80% \) -gravity center -composite \
+  "$work/maskable.png"
 
 write() {
   local source=$1 size=$2 out=$3
@@ -68,7 +71,15 @@ for app in "$@"; do
     write "$work/square.png" 16 "$web/favicon.png"
     for size in 192 512; do
       write "$master" "$size" "$web/icons/Icon-$size.png"
-      write "$master" "$size" "$web/icons/Icon-maskable-$size.png"
+      write "$work/maskable.png" "$size" "$web/icons/Icon-maskable-$size.png"
+    done
+  fi
+
+  android="$app/android/app/src/main/res"
+  if [ -d "$android" ]; then
+    for density in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+      write "$work/square.png" "${density#*:}" \
+        "$android/mipmap-${density%%:*}/ic_launcher.png"
     done
   fi
 

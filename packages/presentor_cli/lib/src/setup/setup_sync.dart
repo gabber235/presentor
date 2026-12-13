@@ -43,7 +43,8 @@ and replaced on every upgrade; put your own notes outside it.
   are listed in `.presentor/managed.json`. Change them only when needed:
   `presentor upgrade` replaces untouched ones and leaves a changed one
   alone with the new template next to it as `<file>.presentor-new` to
-  merge; delete that file once merged.
+  merge (an image is kept or replaced, not merged); delete that file once
+  done.
 
 | To | Run |
 | --- | --- |

@@ -24,6 +24,7 @@ Upgrade on a clean state: when the folder is a git repository, commit or set asi
    - compare the folder's file with the `.presentor-new` file;
    - start from the new template and carry over the folder's own changes that still make sense (for a skill, the presenter's additions; for a runner file, their settings);
    - write the result to the file itself and delete the `.presentor-new` file.
+   An image (such as a launcher icon) cannot be merged: ask the presenter whether to keep the folder's own or take the new one, then delete the `.presentor-new` file.
    Never leave a `.presentor-new` file behind, and never throw away the presenter's changes without asking. Find any that remain with a search for files ending in `.presentor-new`.
 5. **Run `presentor doctor`** and apply each fix it prints until it reports no problem.
 6. **Check every talk.** List them with `presentor talks`. For each talk folder:
