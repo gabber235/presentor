@@ -79,7 +79,7 @@ class Playthrough {
         "Slides ${earlier + 1} and ${index + 1} of the deck $which, "
             'with the id "${slide.id}", so their stages, beats and marks would '
             "share their keys. Give one of them an id of its own, such as "
-            '$type(id: "...") or an override of Slide.id.',
+            '$type(id: "..."), an override of Slide.id, or slide.withId("...").',
         "slides",
       );
     }
