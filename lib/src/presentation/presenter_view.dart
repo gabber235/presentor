@@ -316,7 +316,7 @@ class _ClockPill extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final timing = Presentation.maybeTimingOf(context);
+    final timing = Presentation.maybeTalkTimingOf(context);
     final clock = presentor.talkClock;
     useListenable(clock);
     useListenable(timing);
@@ -1243,7 +1243,7 @@ class _Script extends HookWidget {
                   child: _StepClock(
                     clock: presentor.talkClock,
                     planned: steps[stage].planned,
-                    usually: () => Presentation.maybeTimingOf(
+                    usually: () => Presentation.maybeTalkTimingOf(
                       context,
                     )?.usually(presentor.slides.stepKey(slide, stage)),
                   ),
