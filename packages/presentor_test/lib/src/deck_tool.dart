@@ -587,14 +587,22 @@ class _DeckTool {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
+    // An .mkv keeps every frame exactly as drawn (FFV1, lossless), for a
+    // film that is encoded again, such as an animated image; anything else
+    // is a small mp4 to watch.
+    final lossless = output.path.toLowerCase().endsWith(".mkv");
     final ffmpeg = (await tester.runAsync(
       () => Process.start("ffmpeg", [
         ...["-y", "-loglevel", "error"],
         ...["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "${width}x$height"],
         ...["-framerate", "${request.fps}", "-i", "-"],
-        ...["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"],
-        ...["-c:v", "libx264", "-preset", "slow", "-tune", "animation"],
-        ...["-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+        if (lossless) ...[
+          ...["-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0"],
+        ] else ...[
+          ...["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"],
+          ...["-c:v", "libx264", "-preset", "slow", "-tune", "animation"],
+          ...["-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+        ],
         output.path,
       ]),
     ))!;
