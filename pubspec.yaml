@@ -17,6 +17,7 @@ environment:
   flutter: '>=3.50.0'
 workspace:
   - apps/launcher
+  - examples/presentor_banner
   - examples/presentor_tour
   - examples/simple_presentation
   - examples/starlink

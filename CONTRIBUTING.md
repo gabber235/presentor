@@ -46,6 +46,7 @@ flutter test                                        # the framework
 (cd packages/presentor_launcher && flutter test)
 (cd examples/starlink && flutter test)
 (cd examples/presentor_tour && flutter test)
+(cd examples/presentor_banner && flutter test)
 (cd apps/launcher && flutter test --exclude-tags guard)
 dart run packages/presentor_cli/bin/presentor.dart help
 ```
@@ -60,6 +61,7 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | `packages/presentor_test/` | Golden tests, takes, frame inspection, lint, probe and the Flutter side of `presentor deck` |
 | `apps/launcher/` | The launcher app of this repository, which runs the example decks |
 | `examples/presentor_tour/` | A short deck that plays by itself |
+| `examples/presentor_banner/` | The README banner: one slide filmed in a seamless loop (`tool/render.sh`) |
 | `examples/starlink/` | The demo talk: a 15 minute paper talk |
 | `examples/simple_presentation/` | A standalone app using `Deck.run()` |
 | `.claude/skills/` | The skills every talks folder gets for its coding agent |
