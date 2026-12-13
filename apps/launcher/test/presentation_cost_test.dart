@@ -15,12 +15,15 @@ import "package:presentor/presentor.dart";
 /// meet the next lesson. Here the lessons are one long deck, and a
 /// [_Curtain] before each lesson clears the stage the way a new deck does.
 final List<Slide> _allLessons = [
-  for (final deck in talks.values) ...[const _Curtain(), ...deck.slides],
+  for (final MapEntry(key: talk, value: deck) in talks.entries) ...[
+    _Curtain(id: "curtain $talk"),
+    ...deck.slides,
+  ],
 ];
 
 /// Takes every actor the lesson before left off stage, at once.
 class _Curtain extends Slide {
-  const _Curtain();
+  const _Curtain({required super.id});
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
@@ -31,7 +34,7 @@ class _Curtain extends Slide {
 /// The last lesson of [_allLessons] on its own, from its curtain on, as
 /// the launcher opens it as a deck of its own.
 final List<Slide> _lastLesson = _allLessons.sublist(
-  _allLessons.lastIndexOf(const _Curtain()),
+  _allLessons.lastIndexWhere((slide) => slide is _Curtain),
 );
 
 extension on Playthrough {
