@@ -30,13 +30,14 @@ class BannerSlide extends Slide {
   @override
   Turn turn(AnimationRef ref) => const Turn.cut();
 
-  static const _says = [
-    "The ball runs across the name.",
-    "A wave changes the theme.",
-    "The text steps aside and the mark breathes out.",
-    "Another theme.",
-    "The icon swallows the name and deals it back.",
-    "Back to the first theme.",
+  /// The name and the note of each act.
+  static const _acts = [
+    ("ball", "The ball runs across the name."),
+    ("wave", "A wave changes the theme."),
+    ("breath", "The text steps aside and the mark breathes out."),
+    ("second_theme", "Another theme."),
+    ("deal", "The icon swallows the name and deals it back."),
+    ("first_theme", "Back to the first theme."),
   ];
 
   @override
@@ -44,11 +45,13 @@ class BannerSlide extends Slide {
     var start = 0.0;
     for (final (index, end) in Acts.stageEnds.indexed) {
       final length = Duration(microseconds: ((end - start) * 1e6).round());
-      ref
-        ..plan(length)
-        ..say(_says[index]);
-      yield* ref(bannerTime(end, length, curve: Curves.linear));
-      yield* ref.waitForInput();
+      final (name, say) = _acts[index];
+      yield* ref.stage(name, () sync* {
+        ref
+          ..plan(length)
+          ..say(say);
+        yield* ref(bannerTime(end, length, curve: Curves.linear));
+      });
       start = end;
     }
   }
