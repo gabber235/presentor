@@ -11,7 +11,7 @@ import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 
 class _TextSlide extends Slide {
-  const _TextSlide(this.text);
+  const _TextSlide(this.text) : super(id: text);
 
   final String text;
 
@@ -20,7 +20,7 @@ class _TextSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -32,7 +32,7 @@ class _BrokenSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
   }
 }
 
@@ -47,9 +47,10 @@ class _StagedSlide extends Slide {
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.waitForInput();
-    yield* ref(_label.set("built"));
-    yield* ref.waitForInput();
+    yield* ref.stage("one", () sync* {});
+    yield* ref.stage("two", () sync* {
+      yield* ref(_label.set("built"));
+    });
     yield* ref(_label.set("gone"));
   }
 }
@@ -67,8 +68,9 @@ class _ThreeStageSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     for (final label in ["one", "two", "three"]) {
-      ref.set(_step, label);
-      yield* ref.waitForInput();
+      yield* ref.stage(label, () sync* {
+        ref.set(_step, label);
+      });
     }
   }
 }
