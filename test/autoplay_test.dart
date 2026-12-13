@@ -40,7 +40,7 @@ const _slides = [
 ];
 
 void main() {
-  test("withAutoplay keeps the deck and only changes how it plays", () {
+  test("copyWith autoplay changes only how the deck plays", () {
     const autoplay = Autoplay(step: Duration(seconds: 2));
     final deck = Deck(
       title: "Film",
