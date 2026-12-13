@@ -19,8 +19,11 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.release.outputs.pr }}
     steps:
       - uses: googleapis/release-please-action@v5
+        id: release
         with:
           # Tags made with the default GITHUB_TOKEN start no other workflow,
           # so publish.yml would never run, and CI would not run on the
@@ -31,3 +34,49 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # Every release ships packages/presentor_cli/migrations/<version>.md, and a
+  # test fails while it is missing. When the release pull request is opened
+  # or refreshed without notes for its version, this adds an empty notes
+  # file and the regenerated bundle to it, so the release cannot be merged
+  # without them. Write real notes on main before merging when a version
+  # needs them; release-please then refreshes the pull request and this
+  # job finds them there and changes nothing.
+  notes:
+    needs: release-please
+    if: needs.release-please.outputs.pr
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          # Pushing with this token starts CI on the pull request again;
+          # pushes made with GITHUB_TOKEN start no workflow.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Find the notes for this version
+        id: notes
+        run: |
+          version=$(sed -n 's/^version: *//p' packages/presentor_cli/pubspec.yaml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -f "packages/presentor_cli/migrations/$version.md" ]; then
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.notes.outputs.missing == 'true'
+        uses: ./.github/actions/flutter-pinned
+      - if: steps.notes.outputs.missing == 'true'
+        name: Add empty notes and regenerate the bundle
+        env:
+          VERSION: ${{ steps.notes.outputs.version }}
+        run: |
+          # The release bumps the versions, so the lock file may move here;
+          # only the two files below are committed.
+          flutter pub get
+          touch "packages/presentor_cli/migrations/$VERSION.md"
+          (cd packages/presentor_cli && dart run tool/bundle.dart)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/presentor_cli/migrations packages/presentor_cli/lib/src/setup/bundle.g.dart
+          git commit -m "docs(cli): empty upgrade notes for $VERSION"
+          git push
