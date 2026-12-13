@@ -20,68 +20,47 @@ const taglines = [
   "A designed look in every theme, light and dark.",
 ];
 
-/// The colours of one theme of the banner, from a Presentor preset.
+/// The colours of the brand icon, the same in every theme: the banner's
+/// themes change everything around it, never the icon itself.
+abstract final class Brand {
+  static const iconTop = Color(0xFF2442D4);
+  static const iconBottom = Color(0xFF3E60FF);
+  static const back = SlidePalette.grape;
+  static const front = Color(0xFFF6F7FB);
+  static const edge = Color(0xFF3050E8);
+  static const tile = SlidePalette.mint;
+  static const ball = SlidePalette.sun;
+  static const ballLight = Color(0xFFFFCE5C);
+  static const ballShade = Color(0xFFF29E12);
+}
+
+/// The colours of one theme of the banner, from a Presentor preset: the
+/// paper, the name, the tagline, the glow behind the icon and the ring of
+/// the wave that brings the theme in.
 class BannerLook {
   const BannerLook({
     required this.paper,
     required this.name,
     required this.tagline,
-    required this.icon,
-    required this.iconTop,
-    required this.back,
-    required this.tile,
-    required this.ball,
     required this.glow,
+    required this.ring,
   });
 
-  /// A look from a [palette], with the name in [name] and the back card in
-  /// the palette's shape number [back].
-  factory BannerLook.of(
-    SlidePalette palette, {
-    required Color name,
-    required int back,
-  }) {
-    final dark = palette.isDark;
-    final shapes = palette.shapes;
-    return BannerLook(
-      paper: palette.paper,
-      name: name,
-      tagline: palette.muted,
-      icon: shapes[0],
-      iconTop: Color.lerp(
-        shapes[0],
-        const Color(0xFFFFFFFF),
-        dark ? 0.16 : 0.12,
-      )!,
-      back: shapes[back],
-      tile: shapes[2],
-      ball: shapes[1],
-      glow: shapes[0].withValues(alpha: dark ? 0.22 : 0.1),
-    );
-  }
-
-  factory BannerLook.between(BannerLook a, BannerLook b, double t) =>
+  /// A look from a [palette], with the name in [name].
+  factory BannerLook.of(SlidePalette palette, {required Color name}) =>
       BannerLook(
-        paper: Color.lerp(a.paper, b.paper, t)!,
-        name: Color.lerp(a.name, b.name, t)!,
-        tagline: Color.lerp(a.tagline, b.tagline, t)!,
-        icon: Color.lerp(a.icon, b.icon, t)!,
-        iconTop: Color.lerp(a.iconTop, b.iconTop, t)!,
-        back: Color.lerp(a.back, b.back, t)!,
-        tile: Color.lerp(a.tile, b.tile, t)!,
-        ball: Color.lerp(a.ball, b.ball, t)!,
-        glow: Color.lerp(a.glow, b.glow, t)!,
+        paper: palette.paper,
+        name: name,
+        tagline: palette.muted,
+        glow: palette.shapes[0].withValues(alpha: palette.isDark ? 0.24 : 0.12),
+        ring: palette.shapes[1],
       );
 
   final Color paper;
   final Color name;
   final Color tagline;
-  final Color icon;
-  final Color iconTop;
-  final Color back;
-  final Color tile;
-  final Color ball;
   final Color glow;
+  final Color ring;
 
   /// The three looks the banner cycles through: sky, ocean and ember.
   static List<BannerLook> cycle(Brightness brightness) {
@@ -89,13 +68,11 @@ class BannerLook {
     final ocean = SlideColors.ocean.of(brightness);
     final ember = SlideColors.ember.of(brightness);
     return [
-      // The back card is grape in sky, indigo in ocean, raspberry in ember.
-      BannerLook.of(sky, name: sky.ink, back: 3),
-      BannerLook.of(ocean, name: ocean.accents[0], back: 4),
+      BannerLook.of(sky, name: sky.ink),
+      BannerLook.of(ocean, name: ocean.accents[0]),
       BannerLook.of(
         ember,
         name: ember.accents[brightness == Brightness.dark ? 1 : 0],
-        back: 3,
       ),
     ];
   }
@@ -108,7 +85,7 @@ Color pageColor(Brightness brightness) => brightness == Brightness.dark
 
 /// Text styles of the banner, from the deck's theme.
 TextStyle nameStyle(BuildContext context) => context.slide.display.copyWith(
-  fontSize: 132,
+  fontSize: 124,
   fontWeight: FontWeight.w700,
   height: 1,
   letterSpacing: -2,
@@ -134,27 +111,29 @@ BannerLayout measure(BuildContext context) {
         textDirection: TextDirection.ltr,
       )..layout(),
   ];
-  const iconSize = 184.0;
+  const iconSize = 176.0;
   const gap = 58.0;
-  const lineGap = 22.0;
+  const lineGap = 20.0;
   final textWidth = [
     name.width,
     ...lines.map((line) => line.width),
   ].reduce(math.max);
   final groupWidth = iconSize + gap + textWidth;
   final left = (bannerSize.width - groupWidth) / 2;
-  final icon = Rect.fromLTWH(
-    left,
-    (bannerSize.height - iconSize) / 2,
-    iconSize,
-    iconSize,
-  );
   final textHeight = name.height + lineGap + lines.first.height;
+  // A little below the middle, so the ball's hops over the name stay clear
+  // of the top edge.
   final text = Rect.fromLTWH(
-    icon.right + gap,
-    (bannerSize.height - textHeight) / 2 - 4,
+    left + iconSize + gap,
+    (bannerSize.height - textHeight) / 2 + 14,
     textWidth,
     textHeight,
+  );
+  final icon = Rect.fromLTWH(
+    left,
+    text.center.dy - iconSize / 2,
+    iconSize,
+    iconSize,
   );
   final baseline = name.computeLineMetrics().first.baseline;
   final fontSize = nameStyle(context).fontSize!;
@@ -204,24 +183,41 @@ class BannerView extends ConsumerWidget {
   const BannerView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) =>
+      BannerPicture(time: ref.watch(bannerTime));
+}
+
+/// The banner at second [time] of its loop. With [castOnly] it draws only
+/// what moves, on nothing and unclipped, so a test can see whether any of
+/// it leaves the banner.
+class BannerPicture extends StatelessWidget {
+  const BannerPicture({required this.time, this.castOnly = false, super.key});
+
+  final double time;
+  final bool castOnly;
+
+  @override
+  Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
     final layout = measure(context);
-    final frame = frameAt(ref.watch(bannerTime), layout);
+    final banner = _Banner(
+      layout: layout,
+      frame: frameAt(time, layout),
+      looks: BannerLook.cycle(brightness),
+      dark: brightness == Brightness.dark,
+      castOnly: castOnly,
+    );
     return SizedBox.fromSize(
       size: bannerSize,
-      child: ColoredBox(
-        color: pageColor(brightness),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(30),
-          child: _Banner(
-            layout: layout,
-            frame: frame,
-            looks: BannerLook.cycle(brightness),
-            dark: brightness == Brightness.dark,
-          ),
-        ),
-      ),
+      child: castOnly
+          ? banner
+          : ColoredBox(
+              color: pageColor(brightness),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(30),
+                child: banner,
+              ),
+            ),
     );
   }
 }
@@ -232,47 +228,48 @@ class _Banner extends StatelessWidget {
     required this.frame,
     required this.looks,
     required this.dark,
+    required this.castOnly,
   });
 
   final BannerLayout layout;
   final BannerFrame frame;
   final List<BannerLook> looks;
   final bool dark;
+  final bool castOnly;
 
   BannerLook get from => looks[frame.from];
   BannerLook get to => looks[frame.to];
 
-  /// The look at [point], partway between the two themes as the wave passes.
-  BannerLook lookAt(Offset point, {double band = 90}) =>
-      BannerLook.between(from, to, frame.shift(point, band: band));
-
   @override
   Widget build(BuildContext context) {
+    final changing = frame.from != frame.to;
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned.fill(
-          child: _Backdrop(look: from, layout: layout),
-        ),
-        if (frame.from != frame.to)
+        if (!castOnly) ...[
           Positioned.fill(
-            child: ClipPath(
-              clipper: _CircleClip(frame.waveCenter, frame.wave),
-              child: _Backdrop(look: to, layout: layout),
-            ),
+            child: _Backdrop(look: from, layout: layout),
           ),
-        if (frame.from != frame.to)
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _WavePainter(
-                center: frame.waveCenter,
-                radius: frame.wave,
-                end: frame.waveEnd,
-                kick: frame.kick,
-                color: to.ball,
+          if (changing)
+            Positioned.fill(
+              child: ClipPath(
+                clipper: _CircleClip(frame.waveCenter, frame.wave),
+                child: _Backdrop(look: to, layout: layout),
               ),
             ),
-          ),
+          if (changing)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _WavePainter(
+                  center: frame.waveCenter,
+                  radius: frame.wave,
+                  end: frame.waveEnd,
+                  kick: frame.kick,
+                  color: to.ring,
+                ),
+              ),
+            ),
+        ],
         _text(context),
         _icon(),
       ],
@@ -299,11 +296,12 @@ class _Banner extends StatelessWidget {
                 Text(
                   bannerName[i],
                   softWrap: false,
+                  // The letter takes the new colour the moment the wave's
+                  // edge reaches it, halfway through its flip.
                   style: name.copyWith(
-                    color: lookAt(
-                      layout.letters[i].center,
-                      band: flipBand * 0.02,
-                    ).name,
+                    color: frame.shift(layout.letters[i].center, band: 1) < 0.5
+                        ? from.name
+                        : to.name,
                   ),
                 ),
               ),
@@ -346,18 +344,19 @@ class _Banner extends StatelessWidget {
     final icon = layout.icon;
     final unit = layout.markUnit;
     Rect local(Rect rect) => rect.shift(-icon.topLeft);
-    final backLook = lookAt(layout.back.center);
-    final frontLook = lookAt(layout.front.center);
-    final tileLook = lookAt(layout.tile.center);
-    final ballLook = lookAt(layout.ball);
-    final iconLook = lookAt(icon.center);
     final ball = Rect.fromCircle(
       center: layout.ball,
       radius: layout.ballRadius,
     );
-    Widget dot(Color color) => DecoratedBox(
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    );
+    // A soft, neutral shadow under each piece, so the icon reads on a light
+    // paper as well as a dark one without tinting it.
+    final shadow = [
+      BoxShadow(
+        color: const Color(0xFF0B1030).withValues(alpha: dark ? 0.45 : 0.16),
+        blurRadius: 10 * unit,
+        offset: Offset(0, 3 * unit),
+      ),
+    ];
     return Positioned.fromRect(
       rect: icon,
       child: _Posed(
@@ -372,17 +371,17 @@ class _Banner extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(icon.width * 0.225),
-                    gradient: LinearGradient(
+                    gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [iconLook.icon, iconLook.iconTop],
+                      colors: [Brand.iconTop, Brand.iconBottom],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: iconLook.icon.withValues(
-                          alpha: dark ? 0.35 : 0.28,
-                        ),
-                        blurRadius: 30,
+                        color: const Color(
+                          0xFF0B1030,
+                        ).withValues(alpha: dark ? 0.55 : 0.18),
+                        blurRadius: 28,
                         offset: const Offset(0, 10),
                       ),
                     ],
@@ -396,8 +395,9 @@ class _Banner extends StatelessWidget {
                 pose: frame.back,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: backLook.back,
+                    color: Brand.back,
                     borderRadius: BorderRadius.circular(11 * unit),
+                    boxShadow: shadow,
                   ),
                 ),
               ),
@@ -408,9 +408,8 @@ class _Banner extends StatelessWidget {
                 pose: frame.front,
                 child: _Window(
                   unit: unit,
-                  frame: frameLookColor(frontLook),
-                  ball: ballLook.ball,
                   ghosts: frame.ghosts,
+                  shadow: shadow,
                 ),
               ),
             ),
@@ -420,8 +419,9 @@ class _Banner extends StatelessWidget {
                 pose: const Stance(turn: -9 * math.pi / 180) + frame.tile,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: tileLook.tile,
+                    color: Brand.tile,
                     borderRadius: BorderRadius.circular(5.5 * unit),
+                    boxShadow: shadow,
                   ),
                 ),
               ),
@@ -430,68 +430,103 @@ class _Banner extends StatelessWidget {
               if (pose.opacity > 0)
                 Positioned.fromRect(
                   rect: local(ball),
-                  child: _Posed(pose: pose, child: dot(ballLook.ball)),
+                  child: _Posed(pose: pose, child: const _Ball(flat: true)),
                 ),
             Positioned.fromRect(
               rect: local(ball),
-              child: _Posed(pose: frame.ball, child: dot(ballLook.ball)),
+              child: _Posed(pose: frame.ball, child: const _Ball()),
             ),
           ],
         ),
       ),
     );
   }
-
-  /// The front card's edge takes the icon's colour, so the card reads as
-  /// cut out of it.
-  Color frameLookColor(BannerLook look) => look.icon;
 }
 
-/// The front card of the mark: a light window with the ball's trail inside.
+/// The amber ball, lit from its top left as in the app icon. A [flat] ball
+/// is a copy in its trail: one light colour, so it never goes muddy when it
+/// fades over a dark paper.
+class _Ball extends StatelessWidget {
+  const _Ball({this.flat = false});
+
+  final bool flat;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: flat ? Brand.ballLight : null,
+      gradient: flat
+          ? null
+          : const RadialGradient(
+              center: Alignment(-0.35, -0.4),
+              radius: 0.9,
+              colors: [Brand.ballLight, Brand.ball, Brand.ballShade],
+              stops: [0, 0.55, 1],
+            ),
+    ),
+  );
+}
+
+/// The front card of the mark: a light window with a blue edge, the ball's
+/// trail and the tile's shadow inside it.
 class _Window extends StatelessWidget {
   const _Window({
     required this.unit,
-    required this.frame,
-    required this.ball,
     required this.ghosts,
+    required this.shadow,
   });
 
   final double unit;
-  final Color frame;
-  final Color ball;
   final double ghosts;
+  final List<BoxShadow> shadow;
 
   @override
   Widget build(BuildContext context) {
     // In the mark's units, relative to the card at (14, 27).
-    Rect at(double x, double y, double r) => Rect.fromCircle(
-      center: Offset((x - 14) * unit, (y - 27) * unit),
-      radius: r * unit,
-    );
+    Offset at(double x, double y) => Offset((x - 14) * unit, (y - 27) * unit);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F7FB),
+        color: Brand.front,
         borderRadius: BorderRadius.circular(11 * unit),
         border: Border.all(
-          color: frame,
+          color: Brand.edge,
           width: 6.5 * unit,
           strokeAlign: BorderSide.strokeAlignCenter,
         ),
+        boxShadow: shadow,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(7.75 * unit),
         child: Stack(
           children: [
+            // The tile's shadow, as the favicon draws it.
+            Positioned.fromRect(
+              rect: Rect.fromCenter(
+                center: at(27, 63),
+                width: 18 * unit,
+                height: 18 * unit,
+              ),
+              child: Transform.rotate(
+                angle: -20 * math.pi / 180,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Brand.tile.withValues(alpha: 0.34),
+                    borderRadius: BorderRadius.circular(4.5 * unit),
+                  ),
+                ),
+              ),
+            ),
             for (final (x, y, r, alpha) in const [
               (59.0, 49.0, 10.0, 0.26),
               (69.0, 39.0, 13.0, 0.52),
             ])
               Positioned.fromRect(
-                rect: at(x, y, r),
+                rect: Rect.fromCircle(center: at(x, y), radius: r * unit),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: ball.withValues(alpha: alpha * ghosts),
+                    color: Brand.ball.withValues(alpha: alpha * ghosts),
                   ),
                 ),
               ),
@@ -502,7 +537,8 @@ class _Window extends StatelessWidget {
   }
 }
 
-/// The paper of one theme with a soft glow behind the icon.
+/// The paper of one theme with a soft glow behind the icon. It only depends
+/// on the theme, so the same theme always paints the same pixels.
 class _Backdrop extends StatelessWidget {
   const _Backdrop({required this.look, required this.layout});
 
@@ -570,7 +606,7 @@ class _WavePainter extends CustomPainter {
     if (kick > 0 && kick < 1) {
       canvas.drawCircle(
         center,
-        20 + 70 * Curves.easeOut.transform(kick),
+        20 + 60 * Curves.easeOut.transform(kick),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 6 * (1 - kick)

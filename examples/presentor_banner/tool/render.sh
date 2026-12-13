@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Films the banner in both themes and encodes the README's looping webp
-# files. Run it from the repository's devenv shell; it needs ffmpeg.
+# files. Run it from the repository's devenv shell; it needs ffmpeg and
+# libwebp (the shell has libwebp).
 #
 #   examples/presentor_banner/tool/render.sh [output folder]
 #
-# The mp4 films stay in the output folder (build/banner by default) for a
-# look; the webp files go to assets/readme/.
+# Each theme is filmed lossless (.mkv), so the webp starts from the exact
+# frames and the first and last frame meet without a seam. The films and an
+# mp4 preview stay in the output folder (build/banner by default); the webp
+# files go to assets/readme/.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -15,11 +18,12 @@ cd "$root"
 
 for theme in light dark; do
   presentor deck film presentor_banner --theme "$theme" --fps 30 \
-    --output "$out/banner-$theme.mp4"
-  # Every frame, looping forever; lossy at a quality that keeps the text
-  # sharp, with the encoder free to mix lossy and lossless blocks.
-  ffmpeg -y -loglevel error -i "$out/banner-$theme.mp4" \
-    -c:v libwebp_anim -lossless 0 -quality 82 -compression_level 6 \
-    -loop 0 -an "$root/assets/readme/banner-$theme.webp"
+    --output "$out/banner-$theme.mkv"
+  # Lossless from the middle of the deal, where the dealer and every
+  # letter move and hide the one frame that settles the lossy error.
+  "$root/examples/presentor_banner/tool/encode_webp.sh" "$out/banner-$theme.mkv" \
+    "$root/assets/readme/banner-$theme.webp" 17.73
+  ffmpeg -y -loglevel error -i "$out/banner-$theme.mkv" \
+    -c:v libx264 -crf 18 -pix_fmt yuv420p -an "$out/banner-$theme.mp4"
 done
 ls -l "$root"/assets/readme/banner-*.webp

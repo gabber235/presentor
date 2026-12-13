@@ -554,7 +554,7 @@ class _Run {
         final a = i == 0 ? Offset(0, 0.25 * r) : spot(i - 1);
         final b = spot(i);
         final f = (s - start) / (end - start);
-        final height = i == 0 ? 60.0 : 34.0;
+        final height = i == 0 ? 40.0 : 30.0;
         final stretch = 1 + 0.1 * bump(f);
         return Stance(
               dx: a.dx + (b.dx - a.dx) * f,
@@ -566,15 +566,22 @@ class _Run {
       }
     }
     if (s < home) {
-      // A high arc over the name and back into the icon.
+      // Back over the name, just clear of its tallest letter, and only down
+      // into the icon once it has passed the name: low enough to stay inside
+      // the banner, high enough to touch no letter.
       final a = spot(count - 1);
-      final f = Curves.easeInOut.transform(
-        (s - lastLanding) / (home - lastLanding),
-      );
+      final cruise = spot(0).dy - 10;
+      final f = (s - lastLanding) / (home - lastLanding);
+      final along = (1 - math.cos(math.pi * f)) / 2;
+      final y = f < 0.3
+          ? a.dy + (cruise - a.dy) * Curves.easeOut.transform(f / 0.3)
+          : f < 0.8
+          ? cruise
+          : cruise * (1 - Curves.easeIn.transform((f - 0.8) / 0.2));
       final stretch = 1 + 0.12 * bump(f);
       return Stance(
-            dx: a.dx * (1 - f),
-            dy: a.dy * (1 - f) - 150 * 4 * f * (1 - f),
+            dx: a.dx * (1 - along),
+            dy: y,
             sx: 1 / stretch,
             sy: stretch,
           ) +
@@ -688,9 +695,13 @@ class _Deal {
   double gulp(int i) => takeStart(i) + take;
   double get lastGulp => gulp(count - 1);
   double get firstThrow => lastGulp + 1.1;
-  double throwAt(int i) => firstThrow + i * 0.16;
-  double get lastThrow => throwAt(count - 1);
-  static const flight = 0.42;
+  static const throwGap = 0.18;
+
+  /// When letter [i] is thrown: the last letter first, so a letter in the
+  /// air never crosses one that has landed.
+  double throwAt(int i) => firstThrow + (count - 1 - i) * throwGap;
+  double get lastThrow => firstThrow + (count - 1) * throwGap;
+  static const flight = 0.38;
   double get bow => lastThrow + flight + 0.1;
 
   /// Where the letters go in: the middle of the front card.
