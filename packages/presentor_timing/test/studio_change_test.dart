@@ -15,6 +15,27 @@ final _tick = StudioClip(
   sound: _sound,
 );
 
+/// The rows of a file holding [cells], [clips] with the sounds they play,
+/// and [sounds].
+StudioRows _rowsOf({
+  Map<StudioCell, Object> cells = const {},
+  List<StudioClip> clips = const [],
+  List<StudioSound> sounds = const [],
+}) => StudioRows({
+  StudioTable.settings.name: [
+    for (final MapEntry(key: cell, :value) in cells.entries)
+      ?RowEdit.cellWas(cell, value).row,
+  ],
+  StudioTable.sounds.name: [
+    for (final sound in {
+      for (final clip in clips) clip.sound.hash: clip.sound,
+      for (final sound in sounds) sound.hash: sound,
+    }.values)
+      sound.toRow(),
+  ],
+  StudioTable.clips.name: [for (final clip in clips) clip.toRow()],
+});
+
 /// The keys an edit of [change] writes.
 List<List<Object?>> _keys(StudioChange change) => [
   for (final edit in change.edits) edit.key,
@@ -68,15 +89,20 @@ void main() {
     ], reason: "only the conflict the other change does not keep stays");
   });
 
-  test("a patch of some fields of a clip plays onto the clip a layer "
-      "holds", () {
-    final layer = StudioLayer(Overrides.none, [_tick.copyWith(gain: -6)]);
+  test("a patch of some fields of a clip plays onto the clip the rows "
+      "hold", () {
+    final rows = _rowsOf(clips: [_tick.copyWith(gain: -6)]);
 
-    final moved = layer.withChange(
-      StudioChange([
-        RowEdit.clipFields(_tick.copyWith(offset: 30.ms), {ClipField.offset}),
-      ]),
-    );
+    final moved = rows
+        .apply(
+          StudioChange([
+            RowEdit.clipFields(_tick.copyWith(offset: 30.ms), {
+              ClipField.offset,
+            }),
+          ]),
+        )
+        .rows
+        .layer;
 
     expect(
       (moved.clips.single.offset, moved.clips.single.gain),
@@ -85,20 +111,22 @@ void main() {
     );
   });
 
-  test("a layer shows a change as the file writes it, with its "
+  test("rows take a change as the file writes it, with its "
       "expectations", () {
     final hold = StudioSetting.hold.on("Deck/orbit");
-    final layer = StudioLayer(Overrides({hold: 5.seconds}), [_tick]);
+    final rows = _rowsOf(cells: {hold: 5.seconds}, clips: [_tick]);
 
-    final undone = layer.withChange(
-      StudioChange([
-        RowEdit.cell(hold, null, were: RowEdit.cellWas(hold, 3.seconds)),
-      ]),
-    );
+    final undone = rows
+        .apply(
+          StudioChange([
+            RowEdit.cell(hold, null, were: RowEdit.cellWas(hold, 3.seconds)),
+          ]),
+        )
+        .rows;
 
     expect(
       undone,
-      layer,
+      rows,
       reason:
           "an undo that expects a hold the layer no longer holds should be "
           "skipped, as the file skips it",
@@ -112,10 +140,7 @@ void main() {
       format: "wav",
       length: 2.seconds,
     );
-    final rows = StudioRows.ofLayer(
-      StudioLayer(Overrides.none, [_tick]),
-      sounds: {long.hash: long},
-    );
+    final rows = _rowsOf(clips: [_tick], sounds: [long]);
 
     final applied = rows.apply(
       StudioChange([
@@ -141,9 +166,7 @@ void main() {
   });
 
   test("a patch's undo puts back only its columns", () {
-    final rows = StudioRows.ofLayer(
-      StudioLayer(Overrides.none, [_tick.copyWith(gain: -6)]),
-    );
+    final rows = _rowsOf(clips: [_tick.copyWith(gain: -6)]);
     final nudged = rows.apply(
       StudioChange([
         RowEdit.clipFields(_tick.copyWith(offset: 40.ms), {ClipField.offset}),

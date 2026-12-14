@@ -80,6 +80,7 @@ class StudioFiles {
 
   final Map<String, String> _files;
   final Map<String, ValueNotifier<StudioLayer>> _live;
+  final _rows = <String, StudioRows>{};
   final _writers = <int, _Writer>{};
   final _waiting = <_ToOwner>[];
   void Function(_ToOwner message)? _post;
@@ -107,6 +108,7 @@ class StudioFiles {
       talk: id,
       number: number,
       send: _send,
+      rows: () => _rows[id] ?? StudioRows.empty,
       closed: () => _writers.remove(number),
     );
   }
@@ -149,16 +151,16 @@ class StudioFiles {
         _waiting
           ..forEach(port.send)
           ..clear();
-      case _Happened(:final id, by: null, event: StudioFileRead(:final layer)):
-        _show(id, layer);
+      case _Happened(:final id, by: null, event: final StudioFileRead read):
+        _show(id, read.rows);
         for (final writer in _writersOf(id)) {
-          writer.tell(StudioFileRead(layer));
+          writer.tell(read);
         }
       case _Happened(:final id, :final by?, event: final StudioFileWrote wrote):
-        _show(id, wrote.applied.layer);
+        _show(id, wrote.applied.rows);
         for (final writer in _writersOf(id)) {
           writer.tell(
-            writer.number == by ? wrote : StudioFileRead(wrote.applied.layer),
+            writer.number == by ? wrote : StudioFileRead(wrote.applied.rows),
           );
         }
       case _Happened(:final by?, :final event):
@@ -173,7 +175,9 @@ class StudioFiles {
   Iterable<_Writer> _writersOf(String id) =>
       [..._writers.values].where((writer) => writer.talk == id);
 
-  void _show(String id, StudioLayer layer) {
+  void _show(String id, StudioRows rows) {
+    _rows[id] = rows;
+    final layer = rows.layer;
     final notifier = _live[id]!;
     if (notifier.value == layer) return;
     final arrived = DateTime.now();
@@ -217,11 +221,11 @@ class _Owner {
   final Map<String, String> _paths;
   final Map<String, StudioStore> _stores;
   final _made = <String>{};
-  final _sent = <String, StudioLayer>{};
+  final _sent = <String, StudioRows>{};
   final void Function(_FromOwner message) send;
 
-  /// Reads every file that changed since the last look, and sends each
-  /// layer that changed.
+  /// Reads every file that changed since the last look, and sends the rows
+  /// of each that changed.
   void look() {
     for (final MapEntry(key: id, value: store) in _stores.entries) {
       try {
@@ -232,10 +236,10 @@ class _Owner {
         send(_Broken(id, "$error"));
       }
       if (store.error != null) continue;
-      final layer = store.layer;
-      if (_sent[id] == layer) continue;
-      _sent[id] = layer;
-      send(_Happened(id, StudioFileRead(layer)));
+      final rows = store.rows;
+      if (identical(_sent[id], rows) || _sent[id] == rows) continue;
+      _sent[id] = rows;
+      send(_Happened(id, StudioFileRead(rows)));
     }
   }
 
@@ -253,7 +257,7 @@ class _Owner {
   StudioFileEvent _apply(String id, StudioChange change, String folder) {
     try {
       final applied = _writable(id).apply(change, folder: folder);
-      _sent[id] = applied.layer;
+      _sent[id] = applied.rows;
       return StudioFileWrote(applied);
     } on StudioFileException catch (error) {
       return StudioFileFailed(error.message);
@@ -301,8 +305,10 @@ class _Writer implements StudioFile {
     required this.talk,
     required this.number,
     required void Function(_ToOwner message) send,
+    required StudioRows Function() rows,
     required void Function() closed,
   }) : _send = send,
+       _rows = rows,
        _closed = closed;
 
   @override
@@ -315,6 +321,7 @@ class _Writer implements StudioFile {
   final int number;
 
   final void Function(_ToOwner message) _send;
+  final StudioRows Function() _rows;
   final void Function() _closed;
   final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
   final _measuring = <int, Completer<StudioSound>>{};
@@ -322,6 +329,9 @@ class _Writer implements StudioFile {
 
   @override
   Stream<StudioFileEvent> get events => _events.stream;
+
+  @override
+  StudioRows get rows => _rows();
 
   /// Tells the session [event].
   void tell(StudioFileEvent event) {

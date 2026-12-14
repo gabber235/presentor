@@ -11,9 +11,9 @@ import "package:presentor_timing/src/studio_table.dart";
 ///
 /// Writing a change has one meaning, this pure function, which the store
 /// of a studio file writes in its transaction and the launcher's studio
-/// shows before the file gives its layer back
-/// ([StudioLayerDiff.withChange]), so the studio never shows an edit or an
-/// undo the file then skips.
+/// plays on the rows the file gave it to show an edit before the file
+/// gives its rows back, so the studio never shows an edit or an undo the
+/// file then skips.
 @immutable
 class StudioRows {
   /// The rows of each table, by its name ([StudioTable.name]), as the file
@@ -24,25 +24,34 @@ class StudioRows {
           key: List.unmodifiable(value),
       };
 
-  /// The rows that hold [layer]: its settings, its clips and the sounds
-  /// they play, with the sounds of [sounds] beside them.
-  factory StudioRows.ofLayer(
-    StudioLayer layer, {
-    Map<String, StudioSound> sounds = const {},
-  }) => StudioRows({
-    StudioTable.settings.name: [
-      for (final MapEntry(key: cell, :value) in layer.settings.cells.entries)
-        ?RowEdit.cellWas(cell, value).row,
-    ],
-    StudioTable.sounds.name: [
-      for (final sound in {...layer.sounds, ...sounds}.values) sound.toRow(),
-    ],
-    StudioTable.clips.name: [for (final clip in layer.clips) clip.toRow()],
-  });
+  /// The rows of a file without rows, such as one that is not there yet.
+  static final empty = StudioRows(const {});
 
   final Map<String, List<Map<String, Object?>>> _tables;
 
   static const _keys = ListEquality<Object?>();
+
+  static const _equality = DeepCollectionEquality();
+
+  @override
+  bool operator ==(Object other) =>
+      other is StudioRows &&
+      _equality.equals(
+        {
+          for (final MapEntry(:key, :value) in other._tables.entries)
+            if (value.isNotEmpty) key: value,
+        },
+        {
+          for (final MapEntry(:key, :value) in _tables.entries)
+            if (value.isNotEmpty) key: value,
+        },
+      );
+
+  @override
+  int get hashCode => _equality.hash({
+    for (final MapEntry(:key, :value) in _tables.entries)
+      if (value.isNotEmpty) key: value,
+  });
 
   /// Every row of [table].
   List<Map<String, Object?>> rowsOf(StudioTable table) =>
@@ -103,7 +112,9 @@ class StudioRows {
 
   /// What the rows hold as a deck plays it: every setting and clip that
   /// reads, the clips by id.
-  StudioLayer get layer {
+  late final StudioLayer layer = _readLayer();
+
+  StudioLayer _readLayer() {
     final sounds = {
       for (final row in rowsOf(StudioTable.sounds))
         if (readable(StudioTable.sounds, row) case final row?)

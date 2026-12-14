@@ -7,6 +7,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
@@ -158,6 +159,61 @@ void main() {
       writer.measure(noWav.path, name: "no take"),
       throwsFormatException,
       reason: "a file that is no WAV should be told as unreadable",
+    );
+  });
+
+  test("the studio shows a removal the file skips as the file does, on the "
+      "file's own rows", () async {
+    final folder = Directory.systemTemp.createTempSync("studio_live_rows");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = "${folder.path}/${StudioStore.file}";
+    final lost = _sound("lost");
+    final broken = StudioClip(
+      id: "broken",
+      track: ClipTrack.sound,
+      key: "Launch/intro",
+      sound: lost,
+    );
+    StudioStore.create(path)
+      ..apply(StudioChange([RowEdit.clip(broken.id, broken)]))
+      ..close();
+    sqlite3.open(path)
+      ..execute(
+        "UPDATE clips SET ${ClipField.cutOut.columnName} = 900 WHERE id = ?",
+        [broken.id],
+      )
+      ..close();
+    final files = StudioFiles({"intro": path}, background: false, every: null);
+    addTearDown(files.dispose);
+    await pumpEventQueue();
+    final writer = files.writerOf("intro");
+    final events = <StudioFileEvent>[];
+    writer.events.listen(events.add);
+    final removal = StudioChange([
+      RowEdit(StudioTable.sounds, [lost.hash], null),
+    ]);
+
+    final shown = writer.rows.apply(removal);
+    writer.apply(removal);
+    await pumpEventQueue();
+
+    final wrote = events.whereType<StudioFileWrote>().single.applied;
+    expect(
+      wrote.skipped.edits,
+      hasLength(1),
+      reason: "Setup: the file skips removing a sound an unreadable clip names",
+    );
+    expect(
+      shown.skipped.edits,
+      wrote.skipped.edits,
+      reason: "the studio should skip what the file skips",
+    );
+    expect(
+      shown.rows,
+      wrote.rows,
+      reason:
+          "the rows the studio shows the edit on should be the file's own, "
+          "with the clip that does not read and the sound it names",
     );
   });
 

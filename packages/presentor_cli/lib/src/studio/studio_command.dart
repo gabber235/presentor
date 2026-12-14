@@ -135,7 +135,7 @@ int studioUnset(String db, List<(String, StudioSetting?)> cells) {
               if (setting == null) RowEdit.unset(key),
           ]),
         )
-        .rows;
+        .count;
   } finally {
     store.close();
   }

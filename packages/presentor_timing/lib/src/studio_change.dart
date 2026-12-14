@@ -288,22 +288,25 @@ class StudioChange {
   String toString() => "StudioChange($edits, kept $keptConflicts)";
 }
 
-/// What writing a [StudioChange] did: the [layer] the file holds after it,
+/// What writing a [StudioChange] did: the [rows] the file holds after it,
 /// the change that [undo]es what it wrote, what it [skipped] since the file
-/// no longer held what the change expected there, and how many [rows] it
-/// put or removed.
+/// no longer held what the change expected there, and how many rows it
+/// put or removed ([count]).
 @immutable
 class AppliedChange {
   /// What a change did.
   const AppliedChange({
-    required this.layer,
+    required this.rows,
     required this.undo,
     this.skipped = StudioChange.nothing,
-    this.rows = 0,
+    this.count = 0,
   });
 
-  /// The layer the file holds after the change.
-  final StudioLayer layer;
+  /// The rows the file holds after the change, unreadable ones too.
+  final StudioRows rows;
+
+  /// What the file holds after the change as a deck plays it.
+  StudioLayer get layer => rows.layer;
 
   /// Writes back what the change replaced, where the file still holds what
   /// the change wrote.
@@ -313,11 +316,10 @@ class AppliedChange {
   final StudioChange skipped;
 
   /// How many rows of settings, clips and sounds it put or removed.
-  final int rows;
+  final int count;
 }
 
-/// The change from one studio layer to another, and a change played on a
-/// layer.
+/// The change from one studio layer to another.
 extension StudioLayerDiff on StudioLayer {
   /// The change that turns this layer into [after]: every cell and clip
   /// that differs, at its value in [after], each expecting its value here
@@ -343,20 +345,6 @@ extension StudioLayerDiff on StudioLayer {
       ],
       brings: {...sounds, ...after.sounds},
     );
-  }
-
-  /// This layer with [change] written, as the file would hold it after
-  /// ([StudioRows.apply]): with its expectations, patches and sounds, so
-  /// what the studio shows of an edit until the file gives its layer back
-  /// is what the file then holds, also where it skips. A change the file
-  /// would refuse, such as a clip of a sound it does not hold, leaves the
-  /// layer as it is.
-  StudioLayer withChange(StudioChange change) {
-    try {
-      return StudioRows.ofLayer(this).apply(change).rows.layer;
-    } on FormatException {
-      return this;
-    }
   }
 }
 

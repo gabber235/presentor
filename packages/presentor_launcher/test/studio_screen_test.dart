@@ -175,6 +175,9 @@ class _HeldFile implements StudioFile {
   String get folder => _file.folder;
 
   @override
+  StudioRows get rows => _file.rows;
+
+  @override
   Stream<StudioFileEvent> get events => _events.stream;
 
   @override

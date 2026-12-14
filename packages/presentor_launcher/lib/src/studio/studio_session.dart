@@ -76,6 +76,11 @@ abstract interface class StudioFile {
   /// The folder of the talk, where its `studio.db` and `audio` folder are.
   String get folder;
 
+  /// The rows the file held when it was last told of, those that do not
+  /// read too: what the studio shows an edit on until the file gives its
+  /// rows back.
+  StudioRows get rows;
+
   /// What happens to the file, in the order it happens: what another
   /// process wrote ([StudioFileRead]), and for every [apply], in the order
   /// they were sent, what it did ([StudioFileWrote]) or why it could not
@@ -109,13 +114,16 @@ sealed class StudioFileEvent {
   const StudioFileEvent();
 }
 
-/// Another process changed the file, which now holds [layer].
+/// Another process changed the file, which now holds [rows].
 final class StudioFileRead extends StudioFileEvent {
-  /// The file now holds [layer].
-  const StudioFileRead(this.layer);
+  /// The file now holds [rows].
+  const StudioFileRead(this.rows);
 
-  /// What the file holds.
-  final StudioLayer layer;
+  /// The rows the file holds, those that do not read too.
+  final StudioRows rows;
+
+  /// What the file holds as a deck plays it.
+  StudioLayer get layer => rows.layer;
 }
 
 /// The next change sent was written, and did [applied].

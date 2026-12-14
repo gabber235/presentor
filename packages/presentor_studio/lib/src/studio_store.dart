@@ -319,6 +319,11 @@ class StudioStore {
   /// the holds its voice clips give ([StudioLayer]).
   StudioLayer get layer => _state.layer;
 
+  /// The rows of the settings, sounds and clips tables as last read, those
+  /// that do not read too: what a change is written onto
+  /// ([StudioRows.apply]).
+  StudioRows get rows => _state.rows;
+
   /// What a deck plays with over its own overrides, as the file was last
   /// read: its [settings], with a hold for every stage that has a voice
   /// clip and no hold set ([StudioLayer.overrides]).
@@ -499,9 +504,11 @@ class StudioStore {
 
   static _Read _readFrom(Database db) {
     final problems = <StudioRowProblem>[];
+    final settingRows = _rows(db, StudioTable.settings);
+    final soundRows = _rows(db, StudioTable.sounds);
     final settings = <StudioCell, Object>{
       for (final values in [
-        for (final row in _rows(db, StudioTable.settings))
+        for (final row in settingRows)
           ?_readRow(
             StudioTable.settings,
             row,
@@ -515,7 +522,7 @@ class StudioStore {
     };
     final sounds = <String, StudioSound>{
       for (final sound in [
-        for (final row in _rows(db, StudioTable.sounds))
+        for (final row in soundRows)
           ?_readRow(StudioTable.sounds, row, problems, StudioSound.ofRow),
       ])
         sound.hash: sound,
@@ -538,6 +545,11 @@ class StudioStore {
         StudioConflict.ofRow(row),
     ];
     return _Read(
+      StudioRows({
+        StudioTable.settings.name: settingRows,
+        StudioTable.sounds.name: soundRows,
+        StudioTable.clips.name: clipRows,
+      }),
       StudioLayer(Overrides(settings), clips),
       sounds,
       [
@@ -663,10 +675,10 @@ class StudioStore {
         _copyAudio(made, folder, copied);
       });
       return AppliedChange(
-        layer: layer,
+        rows: rows,
         undo: applied.undo,
         skipped: applied.skipped,
-        rows: applied.rows,
+        count: applied.count,
       );
     } on Object {
       for (final file in copied) {
@@ -730,7 +742,7 @@ class StudioStore {
         keptConflicts: skippedConflicts,
         brings: change.brings,
       ),
-      rows: applied.count,
+      count: applied.count,
     );
   }
 
@@ -908,6 +920,7 @@ class StudioRowProblem {
 @immutable
 class _Read {
   const _Read(
+    this.rows,
     this.layer,
     this.sounds,
     this.unplayed,
@@ -916,6 +929,7 @@ class _Read {
   );
 
   static final none = _Read(
+    StudioRows.empty,
     StudioLayer.none,
     const {},
     const [],
@@ -923,6 +937,7 @@ class _Read {
     const [],
   );
 
+  final StudioRows rows;
   final StudioLayer layer;
   final Map<String, StudioSound> sounds;
   final List<StudioSound> unplayed;
@@ -937,6 +952,7 @@ class _Read {
   @override
   bool operator ==(Object other) =>
       other is _Read &&
+      other.rows == rows &&
       other.layer == layer &&
       _sounds.equals(other.sounds, sounds) &&
       _unplayed.equals(other.unplayed, unplayed) &&
@@ -945,6 +961,7 @@ class _Read {
 
   @override
   int get hashCode => Object.hash(
+    rows,
     layer,
     _sounds.hash(sounds),
     _unplayed.hash(unplayed),
@@ -1017,7 +1034,7 @@ class _Batch {
 }
 
 /// What [StudioStore._applyIn] did.
-typedef _Applied = ({StudioChange undo, StudioChange skipped, int rows});
+typedef _Applied = ({StudioChange undo, StudioChange skipped, int count});
 
 /// What a studio file holds as a change is worked out inside its write
 /// ([StudioStore.update]): its [layer] and every sound it holds, by hash.
