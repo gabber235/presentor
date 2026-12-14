@@ -1,4 +1,5 @@
-import "package:flutter/foundation.dart";
+import "dart:async";
+
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -14,7 +15,7 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 /// Escape reaches the launcher as a [DismissIntent]: from the app's default
 /// shortcuts, or from the presentation when its window is not fullscreen.
 ///
-/// S opens the studio of a talk that has a [StudioSession] ([studios]),
+/// S opens the studio of a talk whose studio has a session ([studios]),
 /// at the stage the presentation shows, and closes it again, presenting
 /// from the stage at the studio's playhead.
 class LauncherApp extends StatefulWidget {
@@ -23,9 +24,7 @@ class LauncherApp extends StatefulWidget {
     required this.talks,
     this.themeMemory = const ThemeModeMemory.userFile(),
     this.talksFolder,
-    this.studio = const {},
     this.studios = const {},
-    this.startWith,
     super.key,
   });
 
@@ -40,120 +39,176 @@ class LauncherApp extends StatefulWidget {
   /// style. See [DeckPicker.talksFolder].
   final String? talksFolder;
 
-  /// The studio layer of each talk that has one live, such as from its
-  /// studio file ([followStudios]): a started talk plays it over its own
-  /// overrides, and plays again from where it is when it changes.
-  final Map<Deck, ValueListenable<StudioLayer>> studio;
-
-  /// The studio session of each talk whose studio file the launcher may
-  /// write ([openStudioSession]): only when run from a talks folder on a
-  /// desktop. A talk without one has no studio, so S does nothing.
-  final Map<Deck, StudioSession> studios;
-
-  /// The talk to present straight away, with no picker to go back to, as
-  /// `presentor run <talk>` opens it; null starts in the picker.
-  final Deck? startWith;
+  /// The studio of each talk whose studio file the launcher follows, such
+  /// as from `followStudios`: a started talk plays its layer over its own
+  /// overrides, and plays again from where it is when it changes. A talk
+  /// whose studio has a session (only when run from a talks folder on a
+  /// desktop) opens its studio with S. The launcher disposes the sessions.
+  final Map<Deck, TalkStudio> studios;
 
   @override
   State<LauncherApp> createState() => _LauncherAppState();
 }
 
 class _LauncherAppState extends State<LauncherApp> {
-  late final DeckSelection? _first = switch (widget.startWith) {
-    final deck? => DeckSelection(deck),
-    null => null,
-  };
-  late DeckSelection? _started = _first;
-  StudioController? _studio;
+  DeckSelection? _started;
   late final _themeMode = ThemeModeSetting(memory: widget.themeMemory);
 
   @override
   void dispose() {
-    _studio?.dispose();
     _themeMode.dispose();
+    widget.studios.disposeSessions();
     super.dispose();
   }
-
-  void _openStudio(DeckSelection started, PresentationPosition at) {
-    final session = widget.studios[started.deck];
-    if (session == null) return;
-    setState(
-      () => _studio = StudioController(
-        deck: started.deck,
-        session: session,
-        start: at,
-      ),
-    );
-  }
-
-  void _closeStudio() {
-    final studio = _studio;
-    if (studio == null) return;
-    final at = studio.shown?.stage.position ?? PresentationPosition.start;
-    setState(() {
-      _studio = null;
-      _started = DeckSelection(studio.deck, slide: at.slide, stage: at.stage);
-    });
-    studio.dispose();
-  }
-
-  /// Starts the selected deck at the selected slide and stage. This is the
-  /// only place a talk is started.
-  void _start(DeckSelection selection) => setState(() => _started = selection);
 
   @override
   Widget build(BuildContext context) {
     final started = _started;
-    return ThemeModeScope(
+    return _ThemedApp(
       setting: _themeMode,
-      child: ValueListenableBuilder(
-        valueListenable: _themeMode,
-        builder: (context, mode, _) => _app(started, mode),
-      ),
-    );
-  }
-
-  Widget _app(DeckSelection? started, ThemeMode mode) {
-    return MaterialApp(
-      title: started?.deck.title ?? "Presentor",
-      theme: started?.deck.effectiveTheme ?? buildTheme(Brightness.light),
-      darkTheme:
-          started?.deck.effectiveDarkTheme ?? buildTheme(Brightness.dark),
-      themeMode: mode,
-      debugShowCheckedModeBanner: false,
+      deck: started?.deck,
       home: started == null
           ? DeckPicker(
               decks: widget.talks,
-              onStart: _start,
+              onStart: (selection) => setState(() => _started = selection),
               talksFolder: widget.talksFolder,
             )
           : Actions(
               actions: {
                 DismissIntent: CallbackAction<DismissIntent>(
                   onInvoke: (intent) {
-                    if (widget.startWith == null) {
-                      setState(() => _started = null);
-                    }
+                    setState(() => _started = null);
                     return null;
                   },
                 ),
               },
-              child: KeyedSubtree(
+              child: TalkView(
                 key: ObjectKey(started),
-                child: _withStudio(started),
+                deck: started.deck,
+                studio: widget.studios[started.deck],
+                start: started.position,
               ),
             ),
     );
   }
+}
 
-  Widget _withStudio(DeckSelection started) {
-    if (!widget.studios.containsKey(started.deck)) return _presented(started);
+/// The app of one talk, as `presentor run` and `presentor build` open a
+/// talk they name: the talk presented, with no picker to go back to, and
+/// its studio on S when [studio] has a session.
+class TalkApp extends StatefulWidget {
+  /// Creates the app of [deck] with its [studio].
+  const TalkApp({
+    required this.deck,
+    this.studio,
+    this.themeMemory = const ThemeModeMemory.userFile(),
+    super.key,
+  });
+
+  /// The talk.
+  final Deck deck;
+
+  /// The talk's studio file, followed live, and the session that writes
+  /// it, which the app disposes; null for a talk without one.
+  final TalkStudio? studio;
+
+  /// Remembers whether the talk is shown light, dark or following the
+  /// system.
+  final ThemeModeMemory themeMemory;
+
+  @override
+  State<TalkApp> createState() => _TalkAppState();
+}
+
+class _TalkAppState extends State<TalkApp> {
+  late final _themeMode = ThemeModeSetting(memory: widget.themeMemory);
+
+  @override
+  void dispose() {
+    _themeMode.dispose();
+    unawaited(widget.studio?.session?.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _ThemedApp(
+    setting: _themeMode,
+    deck: widget.deck,
+    home: TalkView(deck: widget.deck, studio: widget.studio),
+  );
+}
+
+/// A talk presented from [start], playing its [studio] layer live, whose
+/// studio S opens when the studio has a session, at the stage the
+/// presentation shows, and closes again, presenting from the stage at the
+/// studio's playhead. Closing the studio, also by leaving the talk, keeps a
+/// voice take being recorded.
+class TalkView extends StatefulWidget {
+  /// Presents [deck] from [start], or where the deck starts.
+  const TalkView({required this.deck, this.studio, this.start, super.key});
+
+  /// The talk, without its studio layer.
+  final Deck deck;
+
+  /// The talk's studio file, followed live, and its session, or null.
+  final TalkStudio? studio;
+
+  /// Where the presentation starts, or null for the deck's own start.
+  final PresentationPosition? start;
+
+  @override
+  State<TalkView> createState() => _TalkViewState();
+}
+
+class _TalkViewState extends State<TalkView> {
+  late PresentationPosition? _start = widget.start;
+  int _shown = 0;
+  StudioController? _studio;
+
+  @override
+  void dispose() {
+    final studio = _studio;
+    if (studio != null) unawaited(studio.close().whenComplete(studio.dispose));
+    super.dispose();
+  }
+
+  void _openStudio(PresentationPosition at) {
+    final studio = widget.studio;
+    final session = studio?.session;
+    if (studio == null || session == null) return;
+    setState(
+      () => _studio = StudioController(
+        deck: widget.deck,
+        live: studio.layer,
+        session: session,
+        start: at,
+      ),
+    );
+  }
+
+  Future<void> _closeStudio() async {
+    final studio = _studio;
+    if (studio == null) return;
+    final at = studio.shown?.stage.position ?? PresentationPosition.start;
+    setState(() {
+      _studio = null;
+      _start = at;
+      _shown++;
+    });
+    await studio.close();
+    studio.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     if (_studio case final studio?) {
       return Scaffold(
         backgroundColor: ChromeColors.navy,
         body: StudioScreen(controller: studio, onClose: _closeStudio),
       );
     }
+    final presented = KeyedSubtree(key: ValueKey(_shown), child: _presented());
+    if (widget.studio?.session == null) return presented;
     return Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.keyS): _OpenStudio(),
@@ -161,29 +216,66 @@ class _LauncherAppState extends State<LauncherApp> {
       child: Actions(
         actions: {
           _OpenStudio: _OpenStudioAction(
-            (at) => _openStudio(
-              started,
-              at ?? PresentationPosition(started.slide, started.stage ?? 0),
-            ),
+            (at) => _openStudio(at ?? _start ?? PresentationPosition.start),
           ),
         },
-        child: _presented(started),
+        child: presented,
       ),
     );
   }
 
-  Widget _presented(DeckSelection started) {
-    final deck = started.deck;
-    final start = identical(started, _first) ? null : started.position;
-    final studio = widget.studio[deck];
-    if (studio == null) {
+  Widget _presented() {
+    final deck = widget.deck;
+    final start = _start;
+    final layer = widget.studio?.layer;
+    if (layer == null) {
       return Builder(builder: (context) => deck.build(context, start: start));
     }
     return ValueListenableBuilder(
-      valueListenable: studio,
+      valueListenable: layer,
       builder: (context, studio, _) =>
           deck.withStudio(studio).build(context, start: start),
     );
+  }
+}
+
+/// The [MaterialApp] of the launcher and of one talk, themed as [deck], or
+/// as the launcher without one, light, dark or following the system as
+/// [setting] says.
+class _ThemedApp extends StatelessWidget {
+  const _ThemedApp({
+    required this.setting,
+    required this.deck,
+    required this.home,
+  });
+
+  final ThemeModeSetting setting;
+  final Deck? deck;
+  final Widget home;
+
+  @override
+  Widget build(BuildContext context) => ThemeModeScope(
+    setting: setting,
+    child: ValueListenableBuilder(
+      valueListenable: setting,
+      builder: (context, mode, _) => MaterialApp(
+        title: deck?.title ?? "Presentor",
+        theme: deck?.effectiveTheme ?? buildTheme(Brightness.light),
+        darkTheme: deck?.effectiveDarkTheme ?? buildTheme(Brightness.dark),
+        themeMode: mode,
+        debugShowCheckedModeBanner: false,
+        home: home,
+      ),
+    ),
+  );
+}
+
+/// Disposing the studio sessions of the talks.
+extension on Map<Deck, TalkStudio> {
+  void disposeSessions() {
+    for (final studio in values) {
+      unawaited(studio.session?.dispose());
+    }
   }
 }
 

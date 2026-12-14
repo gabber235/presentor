@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:math";
@@ -9,12 +10,14 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
+import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_session_io.dart";
 import "package:presentor_launcher/src/studio/studio_session_none.dart" as none;
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_studio/testing.dart";
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
@@ -47,13 +50,22 @@ const _deck = Deck(
   designSize: Size(320, 180),
 );
 
-/// Audio that plays nothing and remembers what it was asked to play.
+/// Audio that plays nothing and remembers what it was asked to play; the
+/// sounds of [missing] do not load.
 class _Audio implements StudioAudio {
-  final played = <List<ClipPlay>>[];
+  final played = <List<ClipMix>>[];
+  final missing = <String>{};
   int stops = 0;
 
   @override
-  Future<void> play(List<ClipPlay> plays) async => played.add(plays);
+  Future<List<StudioSound>> play(List<ClipMix> plays) async {
+    played.add(plays);
+    return [
+      for (final play in plays)
+        if (missing.contains(play.placed.clip.sound.hash))
+          play.placed.clip.sound,
+    ];
+  }
 
   @override
   Future<void> stop() async => stops++;
@@ -66,18 +78,28 @@ class _Audio implements StudioAudio {
   Future<void> dispose() async {}
 }
 
-/// A recorder that writes a short tone as its take when stopped.
+/// A recorder that writes a short tone as its take when stopped. A start
+/// waits for [starting] when it is set, and fails with [failure] when that
+/// is set.
 class _Recorder implements StudioRecorder {
   String? recording;
+  int starts = 0;
+  int stops = 0;
+  Completer<bool>? starting;
+  Exception? failure;
 
   @override
   Future<bool> start(String path) async {
-    recording = path;
-    return true;
+    starts++;
+    if (failure case final failure?) throw failure;
+    final started = await (starting?.future ?? Future.value(true));
+    if (started) recording = path;
+    return started;
   }
 
   @override
   Future<String?> stop() async {
+    stops++;
     final path = recording;
     recording = null;
     if (path == null) return null;
@@ -137,7 +159,6 @@ class _Talk {
   String get db => "$folder/studio.db";
 
   late final session = StudioSession(
-    layer: layer,
     file: StoreStudioFile(folder),
     audio: audio,
     recorder: recorder,
@@ -148,17 +169,21 @@ class _Talk {
 
   void follow() => layer.value = read();
 
+  /// The takes left in the talk's build folder.
+  List<FileSystemEntity> takes() {
+    final takes = Directory("$folder/build/studio_takes");
+    return takes.existsSync() ? takes.listSync() : const [];
+  }
+
   void delete() => Directory(folder).deleteSync(recursive: true);
 }
 
 Future<StudioController> _open(WidgetTester tester, _Talk talk) async {
   await tester.pumpWidget(
-    LauncherApp(
-      talks: const [_deck],
-      startWith: _deck,
+    TalkApp(
+      deck: _deck,
       themeMemory: ThemeModeMemory.none,
-      studios: {_deck: talk.session},
-      studio: {_deck: talk.layer},
+      studio: TalkStudio(talk.layer, session: talk.session),
     ),
   );
   await tester.pump();
@@ -213,10 +238,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const LauncherApp(
-        talks: [_deck],
-        startWith: _deck,
+      TalkApp(
+        deck: _deck,
         themeMemory: ThemeModeMemory.none,
+        studio: TalkStudio(talk.layer),
       ),
     );
     await tester.pump();
@@ -229,12 +254,12 @@ void main() {
       reason: "a built app has no studio session, so no studio opens",
     );
     expect(
-      none.openStudioSession(talk.folder, talk.layer),
+      none.openStudioSession(talk.folder),
       isNull,
       reason: "the web never opens a session that writes",
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    final phone = openStudioSession(talk.folder, talk.layer);
+    final phone = openStudioSession(talk.folder);
     debugDefaultTargetPlatformOverride = null;
     expect(
       phone,
@@ -262,7 +287,7 @@ void main() {
             (key, kind, at) => cues.add((key: key, kind: kind, at: at)),
           );
     await tester.pump();
-    final frame = Duration(microseconds: 1000000 ~/ 60);
+    final frame = (1000 / 60).ms;
     final start = presentor.elapsed;
     for (var count = 0; frame * count < timeline.length + 1.seconds; count++) {
       starts.putIfAbsent(
@@ -632,6 +657,336 @@ void main() {
       playhead.color,
       ChromeColors.ink,
       reason: "the playhead is the chrome's red",
+    );
+  });
+
+  testWidgets("an undo keeps what another process changed since", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.period);
+    await tester.pump();
+    studio.setLength(_drift, 300.ms);
+    await tester.pump();
+
+    StudioStore.create(talk.db)
+      ..write({StudioSetting.hold.on(_orbit): 5.seconds})
+      ..close();
+    talk.follow();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.pump();
+
+    expect(
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      5.seconds,
+      reason: "the agent's hold should survive the undo of the nudge",
+    );
+    expect(
+      talk.read().settings.valueOf<Duration>(StudioSetting.length, _drift),
+      isNull,
+      reason: "the length nobody else changed should be undone",
+    );
+    expect(
+      studio.toast,
+      contains("Undo skipped hold of $_orbit"),
+      reason: "the studio should say the undo skipped the hold",
+    );
+  });
+
+  testWidgets("a missing audio file mutes only its clip and is said once", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    talk.audio.missing.add(talk.tick.hash);
+
+    studio
+      ..seek(Duration.zero, sound: false)
+      ..togglePlay();
+    await tester.pump();
+    expect(
+      [for (final play in talk.audio.played.last) play.placed.clip.id],
+      containsAll(["Launch/intro", "tick"]),
+      reason: "every clip is asked to play; the audio mutes the missing one",
+    );
+    expect(
+      studio.toast,
+      contains("Cannot play tick"),
+      reason: "the studio should say which sound cannot play",
+    );
+    studio.togglePlay();
+    await tester.pump(StudioController.toastTime);
+    studio.togglePlay();
+    await tester.pump();
+    expect(
+      studio.toast,
+      isNull,
+      reason: "a sound that still cannot play is said only once",
+    );
+    studio.togglePlay();
+
+    talk.audio.missing.clear();
+    studio.togglePlay();
+    await tester.pump();
+    talk.audio.missing.add(talk.tick.hash);
+    studio
+      ..togglePlay()
+      ..togglePlay();
+    await tester.pump();
+    expect(
+      studio.toast,
+      contains("Cannot play tick"),
+      reason: "a sound that played and went missing again is said again",
+    );
+    studio.togglePlay();
+    await tester.pump(StudioController.toastTime);
+  });
+
+  test("a sound that does not load is loaded again once it is there", () async {
+    var there = false;
+    final loads = <String>[];
+    final sounds = SoundLoads<String>(
+      "/talk",
+      load: (path) async {
+        loads.add(path);
+        if (path.contains(talk.tick.hash) && !there) {
+          throw const FileSystemException("not pulled");
+        }
+        return path;
+      },
+      exists: (path) => !path.contains(talk.voice.hash) || there,
+    );
+
+    expect(
+      await sounds.of(talk.voice),
+      isNull,
+      reason: "a sound whose file is missing does not load",
+    );
+    expect(
+      await sounds.of(talk.tick),
+      isNull,
+      reason: "a sound whose file does not load is left out",
+    );
+    there = true;
+    expect(
+      await sounds.of(talk.voice),
+      "/talk/${talk.voice.file}",
+      reason: "a sound loads once its file is there",
+    );
+    expect(
+      await sounds.of(talk.tick),
+      "/talk/${talk.tick.file}",
+      reason: "a sound that failed to load is loaded again",
+    );
+    await sounds.of(talk.tick);
+    expect(
+      loads.where((path) => path.contains(talk.tick.hash)),
+      hasLength(2),
+      reason: "a sound that loaded is loaded only once",
+    );
+  });
+
+  testWidgets("scrubbing plays the sound under the playhead for a moment", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    final voice = studio.timeline.clips.firstWhere(
+      (placed) => placed.clip.track == ClipTrack.voice,
+    );
+
+    studio.seek(voice.start + 300.ms);
+    await tester.pump();
+    final scrub = talk.audio.played.last.single;
+    expect(scrub.placed.clip.id, "Launch/intro", reason: "the voice sounds");
+    expect(scrub.delay, Duration.zero, reason: "a scrub sounds at once");
+    expect(scrub.seek, 300.ms, reason: "from the playhead into the voice");
+    expect(
+      scrub.plays,
+      ClipMix.scrubLength,
+      reason: "a scrub sounds for its length",
+    );
+
+    studio.seek(voice.end - 50.ms);
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.plays,
+      50.ms,
+      reason: "a scrub at the end of a clip stops where the clip ends",
+    );
+    final count = talk.audio.played.length;
+    studio.seek(voice.start + 10.ms, sound: false);
+    await tester.pump();
+    expect(
+      talk.audio.played,
+      hasLength(count),
+      reason: "a seek without sound plays nothing",
+    );
+  });
+
+  Future<StudioController> recordOrbit(WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.pump();
+    return studio;
+  }
+
+  void expectKept(String how) {
+    expect(
+      talk.read().clips.where(
+        (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+      ),
+      hasLength(1),
+      reason: "closing the studio with $how should keep the take as the voice",
+    );
+    expect(
+      talk.recorder.recording,
+      isNull,
+      reason: "closing the studio with $how should turn the microphone off",
+    );
+    expect(
+      talk.takes(),
+      isEmpty,
+      reason: "closing the studio with $how should leave no take behind",
+    );
+  }
+
+  testWidgets("closing the studio with S while recording keeps the take", (
+    tester,
+  ) async {
+    final studio = await recordOrbit(tester);
+    expect(studio.recording, isTrue, reason: "R records on the stage");
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.runAsync(() => Future<void>.delayed(50.ms));
+    await tester.pump();
+
+    expect(find.byType(StudioScreen), findsNothing, reason: "S closes it");
+    expectKept("S");
+  });
+
+  testWidgets("closing the studio with its button while recording keeps "
+      "the take", (tester) async {
+    await recordOrbit(tester);
+
+    await tester.tap(find.byKey(const ValueKey("studio_toggle")));
+    await tester.runAsync(() => Future<void>.delayed(50.ms));
+    await tester.pump();
+
+    expectKept("its button");
+  });
+
+  testWidgets("leaving the talk with Escape while recording keeps the take", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      LauncherApp(
+        talks: const [_deck],
+        themeMemory: ThemeModeMemory.none,
+        studios: {_deck: TalkStudio(talk.layer, session: talk.session)},
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.pump();
+    final studio =
+        tester.widget<StudioScreen>(find.byType(StudioScreen)).controller
+          ..select(const SelectedStage(_orbit));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.pump();
+    expect(studio.recording, isTrue, reason: "R records on the stage");
+
+    Actions.invoke(
+      tester.element(find.byType(TalkView)),
+      const DismissIntent(),
+    );
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(50.ms));
+    await tester.pump();
+
+    expect(
+      find.byType(StudioScreen),
+      findsNothing,
+      reason: "Escape goes back to the picker",
+    );
+    expectKept("Escape");
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a second R while the recorder starts starts nothing", (
+    tester,
+  ) async {
+    talk.recorder.starting = Completer();
+    final studio = await recordOrbit(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.pump();
+
+    expect(
+      talk.recorder.starts,
+      1,
+      reason: "R while the first start is pending should not start again",
+    );
+    talk.recorder.starting!.complete(true);
+    await tester.pump();
+    expect(studio.recording, isTrue, reason: "the first start records");
+  });
+
+  testWidgets("closing the studio while the recorder starts stops it", (
+    tester,
+  ) async {
+    talk.recorder.starting = Completer();
+    await recordOrbit(tester);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.pump();
+    talk.recorder.starting!.complete(true);
+    await tester.runAsync(() => Future<void>.delayed(50.ms));
+    await tester.pump();
+
+    expect(
+      talk.recorder.recording,
+      isNull,
+      reason: "a start that completes after the studio closed is stopped",
+    );
+    expect(talk.recorder.stops, 1, reason: "the recorder is stopped once");
+    expect(
+      talk.read().clips.where((clip) => clip.key == _orbit),
+      isEmpty,
+      reason: "a take that never began records nothing",
+    );
+    expect(talk.takes(), isEmpty, reason: "its take file is removed");
+  });
+
+  testWidgets("a recorder that fails to start shows an error", (tester) async {
+    talk.recorder.failure = Exception("no input device");
+    final studio = await recordOrbit(tester);
+
+    expect(studio.recording, isFalse, reason: "nothing records");
+    expect(
+      studio.error,
+      contains("no input device"),
+      reason: "the studio should say why the microphone did not start",
+    );
+    expect(
+      find.byKey(const ValueKey("studio_error")),
+      findsOneWidget,
+      reason: "the error shows in the top bar",
     );
   });
 }

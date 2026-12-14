@@ -669,10 +669,10 @@ with an inspector of what is selected on the right, and the timeline runs
 below: a ruler and the tracks of the stages (the part a hold adds after the
 stage came to rest hatched), beats, voice (with its waveform), sounds and
 music (with the fade where the next piece takes over). The timeline is a
-`StudioTimeline`, as `presentor studio show` prints one, of the play a
-film films: stages without a hold are paced as the deck's `Autoplay`
-paces them (`show` paces them a second past their rest), so every stage
-and clip is where the film puts it.
+`StudioTimeline.filmed`, the one timeline `presentor studio show` prints
+and a film follows: stages without a hold are paced as the deck's
+`Autoplay` paces them, so every stage and clip is where the film puts it
+and where `show` says it is.
 Clicking or dragging the ruler moves the playhead and the slide with it,
 and plays the sound under it for a moment.
 
@@ -689,20 +689,29 @@ do, so `presentor studio show` sees it and the open launcher plays it:
 dragging the end of a stage sets its `hold`, the end of a beat its
 `length` (for every round of a loop), and a clip its `offset`; the
 inspector sets a hold or a length by value or gives it back to the code,
-and a clip's offset, gain and cut (`in` and `out`). Undo and redo write the
-cells back. The studio plays its clips live with flutter_soloud: each clip
-of a play starts on its own sample, from its cut, at its gain, and music
-fades out as the film fades it.
+and a clip's offset, gain and cut (`in` and `out`). Each edit is one
+change written in one transaction (`StudioStore.apply`, which `clip add`
+uses too). Undo and redo write a cell or clip back only where the file
+still holds what the edit wrote; what another process changed since stays,
+and a toast names what was skipped. The studio plays its clips live with
+flutter_soloud on the mix plan a film's ffmpeg mix follows (`ClipMix`):
+each clip of a play starts on its own sample, from its cut, at its gain,
+and music fades out as the film fades it. A sound whose audio file is
+missing or not pulled stays silent while the other clips play, is named
+once in a toast, and plays once its file is there.
 
 R records a voice take on the selected stage with the microphone (the
 launcher's macOS runner asks for it with the reason in its `Info.plist`).
 The take is a WAV, measured in Dart, added as a sound by its content into
 the talk's `audio` folder, as `clip add` does, and placed as the stage's
 voice; a stage that has a voice asks before the take replaces it, and
-undo brings the old voice back (its sound stays until a prune).
+undo brings the old voice back (its sound stays until a prune). Closing
+the studio while it records (S, its button, or leaving the talk) keeps the
+take as the stage's voice and turns the microphone off; a recorder that
+does not start says why in the top bar.
 
 Only a launcher run from a talks folder on a desktop (`presentor run`) has
-a studio: a built app and a web page have no studio file to write, so S
+a studio, and `presentor run <talk>` opens one for that talk alone: a built app and a web page have no studio file to write, so S
 does nothing there.
 
 ### Timing and rehearsals

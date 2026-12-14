@@ -40,61 +40,77 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// On a desktop with a talk's folder known, S opens the talk's studio,
 /// which writes its studio file ([openStudioSession]); a built app and a
 /// web page have no studio and never write.
+///
+/// Throws an [ArgumentError] when `TALK` names no talk of [talks].
 void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
-  final folders = kIsWeb ? const <String, String>{} : talkFolders(_talkDirs);
-  final built = studioFromDefine(_studio);
-  final studio = followStudios({
-    for (final id in talks.keys)
-      if (folders[id] case final folder?) id: "$folder/studio.db",
-  }, start: built);
-  final recorded = withRehearsals({
-    for (final MapEntry(key: id, value: deck) in talks.entries)
-      id: deck.withStudio(built[id]),
-  }, folders);
-  final live = {
-    for (final MapEntry(key: id, value: deck) in recorded.entries)
-      deck: ?studio[id],
-  };
-  final sessions = <Deck, StudioSession>{
-    for (final MapEntry(key: id, value: deck) in recorded.entries)
-      if ((folders[id], studio[id]) case (final folder?, final layer?))
-        deck: ?openStudioSession(folder, layer),
-  };
-  if (_talkId.isEmpty || sessions.isNotEmpty) {
-    runPresentor(
-      LauncherApp(
-        talks: _talkId.isEmpty
-            ? recorded.values.toList()
-            : [?recorded[_talkId]],
-        talksFolder: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
-        studio: live,
-        studios: sessions,
-        startWith: _talkId.isEmpty ? null : recorded[_talkId],
-      ),
-      title: title,
-    );
-    return;
-  }
-  final deck = recorded[_talkId];
-  if (deck == null) {
+  final launcher = launcherOf(
+    talks,
+    talk: _talkId,
+    folders: kIsWeb ? const {} : talkFolders(_talkDirs),
+    talksRoot: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
+    built: studioFromDefine(_studio),
+    title: title,
+  );
+  runPresentor(launcher.app, title: launcher.title);
+}
+
+/// The app [runLauncher] runs, and the title of its window: the picker of
+/// [talks] titled [title], or with [talk] the app of that one talk
+/// ([TalkApp]), titled as the talk. Only the talks it shows follow their
+/// studio file in [folders] with [follow], over the layer a build carries
+/// in [built], and only those get a studio session from [open].
+///
+/// Throws an [ArgumentError] when [talk] names no talk of [talks].
+({Widget app, String title}) launcherOf(
+  Map<String, Deck> talks, {
+  String talk = "",
+  Map<String, String> folders = const {},
+  String? talksRoot,
+  Map<String, StudioLayer> built = const {},
+  String title = "Presentor",
+  Map<String, ValueListenable<StudioLayer>> Function(
+        Map<String, String> files, {
+        Map<String, StudioLayer> start,
+      })
+      follow =
+      followStudios,
+  StudioSession? Function(String folder) open = openStudioSession,
+}) {
+  if (talk.isNotEmpty && !talks.containsKey(talk)) {
     throw ArgumentError.value(
-      _talkId,
+      talk,
       "TALK",
       "Unknown talk, expected one of ${talks.keys.join(", ")}",
     );
   }
-  final layer = live[deck];
-  if (layer == null) {
-    deck.run();
-    return;
+  final ids = talk.isEmpty ? talks.keys : [talk];
+  final live = follow({
+    for (final id in ids)
+      if (folders[id] case final folder?) id: "$folder/studio.db",
+  }, start: built);
+  final recorded = withRehearsals({
+    for (final id in ids) id: talks[id]!.withStudio(built[id]),
+  }, folders);
+  TalkStudio? studioOf(String id) => switch ((live[id], folders[id])) {
+    (final layer?, final folder?) => TalkStudio(layer, session: open(folder)),
+    (final layer?, null) => TalkStudio(layer),
+    _ => null,
+  };
+  if (talk.isEmpty) {
+    return (
+      app: LauncherApp(
+        talks: recorded.values.toList(),
+        talksFolder: talksRoot,
+        studios: {
+          for (final MapEntry(key: id, value: deck) in recorded.entries)
+            deck: ?studioOf(id),
+        },
+      ),
+      title: title,
+    );
   }
-  runPresentor(
-    ValueListenableBuilder(
-      valueListenable: layer,
-      builder: (context, studio, _) => DeckApp(deck: deck.withStudio(studio)),
-    ),
-    title: deck.title,
-  );
+  final deck = recorded[talk]!;
+  return (app: TalkApp(deck: deck, studio: studioOf(talk)), title: deck.title);
 }
 
 /// The studio layer of each talk in [define], the `PRESENTOR_STUDIO`

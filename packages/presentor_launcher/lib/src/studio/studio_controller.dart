@@ -54,42 +54,53 @@ final class SelectedClip extends StudioItem {
   int get hashCode => id.hashCode;
 }
 
-/// The state of the launcher's studio for one talk: its timeline, built by
-/// [StudioTimeline] from the same play the film films (paced as the deck's
-/// [Autoplay] presses next, as a film does), the playhead and
-/// what plays, what is selected, the edits that undo and redo, and what
-/// another process changed last ([toast]).
+/// The state of the launcher's studio for one talk: its timeline, the one
+/// a film follows and `presentor studio show` prints
+/// ([StudioTimeline.filmed]), the playhead and what plays, what is
+/// selected, the edits that undo and redo, and what another process
+/// changed last ([toast]).
 ///
-/// Every edit writes the studio file through [StudioSession.file] at once;
-/// the timeline follows the file, so a change by an agent's CLI command
-/// shows within a frame, named in [toast].
+/// Every edit writes the studio file through [StudioSession.file] at once,
+/// as one change ([StudioChange]); the timeline follows the file, so a
+/// change by an agent's CLI command shows within a frame, named in
+/// [toast]. Undo and redo write a cell or clip back only where the file
+/// still holds what the edit wrote, and say what they skipped.
 class StudioController extends ChangeNotifier {
-  /// The studio of [deck], the talk without its studio layer, with
-  /// [session], its playhead at the press of [start].
+  /// The studio of [deck], the talk without its studio layer, whose file
+  /// gives [live] its layer, written with [session], its playhead at the
+  /// press of [start].
   StudioController({
     required this.deck,
+    required this.live,
     required this.session,
     PresentationPosition start = PresentationPosition.start,
-  }) : _layer = session.layer.value {
+  }) : _layer = live.value {
     _build();
     _playhead = timeline.stageOf(start.slide, start.stage)?.start ?? .zero;
-    session.layer.addListener(_followFile);
+    live.addListener(_followFile);
   }
 
   /// The talk, without its studio layer.
   final Deck deck;
 
+  /// The talk's studio layer as its file holds it, live.
+  final ValueListenable<StudioLayer> live;
+
   /// The talk's studio file, audio and recorder.
   final StudioSession session;
 
   /// How long a toast stays.
-  static const toastTime = Duration(seconds: 4);
+  static final toastTime = 4.seconds;
 
   /// How far comma and period nudge a time.
-  static const nudgeStep = Duration(milliseconds: 10);
+  static final nudgeStep = 10.ms;
 
   StudioLayer _layer;
   StudioLayer? _written;
+  bool _starting = false;
+  bool _closed = false;
+  bool _disposed = false;
+  final _unplayable = <String>{};
   late Playthrough _play;
   late StudioTimeline _timeline;
   Duration _playhead = Duration.zero;
@@ -99,8 +110,8 @@ class StudioController extends ChangeNotifier {
   String? _toast;
   String? _error;
   Timer? _toastTimer;
-  final _undo = <(StudioChange, StudioChange)>[];
-  final _redo = <(StudioChange, StudioChange)>[];
+  final _undo = <StudioChange>[];
+  final _redo = <StudioChange>[];
 
   /// The studio layer the timeline shows.
   StudioLayer get layer => _layer;
@@ -164,16 +175,12 @@ class StudioController extends ChangeNotifier {
   };
 
   void _build() {
-    _play = Playthrough(
-      deck.slides,
-      overrides: deck.withStudio(_layer).playedOverrides,
-      pacing: (deck.autoplay ?? const Autoplay()).pacing,
-    );
-    _timeline = StudioTimeline.of(_play, studio: _layer);
+    _timeline = StudioTimeline.filmed(deck.withStudio(_layer));
+    _play = _timeline.play;
   }
 
   void _followFile() {
-    final next = session.layer.value;
+    final next = live.value;
     if (next == _layer) return;
     final own = next == _written;
     final said = own ? null : describeChange(_layer, next);
@@ -186,16 +193,52 @@ class StudioController extends ChangeNotifier {
     _build();
     if (_playhead > _timeline.length) _playhead = _timeline.length;
     if (_playing) unawaited(_startAudio());
+    _notify();
+  }
+
+  void _notify() {
+    if (_disposed) return;
     notifyListeners();
   }
 
   void _say(String text) {
+    if (_disposed) return;
     _toast = text;
     _toastTimer?.cancel();
     _toastTimer = Timer(toastTime, () {
       _toast = null;
-      notifyListeners();
+      _notify();
     });
+  }
+
+  /// Plays [mix], and says once which sound could not be loaded, until it
+  /// plays again.
+  Future<void> _sound(List<ClipMix> mix) async {
+    final List<StudioSound> missing;
+    try {
+      missing = await session.audio.play(mix);
+    } on Object catch (error) {
+      _error = "The studio cannot play: $error";
+      _notify();
+      return;
+    }
+    final silent = {for (final sound in missing) sound.hash};
+    _unplayable.removeWhere(
+      (hash) =>
+          !silent.contains(hash) &&
+          mix.any((play) => play.placed.clip.sound.hash == hash),
+    );
+    final fresh = [
+      for (final sound in missing)
+        if (_unplayable.add(sound.hash)) sound,
+    ];
+    if (fresh.isEmpty) return;
+    final names = fresh.map((sound) => sound.name).join(", ");
+    _say(
+      "Cannot play $names: ${fresh.first.file} is missing or not pulled; "
+      "the other clips play",
+    );
+    _notify();
   }
 
   /// Moves the playhead to [time], the slide with it, and plays the sound
@@ -209,7 +252,7 @@ class StudioController extends ChangeNotifier {
     if (_playing) {
       unawaited(_startAudio());
     } else if (sound) {
-      unawaited(session.audio.play(_timeline.clips.scrubAt(_playhead)));
+      unawaited(_sound(_timeline.clips.scrubAt(_playhead)));
     }
     notifyListeners();
   }
@@ -221,8 +264,7 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _startAudio() =>
-      session.audio.play(_timeline.clips.playsFrom(_playhead));
+  Future<void> _startAudio() => _sound(_timeline.clips.mixFrom(_playhead));
 
   /// Moves the playhead on by [elapsed] while playing, and stops at the
   /// end of the talk.
@@ -264,10 +306,7 @@ class StudioController extends ChangeNotifier {
   void setClip(StudioClip clip) {
     final before = _clip(clip.id);
     if (before == clip) return;
-    _edit(
-      StudioChange(clips: {clip.id: clip}),
-      StudioChange(clips: {clip.id: before}),
-    );
+    _edit(StudioChange(clips: {clip.id: clip}));
   }
 
   /// Moves the selected stage's end, beat's end or clip by [steps] times
@@ -285,18 +324,22 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Undoes the last edit.
+  /// Undoes the last edit where the file still holds what it wrote, and
+  /// says what another process changed since and so stays.
   void undo() {
     if (_undo.isEmpty) return;
-    final edit = _undo.removeLast();
-    if (_write(edit.$2)) _redo.add(edit);
+    final applied = _write(_undo.removeLast(), doing: "Undo");
+    if (applied == null || applied.undo.isEmpty) return;
+    _redo.add(applied.undo);
   }
 
-  /// Does the last undone edit again.
+  /// Does the last undone edit again where the file still holds what the
+  /// undo wrote.
   void redo() {
     if (_redo.isEmpty) return;
-    final edit = _redo.removeLast();
-    if (_write(edit.$1)) _undo.add(edit);
+    final applied = _write(_redo.removeLast(), doing: "Redo");
+    if (applied == null || applied.undo.isEmpty) return;
+    _undo.add(applied.undo);
   }
 
   /// The voice clip of the stage of [key], or null.
@@ -305,24 +348,45 @@ class StudioController extends ChangeNotifier {
       .firstOrNull;
 
   String? _take;
+  String? _takePath;
 
   /// Starts recording a voice take for the stage of [key]; false when the
-  /// microphone may not be used. Stops playing first.
+  /// microphone may not be used or does not start, which [error] says, and
+  /// while a recording starts or runs. Stops playing first.
   Future<bool> startRecording(String key) async {
-    if (_recording) return false;
+    if (_recording || _starting || _closed) return false;
     if (_playing) togglePlay();
+    _starting = true;
     final path = session.file.takePath();
-    if (!await session.recorder.start(path)) {
+    final bool started;
+    try {
+      started = await session.recorder.start(path);
+    } on Object catch (error) {
+      _starting = false;
+      session.file.discardTake(path);
+      _error = "The microphone did not start: $error";
+      _notify();
+      return false;
+    }
+    _starting = false;
+    if (_closed) {
+      if (started) await session.recorder.stop();
+      session.file.discardTake(path);
+      return false;
+    }
+    if (!started) {
+      session.file.discardTake(path);
       _error =
           "The microphone may not be used; allow it in the system's "
           "privacy settings";
-      notifyListeners();
+      _notify();
       return false;
     }
     _take = key;
+    _takePath = path;
     _recording = true;
     _error = null;
-    notifyListeners();
+    _notify();
     return true;
   }
 
@@ -333,28 +397,55 @@ class StudioController extends ChangeNotifier {
     if (!_recording) return null;
     _recording = false;
     final key = _take!;
+    final take = _takePath!;
     _take = null;
-    final path = await session.recorder.stop();
-    notifyListeners();
-    if (path == null) return null;
-    final StudioClip clip;
+    _takePath = null;
+    final String? path;
+    try {
+      path = await session.recorder.stop();
+    } on Object catch (error) {
+      session.file.discardTake(take);
+      _error = "The take could not be stopped: $error";
+      _notify();
+      return null;
+    }
+    _notify();
+    if (path == null) {
+      session.file.discardTake(take);
+      return null;
+    }
     try {
       final sound = session.file.measure(
         path,
         name: "${key.split("/").last} take",
       );
-      clip = StudioClip(track: ClipTrack.voice, key: key, sound: sound);
+      final clip = StudioClip(track: ClipTrack.voice, key: key, sound: sound);
+      final applied = _edit(
+        StudioChange(clips: {clip.id: clip}, audio: {sound.hash: path}),
+      );
+      return applied == null ? null : clip;
     } on FormatException catch (error) {
       _error = "The take could not be read: ${error.message}";
-      notifyListeners();
+      _notify();
       return null;
+    } finally {
+      session.file.discardTake(path);
     }
-    final before = _clip(clip.id);
-    _edit(
-      StudioChange(clips: {clip.id: clip}, audio: {clip.sound.hash: path}),
-      StudioChange(clips: {clip.id: before}),
-    );
-    return clip;
+  }
+
+  /// Ends the studio: stops playing, keeps a take being recorded as the
+  /// voice of its stage, and stops a recording that is still starting, so
+  /// the microphone is off once it completes.
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _playing = false;
+    try {
+      await session.audio.stop();
+    } on Object catch (error) {
+      debugPrint("studio: cannot stop playing: $error");
+    }
+    if (_recording) await stopRecording();
   }
 
   StudioClip? _clip(String id) =>
@@ -363,41 +454,51 @@ class StudioController extends ChangeNotifier {
   void _cell(StudioCell cell, Object? value) {
     final before = _layer.settings.cells[cell];
     if (before == value) return;
-    _edit(
-      StudioChange(cells: {cell: value}),
-      StudioChange(cells: {cell: before}),
-    );
+    _edit(StudioChange(cells: {cell: value}));
   }
 
-  void _edit(StudioChange change, StudioChange back) {
-    if (!_write(change)) return;
-    _undo.add((change, back));
+  AppliedChange? _edit(StudioChange change) {
+    final applied = _write(change);
+    if (applied == null) return null;
+    if (!applied.undo.isEmpty) _undo.add(applied.undo);
     _redo.clear();
+    return applied;
   }
 
-  bool _write(StudioChange change) {
+  AppliedChange? _write(StudioChange change, {String? doing}) {
+    final AppliedChange applied;
     try {
-      final after = session.file.apply(change);
-      _written = after;
-      _error = null;
-      _show(after);
-      return true;
+      applied = session.file.apply(change);
     } on Object catch (error) {
       _error = "$error";
-      notifyListeners();
-      return false;
+      _notify();
+      return null;
     }
+    _written = applied.layer;
+    _error = null;
+    _show(applied.layer);
+    if (doing != null && !applied.skipped.isEmpty) {
+      _say(
+        "$doing skipped ${describeSkipped(applied.skipped)}: "
+        "another process changed it since",
+      );
+      _notify();
+    }
+    return applied;
   }
 
   static Duration _rounded(Duration time) =>
       (time.inMicroseconds / 1000).round().ms;
 
+  /// Lets go of the studio; [close] it first to keep a take being
+  /// recorded. A studio disposed while it records closes itself, and keeps
+  /// the take.
   @override
   void dispose() {
-    session.layer.removeListener(_followFile);
+    live.removeListener(_followFile);
     _toastTimer?.cancel();
-    unawaited(session.audio.stop());
-    if (_recording) unawaited(session.recorder.stop());
+    _disposed = true;
+    unawaited(close());
     super.dispose();
   }
 }
@@ -430,6 +531,19 @@ String? describeChange(StudioLayer before, StudioLayer after) {
     });
   }
   if (lines.isEmpty) return null;
+  final more = lines.length - 1;
+  return "${lines.first}${more == 0 ? "" : " and $more more"}";
+}
+
+/// What [skipped] holds, said in a line for the toast, such as
+/// `hold of Launch/orbit and 1 more`.
+String describeSkipped(StudioChange skipped) {
+  final lines = [
+    for (final cell in skipped.cells.keys)
+      "${cell.setting.name} of ${cell.key}",
+    for (final id in skipped.clips.keys) "clip $id",
+  ];
+  if (lines.isEmpty) return "nothing";
   final more = lines.length - 1;
   return "${lines.first}${more == 0 ? "" : " and $more more"}";
 }
