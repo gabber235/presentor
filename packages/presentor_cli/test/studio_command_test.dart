@@ -614,6 +614,40 @@ void main() {
       );
     });
 
+    test("check names a row that does not read and how to remove it", () async {
+      final voice = tone("intro.wav", 600.ms);
+      await studio(["clip", "add", "intro", "Launch/intro", voice]);
+      final raw = sqlite3.open(talk.studioFile);
+      try {
+        raw.execute(
+          "INSERT INTO clips (id, key, track, sound) VALUES "
+          "('lost', 'Launch/intro', 'sound', '${"b" * 64}')",
+        );
+      } finally {
+        raw.close();
+      }
+
+      final errors = await errorsOf(["check", "intro"]);
+
+      expect(
+        exitCode,
+        1,
+        reason: "a clip whose sound is gone should fail check",
+      );
+      expect(
+        errors,
+        allOf(
+          contains("clips lost"),
+          contains("remove it: presentor studio clip rm intro lost"),
+        ),
+        reason: "check should name the row and the command that removes it",
+      );
+      exitCode = 0;
+      await studio(["clip", "rm", "intro", "lost"]);
+      await studio(["check", "intro"]);
+      expect(exitCode, 0, reason: "the printed command should fix the file");
+    });
+
     test("out past the file end and non finite gain refused", () async {
       final voice = tone("intro.wav", 600.ms);
       await studio(["clip", "add", "intro", "Launch/intro", voice]);

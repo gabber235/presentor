@@ -743,7 +743,7 @@ extension on _StudioCommand {
 
   Future<void> clipRm(String id, List<String> ids) async {
     final talk = await _talk(id);
-    final (clips, conflicted) = talk.readStudio(
+    final (clips, conflicted, broken) = talk.readStudio(
       (store) => (
         {for (final clip in store.clips) clip.id},
         {
@@ -751,11 +751,18 @@ extension on _StudioCommand {
             if (conflict.table == StudioTable.clips.name)
               "${conflict.key.first}",
         },
+        {
+          for (final row in store.broken)
+            if (row.table == StudioTable.clips.name) "${row.key.first}",
+        },
       ),
     );
     final unknown = [
       for (final clipId in ids)
-        if (!clips.contains(clipId) && !conflicted.contains(clipId)) clipId,
+        if (!clips.contains(clipId) &&
+            !conflicted.contains(clipId) &&
+            !broken.contains(clipId))
+          clipId,
     ];
     if (unknown.isNotEmpty) {
       _refuse(
@@ -774,11 +781,12 @@ extension on _StudioCommand {
       store.close();
     }
     for (final clipId in ids) {
-      stdout.writeln(
-        clips.contains(clipId)
-            ? "Removed the clip $clipId."
-            : "The clip $clipId was gone already; cleared the conflicts on it.",
-      );
+      stdout.writeln(switch (clipId) {
+        _ when clips.contains(clipId) => "Removed the clip $clipId.",
+        _ when broken.contains(clipId) =>
+          "Removed the clip $clipId, which did not read.",
+        _ => "The clip $clipId was gone already; cleared the conflicts on it.",
+      });
     }
     _dropAudio(talk, dropped);
   }
