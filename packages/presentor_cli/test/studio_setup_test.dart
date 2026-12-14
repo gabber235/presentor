@@ -194,4 +194,42 @@ void main() {
       reason: "a second sync should change nothing",
     );
   });
+
+  test("git lfs config holds no nix store path", () {
+    const store = "/nix/store/0000-git-lfs-3.8.1/bin/git-lfs";
+    syncAudioLfs(root.path);
+    for (final (key, command) in [
+      ("filter.lfs.process", "filter-process"),
+      ("filter.lfs.clean", "clean -- %f"),
+      ("filter.lfs.smudge", "smudge -- %f"),
+    ]) {
+      Process.runSync("git", [
+        "config",
+        "--local",
+        key,
+        "$store $command",
+      ], workingDirectory: root.path);
+    }
+
+    expect(
+      missingAudioLfs(root.path),
+      contains("git config filter.lfs.process: git-lfs filter-process"),
+      reason:
+          "a filter that runs git-lfs from one store path breaks once that "
+          "path is gone, so doctor should name it",
+    );
+
+    syncAudioLfs(root.path);
+
+    expect(
+      {for (final key in lfsFilterConfig.keys) key: config(key)},
+      lfsFilterConfig,
+      reason: "the sync should write plain git-lfs commands, found on the path",
+    );
+    expect(
+      audioLfsFinding(root.path).level,
+      DoctorLevel.ok,
+      reason: "doctor should be content with plain git-lfs commands",
+    );
+  });
 }

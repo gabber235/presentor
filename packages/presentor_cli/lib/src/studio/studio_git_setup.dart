@@ -119,11 +119,23 @@ List<String> audioAttributes(String root) {
   return audioAttributesFor(talks);
 }
 
+/// The local git config of the Git LFS filter: plain `git-lfs` commands,
+/// found on the path, as `git lfs install` writes them. A filter that runs
+/// git-lfs from a fixed path, such as one of a Nix store, breaks once that
+/// path is gone.
+const lfsFilterConfig = {
+  "filter.lfs.process": "git-lfs filter-process",
+  "filter.lfs.clean": "git-lfs clean -- %f",
+  "filter.lfs.smudge": "git-lfs smudge -- %f",
+  "filter.lfs.required": "true",
+};
+
 /// What the talks folder at [root] lacks to keep its audio in Git LFS, one
-/// line each: the [audioAttributes] lines, git-lfs itself, its filter in
-/// the git config, and the pre-push hook in the folder's hooks folder that
-/// uploads the audio a push needs. Empty when it has it all or is not in a
-/// git repository.
+/// line each: the [audioAttributes] lines, git-lfs itself, the
+/// [lfsFilterConfig] entries its local git config does not hold as they
+/// are, and the pre-push hook in the folder's hooks folder that uploads the
+/// audio a push needs. Empty when it has it all or is not in a git
+/// repository.
 List<String> missingAudioLfs(String root) {
   if (!_inGit(root)) return const [];
   final installed = _lfsInstalled(root);
@@ -132,16 +144,18 @@ List<String> missingAudioLfs(String root) {
     for (final line in audioAttributes(root))
       if (!have.contains(line)) ".gitattributes: $line",
     if (!installed) "git-lfs: not installed",
-    if (installed && _anyConfig(root, "filter.lfs.process") == null)
-      "git config filter.lfs.process",
+    if (installed)
+      for (final MapEntry(:key, :value) in lfsFilterConfig.entries)
+        if (_localConfig(root, key) != value) "git config $key: $value",
     if (installed && !_pushesLfs(root)) "pre-push hook: git lfs pre-push",
   ];
 }
 
 /// Writes what [missingAudioLfs] finds missing and can write: the lines
-/// into `.gitattributes` at [root], after what it holds, and the filter and
-/// hooks of `git lfs install --local`, which leaves the hooks the folder
-/// has alone. Returns what it wrote; git-lfs itself it cannot install.
+/// into `.gitattributes` at [root], after what it holds, the
+/// [lfsFilterConfig] entries into the local git config, and the hooks of
+/// `git lfs install --local`, which leaves the hooks the folder has alone.
+/// Returns what it wrote; git-lfs itself it cannot install.
 List<String> syncAudioLfs(String root) {
   final missing = missingAudioLfs(root);
   const prefix = ".gitattributes: ";
@@ -156,18 +170,38 @@ List<String> syncAudioLfs(String root) {
   }
   final hooks = [
     for (final line in missing)
-      if (line.startsWith("git config") || line.startsWith("pre-push")) line,
+      if (line.startsWith("pre-push")) line,
   ];
-  if (hooks.isEmpty) return written;
-  final result = Process.runSync("git", [
-    "lfs",
-    "install",
-    "--local",
-  ], workingDirectory: root);
-  if (result.exitCode != 0) {
-    throw StateError("git lfs install failed: ${result.stderr}");
+  if (hooks.isNotEmpty) {
+    _git(root, ["lfs", "install", "--local"]);
   }
-  return [...written, ...hooks];
+  final filter = [
+    for (final line in missing)
+      if (line.startsWith("git config")) line,
+  ];
+  for (final MapEntry(:key, :value) in lfsFilterConfig.entries) {
+    if (filter.contains("git config $key: $value")) {
+      _git(root, ["config", "--local", key, value]);
+    }
+  }
+  return [...written, ...hooks, ...filter];
+}
+
+void _git(String root, List<String> arguments) {
+  final result = Process.runSync("git", arguments, workingDirectory: root);
+  if (result.exitCode != 0) {
+    throw StateError("git ${arguments.join(" ")} failed: ${result.stderr}");
+  }
+}
+
+String? _localConfig(String root, String key) {
+  final result = Process.runSync("git", [
+    "config",
+    "--local",
+    "--get",
+    key,
+  ], workingDirectory: root);
+  return result.exitCode == 0 ? (result.stdout as String).trim() : null;
 }
 
 void _append(String root, String file, List<String> lines) {
@@ -202,15 +236,6 @@ bool _pushesLfs(String root) {
   final hook = File(p.join(hooks, "pre-push"));
   return hook.existsSync() &&
       hook.readAsStringSync().contains("git lfs pre-push");
-}
-
-String? _anyConfig(String root, String key) {
-  final result = Process.runSync("git", [
-    "config",
-    "--get",
-    key,
-  ], workingDirectory: root);
-  return result.exitCode == 0 ? (result.stdout as String).trim() : null;
 }
 
 bool _inGit(String root) =>
