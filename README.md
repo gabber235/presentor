@@ -75,7 +75,9 @@ Presentor is a Flutter framework. Each slide is a widget with a script of animat
 | [`presentor`](.) | The framework: slides, signals, animation, actors and the world, themes and templates |
 | [`presentor_cli`](packages/presentor_cli) | The `presentor` command: create, run, check, build and upgrade a talks folder |
 | [`presentor_launcher`](packages/presentor_launcher) | The launcher app: presentation picker, presenter view, style picker and handouts |
+| [`presentor_studio`](packages/presentor_studio) | A talk's studio file: the SQLite store of the holds, lengths and times it plays with over its code |
 | [`presentor_test`](packages/presentor_test) | Golden tests, layout lint, probes and the Flutter side of `presentor deck` |
+| [`presentor_timing`](packages/presentor_timing) | Pure Dart: script keys, settings and `Overrides`, the one map of cells a deck plays with in place of its code |
 
 ## Contributing
 

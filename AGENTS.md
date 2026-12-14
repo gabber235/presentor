@@ -5,7 +5,7 @@ Guidance for coding agents working on the Presentor repository itself. People st
 ## The repository
 
 - **The framework** is the root package `presentor` (`lib/`, `test/`). Its API is documented in [doc/guide.md](doc/guide.md); keep the guide in step with any public change.
-- **The packages** live under `packages/`: `presentor_cli` (the `presentor` command), `presentor_launcher` (the launcher app) and `presentor_test` (golden tests and the headless deck tools).
+- **The packages** live under `packages/`: `presentor_cli` (the `presentor` command, with `presentor studio`), `presentor_launcher` (the launcher app), `presentor_test` (golden tests and the headless deck tools), `presentor_timing` (pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with) and `presentor_studio` (a talk's studio file, `studio.db`, the SQLite store of those settings).
 - **The examples** under `examples/` are real decks and the best place to see the API at work. `apps/launcher` runs them; its goldens cover every stage of every example slide.
 - **The skills** in `.claude/skills/` ship to every talks folder through `presentor setup sync`, so they hold only what is true for any talks folder. After changing one, run `dart run tool/bundle.dart` in `packages/presentor_cli`; a test fails until the bundle matches.
 - **App icons** of the apps and examples are drawn from `assets/brand/icon-1024.png` by `tool/app_icons.sh <app folder>...`. After redrawing those of `apps/launcher`, run `dart run tool/bundle.dart` in `packages/presentor_cli`: the bundle carries them to every talks folder's launcher.
