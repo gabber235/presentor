@@ -56,6 +56,7 @@ StudioSound _sound(String name) => StudioSound(
   format: "wav",
   length: 300.ms,
   loudness: -18,
+  peak: -10,
 );
 
 void main() {

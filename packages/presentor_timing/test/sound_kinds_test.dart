@@ -16,6 +16,7 @@ StudioSound _sound(String name, {double loudness = -18}) => StudioSound(
   start: 20.ms,
   end: 300.ms,
   loudness: loudness,
+  peak: -10,
   source: "https://kenney.nl/assets/interface-sounds",
   license: "CC0-1.0",
   author: "Kenney",
@@ -166,6 +167,20 @@ void main() {
       );
     });
 
+    test("a sound measured for loudness needs its peak", () {
+      expect(
+        () => StudioSound(
+          hash: _hashOf("unpeaked"),
+          name: "unpeaked",
+          format: "wav",
+          length: 400.ms,
+          loudness: -18,
+        ),
+        throwsFormatException,
+        reason: "a loudness without a peak should not read, with no fallback",
+      );
+    });
+
     test("credits name every sound with its source, license and author", () {
       final credits = _library().credits;
       expect(
@@ -298,6 +313,52 @@ void main() {
         [for (final clip in placed) clip.level],
         [0.0, 3.0, -6.0],
         reason: "each level should be the evened gain (0 here) plus importance",
+      );
+    });
+
+    test("a pick's whole level never lifts its peak above -1 dBFS", () {
+      final loud = StudioSound(
+        hash: _hashOf("impact_loud"),
+        name: "impact_loud",
+        format: "wav",
+        length: 400.ms,
+        loudness: -22.4,
+        peak: -0.9,
+      );
+      final quiet = StudioSound(
+        hash: _hashOf("whoosh_spiky"),
+        name: "whoosh_spiky",
+        format: "wav",
+        length: 400.ms,
+        loudness: -30,
+        peak: -8,
+      );
+      final library = SoundLibrary(
+        {loud.hash: loud, quiet.hash: quiet},
+        {
+          "impact": [loud.hash],
+          "whoosh": [quiet.hash],
+        },
+      );
+      final placed = placeClips(
+        [_cue("S/a", 1.seconds, _impact), _cue("S/b", 2.seconds, _whoosh)],
+        const [],
+        library: library,
+      );
+      final levels = {for (final clip in placed) clip.key: clip.level};
+      expect(
+        levels["S/a"]! + loud.peak!,
+        closeTo(StudioSound.peakCeiling, 1e-9),
+        reason:
+            "a high impact that peaks near full scale should be capped with "
+            "its importance, so its peak plays at -1 dBFS",
+      );
+      expect(
+        levels["S/b"],
+        closeTo(-18 + 30 + SoundImportance.low.level, 1e-9),
+        reason:
+            "a low whoosh should be evened with its importance and capped "
+            "only when the whole level lifts its peak past -1 dBFS",
       );
     });
 
