@@ -705,7 +705,13 @@ longer reads, such as a cut past the end of a sound an agent just set,
 is skipped. What writing a change does is one pure function
 (`StudioRows.apply`), which the store writes in its transaction and the
 studio shows before the file gives it back, so the studio never shows an
-edit or an undo the file then skips.
+edit or an undo the file then skips. What the rows hold as a deck plays
+it is read one way (`StudioRows.layer`), by the store, the commands and
+the launcher alike. A studio opened before the file's first read shows
+the layer the talk's build carries and plays its edits on the rows of
+that layer (`StudioRows.of`), so the first read is no outside change
+unless the file holds something else. A command whose edit the file
+skips says what it wrote, then names the skipped edit and exits with 1.
 The launcher writes on the isolate that reads the file, one store per
 talk, so the UI thread never waits for a write, and each edit comes back
 in the order the file changed: the studio's own edit, such as while a
