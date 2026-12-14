@@ -55,9 +55,11 @@ List<StudioConflict> mergeStudio({
   required String theirs,
   bool inner = false,
 }) {
-  [base, ours, theirs]
-    ..forEach(_checkUp)
-    ..forEach(_bringUp);
+  final schema = _schemaOf([ours, theirs, base]);
+  for (final path in [base, ours, theirs]) {
+    _checkUp(path, schema);
+    _bringUp(path, schema);
+  }
   final db = sqlite3.open(ours, mode: OpenMode.readWrite);
   try {
     db
@@ -77,9 +79,9 @@ List<StudioConflict> mergeStudio({
           "${side.name} is not a sound SQLite file: ${check.first}",
         );
       }
-      _checkDescribed(db, side);
+      _checkDescribed(db, side, schema);
     }
-    final merge = _Merge(db, inner: inner);
+    final merge = _Merge(db, schema.tables, inner: inner);
     db.execute("BEGIN IMMEDIATE");
     try {
       merge.run();
@@ -96,9 +98,28 @@ List<StudioConflict> mergeStudio({
   }
 }
 
+/// The kind of studio file the sides at [paths] are: the sound library when
+/// one of them says so ([StudioSchema.of]), as a side that is new on a
+/// branch, such as an empty base, says nothing; else a talk's.
+StudioSchema _schemaOf(List<String> paths) {
+  for (final path in paths) {
+    if (!File(path).existsSync() || File(path).lengthSync() == 0) continue;
+    final db = sqlite3.open(path, mode: OpenMode.readOnly);
+    try {
+      final schema = StudioSchema.of(db);
+      if (schema != StudioSchema.talk) return schema;
+    } on SqliteException catch (error) {
+      throw StateError("$error");
+    } finally {
+      db.close();
+    }
+  }
+  return StudioSchema.talk;
+}
+
 /// Throws a [StateError] when the file at [path] is no sound SQLite file
-/// or of a newer schema than this Presentor's, before any side changes.
-void _checkUp(String path) {
+/// or of a newer [schema] than this Presentor's, before any side changes.
+void _checkUp(String path, StudioSchema schema) {
   final db = sqlite3.open(path, mode: OpenMode.readOnly);
   try {
     final check = db.select("PRAGMA quick_check").first.values.first;
@@ -106,10 +127,10 @@ void _checkUp(String path) {
       throw StateError("$path is not a sound SQLite file: $check");
     }
     final version = db.select("PRAGMA user_version").first.values.first;
-    if (version is int && version > StudioStore.schemaVersion) {
+    if (version is int && version > schema.version) {
       throw StateError(
-        "$path is of studio schema $version, newer than this Presentor's "
-        "${StudioStore.schemaVersion}: upgrade Presentor to merge it",
+        "$path is of ${schema.name} schema $version, newer than this "
+        "Presentor's ${schema.version}: upgrade Presentor to merge it",
       );
     }
   } on SqliteException catch (error) {
@@ -119,8 +140,8 @@ void _checkUp(String path) {
   }
 }
 
-/// Brings the studio file at [path] to this Presentor's schema.
-void _bringUp(String path) {
+/// Brings the studio file at [path] to this Presentor's [schema].
+void _bringUp(String path, StudioSchema schema) {
   final db = sqlite3.open(path, mode: OpenMode.readWrite);
   try {
     db
@@ -128,7 +149,7 @@ void _bringUp(String path) {
         "PRAGMA busy_timeout = ${StudioStore.busyTimeout.inMilliseconds}",
       )
       ..select("PRAGMA journal_mode = DELETE");
-    StudioStore.bringUp(db, path: path);
+    StudioStore.bringUp(db, path: path, schema: schema);
   } on StudioFileException catch (error) {
     throw StateError(error.message);
   } on SqliteException catch (error) {
@@ -152,19 +173,19 @@ enum _Side {
 /// Throws a [StateError] when [side] holds what no table's description
 /// has: another table, another column, or an index, view or trigger, such
 /// as one made by hand. This Presentor cannot merge that.
-void _checkDescribed(Database db, _Side side) {
+void _checkDescribed(Database db, _Side side, StudioSchema schema) {
   for (final row in db.select(
     "SELECT type, name FROM ${side.schema}.sqlite_master "
     "WHERE name NOT LIKE 'sqlite_%' AND (type != 'table' OR name NOT IN "
-    "(${List.filled(StudioTable.all.length, "?").join(", ")}))",
-    [for (final table in StudioTable.all) table.name],
+    "(${List.filled(schema.tables.length, "?").join(", ")}))",
+    [for (final table in schema.tables) table.name],
   )) {
     throw StateError(
       "${side.name} holds the ${row["type"]} ${row["name"]}, which no "
-      "studio table of this Presentor has",
+      "${schema.name} table of this Presentor has",
     );
   }
-  for (final table in StudioTable.all) {
+  for (final table in schema.tables) {
     final described = {for (final column in table.columns) column.columnName};
     for (final row in db.select("SELECT name FROM pragma_table_info(?, ?)", [
       table.name,
@@ -188,15 +209,18 @@ typedef _Rows = ({
 });
 
 class _Merge {
-  _Merge(this.db, {required this.inner});
+  _Merge(this.db, this.tables, {required this.inner});
 
   final Database db;
+
+  /// The tables of the kind of file it merges.
+  final List<StudioTable> tables;
   final bool inner;
   final conflicts = <StudioConflict>[];
   final _sides = <StudioTable, _Rows>{};
 
   void run() {
-    for (final table in StudioTable.all) {
+    for (final table in tables) {
       if (table == StudioTable.conflicts) continue;
       _rows(table);
     }
@@ -217,7 +241,7 @@ class _Merge {
   /// clip, where a side removed it: what a prune on one side does to a
   /// sound the other side plays again.
   void _keepNamed() {
-    for (final table in StudioTable.all) {
+    for (final table in tables) {
       for (final column in table.columns) {
         final target = switch (column.references) {
           final name? => StudioTable.called(name),
@@ -540,7 +564,7 @@ String studioLines(String path) {
       ))
         "schema ${row["sql"]}",
     ];
-    for (final table in StudioTable.all) {
+    for (final table in StudioSchema.of(db).tables) {
       final present = {
         for (final row in db.select("SELECT name FROM pragma_table_info(?)", [
           table.name,
