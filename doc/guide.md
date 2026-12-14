@@ -118,7 +118,12 @@ A talks folder is meant to be looked after by the presenter's coding agent
 - in a git repository, the git setup of studio files (see
   [Studio timings](#studio-timings)): the `studio.db` lines of
   `.gitattributes` and `.gitignore` and the local git config of their merge
-  driver, clean filter and diff.
+  driver, clean filter and diff; and the audio of the talks in Git LFS (see
+  [Studio clips](#studio-clips)): a `<folder>/**/audio/**` line of
+  `.gitattributes` for each top folder that holds talks, such as `talks`,
+  and `git lfs install --local` for the LFS filter and the
+  hooks that push the audio, which go into the folder's hooks folder next to
+  its own.
 
 `.presentor/managed.json` records the sha256 of every file Presentor
 manages (the launcher's runner files and the skills). `presentor upgrade`
@@ -543,6 +548,58 @@ remain, and `git merge --abort` removes them with the merged file. `git
 diff` and `git log -p` show one `table key column value` line per cell,
 conflicts included. The clean filter fails, and git says so, when it cannot
 copy the file under a lock.
+
+#### Studio clips
+
+The studio file also holds the talk's clips: audio that plays with a stage
+or a beat, one row of its `clips` table each (`StudioClip`). A clip is on a
+track, `voice`, `sound` or `music`; its audio lies in the talk's `audio`
+folder, which git keeps in Git LFS; it is tied to a key, and has an offset
+from the start of its key (negative to start before it, such as to land an
+impact on its frame), a trim (`in` and `out`), a gain in dB and its length,
+measured when it was added.
+
+The voice leads: a stage holds until its voice clip ends (its offset and
+its trimmed length), unless the studio gives the stage a hold of its own,
+which wins. The hold is worked out where the studio file is read
+(`Overrides.withVoiceHolds`), so the open launcher, `presentor deck`, takes
+and builds all play it; a build has no audio, so it carries the hold.
+
+A sound clip on a beat plays every time the beat plays; one on a beat of a
+loop under the key without its round, such as `Launch/fall/bounce/drop`,
+plays every round, as many as the hold of the stage gives it. Clips are
+placed by playing the deck: `presentor deck film` notes the key and moment
+of every stage and beat as the presentation plays it
+(`Presentor.addCueListener`), places each voice and sound clip on the keys
+it covers, and mixes them into the film's audio with ffmpeg, each on the
+sample of its start, trimmed, at its gain. The audio lasts as long as the
+film; a clip that starts before the film or runs past its end is cut there,
+and the report says so. `report.json` lists every sound under `audio`, with
+its key, loop round, the moment its key started (`atMs`) and its own start
+(`startMs`). A talk without clips films as before, without audio. Music
+clips are kept and listed, and wait for the mix of a later Presentor.
+
+```sh
+presentor studio clip add starlink TcpSlide/drops drops.wav
+                                          # a voice clip on a stage
+presentor studio clip add starlink TcpSlide/drops/packet/fall tick.wav track=sound offset=-40ms
+                                          # a sound on every round of a loop
+presentor studio clip set starlink drops gain=-3dB tick offset=-20ms
+presentor studio clip rm starlink tick
+```
+
+`clip add` copies the file into `talks/<talk>/audio`, measures it with
+ffprobe, and names the clip after the file unless `id=` names it. A voice
+clip is tied to a stage, a sound or music clip to a stage or a beat; an
+unknown key is refused with the nearest keys. A sound without `in` or `out`
+is trimmed where it is silent at its edges. `clip set` takes a clip id,
+then its `key`, `track`, `offset`, `gain`, `in` or `out`, then the next
+clip; `clip rm` removes clips, and their audio once no clip plays it. Each
+writes all of its clips or none. `presentor studio show` and `presentor
+deck timeline` list the clips of each stage and beat with their start, and
+a hold a voice clip gives as from `voice`; `check` fails on clips whose key
+no play reaches. Git merges clips row by row like settings; a conflict on
+one value of a clip prints the `clip set` that takes either side.
 
 ### Timing and rehearsals
 
