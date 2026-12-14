@@ -86,6 +86,11 @@ void checkFilmCues(
 /// and `all` for one that lies wholly outside it and is never heard.
 typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 
+/// The filter that makes a clip stereo at its own level: a mono sound plays
+/// whole on both sides, as ffmpeg's own upmix would play it 3 dB quieter,
+/// and a stereo sound keeps its sides.
+const _toStereo = "pan=stereo|FL=FL+FC|FR=FR+FC";
+
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
 /// with the audio files of [folders], the talk's folder and the folder's
 /// sound library ([AudioFolders.pathOf]), and writes the film with its
@@ -150,7 +155,7 @@ Future<List<FilmCut>> mixFilm(
     placed.add(
       "[$label]atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
       "asetpts=PTS-STARTPTS,${pitch}aresample=$rate,"
-      "aformat=sample_fmts=fltp:channel_layouts=stereo,"
+      "$_toStereo,aformat=sample_fmts=fltp:channel_layouts=stereo,"
       "volume=${mix.gain}dB,$fade"
       "adelay=delays=${mix.delayIn(rate)}S:all=1[p$index]",
     );
