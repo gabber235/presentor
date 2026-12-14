@@ -138,32 +138,42 @@ class ScriptExit {
 
 /// One stage of a slide as the presenter rehearses it: what to say, and how
 /// long the stage animates before it waits for the next press.
+///
+/// Its press, rest and length are whole frames of the talk
+/// ([Animator.framesPerSecond]), counted from the frame its chapter starts
+/// on ([origin]); they become time only through [Animator.timeOf], so every
+/// reader presses next on the frame a presentation and a film press it.
 @immutable
 class ScriptStep {
   /// Creates the rehearsal view of one stage.
   const ScriptStep({
     required this.notes,
-    required this.duration,
+    this.restFrames = 0,
     this.planned,
     this.moves = const [],
     this.plants = const [],
     this.payoffs = const [],
     this.key,
-    this.start = Duration.zero,
-    Duration? length,
+    this.origin = 0,
+    this.startFrame = 0,
+    int? lengthFrames,
     this.hold,
     this.beats = const [],
     this.exit,
-  }) : length = length ?? duration;
+  }) : lengthFrames = lengthFrames ?? restFrames;
 
   /// The speaker notes of this stage, in the order they are said, with
   /// those of the slide's [exit] for the last stage.
   final List<ScriptNote> notes;
 
-  /// How long the stage plays from its press until it waits for input, or
-  /// until the slide's animation ends for its last stage: when it comes to
-  /// rest.
-  final Duration duration;
+  /// How many frames the stage plays from its press until it waits for
+  /// input, or until the slide's animation ends for its last stage: when it
+  /// comes to rest.
+  final int restFrames;
+
+  /// How long the stage plays from its press until it comes to rest:
+  /// [restFrames] as time.
+  Duration get duration => _between(startFrame, startFrame + restFrames);
 
   /// The key of the stage, such as `Launch/liftoff`, for a stage made with
   /// [StageExtension.stage], or the slide's id ([Slide.id]) for the one
@@ -171,25 +181,47 @@ class ScriptStep {
   /// that plays no slide.
   final String? key;
 
+  /// The frame of the talk the stage's chapter starts on
+  /// ([Animator.origin]), which [startFrame] and the lengths count from.
+  final int origin;
+
+  /// The frame the press that started this stage came on, from the start of
+  /// the slide's animation, as the slide plays by itself.
+  final int startFrame;
+
   /// When the press that started this stage came, from the start of the
-  /// slide's animation, as the slide plays by itself.
-  final Duration start;
+  /// slide's animation: [startFrame] as time.
+  Duration get start => _between(0, startFrame);
+
+  /// How many frames the stage stays up when the slide plays by itself,
+  /// from its press to the next, as the [StagePacing] of its play says
+  /// ([Playthrough.pacing]): its [hold] or, without one, what the pacing
+  /// gives a stage that came to rest after [restFrames]; never fewer than
+  /// its rest. [Autoplay] presses next on it in a presentation it paces.
+  final int lengthFrames;
 
   /// How long the stage stays up when the slide plays by itself, from its
-  /// press to the next, as the [StagePacing] of its play says
-  /// ([Playthrough.pacing]): its [hold] or, without one, what the pacing
-  /// gives a stage that came to rest after [duration]; never shorter than
-  /// its rest. [Autoplay] presses next on it at this moment in a
-  /// presentation it paces.
-  final Duration length;
+  /// press to the next: [lengthFrames] as time.
+  Duration get length => _between(startFrame, endFrame);
 
   /// How long the [Overrides] holds this stage, from its press to the next,
-  /// or `null` when it gives no hold for its [key].
+  /// or `null` when it gives no hold for its [key]. A hold that is not a
+  /// whole number of frames presses next on the nearest frame
+  /// ([lengthFrames]).
   final Duration? hold;
 
-  /// When the next press comes, from the start of the slide's animation,
-  /// as the slide plays by itself.
-  Duration get end => start + length;
+  /// The frame the next press comes on, from the start of the slide's
+  /// animation, as the slide plays by itself.
+  int get endFrame => startFrame + lengthFrames;
+
+  /// When the next press comes, from the start of the slide's animation:
+  /// [endFrame] as time.
+  Duration get end => _between(0, endFrame);
+
+  /// The time from frame [from] to frame [to] of the chapter, on the talk's
+  /// frame grid.
+  Duration _between(int from, int to) =>
+      Animator.timeOf(origin + to) - Animator.timeOf(origin + from);
 
   /// Every beat that started in this stage, in the order they started,
   /// with beats in rounds of named loops and threads beside the script,
@@ -219,14 +251,15 @@ class ScriptStep {
   bool operator ==(Object other) =>
       other is ScriptStep &&
       listEquals(other.notes, notes) &&
-      other.duration == duration &&
+      other.restFrames == restFrames &&
       other.planned == planned &&
       listEquals(other.moves, moves) &&
       listEquals(other.plants, plants) &&
       listEquals(other.payoffs, payoffs) &&
       other.key == key &&
-      other.start == start &&
-      other.length == length &&
+      other.origin == origin &&
+      other.startFrame == startFrame &&
+      other.lengthFrames == lengthFrames &&
       other.hold == hold &&
       listEquals(other.beats, beats) &&
       other.exit == exit;
@@ -234,14 +267,15 @@ class ScriptStep {
   @override
   int get hashCode => Object.hash(
     Object.hashAll(notes),
-    duration,
+    restFrames,
     planned,
     Object.hashAll(moves),
     Object.hashAll(plants),
     Object.hashAll(payoffs),
     key,
-    start,
-    length,
+    origin,
+    startFrame,
+    lengthFrames,
     hold,
     Object.hashAll(beats),
     exit,
@@ -249,9 +283,10 @@ class ScriptStep {
 
   @override
   String toString() =>
-      "ScriptStep($notes, $duration, planned: $planned, "
-      "plants: $plants, payoffs: $payoffs, key: $key, start: $start, "
-      "length: $length, hold: $hold, beats: $beats, exit: $exit)";
+      "ScriptStep($notes, $restFrames frames, planned: $planned, "
+      "plants: $plants, payoffs: $payoffs, key: $key, origin: $origin, "
+      "start: frame $startFrame, length: $lengthFrames frames, hold: $hold, "
+      "beats: $beats, exit: $exit)";
 }
 
 /// Reads the script of a slide: the notes its animation writes with

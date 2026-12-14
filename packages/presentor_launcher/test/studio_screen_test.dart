@@ -600,6 +600,36 @@ void main() {
     );
   });
 
+  testWidgets("the inspector shows a hold's own length", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio
+      ..setHold(_orbit, 4010.ms)
+      ..select(const SelectedStage(_orbit));
+    await tester.pump();
+    await tester.pump();
+
+    final field = tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const ValueKey("inspector_hold")),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(
+      field.controller!.text,
+      "4.01s",
+      reason:
+          "a hold of 4.01s should read as set, not as the whole frames it "
+          "presses next on",
+    );
+    expect(
+      studio.timeline.stageOf(0, 1)!.length,
+      greaterThan(4010.ms),
+      reason: "the stage itself presses next on the nearest whole frame",
+    );
+  });
+
   testWidgets("undo and redo restore the cells", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));

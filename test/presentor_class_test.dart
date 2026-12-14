@@ -322,8 +322,10 @@ void main() {
         );
         expect(
           presentor.animationRef.animator.animatorTime.elapsed,
-          equals(initialTime + deltaTime),
-          reason: "Animator should track elapsed time correctly",
+          equals(Animator.onFrame(initialTime + deltaTime)),
+          reason:
+              "Animator should play the whole frames nearest to the time "
+              "that passed",
         );
       });
 

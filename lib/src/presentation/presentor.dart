@@ -97,6 +97,11 @@ class Presentor with ChangeNotifier {
   int _currentSlideIndex = 0;
   Duration _elapsed = Duration.zero;
 
+  /// The real time ticked that no whole frame played yet, in microseconds
+  /// times [Animator.framesPerSecond], so frames are counted exactly and a
+  /// long presentation never drifts off the talk's frame grid.
+  int _partFrame = 0;
+
   /// The index of the slide being presented, from 0.
   int get currentSlideIndex => _currentSlideIndex;
 
@@ -311,6 +316,11 @@ class Presentor with ChangeNotifier {
   /// Advances the active slide's animation to [elapsed], and updates
   /// [awake].
   ///
+  /// The animation plays whole frames of the talk
+  /// ([Animator.framesPerSecond]): the frames nearest to the real time that
+  /// passed, so a press of the presenter lands on a frame of the talk's
+  /// grid as a film's does.
+  ///
   /// When the animation finishes after the presenter has moved past at least
   /// one stage of the slide (an exit animation), the presentation continues
   /// with the next slide. A slide that finishes without any stage stays on
@@ -320,9 +330,13 @@ class Presentor with ChangeNotifier {
     _resuming = false;
     _elapsed = elapsed;
     _soughtTime = null;
+    const second = 1000000;
+    _partFrame += deltaTime.inMicroseconds * Animator.framesPerSecond;
+    final frames = (_partFrame + second ~/ 2) ~/ second;
+    _partFrame -= frames * second;
     _tellRestingCues();
     _forward(() {
-      _play(deltaTime);
+      _play(frames);
       _playOnByItself();
     });
     _awake.value = !_isSettled;
@@ -342,9 +356,7 @@ class Presentor with ChangeNotifier {
     if (!animator.waitsForInput) return;
     final steps = playthrough.steps(_currentSlideIndex);
     final step = steps[min(animator.stage, steps.length - 1)];
-    if (Animator.frameOf(animator.stageTime) < Animator.frameOf(step.length)) {
-      return;
-    }
+    if (animator.stageFrames < step.lengthFrames) return;
     final last =
         _currentSlideIndex == slides.length - 1 &&
         animator.stage >= steps.length - 1;
@@ -363,16 +375,18 @@ class Presentor with ChangeNotifier {
     _soughtTime = null;
     signals.patchAll(playthrough.worldAt(0));
     _begin(0);
-    _play(Duration.zero);
+    _play(0);
     _updatePosition();
     notifyListeners();
   }
 
-  void _play(Duration deltaTime) {
+  void _play(int frames) {
     final animator = _activeAnimator;
     if (animator == null) return;
 
-    final result = _seeded(() => animator.tick(_refFor(animator), deltaTime));
+    final result = _seeded(
+      () => animator.tickFrames(_refFor(animator), frames),
+    );
     if (result is! Finished || animator.stage == 0) return;
     _nextSlide();
   }
@@ -427,19 +441,12 @@ class Presentor with ChangeNotifier {
 
   /// Whether [time] in [stage] of [slide] is reached by playing on from the
   /// moment shown: a later moment of the stage the last [jumpTo] showed.
-  ///
-  /// It plays on only between moments on the animator's frame grid
-  /// ([Animator.onFrame]): a moment off the grid ends with a shorter frame
-  /// that a play from the start never has, and steps that take one frame
-  /// each would then run faster.
   bool _playsOnFrom(int slide, int stage, Duration time) {
     final shown = _soughtTime;
     return shown != null &&
         slide == _currentSlideIndex &&
         stage == _activeAnimator?.stage &&
-        shown <= time &&
-        Animator.onFrame(shown) == shown &&
-        Animator.onFrame(time) == time;
+        shown <= time;
   }
 
   /// Moves to the next slide, or to the end of the presentation after the
@@ -456,7 +463,7 @@ class Presentor with ChangeNotifier {
     if (currentSlide != null) _begin(currentSlideIndex);
     _soughtTime = null;
 
-    _play(Duration.zero);
+    _play(0);
     _updatePosition();
     notifyListeners();
   }
@@ -470,7 +477,7 @@ class Presentor with ChangeNotifier {
     _animators.removeWhere((index, _) => index > _currentSlideIndex);
     _showLastStage(_currentSlideIndex);
 
-    if (tick) _play(Duration.zero);
+    if (tick) _play(0);
     _updatePosition();
     wake();
     notifyListeners();

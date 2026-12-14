@@ -796,9 +796,17 @@ pacing gives, and never before the stage rests. Time in a play is
 counted in whole frames of a sixtieth of a second: a stage stays up a
 whole number of frames, the next starts on that frame of the talk, and
 only at the edge does a frame become time (`Animator.timeOf`, the
-microsecond at or below the sixtieth; `Animator.frameOf` goes back), so
-the play, the studio's timeline, a presentation and a film press next on
-the same frame however many stages came before. A
+microsecond at or below the sixtieth), so the play, the studio's timeline,
+a presentation and a film press next on the same frame however many stages
+came before. A step holds its frames as counts (`ScriptStep.startFrame`,
+`restFrames`, `lengthFrames` and `endFrame`, counted from the frame its
+chapter starts on, `origin`); `start`, `duration`, `length` and `end` are
+those frames as time. A presentation plays whole frames too: each tick
+plays the frames nearest to the real time that passed, so on a screen
+faster than 60 frames a second the slides still move 60 times a second,
+and a press of the presenter starts the next stage on a whole frame of
+the talk, within a sixtieth of a second of the press. Opening a deck at
+a late stage then shows exactly what clicking through to it shows. A
 presentation with autoplay plays the deck through with `autoplay.pacing`,
 so autoplay presses next where each `ScriptStep.length` of its play says,
 and a film never lands a frame late. Thumbnails and jumps without autoplay
