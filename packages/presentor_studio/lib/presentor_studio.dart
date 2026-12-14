@@ -11,4 +11,5 @@ library;
 
 export "src/studio_conflict.dart";
 export "src/studio_file_exception.dart";
+export "src/studio_sound_files.dart";
 export "src/studio_store.dart";

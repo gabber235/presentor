@@ -1,17 +1,13 @@
 import "dart:io";
 
-import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/studio/studio_keys.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// What ffprobe and ffmpeg measure of an audio file, and the sha256 that
-/// names it.
+/// What ffprobe and ffmpeg measure of an audio file of any format, named
+/// by its sha256 ([StudioAudioFile.sha256Hex]).
 extension AudioProbe on File {
-  /// The sha256 of its bytes, in lowercase hex: the id of its sound
-  /// ([StudioSound.hash]), and the id Git LFS keeps it by.
-  String get sha256Hex => sha256.convert(readAsBytesSync()).toString();
-
   /// The sound of this audio file, measured: its [sha256Hex], its length,
   /// and where it sounds ([sounding]), called [name] and stored as a file of
   /// its own extension.
