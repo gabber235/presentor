@@ -529,6 +529,38 @@ class _StudioCommand {
   }
 }
 
+/// Writes the change [change] works out of what [store] holds
+/// ([StudioStore.update]), with the audio it copies into [folder]; returns
+/// whether all of it was written.
+///
+/// A change that cannot be worked out is refused with exit 64 and writes
+/// nothing. An edit the file skips, such as a patch of a clip another
+/// process removed, is named on stderr with exit 1, since the rest of the
+/// change was written.
+bool writeStudioChange(
+  StudioStore store,
+  StudioChange Function(StudioHeld held) change, {
+  String? folder,
+}) {
+  final AppliedChange applied;
+  try {
+    applied = store.update(change, folder: folder);
+  } on FormatException catch (error) {
+    stderr.writeln("${error.message}\nNothing was written.");
+    exitCode = 64;
+    return false;
+  }
+  final skipped = applied.skipped.edits;
+  if (skipped.isEmpty) return true;
+  stderr.writeln(
+    "Skipped ${[for (final edit in skipped) "the ${edit.table.name} row ${edit.key.join(" ")}"].join(", ")}: "
+    "the file did not hold what the change was made from. "
+    "The rest of the change was written.",
+  );
+  exitCode = 1;
+  return false;
+}
+
 extension on _StudioCommand {
   /// Says [error] and that nothing was written, and exits with 64.
   void _refuse(FormatException error) {
@@ -552,11 +584,7 @@ extension on _StudioCommand {
   }) {
     final store = _writable(talk);
     try {
-      store.update(change, folder: folder);
-      return true;
-    } on FormatException catch (error) {
-      _refuse(error);
-      return false;
+      return writeStudioChange(store, change, folder: folder);
     } finally {
       store.close();
     }
@@ -693,7 +721,7 @@ extension on _StudioCommand {
       return StudioChange([
         for (final id in removing) RowEdit.clip(id, null),
         for (final clip in changed.values)
-          if (clips.containsKey(clip.id))
+          if (clips.containsKey(clip.id) && !removing.contains(clip.id))
             RowEdit.clipFields(clip, fields[clip.id]!)
           else
             RowEdit.clip(clip.id, clip),
