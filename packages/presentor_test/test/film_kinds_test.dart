@@ -243,6 +243,17 @@ void main() {
             "${importance.level} dB for its importance",
       );
     }
+    final source = await tester.runAsync(
+      () async =>
+          _level(_samples(File("${folder.path}/pop.wav"), 10.ms, 110.ms)),
+    );
+    expect(
+      levels["Hits/hits/a"]!,
+      closeTo(source! + reported("Hits/hits/a"), 0.3),
+      reason:
+          "the film should play the first pop at its own level plus the "
+          "gain it reports, with no loss from mono to stereo",
+    );
     for (final key in ["Hits/hits/c", "Hits/hits/d"]) {
       expect(
         levels[key]! - levels["Hits/hits/a"]!,
