@@ -13,6 +13,8 @@
 /// layouts, and [SlideTheme] gives every slide the same look.
 library;
 
+export "package:presentor_timing/presentor_timing.dart";
+
 export "src/animation/animator.dart";
 export "src/animation/choreographers/delayed.dart";
 export "src/animation/choreographers/loop.dart";
@@ -39,7 +41,6 @@ export "src/animation/performers/staggered.dart";
 export "src/animation/performers/tween.dart";
 export "src/animation/performers/wait_for.dart";
 export "src/animation/playthrough.dart";
-export "src/animation/script_key.dart";
 export "src/animation/slide_script.dart";
 export "src/animation/spring.dart";
 export "src/core/consumer.dart";
@@ -53,7 +54,6 @@ export "src/core/slide.dart";
 export "src/debug/debug_hud.dart";
 export "src/debug/inspect.dart";
 export "src/extensions/collection.dart";
-export "src/extensions/duration.dart";
 export "src/extensions/size.dart";
 export "src/extensions/strings.dart";
 export "src/handout/handout_export.dart"

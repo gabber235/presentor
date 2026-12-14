@@ -15,6 +15,7 @@ on:
       - "presentor_launcher-v[0-9]+.[0-9]+.[0-9]+*"
       - "presentor_studio-v[0-9]+.[0-9]+.[0-9]+*"
       - "presentor_test-v[0-9]+.[0-9]+.[0-9]+*"
+      - "presentor_timing-v[0-9]+.[0-9]+.[0-9]+*"
 
 permissions: {}
 
@@ -43,7 +44,7 @@ jobs:
           version="${TAG#"$name"-v}"
           case "$name" in
             presentor) dir=. ;;
-            presentor_cli | presentor_launcher | presentor_studio | presentor_test) dir="packages/$name" ;;
+            presentor_cli | presentor_launcher | presentor_studio | presentor_test | presentor_timing) dir="packages/$name" ;;
             *) echo "::error::$TAG names no package of this repository"; exit 1 ;;
           esac
           pubspec_name="$(yq '.name' "$dir/pubspec.yaml")"
@@ -94,7 +95,7 @@ jobs:
           for dep in $(yq '.dependencies // {} | keys | .[]' pubspec.yaml); do
             case "$dep" in
               presentor) dep_dir=. ;;
-              presentor_cli | presentor_launcher | presentor_studio | presentor_test) dep_dir="packages/$dep" ;;
+              presentor_cli | presentor_launcher | presentor_studio | presentor_test | presentor_timing) dep_dir="packages/$dep" ;;
               *) continue ;;
             esac
             needed="$(yq '.version' "$GITHUB_WORKSPACE/$dep_dir/pubspec.yaml")"

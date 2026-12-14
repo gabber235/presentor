@@ -1,7 +1,7 @@
 import "package:flutter/widgets.dart";
 import "package:presentor/src/animation/animator.dart";
-import "package:presentor/src/animation/script_key.dart";
 import "package:presentor/src/world/turn.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// A chapter of a deck's script: what its [animation] says and moves, step
 /// by step, in the one world of the deck.
