@@ -662,6 +662,63 @@ timeline` list the clips of each stage and beat with their start, and a
 hold a voice gives as from `voice`; `check` fails on clips whose key no
 play reaches.
 
+#### Sound kinds
+
+A beat can hit a sound kind in place of a clip: a kind names what a sound
+is for, such as a whoosh, and the folder's sound library picks a sound of
+it. Kinds are constants, one per kind, with an importance that sets how
+loud they play:
+
+```dart
+abstract final class Sounds {
+  static const whoosh = SoundKind("whoosh", importance: SoundImportance.low);
+  static const pop = SoundKind("pop");
+  static const impact = SoundKind("impact", importance: SoundImportance.high);
+}
+
+yield* ref.beat("rise", 600.ms, (time) => _height(1.0, time),
+    sound: Sounds.whoosh);                       // at the beat's start
+yield* ref.beat("land", 400.ms, body, marks: {"touch": 250.ms},
+    sound: Sounds.pop.at("touch"));              // at a mark
+yield* ref.beat("fall", 500.ms, body, sound: Sounds.impact.atEnd);
+```
+
+The beat's cue carries its kind. Presenting live plays nothing; the film
+and the launcher's studio play the pick. The library is `sounds/library.db`
+at the root of the talks folder, a studio file of its own (the same row
+merge in git), its audio in `sounds/audio/<sha256>.<format>` in Git LFS,
+and `sounds/CREDITS.md` written from it on every change. Every sound keeps
+its loudness, measured in Dart over the part that sounds, where it is from,
+its license and its author, and belongs to the group of one or more kinds.
+
+```sh
+presentor sounds starter                  # about 20 CC0 sounds of Kenney
+presentor sounds add whoosh swoosh.wav source=https://example.org/swoosh license=CC0-1.0 author=Example
+presentor sounds list
+presentor sounds rm whoosh swoosh         # out of the group; kept until a prune
+presentor sounds prune                    # the sounds in no group, and their audio
+```
+
+A cue of a kind plays a pick from its group: the cue's key seeds it, so the
+same beat always gets the same sound, and a kind never plays one sound
+twice in a row. A kind that plays again within 300 ms shifts its pitch by
+10 to 30 cents, so a quick run of pops does not sound like a machine gun.
+Each pick plays at the gain that evens its loudness to the others, plus
+its importance: low -6 dB, normal 0, high +3 dB. A kind with no group, or
+an empty one, stays silent: `presentor studio check` names the kinds a
+play hits that have no sounds, and `presentor doctor` the kinds a talk's
+code names.
+
+The talk's `studio.db` keeps only the presenter's changes to picks: a row
+on the `pick` track per beat, keyed by it, whose sound is `auto` or a
+pinned sound. `presentor studio pin <talk> <key> <sound>` pins the pick of
+a beat to a sound of its group, copying its audio into the talk as `clip
+add` does, and `presentor studio unpin <talk> <key>` leaves it to the
+library again. `clip set` gives a pick an offset or a gain, and every
+clip, a pick too, can be `muted=yes`. In the launcher's studio a pick shows
+on the sounds track named by its kind; a secondary click on it swaps it
+for another sound of the group, or back to the automatic pick.
+
 #### Studio mode
 
 The launcher has a studio for the video of a talk: press S while a talk is
