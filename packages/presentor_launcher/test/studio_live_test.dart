@@ -2,11 +2,13 @@ import "dart:convert";
 import "dart:io";
 
 import "package:crypto/crypto.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:sqlite3/sqlite3.dart";
 
@@ -211,7 +213,7 @@ void main() {
     );
     addTearDown(studio.dispose);
     await tester.pumpWidget(
-      LauncherApp(talks: const [_deck], studio: {_deck: studio}),
+      LauncherApp(talks: const [_deck], studios: {_deck: TalkStudio(studio)}),
     );
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -243,6 +245,93 @@ void main() {
       reason: "a change in the studio file should reach the open deck",
     );
     await tester.pump(3.seconds);
+  });
+
+  group("the launcher runs one talk on one path", () {
+    const other = Deck(title: "Other", slides: [_Slide()]);
+    final talks = {"launch": _deck, "other": other};
+    final folders = {"launch": "/talks/launch", "other": "/talks/other"};
+    late List<String> followed;
+    late List<String> opened;
+
+    Map<String, ValueListenable<StudioLayer>> follow(
+      Map<String, String> files, {
+      Map<String, StudioLayer> start = const {},
+    }) {
+      followed = [...files.keys];
+      return {for (final id in files.keys) id: ValueNotifier(StudioLayer.none)};
+    }
+
+    StudioSession? open(String folder) {
+      opened.add(folder);
+      return null;
+    }
+
+    setUp(() {
+      followed = [];
+      opened = [];
+    });
+
+    test("a talk that is not there fails", () {
+      expect(
+        () => launcherOf(talks, talk: "nope", folders: folders),
+        throwsArgumentError,
+        reason: "TALK naming no talk should fail, not open an empty picker",
+      );
+    });
+
+    test("a named talk opens alone, titled as the talk", () {
+      final launcher = launcherOf(
+        talks,
+        talk: "launch",
+        folders: folders,
+        follow: follow,
+        open: open,
+      );
+
+      expect(
+        launcher.app,
+        isA<TalkApp>(),
+        reason: "a named talk opens without the picker",
+      );
+      expect(
+        launcher.title,
+        "Launch",
+        reason: "the window is titled as the talk",
+      );
+      expect(
+        (launcher.app as TalkApp).studio,
+        isNotNull,
+        reason: "the talk follows its studio file",
+      );
+      expect(followed, [
+        "launch",
+      ], reason: "only the talk it runs follows its studio file");
+      expect(opened, [
+        "/talks/launch",
+      ], reason: "only the talk it runs opens a studio session and recorder");
+    });
+
+    test("without a talk the picker offers every talk", () {
+      final launcher = launcherOf(
+        talks,
+        folders: folders,
+        follow: follow,
+        open: open,
+      );
+
+      expect(
+        launcher.app,
+        isA<LauncherApp>(),
+        reason: "without a talk the picker opens",
+      );
+      expect(launcher.title, "Presentor", reason: "titled as the launcher");
+      expect(
+        (launcher.app as LauncherApp).studios,
+        hasLength(2),
+        reason: "every talk has one studio value",
+      );
+    });
   });
 }
 

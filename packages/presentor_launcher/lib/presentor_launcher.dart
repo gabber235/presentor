@@ -12,6 +12,7 @@
 /// ```
 library;
 
-export "src/launcher_app.dart" show LauncherApp;
+export "src/launcher_app.dart" show LauncherApp, TalkApp;
 export "src/run_launcher.dart";
+export "src/studio/studio_session.dart" show TalkStudio;
 export "src/studio_live.dart";

@@ -9,15 +9,11 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:record/record.dart";
 
-/// The studio session of the talk in [folder], whose layer the launcher
-/// follows live in [layer]: it writes the talk's `studio.db`, plays
-/// through SoLoud and records with the system's microphone. Only a
-/// launcher on a desktop, run from a talks folder, opens one; on any other
-/// platform this gives null, so nothing writes.
-StudioSession? openStudioSession(
-  String folder,
-  ValueListenable<StudioLayer> layer,
-) {
+/// The studio session of the talk in [folder]: it writes the talk's
+/// `studio.db`, plays through SoLoud and records with the system's
+/// microphone. Only a launcher on a desktop, run from a talks folder, opens
+/// one; on any other platform this gives null, so nothing writes.
+StudioSession? openStudioSession(String folder) {
   final desktop = switch (defaultTargetPlatform) {
     TargetPlatform.macOS ||
     TargetPlatform.linux ||
@@ -26,7 +22,6 @@ StudioSession? openStudioSession(
   };
   if (!desktop) return null;
   return StudioSession(
-    layer: layer,
     file: StoreStudioFile(folder),
     audio: SoloudStudioAudio(folder),
     recorder: MicrophoneRecorder(),
@@ -48,31 +43,17 @@ class StoreStudioFile implements StudioFile {
       _store ??= StudioStore.create("$folder/${StudioStore.file}");
 
   @override
-  StudioLayer apply(StudioChange change) {
-    final store = _open;
-    if (change.cells.isNotEmpty) store.write(change.cells);
-    final removed = [
-      for (final MapEntry(key: id, value: clip) in change.clips.entries)
-        if (clip == null) id,
-    ];
-    if (removed.isNotEmpty) store.removeClips(removed);
-    for (final clip in change.clips.values.nonNulls) {
-      final source = change.audio[clip.sound.hash];
-      if (source != null) {
-        store.addClip(clip, source: File(source), folder: folder);
-        continue;
-      }
-      store.putClips([clip], sounds: [clip.sound]);
-    }
-    for (final source in change.audio.values) {
-      final file = File(source);
-      if (file.existsSync() && file.path.startsWith(_takes)) file.deleteSync();
-    }
-    store.refresh();
-    return store.layer;
-  }
+  AppliedChange apply(StudioChange change) =>
+      _open.apply(change, folder: folder);
 
   String get _takes => "$folder/build/studio_takes";
+
+  @override
+  void discardTake(String path) {
+    final file = File(path);
+    if (!file.path.startsWith(_takes) || !file.existsSync()) return;
+    file.deleteSync();
+  }
 
   @override
   StudioSound measure(String path, {required String name}) =>
@@ -95,7 +76,14 @@ class SoloudStudioAudio implements StudioAudio {
   /// The talk's folder, which holds its `audio` folder.
   final String folder;
 
-  final _sources = <String, Future<AudioSource>>{};
+  late final _sources = SoundLoads<AudioSource>(
+    folder,
+    load: (path) async {
+      await _init();
+      return _soloud.loadFile(path);
+    },
+    exists: (path) => File(path).existsSync(),
+  );
   final _playing = <SoundHandle>[];
   final _fades = <Timer>[];
   Future<void>? _ready;
@@ -107,30 +95,27 @@ class SoloudStudioAudio implements StudioAudio {
       ? Future.value()
       : _soloud.init(sampleRate: 48000, bufferSize: 1024);
 
-  Future<AudioSource> _source(StudioSound sound) =>
-      _sources[sound.hash] ??= _soloud.loadFile("$folder/${sound.file}");
-
   @override
-  Future<void> play(List<ClipPlay> plays) async {
+  Future<List<StudioSound>> play(List<ClipMix> plays) async {
     final generation = ++_generation;
     await _init();
     final sources = await Future.wait([
-      for (final play in plays) _source(play.placed.clip.sound),
+      for (final play in plays) _sources.of(play.placed.clip.sound),
     ]);
-    if (generation != _generation) return;
+    final missing = {
+      for (final (index, play) in plays.indexed)
+        if (sources[index] == null) play.placed.clip.sound,
+    }.toList();
+    if (generation != _generation) return missing;
     _stopNow();
-    if (plays.isEmpty) return;
     final rate = _soloud.sampleRate;
-    final group = _soloud.createVoiceGroup();
     for (final (index, play) in plays.indexed) {
-      final handle = _soloud.play(
-        sources[index],
-        paused: true,
-        volume: play.volume,
-      );
+      final source = sources[index];
+      if (source == null) continue;
+      final handle = _soloud.play(source, paused: true, volume: play.volume);
       _soloud
         ..seek(handle, play.seek)
-        ..setDelaySamples(handle, play.delay.inMicroseconds * rate ~/ 1000000)
+        ..setDelaySamples(handle, play.delayIn(rate))
         ..scheduleStop(handle, play.delay + play.plays);
       _playing.add(handle);
       if (play.fadeAfter case final fade?) {
@@ -143,10 +128,13 @@ class SoloudStudioAudio implements StudioAudio {
         );
       }
     }
+    if (_playing.isEmpty) return missing;
+    final group = _soloud.createVoiceGroup();
     _soloud
       ..addVoicesToGroup(group, _playing)
       ..setPause(group, false)
       ..destroyVoiceGroup(group);
+    return missing;
   }
 
   void _stopNow() {
@@ -192,8 +180,8 @@ class SoloudStudioAudio implements StudioAudio {
   @override
   Future<void> dispose() async {
     await stop();
-    for (final source in _sources.values) {
-      unawaited(source.then(_soloud.disposeSource, onError: (_) {}));
+    for (final source in _sources.loaded) {
+      unawaited(_soloud.disposeSource(source));
     }
     _sources.clear();
   }
@@ -201,8 +189,12 @@ class SoloudStudioAudio implements StudioAudio {
 
 /// Records voice takes as 16 bit mono WAV at 48 kHz with the system's
 /// microphone.
+///
+/// It takes hold of the microphone only once it starts recording.
 class MicrophoneRecorder implements StudioRecorder {
-  final _recorder = AudioRecorder();
+  AudioRecorder? _made;
+
+  AudioRecorder get _recorder => _made ??= AudioRecorder();
   final _level = StreamController<double>.broadcast();
   StreamSubscription<Amplitude>? _amplitude;
 
@@ -237,7 +229,9 @@ class MicrophoneRecorder implements StudioRecorder {
   Future<String?> stop() async {
     await _amplitude?.cancel();
     _amplitude = null;
-    final path = await _recorder.stop();
+    final recorder = _made;
+    if (recorder == null) return null;
+    final path = await recorder.stop();
     if (path == null) return null;
     final file = File(path);
     if (!file.existsSync() || file.lengthSync() <= 44) return null;
@@ -248,6 +242,7 @@ class MicrophoneRecorder implements StudioRecorder {
   Future<void> dispose() async {
     await _amplitude?.cancel();
     await _level.close();
-    await _recorder.dispose();
+    await _made?.dispose();
+    _made = null;
   }
 }
