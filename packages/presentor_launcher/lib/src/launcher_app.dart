@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:ui" show AppExitResponse;
 
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
@@ -166,12 +167,25 @@ class _TalkViewState extends State<TalkView> {
   late PresentationPosition? _start = widget.start;
   int _shown = 0;
   StudioController? _studio;
+  late final AppLifecycleListener _exit;
+
+  @override
+  void initState() {
+    super.initState();
+    _exit = AppLifecycleListener(onExitRequested: _endBeforeExit);
+  }
 
   @override
   void dispose() {
+    _exit.dispose();
     final studio = _studio;
     if (studio != null) unawaited(studio.end());
     super.dispose();
+  }
+
+  Future<AppExitResponse> _endBeforeExit() async {
+    await _studio?.end();
+    return AppExitResponse.exit;
   }
 
   void _openStudio(PresentationPosition at) {
