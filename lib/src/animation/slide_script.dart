@@ -148,7 +148,7 @@ class ScriptStep {
   /// Creates the rehearsal view of one stage.
   const ScriptStep({
     required this.notes,
-    this.restFrames = 0,
+    required this.restFrames,
     this.planned,
     this.moves = const [],
     this.plants = const [],

@@ -149,6 +149,7 @@ void main() {
       [
         const ScriptStep(
           notes: [],
+          restFrames: 0,
           moves: ["cast", "slide *_opacity"],
           key: "MockSlide",
         ),
