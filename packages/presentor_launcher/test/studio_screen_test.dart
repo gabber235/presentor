@@ -1079,6 +1079,33 @@ void main() {
     );
   });
 
+  testWidgets("an own edit builds the timeline once, as it is sent", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+
+    studio.nudge(1);
+    final sent = studio.timeline;
+    await tester.pump();
+
+    expect(
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      studio.selectedStage!.hold,
+      reason: "the nudge should be written by now",
+    );
+    expect(
+      identical(studio.timeline, sent),
+      isTrue,
+      reason:
+          "the write of an own edit that holds what was sent should not "
+          "build the timeline again",
+    );
+  });
+
   testWidgets("an outside change between two own edits gets its toast", (
     tester,
   ) async {
