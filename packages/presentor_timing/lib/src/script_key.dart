@@ -24,7 +24,7 @@ extension type ScriptKey._(String _) {
   static final _separators = RegExp("[/#@]");
 
   /// The round of a loop in a key: `#` and its number.
-  static final _rounds = RegExp("#[0-9]+");
+  static final _rounds = RegExp("#([0-9]+)");
 
   static const _name = "[^/#@]+";
   static const _scope = "@?$_name(?:#[0-9]+)?";
@@ -79,6 +79,14 @@ extension type ScriptKey._(String _) {
   /// `Launch/fall/bounce/drop` for `Launch/fall/bounce#2/drop`: the key that
   /// names it in every round.
   static String withoutRounds(String key) => key.replaceAll(_rounds, "");
+
+  /// The round of the innermost loop in [key], counted from 1, such as 2
+  /// for `Launch/fall/bounce#2/drop`, or null for a key in no loop.
+  static int? roundOf(String key) =>
+      switch (_rounds.allMatches(key).lastOrNull) {
+        final match? => int.parse(match[1]!),
+        null => null,
+      };
 
   /// Whether the entry [entry] of an [Overrides] names [key]: it is [key],
   /// or [key] without its rounds.

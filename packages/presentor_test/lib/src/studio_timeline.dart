@@ -5,12 +5,13 @@ import "package:presentor/presentor.dart";
 /// own overrides). What `presentor studio show` prints.
 ///
 /// Each stage, beat and mark says, per setting of its kind
-/// ([StudioSetting.kind]), whether the studio sets it: `<setting>From`,
-/// such as `holdFrom`, is `studio` or `code`, and for the hold of a stage
-/// that its voice clip gives ([VoiceHolds.withVoiceHolds]), `voice`. Each
-/// stage and beat lists the clips that play with it (`clips`), each with
-/// where it starts on the talk's clock; the clips on a key no play reaches
-/// are listed under `unreachedClips`.
+/// ([StudioSetting.kind]), where it comes from ([StudioLayer.sourceOf]):
+/// `<setting>From`, such as `holdFrom`, is `studio`, `code`, or for the
+/// hold of a stage its voice gives, `voice`. Each stage and beat lists the
+/// clips that play with it (`clips`), placed as a film places them
+/// ([placeClips]), each with where it starts on the talk's clock; the clips
+/// on a key no play reaches for their track ([ClipTrack.reaches]) are
+/// listed under `unreachedClips`.
 ///
 /// Times are in milliseconds. A stage starts at the press that starts it,
 /// counted from the start of the talk, and lasts its [ScriptStep.length]:
@@ -21,16 +22,16 @@ class StudioTimeline {
 
   /// The timeline of [play], a play of the deck with its studio layer
   /// merged over its own overrides ([Deck.playedOverrides]), of the
-  /// [slides] given (by index from 0), or of every slide. [studio] holds
-  /// the settings of the studio file and [clips] its clips, which are
-  /// listed with the stage or beat they play with.
+  /// [slides] given (by index from 0), or of every slide. [studio] is what
+  /// the studio file gives: its settings, and its clips, which are listed
+  /// with the stage or beat they play with.
   factory StudioTimeline.of(
     Playthrough play, {
-    required Overrides studio,
+    required StudioLayer studio,
     Iterable<int>? slides,
-    List<StudioClip> clips = const [],
   }) {
     final shown = slides?.toSet();
+    final placed = _placed(play, studio.clips);
     final lines = <String>[];
     final json = <Map<String, Object?>>[];
     var slideStart = Duration.zero;
@@ -46,12 +47,6 @@ class StudioTimeline {
         final stageStart = start + step.start;
         final stageKey = step.key ?? "";
         final stageFrom = _from(studio, StudioKind.stage, stageKey);
-        final voiced =
-            stageFrom["holdFrom"] == "code" &&
-            clips.any(
-              (clip) => clip.track == ClipTrack.voice && clip.key == stageKey,
-            );
-        if (voiced) stageFrom["holdFrom"] = "voice";
         final holdFrom = step.hold == null ? null : stageFrom["holdFrom"];
         lines.add(
           "  ${chapter + 1}.${index + 1}  ${step.key}  start "
@@ -59,7 +54,7 @@ class StudioTimeline {
           "${step.hold == null ? "" : "  hold ${_seconds(step.hold!)} ($holdFrom)"}"
           "  rests ${_seconds(step.duration)}",
         );
-        final stageClips = _clipsOf(clips, stageKey, stageStart, lines);
+        final stageClips = _clipsOf(placed[stageKey], lines);
         final beats = <Map<String, Object?>>[];
         for (final beat in step.beats) {
           final beatFrom = _from(studio, StudioKind.beat, beat.key);
@@ -76,12 +71,7 @@ class StudioTimeline {
             );
             marks.add({"key": mark, "atMs": at.inMilliseconds, ...markFrom});
           }
-          final beatClips = _clipsOf(
-            clips,
-            beat.key,
-            stageStart + beat.start,
-            lines,
-          );
+          final beatClips = _clipsOf(placed[beat.key], lines);
           beats.add({
             "key": beat.key,
             "startMs": (stageStart + beat.start).inMilliseconds,
@@ -111,16 +101,16 @@ class StudioTimeline {
         "stages": stages,
       });
     }
-    final unreached = studio.unreachedIn(play);
-    final stageKeys = _stageKeys(play);
-    final beatKeys = _beatKeys(play);
-    bool reaches(StudioClip clip) =>
-        stageKeys.contains(clip.key) ||
-        clip.track != ClipTrack.voice &&
-            beatKeys.any((key) => ScriptKey.covers(clip.key, key));
+    final unreached = studio.settings.unreachedIn(play);
+    final keys = {
+      StudioKind.stage: _stageKeys(play),
+      StudioKind.beat: _beatKeys(play),
+    };
+    bool reached(StudioKind kind, String key) =>
+        (keys[kind] ?? const {}).any((found) => ScriptKey.covers(key, found));
     final lost = [
-      for (final clip in clips)
-        if (!reaches(clip)) clip,
+      for (final clip in studio.clips)
+        if (!clip.track.reaches(clip.key, reached)) clip,
     ];
     return StudioTimeline._(
       {
@@ -135,8 +125,8 @@ class StudioTimeline {
         ...lines,
         for (final line in unreached.describe()) "studio: $line",
         for (final clip in lost)
-          "studio: no ${clip.track == ClipTrack.voice ? "stage" : "stage or beat"} "
-              "has the key ${clip.key} for the ${clip.track.name} clip ${clip.id}",
+          "studio: no ${clip.track.keysWord} has the key ${clip.key} for "
+              "the ${clip.track.name} clip ${clip.id}",
       ].join("\n"),
       unreached,
     );
@@ -153,41 +143,58 @@ class StudioTimeline {
         for (final beat in step.beats) beat.key,
   };
 
-  /// The clips of [clips] that play with [key], which starts at [start] on
-  /// the talk's clock, as JSON, with a line each added to [lines].
-  static List<Map<String, Object?>> _clipsOf(
+  /// Where [clips] play in [play], placed for the stages and beats it
+  /// starts, on the talk's clock ([placeClips]), by the key of their cue.
+  static Map<String, List<PlacedClip>> _placed(
+    Playthrough play,
     List<StudioClip> clips,
-    String key,
-    Duration start,
-    List<String> lines,
-  ) => [
-    for (final clip in clips)
-      if (ScriptKey.covers(clip.key, key))
-        _clip(clip, start + clip.offset, lines),
-  ];
-
-  static Map<String, Object?> _clip(
-    StudioClip clip,
-    Duration start,
-    List<String> lines,
   ) {
+    final cues = <StudioCue>[];
+    var slideStart = Duration.zero;
+    for (var chapter = 0; chapter < play.slides.length; chapter++) {
+      final steps = play.steps(chapter);
+      for (final step in steps) {
+        final stageStart = slideStart + step.start;
+        if (step.key case final key?) {
+          cues.add((key: key, kind: StudioKind.stage, at: stageStart));
+        }
+        for (final beat in step.beats) {
+          cues.add((
+            key: beat.key,
+            kind: StudioKind.beat,
+            at: stageStart + beat.start,
+          ));
+        }
+      }
+      slideStart += steps.isEmpty ? Duration.zero : steps.last.end;
+    }
+    final byKey = <String, List<PlacedClip>>{};
+    for (final clip in placeClips(cues, clips)) {
+      (byKey[clip.key] ??= []).add(clip);
+    }
+    return byKey;
+  }
+
+  /// [placed] as JSON, with a line each added to [lines].
+  static List<Map<String, Object?>> _clipsOf(
+    List<PlacedClip>? placed,
+    List<String> lines,
+  ) => [for (final clip in placed ?? const <PlacedClip>[]) _clip(clip, lines)];
+
+  static Map<String, Object?> _clip(PlacedClip placed, List<String> lines) {
+    final clip = placed.clip;
     lines.add(
-      "         clip ${clip.id}  ${clip.track.name} ${clip.file}  start "
-      "${_seconds(start)}  plays ${_seconds(clip.played)}  offset "
+      "         clip ${clip.id}  ${clip.track.name} ${clip.sound.file}  start "
+      "${_seconds(placed.start)}  plays ${_seconds(clip.played)}  offset "
       "${clip.offset.inMilliseconds}ms  gain ${clip.gain}dB",
     );
     return {
       "id": clip.id,
-      "track": clip.track.name,
-      "file": clip.file,
       "key": clip.key,
-      "startMs": start.inMilliseconds,
-      "offsetMs": clip.offset.inMilliseconds,
-      "trimInMs": clip.trimIn.inMilliseconds,
-      "trimOutMs": clip.trimOut?.inMilliseconds,
-      "playsMs": clip.played.inMilliseconds,
-      "lengthMs": clip.length.inMilliseconds,
-      "gainDb": clip.gain,
+      ...placed.toJson(),
+      "inMs": clip.cutIn?.inMilliseconds,
+      "outMs": clip.cutOut?.inMilliseconds,
+      "lengthMs": clip.sound.length.inMilliseconds,
     };
   }
 
@@ -202,17 +209,15 @@ class StudioTimeline {
   /// The studio settings that no stage, beat or mark of the play has.
   final UnreachedKeys unreached;
 
-  /// Per setting of [kind], whether [studio] sets it for [key].
+  /// Per setting of [kind], where its value for [key] comes from.
   static Map<String, String> _from(
-    Overrides studio,
+    StudioLayer studio,
     StudioKind kind,
     String key,
   ) => {
     for (final setting in StudioSetting.values)
       if (setting.kind == kind)
-        "${setting.name}From": studio.valueOf(setting, key) == null
-            ? "code"
-            : "studio",
+        "${setting.name}From": studio.sourceOf(setting, key).name,
   };
 
   static String _seconds(Duration time) =>

@@ -3,8 +3,8 @@ import "dart:io";
 import "dart:typed_data";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_studio/presentor_studio.dart";
-import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:yaml/yaml.dart";
 
@@ -13,20 +13,16 @@ import "package:yaml/yaml.dart";
 /// sides changed the cell, as text conflict markers do.
 const studioConflictMarker = "<<<presentor studio conflict>>>";
 
-/// What a row that is not there shows in a conflict.
-const _absent = "(no row)";
-
-/// The setting of a conflict between the schemas of the two sides.
-const _schema = "(schema)";
-
 /// Merges the studio files [base], [ours] and [theirs] into [ours], per
 /// table, per primary key and per column, and returns what both sides
 /// changed differently, which it also stores in the conflicts table of
-/// [ours] ([StudioStore.conflictsTable]): a cell of the settings table by
-/// its key and setting with the values of each side, any other cell by its
-/// row's key and `table.column` with the values as SQL text, and a schema
-/// difference by its table and `(schema)`. `git merge --abort` then removes
-/// them with the merged file, and a write of the cell resolves one.
+/// [ours] ([StudioStore.conflictsTable]), typed ([StudioConflict]): a value
+/// by its table, row key and column, a whole row by its table and row key
+/// with the values of each side by column, a setting by its key and name,
+/// and a schema difference by its name. `git merge --abort` then removes
+/// them with the merged file, and a write of the value or row resolves
+/// one. The conflicts table itself is merge state, not data, so it is
+/// never merged.
 ///
 /// A change, an added row or a removed row on one side is taken from that
 /// side; the same change on both sides is taken once. Two different values
@@ -131,6 +127,7 @@ class _Merge {
       ...ours.keys,
       ...theirs.keys,
     }.toList()..sort()) {
+      if (name == StudioStore.conflictsTable) continue;
       _table(name, base[name], ours[name], theirs[name]);
     }
     _others();
@@ -140,19 +137,11 @@ class _Merge {
     ];
     db.execute("PRAGMA main.user_version = ${versions.reduce(_max)}");
     if (inner || conflicts.isEmpty) return;
-    db.execute(StudioStore.conflictsSchema);
+    db
+      ..execute("DROP TABLE IF EXISTS main.${StudioStore.conflictsTable}")
+      ..execute(StudioStore.conflictsSchema);
     for (final conflict in conflicts) {
-      db.execute(
-        "INSERT OR REPLACE INTO main.${StudioStore.conflictsTable} "
-        "(key, setting, base, ours, theirs) VALUES (?, ?, ?, ?, ?)",
-        [
-          conflict.key,
-          conflict.setting,
-          conflict.base,
-          conflict.ours,
-          conflict.theirs,
-        ],
-      );
+      StudioStore.putConflict(db, conflict);
     }
   }
 
@@ -160,9 +149,8 @@ class _Merge {
 
   void _schemaConflict(String name, String base, String ours, String theirs) {
     conflicts.add(
-      StudioConflict(
-        key: name,
-        setting: _schema,
+      StudioConflict.schema(
+        "table $name",
         base: base,
         ours: ours,
         theirs: theirs,
@@ -272,19 +260,7 @@ class _Merge {
                 studioConflictMarker,
           ]);
         }
-        conflicts.add(
-          _conflict(
-            merged,
-            key,
-            null,
-            (bv, ov, tv),
-            (
-              _showRow(columns, bv),
-              _showRow(columns, ov),
-              _showRow(columns, tv),
-            ),
-          ),
-        );
+        conflicts.add(_conflict(merged, key, null, (bv, ov, tv)));
         continue;
       }
       for (var index = 0; index < columns.length; index++) {
@@ -301,49 +277,55 @@ class _Merge {
             studioConflictMarker,
           ]);
         }
-        conflicts.add(
-          _conflict(
-            merged,
-            key,
-            columns[index],
-            (bv, ov, tv),
-            (_literal(bv[index]), _literal(ov[index]), _literal(tv[index])),
-          ),
-        );
+        conflicts.add(_conflict(merged, key, columns[index], (bv, ov, tv)));
       }
     }
   }
 
   /// The conflict on [column] of the row [key] of [table], or on the whole
   /// row without a column, from its [rows] on each side (base, ours,
-  /// theirs) and their [texts]: a cell of the settings table keeps its key,
-  /// setting and values, any other its shown key, `table.column` and texts.
+  /// theirs): a setting of the settings table by its key and name, any
+  /// other by its table, row key and column, with each side's value, or
+  /// for a whole row its values by column.
   StudioConflict _conflict(
     _Table table,
     String key,
     String? column,
     (List<Object?>?, List<Object?>?, List<Object?>?) rows,
-    (String, String, String) texts,
   ) {
+    final values = (jsonDecode(key) as List).cast<Object?>();
+    final names = table.names;
     if (table.name == StudioStore.settingsTable &&
         table.keys.join(",") == "key,setting") {
-      final [cellKey as String, setting as String] = jsonDecode(key) as List;
-      final at = table.names.indexOf("value");
+      final at = names.indexOf(StudioConflict.valueColumn);
       Object? value(List<Object?>? row) => row?[at];
-      return StudioConflict(
-        key: cellKey,
-        setting: setting,
+      return StudioConflict.setting(
+        "${values[0]}",
+        "${values[1]}",
         base: value(rows.$1),
         ours: value(rows.$2),
         theirs: value(rows.$3),
       );
     }
+    if (column != null) {
+      final at = names.indexOf(column);
+      return StudioConflict(
+        table: table.name,
+        key: values,
+        column: column,
+        base: rows.$1?[at],
+        ours: rows.$2?[at],
+        theirs: rows.$3?[at],
+      );
+    }
+    Map<String, Object?>? row(List<Object?>? row) =>
+        row == null ? null : Map.fromIterables(names, row);
     return StudioConflict(
-      key: _showKey(key),
-      setting: column == null ? table.name : "${table.name}.$column",
-      base: texts.$1,
-      ours: texts.$2,
-      theirs: texts.$3,
+      table: table.name,
+      key: values,
+      base: row(rows.$1),
+      ours: row(rows.$2),
+      theirs: row(rows.$3),
     );
   }
 
@@ -365,12 +347,11 @@ class _Merge {
         continue;
       }
       conflicts.add(
-        StudioConflict(
-          key: id,
-          setting: _schema,
-          base: b[id] ?? _absent,
-          ours: o[id] ?? _absent,
-          theirs: t[id] ?? _absent,
+        StudioConflict.schema(
+          id,
+          base: b[id] ?? StudioConflict.absent,
+          ours: o[id] ?? StudioConflict.absent,
+          theirs: t[id] ?? StudioConflict.absent,
         ),
       );
     }
@@ -491,13 +472,6 @@ String _where(List<String> keys, String key) {
 /// A primary key as people read it: its values, joined by a space.
 String _showKey(String key) => (jsonDecode(key) as List).join(" ");
 
-String _showRow(List<String> columns, List<Object?>? row) => row == null
-    ? _absent
-    : [
-        for (var index = 0; index < columns.length; index++)
-          "${columns[index]}=${_literal(row[index])}",
-      ].join(" ");
-
 /// Runs the merge driver as git calls it: merges [base] and [theirs] into
 /// [ours], the file git writes to [path], and returns the exit code for
 /// git. A conflict is stored in the merged file ([mergeStudio]) and printed
@@ -544,190 +518,6 @@ String _talkOf(String path) {
     }
   }
   return p.basename(p.absolute(folder));
-}
-
-/// The one command that takes their side of [conflict] in the studio file
-/// at [path] of [talk], and the one that keeps ours; each resolves it.
-///
-/// For a value of a clip they are `presentor studio clip set` or `clip rm`
-/// ([ClipField]). For a setting they are `presentor studio set` with the key and
-/// `setting=value`, or `unset` with `key:setting`, which name the cell, so
-/// they touch no other setting of the key; for anything
-/// else, which needs a person, they say so and give the `sqlite3` command
-/// that clears the conflict once it is fixed. Every word is quoted for a
-/// POSIX shell ([shellCommand]).
-({String takeTheirs, String keepOurs}) studioConflictCommands(
-  String talk,
-  String path,
-  StudioConflict conflict,
-) {
-  if (_clipCommands(talk, path, conflict) case final commands?) {
-    return commands;
-  }
-  final setting = StudioSetting.named(conflict.setting);
-  if (setting == null) {
-    final byHand = _byHand(conflict, path);
-    return (takeTheirs: byHand, keepOurs: byHand);
-  }
-  String command(Object? stored) => switch (setting.value.load(stored)) {
-    null => shellCommand([
-      "presentor",
-      "studio",
-      "unset",
-      talk,
-      "${conflict.key}:${setting.name}",
-    ]),
-    final value => shellCommand([
-      "presentor",
-      "studio",
-      "set",
-      talk,
-      conflict.key,
-      "${setting.name}=${setting.value.show(value)}",
-    ]),
-  };
-  return (
-    takeTheirs: command(conflict.theirs),
-    keepOurs: command(conflict.ours),
-  );
-}
-
-/// The commands that resolve [conflict] on a clip of [talk], or null when
-/// it is on no clip, or a side needs a hand.
-///
-/// A conflict on one value of a clip (`clips.<column>`, [ClipField]) is
-/// resolved by `presentor studio clip set` with that side's value. One on
-/// the whole clip, a removal against a change, keeps the file's side: a
-/// side without the clip removes it (`clip rm`), and ours, which the file
-/// holds, is written again by setting its gain. Their clip, which ours
-/// removed, needs a hand.
-({String takeTheirs, String keepOurs})? _clipCommands(
-  String talk,
-  String path,
-  StudioConflict conflict,
-) {
-  final table = StudioStore.clipsTable;
-  if (conflict.setting == table) {
-    String? command(Object? row, {required bool ours}) {
-      if (row == null || row == _absent) {
-        return shellCommand([
-          "presentor",
-          "studio",
-          "clip",
-          "rm",
-          talk,
-          conflict.key,
-        ]);
-      }
-      if (!ours) return null;
-      final gain = RegExp("gain_db=(-?[0-9.]+)").firstMatch("$row")?[1];
-      if (gain == null) return null;
-      return shellCommand([
-        "presentor",
-        "studio",
-        "clip",
-        "set",
-        talk,
-        conflict.key,
-        "gain=${ClipField.gain.showStored(num.parse(gain))}",
-      ]);
-    }
-
-    final keepOurs = command(conflict.ours, ours: true);
-    final takeTheirs = command(conflict.theirs, ours: false);
-    if (keepOurs == null) return null;
-    return (
-      takeTheirs: takeTheirs ?? _byHand(conflict, path),
-      keepOurs: keepOurs,
-    );
-  }
-  if (!conflict.setting.startsWith("$table.")) return null;
-  final field = ClipField.ofColumn(
-    conflict.setting.substring(table.length + 1),
-  );
-  if (field == null) return null;
-  String? command(Object? stored) {
-    final shown = field.showStored(_fromLiteral(stored));
-    if (shown == null) return null;
-    return shellCommand([
-      "presentor",
-      "studio",
-      "clip",
-      "set",
-      talk,
-      conflict.key,
-      "${field.word}=$shown",
-    ]);
-  }
-
-  final takeTheirs = command(conflict.theirs);
-  final keepOurs = command(conflict.ours);
-  if (takeTheirs == null || keepOurs == null) return null;
-  return (takeTheirs: takeTheirs, keepOurs: keepOurs);
-}
-
-/// What a person does to resolve [conflict] by hand in the studio file at
-/// [path]: change it, then clear it with `sqlite3`.
-String _byHand(StudioConflict conflict, String path) {
-  final clear = shellCommand([
-    "sqlite3",
-    path,
-    "DELETE FROM ${StudioStore.conflictsTable} WHERE key = "
-        "${_literal(conflict.key)} AND setting = ${_literal(conflict.setting)}",
-  ]);
-  return "change it by hand, then $clear";
-}
-
-/// The value of [text], a value as SQL text ([_literal]), such as a
-/// conflict on a table other than the settings keeps.
-Object? _fromLiteral(Object? text) {
-  if (text is! String || text == "NULL") return null;
-  if (text.startsWith("'") && text.endsWith("'") && text.length >= 2) {
-    return text.substring(1, text.length - 1).replaceAll("''", "'");
-  }
-  return int.tryParse(text) ?? double.tryParse(text);
-}
-
-/// The report of [conflicts] in the studio file at [path] of [talk]: per
-/// conflict its key and setting, the base, our and their values, and the
-/// one command that takes their side or keeps ours.
-String studioConflictReport(
-  String talk,
-  String path,
-  List<StudioConflict> conflicts,
-) {
-  final out = StringBuffer()
-    ..writeln("CONFLICT in $path: both sides changed these differently.")
-    ..writeln(
-      "The file holds your side (ours), every clean change from theirs, and "
-      "these conflicts in its ${StudioStore.conflictsTable} table.",
-    )
-    ..writeln();
-  for (final conflict in conflicts) {
-    final setting = StudioSetting.named(conflict.setting);
-    String shown(Object? stored) =>
-        switch ((stored, setting?.value.load(stored))) {
-          (null, _) => _absent,
-          (_, final Object value) => setting!.value.show(value),
-          (final stored, null) => "$stored",
-        };
-    final commands = studioConflictCommands(talk, path, conflict);
-    out
-      ..writeln("${conflict.key}  ${conflict.setting}")
-      ..writeln("  base   ${shown(conflict.base)}")
-      ..writeln("  ours   ${shown(conflict.ours)}   (kept now)")
-      ..writeln("  theirs ${shown(conflict.theirs)}")
-      ..writeln("  take theirs: ${commands.takeTheirs}")
-      ..writeln("  keep ours:   ${commands.keepOurs}")
-      ..writeln();
-  }
-  out
-    ..writeln(
-      "Run one command per conflict; presentor studio check $talk fails "
-      "until none are left.",
-    )
-    ..writeln("Then: ${shellCommand(["git", "add", path])} && git commit");
-  return out.toString();
 }
 
 /// What the clean filter gives git to store of the file at [path]: its

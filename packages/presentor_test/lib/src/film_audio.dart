@@ -2,83 +2,38 @@ import "dart:io";
 
 import "package:presentor/presentor.dart";
 
-/// One clip a film plays: a [clip] placed at the moment its [key], a stage
-/// or a beat (in a loop's [round]), started in the film, [at], moved by
-/// the clip's offset to [start].
-class FilmSound {
-  /// Places [clip] for the cue of [key] at [at] in the film.
-  FilmSound(this.clip, this.key, this.at)
-    : round = _round(key),
-      start = at + clip.offset;
+/// What a film does with the clips of a talk: the [placed] ones it mixes,
+/// and those on a track it leaves out ([ClipTrack.filmed]), such as music.
+typedef FilmClips = ({List<PlacedClip> mixed, List<PlacedClip> leftOut});
 
-  /// The clip that plays.
-  final StudioClip clip;
-
-  /// The key of the stage or beat it plays with, with its rounds, such as
-  /// `Launch/fall/bounce#2/drop`.
-  final String key;
-
-  /// The round of the innermost loop in [key], counted from 1, or null.
-  final int? round;
-
-  /// When [key] started in the film.
-  final Duration at;
-
-  /// When the clip starts in the film: [at] moved by its offset.
-  final Duration start;
-
-  /// When the clip ends in the film.
-  Duration get end => start + clip.played;
-
-  static final _rounds = RegExp("#([0-9]+)");
-
-  static int? _round(String key) =>
-      switch (_rounds.allMatches(key).lastOrNull) {
-        final match? => int.parse(match[1]!),
-        null => null,
-      };
-
-  /// The sound as JSON, with its times in milliseconds.
-  Map<String, Object?> toJson() => {
-    "clip": clip.id,
-    "track": clip.track.name,
-    "file": clip.file,
-    "key": key,
-    "round": ?round,
-    "atMs": at.inMilliseconds,
-    "startMs": start.inMilliseconds,
-    "playsMs": clip.played.inMilliseconds,
-    "gainDb": clip.gain,
-  };
-}
-
-/// The tracks a film mixes in; music waits for the mix slice.
-const filmTracks = {ClipTrack.voice, ClipTrack.sound};
-
-/// The sounds of [clips] that a film plays for [cues], the keys the deck
-/// played and when, in the film, in the order they start: a clip plays
-/// for every cue its key covers ([ScriptKey.covers]), so a key without its
-/// rounds plays every round of its loop. Only clips on [filmTracks] play;
-/// a cue at or past [length], the film's end, plays nothing.
-List<FilmSound> filmSounds(
-  List<(String, Duration)> cues,
+/// The clips of [clips] a film plays for [cues], the stages and beats the
+/// deck played and when, in the film ([placeClips]): a cue at or past
+/// [length], the film's end, or before its start plays nothing. Clips on a
+/// track a film does not mix are left out.
+FilmClips filmClips(
+  Iterable<StudioCue> cues,
   List<StudioClip> clips, {
   required Duration length,
 }) {
-  final sounds = [
-    for (final (key, at) in cues)
-      if (!at.isNegative && at < length)
-        for (final clip in clips)
-          if (filmTracks.contains(clip.track) &&
-              ScriptKey.covers(clip.key, key))
-            FilmSound(clip, key, at),
-  ];
-  return sounds..sort((a, b) => a.start.compareTo(b.start));
+  final placed = placeClips([
+    for (final cue in cues)
+      if (!cue.at.isNegative && cue.at < length) cue,
+  ], clips);
+  return (
+    mixed: [
+      for (final clip in placed)
+        if (clip.clip.track.filmed) clip,
+    ],
+    leftOut: [
+      for (final clip in placed)
+        if (!clip.clip.track.filmed) clip,
+    ],
+  );
 }
 
 /// A part of a sound the film could not play, since it starts before the
 /// film or ends after it.
-typedef FilmCut = ({FilmSound sound, Duration cut, String where});
+typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
 /// with the audio files of [folder], the talk's folder, and writes the
@@ -92,7 +47,7 @@ typedef FilmCut = ({FilmSound sound, Duration cut, String where});
 /// [FileSystemException] for an audio file that is not there.
 Future<List<FilmCut>> mixFilm(
   File film,
-  List<FilmSound> sounds, {
+  List<PlacedClip> sounds, {
   required String folder,
   required Duration length,
 }) async {
@@ -102,7 +57,7 @@ Future<List<FilmCut>> mixFilm(
   final uses = <String, List<String>>{};
   final placed = <String>[];
   for (final (index, sound) in sounds.indexed) {
-    final path = "$folder/${sound.clip.file}";
+    final path = "$folder/${sound.clip.sound.file}";
     if (!File(path).existsSync()) {
       throw FileSystemException(
         "No audio file for clip ${sound.clip.id}",
@@ -112,14 +67,14 @@ Future<List<FilmCut>> mixFilm(
     if (!uses.containsKey(path)) files.add(path);
     final label = "u$index";
     (uses[path] ??= []).add(label);
-    var trimIn = sound.clip.trimIn;
+    var trimIn = sound.clip.from;
     var start = sound.start;
     if (start.isNegative) {
       cuts.add((sound: sound, cut: -start, where: "start"));
       trimIn -= start;
       start = Duration.zero;
     }
-    var trimOut = sound.clip.trimIn + sound.clip.played;
+    var trimOut = sound.clip.to;
     final over = start + (trimOut - trimIn) - length;
     if (over > Duration.zero) {
       cuts.add((sound: sound, cut: over, where: "end"));

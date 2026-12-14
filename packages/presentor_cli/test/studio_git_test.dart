@@ -4,6 +4,7 @@ import "dart:io";
 import "dart:isolate";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_git.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -259,7 +260,7 @@ void main() {
           conflicts,
           reason: conflicts
               ? "$name should be a conflict"
-              : "$name should merge clean, but found ${found.map((c) => "${c.key} ${c.setting}").join(", ")}",
+              : "$name should merge clean, but found ${found.map((c) => "${c.table} ${c.key} ${c.column}").join(", ")}",
         );
         expect(
           _pragma(at("ours.db"), "journal_mode"),
@@ -293,13 +294,16 @@ void main() {
     );
     final found = merge();
     expect(
-      [for (final conflict in found) "${conflict.key} ${conflict.setting}"],
-      ["c2 clips.start_ms"],
+      [
+        for (final conflict in found)
+          "${conflict.table} ${conflict.key.single} ${conflict.column}",
+      ],
+      ["clips c2 start_ms"],
       reason: "only the cell both changed differently should conflict",
     );
     expect(
       (found.single.base, found.single.ours, found.single.theirs),
-      ("500", "700", "800"),
+      (500, 700, 800),
       reason: "the conflict should show base, ours and theirs",
     );
     final merged = _rows(at("ours.db"));
@@ -367,7 +371,7 @@ void main() {
       ours: at("x.db"),
       theirs: at("y.db"),
     );
-    expect(found.map((conflict) => conflict.key), [
+    expect(found.map((conflict) => conflict.key.single), [
       "S1",
     ], reason: "a criss cross merge must not take a side silently");
   });
@@ -421,17 +425,17 @@ void main() {
       expect(code, 1, reason: "a conflicted merge should fail for git");
       final store = StudioStore.open(db);
       addTearDown(store.close);
-      expect(store.conflicts, const [
-        StudioConflict(
-          key: "S/1",
-          setting: "hold",
+      expect(store.conflicts, [
+        StudioConflict.setting(
+          "S/1",
+          "hold",
           base: 1000,
           ours: 1100,
           theirs: 1200,
         ),
-        StudioConflict(
-          key: "S/2",
-          setting: "hold",
+        StudioConflict.setting(
+          "S/2",
+          "hold",
           base: 2000,
           ours: 2100,
           theirs: null,
@@ -459,16 +463,16 @@ void main() {
       expect(
         studioLines(db),
         allOf(
-          contains("conflicts S/1 hold base 1000"),
-          contains("conflicts S/1 hold ours 1100"),
-          contains("conflicts S/1 hold theirs 1200"),
+          contains('conflicts settings ["S/1","hold"] value base 1000'),
+          contains('conflicts settings ["S/1","hold"] value ours 1100'),
+          contains('conflicts settings ["S/1","hold"] value theirs 1200'),
           contains("settings S/3 hold value 3300"),
         ),
         reason: "git diff should show the conflicts and the settings",
       );
 
       store.write({hold("S/1"): 1200.ms});
-      expect(store.conflicts.map((conflict) => conflict.key), [
+      expect(store.conflicts.map((conflict) => conflict.setting?.key), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
       store.unset([("S/2", null)]);
@@ -558,7 +562,7 @@ void main() {
         "S/1": 1100.ms,
         "S/2": 2200.ms,
       }, reason: "the merged file should hold ours and theirs' clean change");
-      expect(conflicts.map((conflict) => conflict.key), [
+      expect(conflicts.map((conflict) => conflict.setting?.key), [
         "S/1",
       ], reason: "the conflict should be stored in the merged file");
 
@@ -593,7 +597,8 @@ void main() {
       sql(at("ours.db"), "INSERT INTO notes VALUES ('c1', 'ours.mov')");
 
       final conflicts = {
-        for (final conflict in merge()) conflict.key: conflict,
+        for (final conflict in merge())
+          conflict.setting?.key ?? "${conflict.key.first}": conflict,
       };
       String take(String key) =>
           studioConflictCommands("intro", db, conflicts[key]!).takeTheirs;
@@ -610,11 +615,13 @@ void main() {
         shell.key,
         "hold=2500ms",
       ], reason: r"a key holding $(...) should reach the command as written");
-      final clip = _argv(take("c1"));
+      final other = _argv(
+        studioConflictCommands("intro", db, conflicts["c1"]!).keepOurs,
+      );
       expect(
-        clip.last,
-        contains("'c1'"),
-        reason: "the SQL that clears the conflict should name the row",
+        other.sublist(1),
+        ["studio", "resolve", "intro", "notes", '["c1"]'],
+        reason: "keeping ours of a table without commands should name the row",
       );
       expect(
         File(pwned).existsSync(),

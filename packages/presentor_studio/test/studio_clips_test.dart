@@ -5,23 +5,29 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
+final _intro = StudioSound(file: "audio/intro.wav", length: 3200.ms);
+
+final _tickSound = StudioSound(
+  file: "audio/tick.wav",
+  length: 120.ms,
+  start: 10.ms,
+  end: 100.ms,
+);
+
 final _voice = StudioClip(
-  id: "intro",
   track: ClipTrack.voice,
-  file: "audio/intro.wav",
   key: "Launch/intro",
-  length: 3200.ms,
+  sound: _intro,
   offset: 200.ms,
-  trimOut: 3.seconds,
+  cutOut: 3.seconds,
   gain: -3,
 );
 
 final _tick = StudioClip(
   id: "tick",
   track: ClipTrack.sound,
-  file: "audio/tick.wav",
   key: "Launch/fall/bounce/drop",
-  length: 120.ms,
+  sound: _tickSound,
   offset: -40.ms,
 );
 
@@ -49,42 +55,58 @@ void main() {
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
-  test("schema 3 only adds the clips table", () {
-    sqlite3.open(path)
-      ..execute(StudioStore.migrations[1].join(";\n"))
+  StudioStore filled() {
+    final store = StudioStore.create(path);
+    addTearDown(store.close);
+    store
+      ..putSounds([_intro, _tickSound])
+      ..putClips([_voice, _tick]);
+    return store;
+  }
+
+  test("schema 3 adds sounds and clips and types the conflicts of 2", () {
+    final db = sqlite3.open(path);
+    StudioStore.migrate(db, to: 2);
+    db
       ..execute(
         "INSERT INTO settings (key, setting, value) "
         "VALUES ('Launch/intro', 'hold', 6000)",
       )
-      ..userVersion = 2
+      ..execute(
+        "INSERT INTO conflicts (key, setting, base, ours, theirs) "
+        "VALUES ('Launch/intro', 'hold', 1000, 6000, 7000)",
+      )
       ..close();
     final before = _tables(path);
 
     StudioStore.create(path).close();
 
     expect(_tables(path).difference(before), {
+      StudioStore.soundsTable,
       StudioStore.clipsTable,
-    }, reason: "schema 3 should add the clips table and nothing else");
-    expect(
-      before.difference(_tables(path)),
-      isEmpty,
-      reason: "schema 3 should keep every table of schema 2",
+    }, reason: "schema 3 should add the sounds and clips tables");
+    final (settings, conflicts) = StudioStore.read(
+      path,
+      (store) => (store.settings, store.conflicts),
     );
     expect(
-      StudioStore.read(
-        path,
-        (store) => store.settings,
-      ).valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
+      settings.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
       6.seconds,
-      reason: "the rows of schema 2 should stay as they were",
+      reason: "the settings of schema 2 should stay as they were",
     );
+    expect(conflicts, [
+      StudioConflict.setting(
+        "Launch/intro",
+        "hold",
+        base: 1000,
+        ours: 6000,
+        theirs: 7000,
+      ),
+    ], reason: "a conflict of schema 2 should come over as a typed conflict");
   });
 
   test("clips round trip and give voice holds to what decks play", () {
-    final store = StudioStore.create(path);
-    addTearDown(store.close);
-
-    store.putClips([_voice, _tick]);
+    final store = filled();
 
     final read = StudioStore.read(path, (store) => store.clips);
     expect(
@@ -102,6 +124,11 @@ void main() {
       3200.ms,
       reason: "the voice clip should hold its stage until it ends",
     );
+    expect(
+      store.layer.sourceOf(StudioSetting.hold, "Launch/intro"),
+      StudioSource.voice,
+      reason: "the store should say the hold comes from the voice",
+    );
 
     store.write({StudioSetting.hold.on("Launch/intro"): 5.seconds});
     expect(
@@ -110,10 +137,73 @@ void main() {
       reason: "a hold set for the stage should win over its voice clip",
     );
 
-    store.removeClips(["intro"]);
+    final dropped = store.removeClips(["Launch/intro"]);
     expect(store.clips, [
       _tick,
     ], reason: "a removed clip should be gone from the file");
+    expect(
+      [...dropped, "|", ...store.sounds.keys],
+      ["audio/intro.wav", "|", "audio/tick.wav"],
+      reason: "a sound no clip plays should go with its last clip",
+    );
+  });
+
+  test("sounds table apart from clips", () {
+    final store = filled();
+    final tock = _tick.copyWith(id: "tock", key: "Launch/intro");
+    store.putClips([tock]);
+
+    expect(store.sounds.keys, [
+      "audio/intro.wav",
+      "audio/tick.wav",
+    ], reason: "one file placed twice should be one sound");
+    store.putSounds([
+      StudioSound(file: "audio/tick.wav", length: 120.ms, start: 30.ms),
+    ]);
+    expect(
+      [
+        for (final clip in store.clips)
+          if (clip.id != "Launch/intro") clip.from,
+      ],
+      [30.ms, 30.ms],
+      reason: "a sound measured again should move every clip that plays it",
+    );
+    expect(
+      () => store.putClips([
+        _tick.copyWith(
+          sound: StudioSound(file: "audio/gone.wav", length: 1.seconds),
+        ),
+      ]),
+      throwsFormatException,
+      reason: "a clip of a sound the file does not hold should be refused",
+    );
+    expect(
+      () => store.removeSounds(["audio/tick.wav"]),
+      throwsFormatException,
+      reason: "a sound a clip plays should stay",
+    );
+  });
+
+  test("a second voice on a stage replaces the first", () {
+    final store = filled();
+    final take2 = StudioSound(file: "audio/take2.wav", length: 2.seconds);
+    store.putSounds([take2]);
+
+    final dropped = store.putClips([
+      StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: take2),
+    ]);
+
+    expect(
+      [
+        for (final clip in store.clips)
+          if (clip.track == ClipTrack.voice) clip.sound.file,
+      ],
+      ["audio/take2.wav"],
+      reason: "a stage should keep one voice, the one written last",
+    );
+    expect(dropped, [
+      "audio/intro.wav",
+    ], reason: "the first take's sound should go once no clip plays it");
   });
 
   test("an outside clip write is seen and changes what decks play", () async {
@@ -124,7 +214,9 @@ void main() {
     final changes = other.changes(every: 5.ms);
     final next = changes.first;
 
-    store.putClips([_voice]);
+    store
+      ..putSounds([_intro])
+      ..putClips([_voice]);
 
     final played = await next.timeout(2.seconds);
     expect(
@@ -135,35 +227,84 @@ void main() {
   });
 
   test("writing a clip resolves the conflicts of the cells it names", () {
-    final store = StudioStore.create(path);
-    addTearDown(store.close);
-    store.putClips([_voice]);
+    final store = filled();
     final raw = sqlite3.open(path);
     addTearDown(raw.close);
-    raw.execute(
-      "INSERT INTO conflicts (key, setting, base, ours, theirs) VALUES "
-      "('intro', 'clips.gain_db', '0.0', '-3.0', '-6.0'), "
-      "('intro', 'clips.offset_ms', '0', '200', '400')",
-    );
+    for (final (column, ours, theirs) in [
+      (ClipField.gain.column, 0.0, -6.0),
+      (ClipField.offset.column, 0, 400),
+    ]) {
+      StudioStore.putConflict(
+        raw,
+        StudioConflict(
+          table: StudioStore.clipsTable,
+          key: const ["tick"],
+          column: column,
+          base: ours,
+          ours: ours,
+          theirs: theirs,
+        ),
+      );
+    }
     store
       ..refresh()
       ..putClips(
-        [_voice.copyWith(gain: -6)],
+        [_tick.copyWith(gain: -6)],
         fields: {
-          "intro": {ClipField.gain},
+          "tick": {ClipField.gain},
         },
       );
 
     expect(
-      [for (final conflict in store.conflicts) conflict.setting],
-      ["clips.offset_ms"],
+      [for (final conflict in store.conflicts) conflict.column],
+      [ClipField.offset.column],
       reason: "only the conflict on the gain written should be resolved",
     );
-    store.removeClips(["intro"]);
+    store.removeClips(["tick"]);
     expect(
       store.conflicts,
       isEmpty,
       reason: "removing a clip resolves every conflict on it",
     );
+    expect(
+      store.removeClips(["tick"]),
+      isEmpty,
+      reason: "removing a clip that is gone again changes nothing",
+    );
+  });
+
+  test("a sound a conflict names stays until it is resolved", () {
+    final store = filled();
+    final theirs = StudioSound(file: "audio/theirs.wav", length: 4.seconds);
+    store.putSounds([theirs]);
+    final raw = sqlite3.open(path);
+    addTearDown(raw.close);
+    final row = rowOfClip(_voice.copyWith(sound: theirs));
+    final conflict = StudioConflict(
+      table: StudioStore.clipsTable,
+      key: const ["Launch/intro"],
+      base: null,
+      ours: rowOfClip(_voice),
+      theirs: row,
+    );
+    StudioStore.putConflict(raw, conflict);
+    store.refresh();
+
+    expect(
+      store.putClips([_tick]),
+      isEmpty,
+      reason: "their voice's sound is named by a conflict, so it stays",
+    );
+    expect(store.conflicts, [
+      conflict,
+    ], reason: "a whole row conflict should read back with its rows");
+    expect(
+      store.resolve(conflict),
+      isTrue,
+      reason: "resolving a conflict keeps ours and clears it",
+    );
+    expect(store.putClips([_tick]), [
+      "audio/theirs.wav",
+    ], reason: "once no conflict names it, an unplayed sound goes");
   });
 }

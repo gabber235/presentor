@@ -5,9 +5,10 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
 /// Told the key of a stage or beat that started while a [Presentor] played
-/// forward, and the moment it started on the clock of [Presentor.elapsed]
-/// ([Presentor.addCueListener]).
-typedef PresentationCueListener = void Function(String key, Duration at);
+/// forward, which of the two it is, and the moment it started on the clock
+/// of [Presentor.elapsed] ([Presentor.addCueListener]).
+typedef PresentationCueListener =
+    void Function(String key, StudioKind kind, Duration at);
 
 /// Shows a deck as one script over one world: the [signals] hold the world,
 /// every slide is a chapter of the script, and a position is a chapter, a
@@ -171,11 +172,11 @@ class Presentor with ChangeNotifier {
   /// The cues told while the presentation rested, each with how long
   /// before the moment it plays to it started: the tick that wakes it
   /// plays no time, so they started at that tick.
-  final _restingCues = <(String, Duration)>[];
+  final _restingCues = <(String, StudioKind, Duration)>[];
 
   /// Calls [listener] with the key of every stage and beat that starts while
-  /// the presentation plays forward, by ticking or by pressing next, and the
-  /// moment it started on the clock of [elapsed], such as for the sounds of
+  /// the presentation plays forward, by ticking or by pressing next, which
+  /// of the two it is, and the moment it started on the clock of [elapsed], such as for the sounds of
   /// a film made of it. A loop's beat calls it each round, with its round in
   /// the key. A stage pressed while the presentation rests starts on the
   /// tick that wakes it, and is told then. What a jump or going back plays
@@ -192,18 +193,18 @@ class Presentor with ChangeNotifier {
   /// ([addCueListener]). Only the animator calls it, as a stage or beat
   /// starts.
   @internal
-  void cue(String key, Duration ago) {
+  void cue(String key, StudioKind kind, Duration ago) {
     if (_playingForward == 0 || _cueListeners.isEmpty) return;
     if (!_awake.value) {
-      _restingCues.add((key, ago));
+      _restingCues.add((key, kind, ago));
       return;
     }
-    _tell(key, _elapsed - ago);
+    _tell(key, kind, _elapsed - ago);
   }
 
-  void _tell(String key, Duration at) {
+  void _tell(String key, StudioKind kind, Duration at) {
     for (final listener in List.of(_cueListeners)) {
-      listener(key, at);
+      listener(key, kind, at);
     }
   }
 
@@ -213,8 +214,8 @@ class Presentor with ChangeNotifier {
     if (_restingCues.isEmpty) return;
     final cues = List.of(_restingCues);
     _restingCues.clear();
-    for (final (key, ago) in cues) {
-      _tell(key, _elapsed - ago);
+    for (final (key, kind, ago) in cues) {
+      _tell(key, kind, _elapsed - ago);
     }
   }
 

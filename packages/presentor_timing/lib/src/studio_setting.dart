@@ -70,6 +70,15 @@ enum StudioValue {
   /// or `1500ms`.
   duration,
 
+  /// A [Duration] that may be negative, such as how far a clip starts
+  /// before its key, stored as whole milliseconds and written as `120ms`,
+  /// `1.5s` or `-0.2s`.
+  offset,
+
+  /// A gain in decibels, a finite [double], stored as a number and written
+  /// as `-6dB`, `3dB` or `-6`.
+  decibels,
+
   /// A JSON value, such as the number, text or switch of a knob, stored as
   /// its JSON text and written as JSON, or as plain text for a string.
   json;
@@ -77,6 +86,8 @@ enum StudioValue {
   /// Whether [value] is a value of this kind as a deck plays it.
   bool plays(Object value) => switch (this) {
     duration => value is Duration && !value.isNegative,
+    offset => value is Duration,
+    decibels => value is double && value.isFinite,
     json => value is num || value is String || value is bool,
   };
 
@@ -86,19 +97,23 @@ enum StudioValue {
   /// read as a value of this kind.
   Object parse(String text) => switch (this) {
     duration => _milliseconds(text).ms,
+    offset => _signedMilliseconds(text).ms,
+    decibels => _decibels(text),
     json => _json(text),
   };
 
   /// [value], as a deck plays it, as people write it, such as `6000ms`:
   /// what [parse] reads back.
   String show(Object value) => switch (this) {
-    duration => "${(value as Duration).inMilliseconds}ms",
+    duration || offset => "${(value as Duration).inMilliseconds}ms",
+    decibels => "${_number(value as double)}dB",
     json => jsonEncode(value),
   };
 
   /// [value], as a deck plays it, as the studio file and JSON store it.
   Object store(Object value) => switch (this) {
-    duration => (value as Duration).inMilliseconds,
+    duration || offset => (value as Duration).inMilliseconds,
+    decibels => value as double,
     json => jsonEncode(value),
   };
 
@@ -106,6 +121,8 @@ enum StudioValue {
   /// it, or null when [stored] is no value of this kind.
   Object? load(Object? stored) => switch (this) {
     duration => stored is int && stored >= 0 ? stored.ms : null,
+    offset => stored is int ? stored.ms : null,
+    decibels => stored is num && stored.isFinite ? stored.toDouble() : null,
     json => switch (stored) {
       final String text => _decoded(text),
       _ => null,
@@ -138,6 +155,32 @@ enum StudioValue {
     final amount = double.parse(match[1]!);
     return (match[2] == "s" ? amount * 1000 : amount).roundToDouble();
   }
+
+  static double _signedMilliseconds(String text) {
+    final trimmed = text.trim();
+    final negative = trimmed.startsWith("-");
+    try {
+      final amount = _milliseconds(trimmed.replaceFirst(RegExp("^[-+]"), ""));
+      return negative ? -amount : amount;
+    } on FormatException {
+      throw FormatException(
+        '"$text" is not a time; write it as 120ms, 1.5s or -0.2s',
+      );
+    }
+  }
+
+  static final _gain = RegExp(r"^([-+]?\d+(?:\.\d+)?)(?:[dD][bB])?$");
+
+  static double _decibels(String text) {
+    final match = _gain.firstMatch(text.trim());
+    if (match == null) {
+      throw FormatException('"$text" is no gain; write it as -6dB or 3dB');
+    }
+    return double.parse(match[1]!);
+  }
+
+  static String _number(double value) =>
+      value == value.roundToDouble() ? "${value.round()}" : "$value";
 }
 
 /// One thing that can be set for a key in place of what the code gives:

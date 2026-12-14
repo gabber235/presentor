@@ -66,7 +66,8 @@ extension AudioProbe on File {
 }
 
 /// What `presentor studio clip add` reads after the talk: the key, the
-/// audio file, and its `<field>=<value>` options, among them `id=`.
+/// audio file, the track, and its `<field>=<value>` options, among them
+/// `id=` for a clip that is not a voice.
 typedef ClipAddition = ({
   String key,
   String file,
@@ -74,6 +75,15 @@ typedef ClipAddition = ({
   ClipTrack track,
   Map<ClipField, String> fields,
 });
+
+/// The fields `clip add` takes as options: the key and the sound come
+/// first, as words of their own.
+const _addFields = {
+  ClipField.offset,
+  ClipField.gain,
+  ClipField.cutIn,
+  ClipField.cutOut,
+};
 
 /// Reads the words of `presentor studio clip add` after the talk.
 ///
@@ -88,7 +98,7 @@ ClipAddition parseClipAdd(List<String> words) {
   }
   final [key, file, ...options] = words;
   String? id;
-  var track = ClipTrack.voice;
+  var track = ClipTrack.added;
   final fields = <ClipField, String>{};
   for (final option in options) {
     final (name, value) = _option(option);
@@ -98,17 +108,13 @@ ClipAddition parseClipAdd(List<String> words) {
     }
     final field = _field(name);
     if (field == ClipField.track) {
-      track =
-          ClipTrack.named(value) ??
-          (throw FormatException(
-            '"$value" is no track; the tracks are '
-            "${ClipTrack.values.map((track) => track.name).join(", ")}",
-          ));
+      track = ClipTrack.parse(value);
       continue;
     }
-    if (field == ClipField.key) {
-      throw const FormatException(
-        "The key comes first in clip add, not as key=",
+    if (!_addFields.contains(field)) {
+      throw FormatException(
+        "The key and the audio file come first in clip add, not as "
+        "${field.word}=",
       );
     }
     fields[field] = value;
@@ -161,15 +167,15 @@ String _fields() =>
 
 String _fieldsOf(String id) => 'Name what to set of "$id"; ${_fields()}';
 
-/// Throws a [FormatException] saying why when [clip] cannot play: no play
-/// reaches its key ([StudioKeys]), naming the nearest keys, or a voice clip
-/// is not tied to a stage.
+/// Throws a [FormatException] saying why when no play reaches the key of
+/// [clip] for its track ([ClipTrack.reaches]), naming the nearest keys or
+/// the kind of key its track takes.
 void checkClipKey(StudioKeys keys, StudioClip clip) {
-  if (reachesClip(keys, clip)) return;
-  if (clip.track == ClipTrack.voice && keys.kindOf(clip.key) != null) {
+  if (clip.track.reaches(clip.key, keys.reaches)) return;
+  if (keys.kindOf(clip.key) case final kind?) {
     throw FormatException(
-      '"${clip.key}" is a ${keys.kindOf(clip.key)!.name}; a voice clip is '
-      "tied to a stage, which it holds until it ends",
+      '"${clip.key}" is a ${kind.name}; a ${clip.track.name} clip is tied to '
+      "a ${clip.track.keysWord}",
     );
   }
   final near = keys.nearest(clip.key);
@@ -179,42 +185,71 @@ void checkClipKey(StudioKeys keys, StudioClip clip) {
   );
 }
 
-/// Whether a play reaches the key of [clip]: a stage for a voice clip, a
-/// stage or a beat for any other.
-bool reachesClip(StudioKeys keys, StudioClip clip) =>
-    keys.reaches(StudioKind.stage, clip.key) ||
-    clip.track != ClipTrack.voice && keys.reaches(StudioKind.beat, clip.key);
-
-/// The clip [addition] makes of the audio that is [length] long, under
-/// [id] and stored at [file] in the talk: its options applied, and a sound
-/// without a trim of its own trimmed where it is silent at its edges
-/// ([sounding]).
+/// The sound of the audio file [source], measured, stored as [file] in the
+/// talk: its length, and where it sounds ([AudioProbe.sounding]).
 ///
-/// Throws a [FormatException] for an option that does not read.
+/// Throws a [FormatException] when ffprobe cannot read it.
+StudioSound measureSound(File source, String file) {
+  final length = source.audioLength;
+  final sounding = source.sounding(length);
+  return StudioSound(
+    file: file,
+    length: length,
+    start: sounding?.start ?? Duration.zero,
+    end: sounding?.end,
+  );
+}
+
+/// The clip [addition] makes of [sound], under [id] for a clip that is not
+/// one per key: its options applied.
+///
+/// Throws a [FormatException] for an option that does not read, or a clip
+/// that is no clip.
 StudioClip clipOf(
   ClipAddition addition, {
-  required String id,
-  required String file,
-  required Duration length,
-  ({Duration start, Duration end})? sounding,
+  required StudioSound sound,
+  String? id,
 }) {
-  final (:key, :track, :fields, file: _, id: _) = addition;
-  final trimmed =
-      track == ClipTrack.sound &&
-      sounding != null &&
-      !fields.containsKey(ClipField.trimIn) &&
-      !fields.containsKey(ClipField.trimOut);
+  var clip = StudioClip(
+    id: id,
+    track: addition.track,
+    key: addition.key,
+    sound: sound,
+  );
+  for (final MapEntry(key: field, value: text) in addition.fields.entries) {
+    clip = field.apply(clip, text, sounds: {sound.file: sound});
+  }
+  return clip;
+}
+
+/// The clip `presentor studio clip put` writes: [id] with every value
+/// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track, key
+/// and sound must be given; the rest is as `clip add` leaves it.
+///
+/// Throws a [FormatException] saying what is wrong.
+StudioClip parseClipPut(
+  String id,
+  List<String> words,
+  Map<String, StudioSound> sounds,
+) {
+  final fields = <ClipField, String>{
+    for (final word in words)
+      if (_option(word) case (final name, final value)) _field(name): value,
+  };
+  String needed(ClipField field) =>
+      fields.remove(field) ??
+      (throw FormatException(
+        "clip put writes a whole clip: give it ${field.word}=",
+      ));
+  final track = ClipTrack.parse(needed(ClipField.track));
   var clip = StudioClip(
     id: id,
     track: track,
-    file: file,
-    key: key,
-    length: length,
-    trimIn: trimmed ? sounding.start : Duration.zero,
-    trimOut: trimmed && sounding.end < length ? sounding.end : null,
+    key: needed(ClipField.key),
+    sound: soundNamed(needed(ClipField.sound), sounds),
   );
   for (final MapEntry(key: field, value: text) in fields.entries) {
-    clip = field.apply(clip, text);
+    clip = field.apply(clip, text, sounds: sounds);
   }
   return clip;
 }
@@ -263,4 +298,35 @@ bool _same(File a, File b) {
     if (left[index] != right[index]) return false;
   }
   return true;
+}
+
+/// Takes our or their side of the audio file at [path] in a git merge that
+/// left it in conflict: that side's file, or no file when that side has
+/// none, staged. Returns what it did, or null when git holds no conflict on
+/// it.
+String? takeSide(String path, {required bool ours}) {
+  var folder = p.dirname(p.absolute(path));
+  while (!Directory(folder).existsSync()) {
+    folder = p.dirname(folder);
+  }
+  ProcessResult git(List<String> arguments) =>
+      Process.runSync("git", arguments, workingDirectory: folder);
+  final listed = git(["ls-files", "-u", "--", path]);
+  final stages = {
+    for (final line in "${listed.stdout}".split("\n"))
+      if (line.split(RegExp(r"\s+")) case [_, _, final stage, ...])
+        int.tryParse(stage),
+  };
+  if (listed.exitCode != 0 || stages.isEmpty) return null;
+  final name = ours ? "ours" : "theirs";
+  if (!stages.contains(ours ? 2 : 3)) {
+    git(["rm", "-q", "--", path]);
+    return "Took $name of ${p.basename(path)}: it has no such file.";
+  }
+  final taken = git(["checkout", "--$name", "--", path]);
+  if (taken.exitCode != 0) {
+    throw FormatException("git could not take $name of $path: ${taken.stderr}");
+  }
+  git(["add", "--", path]);
+  return "Took $name of ${p.basename(path)} from the merge.";
 }

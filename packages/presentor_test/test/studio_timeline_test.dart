@@ -65,7 +65,7 @@ void main() {
         overrides: deck.playedOverrides,
         pacing: StagePacing.afterRest(1.seconds),
       ),
-      studio: deck.studio,
+      studio: StudioLayer(deck.studio, const []),
     );
   }
 
@@ -166,40 +166,42 @@ void main() {
 
   test("deck timeline shows clips", () {
     final voice = StudioClip(
-      id: "intro",
       track: ClipTrack.voice,
-      file: "audio/intro.wav",
       key: "Launch/intro",
-      length: 3.seconds,
+      sound: StudioSound(file: "audio/intro.wav", length: 3.seconds),
       offset: 200.ms,
     );
     final whoosh = StudioClip(
       id: "whoosh",
       track: ClipTrack.sound,
-      file: "audio/whoosh.wav",
       key: "Launch/intro/rise",
-      length: 400.ms,
+      sound: StudioSound(file: "audio/whoosh.wav", length: 400.ms),
       gain: -6,
     );
     final lost = StudioClip(
       id: "lost",
       track: ClipTrack.sound,
-      file: "audio/lost.wav",
       key: "Launch/outro",
-      length: 400.ms,
+      sound: StudioSound(file: "audio/lost.wav", length: 400.ms),
     );
+    final misplaced = voice.copyWith(key: "Launch/intro/rise");
+    final studio = StudioLayer(Overrides.none, [
+      voice,
+      whoosh,
+      lost,
+      misplaced,
+    ]);
     final deck = Deck(
       title: "Launch",
       slides: _slides,
-    ).withStudio(Overrides.none.withVoiceHolds([voice]));
+    ).withStudio(studio.overrides);
     final timeline = StudioTimeline.of(
       Playthrough(
         deck.slides,
         overrides: deck.playedOverrides,
         pacing: StagePacing.afterRest(1.seconds),
       ),
-      studio: Overrides.none,
-      clips: [voice, whoosh, lost],
+      studio: studio,
     );
     final slides = (timeline.json["slides"]! as List)
         .cast<Map<String, Object?>>();
@@ -212,7 +214,7 @@ void main() {
     );
     expect(
       [for (final clip in intro["clips"]! as List) (clip as Map)["id"]],
-      ["intro"],
+      ["Launch/intro"],
       reason: "the stage should list the clip tied to it",
     );
     final rise = (intro["beats"]! as List).single as Map;
@@ -228,7 +230,13 @@ void main() {
     );
     expect(timeline.json["unreachedClips"], [
       {"id": "lost", "key": "Launch/outro", "track": "sound"},
-    ], reason: "a clip on a key no play reaches should be reported");
+      {"id": "Launch/intro/rise", "key": "Launch/intro/rise", "track": "voice"},
+    ], reason: "a clip on a key no play reaches for its track is reported");
+    expect(
+      [for (final clip in rise["clips"]! as List) (clip as Map)["id"]],
+      ["whoosh"],
+      reason: "a voice on a beat plays with no beat",
+    );
     expect(
       timeline.text,
       allOf(contains("clip whoosh"), contains("lost")),
