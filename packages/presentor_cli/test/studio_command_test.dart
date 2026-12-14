@@ -329,6 +329,197 @@ void main() {
       },
     );
 
+    /// A sine tone that lasts [length] after [silence], made by ffmpeg
+    /// outside the talk.
+    String tone(String name, Duration length, {Duration? silence}) {
+      final file = p.join(root.path, name);
+      final result = Process.runSync("ffmpeg", [
+        ...["-y", "-loglevel", "error", "-f", "lavfi"],
+        "-i",
+        "sine=frequency=440:sample_rate=48000:"
+            "duration=${length.inMicroseconds / 1000000}",
+        if (silence != null) ...[
+          "-af",
+          "adelay=${silence.inMilliseconds}:all=1",
+        ],
+        file,
+      ]);
+      if (result.exitCode != 0) throw StateError("${result.stderr}");
+      return file;
+    }
+
+    List<StudioClip> clips() => talk.readStudio((store) => store.clips);
+
+    test(
+      "clip add copies the file into the talk and measures its length",
+      () async {
+        final voice = tone("intro.wav", 600.ms);
+        final tick = tone("tick.wav", 100.ms, silence: 200.ms);
+
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "Launch/intro",
+          voice,
+          "offset=200ms",
+        ]);
+        await studio([
+          ...["clip", "add", "intro", "Launch/fall/bounce/drop", tick],
+          "track=sound",
+        ]);
+
+        expect(exitCode, 0, reason: "both clips should be added");
+        final copy = File(p.join(talk.package.path, "audio", "intro.wav"));
+        expect(
+          copy.readAsBytesSync(),
+          File(voice).readAsBytesSync(),
+          reason: "the audio should be copied into the talk's audio folder",
+        );
+        final [added, sound] = clips();
+        expect(
+          (added.id, added.track, added.file, added.offset),
+          ("intro", ClipTrack.voice, "audio/intro.wav", 200.ms),
+          reason: "a clip should be named after its file, on the voice track",
+        );
+        expect(
+          (added.length - 600.ms).inMilliseconds.abs(),
+          lessThanOrEqualTo(5),
+          reason: "the length should be measured from the audio",
+        );
+        expect(
+          (sound.trimIn - 200.ms).inMilliseconds.abs(),
+          lessThanOrEqualTo(10),
+          reason: "a sound should be trimmed where it is silent at its start",
+        );
+      },
+    );
+
+    test("studio clip add set and rm", () async {
+      final voice = tone("intro.wav", 600.ms);
+      final tick = tone("tick.wav", 100.ms);
+
+      await studio(["clip", "add", "intro", "Launch/intro/rize", voice]);
+      expect(exitCode, 64, reason: "an unknown key should be refused");
+      expect(
+        Directory(p.join(talk.package.path, "audio")).existsSync(),
+        isFalse,
+        reason: "a refused clip should copy nothing",
+      );
+      exitCode = 0;
+      await studio(["clip", "add", "intro", "Launch/intro/rise", voice]);
+      expect(
+        exitCode,
+        64,
+        reason: "a voice clip belongs to a stage, never a beat",
+      );
+      exitCode = 0;
+
+      await studio(["clip", "add", "intro", "Launch/intro", voice]);
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/fall",
+        tick,
+        "track=sound",
+      ]);
+      await studio([
+        ...["clip", "set", "intro", "intro", "gain=-6dB", "offset=-0.1s"],
+        ...["tick", "key=Launch/fall/bounce/drop", "in=10ms"],
+      ]);
+      expect(exitCode, 0, reason: "a batch of valid changes should be set");
+      expect(
+        [
+          for (final clip in clips())
+            (clip.id, clip.key, clip.gain, clip.offset, clip.trimIn),
+        ],
+        [
+          ("intro", "Launch/intro", -6.0, -100.ms, Duration.zero),
+          ("tick", "Launch/fall/bounce/drop", 0.0, Duration.zero, 10.ms),
+        ],
+        reason: "each clip should take the values named for it",
+      );
+
+      final before = clips();
+      for (final words in [
+        ["intro", "gain=-1dB", "tick", "gain=loud"],
+        ["intro", "gain=-1dB", "tick", "key=Launch/nowhere"],
+        ["intro", "gain=-1dB", "nosuch", "gain=-2dB"],
+      ]) {
+        await studio(["clip", "set", "intro", ...words]);
+        expect(exitCode, 64, reason: "${words.last} should be refused");
+        expect(
+          clips(),
+          before,
+          reason: "a refused batch should write none of its clips",
+        );
+        exitCode = 0;
+      }
+
+      await studio(["clip", "rm", "intro", "intro", "nosuch"]);
+      expect(exitCode, 64, reason: "an unknown clip should be refused");
+      expect(clips(), before, reason: "a refused rm should remove nothing");
+      exitCode = 0;
+      await studio(["clip", "rm", "intro", "intro"]);
+      expect(
+        [for (final clip in clips()) clip.id],
+        ["tick"],
+        reason: "rm should remove the clip",
+      );
+      expect(
+        File(p.join(talk.package.path, "audio", "intro.wav")).existsSync(),
+        isFalse,
+        reason: "audio no clip plays any more should leave the talk",
+      );
+    });
+
+    test("check reports clips on keys no play reaches", () async {
+      StudioStore.create(talk.studioFile)
+        ..putClips([
+          StudioClip(
+            id: "lost",
+            track: ClipTrack.sound,
+            file: "audio/lost.wav",
+            key: "Launch/outro",
+            length: 100.ms,
+          ),
+          StudioClip(
+            id: "beat",
+            track: ClipTrack.voice,
+            file: "audio/beat.wav",
+            key: "Launch/intro/rise",
+            length: 100.ms,
+          ),
+          StudioClip(
+            id: "tick",
+            track: ClipTrack.sound,
+            file: "audio/tick.wav",
+            key: "Launch/fall/bounce/drop",
+            length: 100.ms,
+          ),
+        ])
+        ..close();
+      final errors = <String>[];
+
+      await IOOverrides.runZoned(
+        () => studio(["check", "intro"]),
+        stderr: () => _Lines(errors),
+      );
+
+      expect(exitCode, 1, reason: "clips no play reaches should fail check");
+      expect(
+        errors.join(),
+        allOf(
+          contains("lost"),
+          contains("beat"),
+          isNot(contains("tick ")),
+          contains("presentor studio clip rm intro beat lost"),
+        ),
+        reason: "check should name each clip no play reaches and its fix",
+      );
+    });
+
     void olderFile(Map<String, int> holds) {
       final db = sqlite3.open(talk.studioFile)
         ..execute(StudioStore.migrations[1].join(";\n"));
@@ -529,4 +720,60 @@ void main() {
       },
     }, reason: "each talk with settings should carry them by key and setting");
   });
+
+  test("derived holds reach builds through the define file", () {
+    final folder = Directory.systemTemp.createTempSync("studio_voice_build");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final intro = Talk(
+      WorkspacePackage("intro", p.join(folder.path, "intro")),
+      "deck",
+    );
+    Directory(intro.package.path).createSync();
+    StudioStore.create(intro.studioFile)
+      ..putClips([
+        StudioClip(
+          id: "intro",
+          track: ClipTrack.voice,
+          file: "audio/intro.wav",
+          key: "Launch/intro",
+          length: 4200.ms,
+          offset: 300.ms,
+        ),
+      ])
+      ..close();
+    final build = p.join(folder.path, "build");
+
+    studioDefines([intro], build);
+
+    final defines =
+        jsonDecode(File(p.join(build, studioDefinesFile)).readAsStringSync())
+            as Map<String, Object?>;
+    expect(
+      jsonDecode(defines["PRESENTOR_STUDIO"]! as String),
+      {
+        "intro": {
+          "Launch/intro": {"hold": 4500},
+        },
+      },
+      reason:
+          "a build has no audio, so the hold the voice clip gives should "
+          "travel as a hold",
+    );
+  });
+}
+
+/// A standard error that keeps what is written to it.
+class _Lines implements Stdout {
+  _Lines(this.lines);
+
+  final List<String> lines;
+
+  @override
+  void write(Object? object) => lines.add("$object");
+
+  @override
+  void writeln([Object? object = ""]) => lines.add("$object\n");
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

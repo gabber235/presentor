@@ -620,7 +620,7 @@ String _talkOf(String path) {
         ]);
       }
       if (!ours) return null;
-      final gain = RegExp(r"gain_db=(-?[0-9.]+)").firstMatch("$row")?[1];
+      final gain = RegExp("gain_db=(-?[0-9.]+)").firstMatch("$row")?[1];
       if (gain == null) return null;
       return shellCommand([
         "presentor",
