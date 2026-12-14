@@ -39,7 +39,9 @@ in
     pkgs.git-lfs # the setup of a talks folder's audio, which the command line tests
   ]
   ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
-    pkgs.cocoapods # the macOS build's plugins
+    # The iOS builds' plugins: apps/launcher/ios and the example's ios keep
+    # their Podfiles; the macOS apps no longer use CocoaPods.
+    pkgs.cocoapods
   ]
   ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
     # What `flutter build linux` links against.

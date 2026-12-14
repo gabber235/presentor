@@ -46,6 +46,9 @@ flutter analyze
 flutter test                                        # the framework
 (cd packages/presentor_cli && dart test)
 (cd packages/presentor_launcher && flutter test)
+(cd packages/presentor_test && flutter test)       # needs ffmpeg, as on CI
+(cd packages/presentor_timing && dart test)
+(cd packages/presentor_studio && dart test)
 (cd examples/starlink && flutter test)
 (cd examples/presentor_tour && flutter test)
 (cd examples/presentor_banner && flutter test)
