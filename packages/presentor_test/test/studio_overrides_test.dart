@@ -75,4 +75,71 @@ void main() {
       reason: "the beat should last the studio's length",
     );
   });
+
+  testWidgets("a stage without a hold holds until its voice clip ends", (
+    tester,
+  ) async {
+    final folder = Directory.systemTemp.createTempSync("studio_voice");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = "${folder.path}/${StudioStore.file}";
+    final voice = StudioClip(
+      id: "intro",
+      track: ClipTrack.voice,
+      file: "audio/intro.wav",
+      key: "Launch/intro",
+      length: 4.seconds,
+      offset: 500.ms,
+      trimOut: 3.seconds,
+    );
+    StudioStore.create(path)
+      ..putClips([voice])
+      ..close();
+    final deck = Deck(title: "Launch", slides: const [_Launch()]);
+
+    final voiced = await tester.take(
+      deck.withStudio(StudioStore.read(path, (store) => store.overrides)),
+      0,
+    );
+
+    expect(
+      voiced.script.first.length,
+      Animator.onFrame(3500.ms),
+      reason: "the stage should hold until its voice clip ends",
+    );
+    expect(
+      voiced.script.last.hold,
+      isNull,
+      reason: "a stage without a voice clip keeps the hold of its code",
+    );
+  });
+
+  testWidgets("a hold wins over the clip", (tester) async {
+    final folder = Directory.systemTemp.createTempSync("studio_voice_hold");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = "${folder.path}/${StudioStore.file}";
+    StudioStore.create(path)
+      ..putClips([
+        StudioClip(
+          id: "intro",
+          track: ClipTrack.voice,
+          file: "audio/intro.wav",
+          key: "Launch/intro",
+          length: 4.seconds,
+        ),
+      ])
+      ..write({StudioSetting.hold.on("Launch/intro"): 2.seconds})
+      ..close();
+    final deck = Deck(title: "Launch", slides: const [_Launch()]);
+
+    final held = await tester.take(
+      deck.withStudio(StudioStore.read(path, (store) => store.overrides)),
+      0,
+    );
+
+    expect(
+      held.script.first.length,
+      Animator.onFrame(2.seconds),
+      reason: "a hold set for the stage should win over its voice clip",
+    );
+  });
 }

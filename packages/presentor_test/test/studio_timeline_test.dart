@@ -163,4 +163,76 @@ void main() {
       reason: "a row every play reaches is fine",
     );
   });
+
+  test("deck timeline shows clips", () {
+    final voice = StudioClip(
+      id: "intro",
+      track: ClipTrack.voice,
+      file: "audio/intro.wav",
+      key: "Launch/intro",
+      length: 3.seconds,
+      offset: 200.ms,
+    );
+    final whoosh = StudioClip(
+      id: "whoosh",
+      track: ClipTrack.sound,
+      file: "audio/whoosh.wav",
+      key: "Launch/intro/rise",
+      length: 400.ms,
+      gain: -6,
+    );
+    final lost = StudioClip(
+      id: "lost",
+      track: ClipTrack.sound,
+      file: "audio/lost.wav",
+      key: "Launch/outro",
+      length: 400.ms,
+    );
+    final deck = Deck(
+      title: "Launch",
+      slides: _slides,
+    ).withStudio(Overrides.none.withVoiceHolds([voice]));
+    final timeline = StudioTimeline.of(
+      Playthrough(
+        deck.slides,
+        overrides: deck.playedOverrides,
+        pacing: StagePacing.afterRest(1.seconds),
+      ),
+      studio: Overrides.none,
+      clips: [voice, whoosh, lost],
+    );
+    final slides = (timeline.json["slides"]! as List)
+        .cast<Map<String, Object?>>();
+    final intro = (slides.first["stages"]! as List).first as Map;
+
+    expect(
+      (intro["holdMs"], intro["holdFrom"]),
+      (3200, "voice"),
+      reason: "a hold given by a voice clip should say it comes from it",
+    );
+    expect(
+      [for (final clip in intro["clips"]! as List) (clip as Map)["id"]],
+      ["intro"],
+      reason: "the stage should list the clip tied to it",
+    );
+    final rise = (intro["beats"]! as List).single as Map;
+    expect(
+      (rise["clips"]! as List).single,
+      allOf(
+        containsPair("id", "whoosh"),
+        containsPair("track", "sound"),
+        containsPair("gainDb", -6.0),
+        containsPair("startMs", 0),
+      ),
+      reason: "the beat should list its clip with where it starts",
+    );
+    expect(timeline.json["unreachedClips"], [
+      {"id": "lost", "key": "Launch/outro", "track": "sound"},
+    ], reason: "a clip on a key no play reaches should be reported");
+    expect(
+      timeline.text,
+      allOf(contains("clip whoosh"), contains("lost")),
+      reason: "the text should list clips and the unreached one",
+    );
+  });
 }
