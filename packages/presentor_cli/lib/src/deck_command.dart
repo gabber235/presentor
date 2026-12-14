@@ -51,8 +51,8 @@ Future<void> runDeck(List<String> arguments) async {
   if (request.film) await _encodeFilms(out, request.fps);
 }
 
-/// Runs [asked] headless on the Flutter side, with the talk's studio
-/// timings, and returns the folder it wrote its report and pictures into,
+/// Runs [asked] headless on the Flutter side, with the settings of the
+/// talk's studio file, and returns the folder it wrote its report and pictures into,
 /// or `null` (after saying why, with [exitCode] set) when it did not run.
 /// Without a talk or sketch it lists the talks and returns `null`.
 Future<Directory?> deckRun(DeckRequest asked) async {
@@ -98,7 +98,7 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     out: out.path,
     sketch: sketch?.path,
     rehearsals: talk?.rehearsals,
-    studio: talk == null ? const {} : readStudio(talk).toJson(),
+    studioFile: talk == null ? null : studioFileOf(talk),
     output: asked.command == DeckCommand.film
         ? (asked.output == null
               ? "${out.path}/$deck-${asked.themes.single}.mp4"

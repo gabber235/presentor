@@ -235,7 +235,7 @@ class DeckRequest {
     this.out,
     this.output,
     this.rehearsals,
-    this.studio = const {},
+    this.studioFile,
   });
 
   /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
@@ -470,11 +470,7 @@ class DeckRequest {
     out: json["out"] as String?,
     output: json["output"] as String?,
     rehearsals: json["rehearsals"] as String?,
-    studio: {
-      for (final MapEntry(:key, :value)
-          in ((json["studio"] as Map?) ?? const {}).entries)
-        key as String: (value as Map).cast<String, int>(),
-    },
+    studioFile: json["studioFile"] as String?,
   );
 
   /// What the run does.
@@ -544,20 +540,21 @@ class DeckRequest {
   /// command line front.
   final String? rehearsals;
 
-  /// The timings of the talk's studio file, the deck plays with over its
-  /// own overrides: per table (`holds`, `beats`, `marks`), each key with
-  /// its milliseconds. Set by the command line front.
-  final Map<String, Map<String, int>> studio;
+  /// The path of the talk's studio file, whose settings the deck plays
+  /// with over its own overrides, read by the Flutter side itself. Set by
+  /// the command line front. Like the talk's code, what the file holds is
+  /// not part of the [question] a resumed run is checked against.
+  final String? studioFile;
 
-  /// This request as the run that shows [deck] with the [studio] timings
-  /// and writes into [out].
+  /// This request as the run that shows [deck] with the settings of the
+  /// [studioFile] and writes into [out].
   DeckRequest forRun({
     required String deck,
     required String out,
     String? rehearsals,
     String? sketch,
     String? output,
-    Map<String, Map<String, int>> studio = const {},
+    String? studioFile,
   }) => DeckRequest(
     command: command,
     deck: deck,
@@ -579,7 +576,7 @@ class DeckRequest {
     out: out,
     output: output ?? this.output,
     rehearsals: rehearsals,
-    studio: studio,
+    studioFile: studioFile,
   );
 
   /// Everything that decides what a run renders, as JSON: not [resume] or
@@ -605,7 +602,6 @@ class DeckRequest {
     "scale": scale,
     "during": during,
     "output": output,
-    "studio": studio,
   };
 
   /// The request as JSON, for [DeckRequest.fromJson] on the Flutter side.
@@ -615,6 +611,7 @@ class DeckRequest {
     "json": json,
     "out": out,
     "rehearsals": rehearsals,
+    "studioFile": studioFile,
   };
 
   /// Slides from 1 as numbers, lists and ranges, kept from 0; anything else

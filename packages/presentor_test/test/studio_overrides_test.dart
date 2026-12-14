@@ -3,17 +3,8 @@ import "dart:io";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_cli/src/studio/studio_source.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/presentor_test.dart";
-
-import "fixtures/studio.g.dart";
-
-/// The rows the fixture was generated from.
-final _rows = StudioTimes(
-  holds: {"Launch/intro": const Duration(seconds: 6)},
-  beats: {"Launch/intro/rise": const Duration(milliseconds: 1400)},
-);
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
@@ -37,26 +28,31 @@ class _Launch extends Slide {
   }
 }
 
-String _unformatted(String source) => source
-    .replaceAll(RegExp(r"\s+"), "")
-    .replaceAll(RegExp(r",(?=[)\]}])"), "");
-
 void main() {
-  test("the fixture is what presentor generate writes", () {
+  test("a missing studio file plays as the code says", () {
     expect(
-      _unformatted(File("test/fixtures/studio.g.dart").readAsStringSync()),
-      _unformatted(studioSource(_rows)),
-      reason:
-          "the fixture must be the generator's output, so that importing it "
-          "proves the output compiles; write it again from the rows above",
+      readStudioOverrides("${Directory.systemTemp.path}/none/studio.db"),
+      Overrides.none,
+      reason: "a talk without a studio file has no studio settings",
     );
   });
 
-  testWidgets("a talk plays its studio hold in a take", (tester) async {
+  testWidgets("a talk plays the studio hold it reads from studio.db", (
+    tester,
+  ) async {
+    final folder = Directory.systemTemp.createTempSync("studio_overrides");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = "${folder.path}/${StudioStore.file}";
+    StudioStore.create(path)
+      ..write({
+        (key: "Launch/intro", setting: StudioSetting.hold): 6000,
+        (key: "Launch/intro/rise", setting: StudioSetting.length): 1400,
+      })
+      ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
     final plain = await tester.take(deck, 0);
     final studio = await tester.take(
-      deck.copyWith(overrides: deck.overrides.merge(studioOverrides)),
+      deck.copyWith(overrides: deck.overrides.merge(readStudioOverrides(path))),
       0,
     );
 

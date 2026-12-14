@@ -1,8 +1,12 @@
+import "dart:convert";
 import "dart:io";
 
+import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_studio/presentor_studio.dart";
 
 /// `presentor run [talk] [flutter run flags]`: opens the launcher with every
 /// talk, or straight into one talk.
@@ -21,6 +25,7 @@ Future<void> runRun(List<String> arguments) async {
     "--dart-define=TALK_DIRS=$folders",
     "--dart-define=TALKS_ROOT=${folder.root}",
     if (talk != null) "--dart-define=TALK=${talk.id}",
+    ...studioDefines(folder.talks, p.join(launcher.path, "build")),
     ...flags,
   ], launcher.path);
 }
@@ -46,6 +51,7 @@ Future<void> runBuild(List<String> arguments) async {
     "build",
     platform,
     if (talk != null) "--dart-define=TALK=${talk.id}",
+    ...studioDefines(folder.talks, p.join(launcher.path, "build")),
     ...flags,
   ], launcher.path);
   if (exitCode != 0) return;
@@ -126,3 +132,35 @@ Future<int> _inherit(String executable, List<String> arguments, String dir) =>
       mode: ProcessStartMode.inheritStdio,
       runInShell: Platform.isWindows,
     ).then((process) => process.exitCode);
+
+/// The file in a build folder that carries the studio settings of every
+/// talk into a build ([studioDefines]).
+const studioDefinesFile = "presentor_studio.json";
+
+/// Writes the settings of the studio file of each of [talks] into
+/// [studioDefinesFile] in the folder [build], as the `PRESENTOR_STUDIO`
+/// define: per talk id, each key with its settings
+/// ([StudioSetting.settingsToJson]). Returns the flag that hands the file
+/// to `flutter run` or `flutter build`, or none when no talk has a setting.
+///
+/// A built app and a web page play the settings from the define, since
+/// they have no studio file to read; the launcher on a desktop reads each
+/// talk's file itself, live. Nothing is written into a talk, so no copy of
+/// the file can go stale.
+List<String> studioDefines(List<Talk> talks, String build) {
+  final settings = {
+    for (final talk in talks)
+      if (readStudio(talk, (store) => store.settings) case final settings
+          when settings.isNotEmpty)
+        talk.id: StudioSetting.settingsToJson(settings),
+  };
+  final file = File(p.join(build, studioDefinesFile));
+  if (settings.isEmpty) {
+    if (file.existsSync()) file.deleteSync();
+    return const [];
+  }
+  file
+    ..createSync(recursive: true)
+    ..writeAsStringSync(jsonEncode({"PRESENTOR_STUDIO": jsonEncode(settings)}));
+  return ["--dart-define-from-file=${file.path}"];
+}
