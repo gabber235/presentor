@@ -102,6 +102,7 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     sketch: sketch?.path,
     rehearsals: talk?.rehearsals,
     studioFile: talk?.studioFile,
+    libraryFile: folder.libraryFile,
     output: asked.command == DeckCommand.film
         ? (asked.output == null
               ? "${out.path}/$deck-${asked.themes.single}.mp4"

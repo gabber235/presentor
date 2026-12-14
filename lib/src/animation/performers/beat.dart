@@ -8,17 +8,19 @@ typedef BeatBody = Choreographer Function(Duration time);
 /// Beat blocks from an animation script.
 extension BeatExtension on AnimationRef {
   /// The beat [name]: [body], given the beat's length, plays for exactly
-  /// that long. See [Beat].
+  /// that long, hitting the sound kind [sound], if any. See [Beat].
   ///
   /// ```dart
   /// yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
+  /// yield* ref.beat("swoosh", 600.ms, (time) => card.x(1, time), sound: Sounds.whoosh);
   /// ```
   BeatPerformerFactory beat(
     String name,
     Duration length,
     BeatBody body, {
     Map<String, double> marks = const {},
-  }) => Beat(name, length, body, marks: marks).generate(this);
+    SoundHit? sound,
+  }) => Beat(name, length, body, marks: marks, sound: sound).generate(this);
 }
 
 /// A named stretch of time: [body], given the beat's length, plays for
@@ -46,6 +48,13 @@ extension BeatExtension on AnimationRef {
 /// share plays at the mark's new time, the speed never jumps, and nothing
 /// in [body] needs to change.
 ///
+/// [sound] names a sound kind the beat hits ([SoundKind]): at its start,
+/// a mark ([SoundKind.at]) or its end ([SoundKind.atEnd]). The beat then
+/// cues its kind at that moment ([Presentor.addCueListener]), which the
+/// studio and a film play as a pick of the kind's group in the folder's
+/// sound library ([placeClips]); presenting live stays silent. A moved
+/// mark moves its sound along.
+///
 /// A beat works anywhere a [Choreographer] does, such as in a sequence or
 /// a simulation:
 ///
@@ -54,8 +63,23 @@ extension BeatExtension on AnimationRef {
 /// ```
 class Beat extends Choreographer {
   /// Creates the beat [name] of [length] that plays [body].
-  Beat(this.name, this.length, this.body, {this.marks = const {}}) {
+  ///
+  /// Throws an [ArgumentError] for a [sound] at a mark the beat does not
+  /// have, and a [FormatException] for a kind with no name of one word.
+  Beat(this.name, this.length, this.body, {this.marks = const {}, this.sound}) {
     ScriptKey.check(name, "beat name");
+    if (sound case final sound?) {
+      SoundKind.check(sound.kind.name);
+      if (sound.mark case final mark? when !marks.containsKey(mark)) {
+        throw ArgumentError.value(
+          mark,
+          "sound",
+          'The sound ${sound.kind.name} of the beat "$name" hits the mark '
+              '"$mark", which the beat does not have; its marks are '
+              "${marks.isEmpty ? "none" : marks.keys.join(", ")}",
+        );
+      }
+    }
     for (final mark in marks.keys) {
       ScriptKey.check(mark, "mark name");
     }
@@ -95,6 +119,9 @@ class Beat extends Choreographer {
 
   /// Named moments of the beat, as a share of its length in code.
   final Map<String, double> marks;
+
+  /// The sound kind the beat hits, and where, or null.
+  final SoundHit? sound;
 
   @override
   BeatPerformerFactory generate(AnimationRef ref) =>
@@ -192,7 +219,19 @@ class _BeatSteps implements TimedPerformer {
         share: share,
       ));
     }
-    ref.animator.beginBeat(key, length: length, marks: marks);
+    final sound = beat.sound;
+    ref.animator.beginBeat(
+      key,
+      length: length,
+      marks: marks,
+      sound: sound?.kind,
+      soundAt: switch (sound) {
+        null => Duration.zero,
+        SoundHit(end: true) => length,
+        SoundHit(:final mark?) => marks[ScriptKey.mark(key, mark)]!,
+        _ => Duration.zero,
+      },
+    );
 
     final made = beat.body(length).generate(ref);
     final body = made is PerformerFactory

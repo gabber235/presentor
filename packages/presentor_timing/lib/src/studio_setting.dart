@@ -88,6 +88,10 @@ enum StudioValue {
   /// written as it is.
   label,
 
+  /// A switch, such as whether a clip is muted, stored as 0 or 1 and
+  /// written as `yes` or `no`.
+  flag,
+
   /// Any value the studio file stores, kept as it is stored: a cell whose
   /// kind depends on its row, such as the value of a setting, or a side of
   /// a conflict.
@@ -96,7 +100,7 @@ enum StudioValue {
   /// The type of a column of this kind in the studio file's schema, empty
   /// for one that holds any value.
   String get sqlType => switch (this) {
-    duration || offset => "INTEGER",
+    duration || offset || flag => "INTEGER",
     decibels => "REAL",
     json || label => "TEXT",
     raw => "",
@@ -109,6 +113,7 @@ enum StudioValue {
     decibels => value is double && value.isFinite,
     json => value is num || value is String || value is bool,
     label => value is String && value.isNotEmpty,
+    flag => value is bool,
     raw => true,
   };
 
@@ -123,6 +128,7 @@ enum StudioValue {
     json => _json(text),
     label =>
       text.isEmpty ? throw const FormatException("Write some text") : text,
+    flag => _flag(text),
     raw => _json(text),
   };
 
@@ -132,6 +138,7 @@ enum StudioValue {
     duration || offset => "${(value as Duration).inMilliseconds}ms",
     decibels => "${_number(value as double)}dB",
     json => jsonEncode(value),
+    flag => value == true ? "yes" : "no",
     label || raw => "$value",
   };
 
@@ -140,6 +147,7 @@ enum StudioValue {
     duration || offset => (value as Duration).inMilliseconds,
     decibels => value as double,
     json => jsonEncode(value),
+    flag => value == true ? 1 : 0,
     label || raw => value,
   };
 
@@ -154,7 +162,18 @@ enum StudioValue {
       _ => null,
     },
     label => stored is String && stored.isNotEmpty ? stored : null,
+    flag => switch (stored) {
+      0 => false,
+      1 => true,
+      _ => null,
+    },
     raw => stored,
+  };
+
+  static bool _flag(String text) => switch (text.trim().toLowerCase()) {
+    "yes" || "true" || "on" => true,
+    "no" || "false" || "off" => false,
+    _ => throw FormatException('"$text" is no switch; write it as yes or no'),
   };
 
   static Object? _decoded(String text) {

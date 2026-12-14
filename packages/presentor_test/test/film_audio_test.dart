@@ -389,7 +389,7 @@ void main() {
       sound: tick,
     );
     StudioCue cue(Duration at) =>
-        (key: "Launch/intro", kind: StudioKind.stage, at: at);
+        (key: "Launch/intro", kind: StudioKind.stage, at: at, sound: null);
 
     test("clips within a frame of the cues pass", () {
       expect(

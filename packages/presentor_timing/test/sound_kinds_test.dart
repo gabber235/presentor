@@ -1,0 +1,483 @@
+import "package:presentor_timing/presentor_timing.dart";
+import "package:test/test.dart";
+
+/// A made up sha256 of the audio called [name], the same for one name.
+String _hashOf(String name) => [
+  for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
+].join().padRight(64, "0").substring(0, 64);
+
+StudioSound _sound(String name, {double loudness = -18}) => StudioSound(
+  hash: _hashOf(name),
+  name: name,
+  format: "wav",
+  length: 400.ms,
+  start: 20.ms,
+  end: 300.ms,
+  loudness: loudness,
+  source: "https://kenney.nl/assets/interface-sounds",
+  license: "CC0-1.0",
+  author: "Kenney",
+);
+
+const _whoosh = SoundKind("whoosh", importance: SoundImportance.low);
+const _pop = SoundKind("pop");
+const _impact = SoundKind("impact", importance: SoundImportance.high);
+
+StudioCue _cue(String key, Duration at, SoundKind kind) =>
+    (key: key, kind: StudioKind.beat, at: at, sound: kind);
+
+final _whooshes = [
+  _sound("whoosh_a"),
+  _sound("whoosh_b", loudness: -24),
+  _sound("whoosh_c", loudness: -12),
+];
+
+SoundLibrary _library() => SoundLibrary(
+  {
+    for (final sound in [..._whooshes, _sound("pop_a"), _sound("impact_a")])
+      sound.hash: sound,
+  },
+  {
+    "whoosh": [for (final sound in _whooshes) sound.hash],
+    "pop": [_hashOf("pop_a")],
+    "impact": [_hashOf("impact_a")],
+    "tick": const [],
+  },
+);
+
+void main() {
+  group("sound kinds", () {
+    test("a kind has a name and an importance that sets its level", () {
+      expect(
+        (_whoosh.name, _whoosh.importance),
+        ("whoosh", SoundImportance.low),
+        reason: "a kind should keep the name and importance it was made with",
+      );
+      expect(
+        _pop.importance,
+        SoundImportance.normal,
+        reason: "a kind without an importance should be normal",
+      );
+      expect(
+        [for (final importance in SoundImportance.values) importance.level],
+        [-6.0, 0.0, 3.0],
+        reason: "low should be -6 dB, normal 0 dB and high +3 dB",
+      );
+      expect(
+        () => SoundKind.check("my whoosh"),
+        throwsFormatException,
+        reason: "a kind's name should be one word",
+      );
+    });
+
+    test("a kind hits a beat's start, a mark or its end", () {
+      final atMark = _whoosh.at("arrive");
+      expect(
+        (_whoosh.kind, _whoosh.mark, _whoosh.end),
+        (_whoosh, null, false),
+        reason: "a kind on its own should hit the start of its beat",
+      );
+      expect(
+        (atMark.kind, atMark.mark, atMark.end),
+        (_whoosh, "arrive", false),
+        reason: "at should hit the mark it names",
+      );
+      expect(
+        (_whoosh.atEnd.kind, _whoosh.atEnd.mark, _whoosh.atEnd.end),
+        (_whoosh, null, true),
+        reason: "atEnd should hit the end of its beat",
+      );
+    });
+  });
+
+  group("the folder library", () {
+    test(
+      "rows hold sounds by hash with loudness and credits, groups by kind",
+      () {
+        final library = _library();
+        final rows = StudioRows.of(
+          StudioLayer.none,
+        ).apply(library.writing).rows;
+        final read = SoundLibrary.of(rows);
+
+        expect(
+          read.sounds[_hashOf("whoosh_b")],
+          _sound("whoosh_b", loudness: -24),
+          reason:
+              "a library sound should keep its hash, loudness, source, license "
+              "and author through its row",
+        );
+        expect(
+          [for (final sound in read.groupOf("whoosh")) sound.name],
+          ["whoosh_a", "whoosh_b", "whoosh_c"],
+          reason: "a group should hold the sounds of its kind, by hash",
+        );
+        expect(
+          read.groupOf("rise"),
+          isEmpty,
+          reason: "a kind the library has no group for should have no sounds",
+        );
+      },
+    );
+
+    test("loudness is evened: each sound gets the gain to one level", () {
+      expect(
+        [for (final sound in _whooshes) sound.evenedGain],
+        [0.0, 6.0, -6.0],
+        reason:
+            "a sound measured at -24 LUFS should be raised 6 dB and one at "
+            "-12 LUFS lowered 6 dB, so every sound of a group sounds alike",
+      );
+    });
+
+    test("credits name every sound with its source, license and author", () {
+      final credits = _library().credits;
+      expect(
+        credits,
+        allOf(
+          contains("whoosh_b"),
+          contains("CC0-1.0"),
+          contains("Kenney"),
+          contains("https://kenney.nl/assets/interface-sounds"),
+        ),
+        reason: "CREDITS.md should be written from the library's rows",
+      );
+    });
+  });
+
+  group("picking", () {
+    test("a kind's cue plays a pick from its group at its level", () {
+      final placed = placeClips(
+        [_cue("Launch/swoosh", 1.seconds, _whoosh)],
+        const [],
+        library: _library(),
+      );
+
+      expect(placed, hasLength(1), reason: "one cue should play one pick");
+      final pick = placed.single;
+      expect(
+        _whooshes.map((sound) => sound.hash),
+        contains(pick.clip.sound!.hash),
+        reason: "the pick should be a sound of the whoosh group",
+      );
+      expect(
+        (pick.clip.track, pick.home, pick.kind),
+        (ClipTrack.pick, SoundHome.library, _whoosh),
+        reason:
+            "an automatic pick should play from the library on the pick track",
+      );
+      expect(
+        pick.level,
+        pick.clip.sound!.evenedGain + SoundImportance.low.level,
+        reason: "its level should be its evened gain plus its importance",
+      );
+    });
+
+    test("the same key always gets the same pick", () {
+      String pickOf(List<StudioCue> cues) =>
+          placeClips(cues, const [], library: _library()).last.clip.sound!.name;
+
+      final alone = pickOf([_cue("Launch/swoosh", 1.seconds, _whoosh)]);
+      expect(
+        pickOf([_cue("Launch/swoosh", 1.seconds, _whoosh)]),
+        alone,
+        reason: "the pick should be seeded by the cue's key",
+      );
+      final keys = [for (var index = 0; index < 12; index++) "S/b$index"];
+      final picks = {
+        for (final key in keys) pickOf([_cue(key, 1.seconds, _whoosh)]),
+      };
+      expect(
+        picks.length,
+        greaterThan(1),
+        reason: "different keys should spread over the group",
+      );
+    });
+
+    test("the same sound never plays twice in a row", () {
+      final cues = [
+        for (var index = 0; index < 40; index++)
+          _cue("Loop/spin#${index + 1}/whirl", 1.seconds * index, _whoosh),
+      ];
+      final names = [
+        for (final placed in placeClips(cues, const [], library: _library()))
+          placed.clip.sound!.name,
+      ];
+      for (var index = 1; index < names.length; index++) {
+        expect(
+          names[index],
+          isNot(names[index - 1]),
+          reason: "cue $index should not repeat the sound of the cue before",
+        );
+      }
+    });
+
+    test("close repeats of a kind shift pitch within 30 cents", () {
+      final placed = placeClips(
+        [
+          _cue("S/a", 1.seconds, _whoosh),
+          _cue("S/b", 1.seconds + 200.ms, _whoosh),
+          _cue("S/c", 3.seconds, _whoosh),
+          _cue("S/d", 3.seconds + 100.ms, _pop),
+        ],
+        const [],
+        library: _library(),
+      );
+      final cents = {for (final clip in placed) clip.key: clip.cents};
+
+      expect(
+        cents["S/a"],
+        0,
+        reason: "the first of a kind should play at its own pitch",
+      );
+      expect(
+        cents["S/b"],
+        allOf(isNot(0), inInclusiveRange(-30, 30)),
+        reason: "a whoosh 200 ms after another should shift by up to 30 cents",
+      );
+      expect(
+        (cents["S/c"], cents["S/d"]),
+        (0, 0),
+        reason:
+            "a repeat after more than 300 ms, and another kind close by, "
+            "should play at their own pitch",
+      );
+    });
+
+    test("importance sets the level: low -6, normal 0, high +3", () {
+      final placed = placeClips(
+        [
+          _cue("S/a", 1.seconds, _pop),
+          _cue("S/b", 2.seconds, _impact),
+          _cue(
+            "S/c",
+            3.seconds,
+            const SoundKind("pop", importance: SoundImportance.low),
+          ),
+        ],
+        const [],
+        library: _library(),
+      );
+      expect(
+        [for (final clip in placed) clip.level],
+        [0.0, 3.0, -6.0],
+        reason: "each level should be the evened gain (0 here) plus importance",
+      );
+    });
+
+    test("a pick row pins, nudges, gains and mutes a pick", () {
+      final pinned = _whooshes[2];
+      final rows = [
+        StudioClip(
+          track: ClipTrack.pick,
+          key: "S/a",
+          sound: pinned,
+          offset: -20.ms,
+          gain: -3,
+        ),
+        StudioClip(track: ClipTrack.pick, key: "S/b", muted: true),
+        StudioClip(track: ClipTrack.pick, key: "Loop/spin/whirl", gain: 2),
+      ];
+      final placed = placeClips(
+        [
+          _cue("S/a", 1.seconds, _whoosh),
+          _cue("S/b", 2.seconds, _whoosh),
+          _cue("Loop/spin#2/whirl", 5.seconds, _whoosh),
+        ],
+        rows,
+        library: _library(),
+      );
+      final byKey = {for (final clip in placed) clip.key: clip};
+
+      expect(
+        (byKey["S/a"]!.clip.sound, byKey["S/a"]!.home, byKey["S/a"]!.start),
+        (pinned, SoundHome.talk, 1.seconds - 20.ms),
+        reason:
+            "a pin should play its sound from the talk, nudged by its offset",
+      );
+      expect(
+        byKey["S/a"]!.gain,
+        -3 + pinned.evenedGain + SoundImportance.low.level,
+        reason: "the row's gain should add to the evened level and importance",
+      );
+      expect(
+        byKey.containsKey("S/b"),
+        isFalse,
+        reason: "a muted pick should stay silent",
+      );
+      expect(
+        (
+          byKey["Loop/spin#2/whirl"]!.home,
+          byKey["Loop/spin#2/whirl"]!.clip.gain,
+        ),
+        (SoundHome.library, 2.0),
+        reason:
+            "a row without a pin on a key without its round should change "
+            "every round's automatic pick",
+      );
+    });
+
+    test("a kind with no group or an empty one stays silent and is named", () {
+      final cues = [
+        _cue("S/a", 1.seconds, const SoundKind("rise")),
+        _cue("S/b", 2.seconds, const SoundKind("tick")),
+        _cue("S/c", 3.seconds, _pop),
+      ];
+      final placed = placeClips(cues, const [], library: _library());
+
+      expect(
+        [for (final clip in placed) clip.key],
+        ["S/c"],
+        reason: "a kind without sounds should play nothing",
+      );
+      expect(
+        _library().silentKindsOf(cues),
+        ["rise", "tick"],
+        reason:
+            "the kinds without a group or with an empty one should be named",
+      );
+    });
+
+    test("plain clips never play on a kind's cue", () {
+      final tick = _sound("tick");
+      final placed = placeClips(
+        [
+          _cue("S/a", 1.seconds, _pop),
+          (key: "S/a", kind: StudioKind.beat, at: 1.seconds, sound: null),
+        ],
+        [
+          StudioClip(
+            id: "tick",
+            track: ClipTrack.sound,
+            key: "S/a",
+            sound: tick,
+          ),
+        ],
+        library: _library(),
+      );
+      expect(
+        [for (final clip in placed) clip.clip.track],
+        unorderedEquals([ClipTrack.sound, ClipTrack.pick]),
+        reason:
+            "the sound clip should play once, on the beat, and the pick once",
+      );
+    });
+  });
+
+  group("the pick track", () {
+    test("a pick row's sound is auto or a pinned hash, keyed by its key", () {
+      final auto = StudioClip(track: ClipTrack.pick, key: "S/a");
+      final row = auto.toRow();
+
+      expect(
+        (auto.id, auto.sound, auto.show(ClipField.sound)),
+        ("S/a", null, StudioTable.auto),
+        reason: "a pick row without a pin should be keyed by its key and auto",
+      );
+      expect(
+        StudioClip.ofRow(row, const {}),
+        auto,
+        reason: "an automatic pick row should read back without any sound",
+      );
+      expect(
+        () => StudioClip.ofRow({...row, "track": "sound", "id": "x"}, const {}),
+        throwsFormatException,
+        reason: "only the pick track may leave its sound to the library",
+      );
+    });
+
+    test("every track can be muted, and an older row is not muted", () {
+      final tick = _sound("tick");
+      final clip = StudioClip(
+        id: "tick",
+        track: ClipTrack.sound,
+        key: "S/a",
+        sound: tick,
+      );
+      final row = clip.toRow()..remove(ClipField.muted.columnName);
+
+      expect(
+        StudioClip.ofRow(row, {tick.hash: tick}).muted,
+        isFalse,
+        reason: "a row of a file made before the muted column should play",
+      );
+      expect(
+        clip.withText(ClipField.muted, "yes", sounds: const {}).muted,
+        isTrue,
+        reason: "muted=yes should mute a clip",
+      );
+      expect(
+        placeClips(
+          [(key: "S/a", kind: StudioKind.beat, at: Duration.zero, sound: null)],
+          [clip.copyWith(muted: true)],
+        ),
+        isEmpty,
+        reason: "a muted clip should not play",
+      );
+    });
+
+    test("where a placed clip's audio lives is one property", () {
+      const folders = AudioFolders(talk: "/f/talks/a", library: "/f/sounds");
+      final placed = placeClips(
+        [_cue("S/a", 1.seconds, _pop)],
+        const [],
+        library: _library(),
+      ).single;
+      expect(
+        folders.pathOf(placed),
+        "/f/sounds/audio/${_hashOf("pop_a")}.wav",
+        reason: "an automatic pick should be found in the library's audio",
+      );
+    });
+
+    test("a pin copies the library sound and an unpin removes a plain row", () {
+      const folders = AudioFolders(talk: "/f/talks/a", library: "/f/sounds");
+      final layer = StudioLayer(Overrides.none, const [], library: _library());
+      final pin = layer.pinning("S/a", _whoosh, _whooshes[1], folders: folders);
+      final pinned = StudioRows.of(layer).apply(pin).rows.layer;
+      expect(
+        (pinned.clips.single.id, pinned.clips.single.sound),
+        ("S/a", _whooshes[1]),
+        reason: "a pin should write a pick row keyed by the cue key",
+      );
+      expect(pin.audio, {
+        _whooshes[1].hash: "/f/sounds/${_whooshes[1].file}",
+      }, reason: "a pin should copy the sound's audio from the library");
+      expect(
+        () => layer.pinning("S/a", _pop, _whooshes[0], folders: folders),
+        throwsFormatException,
+        reason: "a sound of another group should not be pinned",
+      );
+
+      final unpinned = StudioRows.of(pinned)
+          .apply(
+            pinned
+                .withLibrary(_library())
+                .pinning("S/a", _whoosh, null, folders: folders),
+          )
+          .rows
+          .layer;
+      expect(
+        unpinned.clips,
+        isEmpty,
+        reason: "an unpin should remove a row that then changes nothing",
+      );
+
+      final muted = StudioLayer(Overrides.none, [
+        pinned.clips.single.copyWith(muted: true),
+      ], library: _library());
+      expect(
+        StudioRows.of(muted)
+            .apply(muted.pinning("S/a", _whoosh, null, folders: folders))
+            .rows
+            .layer
+            .clips
+            .single
+            .sound,
+        isNull,
+        reason:
+            "an unpin should keep a muted row, its sound left to the library",
+      );
+    });
+  });
+}

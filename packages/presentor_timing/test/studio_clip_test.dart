@@ -127,9 +127,17 @@ void main() {
         reason: "a sound may play with a beat",
       );
       expect(
-        [for (final track in ClipTrack.values) track.playsOn],
-        [false, false, true],
+        {for (final track in ClipTrack.values) track.name: track.playsOn},
+        {"voice": false, "sound": false, "pick": false, "music": true},
         reason: "only music starts once and plays on across stages",
+      );
+      expect(
+        [
+          for (final track in ClipTrack.values)
+            if (track.picks) track,
+        ],
+        [ClipTrack.pick],
+        reason: "only the pick track plays with a kind's cue",
       );
     });
 
@@ -322,9 +330,19 @@ void main() {
 
       final placed = placeClips(
         [
-          (key: "Launch/fall", kind: StudioKind.stage, at: 500.ms),
-          (key: "Launch/fall/bounce#1/drop", kind: StudioKind.beat, at: 500.ms),
-          (key: "Launch/fall/bounce#2/drop", kind: StudioKind.beat, at: 800.ms),
+          (key: "Launch/fall", kind: StudioKind.stage, at: 500.ms, sound: null),
+          (
+            key: "Launch/fall/bounce#1/drop",
+            kind: StudioKind.beat,
+            at: 500.ms,
+            sound: null,
+          ),
+          (
+            key: "Launch/fall/bounce#2/drop",
+            kind: StudioKind.beat,
+            at: 800.ms,
+            sound: null,
+          ),
         ],
         [tick, second, voice, voice.copyWith(key: "Launch/fall/bounce/drop")],
       );
@@ -358,10 +376,30 @@ void main() {
 
       final placed = placeClips(
         [
-          (key: "Breath#1/in", kind: StudioKind.stage, at: 1.seconds),
-          (key: "Breath#1/out", kind: StudioKind.stage, at: 3.seconds),
-          (key: "Breath#2/in", kind: StudioKind.stage, at: 5.seconds),
-          (key: "Breath#3/in", kind: StudioKind.stage, at: 9.seconds),
+          (
+            key: "Breath#1/in",
+            kind: StudioKind.stage,
+            at: 1.seconds,
+            sound: null,
+          ),
+          (
+            key: "Breath#1/out",
+            kind: StudioKind.stage,
+            at: 3.seconds,
+            sound: null,
+          ),
+          (
+            key: "Breath#2/in",
+            kind: StudioKind.stage,
+            at: 5.seconds,
+            sound: null,
+          ),
+          (
+            key: "Breath#3/in",
+            kind: StudioKind.stage,
+            at: 9.seconds,
+            sound: null,
+          ),
         ],
         [bed],
       );
@@ -391,8 +429,18 @@ void main() {
 
       final placed = placeClips(
         [
-          (key: "Launch/intro", kind: StudioKind.stage, at: 1.seconds),
-          (key: "Launch/fall", kind: StudioKind.stage, at: 6.seconds),
+          (
+            key: "Launch/intro",
+            kind: StudioKind.stage,
+            at: 1.seconds,
+            sound: null,
+          ),
+          (
+            key: "Launch/fall",
+            kind: StudioKind.stage,
+            at: 6.seconds,
+            sound: null,
+          ),
         ],
         [first, second],
       );

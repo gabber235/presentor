@@ -50,8 +50,13 @@ class ClipMix {
   /// Where in its sound it stops.
   Duration get seekEnd => seek + plays;
 
-  /// Its gain, in decibels.
-  double get gain => placed.clip.gain;
+  /// Its gain, in decibels: its clip's and, for a pick, its level
+  /// ([PlacedClip.gain]).
+  double get gain => placed.gain;
+
+  /// How much faster than recorded it plays, for the cents of a pick
+  /// ([PlacedClip.speed]).
+  double get speed => placed.speed;
 
   /// Its gain as a linear volume, 1 at 0 dB.
   double get volume => pow(10, gain / 20).toDouble();
