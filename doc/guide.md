@@ -658,6 +658,53 @@ timeline` list the clips of each stage and beat with their start, and a
 hold a voice gives as from `voice`; `check` fails on clips whose key no
 play reaches.
 
+#### Studio mode
+
+The launcher has a studio for the video of a talk: press S while a talk is
+up in `presentor run` on a desktop, and again to leave it, presenting on
+from the stage at its playhead. The top bar holds the talk's name, play,
+the time, and a toast that names what another process changed, such as an
+agent's `presentor studio set`; the slide at the playhead sits on the left
+with an inspector of what is selected on the right, and the timeline runs
+below: a ruler and the tracks of the stages (the part a hold adds after the
+stage came to rest hatched), beats, voice (with its waveform), sounds and
+music (with the fade where the next piece takes over). The timeline is a
+`StudioTimeline`, as `presentor studio show` prints one, of the play a
+film films: stages without a hold are paced as the deck's `Autoplay`
+paces them (`show` paces them a second past their rest), so every stage
+and clip is where the film puts it.
+Clicking or dragging the ruler moves the playhead and the slide with it,
+and plays the sound under it for a moment.
+
+| Key | Action |
+| --- | --- |
+| S | Open or close the studio |
+| Space | Play from the playhead, every clip at its placed time, or stop |
+| Comma, Period | Nudge the selected stage's end, beat's end or clip by 10 ms |
+| Z, Shift Z | Undo, redo |
+| R | Record a voice take on the selected stage, or stop |
+
+Every edit writes `studio.db` at once, as the `presentor studio` commands
+do, so `presentor studio show` sees it and the open launcher plays it:
+dragging the end of a stage sets its `hold`, the end of a beat its
+`length` (for every round of a loop), and a clip its `offset`; the
+inspector sets a hold or a length by value or gives it back to the code,
+and a clip's offset, gain and cut (`in` and `out`). Undo and redo write the
+cells back. The studio plays its clips live with flutter_soloud: each clip
+of a play starts on its own sample, from its cut, at its gain, and music
+fades out as the film fades it.
+
+R records a voice take on the selected stage with the microphone (the
+launcher's macOS runner asks for it with the reason in its `Info.plist`).
+The take is a WAV, measured in Dart, added as a sound by its content into
+the talk's `audio` folder, as `clip add` does, and placed as the stage's
+voice; a stage that has a voice asks before the take replaces it, and
+undo brings the old voice back (its sound stays until a prune).
+
+Only a launcher run from a talks folder on a desktop (`presentor run`) has
+a studio: a built app and a web page have no studio file to write, so S
+does nothing there.
+
 ### Timing and rehearsals
 
 Plan the time of a talk in code, next to its notes: the whole deck with

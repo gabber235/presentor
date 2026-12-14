@@ -69,10 +69,13 @@ Map<String, List<int>> get managedRunnerFiles => {
     "${FolderTemplate.launcherFolder}/$key": base64.decode(value),
 };
 
-/// The hashes of Flutter's stock icons, which count as untouched, by their
-/// path below the root.
+/// The hashes of Flutter's stock icons and runner files, which count as
+/// untouched, by their path below the root.
 Map<String, Set<String>> get _stockRunnerIcons => {
-  for (final MapEntry(:key, :value) in runnerIcons.entries)
+  for (final MapEntry(:key, :value) in {
+    ...runnerIcons,
+    ...stockRunnerFiles,
+  }.entries)
     "${FolderTemplate.launcherFolder}/$key": {value},
 };
 
