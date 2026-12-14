@@ -29,13 +29,15 @@ void main() {
     folder.deleteSync(recursive: true);
   });
 
-  test("opens in rollback journal mode with a busy timeout", () {
+  test("opens with its rollback journal in memory and a busy timeout", () {
     final studio = store();
 
     expect(
       studio.pragma("journal_mode"),
-      "delete",
-      reason: "a studio file in git must never keep a write ahead log",
+      "memory",
+      reason:
+          "a studio file in git must never keep a write ahead log, and "
+          "no journal file that a checkout could leave behind",
     );
     expect(
       studio.pragma("busy_timeout"),
@@ -393,6 +395,30 @@ void main() {
     });
   });
 
+  test("a write never puts a journal next to the file", () async {
+    store().set(StudioKind.hold, "Intro/title", 3.seconds);
+    final reader = sqlite3.open(path, mode: OpenMode.readOnly)
+      ..execute("BEGIN")
+      ..select("SELECT * FROM holds");
+    final done = ReceivePort();
+    await Isolate.spawn(_setLater, (done.sendPort, path));
+
+    await Future<void>.delayed(300.ms);
+    final journal = File("$path-journal").existsSync();
+    reader
+      ..execute("COMMIT")
+      ..close();
+    await done.first;
+
+    expect(
+      journal,
+      isFalse,
+      reason:
+          "a journal on disk would be played into the file git checks out "
+          "in its place by the next connection that opens it",
+    );
+  });
+
   test("a failed reopen keeps the store and reports on the stream", () async {
     final studio = store()..set(StudioKind.hold, "Intro/title", 3.seconds);
     final seen = <StudioTimes>[];
@@ -476,6 +502,16 @@ Future<void> _writeLater((SendPort, String, List<int>) job) async {
     await Future<void>.delayed(20.ms);
   }
   file.closeSync();
+}
+
+/// Sets a hold through its own store on the file at the path, which waits
+/// for the reader holding its lock, then says it is done.
+void _setLater((SendPort, String) job) {
+  final (done, path) = job;
+  StudioStore.open(path)
+    ..set(StudioKind.hold, "Intro/title", 4.seconds)
+    ..close();
+  done.send(true);
 }
 
 extension on int {
