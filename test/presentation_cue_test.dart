@@ -27,6 +27,26 @@ class _Launch extends Slide {
   }
 }
 
+class _Orbit extends Slide {
+  const _Orbit();
+
+  @override
+  String get id => "Orbit";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("climb", (ref) sync* {
+      yield* ref.beat("burn", 100.ms, (time) => _height(1.0, time));
+    });
+    yield* ref.stage("coast", (ref) sync* {
+      yield* ref.beat("drift", 100.ms, (time) => _height(0.0, time));
+    });
+  }
+}
+
 void main() {
   setUp(Playthrough.forgetShared);
 
@@ -107,6 +127,35 @@ void main() {
       cues,
       contains("Launch/fall/bounce#2/drop"),
       reason: "a round that plays after the jump is played forward",
+    );
+  });
+
+  test("going back a slide drops the cues the rest held", () {
+    final presentor = Presentor(
+      signals: Signals(),
+      slides: const [_Launch(), _Orbit()],
+    );
+    addTearDown(presentor.dispose);
+    final cues = <String>[];
+    presentor
+      ..addCueListener((key, _, _) => cues.add(key))
+      ..jumpTo(const PresentationPosition(1, 0));
+    for (var time = Duration.zero; time <= 500.ms; time += 50.ms) {
+      presentor.tick(time);
+    }
+    cues.clear();
+
+    presentor
+      ..nextStage()
+      ..previousSlide(tick: false)
+      ..tick(550.ms);
+
+    expect(
+      cues,
+      isNot(contains("Orbit/coast")),
+      reason:
+          "a stage pressed while the presentation rested and left by going "
+          "back a slide before the next tick should never be told",
     );
   });
 }
