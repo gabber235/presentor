@@ -6,6 +6,7 @@ import "dart:ui" show AppExitResponse;
 
 import "package:crypto/crypto.dart";
 import "package:flutter/foundation.dart";
+import "package:flutter/gestures.dart" show kSecondaryButton;
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -52,6 +53,36 @@ const _deck = Deck(
   designSize: Size(320, 180),
 );
 
+const _whoosh = SoundKind("whoosh", importance: SoundImportance.low);
+
+class _Kinds extends Slide {
+  const _Kinds();
+
+  @override
+  String get id => "Kinds";
+
+  @override
+  Widget build(BuildContext context) => const Center(child: Text("kinds"));
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("hit", (ref) sync* {
+      yield* ref.beat(
+        "swoosh",
+        600.ms,
+        (time) => _height(1.0, time),
+        sound: _whoosh,
+      );
+    });
+  }
+}
+
+const _kindDeck = Deck(
+  title: "Kinds",
+  slides: [_Kinds()],
+  designSize: Size(320, 180),
+);
+
 /// Audio that plays nothing and remembers what it was asked to play and
 /// whose waveforms it was asked for; the sounds of [missing] do not load.
 class _Audio implements StudioAudio {
@@ -64,8 +95,8 @@ class _Audio implements StudioAudio {
     played.add(plays);
     return [
       for (final play in plays)
-        if (missing.contains(play.placed.clip.sound.hash))
-          play.placed.clip.sound,
+        if (missing.contains(play.placed.clip.sound!.hash))
+          play.placed.clip.sound!,
     ];
   }
 
@@ -75,7 +106,11 @@ class _Audio implements StudioAudio {
   final peaksAsked = <String, int>{};
 
   @override
-  Future<List<double>?> peaks(StudioSound sound, int count) async {
+  Future<List<double>?> peaks(
+    StudioSound sound,
+    SoundHome home,
+    int count,
+  ) async {
     peaksAsked.update(sound.hash, (asked) => asked + 1, ifAbsent: () => 1);
     if (missing.contains(sound.hash)) return null;
     return List.filled(count, 0.5);
@@ -175,6 +210,12 @@ class _HeldFile implements StudioFile {
   String get folder => _file.folder;
 
   @override
+  AudioFolders get folders => _file.folders;
+
+  @override
+  SoundLibrary get library => _file.library;
+
+  @override
   StudioRows get rows => _file.rows;
 
   @override
@@ -210,7 +251,9 @@ StudioSound _sound(String name, Duration length) => StudioSound(
 /// this isolate and followed by hand: [follow] reads the file again, as
 /// the owner does every frame after another process wrote it.
 class _Talk {
-  _Talk() : folder = Directory.systemTemp.createTempSync("studio_ui").path {
+  _Talk({bool library = false})
+    : folder = Directory.systemTemp.createTempSync("studio_ui").path {
+    if (library) _writeLibrary();
     StudioStore.create(db)
       ..apply(
         StudioChange([
@@ -232,7 +275,46 @@ class _Talk {
         ]),
       )
       ..close();
-    files = StudioFiles({"launch": db}, background: false, every: null);
+    files = StudioFiles(
+      {"launch": db},
+      library: libraryFile,
+      background: false,
+      every: null,
+    );
+  }
+
+  /// The folder's sound library, beside the talk: a whoosh group of two
+  /// tones, their audio in `sounds/audio`.
+  String get libraryFile => "$folder/sounds/${SoundLibrary.file}";
+
+  /// The whoosh sounds of the library, once written.
+  final whooshes = <StudioSound>[];
+
+  void _writeLibrary() {
+    final sounds = Directory("$folder/sounds")..createSync(recursive: true);
+    final edits = <RowEdit>[];
+    final audio = <String, String>{};
+    for (final (name, hertz) in [("whoosh_a", 300), ("whoosh_b", 500)]) {
+      final made = File("$folder/$name.wav")
+        ..writeAsBytesSync(
+          wavOf([
+            for (var i = 0; i < 9600; i++)
+              (sin(2 * pi * hertz * i / 48000) * 8000).round(),
+          ], rate: 48000),
+        );
+      final sound = made
+          .measuredWav(name: name)
+          .withCredits(source: "own", license: "CC0-1.0", author: "test");
+      whooshes.add(sound);
+      edits.addAll([
+        RowEdit.sound(sound.hash, sound),
+        RowEdit.group("whoosh", sound.hash),
+      ]);
+      audio[sound.hash] = made.path;
+    }
+    StudioStore.create(libraryFile, schema: StudioSchema.library)
+      ..apply(StudioChange(edits, audio: audio), folder: sounds.path)
+      ..close();
   }
 
   final String folder;
@@ -282,10 +364,14 @@ class _Talk {
   }
 }
 
-Future<StudioController> _open(WidgetTester tester, _Talk talk) async {
+Future<StudioController> _open(
+  WidgetTester tester,
+  _Talk talk, {
+  Deck deck = _deck,
+}) async {
   await tester.pumpWidget(
     TalkApp(
-      deck: _deck,
+      deck: deck,
       themeMemory: ThemeModeMemory.none,
       studio: TalkStudio(talk.layer, openSession: talk.session),
     ),
@@ -299,7 +385,8 @@ Future<StudioController> _open(WidgetTester tester, _Talk talk) async {
 
 /// [cues] on a clock that starts at [start].
 List<StudioCue> _from(List<StudioCue> cues, Duration start) => [
-  for (final (:key, :kind, :at) in cues) (key: key, kind: kind, at: at - start),
+  for (final (:key, :kind, :at, :sound) in cues)
+    (key: key, kind: kind, at: at - start, sound: sound),
 ];
 
 void main() {
@@ -360,6 +447,77 @@ void main() {
     );
   });
 
+  testWidgets("a tile from a kind shows its kind and a menu swaps it", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    final studio = await _open(tester, kinds, deck: _kindDeck);
+    const key = "Kinds/hit/swoosh";
+
+    final pick = studio.timeline.clips.singleWhere(
+      (placed) => placed.clip.track == ClipTrack.pick,
+    );
+    expect(
+      find.byTooltip("whoosh: ${pick.clip.sound!.name}"),
+      findsOneWidget,
+      reason: "the tile of an automatic pick should name its kind and sound",
+    );
+
+    final other = kinds.whooshes.firstWhere(
+      (sound) => sound.hash != pick.clip.sound!.hash,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey("clip:$key:$key")),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey("pick:${other.hash}")));
+    await tester.pumpAndSettle();
+    kinds.follow();
+    await tester.pump();
+
+    final pinned = kinds.read().clips.singleWhere(
+      (clip) => clip.track == ClipTrack.pick,
+    );
+    expect(
+      (pinned.track, pinned.id, pinned.sound?.hash),
+      (ClipTrack.pick, key, other.hash),
+      reason: "the menu should pin the other sound of the group in studio.db",
+    );
+    expect(
+      File("${kinds.folder}/${other.file}").existsSync(),
+      isTrue,
+      reason: "a pin should copy the library sound into the talk",
+    );
+    expect(
+      studio.timeline.clips
+          .singleWhere((placed) => placed.clip.track == ClipTrack.pick)
+          .clip
+          .sound!
+          .hash,
+      other.hash,
+      reason: "the timeline should play the pinned sound",
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey("clip:$key:$key")),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("pick:auto")));
+    await tester.pumpAndSettle();
+    kinds.follow();
+    await tester.pump();
+    expect(
+      kinds.read().clips.where((clip) => clip.track == ClipTrack.pick),
+      isEmpty,
+      reason: "going back to the automatic pick should remove the pin row",
+    );
+  });
+
   testWidgets("S opens and closes studio mode", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -416,10 +574,7 @@ void main() {
           "the web follows no file, so it never opens a session that writes",
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    final phone = studioSessionOf(
-      talk.folder,
-      () => talk.files.writerOf("launch"),
-    );
+    final phone = studioSessionOf(() => talk.files.writerOf("launch"));
     debugDefaultTargetPlatformOverride = null;
     expect(
       phone,
@@ -443,9 +598,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: filmed.build)));
     final presentor =
         tester.widget<PresentationData>(find.byType(PresentationData)).presentor
-          ..addCueListener(
-            (key, kind, at) => cues.add((key: key, kind: kind, at: at)),
-          );
+          ..addCueListener(cues.add);
     await tester.pump();
     final frame = (1000 / 60).ms;
     final start = presentor.elapsed;
@@ -772,19 +925,19 @@ void main() {
       (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
     );
     expect(voice, hasLength(1), reason: "the take is the orbit's voice");
-    final file = File("${talk.folder}/${voice.single.sound.file}");
+    final file = File("${talk.folder}/${voice.single.sound!.file}");
     expect(
       file.existsSync(),
       isTrue,
       reason: "the take is copied into the talk's audio folder",
     );
     expect(
-      voice.single.sound.hash,
+      voice.single.sound!.hash,
       file.sha256Hex,
       reason: "the take's sound is named by its content",
     );
     expect(
-      voice.single.sound.length,
+      voice.single.sound!.length,
       500.ms,
       reason: "24000 samples at 48 kHz are half a second",
     );
@@ -1056,7 +1209,7 @@ void main() {
     var there = false;
     final loads = <String>[];
     final sounds = SoundLoads<String>(
-      "/talk",
+      const AudioFolders(talk: "/talk", library: "/sounds"),
       load: (path) async {
         loads.add(path);
         if (path.contains(talk.tick.hash) && !there) {
@@ -1068,27 +1221,27 @@ void main() {
     );
 
     expect(
-      await sounds.of(talk.voice),
+      await sounds.of(talk.voice, SoundHome.talk),
       isNull,
       reason: "a sound whose file is missing does not load",
     );
     expect(
-      await sounds.of(talk.tick),
+      await sounds.of(talk.tick, SoundHome.talk),
       isNull,
       reason: "a sound whose file does not load is left out",
     );
     there = true;
     expect(
-      await sounds.of(talk.voice),
+      await sounds.of(talk.voice, SoundHome.talk),
       "/talk/${talk.voice.file}",
       reason: "a sound loads once its file is there",
     );
     expect(
-      await sounds.of(talk.tick),
+      await sounds.of(talk.tick, SoundHome.talk),
       "/talk/${talk.tick.file}",
       reason: "a sound that failed to load is loaded again",
     );
-    await sounds.of(talk.tick);
+    await sounds.of(talk.tick, SoundHome.talk);
     expect(
       loads.where((path) => path.contains(talk.tick.hash)),
       hasLength(2),

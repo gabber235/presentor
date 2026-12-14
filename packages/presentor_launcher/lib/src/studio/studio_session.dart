@@ -76,6 +76,13 @@ abstract interface class StudioFile {
   /// The folder of the talk, where its `studio.db` and `audio` folder are.
   String get folder;
 
+  /// Where the audio of the talk and of the folder's sound library is.
+  AudioFolders get folders;
+
+  /// The folder's sound library as it was last read: the groups the kinds
+  /// a play hits pick from.
+  SoundLibrary get library;
+
   /// The rows the file held when it was last told of, those that do not
   /// read too: what the studio shows an edit on until the file gives its
   /// rows back.
@@ -145,16 +152,17 @@ final class StudioFileFailed extends StudioFileEvent {
 }
 
 /// The sounds of a talk, loaded once each by their hash with [load] from
-/// the file a sound names in the talk's folder. A sound whose file is not
+/// the file a sound names in the folder of its home, the talk's or the
+/// sound library's ([AudioFolders]). A sound whose file is not
 /// there ([exists]) or does not load is left out and loaded again the next
 /// time it is asked for, so a missing or unpulled file mutes only its own
 /// clips until it is there.
 class SoundLoads<T extends Object> {
-  /// Loads the sounds of the talk in [folder] with [load], once each.
-  SoundLoads(this.folder, {required this.load, required this.exists});
+  /// Loads the sounds in [folders] with [load], once each.
+  SoundLoads(this.folders, {required this.load, required this.exists});
 
-  /// The talk's folder, which holds its `audio` folder.
-  final String folder;
+  /// The folders of the talk and of the sound library.
+  final AudioFolders folders;
 
   /// Loads the audio file at a path.
   final Future<T> Function(String path) load;
@@ -168,10 +176,11 @@ class SoundLoads<T extends Object> {
   /// Every sound loaded so far.
   Iterable<T> get loaded => _loaded.values;
 
-  /// [sound] loaded, or null when its file is not there or does not load.
-  Future<T?> of(StudioSound sound) async {
+  /// [sound], whose audio lives in [home], loaded, or null when its file is
+  /// not there or does not load.
+  Future<T?> of(StudioSound sound, SoundHome home) async {
     if (_loaded[sound.hash] case final source?) return source;
-    final path = "$folder/${sound.file}";
+    final path = folders.fileOf(sound, home);
     if (!exists(path)) return null;
     return _loading[sound.hash] ??= _loadOnce(sound.hash, path);
   }
@@ -206,9 +215,10 @@ abstract interface class StudioAudio {
   /// Stops every clip.
   Future<void> stop();
 
-  /// The peaks of the sound [sound] in [count] parts, each from 0 to 1, to
-  /// draw its waveform, or null when it cannot be read.
-  Future<List<double>?> peaks(StudioSound sound, int count);
+  /// The peaks of the sound [sound], whose audio lives in [home], in
+  /// [count] parts, each from 0 to 1, to draw its waveform, or null when it
+  /// cannot be read.
+  Future<List<double>?> peaks(StudioSound sound, SoundHome home, int count);
 
   /// Lets go of the audio device and every loaded sound.
   Future<void> dispose();
@@ -243,7 +253,11 @@ class SilentStudioAudio implements StudioAudio {
   Future<void> stop() async {}
 
   @override
-  Future<List<double>?> peaks(StudioSound sound, int count) async => null;
+  Future<List<double>?> peaks(
+    StudioSound sound,
+    SoundHome home,
+    int count,
+  ) async => null;
 
   @override
   Future<void> dispose() async {}

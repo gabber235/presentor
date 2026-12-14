@@ -398,7 +398,7 @@ class _Inspector extends StatelessWidget {
             : null,
       ),
       const SizedBox(height: 16),
-      _Fact("Voice", voice?.sound.name ?? "none"),
+      _Fact("Voice", voice?.sound?.name ?? "none"),
       const SizedBox(height: 8),
       _ChromeButton(
         key: const ValueKey("inspector_record"),
@@ -436,7 +436,7 @@ class _Inspector extends StatelessWidget {
     if (clip == null) return const [];
     return [
       _Heading("${_title(clip.track.name)} clip", clip.id),
-      _Fact("Sound", clip.sound.name),
+      _Fact("Sound", clip.sound?.name ?? StudioTable.auto),
       _Fact("On", clip.key),
       _ClipField(
         key: const ValueKey("inspector_offset"),
@@ -578,7 +578,7 @@ class _ClipField extends StatelessWidget {
         _ => null,
       },
       onSubmit: (text) => onSet(
-        clip.withText(field, text, sounds: {clip.sound.hash: clip.sound}),
+        clip.withText(field, text, sounds: {?clip.sound?.hash: ?clip.sound}),
       ),
       onReset: set && field.fallback == null
           ? () => onSet(clip.withValues({field: null}))
@@ -708,7 +708,7 @@ class _ReplaceDialog extends StatelessWidget {
               Text("Replace the voice?", style: 17.0.chrome(weight: 650)),
               const SizedBox(height: 10),
               Text(
-                "$stage has the voice ${voice.sound.name}. A new take takes "
+                "$stage has the voice ${voice.sound!.name}. A new take takes "
                 "its place; its sound stays in the studio until a prune, "
                 "and undo brings it back.",
                 style: 14.0.chrome(color: ChromeColors.muted),
@@ -775,14 +775,17 @@ class _KeyHints extends StatelessWidget {
 enum _Track {
   stages("Stages", 40),
   beats("Beats", 26),
-  voice("Voice", 44),
-  sounds("Sounds", 26),
-  music("Music", 26);
+  voice("Voice", 44, {ClipTrack.voice}),
+  sounds("Sounds", 26, {ClipTrack.sound, ClipTrack.pick}),
+  music("Music", 26, {ClipTrack.music});
 
-  const _Track(this.label, this.height);
+  const _Track(this.label, this.height, [this.clips = const {}]);
 
   final String label;
   final double height;
+
+  /// The clip tracks whose clips it shows.
+  final Set<ClipTrack> clips;
 }
 
 class _TimelineView extends StatefulWidget {
@@ -846,11 +849,13 @@ class _TimelineViewState extends State<_TimelineView> {
   /// The waveform of [sound], read once; one that cannot be read yet, such
   /// as audio not pulled, is read again on a later build, as playback
   /// loads it again, so it shows once its file is there.
-  Future<List<double>?> _peaksOf(StudioSound sound) => _peaks[sound.hash] ??=
-      _studio.session.audio.peaks(sound, 400).then((peaks) {
-        if (peaks == null) _peaks.remove(sound.hash);
-        return peaks;
-      });
+  Future<List<double>?> _peaksOf(PlacedClip placed) =>
+      _peaks[placed.clip.sound!.hash] ??= _studio.session.audio
+          .peaks(placed.clip.sound!, placed.home, 400)
+          .then((peaks) {
+            if (peaks == null) _peaks.remove(placed.clip.sound!.hash);
+            return peaks;
+          });
 
   @override
   Widget build(BuildContext context) {
@@ -896,12 +901,7 @@ class _TimelineViewState extends State<_TimelineView> {
               ],
               _Track.voice || _Track.sounds || _Track.music => [
                 for (final placed in _studio.timeline.clips)
-                  if (placed.clip.track.name ==
-                          switch (track) {
-                            _Track.voice => "voice",
-                            _Track.sounds => "sound",
-                            _ => "music",
-                          } &&
+                  if (track.clips.contains(placed.clip.track) &&
                       seen(placed.start, placed.end))
                     _clipBlock(placed, track),
               ],
@@ -1006,6 +1006,52 @@ class _TimelineViewState extends State<_TimelineView> {
     );
   }
 
+  /// The menu of the pick [placed], at [at]: every sound of its kind's
+  /// group to pin it to, and the automatic pick.
+  Future<void> _pickMenu(PlacedClip placed, Offset at) async {
+    final kind = placed.kind!;
+    final pinned = placed.home == SoundHome.talk;
+    final chosen = await showMenu<({StudioSound? sound})>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        PopupMenuItem(
+          key: const ValueKey("pick:auto"),
+          value: (sound: null),
+          child: Text(
+            pinned ? "Automatic pick" : "Automatic pick (now)",
+            style: 13.0.chrome(),
+          ),
+        ),
+        for (final sound in _studio.layer.library.groupOf(kind.name))
+          PopupMenuItem(
+            key: ValueKey("pick:${sound.hash}"),
+            value: (sound: sound),
+            child: Text(
+              sound.hash == placed.clip.sound?.hash && pinned
+                  ? "${sound.name} (pinned)"
+                  : sound.name,
+              style: 13.0.chrome(),
+            ),
+          ),
+      ],
+    );
+    if (!mounted || chosen == null) return;
+    _studio.pin(placed.key, chosen.sound);
+  }
+
+  /// The row of the studio file [placed] plays: a pick the library chose
+  /// has none yet, so a nudge writes one that leaves its sound to the
+  /// library.
+  StudioClip _rowOf(PlacedClip placed) {
+    final clip = placed.clip;
+    if (!clip.track.picks) return clip;
+    return _studio.layer.clips
+            .where((row) => row.track == clip.track && row.id == clip.id)
+            .firstOrNull ??
+        clip.unpinned;
+  }
+
   Widget _clipBlock(PlacedClip placed, _Track track) {
     final clip = placed.clip;
     final selected = _studio.selected == SelectedClip(clip.id);
@@ -1018,17 +1064,27 @@ class _TimelineViewState extends State<_TimelineView> {
       selected: selected,
       moves: true,
       onTap: () => _studio.select(SelectedClip(clip.id)),
-      onEnd: (dx) =>
-          _studio.setClip(clip.copyWith(offset: clip.offset + _span(dx))),
+      onMenu: placed.kind == null
+          ? null
+          : (at) => unawaited(_pickMenu(placed, at)),
+      onEnd: (dx) => _studio.setClip(
+        _rowOf(placed).copyWith(offset: clip.offset + _span(dx)),
+      ),
       builder: (width) => switch (track) {
         _Track.voice => _VoiceBody(
           clip: clip,
-          peaks: _peaksOf(clip.sound),
+          peaks: _peaksOf(placed),
           selected: selected,
         ),
-        _Track.sounds => _SoundTick(selected: selected, name: clip.id),
+        _Track.sounds => _SoundTick(
+          selected: selected,
+          name: switch (placed.kind) {
+            final kind? => "${kind.name}: ${clip.sound!.name}",
+            null => clip.id,
+          },
+        ),
         _ => _MusicBar(
-          name: clip.sound.name,
+          name: clip.sound!.name,
           fade: placed.fadeAt == null
               ? null
               : (placed.fadeAt! - placed.start).inMicroseconds /
@@ -1041,7 +1097,8 @@ class _TimelineViewState extends State<_TimelineView> {
 }
 
 /// A block on a track at [left], [width] wide, that drags: by its right
-/// edge, or when it [moves] by its body, telling [onEnd] how far.
+/// edge, or when it [moves] by its body, telling [onEnd] how far; a
+/// secondary tap opens its menu ([onMenu]) where it has one.
 class _TimedBlock extends StatefulWidget {
   const _TimedBlock({
     required this.left,
@@ -1050,6 +1107,7 @@ class _TimedBlock extends StatefulWidget {
     required this.onTap,
     required this.onEnd,
     required this.builder,
+    this.onMenu,
     this.moves = false,
     super.key,
   });
@@ -1059,6 +1117,7 @@ class _TimedBlock extends StatefulWidget {
   final bool selected;
   final bool moves;
   final VoidCallback onTap;
+  final ValueChanged<Offset>? onMenu;
   final ValueChanged<double> onEnd;
   final Widget Function(double width) builder;
 
@@ -1090,6 +1149,9 @@ class _TimedBlockState extends State<_TimedBlock> {
       child: GestureDetector(
         dragStartBehavior: DragStartBehavior.down,
         onTap: widget.onTap,
+        onSecondaryTapUp: widget.onMenu == null
+            ? null
+            : (details) => widget.onMenu!(details.globalPosition),
         onHorizontalDragStart: widget.moves ? (_) => widget.onTap() : null,
         onHorizontalDragUpdate: widget.moves ? _update : null,
         onHorizontalDragEnd: widget.moves ? _end : null,
@@ -1249,7 +1311,7 @@ class _VoiceBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final length = max(1, clip.sound.length.inMicroseconds);
+    final length = max(1, clip.sound!.length.inMicroseconds);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0xFF1E8C6E).withValues(alpha: 0.35),
@@ -1272,7 +1334,7 @@ class _VoiceBody extends StatelessWidget {
             child: Align(
               alignment: Alignment.topLeft,
               child: Text(
-                clip.sound.name,
+                clip.sound!.name,
                 maxLines: 1,
                 overflow: TextOverflow.clip,
                 style: 11.0.chrome(weight: 550),

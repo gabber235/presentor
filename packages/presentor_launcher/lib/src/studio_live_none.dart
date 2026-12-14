@@ -6,4 +6,5 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 Map<String, TalkStudio> followStudios(
   Map<String, String> files, {
   Map<String, StudioLayer> start = const {},
+  String? library,
 }) => const {};
