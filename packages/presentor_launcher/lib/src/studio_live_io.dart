@@ -34,24 +34,30 @@ import "package:presentor_studio/presentor_studio.dart";
 /// once it appears; the first edit of a session makes it, or brings an older
 /// one up to date. A file the store cannot read, such as one of a newer schema,
 /// is told once in the log with its fix, and opened again only once it changes.
+/// The folder's sound library in [library], when given, is followed the same
+/// way, for the studio's picks.
 Map<String, TalkStudio> followStudios(
   Map<String, String> files, {
   Map<String, StudioLayer> start = const {},
-}) => StudioFiles(files, start: start).followed;
+  String? library,
+}) => StudioFiles(files, start: start, library: library).followed;
 
 /// The owner of the studio files of the talks the launcher shows, as
 /// [followStudios] describes it.
 class StudioFiles {
   /// Follows [files], by talk id, each showing its layer in [start], and
   /// writing onto the rows of it ([StudioRows.of]), until its file is read,
-  /// looking every [every]; in a background isolate unless [background] is
-  /// false, and then only when told to ([look]) with no [every].
+  /// and the folder's sound [library] file when given, looking every
+  /// [every]; in a background isolate unless [background] is false, and
+  /// then only when told to ([look]) with no [every].
   StudioFiles(
     Map<String, String> files, {
     Map<String, StudioLayer> start = const {},
+    String? library,
     bool background = true,
     Duration? every = const Duration(milliseconds: 16),
   }) : _files = files,
+       _libraryFolder = library == null ? null : File(library).parent.path,
        _rows = {
          for (final id in files.keys)
            id: StudioRows.of(start[id] ?? StudioLayer.none),
@@ -65,6 +71,7 @@ class StudioFiles {
       final owner = _Owner(
         files,
         (message) => scheduleMicrotask(() => _receive(message)),
+        library: library,
       );
       _owner = owner;
       _post = (message) => scheduleMicrotask(() => owner.handle(message));
@@ -78,12 +85,15 @@ class StudioFiles {
       Isolate.spawn(_run, (
         port.sendPort,
         files,
+        library,
         every ?? 16.ms,
       )).then((isolate) => _isolate = isolate),
     );
   }
 
   final Map<String, String> _files;
+  final String? _libraryFolder;
+  SoundLibrary _library = SoundLibrary.none;
   final Map<String, StudioRows> _rows;
   late final Map<String, ValueNotifier<StudioLayer>> _live;
   final _writers = <int, _Writer>{};
@@ -99,17 +109,17 @@ class StudioFiles {
   /// where the launcher may write ([studioSessionOf]).
   Map<String, TalkStudio> get followed => {
     for (final MapEntry(key: id, value: live) in _live.entries)
-      id: TalkStudio(
-        live,
-        openSession: studioSessionOf(_folderOf(id), () => writerOf(id)),
-      ),
+      id: TalkStudio(live, openSession: studioSessionOf(() => writerOf(id))),
   };
 
   /// Opens a writer of the file of [id] for one studio session.
   StudioFile writerOf(String id) {
     final number = _made++;
+    final folder = _folderOf(id);
     return _writers[number] = _Writer(
-      _folderOf(id),
+      folder,
+      folders: AudioFolders(talk: folder, library: _libraryFolder ?? folder),
+      library: () => _library,
       talk: id,
       number: number,
       send: _send,
@@ -170,6 +180,11 @@ class StudioFiles {
         }
       case _Happened(:final by?, :final event):
         _writers[by]?.tell(event);
+      case _LibraryRead(:final library):
+        _library = library;
+        for (final writer in [..._writers.values]) {
+          writer.tell(StudioFileRead(_rows[writer.talk]!));
+        }
       case _Broken(:final id, :final error):
         debugPrint("studio: $id: $error");
       case _Measured(:final by, :final asked, :final sound):
@@ -207,28 +222,38 @@ class StudioFiles {
 
 /// The background isolate: sends its port, then runs the owner of every
 /// file, looking at them every frame and taking the edits sent to it.
-void _run((SendPort, Map<String, String>, Duration) job) {
-  final (out, files, every) = job;
+void _run((SendPort, Map<String, String>, String?, Duration) job) {
+  final (out, files, library, every) = job;
   final port = ReceivePort();
   out.send(port.sendPort);
-  final owner = _Owner(files, out.send);
+  final owner = _Owner(files, out.send, library: library);
   port.listen((message) => owner.handle(message! as _ToOwner));
   owner.look();
   Timer.periodic(every, (_) => owner.look());
 }
 
-/// The one store of each talk's file, which reads it and writes it.
+/// The one store of each talk's file, which reads it and writes it, and
+/// the store of the folder's sound library, which it only reads.
 class _Owner {
-  _Owner(Map<String, String> files, this.send)
+  _Owner(Map<String, String> files, this.send, {String? library})
     : _paths = files,
       _stores = {
         for (final MapEntry(key: id, value: path) in files.entries)
           id: StudioStore.open(path),
-      } {
+      },
+      _library = library == null
+          ? null
+          : StudioStore.open(library, schema: StudioSchema.library) {
     for (final MapEntry(key: id, value: store) in _stores.entries) {
       if (store.error case final error?) send(_Broken(id, error.message));
     }
+    if (_library?.error case final error?) {
+      send(_Broken(SoundLibrary.file, error.message));
+    }
   }
+
+  final StudioStore? _library;
+  SoundLibrary _sentLibrary = SoundLibrary.none;
 
   final Map<String, String> _paths;
   final Map<String, StudioStore> _stores;
@@ -253,6 +278,24 @@ class _Owner {
       _sent[id] = rows;
       send(_Happened(id, StudioFileRead(rows)));
     }
+    _lookAtLibrary();
+  }
+
+  void _lookAtLibrary() {
+    final store = _library;
+    if (store == null) return;
+    try {
+      store.refresh();
+    } on StudioFileException catch (error) {
+      send(_Broken(SoundLibrary.file, error.message));
+    } on Object catch (error) {
+      send(_Broken(SoundLibrary.file, "$error"));
+    }
+    if (store.error != null) return;
+    final library = store.library;
+    if (library == _sentLibrary) return;
+    _sentLibrary = library;
+    send(_LibraryRead(library));
   }
 
   /// Writes a change sent to it, or measures a take, and sends back what
@@ -304,6 +347,7 @@ class _Owner {
     for (final store in _stores.values) {
       store.close();
     }
+    _library?.close();
   }
 }
 
@@ -313,17 +357,28 @@ class _Owner {
 class _Writer implements StudioFile {
   _Writer(
     this.folder, {
+    required this.folders,
+    required SoundLibrary Function() library,
     required this.talk,
     required this.number,
     required void Function(_ToOwner message) send,
     required StudioRows Function() rows,
     required void Function() closed,
   }) : _send = send,
+       _library = library,
        _rows = rows,
        _closed = closed;
 
   @override
   final String folder;
+
+  @override
+  final AudioFolders folders;
+
+  final SoundLibrary Function() _library;
+
+  @override
+  SoundLibrary get library => _library();
 
   /// The talk's id.
   final String talk;
@@ -444,6 +499,13 @@ final class _Happened extends _FromOwner {
   final String id;
   final StudioFileEvent event;
   final int? by;
+}
+
+/// The folder's sound library now reads as [library].
+final class _LibraryRead extends _FromOwner {
+  const _LibraryRead(this.library);
+
+  final SoundLibrary library;
 }
 
 /// The file of [id] cannot be read, for [error].

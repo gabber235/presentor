@@ -83,7 +83,7 @@ class StudioController extends ChangeNotifier {
     required this.session,
     PresentationPosition start = PresentationPosition.start,
   }) : _file = session.file.rows,
-       _layer = session.file.rows.layer {
+       _layer = session.file.rows.layer.withLibrary(session.file.library) {
     _build();
     _playhead = timeline.stageOf(start.slide, start.stage)?.start ?? .zero;
     _events = session.file.events.listen(_onFile);
@@ -197,8 +197,8 @@ class StudioController extends ChangeNotifier {
       case StudioFileRead(:final rows):
         final change = _file.layer.changeTo(rows.layer);
         _file = rows;
-        if (change.isEmpty) return;
         _show();
+        if (change.isEmpty) return;
         _say(describeChange(change));
       case StudioFileWrote(:final applied):
         if (_pending.isEmpty) return;
@@ -250,7 +250,10 @@ class StudioController extends ChangeNotifier {
   /// timeline is built again only when that layer changed, so an own edit
   /// that is written as it was sent costs one build, not two.
   void _show() {
-    final layer = _pending.fold(_file, _written).layer;
+    final layer = _pending
+        .fold(_file, _written)
+        .layer
+        .withLibrary(session.file.library);
     if (layer != _layer) {
       _layer = layer;
       _build();
@@ -301,7 +304,7 @@ class StudioController extends ChangeNotifier {
     _unplayable.removeWhere(
       (hash) =>
           !silent.contains(hash) &&
-          mix.any((play) => play.placed.clip.sound.hash == hash),
+          mix.any((play) => play.placed.clip.sound?.hash == hash),
     );
     final fresh = [
       for (final sound in missing)
@@ -540,7 +543,7 @@ class StudioController extends ChangeNotifier {
     final applied = await _edit(
       StudioChange(
         [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound.hash: path},
+        audio: {clip.sound!.hash: path},
       ),
     );
     if (applied == null) {
@@ -581,6 +584,33 @@ class StudioController extends ChangeNotifier {
     while (_pending.isNotEmpty) {
       await _pending.last.done.future;
     }
+  }
+
+  /// Pins the pick of the cue of [key] to [sound] of its kind's group, or
+  /// leaves it to the library again where [sound] is null
+  /// ([StudioLayerPins.pinning]); a key whose beat hits no kind, or a
+  /// sound of another group, is said as the error and not written.
+  void pin(String key, StudioSound? sound) {
+    final kind = _timeline.stages
+        .expand((stage) => stage.beats)
+        .where((beat) => beat.key == key)
+        .firstOrNull
+        ?.sound;
+    if (kind == null) {
+      _error = "$key hits no sound kind";
+      _notify();
+      return;
+    }
+    final StudioChange change;
+    try {
+      change = _layer.pinning(key, kind, sound, folders: session.file.folders);
+    } on FormatException catch (error) {
+      _error = error.message;
+      _notify();
+      return;
+    }
+    if (change.isEmpty) return;
+    _edit(change);
   }
 
   StudioClip? _clip(String id) =>

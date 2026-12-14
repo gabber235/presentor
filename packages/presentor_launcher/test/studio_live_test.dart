@@ -353,6 +353,7 @@ void main() {
     Map<String, TalkStudio> follow(
       Map<String, String> files, {
       Map<String, StudioLayer> start = const {},
+      String? library,
     }) {
       followed = [...files.keys];
       return {

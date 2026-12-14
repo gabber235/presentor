@@ -8,15 +8,12 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:record/record.dart";
 
-/// How to open the studio session of the talk in [folder], whose file
-/// [writer] writes: one plays through SoLoud and records with the system's
+/// How to open the studio session of the talk whose file [writer] writes:
+/// one plays the audio of its folders ([StudioFile.folders]) through SoLoud and records with the system's
 /// microphone. Only a launcher on a desktop, run from a talks folder, opens
 /// one; on any other platform, or without a writer, this gives null, so
 /// nothing writes.
-StudioSession Function()? studioSessionOf(
-  String folder,
-  StudioFile Function()? writer,
-) {
+StudioSession Function()? studioSessionOf(StudioFile Function()? writer) {
   final desktop = switch (defaultTargetPlatform) {
     TargetPlatform.macOS ||
     TargetPlatform.linux ||
@@ -24,25 +21,28 @@ StudioSession Function()? studioSessionOf(
     _ => false,
   };
   if (!desktop || writer == null) return null;
-  return () => StudioSession(
-    file: writer(),
-    audio: SoloudStudioAudio(folder),
-    recorder: MicrophoneRecorder(),
-  );
+  return () {
+    final file = writer();
+    return StudioSession(
+      file: file,
+      audio: SoloudStudioAudio(file.folders),
+      recorder: MicrophoneRecorder(),
+    );
+  };
 }
 
 /// Plays the studio's clips with SoLoud: every clip of one play is
 /// started paused, delayed by its own number of samples and unpaused with
 /// the others as one group, so each starts on its exact sample.
 class SoloudStudioAudio implements StudioAudio {
-  /// Plays the audio files of the talk in [folder].
-  SoloudStudioAudio(this.folder);
+  /// Plays the audio files in [folders], the talk's and the library's.
+  SoloudStudioAudio(this.folders);
 
-  /// The talk's folder, which holds its `audio` folder.
-  final String folder;
+  /// The folders of the talk and of the sound library.
+  final AudioFolders folders;
 
   late final _sources = SoundLoads<AudioSource>(
-    folder,
+    folders,
     load: (path) async {
       await _init();
       return _soloud.loadFile(path);
@@ -65,11 +65,12 @@ class SoloudStudioAudio implements StudioAudio {
     final generation = ++_generation;
     await _init();
     final sources = await Future.wait([
-      for (final play in plays) _sources.of(play.placed.clip.sound),
+      for (final play in plays)
+        _sources.of(play.placed.clip.sound!, play.placed.home),
     ]);
     final missing = {
       for (final (index, play) in plays.indexed)
-        if (sources[index] == null) play.placed.clip.sound,
+        if (sources[index] == null) play.placed.clip.sound!,
     }.toList();
     if (generation != _generation) return missing;
     _stopNow();
@@ -84,9 +85,10 @@ class SoloudStudioAudio implements StudioAudio {
         volume: play.volume * (fade?.from ?? 1),
       );
       _soloud
+        ..setRelativePlaySpeed(handle, play.speed)
         ..seek(handle, play.seek)
         ..setDelaySamples(handle, play.delayIn(rate))
-        ..scheduleStop(handle, play.delay + play.plays);
+        ..scheduleStop(handle, play.delay + play.plays * (1 / play.speed));
       _playing.add(handle);
       if (fade != null) {
         _fades.add(
@@ -127,12 +129,17 @@ class SoloudStudioAudio implements StudioAudio {
   }
 
   @override
-  Future<List<double>?> peaks(StudioSound sound, int count) async {
-    if (!File("$folder/${sound.file}").existsSync()) return null;
+  Future<List<double>?> peaks(
+    StudioSound sound,
+    SoundHome home,
+    int count,
+  ) async {
+    final path = folders.fileOf(sound, home);
+    if (!File(path).existsSync()) return null;
     try {
       await _init();
       final samples = await _soloud.readSamplesFromFile(
-        "$folder/${sound.file}",
+        path,
         count,
         average: true,
       );

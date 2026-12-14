@@ -57,7 +57,8 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
 /// [talks] titled [title], or with [talk] the app of that one talk
 /// ([TalkApp]), titled as the talk. Only the talks it shows follow their
 /// studio file in [folders] with [follow], over the layer a build carries
-/// in [built], and only those may open a studio session that writes it.
+/// in [built], and only those may open a studio session that writes it;
+/// with [talksRoot] the studio follows the folder's sound library too.
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
 ({Widget app, String title}) launcherOf(
@@ -70,6 +71,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   Map<String, TalkStudio> Function(
         Map<String, String> files, {
         Map<String, StudioLayer> start,
+        String? library,
       })
       follow =
       followStudios,
@@ -82,10 +84,14 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
     );
   }
   final ids = talk.isEmpty ? talks.keys : [talk];
-  final followed = follow({
-    for (final id in ids)
-      if (folders[id] case final folder?) id: "$folder/studio.db",
-  }, start: built);
+  final followed = follow(
+    {
+      for (final id in ids)
+        if (folders[id] case final folder?) id: "$folder/studio.db",
+    },
+    start: built,
+    library: talksRoot == null ? null : libraryIn(talksRoot),
+  );
   final recorded = withRehearsals({
     for (final id in ids) id: talks[id]!.withStudio(built[id]),
   }, folders);
@@ -105,6 +111,11 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   final deck = recorded[talk]!;
   return (app: TalkApp(deck: deck, studio: followed[talk]), title: deck.title);
 }
+
+/// The sound library file of the talks folder at [root], whose groups the
+/// kinds a talk hits pick from in the studio.
+String libraryIn(String root) =>
+    "$root/${SoundLibrary.folder}/${SoundLibrary.file}";
 
 /// The studio layer of each talk in [define], the `PRESENTOR_STUDIO`
 /// define `presentor build` and `presentor run` pass: per talk id, its
