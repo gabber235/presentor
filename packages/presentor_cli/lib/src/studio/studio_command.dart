@@ -577,19 +577,10 @@ extension on _StudioCommand {
       _refuse(error);
       return;
     }
-    final target = File(p.join(folder, clip.sound.file));
-    final copied = !target.existsSync();
-    if (copied) {
-      target.parent.createSync(recursive: true);
-      source.copySync(target.path);
-    }
     final replaced = clips[clip.id];
     final store = _writable(talk);
     try {
-      store.putClips([clip], sounds: [clip.sound]);
-    } on Object {
-      if (copied) target.deleteSync();
-      rethrow;
+      store.addClip(clip, source: source, folder: folder);
     } finally {
       store.close();
     }
