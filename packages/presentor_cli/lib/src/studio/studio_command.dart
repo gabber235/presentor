@@ -19,7 +19,7 @@ import "package:presentor_studio/presentor_studio.dart";
 StudioKind studioSet(String db, StudioKeys keys, String key, String duration) {
   final kind = keys.kindOf(key);
   final value = parseMoment(duration);
-  final store = StudioStore.open(db);
+  final store = StudioStore.create(db);
   try {
     store.set(kind, key, value);
   } finally {
