@@ -2,8 +2,10 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/studio/studio_command.dart";
+import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_git.dart";
 import "package:presentor_cli/src/studio/studio_keys.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:test/test.dart";
 
@@ -122,5 +124,25 @@ void main() {
       addTearDown(store.close);
       expect(store.times, StudioTimes.none, reason: "no rows should be left");
     });
+  });
+
+  test("reading a talk's studio file never writes it", () {
+    final folder = Directory.systemTemp.createTempSync("studio_read");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final talk = Talk(WorkspacePackage("talk", folder.path), "deck");
+    final db = File(studioFileOf(talk))..writeAsBytesSync(const []);
+
+    expect(
+      readStudio(talk),
+      StudioTimes.none,
+      reason: "an empty file, such as one git just made, has no times yet",
+    );
+    expect(
+      db.lengthSync(),
+      0,
+      reason:
+          "doctor, generate and deck should never write a schema into a "
+          "file git may still be writing",
+    );
   });
 }

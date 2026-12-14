@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:io";
 
 import "package:presentor_studio/src/file_identity.dart";
 import "package:presentor_studio/src/studio_key.dart";
@@ -20,13 +21,47 @@ import "package:sqlite3/sqlite3.dart";
 /// every write the store looks too, so a write never lands in a file git
 /// already replaced. [changes] looks every frame.
 class StudioStore {
-  /// Opens the studio file at [path], making it when it is not there, and
-  /// brings its schema to [schemaVersion].
+  /// Follows the studio file at [path]: reads it when it is there and
+  /// whole, and never makes or migrates it.
   ///
-  /// Throws a [StateError] for a file of a newer schema than this store
-  /// knows.
+  /// While no whole file is at [path] (none yet, or one git is halfway
+  /// writing), [times] stays [StudioTimes.none] and the store looks again
+  /// on the next [refresh]. Throws a [StateError] for a file of another
+  /// schema than [schemaVersion].
   StudioStore.open(this.path) {
-    _open();
+    _connect();
+  }
+
+  /// Opens the studio file at [path] to write it, making it when no file is
+  /// there and bringing an older schema to [schemaVersion]: what the first
+  /// `presentor studio set` of a talk does. Only this makes or migrates a
+  /// file; every later look at it, after another process replaced it, only
+  /// reads.
+  ///
+  /// Throws a [StateError] for a file of a newer schema, and when a file is
+  /// there that is not whole within [replaceWait], such as one git is
+  /// writing.
+  StudioStore.create(this.path) {
+    if (FileIdentity.of(path) == null) {
+      final db = sqlite3.open(path);
+      try {
+        _setUp(db);
+        db.select("PRAGMA journal_mode = DELETE");
+        _migrate(db);
+      } finally {
+        db.close();
+      }
+    } else {
+      _waitForWhole();
+      final db = sqlite3.open(path, mode: OpenMode.readWrite);
+      try {
+        _setUp(db);
+        _migrate(db);
+      } finally {
+        db.close();
+      }
+    }
+    _connect();
   }
 
   /// The name of a talk's studio file, in the talk's folder.
@@ -37,6 +72,10 @@ class StudioStore {
 
   /// How long a connection waits for another writer before it fails.
   static const busyTimeout = Duration(seconds: 5);
+
+  /// How long a write waits for a whole file at [path] when there is none,
+  /// such as while git checks out another one, before it fails.
+  static const replaceWait = Duration(seconds: 2);
 
   /// The statements that bring a file from each version to the next: the
   /// first from 0 to 1, and so on. A new kind of row is a new table in a
@@ -56,8 +95,9 @@ class StudioStore {
   /// The path of the file.
   final String path;
 
-  late Database _db;
+  Database? _db;
   FileIdentity? _identity;
+  FileIdentity? _failed;
   int _dataVersion = 0;
   StudioTimes _times = StudioTimes.none;
   final _watchers = <Timer>{};
@@ -65,19 +105,87 @@ class StudioStore {
   /// The timings in the file as last read.
   StudioTimes get times => _times;
 
-  void _open() {
-    final db = sqlite3.open(path);
+  static void _setUp(Database db) {
+    db.execute("PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}");
+  }
+
+  /// Opens the whole file at [path] read write, without making or
+  /// migrating it, and reads it; keeps the open connection and what it read
+  /// when there is no whole file, or when opening fails, which it throws.
+  void _connect() {
+    final identity = FileIdentity.of(path);
+    if (identity == null || !isWhole(path)) return;
+    final db = sqlite3.open(path, mode: OpenMode.readWrite);
     try {
-      db
-        ..execute("PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}")
-        ..select("PRAGMA journal_mode = DELETE");
-      _migrate(db);
+      _setUp(db);
+      final found = db.userVersion;
+      if (found != schemaVersion) {
+        throw StateError(
+          found > schemaVersion
+              ? "The studio file $path has schema $found, newer than "
+                    "$schemaVersion, which this Presentor knows; upgrade "
+                    "Presentor to open it."
+              : "The studio file $path has schema $found, older than "
+                    "$schemaVersion; run presentor studio set on it once to "
+                    "bring it up to date.",
+        );
+      }
+      final times = _readFrom(db);
+      _db?.close();
+      _db = db;
+      _times = times;
+      _identity = identity;
+      _failed = null;
+      _dataVersion = _versionOf(db);
     } on Object {
       db.close();
+      _failed = identity;
       rethrow;
     }
-    _db = db;
-    _read();
+  }
+
+  /// Whether the file at [path] is a whole SQLite file: its header is there
+  /// and it is as long as the header says, so no one is halfway writing it,
+  /// as git is while it checks a file out.
+  static bool isWhole(String path) {
+    final RandomAccessFile file;
+    try {
+      file = File(path).openSync();
+    } on FileSystemException {
+      return false;
+    }
+    try {
+      final length = file.lengthSync();
+      if (length < 100) return false;
+      final header = file.readSync(100);
+      if (header.length < 100) return false;
+      for (var index = 0; index < _magic.length; index++) {
+        if (header[index] != _magic.codeUnitAt(index)) return false;
+      }
+      final size = header[16] << 8 | header[17];
+      final pageSize = size == 1 ? 65536 : size;
+      final pages =
+          header[28] << 24 | header[29] << 16 | header[30] << 8 | header[31];
+      return pageSize >= 512 && pages > 0 && length >= pageSize * pages;
+    } finally {
+      file.closeSync();
+    }
+  }
+
+  static const _magic = "SQLite format 3\u0000";
+
+  void _waitForWhole() {
+    final deadline = DateTime.now().add(replaceWait);
+    while (FileIdentity.of(path) == null || !isWhole(path)) {
+      if (DateTime.now().isAfter(deadline)) {
+        throw StateError(
+          "No whole studio file is at $path (it is missing or another "
+          "process, such as a git checkout, is writing it); nothing was "
+          "written. Try again once it is back.",
+        );
+      }
+      sleep(const Duration(milliseconds: 10));
+    }
   }
 
   static void _migrate(Database db) {
@@ -103,24 +211,32 @@ class StudioStore {
     }
   }
 
-  void _read() {
-    _identity = FileIdentity.of(path);
-    _dataVersion = _db.select("PRAGMA data_version").first.values.first! as int;
+  static int _versionOf(Database db) =>
+      db.select("PRAGMA data_version").first.values.first! as int;
+
+  static StudioTimes _readFrom(Database db) {
     Map<String, Duration> rows(StudioKind kind) => {
-      for (final row in _db.select("SELECT key, ms FROM ${kind.table}"))
+      for (final row in db.select("SELECT key, ms FROM ${kind.table}"))
         row["key"] as String: Duration(milliseconds: row["ms"] as int),
     };
-    _times = StudioTimes(
+    return StudioTimes(
       holds: rows(StudioKind.hold),
       beats: rows(StudioKind.beat),
       marks: rows(StudioKind.mark),
     );
   }
 
+  void _read() {
+    final db = _db!;
+    _identity = FileIdentity.of(path);
+    _dataVersion = _versionOf(db);
+    _times = _readFrom(db);
+  }
+
   /// The value of the pragma [name] on the open connection, such as
   /// `journal_mode`.
   Object? pragma(String name) =>
-      _db.select("PRAGMA $name").firstOrNull?.values.first;
+      _db?.select("PRAGMA $name").firstOrNull?.values.first;
 
   /// Sets the timing of [kind] for [key] to [value].
   ///
@@ -149,45 +265,56 @@ class StudioStore {
 
   /// Runs [sql] with [parameters] on the file as it is now, and returns how
   /// many rows it changed. A file replaced since the last look is opened
-  /// first; one replaced between that look and the write is opened and
-  /// written again, since SQLite refuses to write a moved file.
+  /// first, and one being replaced is waited for ([replaceWait]); one
+  /// replaced between that look and the write is opened and written again,
+  /// since SQLite refuses to write a moved file. A write never makes a file.
   int _write(String sql, List<Object?> parameters) {
-    refresh();
-    try {
-      _db.execute(sql, parameters);
-    } on SqliteException catch (error) {
-      if (error.extendedResultCode != _readonlyMoved) rethrow;
-      _reopen();
-      _db.execute(sql, parameters);
+    for (var attempt = 0; ; attempt++) {
+      final db = _current();
+      try {
+        db.execute(sql, parameters);
+      } on SqliteException catch (error) {
+        if (error.extendedResultCode != _readonlyMoved || attempt > 2) rethrow;
+        continue;
+      }
+      final changed = db.updatedRows;
+      _read();
+      return changed;
     }
-    final changed = _db.updatedRows;
-    _read();
-    return changed;
+  }
+
+  /// The connection to the whole file at [path] as it is now, after waiting
+  /// for one ([replaceWait]).
+  Database _current() {
+    _waitForWhole();
+    if (FileIdentity.of(path) != _identity || _db == null) {
+      _failed = null;
+      _connect();
+    }
+    return _db ?? (throw StateError("No whole studio file is at $path."));
   }
 
   /// SQLITE_READONLY_DBMOVED: the file was renamed or deleted under the
   /// connection.
   static const _readonlyMoved = 1032;
 
-  void _reopen() {
-    _db.close();
-    _open();
-  }
-
   /// Looks once whether the file was written or replaced since it was last
   /// read, and reads it again if so; returns whether [times] changed.
   ///
-  /// While no file is at [path], such as halfway through a git checkout,
-  /// it keeps what it read last.
+  /// While no whole file is at [path], such as halfway through a git
+  /// checkout, it keeps what it read last and looks again next time. A file
+  /// it cannot open, such as one of a newer schema, throws a [StateError]
+  /// once; the store keeps what it read last and tries again when that file
+  /// changes.
   bool refresh() {
     final before = _times;
     final identity = FileIdentity.of(path);
-    if (identity == null) return false;
-    if (identity != _identity) {
-      _reopen();
+    if (identity == null || identity == _failed) return false;
+    final db = _db;
+    if (identity != _identity || db == null) {
+      _connect();
     } else {
-      final version = _db.select("PRAGMA data_version").first.values.first;
-      if (version == _dataVersion) return false;
+      if (_versionOf(db) == _dataVersion) return false;
       _read();
     }
     return _times != before;
@@ -205,7 +332,12 @@ class StudioStore {
       onListen: () {
         last = _times;
         timer = Timer.periodic(every, (_) {
-          refresh();
+          try {
+            refresh();
+          } on Object catch (error, stack) {
+            controller.addError(error, stack);
+            return;
+          }
           if (_times == last) return;
           last = _times;
           controller.add(last);
@@ -226,6 +358,7 @@ class StudioStore {
       timer.cancel();
     }
     _watchers.clear();
-    _db.close();
+    _db?.close();
+    _db = null;
   }
 }

@@ -216,7 +216,7 @@ void main() {
     test("names a missing or stale studio timings file", () {
       makeFolder();
       final talk = TalksFolder.read(root.path).talks.single;
-      StudioStore.open(p.join(talk.package.path, StudioStore.file))
+      StudioStore.create(p.join(talk.package.path, StudioStore.file))
         ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 6))
         ..close();
 
