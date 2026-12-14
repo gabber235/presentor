@@ -15,7 +15,7 @@ extension StudioAudioFile on File {
   String get sha256Hex => sha256.convert(readAsBytesSync()).toString();
 
   /// The sound of this WAV file, measured in Dart: its [sha256Hex], its
-  /// length, and where it is louder than [StudioSounding.threshold], in
+  /// length, and where it is louder than -50 dB of full scale, in
   /// whole milliseconds as the studio file keeps them, called [name].
   ///
   /// Reads integer PCM of 8, 16, 24 or 32 bits and 32 bit float. Throws a
@@ -35,12 +35,9 @@ extension StudioAudioFile on File {
   }
 }
 
-/// Where a sound counts as sounding.
-abstract final class StudioSounding {
-  /// The level below which audio counts as silent: -50 dB of full scale,
-  /// as the command line's measure through ffmpeg.
-  static final threshold = pow(10, -50 / 20).toDouble();
-}
+/// The level below which audio counts as silent: -50 dB of full scale,
+/// as the command line's measure through ffmpeg.
+final _silence = pow(10, -50 / 20).toDouble();
 
 /// Writes the studio's audio into a talk's folder and places it.
 extension StudioClipAdding on StudioStore {
@@ -173,9 +170,9 @@ class _Wav {
         8 => (data.getUint8(at) - 128) / 128,
         16 => data.getInt16(at, Endian.little) / 32768,
         24 =>
-          ((data.getUint8(at) |
+          (data.getUint8(at) |
                   data.getUint8(at + 1) << 8 |
-                  data.getInt8(at + 2) << 16)) /
+                  data.getInt8(at + 2) << 16) /
               8388608,
         _ => data.getInt32(at, Endian.little) / 2147483648,
       };
@@ -185,11 +182,10 @@ class _Wav {
   }
 
   ({Duration start, Duration end})? sounding() {
-    final threshold = StudioSounding.threshold;
     int? first;
     var last = -1;
     for (var frame = 0; frame < frames; frame++) {
-      if (_level(frame) <= threshold) continue;
+      if (_level(frame) <= _silence) continue;
       first ??= frame;
       last = frame;
     }
