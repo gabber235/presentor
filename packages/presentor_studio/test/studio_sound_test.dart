@@ -107,7 +107,7 @@ void main() {
     store.apply(
       StudioChange(
         [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound.hash: source.path},
+        audio: {clip.sound!.hash: source.path},
       ),
       folder: folder.path,
     );
@@ -123,7 +123,7 @@ void main() {
     store.apply(
       StudioChange(
         [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound.hash: source.path},
+        audio: {clip.sound!.hash: source.path},
       ),
       folder: folder.path,
     );
@@ -149,7 +149,7 @@ void main() {
       () => store.apply(
         StudioChange(
           [RowEdit.clip(clip.id, clip)],
-          audio: {clip.sound.hash: source.path},
+          audio: {clip.sound!.hash: source.path},
         ),
         folder: folder.path,
       ),

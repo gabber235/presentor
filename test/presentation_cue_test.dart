@@ -54,7 +54,7 @@ void main() {
     final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
     addTearDown(presentor.dispose);
     final cues = <(String, Duration)>[];
-    presentor.addCueListener((key, _, at) => cues.add((key, at)));
+    presentor.addCueListener((cue) => cues.add((cue.key, cue.at)));
 
     for (var time = Duration.zero; time <= 500.ms; time += 50.ms) {
       presentor.tick(time);
@@ -106,7 +106,7 @@ void main() {
     addTearDown(presentor.dispose);
     final cues = <String>[];
     presentor
-      ..addCueListener((key, _, _) => cues.add(key))
+      ..addCueListener((cue) => cues.add(cue.key))
       ..tick(Duration.zero)
       ..jumpTo(const PresentationPosition(0, 1));
     for (var time = 50.ms; time <= 500.ms; time += 50.ms) {
@@ -138,7 +138,7 @@ void main() {
     addTearDown(presentor.dispose);
     final cues = <String>[];
     presentor
-      ..addCueListener((key, _, _) => cues.add(key))
+      ..addCueListener((cue) => cues.add(cue.key))
       ..jumpTo(const PresentationPosition(1, 0));
     for (var time = Duration.zero; time <= 500.ms; time += 50.ms) {
       presentor.tick(time);

@@ -598,11 +598,17 @@ extension on _StudioCommand {
     }
   }
 
-  String _describe(StudioClip clip) =>
-      "${clip.track.name} clip ${clip.id} on ${clip.key}: ${clip.sound.name} "
-      "from ${clip.from.inMilliseconds}ms to ${clip.to.inMilliseconds}ms, "
-      "${clip.offset.inMilliseconds}ms after its key, "
-      "${clip.show(ClipField.gain)}";
+  String _describe(StudioClip clip) => switch (clip.sound) {
+    null =>
+      "${clip.track.name} clip ${clip.id} on ${clip.key}: the library's "
+          "pick, ${clip.offset.inMilliseconds}ms after its key, "
+          "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
+    final sound =>
+      "${clip.track.name} clip ${clip.id} on ${clip.key}: ${sound.name} "
+          "from ${clip.from.inMilliseconds}ms to ${clip.to.inMilliseconds}ms, "
+          "${clip.offset.inMilliseconds}ms after its key, "
+          "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
+  };
 
   Future<StudioKeys?> _keys(String id) async {
     final out = await _timeline([id]);
@@ -660,14 +666,14 @@ extension on _StudioCommand {
         replaced = clips[clip.id];
         return StudioChange(
           [RowEdit.clip(clip.id, clip)],
-          audio: {clip.sound.hash: source.path},
+          audio: {sound.hash: source.path},
         );
       },
       said: (applied) => [
         if (applied.wroteClip(clip.id))
           "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
-              "${replaced == null ? "" : " (it played ${replaced!.sound.name})"}, "
-              "audio ${clip.sound.file}.",
+              "${replaced?.sound == null ? "" : " (it played ${replaced!.sound!.name})"}, "
+              "audio ${measured.file}.",
       ],
     );
   }

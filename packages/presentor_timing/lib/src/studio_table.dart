@@ -84,8 +84,11 @@ enum SettingField with StudioColumn {
   };
 }
 
-/// The columns of the sounds table: one row per audio file of the talk,
-/// keyed by the sha256 of its bytes, with what was measured of it.
+/// The columns of the sounds table: one row per audio file of the talk or
+/// of the folder's sound library, keyed by the sha256 of its bytes, with
+/// what was measured of it and, for a sound of the library, where it is
+/// from. A talk's copy of a library sound, such as one a pin plays, keeps
+/// all of it.
 enum SoundField with StudioColumn {
   /// The sha256 of the audio, in lowercase hex: the sound's id, the same
   /// for the same audio in every branch and every talk.
@@ -105,13 +108,27 @@ enum SoundField with StudioColumn {
   start("start_ms", "start", StudioValue.duration, fallback: Duration.zero),
 
   /// Where it stops sounding: its silence at the end starts.
-  end("end_ms", "end", StudioValue.duration);
+  end("end_ms", "end", StudioValue.duration),
+
+  /// How loud it is where it sounds, in LUFS of short term loudness, as
+  /// measured when it was added; nothing for a sound measured before.
+  loudness("loudness_lufs", "loudness", StudioValue.decibels, optional: true),
+
+  /// Where it is from, such as the page of the pack it came in.
+  source("source", "source", StudioValue.label, optional: true),
+
+  /// Its license, such as `CC0-1.0`.
+  license("license", "license", StudioValue.label, optional: true),
+
+  /// Who made it.
+  author("author", "author", StudioValue.label, optional: true);
 
   const SoundField(
     this.columnName,
     this.word,
     this.kind, {
     this.isKey = false,
+    this.optional = false,
     this.fallback,
   });
 
@@ -128,7 +145,7 @@ enum SoundField with StudioColumn {
   final bool isKey;
 
   @override
-  bool get optional => false;
+  final bool optional;
 
   @override
   final Object? fallback;
@@ -149,8 +166,15 @@ enum ClipField with StudioColumn {
   /// The track ([StudioClip.track]), written as `voice`, `sound` or `music`.
   track("track", "track", StudioValue.label),
 
-  /// The sound it plays ([StudioClip.sound]), by its hash.
-  sound("sound", "sound", StudioValue.label, references: "sounds"),
+  /// The sound it plays ([StudioClip.sound]), by its hash, or `auto` on a
+  /// track whose sound the library picks ([ClipTrack.picks]).
+  sound(
+    "sound",
+    "sound",
+    StudioValue.label,
+    optional: true,
+    references: "sounds",
+  ),
 
   /// When it starts from its key ([StudioClip.offset]), written as `120ms`
   /// or `-0.2s`.
@@ -165,7 +189,10 @@ enum ClipField with StudioColumn {
 
   /// Where it stops in its sound ([StudioClip.cutOut]), or `auto` for where
   /// its track stops a sound.
-  cutOut("out_ms", "out", StudioValue.duration, optional: true);
+  cutOut("out_ms", "out", StudioValue.duration, optional: true),
+
+  /// Whether it is muted ([StudioClip.muted]), written as `yes` or `no`.
+  muted("muted", "muted", StudioValue.flag, fallback: false);
 
   const ClipField(
     this.columnName,
@@ -194,6 +221,45 @@ enum ClipField with StudioColumn {
 
   @override
   final Object? fallback;
+
+  @override
+  final String? references;
+}
+
+/// The columns of the groups table of the folder's sound library: one row
+/// per sound of a kind's group, by the kind's name and the sound's hash.
+enum GroupField with StudioColumn {
+  /// The name of the kind whose group it is ([SoundKind.name]), such as
+  /// `whoosh`.
+  group("kind", "kind", isKey: true),
+
+  /// The sound, by its hash.
+  sound("sound", "sound", isKey: true, references: "sounds");
+
+  const GroupField(
+    this.columnName,
+    this.word, {
+    this.isKey = false,
+    this.references,
+  });
+
+  @override
+  final String columnName;
+
+  @override
+  final String word;
+
+  @override
+  StudioValue get kind => StudioValue.label;
+
+  @override
+  final bool isKey;
+
+  @override
+  bool get optional => false;
+
+  @override
+  Object? get fallback => null;
 
   @override
   final String? references;
@@ -296,12 +362,22 @@ class StudioTable<F extends StudioColumn> {
     ConflictField.values,
   );
 
+  /// The groups of the folder's sound library: which sounds are of which
+  /// kind ([GroupField]). A row has only its key, so a merge only adds and
+  /// removes rows and never conflicts.
+  static const groups = StudioTable<GroupField>("groups", GroupField.values);
+
   /// Every table of a talk's studio file, in the order a file is made.
   static const List<StudioTable> all = [settings, sounds, clips, conflicts];
 
-  /// The table called [name], or null for one no table has.
+  /// Every table of the folder's sound library file, in the order a file
+  /// is made.
+  static const List<StudioTable> library = [sounds, groups, conflicts];
+
+  /// The table called [name], of a studio file or of the sound library, or
+  /// null for one no table has.
   static StudioTable? called(String name) =>
-      all.where((table) => table.name == name).firstOrNull;
+      [...all, groups].where((table) => table.name == name).firstOrNull;
 
   /// The name of the table.
   final String name;

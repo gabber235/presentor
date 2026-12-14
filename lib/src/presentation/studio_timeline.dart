@@ -12,7 +12,9 @@ import "package:presentor/presentor.dart";
 /// voice. Each stage and beat lists the clips that play with it, placed as
 /// a film places them, each with where it starts on the talk's clock; the
 /// clips on a key no play reaches for their track ([ClipTrack.reaches])
-/// are [unreachedClips].
+/// are [unreachedClips]. A beat that hits a sound kind ([SoundHit]) lists
+/// its pick too, from the library of [StudioLayer.library]; the kinds the
+/// library has no sounds for are [silentKinds], and play nothing.
 ///
 /// Times are on the talk's clock: a slide starts where the one before it
 /// ended, a stage at the press that starts it and lasts its
@@ -27,6 +29,7 @@ class StudioTimeline {
     this.clips,
     this.unreached,
     this.unreachedClips,
+    this.silentKinds,
     this._shown,
   );
 
@@ -75,18 +78,32 @@ class StudioTimeline {
       for (final step in steps) {
         final stageStart = Animator.timeOf(slideFrame + step.startFrame);
         if (step.key case final key?) {
-          cues.add((key: key, kind: StudioKind.stage, at: stageStart));
+          cues.add((
+            key: key,
+            kind: StudioKind.stage,
+            at: stageStart,
+            sound: null,
+          ));
         }
         for (final beat in step.beats) {
           cues.add((
             key: beat.key,
             kind: StudioKind.beat,
             at: stageStart + beat.start,
+            sound: null,
           ));
+          if (beat.sound case final sound?) {
+            cues.add((
+              key: beat.key,
+              kind: StudioKind.beat,
+              at: stageStart + beat.start + beat.soundAt!,
+              sound: sound,
+            ));
+          }
         }
       }
     }
-    final placed = placeClips(cues, studio.clips);
+    final placed = placeClips(cues, studio.clips, library: studio.library);
     final byKey = <String, List<PlacedClip>>{};
     for (final clip in placed) {
       (byKey[clip.key] ??= []).add(clip);
@@ -120,6 +137,7 @@ class StudioTimeline {
                       start:
                           Animator.timeOf(frame + step.startFrame) + beat.start,
                       length: beat.length,
+                      sound: beat.sound,
                       lengthFrom: from(StudioSetting.length, beat.key),
                       marks: [
                         for (final MapEntry(key: mark, value: at)
@@ -160,6 +178,7 @@ class StudioTimeline {
         for (final clip in studio.clips)
           if (!clip.track.reaches(clip.key, reached)) clip,
       ]),
+      List.unmodifiable(studio.library.silentKindsOf(cues)),
       slides?.toSet(),
     );
   }
@@ -179,6 +198,11 @@ class StudioTimeline {
 
   /// The clips on a key no play reaches for their track.
   final List<StudioClip> unreachedClips;
+
+  /// The names of the sound kinds the play's beats hit that the library
+  /// has no sounds for, sorted: they play nothing until the library has a
+  /// group of them.
+  final List<String> silentKinds;
 
   final Set<int>? _shown;
 
@@ -225,6 +249,7 @@ class StudioTimeline {
       for (final clip in unreachedClips)
         {"id": clip.id, "key": clip.key, "track": clip.track.name},
     ],
+    "silentKinds": silentKinds,
   };
 
   /// The timeline as text, one line per slide, stage, beat, mark and clip.
@@ -237,6 +262,9 @@ class StudioTimeline {
     for (final clip in unreachedClips)
       "studio: no ${clip.track.keysWord} has the key ${clip.key} for "
           "the ${clip.track.name} clip ${clip.id}",
+    for (final kind in silentKinds)
+      "studio: the sound library has no sounds of the kind $kind, so it "
+          "plays nothing",
   ].join("\n");
 
   Iterable<TimelineSlide> get _shownSlides => switch (_shown) {
@@ -249,13 +277,15 @@ class StudioTimeline {
       other is StudioTimeline &&
       listEquals(other.slides, slides) &&
       listEquals(other.clips, clips) &&
-      listEquals(other.unreachedClips, unreachedClips);
+      listEquals(other.unreachedClips, unreachedClips) &&
+      listEquals(other.silentKinds, silentKinds);
 
   @override
   int get hashCode => Object.hash(
     Object.hashAll(slides),
     Object.hashAll(clips),
     Object.hashAll(unreachedClips),
+    Object.hashAll(silentKinds),
   );
 }
 
@@ -415,10 +445,14 @@ class TimelineBeat {
     required this.lengthFrom,
     required this.marks,
     required this.clips,
+    required this.sound,
   });
 
   /// Its key, with its rounds, such as `Launch/fall/bounce#2/drop`.
   final String key;
+
+  /// The sound kind it hits, whose pick is among its [clips], or null.
+  final SoundKind? sound;
 
   /// When it starts on the talk's clock.
   final Duration start;
@@ -443,6 +477,7 @@ class TimelineBeat {
     "startMs": start.inMilliseconds,
     "lengthMs": length.inMilliseconds,
     "lengthFrom": lengthFrom.name,
+    "sound": ?sound?.name,
     "marks": [
       for (final mark in marks)
         {
@@ -456,7 +491,7 @@ class TimelineBeat {
 
   Iterable<String> get _lines => [
     "       beat $key  start ${_seconds(start)}  length ${_seconds(length)} "
-        "(${lengthFrom.name})",
+        "(${lengthFrom.name})${sound == null ? "" : "  sound ${sound!.name}"}",
     for (final mark in marks)
       "         mark ${mark.key}  at ${_seconds(mark.at)} (${mark.atFrom.name})",
     for (final clip in clips) _clipLine(clip),
@@ -469,6 +504,7 @@ class TimelineBeat {
       other.start == start &&
       other.length == length &&
       other.lengthFrom == lengthFrom &&
+      other.sound == sound &&
       listEquals(other.marks, marks) &&
       listEquals(other.clips, clips);
 
@@ -478,6 +514,7 @@ class TimelineBeat {
     start,
     length,
     lengthFrom,
+    sound,
     Object.hashAll(marks),
     Object.hashAll(clips),
   );
@@ -495,13 +532,20 @@ Map<String, Object?> _clipJson(PlacedClip placed) {
     ...placed.toJson(),
     "inMs": clip.cutIn?.inMilliseconds,
     "outMs": clip.cutOut?.inMilliseconds,
-    "lengthMs": clip.sound.length.inMilliseconds,
+    "lengthMs": clip.sound!.length.inMilliseconds,
   };
 }
 
 String _clipLine(PlacedClip placed) {
   final clip = placed.clip;
-  return "         clip ${clip.id}  ${clip.track.name} ${clip.sound.name}  "
+  final pick = switch (placed.kind) {
+    final kind? =>
+      " (${kind.name}, ${placed.home == SoundHome.talk ? "pinned" : "picked"}"
+          "${placed.cents == 0 ? "" : ", ${placed.cents} cents"}, "
+          "level ${placed.level.toStringAsFixed(1)}dB)",
+    null => "",
+  };
+  return "         clip ${clip.id}  ${clip.track.name} ${clip.sound!.name}$pick  "
       "start ${_seconds(placed.start)}  plays "
       "${_seconds(placed.end - placed.start)}"
       "${placed.fadeAt == null ? "" : "  fades out at ${_seconds(placed.fadeAt!)}"}"

@@ -414,12 +414,12 @@ void main() {
         final [added, sound] = clips();
         final hash = File(voice).sha256Hex;
         expect(
-          (added.sound.file, added.sound.name),
+          (added.sound!.file, added.sound!.name),
           ("audio/$hash.wav", "intro"),
           reason: "the audio should be named by its sha256, its name kept",
         );
         expect(
-          audioOf(added.sound).readAsBytesSync(),
+          audioOf(added.sound!).readAsBytesSync(),
           File(voice).readAsBytesSync(),
           reason: "the audio should be copied into the talk's audio folder",
         );
@@ -429,7 +429,7 @@ void main() {
           reason: "a voice should be keyed by its stage, on the voice track",
         );
         expect(
-          (added.sound.length - 600.ms).inMilliseconds.abs(),
+          (added.sound!.length - 600.ms).inMilliseconds.abs(),
           lessThanOrEqualTo(5),
           reason: "the length should be measured from the audio",
         );
@@ -527,7 +527,7 @@ void main() {
       expect(exitCode, 64, reason: "an unknown clip should be refused");
       expect(clips(), before, reason: "a refused rm should remove nothing");
       exitCode = 0;
-      final [introVoice, tickSound] = [for (final clip in before) clip.sound];
+      final [introVoice, tickSound] = [for (final clip in before) clip.sound!];
       await studio(["clip", "rm", "intro", "Launch/intro"]);
       expect(
         [for (final clip in clips()) clip.id],
@@ -552,7 +552,7 @@ void main() {
       await studio([
         ...["clip", "add", "intro", "Launch/fall", tick, "track=sound"],
       ]);
-      final [introVoice, tickSound] = [for (final clip in clips()) clip.sound];
+      final [introVoice, tickSound] = [for (final clip in clips()) clip.sound!];
       await studio(["clip", "rm", "intro", "Launch/intro"]);
 
       final checked = await outputOf(["check", "intro"]);
@@ -666,7 +666,7 @@ void main() {
 
         expect(exitCode, 0, reason: "both voices should move one stage on");
         expect(
-          [for (final clip in clips()) (clip.key, clip.sound.name)],
+          [for (final clip in clips()) (clip.key, clip.sound!.name)],
           unorderedEquals([
             ("Launch/fall", "first"),
             ("Launch/land", "second"),
@@ -776,7 +776,7 @@ void main() {
 
         expect(exitCode, 0, reason: "a second voice should be taken");
         expect(
-          [for (final clip in clips()) (clip.id, clip.sound.name)],
+          [for (final clip in clips()) (clip.id, clip.sound!.name)],
           [("Launch/intro", "take2")],
           reason: "the stage should keep one voice, the second take",
         );
@@ -812,7 +812,7 @@ void main() {
 
       expect(exitCode, 0, reason: "both clips should be added");
       expect(
-        [for (final clip in clips()) (clip.id, clip.sound.hash)],
+        [for (final clip in clips()) (clip.id, clip.sound!.hash)],
         [("click", File(tick).sha256Hex), ("tick", File(tick).sha256Hex)],
         reason: "two clips of the same audio should play one sound",
       );

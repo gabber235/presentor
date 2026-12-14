@@ -28,7 +28,7 @@ StudioRows _rowsOf({
   ],
   StudioTable.sounds.name: [
     for (final sound in {
-      for (final clip in clips) clip.sound.hash: clip.sound,
+      for (final clip in clips) clip.sound!.hash: clip.sound!,
       for (final sound in sounds) sound.hash: sound,
     }.values)
       sound.toRow(),

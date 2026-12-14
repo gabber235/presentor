@@ -100,7 +100,10 @@ class StudioRows {
         return (row: StudioSound.ofRow(row).toRow(), why: null);
       }
       if (table.name == StudioTable.clips.name) {
-        final sound = this.sound("${row[ClipField.sound.columnName]}");
+        final sound = switch (row[ClipField.sound.columnName]) {
+          final String hash => this.sound(hash),
+          _ => null,
+        };
         return (
           row: StudioClip.ofRow(row, {?sound?.hash: ?sound}).toRow(),
           why: null,
@@ -143,7 +146,7 @@ class StudioRows {
   /// of [key] in [table] ([StudioColumn.references]), such as a clip that
   /// plays a sound.
   bool referenced(StudioTable table, List<Object?> key) => [
-    for (final other in StudioTable.all)
+    for (final other in {...StudioTable.all, ...StudioTable.library})
       for (final column in other.columns)
         if (column.references == table.name)
           for (final row in rowsOf(other)) row[column.columnName],

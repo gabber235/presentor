@@ -1,5 +1,6 @@
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
+import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_rows.dart";
 import "package:presentor_timing/src/studio_setting.dart";
@@ -76,7 +77,7 @@ class RowEdit {
     [id],
     clip?.toRow(),
     were: were,
-    brings: {if (clip != null) clip.sound.hash: clip.sound},
+    brings: {?clip?.sound?.hash: ?clip?.sound},
   );
 
   /// The edit of only the [fields] of [clip], onto the clip of its id the
@@ -99,7 +100,7 @@ class RowEdit {
       columnsOf(clip),
       were: were == null ? null : (row: columnsOf(were)),
       brings: {
-        if (fields.contains(ClipField.sound)) clip.sound.hash: clip.sound,
+        if (fields.contains(ClipField.sound)) ?clip.sound?.hash: ?clip.sound,
       },
     );
   }
@@ -107,7 +108,27 @@ class RowEdit {
   /// The edit of the sound [hash] to [sound], or its removal where [sound]
   /// is null.
   factory RowEdit.sound(String hash, StudioSound? sound, {RowWas? were}) =>
-      RowEdit(StudioTable.sounds, [hash], sound?.toRow(), were: were);
+      RowEdit(
+        StudioTable.sounds,
+        [hash],
+        sound?.toRow(),
+        were: were,
+        brings: {?sound?.hash: ?sound},
+      );
+
+  /// The edit that puts the sound [hash] in the group of the kind [kind] in
+  /// the sound library, or takes it out when [into] is false.
+  factory RowEdit.group(String kind, String hash, {bool into = true}) =>
+      RowEdit(
+        StudioTable.groups,
+        [kind, hash],
+        into
+            ? {
+                GroupField.group.columnName: kind,
+                GroupField.sound.columnName: hash,
+              }
+            : null,
+      );
 
   /// What [RowEdit.cell] of [cell] expects where the file holds [value],
   /// or no setting where [value] is null.
@@ -344,6 +365,46 @@ extension StudioLayerDiff on StudioLayer {
             RowEdit.clip(id, now[id], were: (row: before[id]?.toRow())),
       ],
       brings: {...sounds, ...after.sounds},
+    );
+  }
+}
+
+/// The pin of a pick: which sound of its kind's group a cue plays.
+extension StudioLayerPins on StudioLayer {
+  /// The change that pins the cue of [key], a hit of [kind], to [sound] of
+  /// its group in [library], copying the sound's audio from the library in
+  /// [folders] into the talk as `clip add` does; or, where [sound] is null,
+  /// leaves its sound to the library again, removing a pick row that then
+  /// changes nothing ([StudioClip.isPlain]).
+  ///
+  /// Throws a [FormatException] when [sound] is not in the group of [kind].
+  StudioChange pinning(
+    String key,
+    SoundKind kind,
+    StudioSound? sound, {
+    required AudioFolders folders,
+  }) {
+    final row = clips
+        .where((clip) => clip.track == ClipTrack.pick && clip.id == key)
+        .firstOrNull;
+    if (sound == null) {
+      if (row == null || row.sound == null) return StudioChange.nothing;
+      final unpinned = row.unpinned;
+      return StudioChange([
+        RowEdit.clip(key, unpinned.isPlain ? null : unpinned),
+      ]);
+    }
+    if (!library.groupOf(kind.name).contains(sound)) {
+      throw FormatException(
+        "${sound.name} is no sound of the ${kind.name} group",
+      );
+    }
+    final pinned =
+        row?.playing(sound) ??
+        StudioClip(track: ClipTrack.pick, key: key, sound: sound);
+    return StudioChange(
+      [RowEdit.clip(key, pinned)],
+      audio: {sound.hash: folders.fileOf(sound, SoundHome.library)},
     );
   }
 }

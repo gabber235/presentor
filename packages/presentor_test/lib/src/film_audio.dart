@@ -36,12 +36,17 @@ void checkFilmCues(
   List<StudioClip> clips, {
   required Duration length,
   required Duration tolerance,
+  SoundLibrary library = SoundLibrary.none,
 }) {
   final edge = length - tolerance;
-  final seen = placeClips([
-    for (final cue in cues)
-      if (!cue.at.isNegative && cue.at < edge) cue,
-  ], clips);
+  final seen = placeClips(
+    [
+      for (final cue in cues)
+        if (!cue.at.isNegative && cue.at < edge) cue,
+    ],
+    clips,
+    library: library,
+  );
   final placed = [
     for (final clip in mixed)
       if (clip.at < edge) clip,
@@ -82,10 +87,13 @@ void checkFilmCues(
 typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
-/// with the audio files of [folder], the talk's folder, and writes the
-/// film with its audio in its place. Each sound plays as the studio plays
-/// it ([ClipMixing.mixFrom], the one mix plan): from its trim, at its
-/// gain, placed on the sample of its start, until its end; a piece of
+/// with the audio files of [folders], the talk's folder and the folder's
+/// sound library ([AudioFolders.pathOf]), and writes the film with its
+/// audio in its place. Each sound plays as the studio plays it
+/// ([ClipMixing.mixFrom], the one mix plan): from its trim, at its gain
+/// and level ([PlacedClip.gain]), shifted by its cents ([PlacedClip.speed],
+/// resampled, so it plays shorter or longer as it plays higher or lower),
+/// placed on the sample of its start, until its end; a piece of
 /// music a later one took over fades out over [ClipTrack.handover] from
 /// where the later one starts. The audio lasts as long as the video:
 /// silence fills it, and a sound that starts before the film or ends after
@@ -98,7 +106,7 @@ typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 Future<List<FilmCut>> mixFilm(
   File film,
   List<PlacedClip> sounds, {
-  required String folder,
+  required AudioFolders folders,
   required Duration length,
 }) async {
   const rate = 48000;
@@ -113,7 +121,7 @@ Future<List<FilmCut>> mixFilm(
   }
   for (final (index, mix) in mixes.indexed) {
     final sound = mix.placed;
-    final path = "$folder/${sound.clip.sound.file}";
+    final path = folders.pathOf(sound);
     if (!File(path).existsSync()) {
       throw FileSystemException(
         "No audio file for clip ${sound.clip.id}",
@@ -136,9 +144,12 @@ Future<List<FilmCut>> mixFilm(
             "d=${_seconds(fade.length)},",
       null => "",
     };
+    final pitch = mix.speed == 1
+        ? ""
+        : "aresample=$rate,asetrate=${(rate * mix.speed).round()},";
     placed.add(
       "[$label]atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
-      "asetpts=PTS-STARTPTS,aresample=$rate,"
+      "asetpts=PTS-STARTPTS,${pitch}aresample=$rate,"
       "aformat=sample_fmts=fltp:channel_layouts=stereo,"
       "volume=${mix.gain}dB,$fade"
       "adelay=delays=${mix.delayIn(rate)}S:all=1[p$index]",

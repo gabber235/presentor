@@ -6,13 +6,16 @@
 /// holds its voice clips give ([StudioLayer]), one edit of that file
 /// ([StudioChange]) and what writing it does ([StudioRows.apply]), where clips play for the stages and beats a play
 /// starts ([placeClips]), how they mix ([ClipMix]), and short ways to
-/// write durations, such as `500.ms`.
+/// write durations, such as `500.ms`. Sound kinds a talk names in code
+/// ([SoundKind]) play picks of the folder's sound library ([SoundLibrary]).
 library;
 
 export "src/clip_mix.dart";
 export "src/durations.dart";
 export "src/overrides.dart";
 export "src/script_key.dart";
+export "src/sound_kind.dart";
+export "src/sound_library.dart";
 export "src/studio_change.dart";
 export "src/studio_clip.dart";
 export "src/studio_rows.dart";

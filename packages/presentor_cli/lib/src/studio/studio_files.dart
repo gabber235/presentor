@@ -1,6 +1,7 @@
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// The studio file of a talk, read through the store.
 extension TalkStudio on Talk {
@@ -30,4 +31,20 @@ extension TalkStudio on Talk {
     if (!StudioStore.exists(studioFile)) return;
     StudioStore.create(studioFile).close();
   }
+}
+
+/// The sound library of a talks folder, `sounds/library.db` at its root.
+extension FolderLibrary on TalksFolder {
+  /// The folder of the library, with its file, audio and credits.
+  String get libraryFolder => p.join(root, SoundLibrary.folder);
+
+  /// The path of the library's file.
+  String get libraryFile => p.join(libraryFolder, SoundLibrary.file);
+
+  /// What [read] gives of the library, read once without writing it; a
+  /// folder without a library has no sounds.
+  ///
+  /// Throws a [StudioFileException] when the file cannot be read.
+  T readLibrary<T>(T Function(StudioStore store) read) =>
+      StudioStore.read(libraryFile, read, schema: StudioSchema.library);
 }

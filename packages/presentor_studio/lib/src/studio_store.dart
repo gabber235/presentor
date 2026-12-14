@@ -6,6 +6,7 @@ import "package:meta/meta.dart";
 import "package:presentor_studio/src/file_identity.dart";
 import "package:presentor_studio/src/studio_conflict.dart";
 import "package:presentor_studio/src/studio_file_exception.dart";
+import "package:presentor_studio/src/studio_schema.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 
@@ -63,7 +64,7 @@ class StudioStore {
   /// schema than [schemaVersion] or a damaged one, never throws here: it is
   /// kept as [error], [changes] reports it, and the store opens that file
   /// again only once it changes.
-  StudioStore.open(this.path) {
+  StudioStore.open(this.path, {this.schema = StudioSchema.talk}) {
     try {
       _connect();
     } on StudioFileException catch (error) {
@@ -80,7 +81,7 @@ class StudioStore {
   /// Throws a [StudioFileException] for a file of a newer schema, a
   /// damaged one, and one that is not whole within [replaceWait], such as
   /// one git is writing.
-  StudioStore.create(this.path) {
+  StudioStore.create(this.path, {this.schema = StudioSchema.talk}) {
     final exists = FileIdentity.of(path) != null;
     if (exists) _waitForWhole();
     _guard(path, () {
@@ -90,7 +91,7 @@ class StudioStore {
       try {
         _setUp(db);
         _checkSound(path, db);
-        bringUp(db, path: path);
+        bringUp(db, path: path, schema: schema);
       } finally {
         db.close();
       }
@@ -106,8 +107,12 @@ class StudioStore {
   /// Throws a [StudioFileException] when the file cannot be read: of
   /// another schema, damaged, or with bytes that are no whole SQLite file
   /// within [replaceWait].
-  static T read<T>(String path, T Function(StudioStore store) read) {
-    final store = StudioStore.open(path);
+  static T read<T>(
+    String path,
+    T Function(StudioStore store) read, {
+    StudioSchema schema = StudioSchema.talk,
+  }) {
+    final store = StudioStore.open(path, schema: schema);
     try {
       if (store.error case final error?) throw error;
       if (FileIdentity.of(path) case final identity?
@@ -128,8 +133,9 @@ class StudioStore {
   /// The name of a talk's studio file, in the talk's folder.
   static const file = "studio.db";
 
-  /// The version of the schema this store makes and reads.
-  static const schemaVersion = 3;
+  /// The version of the schema of a talk's studio file this store makes
+  /// and reads ([StudioSchema.talk]).
+  static final schemaVersion = StudioSchema.talk.version;
 
   /// How long a connection to a studio file waits for another writer
   /// before it fails, here and in the git merge driver and clean filter.
@@ -152,8 +158,11 @@ class StudioStore {
   /// changes the data tables only by adding tables and columns, which the
   /// row merge of git takes from either side; the conflicts table is merge
   /// state, never merged ([StudioTable.conflicts]), so a step may make it
-  /// anew, as the one to 3 does. Version 1, a table per kind of timing,
-  /// never left a development checkout, so its step makes nothing.
+  /// anew, as the one to 3 does, and the one to 4 makes the clips table
+  /// anew with every row it held, since a clip's sound may now be left to
+  /// the library and SQLite cannot drop a NOT NULL. Version 1, a table per
+  /// kind of timing, never left a development checkout, so its step makes
+  /// nothing.
   static final List<void Function(Database db)> migrations = [
     (_) {},
     (db) => db
@@ -168,22 +177,56 @@ class StudioStore {
         ..execute(_creating(StudioTable.clips));
       _typeConflicts(db);
     },
+    _optionalSound,
   ];
+
+  /// Makes the clips table of [db] anew when its sound is NOT NULL, with
+  /// every row and column it holds, so a pick may leave its sound to the
+  /// library ([ClipTrack.picks]).
+  static void _optionalSound(Database db) {
+    final columns = db.select(
+      "SELECT name, \"notnull\" FROM pragma_table_info('clips')",
+    );
+    final sound = columns
+        .where((column) => column["name"] == ClipField.sound.columnName)
+        .firstOrNull;
+    if (sound == null || sound["notnull"] == 0) return;
+    final kept = [
+      for (final column in columns)
+        if (StudioTable.clips.column(column["name"] as String) != null)
+          column["name"] as String,
+    ].join(", ");
+    db
+      ..execute("ALTER TABLE clips RENAME TO clips_before")
+      ..execute(StudioTable.clips.schema)
+      ..execute("INSERT INTO clips ($kept) SELECT $kept FROM clips_before")
+      ..execute("DROP TABLE clips_before");
+  }
 
   static String _creating(StudioTable table) =>
       table.schema.replaceFirst("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ");
 
-  /// Brings [db] from its version up to [to], in one transaction.
+  /// Brings [db], a file of [schema], from its version up to [to], its
+  /// schema's version without one, in one transaction; a file it makes
+  /// takes the schema's application id.
   @visibleForTesting
-  static void migrate(Database db, {int to = schemaVersion}) {
-    if (db.userVersion >= to) return;
+  static void migrate(
+    Database db, {
+    int? to,
+    StudioSchema schema = StudioSchema.talk,
+  }) {
+    final target = to ?? schema.version;
+    if (db.userVersion >= target) return;
     db.execute("BEGIN IMMEDIATE");
     try {
-      for (var version = db.userVersion; version < to; version++) {
-        migrations[version](db);
+      if (db.userVersion == 0 && schema.applicationId != 0) {
+        db.execute("PRAGMA application_id = ${schema.applicationId}");
+      }
+      for (var version = db.userVersion; version < target; version++) {
+        schema.migrations[version](db);
       }
       db
-        ..userVersion = to
+        ..userVersion = target
         ..execute("COMMIT");
     } on Object {
       db.execute("ROLLBACK");
@@ -196,24 +239,29 @@ class StudioStore {
   /// lacks: what a write does first, and what a git merge does to each of
   /// its sides before it merges them.
   ///
-  /// Throws a [StudioFileException] for a file of a newer schema, naming it
-  /// [path].
-  static void bringUp(Database db, {required String path}) {
+  /// Throws a [StudioFileException] for a file of a newer schema, or of
+  /// another kind than [schema] ([StudioSchema.of]), naming it [path].
+  static void bringUp(
+    Database db, {
+    required String path,
+    StudioSchema schema = StudioSchema.talk,
+  }) {
     final found = db.userVersion;
-    if (found > schemaVersion) {
+    _checkKind(db, path, schema);
+    if (found > schema.version) {
       throw StudioFileException(
         path,
         StudioFileProblem.newer,
-        "schema $found, this Presentor knows $schemaVersion",
+        "schema $found, this Presentor knows ${schema.version}",
       );
     }
     try {
-      migrate(db);
+      migrate(db, schema: schema);
     } on StateError catch (error) {
       throw StudioFileException(path, StudioFileProblem.older, error.message);
     }
     final changes = [
-      for (final table in StudioTable.all)
+      for (final table in schema.tables)
         if (_columnsOf(db, table.name) case final columns)
           if (columns.isEmpty)
             _creating(table)
@@ -229,6 +277,20 @@ class StudioStore {
       db.execute("ROLLBACK");
       rethrow;
     }
+  }
+
+  /// Throws a [StudioFileException] when [db], a file that holds a
+  /// schema, is of another kind than [schema], such as a sound library
+  /// opened as a talk's studio file.
+  static void _checkKind(Database db, String path, StudioSchema schema) {
+    if (db.userVersion == 0) return;
+    final kind = StudioSchema.of(db);
+    if (kind == schema) return;
+    throw StudioFileException(
+      path,
+      StudioFileProblem.unreadable,
+      "it is a ${kind.name}, not a ${schema.name}",
+    );
   }
 
   static Set<String> _columnsOf(Database db, String table) => {
@@ -307,6 +369,9 @@ class StudioStore {
   /// The path of the file.
   final String path;
 
+  /// The kind of studio file it is: a talk's, or the sound library.
+  final StudioSchema schema;
+
   Database? _db;
   FileIdentity? _identity;
   FileIdentity? _failed;
@@ -336,6 +401,11 @@ class StudioStore {
   /// Every sound in the file as last read, by hash. A row that does not
   /// read is left out and reported ([broken]).
   Map<String, StudioSound> get sounds => _state.sounds;
+
+  /// The sound library the file holds as last read, for a file of the
+  /// library ([StudioSchema.library]): its sounds and the groups of each
+  /// kind.
+  SoundLibrary get library => SoundLibrary.of(_state.rows);
 
   /// Every clip in the file as last read, by id. A row that does not read,
   /// such as one whose sound is gone, is left out and reported ([broken]).
@@ -394,14 +464,15 @@ class StudioStore {
         try {
           _setUp(db);
           _checkSound(path, db);
+          _checkKind(db, path, schema);
           final found = db.userVersion;
-          if (found != schemaVersion) {
+          if (found != schema.version) {
             throw StudioFileException(
               path,
-              found > schemaVersion
+              found > schema.version
                   ? StudioFileProblem.newer
                   : StudioFileProblem.older,
-              "schema $found, this Presentor knows $schemaVersion",
+              "schema $found, this Presentor knows ${schema.version}",
             );
           }
           final state = _readIn(db);
@@ -636,14 +707,11 @@ class StudioStore {
     }
   }
 
-  /// The rows of the tables of settings, sounds and clips [db] holds.
+  /// The rows of every data table [db] holds, of a talk's studio file or
+  /// of the sound library ([StudioSchema]): all but the conflicts.
   static StudioRows _rowsIn(Database db) => StudioRows({
-    for (final table in <StudioTable>[
-      StudioTable.settings,
-      StudioTable.sounds,
-      StudioTable.clips,
-    ])
-      table.name: _rows(db, table),
+    for (final table in {...StudioTable.all, ...StudioTable.library})
+      if (table != StudioTable.conflicts) table.name: _rows(db, table),
   });
 
   /// Writes [change] into [db]: works out what it does on the rows [db]

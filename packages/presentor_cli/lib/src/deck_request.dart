@@ -239,6 +239,7 @@ class DeckRequest {
     this.output,
     this.rehearsals,
     this.studioFile,
+    this.libraryFile,
   });
 
   /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
@@ -481,6 +482,7 @@ class DeckRequest {
     output: json["output"] as String?,
     rehearsals: json["rehearsals"] as String?,
     studioFile: json["studioFile"] as String?,
+    libraryFile: json["libraryFile"] as String?,
   );
 
   /// What the run does.
@@ -556,8 +558,13 @@ class DeckRequest {
   /// not part of the [question] a resumed run is checked against.
   final String? studioFile;
 
+  /// The path of the talks folder's sound library, whose groups the sound
+  /// kinds of the deck pick from (`sounds/library.db`), read by the Flutter
+  /// side itself when it is there. Set by the command line front.
+  final String? libraryFile;
+
   /// This request as the run that shows [deck] with the settings of the
-  /// [studioFile] and writes into [out].
+  /// [studioFile] and the sounds of [libraryFile], and writes into [out].
   DeckRequest forRun({
     required String deck,
     required String out,
@@ -565,6 +572,7 @@ class DeckRequest {
     String? sketch,
     String? output,
     String? studioFile,
+    String? libraryFile,
   }) => DeckRequest(
     command: command,
     deck: deck,
@@ -587,6 +595,7 @@ class DeckRequest {
     output: output ?? this.output,
     rehearsals: rehearsals,
     studioFile: studioFile,
+    libraryFile: libraryFile,
   );
 
   /// Everything that decides what a run renders, as JSON: not [resume] or
@@ -622,6 +631,7 @@ class DeckRequest {
     "out": out,
     "rehearsals": rehearsals,
     "studioFile": studioFile,
+    "libraryFile": libraryFile,
   };
 
   /// Slides from 1 as numbers, lists and ranges, kept from 0; anything else

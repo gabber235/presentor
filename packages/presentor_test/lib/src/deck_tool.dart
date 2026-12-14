@@ -63,9 +63,19 @@ Future<void> runDeckRequest(
       ));
   final out = Directory(request.out!)..createSync(recursive: true);
   final file = request.studioFile;
-  final studio = file == null
-      ? StudioLayer.none
-      : StudioStore.read(file, (store) => store.layer);
+  final library = switch (request.libraryFile) {
+    final path? => StudioStore.read(
+      path,
+      (store) => store.library,
+      schema: StudioSchema.library,
+    ),
+    null => SoundLibrary.none,
+  };
+  final studio =
+      (file == null
+              ? StudioLayer.none
+              : StudioStore.read(file, (store) => store.layer))
+          .withLibrary(library);
   final report = await _DeckTool(
     tester,
     deck.withStudio(studio),
@@ -677,8 +687,7 @@ class _DeckTool {
 
     const key = ValueKey("film");
     final cues = <StudioCue>[];
-    void cue(String key, StudioKind kind, Duration at) =>
-        cues.add((key: key, kind: kind, at: at));
+    void cue(StudioCue cue) => cues.add(cue);
     late Presentor presentor;
     await withClock(Clock.fixed(Take.now), () async {
       await tester.pumpWidget(
@@ -777,10 +786,11 @@ class _DeckTool {
     checkFilmCues(
       sounds,
       [
-        for (final (:key, :kind, :at) in cues)
-          (key: key, kind: kind, at: at - start),
+        for (final (:key, :kind, :at, :sound) in cues)
+          (key: key, kind: kind, at: at - start, sound: sound),
       ],
       studio.clips,
+      library: studio.library,
       length: length,
       tolerance: frame,
     );
@@ -790,7 +800,14 @@ class _DeckTool {
             () => mixFilm(
               output,
               sounds,
-              folder: File(request.studioFile!).parent.path,
+              folders: AudioFolders(
+                talk: request.studioFile == null
+                    ? ""
+                    : File(request.studioFile!).parent.path,
+                library: request.libraryFile == null
+                    ? ""
+                    : File(request.libraryFile!).parent.path,
+              ),
               length: length,
             ),
           );
@@ -805,6 +822,7 @@ class _DeckTool {
         for (final sound in sounds)
           "  ${"${sound.start.inMilliseconds / 1000}s".padLeft(8)}  "
               "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}"
+              "${sound.kind == null ? "" : " (${sound.kind!.name} ${sound.clip.sound!.name}, ${sound.level.toStringAsFixed(1)}dB${sound.cents == 0 ? "" : ", ${sound.cents} cents"})"}"
               "${sound.fadeAt == null ? "" : ", fades out at ${sound.fadeAt!.inMilliseconds / 1000}s"}",
         for (final (:sound, :cut, :where) in audio)
           if (where == "all")

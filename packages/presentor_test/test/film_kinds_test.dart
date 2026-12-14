@@ -1,0 +1,256 @@
+import "dart:convert";
+import "dart:io";
+import "dart:math";
+import "dart:typed_data";
+
+import "package:crypto/crypto.dart";
+import "package:flutter/widgets.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_test/presentor_test.dart";
+
+final _height = Signal.constant(0.0, debugLabel: "height");
+
+abstract final class _Sounds {
+  static const pop = SoundKind("pop");
+  static const whoosh = SoundKind("whoosh", importance: SoundImportance.low);
+  static const impact = SoundKind("impact", importance: SoundImportance.high);
+}
+
+class _Hits extends Slide {
+  const _Hits();
+
+  @override
+  String get id => "Hits";
+
+  @override
+  Widget build(BuildContext context) => ConsumerBuilder(
+    builder: (context, ref) => Center(
+      child: Container(
+        width: 40,
+        height: 20 + 40 * ref.watch(_height),
+        color: const Color(0xFF3366FF),
+      ),
+    ),
+  );
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("hits", (ref) sync* {
+      yield* ref.beat(
+        "a",
+        150.ms,
+        (time) => _height(1.0, time),
+        sound: _Sounds.pop,
+      );
+      yield* ref.beat(
+        "b",
+        150.ms,
+        (time) => _height(0.0, time),
+        sound: _Sounds.pop,
+      );
+      yield* ref.waitFor(500.ms);
+      yield* ref.beat(
+        "c",
+        400.ms,
+        (time) => _height(1.0, time),
+        sound: _Sounds.whoosh,
+      );
+      yield* ref.waitFor(300.ms);
+      yield* ref.beat(
+        "d",
+        400.ms,
+        (time) => _height(0.0, time),
+        sound: _Sounds.impact,
+      );
+      yield* ref.waitFor(600.ms);
+    });
+    yield* ref.stage("after", (ref) sync* {
+      yield* ref.waitFor(300.ms);
+    });
+  }
+}
+
+/// The audio of [film] from [from] to [to], decoded to mono 48 kHz samples.
+Float64List _samples(File film, Duration from, Duration to) {
+  final result = Process.runSync("ffmpeg", [
+    ...["-hide_banner", "-loglevel", "error", "-i", film.path],
+    ...[
+      "-ss",
+      "${from.inMicroseconds / 1e6}",
+      "-t",
+      "${(to - from).inMicroseconds / 1e6}",
+    ],
+    ...["-ac", "1", "-ar", "48000", "-f", "s16le", "-"],
+  ], stdoutEncoding: null);
+  if (result.exitCode != 0) throw StateError("ffmpeg: ${result.stderr}");
+  final bytes = Uint8List.fromList(result.stdout as List<int>);
+  final view = ByteData.sublistView(bytes);
+  return Float64List.fromList([
+    for (var at = 0; at + 1 < bytes.length; at += 2)
+      view.getInt16(at, Endian.little) / 32768,
+  ]);
+}
+
+/// The frequency of a pure tone in [samples] at 48 kHz, from its rising
+/// zero crossings, each placed between its two samples.
+double _frequency(Float64List samples) {
+  final crossings = <double>[];
+  for (var index = 1; index < samples.length; index++) {
+    final (a, b) = (samples[index - 1], samples[index]);
+    if (a < 0 && b >= 0) crossings.add(index - 1 + a / (a - b));
+  }
+  return (crossings.length - 1) * 48000 / (crossings.last - crossings.first);
+}
+
+/// The level of [samples] in dB of full scale, from their mean square.
+double _level(Float64List samples) {
+  final power = samples.fold<double>(0, (sum, value) => sum + value * value);
+  return 10 * log(power / samples.length) / ln10;
+}
+
+void main() {
+  setUpAll(loadAppFonts);
+  setUp(Playthrough.forgetShared);
+
+  late Directory folder;
+  setUp(() => folder = Directory.systemTemp.createTempSync("film_kinds"));
+  tearDown(() => folder.deleteSync(recursive: true));
+
+  final deck = Deck(
+    title: "Hits",
+    slides: const [_Hits()],
+    designSize: const Size(160, 90),
+  );
+
+  /// A library at `sounds/` in [folder] with a group per kind: pop of one
+  /// 1000 Hz tone, whoosh of a 600 Hz one and impact of a 400 Hz one, each
+  /// 120 ms at the same level, so the evened gain is the same for each.
+  String library() {
+    final sounds = Directory("${folder.path}/sounds/audio")
+      ..createSync(recursive: true);
+    final path = "${folder.path}/sounds/${SoundLibrary.file}";
+    final store = StudioStore.create(path, schema: StudioSchema.library);
+    final edits = <RowEdit>[];
+    final audio = <String, String>{};
+    for (final (kind, hertz) in [
+      ("pop", 1000),
+      ("whoosh", 600),
+      ("impact", 400),
+    ]) {
+      final made = File("${folder.path}/$kind.wav");
+      final result = Process.runSync("ffmpeg", [
+        ...["-y", "-loglevel", "error", "-f", "lavfi"],
+        ...["-i", "sine=frequency=$hertz:sample_rate=48000:duration=0.12"],
+        made.path,
+      ]);
+      if (result.exitCode != 0) throw StateError("ffmpeg: ${result.stderr}");
+      final sound = made
+          .measuredWav(name: kind)
+          .withCredits(source: "own", license: "CC0-1.0", author: "test");
+      expect(
+        sha256.convert(made.readAsBytesSync()).toString(),
+        sound.hash,
+        reason: "a sound should be named by its audio",
+      );
+      edits.addAll([
+        RowEdit.sound(sound.hash, sound),
+        RowEdit.group(kind, sound.hash),
+      ]);
+      audio[sound.hash] = made.path;
+    }
+    store
+      ..apply(StudioChange(edits, audio: audio), folder: sounds.parent.path)
+      ..close();
+    return path;
+  }
+
+  testWidgets("the film mixes each kind's pick with its pitch and level", (
+    tester,
+  ) async {
+    final out = "${folder.path}/out";
+    final film = File("${folder.path}/hits.mkv");
+    final request = DeckRequest.parse([
+      ...["film", "hits", "--fps", "30", "--output", film.path],
+    ]).forRun(deck: "hits", out: out, libraryFile: library());
+    await runDeckRequest(tester, {"hits": deck}, request);
+    final report =
+        jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
+
+    final events = ((report["audio"]! as Map)["events"]! as List).cast<Map>();
+    expect(
+      [for (final event in events) (event["key"], event["kind"])],
+      [
+        ("Hits/hits/a", "pop"),
+        ("Hits/hits/b", "pop"),
+        ("Hits/hits/c", "whoosh"),
+        ("Hits/hits/d", "impact"),
+      ],
+      reason: "each beat's kind should play its pick in the film",
+    );
+    final byKey = {for (final event in events) event["key"]: event};
+    final b = byKey["Hits/hits/b"]!;
+    expect(
+      (b["cents"]! as num).abs(),
+      inInclusiveRange(1, 30),
+      reason: "the second pop 150 ms after the first should be shifted",
+    );
+
+    final samples = {
+      for (final event in events)
+        event["key"]: await tester.runAsync(() async {
+          final start = (event["startMs"]! as num).toInt().ms;
+          return _samples(film, start + 10.ms, start + 110.ms);
+        }),
+    };
+    final a = _frequency(samples["Hits/hits/a"]!);
+    final shifted = _frequency(samples["Hits/hits/b"]!);
+    final cents = 1200 * log(shifted / a) / ln2;
+    expect(
+      a,
+      closeTo(1000, 1),
+      reason: "the first pop should play at its own 1000 Hz",
+    );
+    expect(
+      cents,
+      closeTo((b["cents"]! as num).toDouble(), 2),
+      reason: "the film should shift the second pop by the cents it reports",
+    );
+    final levels = {
+      for (final MapEntry(:key, :value) in samples.entries) key: _level(value!),
+    };
+    final evened = {
+      for (final sound in StudioStore.read(
+        "${folder.path}/sounds/${SoundLibrary.file}",
+        (store) => store.library,
+        schema: StudioSchema.library,
+      ).sounds.values)
+        sound.name: sound.evenedGain,
+    };
+    double reported(String key) => (byKey[key]!["levelDb"]! as num).toDouble();
+    for (final (key, sound, importance) in [
+      ("Hits/hits/a", "pop", SoundImportance.normal),
+      ("Hits/hits/c", "whoosh", SoundImportance.low),
+      ("Hits/hits/d", "impact", SoundImportance.high),
+    ]) {
+      expect(
+        reported(key),
+        closeTo(evened[sound]! + importance.level, 1e-9),
+        reason:
+            "the level of $sound should be its evened gain plus "
+            "${importance.level} dB for its importance",
+      );
+    }
+    for (final key in ["Hits/hits/c", "Hits/hits/d"]) {
+      expect(
+        levels[key]! - levels["Hits/hits/a"]!,
+        closeTo(reported(key) - reported("Hits/hits/a"), 0.3),
+        reason:
+            "the film should sound $key as much over or under the first pop "
+            "as their levels say",
+      );
+    }
+  });
+}

@@ -14,11 +14,17 @@ extension StudioAudioFile on File {
   String get sha256Hex => sha256.convert(readAsBytesSync()).toString();
 
   /// The sound of this WAV file, measured in Dart: its [sha256Hex], its
-  /// length, and where it sounds, in whole milliseconds as the studio file
-  /// keeps them, called [name]. It sounds from its first frame louder than
-  /// -50 dB of full scale to its last; silence of less than 10 ms before or
-  /// after counts as sound, the rule ffmpeg's `silencedetect` gives the
-  /// command line for audio of other formats.
+  /// length, where it sounds, in whole milliseconds as the studio file
+  /// keeps them, and how loud it is there, called [name]. It sounds from
+  /// its first frame louder than -50 dB of full scale to its last; silence
+  /// of less than 10 ms before or after counts as sound, the rule ffmpeg's
+  /// `silencedetect` gives the command line for audio of other formats.
+  ///
+  /// Its loudness is short term loudness (ITU-R BS.1770, K weighted, in
+  /// LUFS) over the part where it sounds, once its silent edges are
+  /// trimmed: the loudest 3 s of it, or the whole of a shorter sound, so a
+  /// short hit is measured over itself and silence never makes a sound
+  /// measure quieter.
   ///
   /// Reads integer PCM of 8, 16, 24 or 32 bits and 32 bit float. Throws a
   /// [FormatException] for anything else, and for bytes that are no WAV.
@@ -33,7 +39,73 @@ extension StudioAudioFile on File {
       length: wav.length,
       start: sounding?.start ?? Duration.zero,
       end: sounding?.end,
+      loudness: sounding == null ? null : wav.loudness(sounding),
     );
+  }
+}
+
+/// The window of short term loudness: 3 s.
+final _shortTerm = 3.seconds;
+
+/// The K weighting of ITU-R BS.1770 at a sample rate: a high shelf that
+/// models the head, then a high pass, as two biquad filters.
+class _KWeighting {
+  factory _KWeighting(int rate) {
+    final shelf = tan(pi * 1681.974450955533 / rate);
+    const shelfQ = 0.7071752369554196;
+    final vh = pow(10, 3.999843853973347 / 20).toDouble();
+    final vb = pow(vh, 0.4996667741545416).toDouble();
+    final a0 = 1 + shelf / shelfQ + shelf * shelf;
+    final pass = tan(pi * 38.13547087602444 / rate);
+    const passQ = 0.5003270373238773;
+    final p0 = 1 + pass / passQ + pass * pass;
+    return _KWeighting._(
+      _Biquad(
+        (vh + vb * shelf / shelfQ + shelf * shelf) / a0,
+        2 * (shelf * shelf - vh) / a0,
+        (vh - vb * shelf / shelfQ + shelf * shelf) / a0,
+        2 * (shelf * shelf - 1) / a0,
+        (1 - shelf / shelfQ + shelf * shelf) / a0,
+      ),
+      _Biquad(
+        1,
+        -2,
+        1,
+        2 * (pass * pass - 1) / p0,
+        (1 - pass / passQ + pass * pass) / p0,
+      ),
+    );
+  }
+
+  _KWeighting._(this._shelf, this._pass);
+
+  final _Biquad _shelf;
+  final _Biquad _pass;
+
+  double call(double sample) => _pass(_shelf(sample));
+}
+
+/// A biquad filter in direct form I.
+class _Biquad {
+  _Biquad(this.b0, this.b1, this.b2, this.a1, this.a2);
+
+  final double b0;
+  final double b1;
+  final double b2;
+  final double a1;
+  final double a2;
+  double _x1 = 0;
+  double _x2 = 0;
+  double _y1 = 0;
+  double _y2 = 0;
+
+  double call(double x) {
+    final y = b0 * x + b1 * _x1 + b2 * _x2 - a1 * _y1 - a2 * _y2;
+    _x2 = _x1;
+    _x1 = x;
+    _y2 = _y1;
+    _y1 = y;
+    return y;
   }
 }
 
@@ -113,21 +185,59 @@ class _Wav {
   double _level(int frame) {
     var peak = 0.0;
     for (var channel = 0; channel < channels; channel++) {
-      final at = frame * _frameBytes + channel * bits ~/ 8;
-      final value = switch (bits) {
-        _ when float => data.getFloat32(at, Endian.little),
-        8 => (data.getUint8(at) - 128) / 128,
-        16 => data.getInt16(at, Endian.little) / 32768,
-        24 =>
-          (data.getUint8(at) |
-                  data.getUint8(at + 1) << 8 |
-                  data.getInt8(at + 2) << 16) /
-              8388608,
-        _ => data.getInt32(at, Endian.little) / 2147483648,
-      };
-      peak = max(peak, value.abs());
+      peak = max(peak, _sample(frame, channel).abs());
     }
     return peak;
+  }
+
+  double _sample(int frame, int channel) {
+    final at = frame * _frameBytes + channel * bits ~/ 8;
+    return switch (bits) {
+      _ when float => data.getFloat32(at, Endian.little),
+      8 => (data.getUint8(at) - 128) / 128,
+      16 => data.getInt16(at, Endian.little) / 32768,
+      24 =>
+        (data.getUint8(at) |
+                data.getUint8(at + 1) << 8 |
+                data.getInt8(at + 2) << 16) /
+            8388608,
+      _ => data.getInt32(at, Endian.little) / 2147483648,
+    };
+  }
+
+  /// The short term loudness of [part], in LUFS: the loudest window of
+  /// [_shortTerm] in it, stepped by a tenth of that, or the whole of a
+  /// shorter part; null for a part with no power.
+  double? loudness(({Duration start, Duration end}) part) {
+    final first = (part.start.inMicroseconds * rate / 1000000).floor();
+    final last = min(frames, (part.end.inMicroseconds * rate / 1000000).ceil());
+    if (last <= first) return null;
+    final power = Float64List(last - first);
+    for (var channel = 0; channel < channels; channel++) {
+      final weigh = _KWeighting(rate);
+      for (var frame = 0; frame < last; frame++) {
+        final weighed = weigh(_sample(frame, channel));
+        if (frame >= first) power[frame - first] += weighed * weighed;
+      }
+    }
+    final window = min(power.length, rate * _shortTerm.inMilliseconds ~/ 1000);
+    final step = max(1, window ~/ 10);
+    var sum = 0.0;
+    for (var index = 0; index < window; index++) {
+      sum += power[index];
+    }
+    var loudest = sum;
+    for (var from = step; from + window <= power.length; from += step) {
+      for (var index = from - step; index < from; index++) {
+        sum -= power[index];
+      }
+      for (var index = from + window - step; index < from + window; index++) {
+        sum += power[index];
+      }
+      loudest = max(loudest, sum);
+    }
+    if (loudest <= 0) return null;
+    return -0.691 + 10 * log(loudest / window) / ln10;
   }
 
   ({Duration start, Duration end})? sounding() {

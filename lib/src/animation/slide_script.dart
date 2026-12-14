@@ -29,12 +29,15 @@ class ScriptNote {
 @immutable
 class ScriptBeat {
   /// Creates the record of the beat [key], which started [start] into its
-  /// stage and lasted [length], with [marks] at their times in it.
+  /// stage and lasted [length], with [marks] at their times in it, hitting
+  /// the sound kind [sound] [soundAt] into it.
   const ScriptBeat({
     required this.key,
     required this.start,
     required this.length,
     this.marks = const {},
+    this.sound,
+    this.soundAt,
   });
 
   /// The key of the beat, such as `Launch/liftoff/climb`, by which a
@@ -51,6 +54,13 @@ class ScriptBeat {
   /// key, such as `Launch/liftoff/climb@arrive`.
   final Map<String, Duration> marks;
 
+  /// The sound kind the beat hits, or null.
+  final SoundKind? sound;
+
+  /// When in the beat it hits [sound]: at its start, a mark or its end;
+  /// null without a sound.
+  final Duration? soundAt;
+
   /// How long after the press that started its stage the beat ended.
   Duration get end => start + length;
 
@@ -60,6 +70,8 @@ class ScriptBeat {
       other.key == key &&
       other.start == start &&
       other.length == length &&
+      other.sound == sound &&
+      other.soundAt == soundAt &&
       mapEquals(other.marks, marks);
 
   @override
@@ -67,6 +79,8 @@ class ScriptBeat {
     key,
     start,
     length,
+    sound,
+    soundAt,
     Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
   );
 
