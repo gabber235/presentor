@@ -11,6 +11,8 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
+import "studio_test_files.dart";
+
 const _schema = """
 CREATE TABLE holds (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL);
 CREATE TABLE beats (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL);
@@ -697,7 +699,7 @@ void main() {
       );
 
       final cli = p.join(Directory.current.path, "bin", "presentor.dart");
-      final process = await Process.start(Platform.resolvedExecutable, [
+      final process = await Process.start(dartExecutable, [
         "run",
         cli,
         "studio",
