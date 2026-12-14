@@ -42,9 +42,14 @@ final List<Slide> _lastLesson = _allLessons.sublist(
 
 extension on Playthrough {
   /// How long each stage of slide [index] plays, at most [maxStages], when
-  /// it is played on its page in frames of [frame] from the world the slides
-  /// before it left.
-  List<Duration> stageLengths(int index, Duration frame, {int maxStages = 30}) {
+  /// it is played on its page from the world the slides before it left, in
+  /// frames of [frame] or, without one, on the talk's frame grid as a
+  /// presentation plays it.
+  List<Duration> stageLengths(
+    int index, {
+    Duration? frame,
+    int maxStages = 30,
+  }) {
     final signals = Signals()..patchAll(worldAt(index));
     final presentor = Presentor(signals: signals, slides: [slides[index]]);
     final animator = animatorFor(index);
@@ -262,34 +267,37 @@ void main() {
     );
   });
 
-  test("every stage of a long deck lasts as long at 60 fps as at 1000 fps", () {
-    const frame = Duration(microseconds: 16667);
-    var stages = 0;
-    var worst = Duration.zero;
-    var total = Duration.zero;
-    final play = Playthrough.shared(_allLessons);
-    for (var index = 0; index < _allLessons.length; index++) {
-      final smooth = play.stageLengths(index, const Duration(milliseconds: 1));
-      final live = play.stageLengths(index, frame);
-      for (final (stage, length) in live.indexed) {
-        if (stage >= smooth.length) break;
-        final drift = length - smooth[stage];
-        stages++;
-        total += drift;
-        if (drift > worst) worst = drift;
+  test(
+    "every stage of a long deck lasts as long on the talk's frame grid as at 1000 fps",
+    () {
+      final frame = Animator.timeOf(1);
+      var stages = 0;
+      var worst = Duration.zero;
+      var total = Duration.zero;
+      final play = Playthrough.shared(_allLessons);
+      for (var index = 0; index < _allLessons.length; index++) {
+        final smooth = play.stageLengths(index, frame: 1.ms);
+        final live = play.stageLengths(index);
+        for (final (stage, length) in live.indexed) {
+          if (stage >= smooth.length) break;
+          final drift = length - smooth[stage];
+          stages++;
+          total += drift;
+          if (drift > worst) worst = drift;
+        }
       }
-    }
 
-    debugPrint(
-      "stages: $stages, total drift at 60 fps: ${total.inMilliseconds} ms, "
-      "worst stage: ${worst.inMilliseconds} ms late",
-    );
-    // One frame of rounding, plus the frame a bare yield takes, such as the
-    // background scroll IterationsSlide starts with `yield ref(...)`.
-    expect(
-      worst,
-      lessThanOrEqualTo(frame * 2),
-      reason: "Chained steps should not add a frame each",
-    );
-  });
+      debugPrint(
+        "stages: $stages, total drift on the frame grid: ${total.inMilliseconds} ms, "
+        "worst stage: ${worst.inMilliseconds} ms late",
+      );
+      // One frame of rounding, plus the frame a bare yield takes, such as the
+      // background scroll IterationsSlide starts with `yield ref(...)`.
+      expect(
+        worst,
+        lessThanOrEqualTo(frame * 2),
+        reason: "Chained steps should not add a frame each",
+      );
+    },
+  );
 }
