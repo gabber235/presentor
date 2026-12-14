@@ -82,22 +82,56 @@ class StudioRows {
 
   /// [row] of [table] as a deck reads it, or null when it does not read,
   /// such as a clip whose sound is gone or whose cut lies past its sound's
-  /// end.
-  Map<String, Object?>? readable(StudioTable table, Map<String, Object?> row) {
+  /// end ([unreadable]).
+  Map<String, Object?>? readable(StudioTable table, Map<String, Object?> row) =>
+      _read(table, row).row;
+
+  /// Why [row] of [table] does not read, or null when it reads
+  /// ([readable]).
+  String? unreadable(StudioTable table, Map<String, Object?> row) =>
+      _read(table, row).why;
+
+  ({Map<String, Object?>? row, String? why}) _read(
+    StudioTable table,
+    Map<String, Object?> row,
+  ) {
     try {
       if (table.name == StudioTable.sounds.name) {
-        return StudioSound.ofRow(row).toRow();
+        return (row: StudioSound.ofRow(row).toRow(), why: null);
       }
       if (table.name == StudioTable.clips.name) {
         final sound = this.sound("${row[ClipField.sound.columnName]}");
-        if (sound == null) return null;
-        return StudioClip.ofRow(row, {sound.hash: sound}).toRow();
+        return (
+          row: StudioClip.ofRow(row, {?sound?.hash: ?sound}).toRow(),
+          why: null,
+        );
       }
-      return table.rowOf(table.valuesOf(row));
-    } on FormatException {
-      return null;
+      return (row: table.rowOf(table.valuesOf(row)), why: null);
+    } on FormatException catch (error) {
+      return (row: null, why: error.message);
     }
   }
+
+  /// Every row of the settings, the sounds and the clips that does not
+  /// read, in that order, with why ([unreadable]).
+  late final List<({StudioTable table, Map<String, Object?> row, String why})>
+  unread = [
+    for (final table in <StudioTable>[
+      StudioTable.settings,
+      StudioTable.sounds,
+      StudioTable.clips,
+    ])
+      for (final row in rowsOf(table))
+        if (unreadable(table, row) case final why?)
+          (table: table, row: row, why: why),
+  ];
+
+  /// Every sound that reads, by hash.
+  late final Map<String, StudioSound> sounds = {
+    for (final row in rowsOf(StudioTable.sounds))
+      if (readable(StudioTable.sounds, row) case final row?)
+        "${row[SoundField.hash.columnName]}": StudioSound.ofRow(row),
+  };
 
   /// The sound of [hash], or null when there is none that reads.
   StudioSound? sound(String hash) {
@@ -120,11 +154,6 @@ class StudioRows {
   late final StudioLayer layer = _readLayer();
 
   StudioLayer _readLayer() {
-    final sounds = {
-      for (final row in rowsOf(StudioTable.sounds))
-        if (readable(StudioTable.sounds, row) case final row?)
-          "${row[SoundField.hash.columnName]}": StudioSound.ofRow(row),
-    };
     final settings = <StudioCell, Object>{};
     for (final row in rowsOf(StudioTable.settings)) {
       if (readable(StudioTable.settings, row) == null) continue;

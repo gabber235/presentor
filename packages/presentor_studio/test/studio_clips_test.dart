@@ -384,6 +384,13 @@ void main() {
       unorderedEquals(["Launch/intro", "tick"]),
       reason: "the clips that read should still play",
     );
+    expect(
+      store.layer,
+      store.rows.layer,
+      reason:
+          "the store should read its layer from its rows as the launcher "
+          "does, so both read one file the same",
+    );
   });
 
   test("writing a clip resolves the conflicts of the cells it names", () {
