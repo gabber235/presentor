@@ -784,8 +784,8 @@ last stage it starts over. One rule, the `StagePacing` of the deck's play,
 says when next is pressed for every stage (going back, jumping, seeking and
 the steps of a `Playthrough`): the hold when there is one, else what the
 pacing gives, on the nearest sixtieth of a second where a presentation
-and a film press it (`Animator.onPressFrame`), and never before the frame
-the stage rests on. A
+and a film press it (`Animator.onPressFrame`), and never before the stage
+rests. A
 presentation with autoplay plays the deck through with `autoplay.pacing`,
 so autoplay presses next where each `ScriptStep.length` of its play says,
 and a film never lands a frame late. Thumbnails and jumps without autoplay
