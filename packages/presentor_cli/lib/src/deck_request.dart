@@ -120,7 +120,10 @@ enum DeckOption {
   film(null, "also render every frame into an mp4"),
 
   /// Sets the frame rate of a film.
-  fps("30", "frames per second of a film (default 30; deck film 60)"),
+  fps(
+    "30",
+    "frames per second of a film, a divisor of 60 (default 30; deck film 60)",
+  ),
 
   /// Sets where `deck film` writes its mp4, or a lossless mkv.
   output(
@@ -413,6 +416,13 @@ class DeckRequest {
       throw const FormatException("--every needs a step longer than 0");
     }
     if (fps <= 0) throw const FormatException("--fps needs at least 1");
+    if (_talkFramesPerSecond % fps != 0) {
+      throw FormatException(
+        "--fps $fps does not divide the talk's $_talkFramesPerSecond frames "
+        "a second, so its frames would fall between the frames a "
+        "presentation presses next on; use 60, 30, 20, 15, 12 or 10",
+      );
+    }
     if (scale <= 0) throw const FormatException("--scale needs more than 0");
     if (sketch != null && deck != null) {
       throw FormatException("Give a talk or a sketch, not both: $deck");
@@ -663,3 +673,8 @@ Duration parseMoment(String text) {
   final ms = match![2] == "ms" ? number : number * 1000;
   return Duration(microseconds: (ms * 1000).round());
 }
+
+/// The frames a second a talk plays, `Animator.framesPerSecond` of the
+/// framework, which this plain Dart file cannot import: a film's frame rate
+/// divides it, so every film frame is a frame of the talk.
+const _talkFramesPerSecond = 60;

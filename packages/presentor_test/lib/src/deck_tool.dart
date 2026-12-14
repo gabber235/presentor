@@ -13,6 +13,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/src/film_audio.dart";
+import "package:presentor_test/src/film_frames.dart";
 import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/moment.dart";
@@ -277,15 +278,12 @@ class _DeckTool {
   ];
 
   List<Duration> _momentsOf(Duration end, {required bool film}) {
-    final step = film
-        ? Duration(microseconds: 1000000 ~/ request.fps)
-        : request.every;
-    if (step != null) {
+    final until = end + request.hold;
+    if (film) return filmFramesUntil(until, request.fps);
+    if (request.every case final every?) {
       return [
-        // On the frame grid, so each moment plays on from the last instead
-        // of playing the slide again from its start.
-        for (var time = Duration.zero; time <= end + request.hold; time += step)
-          Animator.onFrame(time),
+        for (var count = 0; every * count <= until; count++)
+          Animator.onFrame(every * count),
       ];
     }
     if (request.at.isNotEmpty) return request.at;
@@ -713,13 +711,13 @@ class _DeckTool {
 
     // Long enough for any deck that loops; a film past it never started over.
     const limit = Duration(minutes: 30);
-    final frame = Duration(microseconds: 1000000 ~/ request.fps);
+    final frame = filmFrameTime(1, request.fps);
     final steps = <Map<String, Object?>>[];
     var left = false;
     PresentationPosition? last;
     var count = 0;
     for (; ; count++) {
-      final at = Duration(microseconds: count * 1000000 ~/ request.fps);
+      final at = filmFrameTime(count, request.fps);
       final position = presentor.position.value;
       final atStart = position.slide == 0 && position.stage == 0;
       if (!atStart) left = true;
@@ -757,7 +755,7 @@ class _DeckTool {
         }
       });
       if (written != true) break;
-      final next = Duration(microseconds: (count + 1) * 1000000 ~/ request.fps);
+      final next = filmFrameTime(count + 1, request.fps);
       await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
     }
     presentor.removeCueListener(cue);
@@ -768,8 +766,8 @@ class _DeckTool {
     if (code != 0) {
       throw StateError("ffmpeg exited with $code: $errors");
     }
-    final seconds = count * frame.inMicroseconds / 1000000;
-    final length = (count * frame.inMicroseconds).microseconds;
+    final length = filmFrameTime(count, request.fps);
+    final seconds = length.inMicroseconds / 1000000;
     final start = first ?? Duration.zero;
     final sounds = filmedClips(
       StudioTimeline.filmed(looping).clips,
