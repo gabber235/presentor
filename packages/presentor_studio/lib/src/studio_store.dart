@@ -20,9 +20,13 @@ import "package:sqlite3/sqlite3.dart";
 /// the audio files of the talk, by the sha256 of their bytes, and what was
 /// measured of them ([StudioSound]); the `clips` table places a sound on a
 /// key ([StudioClip]), one row per clip by its id, which for a voice is its
-/// stage. The `conflicts` table holds what a git merge could not merge
-/// ([StudioConflict]), until a write of that value or row resolves it. A
-/// row this Presentor cannot read is kept out of what decks play and
+/// stage. A sound stays when no clip plays it any more ([unplayed]), so
+/// sounds only grow on a branch and a merge never loses one a clip plays;
+/// [pruneSounds] removes those no clip plays, on purpose. The `conflicts`
+/// table holds what a git merge could not merge ([StudioConflict]), until a
+/// write of that value or row resolves it. Every write goes through one
+/// [StudioBatch], which puts and removes rows by their table's description.
+/// A row this Presentor cannot read is kept out of what decks play and
 /// reported ([broken]).
 ///
 /// The file is plain SQLite with a rollback journal, never a write ahead
@@ -202,7 +206,11 @@ class StudioStore {
         "schema $found, this Presentor knows $schemaVersion",
       );
     }
-    migrate(db);
+    try {
+      migrate(db);
+    } on StateError catch (error) {
+      throw StudioFileException(path, StudioFileProblem.older, error.message);
+    }
     final changes = [
       for (final table in StudioTable.all)
         if (_columnsOf(db, table.name) case final columns)
@@ -231,8 +239,12 @@ class StudioStore {
 
   /// Makes the conflicts table hold typed conflicts
   /// ([StudioTable.conflicts]), bringing over the conflicts of a file of
-  /// version 2, each a setting of a key or a schema, when it holds them as
+  /// version 2, each on a setting of a key, when it holds them as
   /// `(key, setting)`.
+  ///
+  /// Throws a [StateError] for a conflict of version 2 on a schema, which
+  /// this Presentor no longer makes: the merge that left it is finished or
+  /// aborted with the Presentor that made it.
   static void _typeConflicts(Database db) {
     final columns = _columnsOf(db, StudioTable.conflicts.name);
     if (columns.contains(ConflictField.table.columnName)) return;
@@ -244,12 +256,10 @@ class StudioStore {
       for (final row in db.select(
         "SELECT key, setting, base, ours, theirs FROM conflicts",
       ))
-        if (row["setting"] == StudioConflict.schemaColumn)
-          StudioConflict.schema(
-            row["key"]! as String,
-            base: "${row["base"] ?? StudioConflict.absent}",
-            ours: "${row["ours"] ?? StudioConflict.absent}",
-            theirs: "${row["theirs"] ?? StudioConflict.absent}",
+        if (row["setting"] == _schemaConflict)
+          throw StateError(
+            "it holds a merge conflict on the schema of ${row["key"]}; finish "
+            "or abort that merge with the Presentor that made it",
           )
         else
           StudioConflict(
@@ -269,6 +279,9 @@ class StudioStore {
     }
   }
 
+  /// What a conflict of version 2 on a schema names as its setting.
+  static const _schemaConflict = "(schema)";
+
   /// Stores [conflict] in the conflicts table of [db], in place of one on
   /// the same value or row.
   static void putConflict(
@@ -286,7 +299,7 @@ class StudioStore {
   }
 
   /// The rows of the studio file [db] this Presentor cannot read, such as
-  /// a clip whose sound is gone, as [broken] reports them.
+  /// a clip that cuts past the end of its sound, as [broken] reports them.
   static List<StudioRowProblem> problemsIn(Database db) =>
       _readFrom(db).problems;
 
@@ -321,6 +334,10 @@ class StudioStore {
   /// Every clip in the file as last read, by id. A row that does not read,
   /// such as one whose sound is gone, is left out and reported ([broken]).
   List<StudioClip> get clips => _state.layer.clips;
+
+  /// The sounds in the file as last read that no clip plays, which stay
+  /// until [pruneSounds] removes them.
+  List<StudioSound> get unplayed => _state.unplayed;
 
   /// The rows of the file, as last read, that this Presentor cannot read:
   /// what is left out of [settings], [sounds] and [clips], and why.
@@ -466,26 +483,20 @@ class StudioStore {
 
   static _Read _readFrom(Database db) {
     final problems = <StudioRowProblem>[];
-    final settings = <StudioCell, Object>{};
-    for (final row in _rows(db, StudioTable.settings)) {
-      final key = StudioTable.settings.keyOf(row);
-      final setting = StudioSetting.named("${key.last}");
-      final value = setting?.value.load(row[SettingField.value.columnName]);
-      if (setting == null || value == null) {
-        problems.add(
-          StudioRowProblem(
-            StudioTable.settings.name,
-            key,
-            setting == null
-                ? "no setting of this Presentor is called ${key.last}"
-                : '"${row[SettingField.value.columnName]}" is no '
-                      "${setting.value.name} for its ${setting.name}",
+    final settings = <StudioCell, Object>{
+      for (final values in [
+        for (final row in _rows(db, StudioTable.settings))
+          ?_readRow(
+            StudioTable.settings,
+            row,
+            problems,
+            StudioTable.settings.valuesOf,
           ),
-        );
-        continue;
-      }
-      settings[setting.on("${key.first}")] = value;
-    }
+      ])
+        StudioSetting.named(
+          values[SettingField.setting]! as String,
+        )!.on(values[SettingField.key]! as String): values[SettingField.value]!,
+    };
     final sounds = <String, StudioSound>{
       for (final sound in [
         for (final row in _rows(db, StudioTable.sounds))
@@ -493,8 +504,12 @@ class StudioStore {
       ])
         sound.hash: sound,
     };
+    final clipRows = _rows(db, StudioTable.clips);
+    final played = {
+      for (final row in clipRows) row[ClipField.sound.columnName],
+    };
     final clips = [
-      for (final row in _rows(db, StudioTable.clips))
+      for (final row in clipRows)
         ?_readRow(
           StudioTable.clips,
           row,
@@ -509,6 +524,10 @@ class StudioStore {
     return _Read(
       StudioLayer(Overrides(settings), clips),
       sounds,
+      [
+        for (final sound in sounds.values)
+          if (!played.contains(sound.hash)) sound,
+      ],
       conflicts,
       problems,
     );
@@ -567,27 +586,19 @@ class StudioStore {
         "$value is no ${setting.value.name} for the ${setting.name} of $key",
       );
     }
-    return _write((db) {
+    return change((batch) {
       var changed = 0;
       for (final MapEntry(key: (:key, :setting), :value) in values.entries) {
-        if (value == null) {
-          db.execute("DELETE FROM settings WHERE key = ? AND setting = ?", [
-            key,
-            setting.name,
-          ]);
-        } else {
-          db.execute(
-            "INSERT INTO settings (key, setting, value) VALUES (?, ?, ?) "
-            "ON CONFLICT (key, setting) DO UPDATE SET value = excluded.value",
-            [key, setting.name, setting.value.store(value)],
-          );
-        }
-        changed += db.updatedRows;
-        _resolve(
-          db,
-          StudioTable.settings,
-          (row) => row.equals([key, setting.name]),
-        );
+        changed += value == null
+            ? batch.remove(StudioTable.settings, [key, setting.name])
+            : batch.put(
+                StudioTable.settings,
+                StudioTable.settings.rowOf({
+                  SettingField.key: key,
+                  SettingField.setting: setting.name,
+                  SettingField.value: value,
+                }),
+              );
       }
       return changed;
     });
@@ -597,42 +608,22 @@ class StudioStore {
   /// setting of the key (also those this Presentor does not know), and
   /// resolves their conflicts, in one transaction; returns how many rows it
   /// removed.
-  int unset(Iterable<(String, StudioSetting?)> cells) => _write((db) {
+  int unset(Iterable<(String, StudioSetting?)> cells) => change((batch) {
     var removed = 0;
     for (final (key, setting) in cells) {
-      final where = setting == null ? "key = ?" : "key = ? AND setting = ?";
-      final arguments = [key, ?setting?.name];
-      db.execute("DELETE FROM settings WHERE $where", arguments);
-      removed += db.updatedRows;
-      _resolve(
-        db,
-        StudioTable.settings,
-        (row) =>
-            row.first == key && (setting == null || row.last == setting.name),
-      );
+      removed += batch.remove(StudioTable.settings, [key, ?setting?.name]);
     }
     return removed;
   });
 
-  /// Deletes the conflicts on the rows of [table] whose key [matches]:
-  /// every one, or only those on a whole row and on [columns].
-  static void _resolve(
-    Database db,
-    StudioTable table,
-    bool Function(List<Object?> key) matches, {
-    Iterable<String>? columns,
-  }) {
-    final named = columns?.toSet();
-    for (final conflict in _readFrom(db).conflicts) {
-      if (conflict.table != table.name || !matches(conflict.key)) continue;
-      if (named != null &&
-          conflict.column != null &&
-          !named.contains(conflict.column)) {
-        continue;
-      }
-      _deleteConflict(db, conflict);
-    }
-  }
+  /// Removes [conflict] from the file, leaving what the file holds: our
+  /// side. Returns whether it was there.
+  bool resolve(StudioConflict conflict) =>
+      change((batch) {
+        _deleteConflict(batch._db, conflict);
+        return batch._db.updatedRows;
+      }) >
+      0;
 
   static void _deleteConflict(Database db, StudioConflict conflict) {
     final row = conflict.toRow();
@@ -643,104 +634,82 @@ class StudioStore {
     );
   }
 
-  static void _insert(
-    Database db,
-    StudioTable table,
-    Map<String, Object?> row,
-  ) => db.execute(
-    "INSERT OR REPLACE INTO ${table.name} (${row.keys.join(", ")}) "
-    "VALUES (${List.filled(row.length, "?").join(", ")})",
-    row.values.toList(),
-  );
-
   /// Writes [clips] in one transaction, in place of the clip of each id,
   /// with the [sounds] they need, after removing the clips of [removing],
   /// such as the old id of a clip that moved to another, and resolves the
   /// conflicts a merge left on them: on a removed clip every one, on a
   /// written clip those on the whole clip and on its fields named in
   /// [fields] by its id, or on every field of a clip [fields] does not
-  /// name. Then removes every sound no clip plays, and returns them, so
-  /// their audio can go too.
+  /// name. A sound stays when no clip plays it any more ([unplayed]).
   ///
   /// Throws a [FormatException], and writes nothing, when a clip plays a
   /// sound the file does not hold.
-  List<StudioSound> putClips(
+  void putClips(
     Iterable<StudioClip> clips, {
     Iterable<StudioSound> sounds = const [],
     Iterable<String> removing = const [],
     Map<String, Set<ClipField>> fields = const {},
-  }) {
-    final dropped = <StudioSound>[];
-    _write((db) {
-      for (final id in removing) {
-        db.execute("DELETE FROM clips WHERE id = ?", [id]);
-        _resolve(db, StudioTable.clips, (key) => key.equals([id]));
-      }
-      for (final sound in sounds) {
-        _insert(db, StudioTable.sounds, sound.toRow());
-      }
-      final held = _held(db);
-      for (final clip in clips) {
-        if (!held.contains(clip.sound.hash)) {
-          throw FormatException(
-            "The clip ${clip.id} plays the sound ${clip.sound.name} "
-            "(${clip.sound.hash}), which the talk does not hold",
-          );
-        }
-        _insert(db, StudioTable.clips, clip.toRow());
-        _resolve(
-          db,
-          StudioTable.clips,
-          (key) => key.equals([clip.id]),
-          columns: fields[clip.id]?.map((field) => field.columnName),
-        );
-      }
-      dropped.addAll(_prune(db));
-      return 0;
-    });
-    return dropped;
-  }
+  }) => change((batch) {
+    for (final id in removing) {
+      batch.remove(StudioTable.clips, [id]);
+    }
+    for (final sound in sounds) {
+      batch.put(StudioTable.sounds, sound.toRow());
+    }
+    for (final clip in clips) {
+      batch.put(
+        StudioTable.clips,
+        clip.toRow(),
+        columns: fields[clip.id]?.map((field) => field.columnName),
+      );
+    }
+    return 0;
+  });
 
   /// Removes the clips of [ids] and every conflict a merge left on them, in
   /// one transaction, also for an id that has only conflicts and no clip
-  /// left, then removes every sound no clip plays. Returns those sounds, so
-  /// their audio can go too.
-  List<StudioSound> removeClips(Iterable<String> ids) =>
-      putClips(const [], removing: ids);
-
-  /// Removes [conflict] from the file, leaving what the file holds: our
-  /// side. Returns whether it was there.
-  bool resolve(StudioConflict conflict) =>
-      _write((db) {
-        _deleteConflict(db, conflict);
-        return db.updatedRows;
-      }) >
-      0;
-
-  static Set<String> _held(Database db) => {
-    for (final row in db.select("SELECT hash FROM sounds"))
-      row["hash"] as String,
-  };
-
-  /// Removes every sound no clip plays, and returns those that read.
-  static List<StudioSound> _prune(Database db) {
-    final played = {
-      for (final row in db.select("SELECT sound FROM clips")) "${row["sound"]}",
-    };
-    final dropped = [
-      for (final row in _rows(db, StudioTable.sounds))
-        if (!played.contains(row[SoundField.hash.columnName])) row,
-    ];
-    for (final row in dropped) {
-      db.execute("DELETE FROM sounds WHERE hash = ?", [
-        row[SoundField.hash.columnName],
-      ]);
+  /// left; returns how many clips it removed. Their sounds stay
+  /// ([unplayed]).
+  int removeClips(Iterable<String> ids) => change((batch) {
+    var removed = 0;
+    for (final id in ids) {
+      removed += batch.remove(StudioTable.clips, [id]);
     }
-    return [
-      for (final row in dropped)
-        ?_readRow(StudioTable.sounds, row, [], StudioSound.ofRow),
-    ];
+    return removed;
+  });
+
+  /// Removes every sound no clip plays ([unplayed]), in one transaction,
+  /// and returns those that read, so their audio can go too: the cleanup a
+  /// presenter runs on purpose, such as on the main branch, since sounds
+  /// otherwise only grow.
+  List<StudioSound> pruneSounds() {
+    final pruned = <StudioSound>[];
+    change((batch) {
+      final played = {
+        for (final row in batch._db.select(
+          "SELECT DISTINCT ${ClipField.sound.columnName} FROM "
+          "${StudioTable.clips.name}",
+        ))
+          row.values.first,
+      };
+      for (final row in _rows(batch._db, StudioTable.sounds)) {
+        final hash = row[SoundField.hash.columnName];
+        if (played.contains(hash)) continue;
+        batch.remove(StudioTable.sounds, [hash]);
+        if (_readRow(StudioTable.sounds, row, [], StudioSound.ofRow)
+            case final sound?) {
+          pruned.add(sound);
+        }
+      }
+      return pruned.length;
+    });
+    return pruned;
   }
+
+  /// Runs [write] on one [StudioBatch] in one write transaction, and returns
+  /// what it returns: every put and remove lands, or none.
+  int change(int Function(StudioBatch batch) write) =>
+      _write((db) => write(StudioBatch._(db)));
 
   /// Runs [change] in one write transaction on the file as it is now, and
   /// returns what it returns. A file replaced since the last look is opened
@@ -897,16 +866,30 @@ class StudioRowProblem {
 /// conflicts and the rows it could not read.
 @immutable
 class _Read {
-  const _Read(this.layer, this.sounds, this.conflicts, this.problems);
+  const _Read(
+    this.layer,
+    this.sounds,
+    this.unplayed,
+    this.conflicts,
+    this.problems,
+  );
 
-  static final none = _Read(StudioLayer.none, const {}, const [], const []);
+  static final none = _Read(
+    StudioLayer.none,
+    const {},
+    const [],
+    const [],
+    const [],
+  );
 
   final StudioLayer layer;
   final Map<String, StudioSound> sounds;
+  final List<StudioSound> unplayed;
   final List<StudioConflict> conflicts;
   final List<StudioRowProblem> problems;
 
   static const _sounds = MapEquality<String, StudioSound>();
+  static const _unplayed = ListEquality<StudioSound>();
   static const _conflicts = ListEquality<StudioConflict>();
   static const _problems = ListEquality<StudioRowProblem>();
 
@@ -915,6 +898,7 @@ class _Read {
       other is _Read &&
       other.layer == layer &&
       _sounds.equals(other.sounds, sounds) &&
+      _unplayed.equals(other.unplayed, unplayed) &&
       _conflicts.equals(other.conflicts, conflicts) &&
       _problems.equals(other.problems, problems);
 
@@ -922,7 +906,97 @@ class _Read {
   int get hashCode => Object.hash(
     layer,
     _sounds.hash(sounds),
+    _unplayed.hash(unplayed),
     _conflicts.hash(conflicts),
     _problems.hash(problems),
   );
+}
+
+/// One write transaction of a [StudioStore] ([StudioStore.change]): rows
+/// put and removed by the description of their table ([StudioTable]), each
+/// resolving the conflicts a merge left on what it writes.
+class StudioBatch {
+  StudioBatch._(this._db);
+
+  final Database _db;
+
+  /// Writes [row], by column as the file stores it, into [table] in place
+  /// of the row of its key, and resolves the conflicts on it: one on the
+  /// whole row, and one on a value of the [columns] named, or of any column
+  /// when none are named. Returns how many rows changed.
+  ///
+  /// Throws a [FormatException] when a column of [row] names a row of
+  /// another table ([StudioColumn.references]) the file does not hold, such
+  /// as a clip of a sound that is not there.
+  int put(
+    StudioTable table,
+    Map<String, Object?> row, {
+    Iterable<String>? columns,
+  }) {
+    for (final column in table.columns) {
+      final target = switch (column.references) {
+        final name? => StudioTable.called(name),
+        null => null,
+      };
+      final named = row[column.columnName];
+      if (target == null || named == null || _holds(target, [named])) {
+        continue;
+      }
+      throw FormatException(
+        "The ${table.name} row ${table.keyOf(row).join(" ")} names the "
+        "${column.word} $named, which the ${target.name} table does not hold",
+      );
+    }
+    _db.execute(
+      "INSERT OR REPLACE INTO ${table.name} (${row.keys.join(", ")}) "
+      "VALUES (${List.filled(row.length, "?").join(", ")})",
+      row.values.toList(),
+    );
+    final changed = _db.updatedRows;
+    _resolve(table, table.keyOf(row), columns: columns?.toSet());
+    return changed;
+  }
+
+  /// Removes the rows of [table] whose key starts with [key], such as every
+  /// setting of a key for a key without its setting, and every conflict on
+  /// them. Returns how many rows it removed.
+  int remove(StudioTable table, List<Object?> key) {
+    final keys = table.keys.take(key.length);
+    _db.execute(
+      "DELETE FROM ${table.name} WHERE "
+      "${keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
+      key,
+    );
+    final removed = _db.updatedRows;
+    _resolve(table, key);
+    return removed;
+  }
+
+  bool _holds(StudioTable table, List<Object?> key) => _db
+      .select(
+        "SELECT 1 FROM ${table.name} WHERE "
+        "${table.keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
+        key,
+      )
+      .isNotEmpty;
+
+  /// Deletes the conflicts on the rows of [table] whose key starts with
+  /// [key]: every one, or only those on a whole row and on [columns].
+  void _resolve(StudioTable table, List<Object?> key, {Set<String>? columns}) {
+    for (final conflict in StudioStore._readFrom(_db).conflicts) {
+      if (conflict.table != table.name) continue;
+      if (!const ListEquality<Object?>().equals(
+        conflict.key.take(key.length).toList(),
+        key,
+      )) {
+        continue;
+      }
+      if (columns != null &&
+          conflict.column != null &&
+          !columns.contains(conflict.column)) {
+        continue;
+      }
+      StudioStore._deleteConflict(_db, conflict);
+    }
+  }
 }

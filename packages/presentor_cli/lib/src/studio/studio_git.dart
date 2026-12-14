@@ -15,15 +15,14 @@ import "package:yaml/yaml.dart";
 const studioConflictMarker = "<<<presentor studio conflict>>>";
 
 /// Merges the studio files [base], [ours] and [theirs] into [ours], per
-/// table, per primary key and per column, and returns what both sides
-/// changed differently, which it also stores in the conflicts table of
-/// [ours] ([StudioTable.conflicts]), typed ([StudioConflict]): a value
-/// by its table, row key and column, a whole row by its table and row key
-/// with the values of each side by column, a setting by its key and name,
-/// and a schema difference by its name. `git merge --abort` then removes
-/// them with the merged file, and a write of the value or row resolves
-/// one. The conflicts table itself is merge state, not data, so it is
-/// never merged.
+/// table, per primary key and per column, each table as its description
+/// has it ([StudioTable]), and returns what both sides changed
+/// differently, which it also stores in the conflicts table of [ours]
+/// ([StudioTable.conflicts]), typed ([StudioConflict]): a value by its
+/// table, row key and column, a whole row by its table and row key with the
+/// values of each side by column. `git merge --abort` then removes them
+/// with the merged file, and a write of the value or row resolves one. The
+/// conflicts table itself is merge state, not data, so it is never merged.
 ///
 /// Each side, and the base, is first brought to this Presentor's schema
 /// ([StudioStore.bringUp]), so a file of an older Presentor merges with a
@@ -31,24 +30,24 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 ///
 /// A change, an added row or a removed row on one side is taken from that
 /// side; the same change on both sides is taken once. Two different values
-/// of one cell, a change against a removal, and a schema change other than
-/// an added table or an added column are conflicts: the file keeps our
-/// side there. A table of facts ([StudioTable.facts]), the sounds, whose
-/// row is the same on every branch that has it, never conflicts: the file
-/// keeps ours. With [inner], the merge of two merge bases into the virtual
-/// base of a criss cross merge, a conflicting cell holds
-/// [studioConflictMarker] instead, so the merge after it cannot take a
-/// side without a word.
+/// of one cell and a change against a removal are conflicts: the file keeps
+/// our side there. A table of facts ([StudioTable.facts]), the sounds,
+/// whose row is the same on every branch that has it, never conflicts: the
+/// file keeps ours. With [inner], the merge of two merge bases into the
+/// virtual base of a criss cross merge, a conflicting cell holds
+/// [studioConflictMarker] instead, so the merge after it cannot take a side
+/// without a word.
 ///
-/// After merging, every row must still read with the rows it names, such
-/// as a clip with its sound and a cut within the sound's length: a row
-/// each side's clean changes broke together, such as a clip one side added
-/// to a sound whose last clip the other side removed with the sound, is a
-/// conflict on that whole row, and the file holds ours of the row and of
-/// the rows it names.
+/// Sounds only grow on a branch, so a merge removes one only when a side
+/// pruned it ([StudioStore.pruneSounds]); a row the merged file still names,
+/// such as the sound of a clip the other side added, stays. A row whose
+/// clean changes from both sides do not read together, such as a cut one
+/// side made past the end of the sound the other side chose, is a conflict
+/// on the whole row, and the file holds ours of it.
 ///
 /// Throws a [StateError], and leaves [ours] as it was, when a side is not a
-/// sound SQLite file, is of a newer schema, or the merged rows break a
+/// sound SQLite file, is of a newer schema, holds a table, column, index,
+/// view or trigger no description has, or the merged rows break a
 /// constraint.
 List<StudioConflict> mergeStudio({
   required String base,
@@ -68,11 +67,17 @@ List<StudioConflict> mergeStudio({
       ..select("PRAGMA journal_mode = DELETE")
       ..execute("ATTACH ? AS base", [base])
       ..execute("ATTACH ? AS theirs", [theirs]);
-    for (final side in ["main", "base", "theirs"]) {
-      final check = db.select("PRAGMA $side.integrity_check").first.values;
+    for (final side in _Side.values) {
+      final check = db
+          .select("PRAGMA ${side.schema}.integrity_check")
+          .first
+          .values;
       if (check.first != "ok") {
-        throw StateError("$side is not a sound SQLite file: ${check.first}");
+        throw StateError(
+          "${side.name} is not a sound SQLite file: ${check.first}",
+        );
       }
+      _checkDescribed(db, side);
     }
     final merge = _Merge(db, inner: inner);
     db.execute("BEGIN IMMEDIATE");
@@ -133,51 +138,54 @@ void _bringUp(String path) {
   }
 }
 
-/// The rows of one table on each side of a merge, by key, before the merge
-/// changed any, with the columns of the merged table.
-typedef _Sides = ({
-  _Table table,
+/// A side of a merge, by the schema the merge attaches it as.
+enum _Side {
+  base("base"),
+  ours("main"),
+  theirs("theirs");
+
+  const _Side(this.schema);
+
+  final String schema;
+}
+
+/// Throws a [StateError] when [side] holds what no table's description
+/// has: another table, another column, or an index, view or trigger, such
+/// as one made by hand. This Presentor cannot merge that.
+void _checkDescribed(Database db, _Side side) {
+  for (final row in db.select(
+    "SELECT type, name FROM ${side.schema}.sqlite_master "
+    "WHERE name NOT LIKE 'sqlite_%' AND (type != 'table' OR name NOT IN "
+    "(${List.filled(StudioTable.all.length, "?").join(", ")}))",
+    [for (final table in StudioTable.all) table.name],
+  )) {
+    throw StateError(
+      "${side.name} holds the ${row["type"]} ${row["name"]}, which no "
+      "studio table of this Presentor has",
+    );
+  }
+  for (final table in StudioTable.all) {
+    final described = {for (final column in table.columns) column.columnName};
+    for (final row in db.select("SELECT name FROM pragma_table_info(?, ?)", [
+      table.name,
+      side.schema,
+    ])) {
+      if (described.contains(row["name"])) continue;
+      throw StateError(
+        "${side.name} holds the column ${row["name"]} of ${table.name}, which "
+        "its description does not have",
+      );
+    }
+  }
+}
+
+/// The rows of one table on each side of a merge, by key as JSON, with the
+/// values of its described columns in their order.
+typedef _Rows = ({
   Map<String, List<Object?>> base,
   Map<String, List<Object?>> ours,
   Map<String, List<Object?>> theirs,
 });
-
-/// One table as one side of a merge holds it.
-class _Table {
-  _Table(this.name, this.sql, this.columns, this.keys);
-
-  final String name;
-  final String sql;
-  final List<_Column> columns;
-  final List<String> keys;
-
-  List<String> get names => [for (final column in columns) column.name];
-
-  _Column? column(String name) =>
-      columns.where((column) => column.name == name).firstOrNull;
-}
-
-class _Column {
-  _Column(this.name, this.type, this.notNull, this.fallback);
-
-  final String name;
-  final String type;
-  final bool notNull;
-  final String? fallback;
-
-  bool sameAs(_Column other) =>
-      name == other.name &&
-      type == other.type &&
-      notNull == other.notNull &&
-      fallback == other.fallback;
-
-  String get definition => [
-    _quote(name),
-    if (type.isNotEmpty) type,
-    if (notNull) "NOT NULL",
-    if (fallback != null) "DEFAULT $fallback",
-  ].join(" ");
-}
 
 class _Merge {
   _Merge(this.db, {required this.inner});
@@ -185,23 +193,17 @@ class _Merge {
   final Database db;
   final bool inner;
   final conflicts = <StudioConflict>[];
-  final _sides = <String, _Sides>{};
+  final _sides = <StudioTable, _Rows>{};
 
   void run() {
-    final base = _tables(db, "base");
-    final ours = _tables(db, "main");
-    final theirs = _tables(db, "theirs");
-    for (final name in {
-      ...base.keys,
-      ...ours.keys,
-      ...theirs.keys,
-    }.toList()..sort()) {
-      if (name == StudioTable.conflicts.name) continue;
-      _table(name, base[name], ours[name], theirs[name]);
+    for (final table in StudioTable.all) {
+      if (table == StudioTable.conflicts) continue;
+      _rows(table);
     }
-    _others();
-    if (!inner) _links();
-    if (inner || conflicts.isEmpty) return;
+    _keepNamed();
+    if (inner) return;
+    _unreadable();
+    if (conflicts.isEmpty) return;
     db
       ..execute("DROP TABLE IF EXISTS main.${StudioTable.conflicts.name}")
       ..execute(StudioTable.conflicts.schema);
@@ -210,235 +212,120 @@ class _Merge {
     }
   }
 
-  /// Makes every row that no longer reads after the merge, with the rows
-  /// it names, a conflict on the whole row, in place of any conflict on
-  /// its values, and has the file hold ours of it and of the rows it names.
-  void _links() {
-    for (final problem in StudioStore.problemsIn(db)) {
-      final described = StudioTable.called(problem.table);
-      final sides = _sides[problem.table];
-      if (described == null || described.noun == null || sides == null) {
-        continue;
-      }
-      final key = jsonEncode(problem.key);
-      conflicts.removeWhere(
-        (conflict) =>
-            conflict.table == problem.table && jsonEncode(conflict.key) == key,
-      );
-      conflicts.add(
-        _conflict(sides.table, key, null, (
-          sides.base[key],
-          sides.ours[key],
-          sides.theirs[key],
-        )),
-      );
-      _holdOurs(sides, key);
-      final ours = sides.ours[key];
-      if (ours == null) continue;
-      for (final (target, named) in _named(described, sides.table, ours)) {
-        _holdOurs(target, named);
-      }
-    }
-    _keepNamed();
-  }
-
-  /// The rows, by table and key, that [row] of [table] names through a
-  /// column of [described] that references another table.
-  Iterable<(_Sides, String)> _named(
-    StudioTable described,
-    _Table table,
-    List<Object?> row,
-  ) sync* {
-    for (final column in described.columns) {
-      final target = _sides[column.references];
-      final at = table.names.indexOf(column.columnName);
-      if (target == null || at < 0) continue;
-      yield (target, jsonEncode([row[at]]));
-    }
-  }
-
-  /// Keeps in the merged file every row a side of a conflicting row names,
-  /// such as the sound of a clip one side removed, so a command that takes
-  /// that side finds it; the store drops it again once no clip plays it.
+  /// Keeps every row a merged row names through a column that references
+  /// another table ([StudioColumn.references]), such as the sound of a
+  /// clip, where a side removed it: what a prune on one side does to a
+  /// sound the other side plays again.
   void _keepNamed() {
-    for (final conflict in conflicts) {
-      final described = StudioTable.called(conflict.table);
-      final sides = _sides[conflict.table];
-      if (described == null || sides == null) continue;
-      final key = jsonEncode(conflict.key);
-      for (final row in [sides.ours[key], sides.theirs[key]]) {
-        if (row == null) continue;
-        for (final (target, named) in _named(described, sides.table, row)) {
-          if (_holds(target.table, named)) continue;
-          final kept = target.ours[named] ?? target.theirs[named];
+    for (final table in StudioTable.all) {
+      for (final column in table.columns) {
+        final target = switch (column.references) {
+          final name? => StudioTable.called(name),
+          null => null,
+        };
+        final sides = target == null ? null : _sides[target];
+        if (target == null || sides == null) continue;
+        for (final row in db.select(
+          "SELECT DISTINCT json_array(${column.columnName}) AS k "
+          "FROM main.${table.name} WHERE ${column.columnName} NOT IN "
+          "(SELECT ${target.keys.single.columnName} FROM main.${target.name})",
+        )) {
+          final key = row["k"] as String;
+          final kept = sides.ours[key] ?? sides.theirs[key] ?? sides.base[key];
           if (kept == null) continue;
-          _insertRow(target.table, kept);
+          _insert(target, kept);
         }
       }
     }
   }
 
-  bool _holds(_Table table, String key) => db
-      .select(
-        "SELECT 1 FROM main.${_quote(table.name)} "
-        "WHERE ${_where(table.keys, key)}",
-      )
-      .isNotEmpty;
-
-  /// Writes ours of the row [key] of the table of [sides] into the merged
-  /// file, or removes the row where ours has none.
-  void _holdOurs(_Sides sides, String key) {
-    final table = "main.${_quote(sides.table.name)}";
-    final ours = sides.ours[key];
-    db.execute("DELETE FROM $table WHERE ${_where(sides.table.keys, key)}");
-    if (ours == null) return;
-    _insertRow(sides.table, ours);
+  /// Makes every row of a table with commands that no longer reads after
+  /// the merge, such as a cut one side made past the end of the sound the
+  /// other side chose, a conflict on the whole row, in place of any
+  /// conflict on its values, and has the file hold ours of it.
+  void _unreadable() {
+    for (final problem in StudioStore.problemsIn(db)) {
+      final table = StudioTable.called(problem.table);
+      final sides = table == null ? null : _sides[table];
+      if (table == null || table.commands == null || sides == null) continue;
+      final key = jsonEncode(problem.key);
+      conflicts
+        ..removeWhere(
+          (conflict) =>
+              conflict.table == table.name && jsonEncode(conflict.key) == key,
+        )
+        ..add(
+          _conflict(table, key, null, (
+            sides.base[key],
+            sides.ours[key],
+            sides.theirs[key],
+          )),
+        );
+      db.execute("DELETE FROM main.${table.name} WHERE ${_where(table, key)}");
+      if (sides.ours[key] case final ours?) _insert(table, ours);
+    }
   }
 
-  void _insertRow(_Table table, List<Object?> row) {
-    final columns = table.names;
-    db.execute(
-      "INSERT INTO main.${_quote(table.name)} "
-      "(${columns.map(_quote).join(", ")}) "
-      "VALUES (${List.filled(columns.length, "?").join(", ")})",
-      row,
-    );
-  }
+  void _insert(StudioTable table, List<Object?> row) => db.execute(
+    "INSERT OR REPLACE INTO main.${table.name} (${_names(table).join(", ")}) "
+    "VALUES (${List.filled(row.length, "?").join(", ")})",
+    row,
+  );
 
-  void _schemaConflict(String name, String base, String ours, String theirs) {
-    conflicts.add(
-      StudioConflict.schema(
-        "table $name",
-        base: base,
-        ours: ours,
-        theirs: theirs,
-      ),
-    );
-  }
-
-  void _table(String name, _Table? base, _Table? ours, _Table? theirs) {
-    if (ours == null && theirs == null) return;
-    if (ours == null || theirs == null) {
-      if (base == null && ours == null) {
-        db
-          ..execute(theirs!.sql)
-          ..execute(
-            "INSERT INTO main.${_quote(name)} SELECT * FROM theirs.${_quote(name)}",
-          );
-        return;
-      }
-      if (base == null) return;
-      _schemaConflict(
-        name,
-        base.sql,
-        ours?.sql ?? "(dropped)",
-        theirs?.sql ?? "(dropped)",
-      );
-      return;
-    }
-    final added = _addedColumns(base, ours, theirs);
-    if (added == null) {
-      _schemaConflict(name, base?.sql ?? "(no table)", ours.sql, theirs.sql);
-      return;
-    }
-    for (final column in added) {
-      db.execute(
-        "ALTER TABLE main.${_quote(name)} ADD COLUMN ${column.definition}",
-      );
-    }
-    _rows(_tables(db, "main")[name]!, base, theirs);
-  }
-
-  /// The columns theirs added that ours lacks, or null when the two sides
-  /// changed the table in another way than adding columns at its end.
-  List<_Column>? _addedColumns(_Table? base, _Table ours, _Table theirs) {
-    if (ours.keys.join("\n") != theirs.keys.join("\n")) return null;
-    if (base == null) return ours.sql == theirs.sql ? const [] : null;
-    bool extendsBase(_Table side) {
-      if (side.columns.length < base.columns.length) return false;
-      for (var index = 0; index < base.columns.length; index++) {
-        if (!side.columns[index].sameAs(base.columns[index])) return false;
-      }
-      return side.columns.length > base.columns.length || side.sql == base.sql;
-    }
-
-    if (!extendsBase(ours) || !extendsBase(theirs)) return null;
-    final added = <_Column>[];
-    for (final column in theirs.columns.skip(base.columns.length)) {
-      final mine = ours.column(column.name);
-      if (mine == null) {
-        added.add(column);
-        continue;
-      }
-      if (!mine.sameAs(column)) return null;
-    }
-    return added;
-  }
-
-  void _rows(_Table merged, _Table? base, _Table theirs) {
-    final columns = merged.names;
-    final fill = [
-      for (final column in merged.columns)
-        if (column.fallback case final fallback?)
-          db.select("SELECT $fallback").first.values.first
-        else
-          null,
+  void _rows(StudioTable table) {
+    final columns = _names(table);
+    final keys = [
+      for (final key in table.keys) columns.indexOf(key.columnName),
     ];
-    final b = _read(db, "base", base, columns, fill);
-    final o = _read(db, "main", merged, columns, fill);
-    final t = _read(db, "theirs", theirs, columns, fill);
-    _sides[merged.name] = (table: merged, base: b, ours: o, theirs: t);
-    final facts = StudioTable.called(merged.name)?.facts ?? false;
-    final table = "main.${_quote(merged.name)}";
-    final list = columns.map(_quote).join(", ");
-    final slots = List.filled(columns.length, "?").join(", ");
+    final b = _read(db, _Side.base, table);
+    final o = _read(db, _Side.ours, table);
+    final t = _read(db, _Side.theirs, table);
+    _sides[table] = (base: b, ours: o, theirs: t);
+    final target = "main.${table.name}";
     for (final key in {...b.keys, ...o.keys, ...t.keys}) {
       final (bv, ov, tv) = (b[key], o[key], t[key]);
       if (_sameRow(ov, tv) || _sameRow(tv, bv)) continue;
-      final where = _where(merged.keys, key);
+      final where = _where(table, key);
       if (_sameRow(ov, bv)) {
         if (tv == null) {
-          db.execute("DELETE FROM $table WHERE $where");
-        } else if (ov == null) {
-          db.execute("INSERT INTO $table ($list) VALUES ($slots)", tv);
+          db.execute("DELETE FROM $target WHERE $where");
         } else {
-          db.execute(
-            "UPDATE $table SET ${[for (final c in columns) "${_quote(c)} = ?"].join(", ")} WHERE $where",
-            tv,
-          );
+          _insert(table, tv);
         }
         continue;
       }
-      if (facts) continue;
+      if (table.facts) continue;
       if (bv == null || ov == null || tv == null) {
         if (inner) {
           final values = jsonDecode(key) as List;
-          db.execute("INSERT OR REPLACE INTO $table ($list) VALUES ($slots)", [
-            for (final column in columns)
-              if (merged.keys.contains(column))
-                values[merged.keys.indexOf(column)]
+          _insert(table, [
+            for (final (index, _) in columns.indexed)
+              if (keys.contains(index))
+                values[keys.indexOf(index)]
               else
                 studioConflictMarker,
           ]);
         }
-        conflicts.add(_conflict(merged, key, null, (bv, ov, tv)));
+        conflicts.add(_conflict(table, key, null, (bv, ov, tv)));
         continue;
       }
       for (var index = 0; index < columns.length; index++) {
         if (_same(ov[index], tv[index]) || _same(tv[index], bv[index])) {
           continue;
         }
-        final column = _quote(columns[index]);
+        final column = columns[index];
         if (_same(ov[index], bv[index])) {
-          db.execute("UPDATE $table SET $column = ? WHERE $where", [tv[index]]);
+          db.execute("UPDATE $target SET $column = ? WHERE $where", [
+            tv[index],
+          ]);
           continue;
         }
         if (inner) {
-          db.execute("UPDATE $table SET $column = ? WHERE $where", [
+          db.execute("UPDATE $target SET $column = ? WHERE $where", [
             studioConflictMarker,
           ]);
         }
-        conflicts.add(_conflict(merged, key, columns[index], (bv, ov, tv)));
+        conflicts.add(_conflict(table, key, column, (bv, ov, tv)));
       }
     }
   }
@@ -448,13 +335,13 @@ class _Merge {
   /// theirs), by its table, row key and column, with each side's value, or
   /// for a whole row its values by column.
   StudioConflict _conflict(
-    _Table table,
+    StudioTable table,
     String key,
     String? column,
     (List<Object?>?, List<Object?>?, List<Object?>?) rows,
   ) {
     final values = (jsonDecode(key) as List).cast<Object?>();
-    final names = table.names;
+    final names = _names(table);
     if (column != null) {
       final at = names.indexOf(column);
       return StudioConflict(
@@ -476,100 +363,29 @@ class _Merge {
       theirs: row(rows.$3),
     );
   }
-
-  /// Indexes, views and triggers: one added on one side is added, any
-  /// other difference is a conflict.
-  void _others() {
-    Map<String, String> of(String side) => {
-      for (final row in db.select(
-        "SELECT type || ' ' || name AS id, sql FROM $side.sqlite_master "
-        "WHERE type != 'table' AND sql IS NOT NULL",
-      ))
-        row["id"] as String: row["sql"] as String,
-    };
-    final (b, o, t) = (of("base"), of("main"), of("theirs"));
-    for (final id in {...b.keys, ...o.keys, ...t.keys}) {
-      if (o[id] == t[id] || t[id] == b[id]) continue;
-      if (o[id] == null && b[id] == null) {
-        db.execute(t[id]!);
-        continue;
-      }
-      conflicts.add(
-        StudioConflict.schema(
-          id,
-          base: b[id] ?? StudioConflict.absent,
-          ours: o[id] ?? StudioConflict.absent,
-          theirs: t[id] ?? StudioConflict.absent,
-        ),
-      );
-    }
-  }
 }
 
-Map<String, _Table> _tables(Database db, String side) => {
-  for (final row in db.select(
-    "SELECT name, sql FROM $side.sqlite_master "
-    "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-  ))
-    row["name"] as String: _tableOf(
-      db,
-      side,
-      row["name"] as String,
-      row["sql"] as String,
-    ),
-};
+List<String> _names(StudioTable table) => [
+  for (final column in table.columns) column.columnName,
+];
 
-_Table _tableOf(Database db, String side, String name, String sql) {
-  final info = db.select("SELECT * FROM pragma_table_info(?, ?) ORDER BY cid", [
-    name,
-    side,
-  ]);
-  final keyed = info.where((column) => (column["pk"] as int) > 0).toList()
-    ..sort((a, b) => (a["pk"] as int).compareTo(b["pk"] as int));
-  return _Table(
-    name,
-    sql,
-    [
-      for (final column in info)
-        _Column(
-          column["name"] as String,
-          column["type"] as String,
-          column["notnull"] == 1,
-          column["dflt_value"] as String?,
-        ),
-    ],
-    keyed.isEmpty
-        ? const ["rowid"]
-        : [for (final column in keyed) column["name"] as String],
-  );
-}
+/// The rows of [table] on [side] by their primary key as JSON, with the
+/// values of its described columns in their order.
+Map<String, List<Object?>> _read(Database db, _Side side, StudioTable table) =>
+    _readIn(db, side.schema, table, _names(table));
 
-/// The rows of [table] on [side] by their primary key as JSON, with
-/// [columns] in that order; a column the side lacks reads as its default
-/// from [fill].
-Map<String, List<Object?>> _read(
+Map<String, List<Object?>> _readIn(
   Database db,
-  String side,
-  _Table? table,
+  String schema,
+  StudioTable table,
   List<String> columns,
-  List<Object?> fill,
-) {
-  if (table == null) return const {};
-  final picks = [
-    for (var index = 0; index < columns.length; index++)
-      if (table.names.contains(columns[index]))
-        _quote(columns[index])
-      else
-        _literal(fill[index]),
-  ];
-  return {
-    for (final row in db.select(
-      "SELECT json_array(${table.keys.map(_quote).join(", ")}) AS k, "
-      "${picks.join(", ")} FROM $side.${_quote(table.name)}",
-    ))
-      row["k"] as String: row.values.skip(1).toList(),
-  };
-}
+) => {
+  for (final row in db.select(
+    "SELECT json_array(${table.keys.map((key) => key.columnName).join(", ")}) "
+    "AS k, ${columns.join(", ")} FROM $schema.${table.name}",
+  ))
+    row["k"] as String: row.values.skip(1).toList(),
+};
 
 /// [words] as one command line for a POSIX shell: each word that holds
 /// anything but letters, digits and `_@%+=:,./-` in single quotes, so a
@@ -584,8 +400,6 @@ String shellCommand(List<String> words) => [
 ].join(" ");
 
 final _plainWord = RegExp(r"^[A-Za-z0-9_@%+=:,./-]+$");
-
-String _quote(String name) => '"${name.replaceAll('"', '""')}"';
 
 String _literal(Object? value) => switch (value) {
   null => "NULL",
@@ -609,11 +423,11 @@ bool _sameRow(List<Object?>? a, List<Object?>? b) {
   return true;
 }
 
-String _where(List<String> keys, String key) {
+String _where(StudioTable table, String key) {
   final values = jsonDecode(key) as List;
   return [
-    for (var index = 0; index < keys.length; index++)
-      "${_quote(keys[index])} = ${_literal(values[index])}",
+    for (final (index, column) in table.keys.indexed)
+      "${column.columnName} = ${_literal(values[index])}",
   ].join(" AND ");
 }
 
@@ -643,12 +457,18 @@ int runStudioMerge(
   } on StateError catch (error) {
     stderr.writeln(
       "presentor studio: cannot merge $path (${error.message}). Nothing was "
-      "merged; it holds your side.",
+      "merged; it holds ours.",
     );
     return 2;
   }
   if (inner || conflicts.isEmpty) return 0;
-  stderr.write(conflicts.reportIn(_talkOf(path), path));
+  stderr.write(
+    conflicts.reportIn(
+      _talkOf(path),
+      path,
+      GitMeeting.of(p.dirname(p.absolute(path)), driving: true),
+    ),
+  );
   return 1;
 }
 
@@ -708,8 +528,9 @@ Uint8List studioCleanCopy(String path, {Duration? busyTimeout}) {
 }
 
 /// Sorted lines of every row of the studio file at [path], one per cell:
-/// `table key column value`, after a `schema` line per table, index, view
-/// and trigger. What `git diff` and `git log -p` show of it.
+/// `table key column value`, of each table and column its description has,
+/// after a `schema` line per table, index, view and trigger. What `git
+/// diff` and `git log -p` show of it.
 String studioLines(String path) {
   final db = sqlite3.open(path, mode: OpenMode.readOnly);
   try {
@@ -719,17 +540,23 @@ String studioLines(String path) {
       ))
         "schema ${row["sql"]}",
     ];
-    for (final table in _tables(db, "main").values) {
-      final rows = _read(
-        db,
-        "main",
-        table,
-        table.names,
-        List.filled(table.columns.length, null),
-      );
+    for (final table in StudioTable.all) {
+      final present = {
+        for (final row in db.select("SELECT name FROM pragma_table_info(?)", [
+          table.name,
+        ]))
+          row["name"],
+      };
+      if (present.isEmpty) continue;
+      final columns = [
+        for (final column in _names(table))
+          if (present.contains(column)) column,
+      ];
+      final rows = _readIn(db, "main", table, columns);
+      final keys = {for (final key in table.keys) key.columnName};
       for (final key in rows.keys.toList()..sort()) {
-        for (final (index, column) in table.names.indexed) {
-          if (table.keys.contains(column)) continue;
+        for (final (index, column) in columns.indexed) {
+          if (keys.contains(column)) continue;
           lines.add(
             "${table.name} ${_showKey(key)} $column ${_literal(rows[key]![index])}",
           );

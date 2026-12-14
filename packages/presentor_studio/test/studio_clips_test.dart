@@ -114,6 +114,34 @@ void main() {
     ], reason: "a conflict of schema 2 should come over as a typed conflict");
   });
 
+  test("a schema conflict of schema 2 is refused, not brought over", () {
+    final db = sqlite3.open(path);
+    StudioStore.migrate(db, to: 2);
+    db
+      ..execute(
+        "INSERT INTO conflicts (key, setting, base, ours, theirs) "
+        "VALUES ('table settings', '(schema)', 'a', 'b', 'c')",
+      )
+      ..close();
+
+    expect(
+      () => StudioStore.create(path),
+      throwsA(
+        isA<StudioFileException>().having(
+          (error) => error.message,
+          "message",
+          contains("finish or abort that merge"),
+        ),
+      ),
+      reason: "a pending schema conflict should stop the upgrade with a fix",
+    );
+    expect(
+      sqlite3.open(path).userVersion,
+      2,
+      reason: "a refused upgrade should leave the file at schema 2",
+    );
+  });
+
   test("every table of a new file is made from its description", () {
     StudioStore.create(path).close();
     final db = sqlite3.open(path);
@@ -189,14 +217,35 @@ void main() {
       reason: "a hold set for the stage should win over its voice clip",
     );
 
-    final dropped = store.removeClips(["Launch/intro"]);
+    store.removeClips(["Launch/intro"]);
     expect(store.clips, [
       _tick,
     ], reason: "a removed clip should be gone from the file");
     expect(
-      [...dropped, "|", ...store.sounds.values],
-      [_intro, "|", _tickSound],
-      reason: "a sound no clip plays should go with its last clip",
+      store.sounds.values,
+      unorderedEquals([_intro, _tickSound]),
+      reason: "a sound should stay when its last clip goes: sounds only grow",
+    );
+  });
+
+  test("sounds only grow, and a prune removes those no clip plays", () {
+    final store = filled()..removeClips(["Launch/intro"]);
+
+    expect(store.unplayed, [
+      _intro,
+    ], reason: "the sound of the removed voice should be named as unplayed");
+    expect(store.pruneSounds(), [
+      _intro,
+    ], reason: "a prune should remove and name every sound no clip plays");
+    expect(
+      [...store.sounds.values, "|", ...store.unplayed],
+      [_tickSound, "|"],
+      reason: "after a prune only the played sounds should be left",
+    );
+    expect(
+      store.pruneSounds(),
+      isEmpty,
+      reason: "a second prune should find nothing to remove",
     );
   });
 
@@ -221,7 +270,7 @@ void main() {
     final store = filled();
     final take2 = _sound("take2", 2.seconds);
 
-    final dropped = store.putClips(
+    store.putClips(
       [StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: take2)],
       sounds: [take2],
     );
@@ -234,9 +283,9 @@ void main() {
       [take2],
       reason: "a stage should keep one voice, the one written last",
     );
-    expect(dropped, [
+    expect(store.unplayed, [
       _intro,
-    ], reason: "the first take's sound should go once no clip plays it");
+    ], reason: "the first take's sound should stay, unplayed, until a prune");
   });
 
   test("an outside clip write is seen and changes what decks play", () async {
@@ -347,7 +396,7 @@ void main() {
     );
     expect(
       store.removeClips(["tick"]),
-      isEmpty,
+      0,
       reason: "removing a clip that is gone again changes nothing",
     );
   });

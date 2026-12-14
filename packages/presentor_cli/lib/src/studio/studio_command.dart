@@ -163,7 +163,8 @@ For people and agents
   check <talk>                  studio settings and clips no play reaches,
                                 rows that do not read, audio that is gone
                                 and conflicts from a merge; exits non zero
-                                when there are any
+                                when there are any. Names the sounds no
+                                clip plays too, which is no failure
 
 Clips and sounds
   clip add <talk> <key> <file> [track=voice|sound|music] [id=..]
@@ -190,17 +191,21 @@ Clips and sounds
                                 id is its stage
   clip put <talk> <id> track=.. key=.. sound=.. [<field>=<value>]...
                                 writes a whole clip, in place of the clip
-                                of that id, as a merge conflict prints it;
-                                a sound by its hash whose audio is gone is
-                                brought back from git and measured
+                                of that id, as a merge conflict prints it
   clip rm <talk> <id>...        removes clips, and the conflicts a merge
-                                left on them (also of a clip already gone),
-                                then the sounds and audio no clip plays
+                                left on them (also of a clip already gone);
+                                their sounds and audio stay
+  sound prune <talk>            removes the sounds no clip plays and their
+                                audio. Sounds only grow on a branch, so a
+                                merge never loses one a clip plays; prune
+                                on purpose, such as on the main branch;
+                                check names what it would remove
 
 For merges
   resolve <talk> <table> <row key as JSON> [<column>]
-                                keeps ours: clears one conflict on a table
-                                with no command of its own, such as a schema
+                                keeps ours: clears one conflict on a value
+                                no command writes, such as a setting of a
+                                newer Presentor
 
 A write first brings a studio file of an older Presentor up to date.
 
@@ -276,6 +281,8 @@ Future<void> runStudio(
       await command.clipPut(rest[1], rest[2], rest.skip(3).toList());
     case ("clip", >= 3) when rest.first == "rm":
       await command.clipRm(rest[1], rest.skip(2).toList());
+    case ("sound", 2) when rest.first == "prune":
+      await command.soundPrune(rest[1]);
     case ("resolve", 3 || 4):
       await command.resolve(rest[0], rest[1], rest[2], rest.elementAtOrNull(3));
     case ("help" || "-h" || "--help", _):
@@ -347,7 +354,7 @@ class _StudioCommand {
     stdout.write(File(p.join(out.path, "report.txt")).readAsStringSync());
     if (conflicts.isEmpty) return;
     stdout.write(
-      "\n${[for (final (conflict, _) in conflicts) conflict].reportIn(talk.id, p.relative(talk.studioFile))}",
+      "\n${[for (final (conflict, _) in conflicts) conflict].reportIn(talk.id, p.relative(talk.studioFile), GitMeeting.of(talk.package.path))}",
     );
   }
 
@@ -393,12 +400,13 @@ class _StudioCommand {
 
   Future<void> check(String id) async {
     final talk = await _talk(id);
-    final (count, clips, broken, sounds) = talk.readStudio(
+    final (count, clips, broken, sounds, unplayed) = talk.readStudio(
       (store) => (
         store.settings.cells.length,
         store.clips.length,
         store.broken,
         store.layer.sounds.values.toList(),
+        store.unplayed,
       ),
     );
     final gone = [
@@ -415,6 +423,19 @@ class _StudioCommand {
         for (final key in keys) "$key:$setting",
     ];
     final silent = (json["unreachedClips"]! as List).cast<Map>();
+    if (unplayed.isNotEmpty) {
+      stdout
+        ..writeln("No clip of $id plays these sounds, kept until a prune:")
+        ..writeln(
+          [
+            for (final sound in unplayed) "  ${sound.name}: ${sound.file}",
+          ].join("\n"),
+        )
+        ..writeln(
+          "Remove them and their audio with "
+          "${shellCommand(["presentor", "studio", "sound", "prune", id])}",
+        );
+    }
     if (lost.isEmpty &&
         conflicts.isEmpty &&
         silent.isEmpty &&
@@ -441,12 +462,18 @@ class _StudioCommand {
         ..writeln("The audio of these sounds of $id is not in the talk:")
         ..writeln(
           [
-            for (final sound in gone) "  ${sound.name}: ${sound.file}",
+            for (final sound in gone)
+              "  ${sound.name}: ${sound.file}"
+                  "${switch (restoreCommand(talk.package.path, sound.file)) {
+                    final command? => "\n    bring it back: $command",
+                    null => "",
+                  }}",
           ].join("\n"),
         )
         ..writeln(
-          "Bring it with git lfs pull, or write the clips that play it again "
-          "with presentor studio clip put, which takes it from git.",
+          "Bring it with git lfs pull when it was never fetched, or from the "
+          "commit before it was removed, such as by a prune on another "
+          "branch, with the command printed for it.",
         );
     }
     if (silent.isNotEmpty) {
@@ -475,9 +502,11 @@ class _StudioCommand {
     }
     if (conflicts.isNotEmpty) {
       stderr.write(
-        [
-          for (final (conflict, _) in conflicts) conflict,
-        ].reportIn(id, p.relative(talk.studioFile)),
+        [for (final (conflict, _) in conflicts) conflict].reportIn(
+          id,
+          p.relative(talk.studioFile),
+          GitMeeting.of(talk.package.path),
+        ),
       );
     }
     exitCode = 1;
@@ -493,20 +522,6 @@ extension on _StudioCommand {
 
   /// The studio file of [talk] opened to write, brought up to date first.
   StudioStore _writable(Talk talk) => StudioStore.create(talk.studioFile);
-
-  /// Deletes the audio of [sounds] of [talk], which no clip plays any
-  /// more, and says so.
-  void _dropAudio(Talk talk, List<StudioSound> sounds) {
-    for (final sound in sounds) {
-      final audio = File(p.join(talk.package.path, sound.file));
-      if (!audio.existsSync()) continue;
-      audio.deleteSync();
-      stdout.writeln(
-        "Removed the audio of ${sound.name} (${sound.file}), which no clip "
-        "plays.",
-      );
-    }
-  }
 
   String _describe(StudioClip clip) =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: ${clip.sound.name} "
@@ -570,9 +585,8 @@ extension on _StudioCommand {
     }
     final replaced = clips[clip.id];
     final store = _writable(talk);
-    final List<StudioSound> dropped;
     try {
-      dropped = store.putClips([clip], sounds: [clip.sound]);
+      store.putClips([clip], sounds: [clip.sound]);
     } on Object {
       if (copied) target.deleteSync();
       rethrow;
@@ -584,7 +598,6 @@ extension on _StudioCommand {
       "${replaced == null ? "" : " (it played ${replaced.sound.name})"}, "
       "audio ${clip.sound.file}.",
     );
-    _dropAudio(talk, dropped);
   }
 
   Future<void> clipSet(String id, List<String> words) async {
@@ -604,6 +617,7 @@ extension on _StudioCommand {
     final changed = <String, StudioClip>{};
     final fields = <String, Set<ClipField>>{};
     final removing = <String>{};
+    final taken = {...clips.keys};
     try {
       for (final (clipId, values) in changes) {
         final before = changed[clipId] ?? clips[clipId];
@@ -620,11 +634,18 @@ extension on _StudioCommand {
         if (clip.id != before.id) {
           removing.add(before.id);
           changed.remove(before.id);
-          if (!clip.track.onePerKey && clips.containsKey(clip.id)) {
-            clip = clip.copyWith(
-              id: clipIdFor(clip.id, {...clips.keys, ...changed.keys}),
+          taken.remove(before.id);
+          if (clip.track.onePerKey && taken.contains(clip.id)) {
+            throw FormatException(
+              "${clip.key} has a voice already, which this would replace; "
+              "move or remove it first, such as with "
+              "${shellCommand(["presentor", "studio", "clip", "rm", id, clip.id])}",
             );
           }
+          if (!clip.track.onePerKey) {
+            clip = clip.copyWith(id: clipIdFor(clip.id, taken));
+          }
+          taken.add(clip.id);
         }
         changed[clip.id] = clip;
         fields[clip.id] = {...?fields[before.id], ...values.keys};
@@ -644,13 +665,8 @@ extension on _StudioCommand {
       return;
     }
     final store = _writable(talk);
-    final List<StudioSound> dropped;
     try {
-      dropped = store.putClips(
-        changed.values,
-        removing: removing,
-        fields: fields,
-      );
+      store.putClips(changed.values, removing: removing, fields: fields);
     } on FormatException catch (error) {
       _refuse(error);
       return;
@@ -666,7 +682,6 @@ extension on _StudioCommand {
     stdout.writeln(
       "Wrote ${changed.length} clips to ${p.relative(talk.studioFile)}.",
     );
-    _dropAudio(talk, dropped);
   }
 
   Future<void> clipPut(String id, String clipId, List<String> words) async {
@@ -674,20 +689,15 @@ extension on _StudioCommand {
     talk.upgradeStudio();
     final sounds = talk.readStudio((store) => store.sounds);
     final StudioClip clip;
-    final StudioSound? added;
     try {
-      added = _soundToPut(talk, soundOfPut(words), sounds);
-      final known = {...sounds};
-      if (added != null) known[added.hash] = added;
-      clip = parseClipPut(clipId, words, known);
+      clip = parseClipPut(clipId, words, sounds);
     } on FormatException catch (error) {
       _refuse(error);
       return;
     }
     final store = _writable(talk);
-    final List<StudioSound> dropped;
     try {
-      dropped = store.putClips([clip], sounds: [?added]);
+      store.putClips([clip]);
     } on FormatException catch (error) {
       _refuse(error);
       return;
@@ -695,50 +705,6 @@ extension on _StudioCommand {
       store.close();
     }
     stdout.writeln("Wrote the ${_describe(clip)}.");
-    _dropAudio(talk, dropped);
-  }
-
-  /// The sound [named] by its hash that a clip put needs and the talk's
-  /// file does not hold, or whose audio is gone, such as after a merge took
-  /// the side that removed it: its audio brought back from git
-  /// ([restoreAudio]) and measured. Null when the talk has the sound and its
-  /// audio, or [named] is no hash.
-  ///
-  /// Throws a [FormatException] when no commit holds the audio, or the
-  /// audio found is not the one the hash names.
-  StudioSound? _soundToPut(
-    Talk talk,
-    String? named,
-    Map<String, StudioSound> sounds,
-  ) {
-    if (named == null) return null;
-    final held = sounds[named];
-    if (held != null &&
-        File(p.join(talk.package.path, held.file)).existsSync()) {
-      return null;
-    }
-    if (held == null && sounds.values.any((sound) => sound.name == named)) {
-      return null;
-    }
-    final audio = restoreAudio(talk.package.path, named);
-    if (audio == null) {
-      throw FormatException(
-        "The talk has no sound $named, and no commit holds its audio "
-        "${StudioSound.folder}/$named.*",
-      );
-    }
-    stdout.writeln(
-      "Took the audio ${p.relative(audio.path, from: talk.package.path)} "
-      "back from git.",
-    );
-    final measured = audio.measured(name: held?.name ?? named.substring(0, 12));
-    if (measured.hash != named) {
-      throw FormatException(
-        "The audio ${audio.path} is not the sound $named: its sha256 is "
-        "${measured.hash}",
-      );
-    }
-    return held ?? measured;
   }
 
   Future<void> clipRm(String id, List<String> ids) async {
@@ -774,9 +740,8 @@ extension on _StudioCommand {
       return;
     }
     final store = _writable(talk);
-    final List<StudioSound> dropped;
     try {
-      dropped = store.removeClips(ids);
+      store.removeClips(ids);
     } finally {
       store.close();
     }
@@ -788,7 +753,30 @@ extension on _StudioCommand {
         _ => "The clip $clipId was gone already; cleared the conflicts on it.",
       });
     }
-    _dropAudio(talk, dropped);
+  }
+
+  Future<void> soundPrune(String id) async {
+    final talk = await _talk(id);
+    if (!StudioStore.exists(talk.studioFile)) {
+      stdout.writeln("$id has no studio file, so no sound to prune.");
+      return;
+    }
+    final store = _writable(talk);
+    final List<StudioSound> pruned;
+    try {
+      pruned = store.pruneSounds();
+    } finally {
+      store.close();
+    }
+    if (pruned.isEmpty) {
+      stdout.writeln("Every sound of $id is played by a clip; none removed.");
+      return;
+    }
+    for (final sound in pruned) {
+      final audio = File(p.join(talk.package.path, sound.file));
+      if (audio.existsSync()) audio.deleteSync();
+      stdout.writeln("Removed the sound ${sound.name} (${sound.file}).");
+    }
   }
 
   Future<void> resolve(
@@ -851,4 +839,29 @@ Future<void> _clean(String path) async {
     );
     exitCode = 1;
   }
+}
+
+/// The command that brings back the audio [file] of the talk at [folder],
+/// relative to it, from the last commit of the checked out branch that
+/// held it, such as one removed by a prune on another branch, or null when
+/// no commit of it holds the file. It names the file from the root of the
+/// repository, so it runs from any folder of it.
+String? restoreCommand(String folder, String file) {
+  final name = p.posix.joinAll(p.split(file));
+  String? git(List<String> arguments) {
+    final result = Process.runSync("git", arguments, workingDirectory: folder);
+    final out = "${result.stdout}".trim();
+    return result.exitCode == 0 && out.isNotEmpty ? out : null;
+  }
+
+  final commit = git(["rev-list", "-1", "HEAD", "--", name]);
+  if (commit == null) return null;
+  for (final source in [commit, "$commit^"]) {
+    final held = git([
+      ...["ls-tree", "--full-name", "--name-only", source, "--", name],
+    ]);
+    if (held == null) continue;
+    return shellCommand(["git", "checkout", source, "--", ":/$held"]);
+  }
+  return null;
 }

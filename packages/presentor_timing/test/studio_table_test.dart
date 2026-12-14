@@ -8,7 +8,7 @@ StudioSound _sound({Duration length = const Duration(seconds: 2)}) =>
 
 /// The clips table with one more column, a fade, as a later Presentor may
 /// add it: one new member and nothing else.
-enum _FadedClip implements StudioColumn {
+enum _FadedClip with StudioColumn {
   id("id", "id", StudioValue.label, isKey: true),
   key("key", "key", StudioValue.label),
   track("track", "track", StudioValue.label),
@@ -126,7 +126,11 @@ void main() {
 
     test("a column added to a description reaches the schema, an older "
         "file, the row codec, the display and the commands", () {
-      const table = StudioTable("clips", _FadedClip.values, noun: "clip");
+      const table = StudioTable(
+        "clips",
+        _FadedClip.values,
+        commands: NounCommands("clip"),
+      );
       final values = {
         _FadedClip.id: "tick",
         _FadedClip.key: "Launch/intro",
