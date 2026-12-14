@@ -339,7 +339,9 @@ class Animator {
   /// hold for its key.
   Duration? _holdOf(Signals signals, int stage) {
     final key = _record(stage).key;
-    return key == null ? null : signals.overrides.holdOf(key);
+    return key == null
+        ? null
+        : signals.overrides.valueOf(StudioSetting.hold, key);
   }
 
   /// How long [stage], which came to rest after [rest], stays up when it

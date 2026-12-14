@@ -103,9 +103,8 @@ class _LauncherAppState extends State<LauncherApp> {
     }
     return ValueListenableBuilder(
       valueListenable: studio,
-      builder: (context, overrides, _) => deck
-          .copyWith(overrides: deck.overrides.merge(overrides))
-          .build(context, start: started.position),
+      builder: (context, studio, _) =>
+          deck.withStudio(studio).build(context, start: started.position),
     );
   }
 }

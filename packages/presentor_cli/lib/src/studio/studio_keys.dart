@@ -1,18 +1,13 @@
-import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// The keys a play of a talk reaches, by kind, from the JSON of its
 /// timeline (`presentor deck timeline --json`): what `presentor studio set`
 /// may set.
 class StudioKeys {
-  /// Creates the keys of [stages], [beats] and [marks].
-  const StudioKeys({
-    required this.stages,
-    required this.beats,
-    required this.marks,
-  });
+  /// Creates the keys of each kind; a kind missing has none.
+  const StudioKeys(this.byKind);
 
-  /// Reads the keys of a timeline's JSON.
+  /// Reads the keys of a timeline's JSON: its stages, beats and marks.
   factory StudioKeys.fromTimeline(Map<String, Object?> json) {
     final stages = <String>{};
     final beats = <String>{};
@@ -28,38 +23,47 @@ class StudioKeys {
         }
       }
     }
-    return StudioKeys(stages: stages, beats: beats, marks: marks);
+    return StudioKeys({
+      StudioKind.stage: stages,
+      StudioKind.beat: beats,
+      StudioKind.mark: marks,
+    });
   }
 
-  /// Every stage key.
-  final Set<String> stages;
+  /// Every key of each kind, with the round of each loop.
+  final Map<StudioKind, Set<String>> byKind;
 
-  /// Every beat key, with the round of each loop.
-  final Set<String> beats;
+  /// Whether [key] names something of [kind]; a key without the rounds of
+  /// its loops names it in every round.
+  bool reaches(StudioKind kind, String key) => (byKind[kind] ?? const {}).any(
+    (found) => found == key || ScriptKey.withoutRounds(found) == key,
+  );
 
-  /// Every mark key, with the round of each loop.
-  final Set<String> marks;
+  /// What [key] names, or null when nothing has it.
+  StudioKind? kindOf(String key) => [
+    for (final kind in StudioKind.values)
+      if (reaches(kind, key)) kind,
+  ].firstOrNull;
 
-  /// What [key] names: a stage, a beat or a mark. A key without the rounds
-  /// of its loops names it in every round.
-  ///
-  /// Throws a [FormatException] naming the nearest keys when no stage,
-  /// beat or mark has [key].
-  StudioKind kindOf(String key) {
-    for (final (kind, reached) in [
-      (StudioKind.stage, stages),
-      (StudioKind.beat, beats),
-      (StudioKind.mark, marks),
-    ]) {
-      if (reached.any(
-        (found) => found == key || ScriptKey.withoutRounds(found) == key,
-      )) {
-        return kind;
-      }
+  /// Throws a [FormatException] saying why when [setting] cannot be set
+  /// for [key]: no play reaches [key] (naming the nearest keys), or it
+  /// names another kind, whose settings it names.
+  void check(String key, StudioSetting setting) {
+    if (reaches(setting.kind, key)) return;
+    if (kindOf(key) case final kind?) {
+      final settings = [
+        for (final other in StudioSetting.values)
+          if (other.kind == kind) other.name,
+      ];
+      throw FormatException(
+        '"$key" is a ${kind.name}, which has no ${setting.name}; a '
+        "${kind.name} takes ${settings.join(" or ")}",
+      );
     }
+    final near = nearest(key);
     throw FormatException(
-      'No stage, beat or mark of the talk has the key "$key". Nearest: '
-      "${nearest(key).join(", ")}",
+      'No ${setting.kind.name} of the talk has the key "$key". '
+      "${near.isEmpty ? "presentor studio show lists every key." : "Nearest: ${near.join(", ")}"}",
     );
   }
 
@@ -67,10 +71,8 @@ class StudioKeys {
   /// their rounds.
   List<String> nearest(String key, {int count = 5}) {
     final all = {
-      for (final found in [...stages, ...beats, ...marks]) ...{
-        found,
-        ScriptKey.withoutRounds(found),
-      },
+      for (final keys in byKind.values)
+        for (final found in keys) ...{found, ScriptKey.withoutRounds(found)},
     }.toList()..sort();
     final distance = {for (final found in all) found: _distance(key, found)};
     all.sort((a, b) => distance[a]!.compareTo(distance[b]!));

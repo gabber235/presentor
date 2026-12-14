@@ -1,10 +1,11 @@
-/// The studio data of a Presentor talk: a SQLite file of settings by key,
-/// such as stage holds, beat lengths and mark times, shared by the app and
-/// the command line.
+/// The studio file of a Presentor talk: a SQLite file of the settings a
+/// deck plays with over its code, such as stage holds, beat lengths and
+/// mark times, shared by the app and the command line.
 ///
-/// It needs SQLite through `dart:ffi`. Code that also runs on the web
-/// imports only `package:presentor_studio/studio_settings.dart`.
+/// It needs SQLite through `dart:ffi`. What can be set and the overrides a
+/// deck plays with are pure Dart in `package:presentor_timing`, which code
+/// that also runs on the web imports instead.
 library;
 
-export "src/studio_setting.dart";
+export "src/studio_file_exception.dart";
 export "src/studio_store.dart";

@@ -5,7 +5,6 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/studio_live.dart";
-import "package:presentor_studio/studio_settings.dart";
 
 // ignore: do_not_use_environment
 const _talkId = String.fromEnvironment("TALK");
@@ -44,12 +43,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   }, start: built);
   final recorded = withRehearsals({
     for (final MapEntry(key: id, value: deck) in talks.entries)
-      id: switch (built[id]) {
-        final overrides? when !studio.containsKey(id) => deck.copyWith(
-          overrides: deck.overrides.merge(overrides),
-        ),
-        _ => deck,
-      },
+      id: deck.withStudio(built[id] ?? Overrides.none),
   }, folders);
   final live = {
     for (final MapEntry(key: id, value: deck) in recorded.entries)
@@ -82,24 +76,22 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   runPresentor(
     ValueListenableBuilder(
       valueListenable: overrides,
-      builder: (context, studio, _) =>
-          DeckApp(deck: deck.copyWith(overrides: deck.overrides.merge(studio))),
+      builder: (context, studio, _) => DeckApp(deck: deck.withStudio(studio)),
     ),
     title: deck.title,
   );
 }
 
 /// The overrides of each talk in [define], the `PRESENTOR_STUDIO` define
-/// `presentor build` and `presentor run` pass: per talk id, each key with
-/// its settings ([StudioSetting.settingsToJson]). Settings this Presentor
-/// does not know are left out; an empty define gives none.
+/// `presentor build` and `presentor run` pass: per talk id, its studio
+/// settings as JSON ([Overrides.toJson]). Settings this Presentor does not
+/// know are left out; an empty define gives none.
 Map<String, Overrides> studioFromDefine(String define) {
   if (define.isEmpty) return const {};
   final json = jsonDecode(define) as Map<String, Object?>;
   return {
     for (final MapEntry(key: id, :value) in json.entries)
-      if (value is Map<String, Object?>)
-        id: StudioSetting.overridesOf(StudioSetting.settingsFromJson(value)),
+      if (value is Map<String, Object?>) id: Overrides.fromJson(value),
   };
 }
 

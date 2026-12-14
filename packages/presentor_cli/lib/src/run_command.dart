@@ -139,9 +139,12 @@ const studioDefinesFile = "presentor_studio.json";
 
 /// Writes the settings of the studio file of each of [talks] into
 /// [studioDefinesFile] in the folder [build], as the `PRESENTOR_STUDIO`
-/// define: per talk id, each key with its settings
-/// ([StudioSetting.settingsToJson]). Returns the flag that hands the file
-/// to `flutter run` or `flutter build`, or none when no talk has a setting.
+/// define: per talk id, its studio settings as JSON ([Overrides.toJson]).
+/// Returns the flag that hands the file to `flutter run` or `flutter
+/// build`, or none when no talk has a setting.
+///
+/// Throws a [StudioFileException] when a talk's studio file cannot be
+/// read, which the command line prints with how to fix it.
 ///
 /// A built app and a web page play the settings from the define, since
 /// they have no studio file to read; the launcher on a desktop reads each
@@ -150,9 +153,9 @@ const studioDefinesFile = "presentor_studio.json";
 List<String> studioDefines(List<Talk> talks, String build) {
   final settings = {
     for (final talk in talks)
-      if (readStudio(talk, (store) => store.settings) case final settings
-          when settings.isNotEmpty)
-        talk.id: StudioSetting.settingsToJson(settings),
+      if (talk.readStudio((store) => store.overrides) case final overrides
+          when !overrides.isEmpty)
+        talk.id: overrides.toJson(),
   };
   final file = File(p.join(build, studioDefinesFile));
   if (settings.isEmpty) {

@@ -14,6 +14,7 @@ import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/upgrade/update_check.dart";
 import "package:presentor_cli/src/upgrade_command.dart";
+import "package:presentor_studio/presentor_studio.dart";
 
 const _commands = <String, (String, Future<void> Function(List<String>))>{
   "create": (
@@ -90,6 +91,9 @@ Future<void> main(List<String> arguments) async {
   } on TalksFolderException catch (error) {
     stderr.writeln(error.message);
     exitCode = 64;
+  } on StudioFileException catch (error) {
+    stderr.writeln(error.message);
+    exitCode = 1;
   }
   // The check never holds the command up: an answer that is not in by now
   // is dropped, and exit ends the request.

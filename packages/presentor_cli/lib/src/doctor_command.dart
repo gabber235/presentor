@@ -12,6 +12,7 @@ import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:pub_semver/pub_semver.dart";
 import "package:yaml/yaml.dart";
 
@@ -527,19 +528,18 @@ DoctorFinding studioConflictsFinding(TalksFolder folder) {
   final unreadable = <String>[];
   for (final talk in folder.talks) {
     try {
-      final count = studioConflictsOf(talk);
+      final count = talk.studioConflicts;
       if (count > 0) open[talk.id] = count;
-    } on Object catch (error) {
-      unreadable.add("${talk.id}: $error");
+    } on StudioFileException catch (error) {
+      unreadable.add("${talk.id}: ${error.message}");
     }
   }
   if (unreadable.isNotEmpty) {
     return DoctorFinding(
       check,
       DoctorLevel.problem,
-      "These studio files cannot be read: ${unreadable.join("; ")}.",
-      "Upgrade Presentor when a file is of a newer schema, or check the file "
-          "out again with git.",
+      "These studio files cannot be read.",
+      unreadable.join("\n"),
     );
   }
   if (open.isEmpty) {

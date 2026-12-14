@@ -11,13 +11,13 @@ import "package:presentor_studio/presentor_studio.dart";
 /// process writing or replacing the file, such as `presentor studio set`
 /// or a git checkout.
 ///
-/// One background isolate opens and polls every file ([StudioStore]), so a
-/// read that waits for a writer's lock never stalls a frame. Until a file's
-/// first read arrives, a talk shows its value in [start], such as the
-/// settings its build carries. A talk without a file plays its code, and
-/// picks the file up once it appears. A file the store cannot read, such as
-/// one of a newer schema, is reported once in the log and tried again when
-/// it changes.
+/// One background isolate follows every file with its store
+/// ([StudioStore.changes]), so a read that waits for a writer's lock never
+/// stalls a frame. Until a file's first read arrives, a talk shows its
+/// value in [start], such as the settings its build carries. A talk without
+/// a file plays its code, and picks the file up once it appears. A file the
+/// store cannot read, such as one of a newer schema, is told once in the
+/// log with its fix, and opened again only once it changes.
 Map<String, ValueListenable<Overrides>> followStudios(
   Map<String, String> files, {
   Map<String, Overrides> start = const {},
@@ -53,34 +53,19 @@ void _apply(String id, ValueNotifier<Overrides> notifier, Overrides value) {
   });
 }
 
-/// How often the isolate looks at each file: about once a frame.
-const _every = Duration(milliseconds: 16);
-
 /// The isolate: opens each file without making it, sends its overrides,
-/// then sends them again each time they change.
+/// then forwards what its store's [StudioStore.changes] gives.
 void _follow((SendPort, Map<String, String>) job) {
   final (out, files) = job;
-  final stores = <String, StudioStore>{};
-  final failed = <String, String>{};
-  void look(String id) {
-    try {
-      final store = stores[id];
-      if (store == null) {
-        final opened = StudioStore.open(files[id]!);
-        stores[id] = opened;
-        failed.remove(id);
-        out.send((id, opened.overrides));
-        return;
-      }
-      if (store.refresh()) out.send((id, store.overrides));
-    } on Object catch (error) {
-      final text = "$error";
-      if (failed[id] == text) return;
-      failed[id] = text;
-      out.send((id, text));
-    }
+  for (final MapEntry(key: id, value: path) in files.entries) {
+    final store = StudioStore.open(path);
+    if (store.error == null) out.send((id, store.overrides));
+    store.changes().listen(
+      (overrides) => out.send((id, overrides)),
+      onError: (Object error) => out.send((
+        id,
+        error is StudioFileException ? error.message : "$error",
+      )),
+    );
   }
-
-  Timer.periodic(_every, (_) => files.keys.forEach(look));
-  files.keys.forEach(look);
 }

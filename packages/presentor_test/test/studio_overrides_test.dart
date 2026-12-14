@@ -31,7 +31,10 @@ class _Launch extends Slide {
 void main() {
   test("a missing studio file plays as the code says", () {
     expect(
-      readStudioOverrides("${Directory.systemTemp.path}/none/studio.db"),
+      StudioStore.read(
+        "${Directory.systemTemp.path}/none/studio.db",
+        (store) => store.overrides,
+      ),
       Overrides.none,
       reason: "a talk without a studio file has no studio settings",
     );
@@ -45,14 +48,14 @@ void main() {
     final path = "${folder.path}/${StudioStore.file}";
     StudioStore.create(path)
       ..write({
-        (key: "Launch/intro", setting: StudioSetting.hold): 6000,
-        (key: "Launch/intro/rise", setting: StudioSetting.length): 1400,
+        StudioSetting.hold.on("Launch/intro"): 6.seconds,
+        StudioSetting.length.on("Launch/intro/rise"): 1400.ms,
       })
       ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
     final plain = await tester.take(deck, 0);
     final studio = await tester.take(
-      deck.copyWith(overrides: deck.overrides.merge(readStudioOverrides(path))),
+      deck.withStudio(StudioStore.read(path, (store) => store.overrides)),
       0,
     );
 

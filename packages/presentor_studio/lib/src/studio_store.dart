@@ -4,7 +4,7 @@ import "dart:io";
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_studio/src/file_identity.dart";
-import "package:presentor_studio/src/studio_setting.dart";
+import "package:presentor_studio/src/studio_file_exception.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 
@@ -12,17 +12,25 @@ import "package:sqlite3/sqlite3.dart";
 /// notices when another process writes it or replaces it.
 ///
 /// The file holds one table of settings, `settings (key, setting, value)`:
-/// per key of a stage, beat or mark, each [StudioSetting] the studio gives
-/// it in place of its code, such as `BaseComparisonSlide/decimaal`, `hold`,
-/// `6000`. Its `conflicts (key, setting, base, ours, theirs)` table holds
-/// what a git merge could not merge, until a write of that cell resolves
-/// it.
+/// the cells of the [Overrides] a deck plays with over its code, one row
+/// per key and [StudioSetting], such as `Launch/liftoff`, `hold`, `6000`,
+/// each value as its setting stores it ([StudioValue.store]). Its
+/// `conflicts (key, setting, base, ours, theirs)` table holds what a git
+/// merge could not merge, until a write of that cell resolves it.
 ///
 /// The file is plain SQLite with a rollback journal, never a write ahead
-/// log, so the one file holds every committed row, as git needs it. The
-/// journal of a write stays in memory, never in a file next to it, since
-/// git may replace the file in the middle of a write. Every connection
-/// waits for another writer ([busyTimeout]) instead of failing.
+/// log, so the one file holds every committed row, as git needs it. Every
+/// connection waits for another writer ([busyTimeout]) instead of failing.
+///
+/// The journal of a write stays in memory, never in a file next to it: a
+/// journal on disk outlives a git checkout that replaces the file under
+/// it, and the next connection would play the old file's pages into the
+/// new one. The cost: a process killed in the middle of a save (between
+/// its first written page and its commit, a few milliseconds) can leave
+/// the file damaged. Git keeps the last committed copy, so what is lost is
+/// what changed since that commit; every reader and writer reports such a
+/// file as [StudioFileProblem.damaged], with the `git checkout` command
+/// that restores it.
 ///
 /// Another process can write the file, such as an agent through the
 /// `presentor studio` commands, or replace it, such as git switching
@@ -39,10 +47,16 @@ class StudioStore {
   ///
   /// While no whole file is at [path] (none yet, or one git is halfway
   /// writing), [overrides] stays [Overrides.none] and the store looks again
-  /// on the next [refresh]. Throws a [StateError] for a file of another
-  /// schema than [schemaVersion].
+  /// on the next [refresh]. A file it cannot read, such as one of another
+  /// schema than [schemaVersion] or a damaged one, never throws here: it is
+  /// kept as [error], [changes] reports it, and the store opens that file
+  /// again only once it changes.
   StudioStore.open(this.path) {
-    _connect();
+    try {
+      _connect();
+    } on StudioFileException catch (error) {
+      _error = error;
+    }
   }
 
   /// Opens the studio file at [path] to write it, making it when no file is
@@ -51,30 +65,53 @@ class StudioStore {
   /// file; every later look at it, after another process replaced it, only
   /// reads.
   ///
-  /// Throws a [StateError] for a file of a newer schema, and when a file is
-  /// there that is not whole within [replaceWait], such as one git is
-  /// writing.
+  /// Throws a [StudioFileException] for a file of a newer schema, a
+  /// damaged one, and one that is not whole within [replaceWait], such as
+  /// one git is writing.
   StudioStore.create(this.path) {
-    if (FileIdentity.of(path) == null) {
-      final db = sqlite3.open(path);
+    final exists = FileIdentity.of(path) != null;
+    if (exists) _waitForWhole();
+    _guard(path, () {
+      final db = exists
+          ? sqlite3.open(path, mode: OpenMode.readWrite)
+          : sqlite3.open(path);
       try {
         _setUp(db);
-        _migrate(db);
+        _checkSound(path, db);
+        _migrate(path, db);
       } finally {
         db.close();
       }
-    } else {
-      _waitForWhole();
-      final db = sqlite3.open(path, mode: OpenMode.readWrite);
-      try {
-        _setUp(db);
-        _migrate(db);
-      } finally {
-        db.close();
-      }
-    }
+    });
     _connect();
   }
+
+  /// What [read] gives of the studio file at [path], read once without
+  /// writing it: what `presentor studio show`, a build and the deck tool
+  /// read. [read] sees no settings and no conflicts when no file is there,
+  /// or an empty one, as git makes it before it writes it.
+  ///
+  /// Throws a [StudioFileException] when the file cannot be read: of
+  /// another schema, damaged, or with bytes that are no whole SQLite file
+  /// within [replaceWait].
+  static T read<T>(String path, T Function(StudioStore store) read) {
+    final store = StudioStore.open(path);
+    try {
+      if (store.error case final error?) throw error;
+      if (FileIdentity.of(path) case final identity?
+          when identity.size > 0 && store._db == null) {
+        store
+          .._waitForWhole()
+          .._connect();
+      }
+      return read(store);
+    } finally {
+      store.close();
+    }
+  }
+
+  /// Whether a file, whole or not, is at [path].
+  static bool exists(String path) => FileIdentity.of(path) != null;
 
   /// The name of a talk's studio file, in the talk's folder.
   static const file = "studio.db";
@@ -82,12 +119,18 @@ class StudioStore {
   /// The version of the schema this store makes and reads.
   static const schemaVersion = 2;
 
-  /// How long a connection waits for another writer before it fails.
-  static const busyTimeout = Duration(seconds: 5);
+  /// How long a connection to a studio file waits for another writer
+  /// before it fails, here and in the git merge driver and clean filter.
+  static final busyTimeout = 5.seconds;
 
   /// How long a write waits for a whole file at [path] when there is none,
   /// such as while git checks out another one, before it fails.
-  static const replaceWait = Duration(seconds: 2);
+  static final replaceWait = 2.seconds;
+
+  /// How many times any store opened a connection to a file, to tell how
+  /// often a store looks again at a file it cannot read.
+  @visibleForTesting
+  static int connections = 0;
 
   /// The table of settings, `(key, setting) -> value`.
   static const settingsTable = "settings";
@@ -98,7 +141,7 @@ class StudioStore {
   static const conflictsTable = "conflicts";
 
   /// The statements that bring a file from each version to the next: the
-  /// first from 0 to 1, and so on. A new kind of setting needs no step,
+  /// first from 0 to 1, and so on. A new setting needs no step,
   /// since every setting is a row of [settingsTable] ([StudioSetting]); a
   /// step only adds tables and columns, which the row merge of git takes
   /// from either side. Version 1, a table per kind of timing, never left a
@@ -124,24 +167,25 @@ class StudioStore {
   Database? _db;
   FileIdentity? _identity;
   FileIdentity? _failed;
+  StudioFileException? _error;
   int _dataVersion = 0;
   _Read _state = _Read.none;
   final _watchers = <Timer>{};
 
-  /// Every setting in the file as last read, by key and setting. A row of
-  /// a setting this Presentor does not know is left out.
-  Map<StudioCell, Object> get settings => _state.settings;
-
-  /// The [settings] as the overrides a deck plays with over its own.
+  /// Every setting in the file as last read, as the overrides a deck plays
+  /// with over its own. A row of a setting this Presentor does not know is
+  /// left out.
   Overrides get overrides => _state.overrides;
+
+  /// Why the store could not read the file at [path] the last time it
+  /// tried, or null when it could, or no whole file was there.
+  StudioFileException? get error => _error;
 
   /// The cells a git merge left in conflict, as last read, by key.
   List<StudioConflict> get conflicts => _state.conflicts;
 
   /// Waits for other writers, and keeps the rollback journal of a write in
-  /// memory: a journal file on disk outlives a git checkout that replaces
-  /// the file under it, and the next connection to the new file would play
-  /// the old file's pages into it.
+  /// memory (see [StudioStore]).
   static void _setUp(Database db) {
     db
       ..execute("PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}")
@@ -150,37 +194,76 @@ class StudioStore {
 
   /// Opens the whole file at [path] read write, without making or
   /// migrating it, and reads it; keeps the open connection and what it read
-  /// when there is no whole file, or when opening fails, which it throws.
+  /// when there is no whole file. When the file cannot be read it keeps
+  /// them too, remembers the file as failed and throws a
+  /// [StudioFileException].
   void _connect() {
     final identity = FileIdentity.of(path);
     if (identity == null || !isWhole(path)) return;
-    final db = sqlite3.open(path, mode: OpenMode.readWrite);
     try {
-      _setUp(db);
-      final found = db.userVersion;
-      if (found != schemaVersion) {
-        throw StateError(
-          found > schemaVersion
-              ? "The studio file $path has schema $found, newer than "
-                    "$schemaVersion, which this Presentor knows; upgrade "
-                    "Presentor to open it."
-              : "The studio file $path has schema $found, older than "
-                    "$schemaVersion; run presentor studio set on it once to "
-                    "bring it up to date.",
-        );
-      }
-      final state = _readFrom(db);
-      _db?.close();
-      _db = db;
-      _state = state;
-      _identity = identity;
-      _failed = null;
-      _dataVersion = _versionOf(db);
-    } on Object {
-      db.close();
+      _guard(path, () {
+        connections++;
+        final db = sqlite3.open(path, mode: OpenMode.readWrite);
+        try {
+          _setUp(db);
+          _checkSound(path, db);
+          final found = db.userVersion;
+          if (found != schemaVersion) {
+            throw StudioFileException(
+              path,
+              found > schemaVersion
+                  ? StudioFileProblem.newer
+                  : StudioFileProblem.older,
+              "schema $found, this Presentor knows $schemaVersion",
+            );
+          }
+          final state = _readFrom(db);
+          _db?.close();
+          _db = db;
+          _state = state;
+        } on Object {
+          db.close();
+          rethrow;
+        }
+      });
+    } on StudioFileException catch (error) {
       _failed = identity;
+      _error = error;
       rethrow;
     }
+    _identity = identity;
+    _failed = null;
+    _error = null;
+    _dataVersion = _versionOf(_db!);
+  }
+
+  /// Runs [open] on the file at [path], turning what SQLite says of a file
+  /// it cannot read into a [StudioFileException].
+  static T _guard<T>(String path, T Function() open) {
+    try {
+      return open();
+    } on SqliteException catch (error) {
+      final damaged = const {
+        _corrupt,
+        _notADatabase,
+      }.contains(error.resultCode);
+      throw StudioFileException(
+        path,
+        damaged ? StudioFileProblem.damaged : StudioFileProblem.unreadable,
+        error.message,
+      );
+    }
+  }
+
+  /// SQLITE_CORRUPT and SQLITE_NOTADB: a file whose pages make no sense.
+  static const _corrupt = 11;
+  static const _notADatabase = 26;
+
+  /// Throws a [StudioFileException] when SQLite finds the file damaged.
+  static void _checkSound(String path, Database db) {
+    final found = db.select("PRAGMA quick_check").first.values.first;
+    if (found == "ok") return;
+    throw StudioFileException(path, StudioFileProblem.damaged, "$found");
   }
 
   /// Whether the file at [path] is a whole SQLite file: its header is there
@@ -217,22 +300,25 @@ class StudioStore {
     final deadline = DateTime.now().add(replaceWait);
     while (FileIdentity.of(path) == null || !isWhole(path)) {
       if (DateTime.now().isAfter(deadline)) {
-        throw StateError(
-          "No whole studio file is at $path (it is missing or another "
-          "process, such as a git checkout, is writing it); nothing was "
-          "written. Try again once it is back.",
+        throw StudioFileException(
+          path,
+          StudioFileProblem.notWhole,
+          FileIdentity.of(path) == null
+              ? "no file is there"
+              : "it is cut short or no SQLite file",
         );
       }
-      sleep(const Duration(milliseconds: 10));
+      sleep(10.ms);
     }
   }
 
-  static void _migrate(Database db) {
+  static void _migrate(String path, Database db) {
     final found = db.userVersion;
     if (found > schemaVersion) {
-      throw StateError(
-        "The studio file has schema $found, newer than $schemaVersion, "
-        "which this Presentor knows; upgrade Presentor to open it.",
+      throw StudioFileException(
+        path,
+        StudioFileProblem.newer,
+        "schema $found, this Presentor knows $schemaVersion",
       );
     }
     if (found == schemaVersion) return;
@@ -259,9 +345,9 @@ class StudioStore {
       "SELECT key, setting, value FROM $settingsTable",
     )) {
       final setting = StudioSetting.named(row["setting"] as String);
-      final value = row["value"];
+      final value = setting?.value.load(row["value"]);
       if (setting == null || value == null) continue;
-      settings[(key: row["key"] as String, setting: setting)] = value;
+      settings[setting.on(row["key"] as String)] = value;
     }
     final conflicts = [
       for (final row in db.select(
@@ -286,10 +372,10 @@ class StudioStore {
     _state = _readFrom(db);
   }
 
-  /// Writes [values] in one transaction: each cell to its value, or out of
-  /// the file where the value is null, so it plays as its code again. A
-  /// conflict a merge left on a cell is resolved by writing the cell.
-  /// Returns how many rows changed.
+  /// Writes [values] in one transaction: each cell to its value as a deck
+  /// plays it, or out of the file where the value is null, so it plays as
+  /// its code again. A conflict a merge left on a cell is resolved by
+  /// writing the cell. Returns how many rows changed.
   ///
   /// Throws a [FormatException] when a key cannot hold its setting
   /// ([StudioSetting.check]) or a value is not of its setting's kind, and
@@ -297,7 +383,7 @@ class StudioStore {
   int write(Map<StudioCell, Object?> values) {
     for (final MapEntry(key: (:key, :setting), :value) in values.entries) {
       setting.check(key);
-      if (value == null || setting.value.holds(value)) continue;
+      if (value == null || setting.value.plays(value)) continue;
       throw FormatException(
         "$value is no ${setting.value.name} for the ${setting.name} of $key",
       );
@@ -314,7 +400,7 @@ class StudioStore {
           db.execute(
             "INSERT INTO $settingsTable (key, setting, value) VALUES (?, ?, ?) "
             "ON CONFLICT (key, setting) DO UPDATE SET value = excluded.value",
-            [key, setting.name, value],
+            [key, setting.name, setting.value.store(value)],
           );
         }
         changed += db.updatedRows;
@@ -327,14 +413,18 @@ class StudioStore {
     });
   }
 
-  /// Removes every setting of each of [keys], and resolves their
-  /// conflicts, in one transaction; returns how many settings it removed.
-  int unset(Iterable<String> keys) => _write((db) {
+  /// Removes each of [cells], a key with one setting, or with null every
+  /// setting of the key (also those this Presentor does not know), and
+  /// resolves their conflicts, in one transaction; returns how many rows it
+  /// removed.
+  int unset(Iterable<(String, StudioSetting?)> cells) => _write((db) {
     var removed = 0;
-    for (final key in keys) {
-      db.execute("DELETE FROM $settingsTable WHERE key = ?", [key]);
+    for (final (key, setting) in cells) {
+      final where = setting == null ? "key = ?" : "key = ? AND setting = ?";
+      final arguments = [key, ?setting?.name];
+      db.execute("DELETE FROM $settingsTable WHERE $where", arguments);
       removed += db.updatedRows;
-      db.execute("DELETE FROM $conflictsTable WHERE key = ?", [key]);
+      db.execute("DELETE FROM $conflictsTable WHERE $where", arguments);
     }
     return removed;
   });
@@ -374,7 +464,12 @@ class StudioStore {
       _failed = null;
       _connect();
     }
-    return _db ?? (throw StateError("No whole studio file is at $path."));
+    return _db ??
+        (throw StudioFileException(
+          path,
+          StudioFileProblem.notWhole,
+          "no file is there",
+        ));
   }
 
   /// SQLITE_READONLY_DBMOVED: the file was renamed or deleted under the
@@ -387,9 +482,9 @@ class StudioStore {
   ///
   /// While no whole file is at [path], such as halfway through a git
   /// checkout, it keeps what it read last and looks again next time. A file
-  /// it cannot open, such as one of a newer schema, throws a [StateError]
-  /// once; the store keeps what it read last and tries again when that file
-  /// changes.
+  /// it cannot read, such as one of a newer schema, throws a
+  /// [StudioFileException] once; the store keeps what it read last and
+  /// opens that file again only once it changes.
   bool refresh() {
     final before = _state;
     final identity = FileIdentity.of(path);
@@ -406,8 +501,9 @@ class StudioStore {
 
   /// The [overrides] each time they change on disk, by this store or
   /// another process, looked at every [every] (about once a frame by
-  /// default). A file the store cannot open, such as one of a newer schema,
-  /// is reported as an error on the stream, which goes on.
+  /// default). A file the store cannot read, such as one of a newer schema,
+  /// is reported once as a [StudioFileException] on the stream, which goes
+  /// on, also for the [error] the store opened with.
   Stream<Overrides> changes({
     Duration every = const Duration(milliseconds: 16),
   }) {
@@ -417,6 +513,7 @@ class StudioStore {
     controller = StreamController<Overrides>(
       onListen: () {
         last = overrides;
+        if (_error case final error?) controller.addError(error);
         timer = Timer.periodic(every, (_) {
           try {
             refresh();
@@ -464,7 +561,7 @@ class StudioConflict {
     required this.theirs,
   });
 
-  /// The key, such as `BaseComparisonSlide/decimaal`.
+  /// The key, such as `Launch/liftoff`.
   final String key;
 
   /// The setting's name, such as `hold` ([StudioSetting.named]).
@@ -496,16 +593,14 @@ class StudioConflict {
       "StudioConflict($key $setting: base $base, ours $ours, theirs $theirs)";
 }
 
-/// What a store read last: the settings, their overrides and the
-/// conflicts.
+/// What a store read last: the settings as overrides, and the conflicts.
 @immutable
 class _Read {
-  _Read(this.settings, this.conflicts)
-    : overrides = StudioSetting.overridesOf(settings);
+  _Read(Map<StudioCell, Object> settings, this.conflicts)
+    : overrides = Overrides(settings);
 
   static final none = _Read(const {}, const []);
 
-  final Map<StudioCell, Object> settings;
   final Overrides overrides;
   final List<StudioConflict> conflicts;
 

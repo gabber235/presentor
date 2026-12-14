@@ -30,11 +30,11 @@ class _Launch extends Slide {
   }
 }
 
-Overrides _overrides() => Overrides(
-  knobs: {"lift": 200},
-  beats: {"_Launch/liftoff/climb": 600.ms},
-  holds: {"_Launch/liftoff": 2.seconds},
-);
+Overrides _overrides() => Overrides({
+  StudioSetting.knob.on("lift"): 200,
+  StudioSetting.length.on("_Launch/liftoff/climb"): 600.ms,
+  StudioSetting.hold.on("_Launch/liftoff"): 2.seconds,
+});
 
 void main() {
   setUp(Playthrough.forgetShared);
@@ -84,36 +84,36 @@ void main() {
 
   test("merging overrides lets the later entries win", () {
     final merged = overrides.merge(
-      Overrides(
-        knobs: {"lift": 300},
-        marks: {"_Launch/liftoff/climb@top": 300.ms},
-      ),
+      Overrides({
+        StudioSetting.knob.on("lift"): 300,
+        StudioSetting.at.on("_Launch/liftoff/climb@top"): 300.ms,
+      }),
     );
     expect(
       merged,
-      Overrides(
-        knobs: {"lift": 300},
-        beats: {"_Launch/liftoff/climb": 600.ms},
-        marks: {"_Launch/liftoff/climb@top": 300.ms},
-        holds: {"_Launch/liftoff": 2.seconds},
-      ),
-      reason: "Every kind of entry merges by key",
+      Overrides({
+        StudioSetting.knob.on("lift"): 300,
+        StudioSetting.length.on("_Launch/liftoff/climb"): 600.ms,
+        StudioSetting.at.on("_Launch/liftoff/climb@top"): 300.ms,
+        StudioSetting.hold.on("_Launch/liftoff"): 2.seconds,
+      }),
+      reason: "Every setting merges by its cell",
     );
     expect(Overrides.none.isEmpty, isTrue, reason: "No entries override");
   });
 
-  test("overrides keep copies of the maps they are given", () {
-    final knobs = <String, Object?>{"lift": 200};
-    final holds = {"_Launch/liftoff": 2.seconds};
-    final made = Overrides(knobs: knobs, holds: holds);
+  test("overrides keep a copy of the cells they are given", () {
+    final cells = <StudioCell, Object>{
+      StudioSetting.knob.on("lift"): 200,
+      StudioSetting.hold.on("_Launch/liftoff"): 2.seconds,
+    };
+    final made = Overrides(cells);
     final hash = made.hashCode;
-    knobs["lift"] = 300;
-    holds["_Launch/orbit"] = 1.seconds;
-    expect(made.knobs, {
-      "lift": 200,
-    }, reason: "A change to the caller's map does not reach the overrides");
-    expect(made.holds, {
-      "_Launch/liftoff": 2.seconds,
+    cells[StudioSetting.knob.on("lift")] = 300;
+    cells[StudioSetting.hold.on("_Launch/orbit")] = 1.seconds;
+    expect(made.cells, {
+      StudioSetting.knob.on("lift"): 200,
+      StudioSetting.hold.on("_Launch/liftoff"): 2.seconds,
     }, reason: "A change to the caller's map does not reach the overrides");
     expect(
       made.hashCode,
@@ -121,9 +121,52 @@ void main() {
       reason: "The overrides keep the hash they were made with",
     );
     expect(
-      () => made.beats["_Launch/liftoff/climb"] = 1.seconds,
+      () => made.cells[StudioSetting.length.on("_Launch/liftoff/climb")] =
+          1.seconds,
       throwsUnsupportedError,
-      reason: "The maps of the overrides cannot be changed",
+      reason: "The cells of the overrides cannot be changed",
+    );
+  });
+
+  test("a deck plays its studio layer over its own overrides", () {
+    final studio = Overrides({
+      StudioSetting.hold.on("_Launch/liftoff"): 5.seconds,
+    });
+    final deck = Deck(
+      title: "Launch",
+      slides: const [_Launch()],
+      overrides: overrides,
+    ).withStudio(studio);
+    expect(
+      deck.overrides,
+      overrides,
+      reason: "The studio layer leaves the code's overrides apart",
+    );
+    expect(
+      deck.playedOverrides.valueOf<Duration>(
+        StudioSetting.hold,
+        "_Launch/liftoff",
+      ),
+      5.seconds,
+      reason: "The studio's hold wins over the code's",
+    );
+    expect(
+      deck.playedOverrides.valueOf<Duration>(
+        StudioSetting.length,
+        "_Launch/liftoff/climb",
+      ),
+      600.ms,
+      reason: "What the studio does not set keeps the code's value",
+    );
+    expect(
+      deck.copyWith(autoplay: const Autoplay()).studio,
+      studio,
+      reason: "A copy keeps its studio layer",
+    );
+    expect(
+      deck.withStudio(Overrides.none).playedOverrides,
+      overrides,
+      reason: "A new studio layer replaces the old one, never merges",
     );
   });
 
@@ -150,7 +193,7 @@ void main() {
       slides: const [_Launch()],
       overrides: overrides,
     );
-    final knob = Overrides(knobs: {"lift": 100});
+    final knob = Overrides({StudioSetting.knob.on("lift"): 100});
 
     testWidgets("a take keeps the deck's times when it sets a knob", (
       tester,
@@ -192,12 +235,13 @@ void main() {
     test("a misspelled hold is reported", () {
       final play = Playthrough(
         const [_Launch()],
-        overrides: Overrides(
-          holds: {"_Launch/lifoff": 2.seconds, "_Launch/orbit": 1.seconds},
-        ),
+        overrides: Overrides({
+          StudioSetting.hold.on("_Launch/lifoff"): 2.seconds,
+          StudioSetting.hold.on("_Launch/orbit"): 1.seconds,
+        }),
       );
       final unreached = play.overrides.unreachedIn(play);
-      expect(unreached.holds, [
+      expect(unreached.keysOf(StudioSetting.hold), [
         "_Launch/lifoff",
       ], reason: "No stage of the deck has the misspelled key");
       expect(
@@ -215,26 +259,27 @@ void main() {
     test("beats, marks and knobs no play reaches are reported", () {
       final play = Playthrough(
         const [_Launch()],
-        overrides: Overrides(
-          knobs: {"lift": 100, "lfit": 100},
-          beats: {
-            "_Launch/liftoff/climb": 1.seconds,
-            "_Launch/orbit/x": 1.seconds,
-          },
-          marks: {
-            "_Launch/liftoff/climb@top": 300.ms,
-            "_Launch/liftoff/climb@bottom": 300.ms,
-          },
-        ),
+        overrides: Overrides({
+          StudioSetting.knob.on("lift"): 100,
+          StudioSetting.knob.on("lfit"): 100,
+          StudioSetting.length.on("_Launch/liftoff/climb"): 1.seconds,
+          StudioSetting.length.on("_Launch/orbit/x"): 1.seconds,
+          StudioSetting.at.on("_Launch/liftoff/climb@top"): 300.ms,
+          StudioSetting.at.on("_Launch/liftoff/climb@bottom"): 300.ms,
+        }),
       );
       final unreached = play.overrides.unreachedIn(play, knobsRead: {"lift"});
-      expect(unreached.beats, ["_Launch/orbit/x"], reason: "No such beat");
-      expect(unreached.marks, [
+      expect(unreached.keysOf(StudioSetting.length), [
+        "_Launch/orbit/x",
+      ], reason: "No such beat");
+      expect(unreached.keysOf(StudioSetting.at), [
         "_Launch/liftoff/climb@bottom",
       ], reason: "The beat has no such mark");
-      expect(unreached.knobs, ["lfit"], reason: "No slide read that knob");
+      expect(unreached.keysOf(StudioSetting.knob), [
+        "lfit",
+      ], reason: "No slide read that knob");
       expect(
-        play.overrides.unreachedIn(play).knobs,
+        play.overrides.unreachedIn(play).keysOf(StudioSetting.knob),
         isEmpty,
         reason: "Without the knobs read, knobs are not checked",
       );

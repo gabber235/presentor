@@ -34,7 +34,7 @@ Iterable<Performer> _climbThenLeave(AnimationRef ref) sync* {
 void main() {
   setUp(Playthrough.forgetShared);
 
-  final held = Overrides(holds: {"Launch/a": 3.seconds});
+  final held = Overrides({StudioSetting.hold.on("Launch/a"): 3.seconds});
 
   test("a beat after the last stage block starts on the last stage's clock, "
       "when next is pressed on it", () {

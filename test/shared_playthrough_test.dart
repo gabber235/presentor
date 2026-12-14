@@ -96,9 +96,21 @@ void main() {
     final first = _CountedSlide();
     final deck = Deck(title: "knobs", slides: [first, MockSlide()]);
 
-    await tester.take(deck, 1, overrides: Overrides(knobs: {"gap": 4}));
-    await tester.take(deck, 1, overrides: Overrides(knobs: {"gap": 4}));
-    await tester.take(deck, 1, overrides: Overrides(knobs: {"gap": 8}));
+    await tester.take(
+      deck,
+      1,
+      overrides: Overrides({StudioSetting.knob.on("gap"): 4}),
+    );
+    await tester.take(
+      deck,
+      1,
+      overrides: Overrides({StudioSetting.knob.on("gap"): 4}),
+    );
+    await tester.take(
+      deck,
+      1,
+      overrides: Overrides({StudioSetting.knob.on("gap"): 8}),
+    );
 
     expect(
       first.plays,

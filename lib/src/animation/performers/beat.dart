@@ -162,7 +162,8 @@ class _BeatSteps implements TimedPerformer {
   /// plays its body.
   ({Performer body, Duration length}) _begin() {
     final overrides = ref.signals.overrides;
-    final length = overrides.beatOf(key) ?? beat.length;
+    final length =
+        overrides.valueOf<Duration>(StudioSetting.length, key) ?? beat.length;
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, key, "A beat must take time");
     }
@@ -172,7 +173,7 @@ class _BeatSteps implements TimedPerformer {
     var bent = false;
     for (final MapEntry(key: mark, value: share) in beat.marks.entries) {
       final markKey = ScriptKey.mark(key, mark);
-      final moved = overrides.markOf(markKey);
+      final moved = overrides.valueOf<Duration>(StudioSetting.at, markKey);
       if (moved != null && (moved <= Duration.zero || moved >= length)) {
         throw ArgumentError.value(
           moved,

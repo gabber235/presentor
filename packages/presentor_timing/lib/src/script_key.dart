@@ -84,13 +84,4 @@ extension type ScriptKey._(String _) {
   /// or [key] without its rounds.
   static bool covers(String entry, String key) =>
       entry == key || entry == withoutRounds(key);
-
-  /// The value [entries] give [key]: the entry of [key] itself, or else the
-  /// entry of [key] without its rounds, or null without either.
-  static V? lookUp<V>(Map<String, V> entries, String key) {
-    final exact = entries[key];
-    if (exact != null) return exact;
-    final anyRound = withoutRounds(key);
-    return anyRound == key ? null : entries[anyRound];
-  }
 }

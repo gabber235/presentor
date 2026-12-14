@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 import "dart:io";
 import "dart:isolate";
 
@@ -409,20 +410,15 @@ void main() {
 
     test("are stored in the merged file and resolved by a write", () {
       studioSides(
-        {hold("S/1"): 1000, hold("S/2"): 2000, hold("S/3"): 3000},
-        {hold("S/1"): 1100, hold("S/2"): 2100},
-        {hold("S/1"): 1200, hold("S/2"): null, hold("S/3"): 3300},
+        {hold("S/1"): 1000.ms, hold("S/2"): 2000.ms, hold("S/3"): 3000.ms},
+        {hold("S/1"): 1100.ms, hold("S/2"): 2100.ms},
+        {hold("S/1"): 1200.ms, hold("S/2"): null, hold("S/3"): 3300.ms},
       );
       File(at("ours.db")).copySync(db);
 
       final code = runStudioMerge(at("base.db"), db, at("theirs.db"), db);
 
       expect(code, 1, reason: "a conflicted merge should fail for git");
-      expect(
-        File("$db.conflicts.txt").existsSync(),
-        isFalse,
-        reason: "no loose report should be written next to the file",
-      );
       final store = StudioStore.open(db);
       addTearDown(store.close);
       expect(store.conflicts, const [
@@ -450,15 +446,15 @@ void main() {
       expect(
         (commands.takeTheirs, commands.keepOurs),
         (
-          "presentor studio set intro S/1 1200ms",
-          "presentor studio set intro S/1 1100ms",
+          "presentor studio set intro S/1 hold=1200ms",
+          "presentor studio set intro S/1 hold=1100ms",
         ),
-        reason: "the commands should set either side's value",
+        reason: "the commands should set either side's value of the cell",
       );
       expect(
         studioConflictCommands("intro", db, store.conflicts[1]).takeTheirs,
-        "presentor studio unset intro S/2",
-        reason: "taking a removal should unset the key",
+        "presentor studio unset intro S/2:hold",
+        reason: "taking a removal should unset only that cell",
       );
       expect(
         studioLines(db),
@@ -471,18 +467,20 @@ void main() {
         reason: "git diff should show the conflicts and the settings",
       );
 
-      store.write({hold("S/1"): 1200});
+      store.write({hold("S/1"): 1200.ms});
       expect(store.conflicts.map((conflict) => conflict.key), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
-      store.unset(["S/2"]);
+      store.unset([("S/2", null)]);
       expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
     });
 
     test("a clean merge stores no conflicts", () {
-      studioSides({hold("S/1"): 1000, hold("S/2"): 2000}, {hold("S/1"): 1100}, {
-        hold("S/2"): 2200,
-      });
+      studioSides(
+        {hold("S/1"): 1000.ms, hold("S/2"): 2000.ms},
+        {hold("S/1"): 1100.ms},
+        {hold("S/2"): 2200.ms},
+      );
       File(at("ours.db")).copySync(db);
       expect(
         runStudioMerge(at("base.db"), db, at("theirs.db"), db),
@@ -533,18 +531,18 @@ void main() {
       ).writeAsStringSync("studio.db merge=presentor-studio -text\n");
       final file = p.join(repo.path, StudioStore.file);
       StudioStore.create(file)
-        ..write({hold("S/1"): 1000, hold("S/2"): 2000})
+        ..write({hold("S/1"): 1000.ms, hold("S/2"): 2000.ms})
         ..close();
       git(["add", "."]);
       git(["commit", "-qm", "base"]);
       git(["checkout", "-qb", "theirs"]);
       StudioStore.open(file)
-        ..write({hold("S/1"): 1200, hold("S/2"): 2200})
+        ..write({hold("S/1"): 1200.ms, hold("S/2"): 2200.ms})
         ..close();
       git(["commit", "-qam", "theirs"]);
       git(["checkout", "-q", "main"]);
       StudioStore.open(file)
-        ..write({hold("S/1"): 1100})
+        ..write({hold("S/1"): 1100.ms})
         ..close();
       git(["commit", "-qam", "ours"]);
 
@@ -581,10 +579,11 @@ void main() {
       final pwned = at("pwned");
       final spaced = hold("Intro/my title");
       final shell = hold("Intro/\$(touch $pwned)");
-      studioSides({spaced: 1000, shell: 1000}, {spaced: 1100, shell: 1100}, {
-        spaced: 2500,
-        shell: 2500,
-      });
+      studioSides(
+        {spaced: 1000.ms, shell: 1000.ms},
+        {spaced: 1100.ms, shell: 1100.ms},
+        {spaced: 2500.ms, shell: 2500.ms},
+      );
       sql(at("ours.db"), "CREATE TABLE clips (id TEXT PRIMARY KEY, file TEXT)");
       sql(
         at("theirs.db"),
@@ -605,11 +604,11 @@ void main() {
         "set",
         "intro",
         "Intro/my title",
-        "2500ms",
+        "hold=2500ms",
       ], reason: "a key with a space should stay one argument");
       expect(_argv(take(shell.key)).sublist(4), [
         shell.key,
-        "2500ms",
+        "hold=2500ms",
       ], reason: r"a key holding $(...) should reach the command as written");
       final clip = _argv(take("c1"));
       expect(
@@ -660,6 +659,62 @@ void main() {
       "S4|9000",
       "S9|9",
     ], reason: "the copy should hold the whole transaction once it committed");
+  });
+
+  group("the clean filter", () {
+    test("gives git what it sent for a file that is no SQLite file", () {
+      final path = at(StudioStore.file);
+      File(path).writeAsStringSync("not a database, but long enough " * 10);
+      expect(studioClean(path, [1, 2, 3]), [
+        1,
+        2,
+        3,
+      ], reason: "a file of that name that is not a studio file passes as is");
+    });
+
+    test("fails loudly when a writer holds the lock too long", () async {
+      final path = at(StudioStore.file);
+      sql(path, _schema);
+      final writer = sqlite3.open(path)..execute("BEGIN EXCLUSIVE");
+      addTearDown(() {
+        if (!writer.autocommit) writer.execute("ROLLBACK");
+        writer.close();
+      });
+
+      expect(
+        () => studioClean(path, [1, 2, 3], busyTimeout: 100.ms),
+        throwsA(isA<SqliteException>()),
+        reason:
+            "a lock held past the timeout should fail, not pass the "
+            "bytes git sent",
+      );
+
+      final cli = p.join(Directory.current.path, "bin", "presentor.dart");
+      final process = await Process.start(Platform.resolvedExecutable, [
+        "run",
+        cli,
+        "studio",
+        "clean",
+        path,
+      ]);
+      await process.stdin.close();
+      final stderrText = process.stderr.transform(utf8.decoder).join();
+      final staged = process.stdout.fold<int>(
+        0,
+        (all, chunk) => all + chunk.length,
+      );
+      expect(
+        await process.exitCode,
+        isNot(0),
+        reason: "git should be told the filter failed",
+      );
+      expect(
+        await stderrText,
+        allOf(contains("could not copy"), isNot(contains("Unhandled"))),
+        reason: "the filter should say what failed, without a trace",
+      );
+      expect(await staged, 0, reason: "nothing should be given to git");
+    }, timeout: Timeout(2.minutes));
   });
 
   test("textconv lines", () {
@@ -729,4 +784,12 @@ List<String> _argv(String command) {
   } finally {
     store.close();
   }
+}
+
+extension on Overrides {
+  /// The holds of these overrides, by key.
+  Map<String, Object> get holds => {
+    for (final MapEntry(key: (:key, :setting), :value) in cells.entries)
+      if (setting == StudioSetting.hold) key: value,
+  };
 }

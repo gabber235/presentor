@@ -49,16 +49,14 @@ void runDeckTool(Map<String, Deck> decks) {
         ));
     final out = Directory(request.out!)..createSync(recursive: true);
     final studio = switch (request.studioFile) {
-      final path? => readStudioOverrides(path),
+      final path? => StudioStore.read(path, (store) => store.overrides),
       null => Overrides.none,
     };
     final report = await _DeckTool(
       tester,
-      deck.copyWith(overrides: deck.overrides.merge(studio)),
+      deck.withStudio(studio),
       request,
       out,
-      code: deck.overrides,
-      studio: studio,
     ).run();
     File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
     File("${out.path}/report.json").writeAsStringSync(
@@ -86,39 +84,16 @@ class _Report {
   final Map<String, Object?> json;
 }
 
-/// The settings of the studio file at [path] as overrides, read once
-/// without writing it; none when there is no whole file there.
-Overrides readStudioOverrides(String path) {
-  final store = StudioStore.open(path);
-  try {
-    return store.overrides;
-  } finally {
-    store.close();
-  }
-}
-
 class _DeckTool {
-  _DeckTool(
-    this.tester,
-    this.deck,
-    this.request,
-    this.out, {
-    required this.code,
-    required this.studio,
-  });
+  _DeckTool(this.tester, this.deck, this.request, this.out);
 
   final WidgetTester tester;
 
-  /// The deck, with the [studio] settings over its own overrides.
+  /// The deck, with the talk's studio file as its studio layer
+  /// ([Deck.withStudio]).
   final Deck deck;
   final DeckRequest request;
   final Directory out;
-
-  /// The deck's own overrides, from its code.
-  final Overrides code;
-
-  /// The settings of the talk's studio file, as overrides.
-  final Overrides studio;
 
   late final List<int> _slides = switch (request.slides) {
     null => List.generate(deck.slides.length, (index) => index),
@@ -177,10 +152,11 @@ class _DeckTool {
 
   void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
 
-  /// Adds a warning for every entry of the deck's own overrides (the
-  /// studio's are the timeline's to report, once) that nothing reaches ([Overrides.unreachedIn]): a hold, beat or
-  /// mark key no stage, beat or mark of the play has, such as a misspelled
-  /// one, and a knob of the request that no slide shown read, where the
+  /// Adds a warning for every cell of the deck's own overrides (the
+  /// studio's are the timeline's to report, once) that nothing reaches
+  /// ([OverridesReach.unreachedIn]): a hold, beat or mark key no stage,
+  /// beat or mark of the play has, such as a misspelled one, and a knob of
+  /// the request that no slide shown read, where the
   /// command shows slides. A knob that no slide reads does not look like a
   /// knob that changes nothing; a shoot that compares the values of such a
   /// knob fails, since its columns would all be the same picture.
@@ -194,12 +170,11 @@ class _DeckTool {
         "same; knobs read: ${_knobsRead.isEmpty ? "none" : _knobsRead.join(", ")}",
       );
     }
-    final found = Overrides(
-      knobs: request.knobs,
-      beats: code.beats,
-      marks: code.marks,
-      holds: code.holds,
-    ).unreachedIn(_play, knobsRead: _knowsKnobs ? _knobsRead : null);
+    final found = Overrides({
+      for (final MapEntry(key: cell, :value) in deck.overrides.cells.entries)
+        if (cell.setting.kind.scripted) cell: value,
+      ..._knobs(request.knobs).cells,
+    }).unreachedIn(_play, knobsRead: _knowsKnobs ? _knobsRead : null);
     if (found.isEmpty) return report;
     final read = _knobsRead.isEmpty ? "none" : _knobsRead.join(", ");
     final warnings = [
@@ -211,10 +186,7 @@ class _DeckTool {
     ];
     return _Report("${warnings.join("\n")}\n${report.text}", {
       ...report.json,
-      if (found.knobs.isNotEmpty) "unreadKnobs": found.knobs,
-      if (found.beats.isNotEmpty) "unreachedBeats": found.beats,
-      if (found.marks.isNotEmpty) "unreachedMarks": found.marks,
-      if (found.holds.isNotEmpty) "unreachedHolds": found.holds,
+      "unreachedOverrides": found.toJson(),
     });
   }
 
@@ -229,9 +201,15 @@ class _DeckTool {
   /// where it was.
   Playthrough _playWith(Map<String, Object?> knobs) => Playthrough(
     deck.slides,
-    overrides: deck.overrides.merge(Overrides(knobs: knobs)),
+    overrides: deck.playedOverrides.merge(_knobs(knobs)),
     pacing: StagePacing.afterRest(request.hold),
   );
+
+  /// [knobs], by name, as overrides; a knob without a value is left out.
+  static Overrides _knobs(Map<String, Object?> knobs) => Overrides({
+    for (final MapEntry(:key, :value) in knobs.entries)
+      StudioSetting.knob.on(key): ?value,
+  });
 
   _Report _list() {
     final lines = ["${deck.title}: ${deck.slides.length} slides"];
@@ -251,7 +229,7 @@ class _DeckTool {
   _Report _timeline() {
     final timeline = StudioTimeline.of(
       _play,
-      studio: studio,
+      studio: deck.studio,
       slides: request.slides == null ? null : _slides,
     );
     return _Report(timeline.text, timeline.json);

@@ -67,7 +67,9 @@ void main() {
       reason: "A knob that is not set has its default",
     );
     expect(
-      Signals(overrides: Overrides(knobs: {"turn": 0.9})).read(_turn),
+      Signals(
+        overrides: Overrides({StudioSetting.knob.on("turn"): 0.9}),
+      ).read(_turn),
       0.9,
       reason: "A knob that is set has the value it is set to",
     );
@@ -75,17 +77,23 @@ void main() {
 
   test("a duration knob takes milliseconds or written durations", () {
     expect(
-      Signals(overrides: Overrides(knobs: {"pour": 1200})).read(_pour),
+      Signals(
+        overrides: Overrides({StudioSetting.knob.on("pour"): 1200}),
+      ).read(_pour),
       1200.ms,
       reason: "A number sets a duration knob in milliseconds",
     );
     expect(
-      Signals(overrides: Overrides(knobs: {"pour": "1.5s"})).read(_pour),
+      Signals(
+        overrides: Overrides({StudioSetting.knob.on("pour"): "1.5s"}),
+      ).read(_pour),
       1500.ms,
       reason: "A duration knob reads seconds written out",
     );
     expect(
-      Signals(overrides: Overrides(knobs: {"pour": "250ms"})).read(_pour),
+      Signals(
+        overrides: Overrides({StudioSetting.knob.on("pour"): "250ms"}),
+      ).read(_pour),
       250.ms,
       reason: "A duration knob reads milliseconds written out",
     );
@@ -93,8 +101,9 @@ void main() {
 
   test("a value that does not fit the knob names the knob", () {
     expect(
-      () =>
-          Signals(overrides: Overrides(knobs: {"count": "many"})).read(_count),
+      () => Signals(
+        overrides: Overrides({StudioSetting.knob.on("count"): "many"}),
+      ).read(_count),
       throwsA(
         isA<ArgumentError>().having(
           (error) => error.message,
@@ -108,7 +117,9 @@ void main() {
 
   test("resetting a knob brings back the value it was set to", () {
     final harness = AnimationHarness((ref) sync* {});
-    final signals = Signals(overrides: Overrides(knobs: {"turn": 0.9}));
+    final signals = Signals(
+      overrides: Overrides({StudioSetting.knob.on("turn"): 0.9}),
+    );
     AnimationRef(
         scope: "",
         presentor: harness.ref.presentor,
@@ -128,7 +139,7 @@ void main() {
   test("a slide's script plays with the knobs it is given", () {
     expect(
       const _KnobSlide()
-          .script(overrides: Overrides(knobs: {"pour": 2000}))
+          .script(overrides: Overrides({StudioSetting.knob.on("pour"): 2000}))
           .first
           .duration,
       within(distance: 20000, from: 2000.ms, distanceFunction: _apart),
@@ -142,7 +153,7 @@ void main() {
     final take = await tester.take(
       _deck,
       0,
-      overrides: Overrides(knobs: {"turn": 0.25}),
+      overrides: Overrides({StudioSetting.knob.on("turn"): 0.25}),
     );
 
     expect(
@@ -165,7 +176,7 @@ void main() {
         designSize: Size(800, 450),
       ),
       0,
-      overrides: Overrides(knobs: {"count": 5}),
+      overrides: Overrides({StudioSetting.knob.on("count"): 5}),
     );
     await take.seek(stage: 1);
 

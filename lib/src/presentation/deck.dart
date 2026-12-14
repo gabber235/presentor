@@ -28,6 +28,7 @@ class Deck {
     this.credit = true,
     this.autoplay,
     this.overrides = Overrides.none,
+    this.studio = Overrides.none,
   });
 
   /// The name of the deck, used as the app title.
@@ -78,18 +79,49 @@ class Deck {
   final Autoplay? autoplay;
 
   /// The values of the deck's knobs and the times of its stages, beats and
-  /// marks, by key, in place of those of their code, such as the times of
-  /// a recorded voice. See [Overrides].
+  /// marks, by key, in place of those of their code, as its code gives
+  /// them. See [Overrides].
   final Overrides overrides;
+
+  /// The settings of the talk's studio file, which win over [overrides]:
+  /// what a host app, such as the launcher or the deck tool, reads from the
+  /// file or a build carries ([withStudio]). Kept apart from [overrides],
+  /// so a report can tell what comes from the code and what from the
+  /// studio.
+  final Overrides studio;
+
+  /// What the deck plays with: [overrides] with [studio] merged over them.
+  Overrides get playedOverrides => overrides.merge(studio);
 
   /// This deck with [rehearsals], [autoplay] or [overrides] in place of
   /// its own, such as the [RehearsalFile] a host app records it in, the
-  /// autoplay `presentor deck film` films it with, or the times of a
-  /// recorded voice. What it is not given stays as it is.
+  /// autoplay `presentor deck film` films it with, or knobs to try. What it
+  /// is not given stays as it is.
   Deck copyWith({
     RehearsalLog? rehearsals,
     Autoplay? autoplay,
     Overrides? overrides,
+  }) => _copy(
+    rehearsals: rehearsals ?? this.rehearsals,
+    autoplay: autoplay ?? this.autoplay,
+    overrides: overrides ?? this.overrides,
+    studio: studio,
+  );
+
+  /// This deck with [studio] as its studio layer in place of the one it
+  /// has, such as the settings of the talk's studio file as they are now.
+  Deck withStudio(Overrides studio) => _copy(
+    rehearsals: rehearsals,
+    autoplay: autoplay,
+    overrides: overrides,
+    studio: studio,
+  );
+
+  Deck _copy({
+    required RehearsalLog? rehearsals,
+    required Autoplay? autoplay,
+    required Overrides overrides,
+    required Overrides studio,
   }) => Deck(
     title: title,
     slides: slides,
@@ -101,10 +133,11 @@ class Deck {
     group: group,
     builder: builder,
     plannedDuration: plannedDuration,
-    rehearsals: rehearsals ?? this.rehearsals,
+    rehearsals: rehearsals,
     credit: credit,
-    autoplay: autoplay ?? this.autoplay,
-    overrides: overrides ?? this.overrides,
+    autoplay: autoplay,
+    overrides: overrides,
+    studio: studio,
   );
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
@@ -153,7 +186,7 @@ class Deck {
       plannedDuration: plannedDuration,
       rehearsals: rehearsals,
       autoplay: autoplay,
-      overrides: overrides,
+      overrides: playedOverrides,
     );
     final builder = this.builder;
     return PresentorCreditScope(
@@ -166,7 +199,7 @@ class Deck {
   /// [stage], or at its last stage when [stage] is `null`. See
   /// [SlideAtStage] for [time], [playthrough], [onSettled] and
   /// [errorBuilder]. Without a [playthrough], the slide plays with the
-  /// deck's own [Deck.overrides] and those of [overrides] merged over them
+  /// deck's [playedOverrides] and those of [overrides] merged over them
   /// ([Overrides.merge]), such as a knob to try.
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
@@ -191,7 +224,7 @@ class Deck {
       stage: stage,
       time: time,
       overrides: playthrough == null
-          ? this.overrides.merge(overrides ?? Overrides.none)
+          ? playedOverrides.merge(overrides ?? Overrides.none)
           : Overrides.none,
       playthrough: playthrough,
       title: title,

@@ -7,6 +7,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:sqlite3/sqlite3.dart";
 
 class _Slide extends Slide {
   const _Slide();
@@ -36,10 +37,10 @@ void main() {
     });
 
     expect(studioFromDefine(define), {
-      "intro": Overrides(
-        holds: {"Launch/intro": 6.seconds},
-        marks: {"Launch/intro/rise@top": 500.ms},
-      ),
+      "intro": Overrides({
+        StudioSetting.hold.on("Launch/intro"): 6.seconds,
+        StudioSetting.at.on("Launch/intro/rise@top"): 500.ms,
+      }),
     }, reason: "every known setting should become an override of its talk");
     expect(
       studioFromDefine(""),
@@ -56,28 +57,70 @@ void main() {
     final live = followStudios(
       {"intro": path},
       start: {
-        "intro": Overrides(holds: {"Launch/intro": 1.seconds}),
+        "intro": Overrides({StudioSetting.hold.on("Launch/intro"): 1.seconds}),
       },
     );
     final intro = live["intro"]!;
     expect(
-      intro.value.holdOf("Launch/intro"),
+      intro.value.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
       1.seconds,
       reason: "the build's values should show until the file is read",
     );
     await _until(() => intro.value == Overrides.none);
 
-    final written = Stopwatch()..start();
-    StudioStore.create(path)
-      ..write({(key: "Launch/intro", setting: StudioSetting.hold): 6000})
-      ..close();
-    await _until(() => intro.value.holdOf("Launch/intro") == 6.seconds);
+    final store = StudioStore.create(path);
+    addTearDown(store.close);
+    store.write({StudioSetting.hold.on("Launch/intro"): 6.seconds});
+    final committed = Stopwatch()..start();
+    await _until(
+      () =>
+          intro.value.valueOf<Duration>(StudioSetting.hold, "Launch/intro") ==
+          6.seconds,
+    );
     expect(
-      written.elapsed,
-      lessThan(200.ms),
-      reason: "a write by another process should arrive within a few frames",
+      committed.elapsed,
+      lessThan(100.ms),
+      reason: "a committed write should arrive within a few frames",
     );
   });
+
+  test(
+    "a refused studio.db is told once and followed once it is fixed",
+    () async {
+      final folder = Directory.systemTemp.createTempSync("studio_live");
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final path = "${folder.path}/${StudioStore.file}";
+      sqlite3.open(path)
+        ..execute("PRAGMA user_version = ${StudioStore.schemaVersion + 1}")
+        ..execute("CREATE TABLE later (key TEXT)")
+        ..close();
+      final told = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => told.add(message ?? "");
+      addTearDown(() => debugPrint = print);
+
+      final intro = followStudios({"intro": path})["intro"]!;
+      await _until(() => told.isNotEmpty);
+      await Future<void>.delayed(200.ms);
+
+      expect(told, hasLength(1), reason: "a refused file should be told once");
+      expect(
+        told.single,
+        allOf(contains("intro"), contains("presentor upgrade")),
+        reason: "the log should name the talk and the fix",
+      );
+      final good = "${folder.path}/good.db";
+      StudioStore.create(good)
+        ..write({StudioSetting.hold.on("Launch/intro"): 6.seconds})
+        ..close();
+      File(good).renameSync(path);
+      await _until(
+        () =>
+            intro.value.valueOf<Duration>(StudioSetting.hold, "Launch/intro") ==
+            6.seconds,
+      );
+    },
+  );
 
   testWidgets("a started deck plays the studio overrides it follows, live", (
     tester,
@@ -85,7 +128,9 @@ void main() {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final studio = ValueNotifier(Overrides(holds: {"Launch/intro": 2.seconds}));
+    final studio = ValueNotifier(
+      Overrides({StudioSetting.hold.on("Launch/intro"): 2.seconds}),
+    );
     addTearDown(studio.dispose);
     await tester.pumpWidget(
       LauncherApp(talks: const [_deck], studio: {_deck: studio}),
@@ -97,16 +142,24 @@ void main() {
     Presentation presentation() =>
         tester.widget<Presentation>(find.byType(Presentation));
     expect(
-      presentation().overrides.holdOf("Launch/intro"),
+      presentation().overrides.valueOf<Duration>(
+        StudioSetting.hold,
+        "Launch/intro",
+      ),
       2.seconds,
       reason: "the deck should start with the studio's values",
     );
 
-    studio.value = Overrides(holds: {"Launch/intro": 6.seconds});
+    studio.value = Overrides({
+      StudioSetting.hold.on("Launch/intro"): 6.seconds,
+    });
     await tester.pump();
 
     expect(
-      presentation().overrides.holdOf("Launch/intro"),
+      presentation().overrides.valueOf<Duration>(
+        StudioSetting.hold,
+        "Launch/intro",
+      ),
       6.seconds,
       reason: "a change in the studio file should reach the open deck",
     );
