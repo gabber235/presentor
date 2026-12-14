@@ -694,19 +694,21 @@ dragging the end of a stage sets its `hold`, the end of a beat its
 `length` (for every round of a loop), and a clip its `offset`; the
 inspector sets a hold or a length by value or gives it back to the code,
 and a clip's offset, gain and cut (`in` and `out`). Each edit is one
-change written in one transaction (`StudioStore.apply`, the one way
+change written in one transaction (`StudioStore.update`, the one way
 anything writes the file: every `presentor studio` command writes through
-it too). A command that changes a clip it read, such as `clip set`,
-writes only when the file still holds what it read, so it never writes
-over a studio edit made in between: it then writes nothing and says to run
-it again. Undo and redo write a cell or clip back only where the file
-still holds what the edit wrote; what another process changed since stays,
-and a toast names what was skipped. An undo that cannot be written keeps
-its place. What the file gives comes with the write it was read at, so the
-late echo of the studio's own edit, such as while a nudge key repeats, is
-never shown as another process's change, and a change another process
-made just before a studio edit, which that edit reads with it, still gets
-its toast. The studio plays its clips live with
+it too), which works out the change from what the file holds as it
+writes. A command that changes a clip, such as `clip set`, so never writes
+over a studio edit made in between, and an edit of a clip writes only the
+fields it changes: a nudge of its offset keeps a gain an agent just set.
+The launcher writes on the isolate that reads the file, one store per
+talk, so the UI thread never waits for a write, and each edit comes back
+in the order the file changed: the studio's own edit, such as while a
+nudge key repeats, is never shown as another process's change, and a
+change another process made in between still gets its toast. Undo and
+redo write a cell or clip back only where the file still holds what the
+edit wrote; what another process changed since stays, and a toast names
+what was skipped. An undo or redo that cannot be written keeps its place.
+The studio plays its clips live with
 flutter_soloud on the mix plan a film's ffmpeg mix follows (`ClipMix`):
 each clip of a play starts on its own sample, from its cut, at its gain,
 and music fades out as the film fades it, from as loud as it is where the
@@ -781,7 +783,9 @@ budget autoplay borrows, or to `step` when it has neither, and after the
 last stage it starts over. One rule, the `StagePacing` of the deck's play,
 says when next is pressed for every stage (going back, jumping, seeking and
 the steps of a `Playthrough`): the hold when there is one, else what the
-pacing gives, on the frame grid and never before the stage rests. A
+pacing gives, on the nearest sixtieth of a second where a presentation
+and a film press it (`Animator.onPressFrame`), and never before the frame
+the stage rests on. A
 presentation with autoplay plays the deck through with `autoplay.pacing`,
 so autoplay presses next where each `ScriptStep.length` of its play says,
 and a film never lands a frame late. Thumbnails and jumps without autoplay
