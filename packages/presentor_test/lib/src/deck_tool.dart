@@ -17,7 +17,6 @@ import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/probe.dart";
-import "package:presentor_test/src/studio_timeline.dart";
 import "package:presentor_test/src/take.dart";
 
 /// The Flutter side of the `deck` command: renders and inspects the slides

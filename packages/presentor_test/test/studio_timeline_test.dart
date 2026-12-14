@@ -3,7 +3,6 @@ import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_test/presentor_test.dart";
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
