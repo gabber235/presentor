@@ -167,8 +167,15 @@ class StudioFiles {
         _writers[by]?.tell(event);
       case _Broken(:final id, :final error):
         debugPrint("studio: $id: $error");
-      case _Measured(:final by, :final asked, :final sound, :final failure):
-        _writers[by]?.measured(asked, sound: sound, failure: failure);
+      case _Measured(:final by, :final asked, :final sound):
+        _writers[by]?.measured(asked, sound);
+      case _MeasureFailed(
+        :final by,
+        :final asked,
+        :final reason,
+        :final format,
+      ):
+        _writers[by]?.measureFailed(asked, reason, format: format);
     }
   }
 
@@ -266,14 +273,13 @@ class _Owner {
     }
   }
 
-  _Measured _measure(int by, int asked, String path, String name) {
+  _FromOwner _measure(int by, int asked, String path, String name) {
     try {
-      final sound = File(path).measuredWav(name: name);
-      return _Measured(by, asked, sound: sound);
+      return _Measured(by, asked, File(path).measuredWav(name: name));
     } on FormatException catch (error) {
-      return _Measured(by, asked, failure: error);
+      return _MeasureFailed(by, asked, error.message, format: true);
     } on Object catch (error) {
-      return _Measured(by, asked, failure: "$error");
+      return _MeasureFailed(by, asked, "$error", format: false);
     }
   }
 
@@ -339,16 +345,19 @@ class _Writer implements StudioFile {
     _events.add(event);
   }
 
-  /// The owner measured the take it was [asked] for: its [sound], or the
-  /// [failure] why not, a [FormatException] for a file that is no WAV.
-  void measured(int asked, {StudioSound? sound, Object? failure}) {
-    final measuring = _measuring.remove(asked);
-    if (measuring == null) return;
-    if (sound != null) return measuring.complete(sound);
-    measuring.completeError(
-      failure is FormatException ? failure : StateError("$failure"),
-    );
-  }
+  /// The owner measured the take it was [asked] for as [sound].
+  void measured(int asked, StudioSound sound) =>
+      _measuring.remove(asked)?.complete(sound);
+
+  /// The owner could not measure the take it was [asked] for, for
+  /// [reason]: a [FormatException] for a file that is no WAV ([format]),
+  /// and a [StateError] otherwise.
+  void measureFailed(int asked, String reason, {required bool format}) =>
+      _measuring
+          .remove(asked)
+          ?.completeError(
+            format ? FormatException(reason) : StateError(reason),
+          );
 
   @override
   void apply(StudioChange change) =>
@@ -440,13 +449,27 @@ final class _Broken extends _FromOwner {
   final String error;
 }
 
-/// The take writer [by] [asked] to measure: its [sound], or the [failure]
-/// why not.
+/// The take writer [by] [asked] to measure is [sound].
 final class _Measured extends _FromOwner {
-  const _Measured(this.by, this.asked, {this.sound, this.failure});
+  const _Measured(this.by, this.asked, this.sound);
 
   final int by;
   final int asked;
-  final StudioSound? sound;
-  final Object? failure;
+  final StudioSound sound;
+}
+
+/// The take writer [by] [asked] to measure could not be measured, for
+/// [reason]: a file that is no WAV ([format]), or another failure.
+final class _MeasureFailed extends _FromOwner {
+  const _MeasureFailed(
+    this.by,
+    this.asked,
+    this.reason, {
+    required this.format,
+  });
+
+  final int by;
+  final int asked;
+  final String reason;
+  final bool format;
 }
