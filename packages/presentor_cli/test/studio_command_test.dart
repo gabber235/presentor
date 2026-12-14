@@ -678,35 +678,54 @@ void main() {
       },
     );
 
-    test("a skipped edit is named and fails the command", () async {
+    test("a skipped edit is named after what was written and fails the "
+        "command", () async {
       await studio([
         ...["clip", "add", "intro", "Launch/intro", tone("intro.wav", 300.ms)],
       ]);
-      final gone = clips().single;
+      await studio([
+        ...["clip", "add", "intro", "Launch/fall", tone("tick.wav", 100.ms)],
+        "track=sound",
+      ]);
+      final [gone, kept] = clips();
       await studio(["clip", "rm", "intro", gone.id]);
-      final errors = <String>[];
+      final lines = <String>[];
       final store = StudioStore.create(talk.studioFile);
-      late bool written;
+      AppliedChange? applied;
       try {
         await IOOverrides.runZoned(
-          () async => written = writeStudioChange(
+          () async => applied = writeStudioChange(
             store,
             (_) => StudioChange([
-              RowEdit.clipFields(gone.copyWith(gain: -6), {ClipField.gain}),
+              for (final clip in [gone, kept])
+                RowEdit.clipFields(clip.copyWith(gain: -6), {ClipField.gain}),
             ]),
+            said: (applied) => [
+              for (final clip in [gone, kept])
+                if (applied.wroteClip(clip.id)) "Set the gain of ${clip.id}.",
+            ],
           ),
-          stderr: () => _Lines(errors),
+          stdout: () => _Lines(lines),
+          stderr: () => _Lines(lines),
         );
       } finally {
         store.close();
       }
 
-      expect(written, isFalse, reason: "a skipped patch is no full write");
-      expect(exitCode, 1, reason: "a skipped edit should fail the command");
       expect(
-        errors.join(),
+        applied?.skipped.edits,
+        hasLength(1),
+        reason: "the patch of the removed clip should be skipped",
+      );
+      expect(exitCode, 1, reason: "a skipped edit should fail the command");
+      expect(lines, [
+        "Set the gain of ${kept.id}.\n",
         allOf(contains("Skipped"), contains(gone.id)),
-        reason: "the command should name the edit the file skipped",
+      ], reason: "the command should say what it wrote, then name the skip");
+      expect(
+        clips().single.gain,
+        -6,
+        reason: "the edit the file did not skip should be written",
       );
     });
 

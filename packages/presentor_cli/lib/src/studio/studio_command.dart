@@ -380,8 +380,7 @@ class _StudioCommand {
     try {
       cells = parseStudioSet(words);
     } on FormatException catch (error) {
-      stderr.writeln("${error.message}\nNothing was written.");
-      exitCode = 64;
+      _refuse(error);
       return;
     }
     talk.upgradeStudio();
@@ -397,8 +396,7 @@ class _StudioCommand {
       }
       stdout.writeln("Wrote ${written.length} settings to ${p.relative(db)}.");
     } on FormatException catch (error) {
-      stderr.writeln("${error.message}\nNothing was written.");
-      exitCode = 64;
+      _refuse(error);
     }
   }
 
@@ -530,61 +528,71 @@ class _StudioCommand {
 }
 
 /// Writes the change [change] works out of what [store] holds
-/// ([StudioStore.update]), with the audio it copies into [folder]; returns
-/// whether all of it was written.
+/// ([StudioStore.update]), with the audio it copies into [folder], and says
+/// what it wrote, the lines [said] gives of what it did; returns what it
+/// did, or null when it wrote nothing.
 ///
 /// A change that cannot be worked out is refused with exit 64 and writes
 /// nothing. An edit the file skips, such as a patch of a clip another
-/// process removed, is named on stderr with exit 1, since the rest of the
-/// change was written.
-bool writeStudioChange(
+/// process removed, is named on stderr after what was written, with
+/// exit 1.
+AppliedChange? writeStudioChange(
   StudioStore store,
   StudioChange Function(StudioHeld held) change, {
+  required Iterable<String> Function(AppliedChange applied) said,
   String? folder,
 }) {
   final AppliedChange applied;
   try {
     applied = store.update(change, folder: folder);
   } on FormatException catch (error) {
-    stderr.writeln("${error.message}\nNothing was written.");
-    exitCode = 64;
-    return false;
+    _refuse(error);
+    return null;
   }
+  said(applied).forEach(stdout.writeln);
   final skipped = applied.skipped.edits;
-  if (skipped.isEmpty) return true;
+  if (skipped.isEmpty) return applied;
   stderr.writeln(
     "Skipped ${[for (final edit in skipped) "the ${edit.table.name} row ${edit.key.join(" ")}"].join(", ")}: "
-    "the file did not hold what the change was made from. "
-    "The rest of the change was written.",
+    "the file did not hold what the change was made from.",
   );
   exitCode = 1;
-  return false;
+  return applied;
+}
+
+/// Says [error] and that nothing was written, and exits with 64.
+void _refuse(FormatException error) {
+  stderr.writeln("${error.message}\nNothing was written.");
+  exitCode = 64;
+}
+
+/// What a change wrote of the clips.
+extension WroteClip on AppliedChange {
+  /// Whether the change wrote the clip of [id], rather than skip it.
+  bool wroteClip(String id) =>
+      !skipped.edits.any((edit) => edit.writes(StudioTable.clips, [id]));
 }
 
 extension on _StudioCommand {
-  /// Says [error] and that nothing was written, and exits with 64.
-  void _refuse(FormatException error) {
-    stderr.writeln("${error.message}\nNothing was written.");
-    exitCode = 64;
-  }
-
   /// The studio file of [talk] opened to write, brought up to date first.
   StudioStore _writable(Talk talk) => StudioStore.create(talk.studioFile);
 
   /// Writes the change [change] works out of what the studio file of
   /// [talk] holds, in the same write transaction ([StudioStore.update]),
-  /// with the audio it copies into [folder]; returns whether it was
-  /// written. So a clip the studio or another command changed just before
-  /// is changed from there, never written over. A change that cannot be
-  /// worked out, such as a clip that is not there, is refused with exit 64.
-  bool _update(
+  /// with the audio it copies into [folder], and says what it wrote
+  /// ([writeStudioChange]). So a clip the studio or another command
+  /// changed just before is changed from there, never written over. A
+  /// change that cannot be worked out, such as a clip that is not there,
+  /// is refused with exit 64.
+  void _update(
     Talk talk,
     StudioChange Function(StudioHeld held) change, {
+    required Iterable<String> Function(AppliedChange applied) said,
     String? folder,
   }) {
     final store = _writable(talk);
     try {
-      return writeStudioChange(store, change, folder: folder);
+      writeStudioChange(store, change, said: said, folder: folder);
     } finally {
       store.close();
     }
@@ -629,31 +637,38 @@ extension on _StudioCommand {
     }
     late StudioClip clip;
     StudioClip? replaced;
-    final written = _update(talk, folder: talk.package.path, (held) {
-      final clips = {for (final clip in held.layer.clips) clip.id: clip};
-      final sound = held.sounds[hash] ?? measured;
-      final clipId = addition.track.onePerKey
-          ? addition.id
-          : addition.id ??
-                clipIdFor(p.basenameWithoutExtension(source.path), clips.keys);
-      if (!addition.track.onePerKey && clips.containsKey(clipId)) {
-        throw FormatException(
-          'The talk has a clip "$clipId" already; give this one its own id=',
+    _update(
+      talk,
+      folder: talk.package.path,
+      (held) {
+        final clips = {for (final clip in held.layer.clips) clip.id: clip};
+        final sound = held.sounds[hash] ?? measured;
+        final clipId = addition.track.onePerKey
+            ? addition.id
+            : addition.id ??
+                  clipIdFor(
+                    p.basenameWithoutExtension(source.path),
+                    clips.keys,
+                  );
+        if (!addition.track.onePerKey && clips.containsKey(clipId)) {
+          throw FormatException(
+            'The talk has a clip "$clipId" already; give this one its own id=',
+          );
+        }
+        clip = clipOf(addition, sound: sound, id: clipId);
+        checkClipKey(keys, clip);
+        replaced = clips[clip.id];
+        return StudioChange(
+          [RowEdit.clip(clip.id, clip)],
+          audio: {clip.sound.hash: source.path},
         );
-      }
-      clip = clipOf(addition, sound: sound, id: clipId);
-      checkClipKey(keys, clip);
-      replaced = clips[clip.id];
-      return StudioChange(
-        [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound.hash: source.path},
-      );
-    });
-    if (!written) return;
-    stdout.writeln(
-      "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
-      "${replaced == null ? "" : " (it played ${replaced!.sound.name})"}, "
-      "audio ${clip.sound.file}.",
+      },
+      said: (applied) => [
+        if (applied.wroteClip(clip.id))
+          "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
+              "${replaced == null ? "" : " (it played ${replaced!.sound.name})"}, "
+              "audio ${clip.sound.file}.",
+      ],
     );
   }
 
@@ -676,66 +691,71 @@ extension on _StudioCommand {
     if (moves && keys == null) return;
     final changed = <String, StudioClip>{};
     final fields = <String, Set<ClipField>>{};
-    final written = _update(talk, (held) {
-      changed.clear();
-      fields.clear();
-      final clips = {for (final clip in held.layer.clips) clip.id: clip};
-      final removing = <String>{};
-      final taken = {...clips.keys};
-      for (final (clipId, values) in changes) {
-        final before = changed[clipId] ?? clips[clipId];
-        if (before == null) {
-          throw FormatException(
-            'The talk has no clip "$clipId"; its clips are '
-            "${clips.isEmpty ? "none" : clips.keys.join(", ")}",
-          );
-        }
-        var clip = before;
-        for (final MapEntry(key: field, value: text) in values.entries) {
-          clip = clip.withText(field, text, sounds: held.sounds);
-        }
-        if (clip.id != before.id) {
-          removing.add(before.id);
-          changed.remove(before.id);
-          taken.remove(before.id);
-          if (clip.track.onePerKey && taken.contains(clip.id)) {
+    _update(
+      talk,
+      (held) {
+        changed.clear();
+        fields.clear();
+        final clips = {for (final clip in held.layer.clips) clip.id: clip};
+        final removing = <String>{};
+        final taken = {...clips.keys};
+        for (final (clipId, values) in changes) {
+          final before = changed[clipId] ?? clips[clipId];
+          if (before == null) {
             throw FormatException(
-              "${clip.key} has a voice already, which this would replace; "
-              "move or remove it first, such as with "
-              "${shellCommand(["presentor", "studio", "clip", "rm", id, clip.id])}",
+              'The talk has no clip "$clipId"; its clips are '
+              "${clips.isEmpty ? "none" : clips.keys.join(", ")}",
             );
           }
-          if (!clip.track.onePerKey) {
-            clip = clip.copyWith(id: clipIdFor(clip.id, taken));
+          var clip = before;
+          for (final MapEntry(key: field, value: text) in values.entries) {
+            clip = clip.withText(field, text, sounds: held.sounds);
           }
-          taken.add(clip.id);
+          if (clip.id != before.id) {
+            removing.add(before.id);
+            changed.remove(before.id);
+            taken.remove(before.id);
+            if (clip.track.onePerKey && taken.contains(clip.id)) {
+              throw FormatException(
+                "${clip.key} has a voice already, which this would replace; "
+                "move or remove it first, such as with "
+                "${shellCommand(["presentor", "studio", "clip", "rm", id, clip.id])}",
+              );
+            }
+            if (!clip.track.onePerKey) {
+              clip = clip.copyWith(id: clipIdFor(clip.id, taken));
+            }
+            taken.add(clip.id);
+          }
+          changed[clip.id] = clip;
+          fields[clip.id] = {...?fields[before.id], ...values.keys};
         }
-        changed[clip.id] = clip;
-        fields[clip.id] = {...?fields[before.id], ...values.keys};
-      }
-      if (keys != null) {
-        for (final clip in changed.values) {
-          checkClipKey(keys, clip);
+        if (keys != null) {
+          for (final clip in changed.values) {
+            checkClipKey(keys, clip);
+          }
         }
-      }
-      return StudioChange([
-        for (final id in removing) RowEdit.clip(id, null),
-        for (final clip in changed.values)
-          if (clips.containsKey(clip.id) && !removing.contains(clip.id))
-            RowEdit.clipFields(clip, fields[clip.id]!)
-          else
-            RowEdit.clip(clip.id, clip),
-      ]);
-    });
-    if (!written) return;
-    for (final clip in changed.values) {
-      stdout.writeln(
-        "Set ${[for (final field in fields[clip.id]!) "${field.word}=${clip.show(field)}"].join(" ")} "
-        "of the ${_describe(clip)}.",
-      );
-    }
-    stdout.writeln(
-      "Wrote ${changed.length} clips to ${p.relative(talk.studioFile)}.",
+        return StudioChange([
+          for (final id in removing) RowEdit.clip(id, null),
+          for (final clip in changed.values)
+            if (clips.containsKey(clip.id) && !removing.contains(clip.id))
+              RowEdit.clipFields(clip, fields[clip.id]!)
+            else
+              RowEdit.clip(clip.id, clip),
+        ]);
+      },
+      said: (applied) {
+        final wrote = [
+          for (final clip in changed.values)
+            if (applied.wroteClip(clip.id)) clip,
+        ];
+        return [
+          for (final clip in wrote)
+            "Set ${[for (final field in fields[clip.id]!) "${field.word}=${clip.show(field)}"].join(" ")} "
+                "of the ${_describe(clip)}.",
+          "Wrote ${wrote.length} clips to ${p.relative(talk.studioFile)}.",
+        ];
+      },
     );
   }
 
@@ -743,12 +763,16 @@ extension on _StudioCommand {
     final talk = await _talk(id);
     talk.upgradeStudio();
     late StudioClip clip;
-    final written = _update(talk, (held) {
-      clip = parseClipPut(clipId, words, held.sounds);
-      return StudioChange([RowEdit.clip(clip.id, clip)]);
-    });
-    if (!written) return;
-    stdout.writeln("Wrote the ${_describe(clip)}.");
+    _update(
+      talk,
+      (held) {
+        clip = parseClipPut(clipId, words, held.sounds);
+        return StudioChange([RowEdit.clip(clip.id, clip)]);
+      },
+      said: (applied) => [
+        if (applied.wroteClip(clip.id)) "Wrote the ${_describe(clip)}.",
+      ],
+    );
   }
 
   Future<void> clipRm(String id, List<String> ids) async {
