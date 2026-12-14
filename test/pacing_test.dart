@@ -95,7 +95,10 @@ void main() {
 
   for (final (name, overrides) in [
     ("without holds", Overrides.none),
-    ("with a hold", Overrides(holds: {"first/quick": 4.seconds})),
+    (
+      "with a hold",
+      Overrides({StudioSetting.hold.on("first/quick"): 4.seconds}),
+    ),
   ]) {
     test("a film presses next where the steps of its play say, $name", () {
       expect(
@@ -128,7 +131,7 @@ void main() {
   test("autoplay paces a stage by its hold, its plan or its step", () {
     final steps = Playthrough(
       _slides,
-      overrides: Overrides(holds: {"first/quick": 4.seconds}),
+      overrides: Overrides({StudioSetting.hold.on("first/quick"): 4.seconds}),
       pacing: autoplay.pacing,
     ).steps(0);
     expect(

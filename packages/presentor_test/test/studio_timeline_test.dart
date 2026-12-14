@@ -53,28 +53,32 @@ final _slides = <Slide>[
 void main() {
   setUp(Playthrough.forgetShared);
 
-  StudioTimeline timeline(
-    Overrides studio, {
-    Overrides code = Overrides.none,
-  }) => StudioTimeline.of(
-    Playthrough(
-      _slides,
-      overrides: code.merge(studio),
-      pacing: StagePacing.afterRest(1.seconds),
-    ),
-    studio: studio,
-  );
+  StudioTimeline timeline(Overrides studio, {Overrides code = Overrides.none}) {
+    final deck = Deck(
+      title: "Launch",
+      slides: _slides,
+      overrides: code,
+    ).withStudio(studio);
+    return StudioTimeline.of(
+      Playthrough(
+        deck.slides,
+        overrides: deck.playedOverrides,
+        pacing: StagePacing.afterRest(1.seconds),
+      ),
+      studio: deck.studio,
+    );
+  }
 
   test("studio show lists stages beats and marks with times and sources", () {
     final json = timeline(
-      Overrides(
-        holds: {"Launch/intro": 6.seconds},
-        beats: {"Launch/intro/rise": 2.seconds},
-      ),
-      code: Overrides(
-        marks: {"Launch/orbit/drift@x": 1.ms},
-        holds: {"still": 3.seconds},
-      ),
+      Overrides({
+        StudioSetting.hold.on("Launch/intro"): 6.seconds,
+        StudioSetting.length.on("Launch/intro/rise"): 2.seconds,
+      }),
+      code: Overrides({
+        StudioSetting.at.on("Launch/orbit/drift@x"): 1.ms,
+        StudioSetting.hold.on("still"): 3.seconds,
+      }),
     ).json;
     final slides = (json["slides"]! as List).cast<Map<String, Object?>>();
     final stages = (slides.first["stages"]! as List)
@@ -111,7 +115,7 @@ void main() {
     );
     final mark = (beat["marks"]! as List).single as Map;
     expect(
-      (mark["key"], mark["atMs"], mark["from"]),
+      (mark["key"], mark["atMs"], mark["atFrom"]),
       ("Launch/intro/rise@top", 1000, "code"),
       reason: "a mark the studio does not set keeps its share of the beat",
     );
@@ -138,19 +142,23 @@ void main() {
 
   test("check reports rows no play reaches", () {
     final unreached = timeline(
-      Overrides(
-        holds: {"Launch/intro": 6.seconds, "Launch/outro": 1.seconds},
-        beats: {"Launch/intro/rise": 2.seconds, "Launch/intro/fall": 1.seconds},
-        marks: {"Launch/intro/rise@bottom": 1.seconds},
-      ),
+      Overrides({
+        StudioSetting.hold.on("Launch/intro"): 6.seconds,
+        StudioSetting.hold.on("Launch/outro"): 1.seconds,
+        StudioSetting.length.on("Launch/intro/rise"): 2.seconds,
+        StudioSetting.length.on("Launch/intro/fall"): 1.seconds,
+        StudioSetting.at.on("Launch/intro/rise@bottom"): 1.seconds,
+      }),
     ).unreached;
-    expect(unreached.holds, ["Launch/outro"], reason: "no stage is outro");
-    expect(unreached.beats, ["Launch/intro/fall"], reason: "no beat is fall");
-    expect(unreached.marks, [
-      "Launch/intro/rise@bottom",
-    ], reason: "rise has no mark bottom");
+    expect(unreached.toJson(), {
+      "hold": ["Launch/outro"],
+      "length": ["Launch/intro/fall"],
+      "at": ["Launch/intro/rise@bottom"],
+    }, reason: "each unreached cell should be named by its setting");
     expect(
-      timeline(Overrides(holds: {"Launch/intro": 6.seconds})).unreached.isEmpty,
+      timeline(
+        Overrides({StudioSetting.hold.on("Launch/intro"): 6.seconds}),
+      ).unreached.isEmpty,
       isTrue,
       reason: "a row every play reaches is fine",
     );

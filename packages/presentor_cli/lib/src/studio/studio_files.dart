@@ -2,24 +2,32 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
-/// The studio file of [talk], in its folder.
-String studioFileOf(Talk talk) => p.join(talk.package.path, StudioStore.file);
+/// The studio file of a talk, read through the store.
+extension TalkStudio on Talk {
+  /// The path of the talk's studio file, in its folder.
+  String get studioFile => p.join(package.path, StudioStore.file);
 
-/// What [read] gives of the studio file of [talk], read once without
-/// writing it; [read] sees no settings and no conflicts when the talk has
-/// no file, or no whole one yet.
-T readStudio<T>(Talk talk, T Function(StudioStore store) read) {
-  final store = StudioStore.open(studioFileOf(talk));
-  try {
-    return read(store);
-  } finally {
-    store.close();
+  /// What [read] gives of the talk's studio file, read once without
+  /// writing it ([StudioStore.read]); [read] sees no settings and no
+  /// conflicts when the talk has no file.
+  ///
+  /// Throws a [StudioFileException] when the file cannot be read.
+  T readStudio<T>(T Function(StudioStore store) read) =>
+      StudioStore.read(studioFile, read);
+
+  /// How many conflicts a git merge left in the talk's studio file.
+  ///
+  /// Throws a [StudioFileException] when the file cannot be read.
+  int get studioConflicts => readStudio((store) => store.conflicts.length);
+
+  /// Brings the talk's studio file to the schema this Presentor writes,
+  /// when it has one ([StudioStore.create]): what a write does first, so
+  /// that nothing reads an older file before it.
+  ///
+  /// Throws a [StudioFileException] when the file cannot be brought up to
+  /// date, such as one of a newer schema or a damaged one.
+  void upgradeStudio() {
+    if (!StudioStore.exists(studioFile)) return;
+    StudioStore.create(studioFile).close();
   }
 }
-
-/// How many conflicts a git merge left in the studio file of [talk].
-///
-/// Throws a [StateError] when the file cannot be read, such as one of a
-/// newer schema.
-int studioConflictsOf(Talk talk) =>
-    readStudio(talk, (store) => store.conflicts.length);

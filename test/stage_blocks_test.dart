@@ -390,7 +390,9 @@ void main() {
       });
       final steps = _steps(
         slide,
-        overrides: Overrides(beats: {"Launch/liftoff/climb": 2.seconds}),
+        overrides: Overrides({
+          StudioSetting.length.on("Launch/liftoff/climb"): 2.seconds,
+        }),
       );
       expect(handed, 2.seconds, reason: "The body gets the overridden length");
       final [climb, hover] = steps.single.beats;
@@ -414,9 +416,9 @@ void main() {
             yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
           });
         });
-        final overrides = Overrides(
-          marks: {"Launch/liftoff/climb@arrive": 300.ms},
-        );
+        final overrides = Overrides({
+          StudioSetting.at.on("Launch/liftoff/climb@arrive"): 300.ms,
+        });
         expect(
           _seek([slide], _height, stage: 0, time: 300.ms),
           closeTo(0.3, 0.001),
@@ -450,11 +452,14 @@ void main() {
 
     test("a bent beat keeps the largest speed change between frames small", () {
       final at = 300.ms;
-      final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("liftoff", (ref) sync* {
-          yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
-        });
-      }, overrides: Overrides(marks: {"liftoff/climb@arrive": at}));
+      final harness = AnimationHarness(
+        (ref) sync* {
+          yield* ref.stage("liftoff", (ref) sync* {
+            yield* ref.beat("climb", 1.seconds, _climb, marks: {"arrive": 0.5});
+          });
+        },
+        overrides: Overrides({StudioSetting.at.on("liftoff/climb@arrive"): at}),
+      );
       final values = <double>[harness.read(_height)];
       harness.tick();
       for (var frame = 1; Animator.frame * frame < 1.seconds; frame++) {
@@ -501,12 +506,10 @@ void main() {
         });
         yield* ref.stage("coast", (ref) sync* {});
       });
-      final overrides = Overrides(
-        marks: {
-          "Launch/liftoff/climb@arrive": 400.ms,
-          "Launch/liftoff/climb@turn": 600.ms,
-        },
-      );
+      final overrides = Overrides({
+        StudioSetting.at.on("Launch/liftoff/climb@arrive"): 400.ms,
+        StudioSetting.at.on("Launch/liftoff/climb@turn"): 600.ms,
+      });
       final playing = Presentor(
         signals: Signals(overrides: overrides),
         slides: [slide],
@@ -589,7 +592,9 @@ void main() {
       }
 
       expect(
-        roundsAt(Overrides(marks: {"liftoff/climb@arrive": 200.ms})),
+        roundsAt(
+          Overrides({StudioSetting.at.on("liftoff/climb@arrive"): 200.ms}),
+        ),
         roundsAt(Overrides.none),
         reason: "A loop started in a bent beat counts rounds on steady time",
       );
@@ -748,7 +753,9 @@ void main() {
       expect(
         () => _steps(
           marked(),
-          overrides: Overrides(marks: {"Launch/liftoff/climb@turn": 100.ms}),
+          overrides: Overrides({
+            StudioSetting.at.on("Launch/liftoff/climb@turn"): 100.ms,
+          }),
         ),
         throwsA(
           isA<ArgumentError>().having(
@@ -765,7 +772,9 @@ void main() {
       expect(
         () => _steps(
           marked(),
-          overrides: Overrides(marks: {"Launch/liftoff/climb@turn": 2.seconds}),
+          overrides: Overrides({
+            StudioSetting.at.on("Launch/liftoff/climb@turn"): 2.seconds,
+          }),
         ),
         throwsA(
           isA<ArgumentError>().having(
@@ -803,7 +812,9 @@ void main() {
           _speed,
           stage: 0,
           time: 800.ms,
-          overrides: Overrides(marks: {"Launch/liftoff/climb@arrive": 300.ms}),
+          overrides: Overrides({
+            StudioSetting.at.on("Launch/liftoff/climb@arrive"): 300.ms,
+          }),
         ),
         closeTo(0.5, 0.001),
         reason: "The move reaches the mark at 300 ms, so the wait ends there",
@@ -957,7 +968,9 @@ void main() {
         "expected frame", () {
       final steps = _steps(
         slide,
-        overrides: Overrides(holds: {"Launch/liftoff": 1500.ms}),
+        overrides: Overrides({
+          StudioSetting.hold.on("Launch/liftoff"): 1500.ms,
+        }),
       );
       expect(
         steps.first.length,
@@ -977,7 +990,7 @@ void main() {
 
       final short = _steps(
         slide,
-        overrides: Overrides(holds: {"Launch/liftoff": 500.ms}),
+        overrides: Overrides({StudioSetting.hold.on("Launch/liftoff"): 500.ms}),
       );
       expect(
         short.last.start,
@@ -1012,7 +1025,9 @@ void main() {
       });
       final presentor = Presentor(
         signals: Signals(
-          overrides: Overrides(holds: {"Launch/liftoff": 1.seconds}),
+          overrides: Overrides({
+            StudioSetting.hold.on("Launch/liftoff"): 1.seconds,
+          }),
         ),
         slides: [slide],
         autoplay: const Autoplay(loop: false),
@@ -1066,9 +1081,10 @@ void main() {
         });
         yield* ref.stage("land", (ref) sync* {});
       });
-      final overrides = Overrides(
-        holds: {"Launch/liftoff": 1500.ms, "Launch/orbit": 700.ms},
-      );
+      final overrides = Overrides({
+        StudioSetting.hold.on("Launch/liftoff"): 1500.ms,
+        StudioSetting.hold.on("Launch/orbit"): 700.ms,
+      });
       final steps = _steps(slide, overrides: overrides);
       final presentor = Presentor(
         signals: Signals(overrides: overrides),

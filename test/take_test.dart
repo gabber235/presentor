@@ -99,7 +99,9 @@ class _BeatSlide extends Slide {
   }
 }
 
-final _slower = Overrides(beats: {"_BeatSlide/climb/rise": 2.seconds});
+final _slower = Overrides({
+  StudioSetting.length.on("_BeatSlide/climb/rise"): 2.seconds,
+});
 
 void main() {
   testWidgets("shows a stage at a moment after it began", (tester) async {

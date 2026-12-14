@@ -57,10 +57,10 @@ void main() {
   test("a key without a round sets every round of a loop", () {
     final beats = _beatsOf(
       _bounces,
-      Overrides(
-        beats: {"Launch/fall/bounce/drop": 300.ms},
-        marks: {"Launch/fall/bounce/drop@hit": 100.ms},
-      ),
+      Overrides({
+        StudioSetting.length.on("Launch/fall/bounce/drop"): 300.ms,
+        StudioSetting.at.on("Launch/fall/bounce/drop@hit"): 100.ms,
+      }),
     );
     expect(
       [for (final beat in beats) beat.length],
@@ -86,12 +86,10 @@ void main() {
   test("a key with a round wins over the key without one", () {
     final beats = _beatsOf(
       _bounces,
-      Overrides(
-        beats: {
-          "Launch/fall/bounce/drop": 300.ms,
-          "Launch/fall/bounce#2/drop": 100.ms,
-        },
-      ),
+      Overrides({
+        StudioSetting.length.on("Launch/fall/bounce/drop"): 300.ms,
+        StudioSetting.length.on("Launch/fall/bounce#2/drop"): 100.ms,
+      }),
     );
     expect(
       [for (final beat in beats) beat.length],
@@ -103,7 +101,7 @@ void main() {
   test("an endless loop can be retimed by its name", () {
     final beats = _beatsOf(
       _forever,
-      Overrides(beats: {"Launch/pulse/glow/beat": 250.ms}),
+      Overrides({StudioSetting.length.on("Launch/pulse/glow/beat"): 250.ms}),
     );
     expect(
       beats.length,

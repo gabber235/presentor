@@ -54,6 +54,8 @@ Future<void> runDeck(List<String> arguments) async {
 /// Runs [asked] headless on the Flutter side, with the settings of the
 /// talk's studio file, and returns the folder it wrote its report and pictures into,
 /// or `null` (after saying why, with [exitCode] set) when it did not run.
+/// Throws a [StudioFileException] before it runs anything when the talk's
+/// studio file cannot be read.
 /// Without a talk or sketch it lists the talks and returns `null`.
 Future<Directory?> deckRun(DeckRequest asked) async {
   final folder = await TalksFolder.find();
@@ -89,6 +91,7 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     exitCode = 69;
     return null;
   }
+  talk?.readStudio((store) => null);
   final launcher = await generate(folder);
   if (launcher == null) return null;
 
@@ -98,7 +101,7 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     out: out.path,
     sketch: sketch?.path,
     rehearsals: talk?.rehearsals,
-    studioFile: talk == null ? null : studioFileOf(talk),
+    studioFile: talk?.studioFile,
     output: asked.command == DeckCommand.film
         ? (asked.output == null
               ? "${out.path}/$deck-${asked.themes.single}.mp4"

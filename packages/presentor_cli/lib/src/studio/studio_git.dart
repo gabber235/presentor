@@ -1,14 +1,10 @@
-// How git merges, adds and diffs a talk's studio file: a three way row
-// merge driver, a clean filter that copies the file under a lock, and a
-// text view of its rows. `presentor studio merge`, `merge-inner`, `clean`
-// and `textconv` run these; studio_git_setup.dart wires them into git.
-
 import "dart:convert";
 import "dart:io";
 import "dart:typed_data";
 
 import "package:path/path.dart" as p;
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:yaml/yaml.dart";
 
@@ -53,7 +49,9 @@ List<StudioConflict> mergeStudio({
   final db = sqlite3.open(ours, mode: OpenMode.readWrite);
   try {
     db
-      ..execute("PRAGMA busy_timeout = 10000")
+      ..execute(
+        "PRAGMA busy_timeout = ${StudioStore.busyTimeout.inMilliseconds}",
+      )
       ..select("PRAGMA journal_mode = DELETE")
       ..execute("ATTACH ? AS base", [base])
       ..execute("ATTACH ? AS theirs", [theirs]);
@@ -551,7 +549,9 @@ String _talkOf(String path) {
 /// The one command that takes their side of [conflict] in the studio file
 /// at [path] of [talk], and the one that keeps ours; each resolves it.
 ///
-/// For a setting they are `presentor studio set` or `unset`; for anything
+/// For a setting they are `presentor studio set` with the key and
+/// `setting=value`, or `unset` with `key:setting`, which name the cell, so
+/// they touch no other setting of the key; for anything
 /// else, which needs a person, they say so and give the `sqlite3` command
 /// that clears the conflict once it is fixed. Every word is quoted for a
 /// POSIX shell ([shellCommand]).
@@ -571,16 +571,23 @@ String _talkOf(String path) {
     final byHand = "change it by hand, then $clear";
     return (takeTheirs: byHand, keepOurs: byHand);
   }
-  String command(Object? value) => value == null
-      ? shellCommand(["presentor", "studio", "unset", talk, conflict.key])
-      : shellCommand([
-          "presentor",
-          "studio",
-          "set",
-          talk,
-          conflict.key,
-          setting.value.show(value),
-        ]);
+  String command(Object? stored) => switch (setting.value.load(stored)) {
+    null => shellCommand([
+      "presentor",
+      "studio",
+      "unset",
+      talk,
+      "${conflict.key}:${setting.name}",
+    ]),
+    final value => shellCommand([
+      "presentor",
+      "studio",
+      "set",
+      talk,
+      conflict.key,
+      "${setting.name}=${setting.value.show(value)}",
+    ]),
+  };
   return (
     takeTheirs: command(conflict.theirs),
     keepOurs: command(conflict.ours),
@@ -604,11 +611,12 @@ String studioConflictReport(
     ..writeln();
   for (final conflict in conflicts) {
     final setting = StudioSetting.named(conflict.setting);
-    String shown(Object? value) => value == null
-        ? _absent
-        : setting == null
-        ? "$value"
-        : setting.value.show(value);
+    String shown(Object? stored) =>
+        switch ((stored, setting?.value.load(stored))) {
+          (null, _) => _absent,
+          (_, final Object value) => setting!.value.show(value),
+          (final stored, null) => "$stored",
+        };
     final commands = studioConflictCommands(talk, path, conflict);
     out
       ..writeln("${conflict.key}  ${conflict.setting}")
@@ -628,14 +636,35 @@ String studioConflictReport(
   return out.toString();
 }
 
+/// What the clean filter gives git to store of the file at [path]: its
+/// bytes read under a shared lock ([studioCleanCopy]), or [sent], what git
+/// sent, when the file is no SQLite file, such as a file of that name that
+/// is not a studio file.
+///
+/// Throws the [SqliteException] when a studio file cannot be copied, such
+/// as when a writer holds its lock past [busyTimeout], so the filter fails
+/// and git says so instead of storing a copy that may be halfway written.
+List<int> studioClean(String path, List<int> sent, {Duration? busyTimeout}) {
+  try {
+    return studioCleanCopy(path, busyTimeout: busyTimeout);
+  } on SqliteException catch (error) {
+    if (error.resultCode != _notADatabase) rethrow;
+    return sent;
+  }
+}
+
+/// SQLITE_NOTADB: the file is no SQLite file.
+const _notADatabase = 26;
+
 /// The bytes of the studio file at [path], read while holding a SQLite
-/// shared lock, so no writer can be halfway through a transaction: what
-/// the clean filter gives git to store.
-Uint8List studioCleanCopy(String path) {
+/// shared lock, so no writer can be halfway through a transaction, waiting
+/// [busyTimeout] for one ([StudioStore.busyTimeout] when not given).
+Uint8List studioCleanCopy(String path, {Duration? busyTimeout}) {
+  final wait = busyTimeout ?? StudioStore.busyTimeout;
   final db = sqlite3.open(path, mode: OpenMode.readWrite);
   try {
     db
-      ..execute("PRAGMA busy_timeout = 10000")
+      ..execute("PRAGMA busy_timeout = ${wait.inMilliseconds}")
       ..execute("BEGIN")
       ..select("SELECT count(*) FROM sqlite_master");
     final bytes = File(path).readAsBytesSync();

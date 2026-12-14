@@ -50,8 +50,8 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 | Which knob value | `presentor deck shoot ... --knob gap=4,8,12 --at 2s,6s` |
 | The whole loop of a deck with autoplay | `presentor deck film <talk> --theme dark --fps 60 --output tour-dark.mp4`: one loop as autoplay plays it, every frame piped to ffmpeg (needed on PATH); check the first and last frame match for a seamless loop; `--output loop.mkv` keeps every frame lossless, to encode into an animated image without the mp4's artifacts |
 | Words, motion and timing of the talk | `presentor deck script <talk>`, `presentor rehearsals <talk>` |
-| Studio timings: every stage, beat and mark with its start, length, hold and source | `presentor studio show <talk> [--json]` |
-| Retime a stage, beat or mark for the video | `presentor studio set <talk> <key> 6s [<key> <value>]...`: a stage key sets a hold, a beat key a length, `beat@mark` a mark time; a loop key without `#round` sets every round. Give every pair in one call: one play checks them all. `presentor studio unset <talk> <key>...` goes back to the code; `presentor studio check <talk>` lists rows no play reaches and conflicts a merge left. An open launcher plays each change at once. Never edit `studio.db` by hand. |
+| Studio timings: every stage, beat and mark with its start, hold, length or at, and source | `presentor studio show <talk> [--json]` |
+| Retime a stage, beat or mark for the video | `presentor studio set <talk> <key> <setting>=<value> [<key> <setting>=<value>]...`, naming the setting: `hold` of a stage key, `length` of a beat key, `at` of a `beat@mark` key, such as `<stage key> hold=6s`; a loop key without `#round` sets every round. Give every cell in one call: one play checks them all. `presentor studio unset <talk> <key>[:<setting>]...` goes back to the code; `presentor studio check <talk>` lists settings no play reaches and conflicts a merge left. An open launcher plays each change at once. Never edit `studio.db` by hand; when a command says it is damaged, restore it with the `git checkout` it prints. |
 
 Results land in `build/deck/<talk>/<command>/` at the root of the talks folder. `presentor deck` counts slides and stages from 1; code counts from 0. Run one `presentor deck` command per talk at a time.
 
@@ -393,7 +393,7 @@ Rehearsals keep the time of each stage under its stage key, such as `Launch/lift
 
 ### Overrides
 
-Knob values given to a tool now travel in one `Overrides` value, which also retimes beats, marks and holds by key. Wrap the knobs, and copy a deck with `copyWith`:
+Knob values given to a tool now travel in one `Overrides` value, which also retimes beats, marks and holds by key. It is one map of cells, `(key, setting) -> value`: name each cell with its setting, `StudioSetting.knob.on("gap")`, and copy a deck with `copyWith`:
 
 ```dart
 // Before
@@ -404,14 +404,17 @@ deck.withAutoplay(autoplay);
 deck.withRehearsals(log);
 
 // After
-await tester.take(deck, 0, overrides: Overrides(knobs: {"gap": 8}));
-Signals(overrides: Overrides(knobs: {"gap": 8}));
-slide.script(overrides: Overrides(knobs: {"gap": 8}));
+final gap = Overrides({StudioSetting.knob.on("gap"): 8});
+await tester.take(deck, 0, overrides: gap);
+Signals(overrides: gap);
+slide.script(overrides: gap);
 deck.copyWith(autoplay: autoplay);
 deck.copyWith(rehearsals: log);
 ```
 
-`Overrides` is no longer const, and keeps copies of the maps it is given; write its times with the duration extensions, `Overrides(beats: {"Launch/liftoff/climb": 1400.ms})`. A take, a still and `deck.buildSlide` merge the overrides they are given over the deck's own, so a knob tried in a test keeps the deck's times. An entry under a key without the rounds of its loops, such as `Launch/fall/bounce/drop`, sets every round; one with a round, `bounce#2`, wins over it. `presentor deck` warns about entries that no stage, beat or mark reaches.
+`Overrides` is no longer const, and keeps a copy of the cells it is given. The settings are `knob` (a knob by its name), `length` (a beat), `at` (a mark of a beat) and `hold` (a stage); write times with the duration extensions, `Overrides({StudioSetting.length.on("Launch/liftoff/climb"): 1400.ms})`. Read one value with `overrides.valueOf(StudioSetting.hold, key)`. A take, a still and `deck.buildSlide` merge the overrides they are given over the deck's own, so a knob tried in a test keeps the deck's times. A cell under a key without the rounds of its loops, such as `Launch/fall/bounce/drop`, sets every round; one with a round, `bounce#2`, wins over it. `presentor deck` warns about cells that no stage, beat or mark reaches.
+
+A talk can keep its timings in a studio file, `talks/<talk>/studio.db`, which `presentor studio` shows and sets. A deck plays it as its studio layer, `deck.withStudio(studio)`, over its own overrides; `deck.playedOverrides` is what it plays with. Run `presentor setup sync` once per clone, so git merges, adds and diffs studio files through `presentor studio`.
 
 `presentor deck --knob` works as before.
 

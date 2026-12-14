@@ -58,9 +58,9 @@ class Knob<T> extends Signal<T> {
   /// any.
   @override
   SignalData<T> startIn(Signals signals) {
-    final knobs = signals.overrides.knobs;
-    if (!knobs.containsKey(name)) return super.startIn(signals);
-    return ConstantSignalData<T>(decode(knobs[name]), debugLabel: name);
+    final value = signals.overrides.valueOf(StudioSetting.knob, name);
+    if (value == null) return super.startIn(signals);
+    return ConstantSignalData<T>(decode(value), debugLabel: name);
   }
 
   /// The value [value], given from outside, means for this knob.

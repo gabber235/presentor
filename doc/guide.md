@@ -417,78 +417,97 @@ own.
 #### Overrides
 
 An `Overrides` value sets a deck's knobs and retimes it by these keys, for
-example to a recorded voice:
+example to a recorded voice. It is one map of cells, `(key, setting) ->
+value`, each a `StudioSetting` of a key:
 
 ```dart
-final overrides = Overrides(
-  knobs: {"gap": 8},
-  beats: {"Launch/liftoff/climb": 1400.ms},
-  marks: {"Launch/liftoff/climb@arrive": 500.ms},
-  holds: {"Launch/liftoff": 6.seconds},
-);
+final overrides = Overrides({
+  StudioSetting.knob.on("gap"): 8,
+  StudioSetting.length.on("Launch/liftoff/climb"): 1400.ms,
+  StudioSetting.at.on("Launch/liftoff/climb@arrive"): 500.ms,
+  StudioSetting.hold.on("Launch/liftoff"): 6.seconds,
+});
 
 Deck(title: "Launch", overrides: overrides, slides: [...]);
 ```
 
-`knobs` sets a `Knob` by its name in place of its fallback, `beats` how long
-a beat lasts, `marks` when a mark lies within its beat, and `holds` how long
-a stage stays up, from its press to the next, when the deck plays by itself;
-a stage whose motion takes longer stays up until it rests. A key that is
+`knob` sets a `Knob` by its name in place of its fallback, `length` how long
+a beat lasts, `at` when a mark lies within its beat, and `hold` how long a
+stage stays up, from its press to the next, when the deck plays by itself;
+a stage whose motion takes longer stays up until it rests. A cell that is
 missing keeps the value of its code. `ref.plan` stays a rehearsal budget;
-holds come only from overrides.
+holds come only from overrides. `overrides.valueOf(setting, key)` reads one
+value, and a value of the wrong kind, such as milliseconds for a hold, is
+refused when the value is made.
 
 A key without the rounds of its loops, such as `Launch/fall/bounce/drop`,
 sets the beat or mark in every round, also of a loop without an end; a key
 with a round, such as `Launch/fall/bounce#2/drop`, wins over it.
-`overrides.unreachedIn(play)` lists the entries no stage, beat or mark of a
+`overrides.unreachedIn(play)` lists the cells no stage, beat or mark of a
 play reaches, such as a misspelled key, and the deck commands print a
 warning for each.
 
-The value is immutable, keeps copies of the maps it is given and compares
-by its entries, so two plays with equal overrides share one play of the
-deck. `a.merge(b)` gives one value with the entries of both, those of `b`
-winning. `Deck`, `Presentation`, `SlideAtStage`, `Playthrough`,
+The value is immutable, keeps a copy of the cells it is given and compares
+by them, so two plays with equal overrides share one play of the deck.
+`a.merge(b)` gives one value with the cells of both, those of `b` winning.
+`toJson` and `Overrides.fromJson` carry it as JSON, per key each setting's
+name and value. `Deck`, `Presentation`, `SlideAtStage`, `Playthrough`,
 `deck.buildSlide`, `Slide.script` and the takes and stills of
 `presentor_test` all take one; `deck.buildSlide` and the takes and stills
-merge the one they are given over the deck's own, so a knob tried in a
-test keeps the deck's times, and
-`deck.copyWith(overrides: overrides)` copies a deck with it. A new kind of
-entry is one more field on `Overrides`; every path that plays a deck already
-carries it.
+merge the one they are given over the deck's, so a knob tried in a test
+keeps the deck's times, and `deck.copyWith(overrides: overrides)` copies a
+deck with it.
+
+A deck also has a studio layer, the settings of its talk's studio file
+(below): `deck.withStudio(studio)` gives the deck with that layer, which
+wins over its own overrides, and `deck.playedOverrides` is what it plays
+with. A host app, such as the launcher or the deck tool, sets the layer;
+`deck.overrides` stays what the code gives, so a report can tell the two
+apart.
+
+A new setting is one member of `StudioSetting`, with the kind of key it is
+for and the kind of value it holds. `Overrides` and its JSON, the studio
+file, its git merge and the `presentor studio` commands take it from that
+list; only the code that plays it reads it, with `valueOf`.
 
 #### Studio timings
 
 A talk's timings can also live outside its code, in `talks/<talk>/studio.db`:
 a plain SQLite file, committed to git, with one table of settings, a row
-`(key, setting) -> value` each. The key names a stage, a beat or a mark;
-the setting says what is set: `hold` for a stage (how long it stays up when
-the deck plays by itself), `length` for a beat, `at` for a mark (its time
-within its beat). The package `presentor_studio` reads and writes it
-(`StudioStore`) and lists the settings (`StudioSetting`); `ScriptKey` and
-`Overrides` come from the pure Dart package `presentor_timing`, which
-`presentor` exports.
+`(key, setting) -> value` each: the cells of the deck's studio layer. The
+key names a stage, a beat or a mark; the setting says what is set: `hold`
+for a stage (how long it stays up when the deck plays by itself), `length`
+for a beat, `at` for a mark (its time within its beat). The package
+`presentor_studio` reads and writes it (`StudioStore`); `ScriptKey`,
+`StudioSetting` and `Overrides` come from the pure Dart package
+`presentor_timing`, which `presentor` exports.
 
-An agent works with it through `presentor studio`. The examples use real
-keys of the `bits_and_binary` talk:
+An agent works with it through `presentor studio`. Every write names the
+setting. The examples use keys of the starlink example talk:
 
 ```sh
-presentor studio show bits_and_binary     # every stage, beat and mark, with its
-                                          # start, length and hold, from code or studio
-presentor studio set bits_and_binary BaseComparisonSlide/decimaal 6s
-                                          # a stage key: its hold
-presentor studio set bits_and_binary BaseComparisonSlide/decimaal 6s HumanBitGameSlide/kaart_1/verschijnen 600ms
-                                          # many pairs, one play checks them all
-presentor studio unset bits_and_binary BaseComparisonSlide/decimaal   # back to the code
-presentor studio check bits_and_binary    # rows no play reaches and merge conflicts;
-                                          # exits 1 on any
+presentor studio show starlink            # every stage, beat and mark, with its
+                                          # start and hold, length or at, from code or studio
+presentor studio set starlink TcpSlide/drops hold=6s
+                                          # the hold of a stage
+presentor studio set starlink TcpSlide/drops hold=6s BackOnThePlaneSlide/thanks hold=4s
+                                          # many cells, one play checks them all
+presentor studio unset starlink TcpSlide/drops:hold    # back to the code
+presentor studio check starlink           # settings no play reaches and merge
+                                          # conflicts; exits 1 on any
 ```
 
-The key decides what `set` sets: a stage key its hold, a beat key its
-length, a key ending in `@mark` the time of that mark of its beat. A key
-without the `#round` of its loops, such as `Slide/stage/loop/beat` for
-`Slide/stage/loop#2/beat`, sets every round. An unknown key is refused with
-the nearest keys of the talk, and then nothing of the call is written.
-`show --json` gives the same timeline as JSON.
+`set` takes a key, then one or more `setting=value` for it, then the next
+key: `hold` for a stage key, `length` for a beat key, `at` for a key ending
+in `@mark`, such as `Launch/liftoff/climb length=1.4s` or
+`Launch/liftoff/climb@arrive at=500ms`. A key without the `#round` of its
+loops, such as `Launch/fall/bounce/drop` for `Launch/fall/bounce#2/drop`,
+sets every round. An unknown key is refused with the nearest keys of the
+talk, a setting its kind does not take with the settings it does, and then
+nothing of the call is written. `unset` takes a key, for every setting of
+it, or `key:setting` for one. `show --json` gives the same timeline as JSON,
+with `holdFrom`, `lengthFrom` and `atFrom` per stage, beat and mark, and
+the settings no play reaches under `unreached`, by setting.
 
 The open launcher (`presentor run`) reads each talk's `studio.db` itself,
 in a background isolate, and plays a change, such as an agent's `set` or a
@@ -497,6 +516,15 @@ reads the file too. A built app or a web page cannot read it:
 `presentor build` (and `presentor run`) hand the settings of every talk to
 Flutter as the `PRESENTOR_STUDIO` define, from a file in the launcher's
 `build` folder. No Dart copy of the file is written or committed.
+
+A file of an older Presentor is brought up to date by the next `set` or
+`unset`, before anything reads it. Every command that reads the file stops
+with a message and the command that fixes it when it cannot: `presentor
+upgrade` for a file of a newer Presentor, `git checkout -- <file>` for a
+damaged one. The store keeps the journal of a save in memory, never in a
+file next to it, so a git checkout can never have an old journal played
+into its file; the cost is that a process killed in the middle of a save
+can damage the file, and git's last commit is the copy to restore.
 
 Git merges the file row by row: `presentor setup sync` adds `studio.db`
 to `.gitattributes` with a merge driver, a clean filter and a diff, ignores
@@ -507,12 +535,14 @@ differently, a change against a removal, and a schema change other than an
 added table or column are conflicts. The merged file then holds your side,
 every clean change, and each conflict as a row of its `conflicts` table
 (key, setting, base, ours, theirs). The merge prints them with the one
-`presentor studio set` or `unset` that takes either side, every word quoted
-for the shell; that command resolves the conflict. `presentor studio show`
-lists open conflicts, `check` fails and `presentor doctor` names the talk
-while any remain, and `git merge --abort` removes them with the merged
-file. `git diff` and `git log -p` show one `table key column value` line
-per cell, conflicts included.
+`presentor studio set` or `unset` that takes either side, naming the cell
+(`key setting=value` or `key:setting`), every word quoted for the shell;
+that command resolves the conflict. `presentor studio show` lists open
+conflicts, `check` fails and `presentor doctor` names the talk while any
+remain, and `git merge --abort` removes them with the merged file. `git
+diff` and `git log -p` show one `table key column value` line per cell,
+conflicts included. The clean filter fails, and git says so, when it cannot
+copy the file under a lock.
 
 ### Timing and rehearsals
 
