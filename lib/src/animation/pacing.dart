@@ -14,9 +14,9 @@ import "package:presentor/presentor.dart";
 ///   [AnimationRef.plan], a rehearsal budget it borrows, or at [step]
 ///   without one, as [Autoplay] plays a deck.
 ///
-/// Next is pressed on the frame grid ([Animator.onFrame]), and never before
-/// the stage comes to rest, so a stage whose motion takes longer stays up
-/// until it rests.
+/// Next is pressed on the frame a presentation presses it on
+/// ([Animator.onPressFrame]), and never before the frame the stage comes to
+/// rest on, so a stage whose motion takes longer stays up until it rests.
 @immutable
 class StagePacing {
   /// Presses next [past] after each stage without a hold came to rest.
@@ -44,8 +44,9 @@ class StagePacing {
   }) {
     final step = this.step;
     final wanted = hold ?? (step == null ? rest + past : planned ?? step);
-    final press = Animator.onFrame(wanted);
-    return press < rest ? rest : press;
+    final press = Animator.onPressFrame(wanted);
+    final rested = Animator.onPressFrame(rest);
+    return press < rested ? rested : press;
   }
 
   @override

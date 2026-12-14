@@ -85,11 +85,7 @@ void main() {
   test("a stage starts where its hold left the stage before", () {
     final steps = play.steps(0);
     for (var stage = 1; stage < steps.length; stage++) {
-      final held = at(
-        0,
-        stage - 1,
-        Animator.onFrame(steps[stage - 1].duration + _hold),
-      );
+      final held = at(0, stage - 1, steps[stage - 1].length);
       final started = at(0, stage, Duration.zero);
       expect(
         started.$1,
@@ -153,10 +149,7 @@ void main() {
     final steps = play.steps(0);
     final live = present()..tick(Duration.zero);
     for (var stage = 1; stage < steps.length; stage++) {
-      final pressAt =
-          live.elapsed -
-          live.stageTime +
-          Animator.onFrame(steps[stage - 1].duration + _hold);
+      final pressAt = live.elapsed - live.stageTime + steps[stage - 1].length;
       while (live.elapsed < pressAt) {
         final next = live.elapsed + Animator.frame;
         live.tick(next < pressAt ? next : pressAt);
