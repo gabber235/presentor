@@ -107,7 +107,26 @@ void main() {
     );
   });
 
+  test("audio lines cover the top folders that hold talks", () {
+    expect(
+      audioAttributesFor([
+        "talks/bits_and_binary",
+        "talks/networking/routers",
+        "examples/starlink",
+      ]),
+      [
+        "examples/**/audio/** filter=lfs diff=lfs merge=lfs -text",
+        "talks/**/audio/** filter=lfs diff=lfs merge=lfs -text",
+      ],
+      reason: "one line per top folder covers every talk below it",
+    );
+    expect(audioAttributesFor(const []), [
+      "talks/**/audio/** filter=lfs diff=lfs merge=lfs -text",
+    ], reason: "a folder without talks yet makes them under talks");
+  });
+
   test("audio files tracked by Git LFS and checked by doctor", () {
+    final audioAttributes = audioAttributesFor(const []).single;
     final hooks = Directory(p.join(root.path, "hooks"))..createSync();
     File(p.join(hooks.path, "pre-commit"))
       ..writeAsStringSync("#!/bin/sh\nexit 0\n")
