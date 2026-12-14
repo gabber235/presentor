@@ -181,7 +181,19 @@ class Animator {
     this.start,
     this.pacing = const StagePacing.afterRest(),
     this.page,
-  });
+    int Function()? origin,
+  }) : _originOf = origin;
+
+  /// The frame of the talk this animation starts on, such as the frame a
+  /// [Playthrough] starts its chapter on, asked for when it first plays by
+  /// itself; 0 without one.
+  ///
+  /// Wherever it plays by itself, it ticks on the frames of the talk
+  /// ([timeOf] of frames counted from the talk's start), so a stage a
+  /// presentation or a film at 60 frames a second reaches on the same
+  /// frame sees the same moments to the microsecond.
+  late final int origin = _originOf?.call() ?? 0;
+  final int Function()? _originOf;
 
   /// The script this animator plays.
   final AnimationGenerator generator;
@@ -356,14 +368,13 @@ class Animator {
         : signals.overrides.valueOf(StudioSetting.hold, key);
   }
 
-  /// How long [stage], which came to rest after [rest], stays up when it
-  /// plays by itself, as [pacing] says.
-  Duration _lengthOf(Signals signals, int stage, Duration rest) =>
-      pacing.pressAt(
-        rest: rest,
-        hold: _holdOf(signals, stage),
-        planned: _record(stage).plan,
-      );
+  /// How many frames [stage], which came to rest after [rest], stays up
+  /// when it plays by itself, as [pacing] says.
+  int _lengthOf(Signals signals, int stage, Duration rest) => pacing.pressAt(
+    rest: Animator.frameOf(rest),
+    hold: _holdOf(signals, stage),
+    planned: _record(stage).plan,
+  );
 
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
   void say(String note) =>
@@ -391,11 +402,12 @@ class Animator {
   /// Plays this animation through every stage to its end and returns the
   /// notes, the plan and the duration of each stage.
   ///
-  /// It plays a [frame] at a time, so each stage has its duration and each
-  /// note the moment it is said, from the start of its stage; a stage that
-  /// still plays at [limit] throws, as in [finishStage]. Between stages it
-  /// plays on until next is pressed as [pacing] says; a duration counts
-  /// only until the stage waits.
+  /// It plays a frame at a time on the frame grid ([onFrame]), so each
+  /// stage has its duration and each note the moment it is said, from the
+  /// start of its stage; a stage that still plays at [limit] throws, as in
+  /// [finishStage]. Between stages it plays on until next is pressed as
+  /// [pacing] says, a whole number of frames after the stage began; a
+  /// duration counts only until the stage waits.
   ///
   /// What the script plays after its last stage block, while the slide
   /// leaves, is the slide's exit: the last step carries it as
@@ -409,12 +421,11 @@ class Animator {
   List<ScriptStep> playThrough(
     AnimationRef ref, {
     Duration limit = maxStageTime,
-    Duration frame = _frame,
     void Function()? onRest,
   }) {
     void playStage() {
       final before = ref.signals.debugValues;
-      final rest = finishStage(ref, limit: limit, frame: frame);
+      final rest = finishStage(ref, limit: limit);
       _record(_stage)
         ..rest = rest
         ..moves = _moved(ref.signals, before);
@@ -423,7 +434,7 @@ class Animator {
 
     playStage();
     while (_lastResult is Waiting) {
-      _holdAndPressNext(ref, frame: frame);
+      _holdAndPressNext(ref);
       playStage();
     }
     // A slide without a script has one stage, keyed by the slide, which
@@ -451,6 +462,7 @@ class Animator {
     final record = _stages[stage];
     final rest = record.rest!;
     final phase = exit == null ? null : _exitOf(record, exit);
+    final start = record.at ?? Duration.zero;
     return ScriptStep(
       notes: [...record.notes, ...?phase?.notes],
       duration: rest,
@@ -461,8 +473,8 @@ class Animator {
       payoffs: [...record.payoffs, ...?exit?.payoffs],
       planned: exit?.plan ?? record.plan,
       key: record.key,
-      start: record.at ?? Duration.zero,
-      length: _lengthOf(signals, stage, rest),
+      start: start,
+      length: _momentOf(stage, _lengthOf(signals, stage, rest)) - start,
       hold: _holdOf(signals, stage),
       beats: [...record.beats, ...?phase?.beats],
       exit: phase,
@@ -966,24 +978,36 @@ class Animator {
   /// starts the stage after it, as pressing next does: until the press
   /// [pacing] gives it.
   ///
-  /// Next is pressed on the frame a presentation presses it on
-  /// ([onPressFrame]).
-  void _holdAndPressNext(AnimationRef ref, {Duration frame = _frame}) {
-    final press = _lengthOf(ref.signals, _stage, _stageTime);
-    _playStage(
-      ref,
-      until: press,
-      frame: frame,
-      throughWait: true,
-      resume: true,
-    );
+  /// Next is pressed a whole number of frames after the stage began, on
+  /// the talk's frame grid ([origin]), where a presentation and a film
+  /// press it. The clock never runs back at a press.
+  void _holdAndPressNext(AnimationRef ref) {
+    final press = _momentOf(_stage, _lengthOf(ref.signals, _stage, _stageTime));
+    final began = _record(_stage).at ?? Duration.zero;
+    _playStage(ref, until: press - began, throughWait: true, resume: true);
     // A stage that settled early changes nothing while it waits, so its
     // clock runs on to the press without playing.
-    if (_stageTime < press) {
-      animatorTime.elapsed += press - _stageTime;
-      _stageTime = press;
-    }
+    if (animatorTime.elapsed < press) animatorTime.elapsed = press;
     _startStage(ref, _stage + 1);
+  }
+
+  /// The moment [frames] frames after [stage] began, in [animatorTime]: on
+  /// that frame of the talk ([origin]) for a stage that began on the
+  /// talk's frame grid, and that long after it began for one that did
+  /// not, such as a stage a presenter pressed.
+  Duration _momentOf(int stage, int frames) {
+    final began = _record(stage).at ?? Duration.zero;
+    final talk = timeOf(origin);
+    final frame = frameOf(talk + began);
+    if (timeOf(frame) - talk != began) return began + timeOf(frames);
+    return timeOf(frame + frames) - talk;
+  }
+
+  /// The first moment on the talk's frame grid ([origin]) after [time], in
+  /// [animatorTime].
+  Duration _frameAfter(Duration time) {
+    final talk = timeOf(origin);
+    return frameAfter(talk + time) - talk;
   }
 
   /// Plays the current stage to its end, as [finishStage], and returns
@@ -1023,7 +1047,9 @@ class Animator {
 
   /// Shows [stage] as it was [time] after it began, by playing this
   /// animation again from its start: every earlier stage to its end and on
-  /// until its press ([pacing]), then [stage] one [frame] at a time.
+  /// until its press ([pacing]), then [stage] a frame at a time. A [time]
+  /// on the frame grid ([onFrame]) is that many whole frames of the talk
+  /// after the press ([origin]).
   ///
   /// Like going back a stage, this restores the signals the animation
   /// started with and runs the script again, so values made with
@@ -1032,55 +1058,65 @@ class Animator {
   /// whatever plays next to the script, such as a loop in the background,
   /// and every [ClockSignal] that runs play on to [time], the way they do
   /// while the presenter talks.
-  void seek(
-    AnimationRef ref, {
-    required int stage,
-    required Duration time,
-    Duration frame = _frame,
-  }) {
+  void seek(AnimationRef ref, {required int stage, required Duration time}) {
     _restart(ref);
     _forgetStagesAfter(stage);
     _pressOnTo(ref, stage);
     _startStage(ref, stage);
-    _playStage(ref, until: time, frame: frame, throughWait: true);
+    _playStage(ref, until: _sinceStage(time), throughWait: true);
   }
 
-  /// How long one frame of an animation lasts: a sixtieth of a second.
-  static const frame = _frame;
+  /// [time] after the stage began, on the talk's frame grid ([origin]) when
+  /// [time] is on the frame grid ([onFrame]): its whole frames.
+  Duration _sinceStage(Duration time) {
+    if (onFrame(time) != time) return time;
+    final began = _record(_stage).at ?? Duration.zero;
+    return _momentOf(_stage, frameOf(time)) - began;
+  }
 
-  /// [time] on the frame grid: the nearest whole number of [frame]s.
+  /// How many frames an animation plays a second.
+  ///
+  /// Stage lengths, rests and presses are whole frames, counted from a
+  /// start, and become time only through [timeOf], so a play, a
+  /// presentation and a film press next on the same frame however many
+  /// stages came before.
+  static const framesPerSecond = 60;
+
+  /// The moment [frame] frames after a start: the whole microsecond at or
+  /// below [frame] sixtieths of a second, where a presentation or a film
+  /// at 60 frames a second ticks.
+  static Duration timeOf(int frame) =>
+      Duration(microseconds: frame * 1000000 ~/ framesPerSecond);
+
+  /// The frame nearest to [time] after a start: [timeOf] of it is [time]
+  /// on the frame grid.
+  static int frameOf(Duration time) =>
+      (time.inMicroseconds * framesPerSecond / 1000000).round();
+
+  /// The first moment on the frame grid after [time].
+  static Duration frameAfter(Duration time) => timeOf(
+    (time.inMicroseconds * framesPerSecond + framesPerSecond - 1) ~/ 1000000 +
+        1,
+  );
+
+  /// [time] on the frame grid: [timeOf] the nearest frame ([frameOf]).
   ///
   /// [seek] and [playOn] tick on that grid, so moments on it are where
   /// playing on and seeking from the start agree tick for tick.
-  static Duration onFrame(Duration time) =>
-      _frame * (time.inMicroseconds / _frame.inMicroseconds).round();
-
-  /// [time] on the frame grid a presentation presses next on: the nearest
-  /// whole number of sixtieths of a second, each at the whole microsecond
-  /// below it, where a presentation or a film at 60 frames a second ticks.
-  ///
-  /// It holds as many frames as [onFrame] does, but a [frame] lasts a third
-  /// of a microsecond more than a sixtieth, so stage lengths on that grid
-  /// would add up to presses a microsecond a stage later than a
-  /// presentation makes them. Next is pressed on the frame that ends on
-  /// this moment, which [onFrame] puts on or after it.
-  static Duration onPressFrame(Duration time) => Duration(
-    microseconds: (time.inMicroseconds * 60 / 1000000).round() * 1000000 ~/ 60,
-  );
+  static Duration onFrame(Duration time) => timeOf(frameOf(time));
 
   /// Plays the stage the last [seek] showed on to [time] after it began,
   /// from where it stands, without playing the animation again from its
   /// start. It shows what seeking to [time] shows, for a [time] no earlier
-  /// than the moment shown, when both are on the frame grid ([onFrame]), at a cost that grows with the time played on
-  /// instead of with the time since the start.
-  void playOn(AnimationRef ref, Duration time, {Duration frame = _frame}) =>
-      _playStage(
-        ref,
-        until: time,
-        frame: frame,
-        throughWait: true,
-        resume: true,
-      );
+  /// than the moment shown, when both are on the frame grid ([onFrame]), at
+  /// a cost that grows with the time played on instead of with the time
+  /// since the start.
+  void playOn(AnimationRef ref, Duration time) => _playStage(
+    ref,
+    until: _sinceStage(time),
+    throughWait: true,
+    resume: true,
+  );
 
   /// The longest a stage may play before it waits for input or the
   /// animation ends.
@@ -1091,9 +1127,13 @@ class Animator {
   /// to it, and is an error.
   static const maxStageTime = Duration(minutes: 10);
 
-  /// Plays the current stage on, one [frame] at a time, until it waits for
+  /// Plays the current stage on, a frame at a time, until it waits for
   /// input or the animation ends, and returns how long the stage has played
   /// by then.
+  ///
+  /// It ticks on the frame grid ([onFrame]), or with a [frame], every
+  /// whole [frame] since the stage began, to measure a stage at another
+  /// frame rate.
   ///
   /// Throws a [StateError] when the stage still plays at [limit]: a stage
   /// that does not come to rest cannot be played to its end.
@@ -1103,7 +1143,7 @@ class Animator {
   Duration finishStage(
     AnimationRef ref, {
     Duration limit = maxStageTime,
-    Duration frame = _frame,
+    Duration? frame,
   }) {
     _playStage(ref, until: limit, frame: frame);
     if (_lastResult is Running) {
@@ -1116,14 +1156,18 @@ class Animator {
     return _stageTime;
   }
 
-  /// Plays the current stage one [frame] at a time until [until], or until
-  /// it waits for input or ends. With [throughWait], it plays on past the
-  /// wait until it [isSettled]. With [resume], it
-  /// goes on from the last tick instead of starting with a tick of its own.
+  /// Plays the current stage a frame at a time until [until], or until it
+  /// waits for input or ends. Frames end on the talk's frame grid
+  /// ([origin]), or with a [frame], at its whole multiples since the stage
+  /// began, so playing on from a moment ticks the way playing from the
+  /// start does.
+  /// With [throughWait], it plays on past the wait until it [isSettled].
+  /// With [resume], it goes on from the last tick instead of starting with
+  /// a tick of its own.
   void _playStage(
     AnimationRef ref, {
     required Duration until,
-    required Duration frame,
+    Duration? frame,
     bool throughWait = false,
     bool resume = false,
   }) {
@@ -1133,11 +1177,12 @@ class Animator {
       Waiting() => throughWait && !isSettled(ref.signals),
       Finished() => false,
     };
-    // Frames end at whole multiples of [frame] since the stage began, so
-    // playing on from a moment ticks the way playing from the start does.
     while (playing() && _stageTime < until) {
-      final next =
-          frame * (_stageTime.inMicroseconds ~/ frame.inMicroseconds + 1);
+      final next = frame == null
+          ? _frameAfter(animatorTime.elapsed) -
+                animatorTime.elapsed +
+                _stageTime
+          : frame * (_stageTime.inMicroseconds ~/ frame.inMicroseconds + 1);
       result = tick(ref, (next < until ? next : until) - _stageTime);
     }
   }
@@ -1256,9 +1301,6 @@ class Milestone {
 
   Duration? _reachedAt;
 }
-
-/// One frame at 60 frames per second.
-const _frame = Duration(microseconds: 16667);
 
 /// What one tick of an [Animator] left the animation doing.
 sealed class AnimatorResult {}

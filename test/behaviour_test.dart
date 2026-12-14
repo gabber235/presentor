@@ -60,7 +60,7 @@ extension on Presentor {
   /// Plays [seconds] of frames.
   void play(int seconds) {
     for (var frame = 0; frame < seconds * 60; frame++) {
-      tick(elapsed + Animator.frame);
+      tick(Animator.frameAfter(elapsed));
     }
   }
 
@@ -135,6 +135,7 @@ void main() {
       ..nextStage()
       ..play(3);
     final jumped = present(start: const PresentationPosition(1))..play(1);
+    jumped.tick(Animator.frameAfter(jumped.elapsed));
 
     expect(
       Playthrough(deck).worldAt(1)[_beats]?.value,
@@ -146,9 +147,14 @@ void main() {
       5,
       reason:
           "A jump shows the slide once its two seconds have played, and "
-          "the drum should pick up from its clock for a second more",
+          "the drum should pick up from its clock for a second and a frame "
+          "more, past the beat its clock reaches on the second",
     );
-    expect(played.beats, closeTo(jumped.beats, 1));
+    expect(
+      played.beats,
+      closeTo(jumped.beats, 1),
+      reason: "Playing and jumping should show the drum on the same beat",
+    );
   });
 
   test("an actor without a behaviour that leaves ends no script", () {

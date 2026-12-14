@@ -783,9 +783,13 @@ budget autoplay borrows, or to `step` when it has neither, and after the
 last stage it starts over. One rule, the `StagePacing` of the deck's play,
 says when next is pressed for every stage (going back, jumping, seeking and
 the steps of a `Playthrough`): the hold when there is one, else what the
-pacing gives, on the nearest sixtieth of a second where a presentation
-and a film press it (`Animator.onPressFrame`), and never before the stage
-rests. A
+pacing gives, and never before the stage rests. Time in a play is
+counted in whole frames of a sixtieth of a second: a stage stays up a
+whole number of frames, the next starts on that frame of the talk, and
+only at the edge does a frame become time (`Animator.timeOf`, the
+microsecond at or below the sixtieth; `Animator.frameOf` goes back), so
+the play, the studio's timeline, a presentation and a film press next on
+the same frame however many stages came before. A
 presentation with autoplay plays the deck through with `autoplay.pacing`,
 so autoplay presses next where each `ScriptStep.length` of its play says,
 and a film never lands a frame late. Thumbnails and jumps without autoplay

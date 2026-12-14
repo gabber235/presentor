@@ -46,7 +46,7 @@ Map<PresentationPosition, _Rest> _clickThrough(
     final animator = presentor.animationRef.animator;
     for (var frame = 0; !animator.waitsForInput; frame++) {
       expect(frame, lessThan(36000), reason: "Every stage comes to rest");
-      elapsed += Animator.frame;
+      elapsed = Animator.frameAfter(elapsed);
       presentor.tick(elapsed);
     }
     final position = presentor.position.value;
