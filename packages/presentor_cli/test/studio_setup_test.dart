@@ -50,6 +50,7 @@ void main() {
         ],
         containsAll([
           ".gitattributes: $studioAttributes",
+          ".gitattributes: $libraryAttributes",
           for (final line in studioIgnores) ".gitignore: $line",
           for (final MapEntry(:key, :value) in studioGitConfig.entries)
             "git config $key: $value",
@@ -62,8 +63,8 @@ void main() {
       expect(written, isNotEmpty, reason: "the sync should say what it wrote");
       expect(
         read(".gitattributes"),
-        "*.png binary\n$studioAttributes\n",
-        reason: "the line should be added after the folder's own",
+        "*.png binary\n$studioAttributes\n$libraryAttributes\n",
+        reason: "the lines should be added after the folder's own",
       );
       expect(
         read(".gitignore"),

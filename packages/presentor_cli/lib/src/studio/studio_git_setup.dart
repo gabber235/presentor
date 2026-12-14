@@ -10,11 +10,17 @@ const studioAttributes =
     "studio.db -text merge=presentor-studio diff=presentor-studio "
     "filter=presentor-studio";
 
-/// The `.gitignore` lines of a studio file's side files: SQLite's journal
-/// while a write by hand (such as with `sqlite3`) is halfway. Presentor
-/// keeps its own journal in memory, and a merge keeps its conflicts in the
-/// file.
-const studioIgnores = ["studio.db-journal"];
+/// The `.gitattributes` line that has git merge, add and diff the folder's
+/// sound library, `sounds/library.db`, as a studio file: by row.
+const libraryAttributes =
+    "sounds/library.db -text merge=presentor-studio diff=presentor-studio "
+    "filter=presentor-studio";
+
+/// The `.gitignore` lines of a studio file's side files, and the sound
+/// library's: SQLite's journal while a write by hand (such as with
+/// `sqlite3`) is halfway. Presentor keeps its own journal in memory, and a
+/// merge keeps its conflicts in the file.
+const studioIgnores = ["studio.db-journal", "sounds/library.db-journal"];
 
 /// The local git config that defines the merge driver, the merge of
 /// criss cross bases, the clean filter and the diff of studio files.
@@ -46,6 +52,7 @@ List<GitRequirement> syncStudioGit(String root) =>
 /// studio files through `presentor studio`.
 List<GitRequirement> studioGitRequirements(String root) => [
   const GitLine(".gitattributes", studioAttributes),
+  const GitLine(".gitattributes", libraryAttributes),
   for (final line in studioIgnores) GitLine(".gitignore", line),
   for (final MapEntry(:key, :value) in studioGitConfig.entries)
     GitConfig(key, value),
@@ -88,6 +95,11 @@ List<String> audioAttributes(String root) {
   return audioAttributesFor(talks);
 }
 
+/// The `.gitattributes` line that stores the audio of the folder's sound
+/// library, under `sounds/audio`, in Git LFS.
+const libraryAudioAttributes =
+    "sounds/audio/** filter=lfs diff=lfs merge=lfs -text";
+
 /// The local git config of the Git LFS filter: plain `git-lfs` commands,
 /// found on the path, as `git lfs install` writes them. A filter that runs
 /// git-lfs from a fixed path, such as one of a Nix store, breaks once that
@@ -100,11 +112,13 @@ const lfsFilterConfig = {
 };
 
 /// What git needs in the talks folder at [root] to keep the audio of its
-/// talks in Git LFS: the [audioAttributes] lines, git-lfs itself, and once
+/// talks and its sound library in Git LFS: the [audioAttributes] lines and
+/// [libraryAudioAttributes], git-lfs itself, and once
 /// it is there the [lfsFilterConfig] entries as they are and the pre-push
 /// hook that uploads the audio a push needs ([LfsPushHook]).
 List<GitRequirement> audioLfsRequirements(String root) => [
   for (final line in audioAttributes(root)) GitLine(".gitattributes", line),
+  const GitLine(".gitattributes", libraryAudioAttributes),
   if (!_lfsInstalled(root))
     const LfsInstalled()
   else ...[
