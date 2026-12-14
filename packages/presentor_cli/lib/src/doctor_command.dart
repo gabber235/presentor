@@ -89,6 +89,7 @@ List<DoctorFinding> doctorFolder(
     studioGitFinding(root),
     audioLfsFinding(root),
     studioConflictsFinding(folder),
+    studioSoundsFinding(folder),
   ];
 }
 
@@ -544,6 +545,33 @@ DoctorFinding audioLfsFinding(String root) {
               "which every clone needs once."
         : "Install git-lfs (https://git-lfs.com), then run presentor setup "
               "sync.",
+  );
+}
+
+/// A note of the sounds no clip plays in the studio files of [folder]'s
+/// talks ([StudioStore.unplayed]), with the command that removes them. It
+/// is never a problem: sounds only grow on a branch until a prune. A file
+/// that cannot be read is left to [studioConflictsFinding].
+DoctorFinding studioSoundsFinding(TalksFolder folder) {
+  final unplayed = <String, int>{};
+  for (final talk in folder.talks) {
+    try {
+      final count = talk.readStudio((store) => store.unplayed.length);
+      if (count > 0) unplayed[talk.id] = count;
+    } on StudioFileException {
+      continue;
+    }
+  }
+  return DoctorFinding(
+    "Studio sounds",
+    DoctorLevel.ok,
+    unplayed.isEmpty
+        ? "every sound in a studio file is played by a clip"
+        : "no clip plays some sounds of "
+              "${[for (final MapEntry(key: talk, value: count) in unplayed.entries) "$talk ($count)"].join(", ")}; "
+              "they stay until "
+              "${unplayed.keys.map((talk) => "presentor studio sound prune $talk").join("; ")} "
+              "removes them",
   );
 }
 

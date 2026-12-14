@@ -381,6 +381,16 @@ void main() {
       return errors.join();
     }
 
+    /// What [arguments] print to stdout, run with `presentor studio`.
+    Future<String> outputOf(List<String> arguments) async {
+      final out = <String>[];
+      await IOOverrides.runZoned(
+        () => studio(arguments),
+        stdout: () => _Lines(out),
+      );
+      return out.join();
+    }
+
     test(
       "clip add copies the file into the talk and measures its length",
       () async {
@@ -516,12 +526,133 @@ void main() {
       );
       expect(
         audioOf(introVoice).existsSync(),
-        isFalse,
-        reason: "audio no clip plays any more should leave the talk",
+        isTrue,
+        reason: "audio no clip plays any more should stay until a prune",
+      );
+      expect(talk.readStudio((store) => store.sounds.keys.toSet()), {
+        introVoice.hash,
+        tickSound.hash,
+      }, reason: "the sound no clip plays should stay: sounds only grow");
+    });
+
+    test("check names unplayed sounds and sound prune removes them", () async {
+      final voice = tone("intro.wav", 600.ms);
+      final tick = tone("tick.wav", 100.ms);
+      await studio(["clip", "add", "intro", "Launch/intro", voice]);
+      await studio([
+        ...["clip", "add", "intro", "Launch/fall", tick, "track=sound"],
+      ]);
+      final [introVoice, tickSound] = [for (final clip in clips()) clip.sound];
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+      final checked = await outputOf(["check", "intro"]);
+
+      expect(exitCode, 0, reason: "an unplayed sound is a note, no failure");
+      expect(
+        checked,
+        allOf(
+          contains("intro: ${introVoice.file}"),
+          contains("presentor studio sound prune intro"),
+        ),
+        reason: "check should name the unplayed sound and the prune command",
+      );
+
+      final pruned = await outputOf(["sound", "prune", "intro"]);
+
+      expect(exitCode, 0, reason: "sound prune should run");
+      expect(
+        pruned,
+        contains("Removed the sound intro (${introVoice.file})"),
+        reason: "sound prune should say what it removed",
+      );
+      expect(
+        (audioOf(introVoice).existsSync(), audioOf(tickSound).existsSync()),
+        (false, true),
+        reason: "only the audio of the unplayed sound should go",
       );
       expect(talk.readStudio((store) => store.sounds.keys.toList()), [
         tickSound.hash,
-      ], reason: "the sound no clip plays should leave the sounds table");
+      ], reason: "only the played sound should be left");
+      expect(
+        await outputOf(["check", "intro"]),
+        isNot(contains("sound prune")),
+        reason: "check should name no prune once nothing is unplayed",
+      );
+    });
+
+    test("clip set changing a track never loses or replaces a clip", () async {
+      final take = tone("my take.wav", 300.ms);
+      await studio(["clip", "add", "intro", "Launch/intro", take]);
+      await studio(["clip", "add", "intro", "Launch/fall", take]);
+      expect(exitCode, 0, reason: "two voices of one sound should be added");
+
+      await studio([
+        ...["clip", "set", "intro", "Launch/intro", "track=sound"],
+        ...["Launch/fall", "track=sound"],
+      ]);
+
+      expect(exitCode, 0, reason: "both voices should move to the sounds");
+      expect(
+        [for (final clip in clips()) (clip.id, clip.key, clip.track)],
+        unorderedEquals([
+          ("my_take", "Launch/intro", ClipTrack.sound),
+          ("my_take_2", "Launch/fall", ClipTrack.sound),
+        ]),
+        reason:
+            "two clips of one sound leaving the voice track should each "
+            "get an id of their own, made from the sound's name",
+      );
+
+      await studio(["clip", "add", "intro", "Launch/intro", take]);
+      final before = clips();
+      final errors = await errorsOf([
+        ...["clip", "set", "intro", "my_take_2", "key=Launch/intro"],
+        "track=voice",
+      ]);
+
+      expect(
+        exitCode,
+        64,
+        reason: "a sound may not take a stage that has a voice",
+      );
+      expect(
+        errors,
+        contains("Launch/intro has a voice already"),
+        reason: "the refusal should name the stage that has a voice",
+      );
+      expect(clips(), before, reason: "a refused set should change nothing");
+    });
+
+    test("a mistyped sound of clip put stages nothing", () async {
+      final voice = tone("intro.wav", 600.ms);
+      await studio(["clip", "add", "intro", "Launch/intro", voice]);
+      final old = File(p.join(talk.package.path, "audio", "oops.wav"))
+        ..writeAsStringSync("not this talk's sound");
+      ProcessResult git(List<String> arguments) =>
+          Process.runSync("git", arguments, workingDirectory: root.path);
+      for (final arguments in [
+        ["init", "-q"],
+        ["config", "user.email", "studio@example.com"],
+        ["config", "user.name", "studio"],
+        ["add", "."],
+        ["commit", "-qm", "an old file under audio"],
+      ]) {
+        git(arguments);
+      }
+      old.deleteSync();
+      git(["commit", "-qam", "gone"]);
+
+      await studio([
+        ...["clip", "put", "intro", "tock", "track=sound"],
+        ...["key=Launch/intro", "sound=oops"],
+      ]);
+
+      expect(exitCode, 64, reason: "a sound the talk lacks should be refused");
+      expect(
+        "${git(["status", "--porcelain"]).stdout}",
+        isEmpty,
+        reason: "a refused clip put should stage or touch no file",
+      );
     });
 
     test(
@@ -548,7 +679,6 @@ void main() {
           allOf(
             contains("Replaced the voice clip Launch/intro"),
             contains("it played take1"),
-            contains("Removed the audio of take1"),
           ),
           reason: "the command should say it replaced the first take",
         );
@@ -556,8 +686,8 @@ void main() {
           File(
             p.join(talk.package.path, "audio", "${File(first).sha256Hex}.wav"),
           ).existsSync(),
-          isFalse,
-          reason: "the first take's audio should go with its sound",
+          isTrue,
+          reason: "the first take's audio should stay until a prune",
         );
       },
     );

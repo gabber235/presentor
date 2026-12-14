@@ -230,14 +230,6 @@ StudioClip clipOf(
   return clip;
 }
 
-/// The `sound=` [words] name, as `presentor studio clip put` takes them,
-/// or null.
-String? soundOfPut(List<String> words) => [
-  for (final word in words)
-    if (word.startsWith("${ClipField.sound.word}="))
-      word.substring(ClipField.sound.word.length + 1),
-].lastOrNull;
-
 /// The clip `presentor studio clip put` writes: [id] with every value
 /// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track, key
 /// and sound must be given; the rest is as `clip add` leaves it.
@@ -268,78 +260,4 @@ StudioClip parseClipPut(
     clip = clip.withText(field, text, sounds: sounds);
   }
   return clip;
-}
-
-/// An id for a clip of the audio at [file] that none of [taken] has: its
-/// name without the extension, in letters, digits, `_` and `-`.
-String clipIdFor(String file, Iterable<String> taken) {
-  final base = p
-      .basenameWithoutExtension(file)
-      .replaceAll(RegExp("[^A-Za-z0-9_-]+"), "_");
-  final name = base.isEmpty ? "clip" : base;
-  final used = taken.toSet();
-  if (!used.contains(name)) return name;
-  for (var count = 2; ; count++) {
-    if (!used.contains("${name}_$count")) return "${name}_$count";
-  }
-}
-
-/// Brings back the audio of the sound [hash] into the talk at [talk], its
-/// folder, from the git history of its repository, when the file is gone,
-/// such as after a merge that took the side that removed it. Since a
-/// sound's file is named by its hash, any commit that holds a file of that
-/// name holds that audio: the commit that is being merged, rebased or
-/// picked, or any branch. Returns the file, or null when no commit holds
-/// it.
-File? restoreAudio(String talk, String hash) {
-  final folder = Directory(talk);
-  if (folder.existsSync()) {
-    for (final file in Directory(
-      p.join(talk, StudioSound.folder),
-    ).listSyncOrEmpty()) {
-      if (p.basenameWithoutExtension(file.path) == hash) return File(file.path);
-    }
-  }
-  ProcessResult git(List<String> arguments) =>
-      Process.runSync("git", arguments, workingDirectory: talk);
-  final heads = [
-    "HEAD",
-    for (final head in [
-      "MERGE_HEAD",
-      "REBASE_HEAD",
-      "CHERRY_PICK_HEAD",
-      "REVERT_HEAD",
-      "ORIG_HEAD",
-    ])
-      if (git(["rev-parse", "-q", "--verify", head]).exitCode == 0) head,
-  ];
-  final listed = git([
-    "log",
-    "--format=commit %H",
-    "--name-only",
-    "--all",
-    ...heads,
-    "--",
-    ":(glob)${StudioSound.folder}/$hash.*",
-  ]);
-  if (listed.exitCode != 0) return null;
-  String? commit;
-  for (final line in "${listed.stdout}".split("\n")) {
-    if (line.startsWith("commit ")) {
-      commit = line.substring("commit ".length);
-      continue;
-    }
-    if (line.trim().isEmpty || commit == null) continue;
-    if (git(["cat-file", "-e", "$commit:$line"]).exitCode != 0) continue;
-    final taken = git(["checkout", commit, "--", ":/$line"]);
-    if (taken.exitCode != 0) continue;
-    final root = "${git(["rev-parse", "--show-toplevel"]).stdout}".trim();
-    return File(p.join(root, line));
-  }
-  return null;
-}
-
-extension on Directory {
-  List<FileSystemEntity> listSyncOrEmpty() =>
-      existsSync() ? listSync() : const [];
 }

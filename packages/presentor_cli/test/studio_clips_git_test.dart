@@ -7,11 +7,11 @@ import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/studio/studio_clips.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
+import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
-import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
 import "studio_test_files.dart";
@@ -38,15 +38,18 @@ const _timeline = <String, Object?>{
 
 /// How the two sides meet: the git operations that run the merge driver.
 enum _Meet {
-  merge(["merge", "theirs"]),
-  rebase(["rebase", "main"]),
-  cherryPick(["cherry-pick", "theirs"]);
+  merge(["merge", "theirs"], GitMeeting.merge),
+  rebase(["rebase", "main"], GitMeeting.rebase),
+  cherryPick(["cherry-pick", "theirs"], GitMeeting.cherryPick);
 
-  const _Meet(this.arguments);
+  const _Meet(this.arguments, this.meeting);
 
   /// What runs on the branch it runs on: a rebase runs on theirs, the
   /// others on main.
   final List<String> arguments;
+
+  /// What the conflict report should take it for.
+  final GitMeeting meeting;
 }
 
 /// A side of a merge: what it changes in the talk's studio file, after
@@ -228,10 +231,19 @@ void main() {
     );
   }
 
-  /// Runs every command the merge printed for [side], then checks that no
-  /// conflict is left in the file, that check passes, and that nothing is
-  /// left unmerged in git once the studio file is added.
-  Future<void> resolveAll(String output, String side) async {
+  /// Runs every command the [how] printed for [side], then checks that no
+  /// conflict is left in the file and that check passes, runs the closing
+  /// step it printed, and checks that the [how] is finished.
+  Future<void> resolveAll(_Meet how, String output, String side) async {
+    expect(
+      output,
+      allOf(
+        contains("both sides of the ${how.meeting.word}"),
+        contains("ours (${how.meeting.ours})"),
+        contains("theirs (${how.meeting.theirs})"),
+      ),
+      reason: "the report should name the ${how.name} and what each side is",
+    );
     final commands = printed(output, side);
     expect(commands, isNotEmpty, reason: "the merge should print $side");
     for (final command in commands) {
@@ -256,11 +268,36 @@ void main() {
       0,
       reason: "check should pass once every conflict is resolved",
     );
-    git(["add", "--", talk.studioFile]);
+    final closing = [
+      for (final line in LineSplitter.split(output))
+        if (line.startsWith("Then: ")) line.substring("Then: ".length),
+    ];
     expect(
-      "${git(["diff", "--name-only", "--diff-filter=U"]).stdout}".trim(),
+      closing,
+      hasLength(1),
+      reason: "the report should end with one closing step",
+    );
+    await run(closing.single);
+    final dir = "${git(["rev-parse", "--absolute-git-dir"]).stdout}".trim();
+    expect(
+      [
+        for (final name in [
+          "MERGE_HEAD",
+          "CHERRY_PICK_HEAD",
+          "rebase-merge",
+          "rebase-apply",
+        ])
+          if (FileSystemEntity.typeSync(p.join(dir, name)) !=
+              FileSystemEntityType.notFound)
+            name,
+      ],
       isEmpty,
-      reason: "nothing should be left unmerged in git after $side",
+      reason: "the printed closing step should finish the ${how.name}",
+    );
+    expect(
+      "${git(["status", "--porcelain"]).stdout}",
+      isEmpty,
+      reason: "nothing should be left uncommitted after the ${how.name}",
     );
   }
 
@@ -291,13 +328,19 @@ void main() {
     ]);
   }
 
-  /// Removes the clip [id], and the audio of a sound it was the last clip
-  /// of, as `clip rm` does.
-  _Side removing(String id) => side((store) {
-    for (final sound in store.removeClips([id])) {
-      audioOf(sound).deleteSync();
-    }
-  });
+  /// Removes the clip [id] as `clip rm` does: its sound and audio stay.
+  _Side removing(String id) => side((store) => store.removeClips([id]));
+
+  /// What `presentor studio` with [words] prints to stderr, and its exit
+  /// code.
+  Future<(int, String)> errorsOf(List<String> words) async {
+    final errors = StringBuffer();
+    final code = await IOOverrides.runZoned(
+      () => studio(words),
+      stderr: () => _Buffer(errors),
+    );
+    return (code, "$errors");
+  }
 
   test("the same audio added on two branches is one sound, and no "
       "conflict", () {
@@ -348,6 +391,108 @@ void main() {
   }, timeout: Timeout(3.minutes));
 
   for (final how in _Meet.values) {
+    for (final removed in ["ours", "theirs"]) {
+      test("$removed removed the last clip of a sound the other side added a "
+          "clip of: a ${how.name} loses no sound", () async {
+        final sound = tone("tick", 1000);
+        final tock = StudioClip(
+          id: "tock",
+          track: ClipTrack.sound,
+          key: "Launch/intro",
+          sound: sound,
+        );
+        final adding = side((store) => store.putClips([tock]));
+        removed == "ours"
+            ? meet(how, withTick(), removing("tick"), adding, clean: true)
+            : meet(how, withTick(), adding, removing("tick"), clean: true);
+
+        expect(
+          talk.readStudio(
+            (store) => [
+              for (final clip in store.clips) clip.id,
+              ...store.sounds.keys,
+              ...store.broken,
+            ],
+          ),
+          ["tock", sound.hash],
+          reason:
+              "the added clip should keep its sound, and the removed one go",
+        );
+        expect(
+          audioOf(sound).existsSync(),
+          isTrue,
+          reason: "the audio should stay, since sounds only grow on a branch",
+        );
+        expect(
+          await studio(["check", "intro"]),
+          0,
+          reason: "the met file should check clean",
+        );
+      }, timeout: Timeout(3.minutes));
+    }
+
+    test("a sound pruned on one side and played again on the other: a "
+        "${how.name} keeps it and check brings its audio back", () async {
+      final sound = tone("tick", 1000);
+      final tock = StudioClip(
+        id: "tock",
+        track: ClipTrack.sound,
+        key: "Launch/intro",
+        sound: sound,
+      );
+      meet(
+        how,
+        withTick(),
+        side((store) {
+          store.removeClips(["tick"]);
+          for (final pruned in store.pruneSounds()) {
+            audioOf(pruned).deleteSync();
+          }
+        }),
+        side((store) => store.putClips([tock])),
+        clean: true,
+      );
+
+      expect(
+        talk.readStudio(
+          (store) => [
+            for (final clip in store.clips) clip.id,
+            ...store.sounds.keys,
+            ...store.broken,
+          ],
+        ),
+        ["tock", sound.hash],
+        reason: "a sound a clip plays should stay through the prune",
+      );
+      final (code, errors) = await errorsOf(["check", "intro"]);
+      expect(
+        code,
+        1,
+        reason: "check should fail while the pruned audio is gone: $errors",
+      );
+      final restore = [
+        for (final line in LineSplitter.split(errors))
+          if (line.trim().startsWith("bring it back:"))
+            line.trim().substring("bring it back:".length).trim(),
+      ];
+      expect(
+        restore,
+        hasLength(1),
+        reason: "check should print one command that brings the audio back",
+      );
+      await run(restore.single);
+      expect(
+        audioOf(sound).sha256Hex,
+        sound.hash,
+        reason: "the printed command should bring back the audio itself",
+      );
+      expect(
+        await studio(["check", "intro"]),
+        0,
+        reason: "check should pass once the audio is back",
+      );
+    }, timeout: Timeout(3.minutes));
+
     group("every printed command resolves its conflict in a ${how.name}", () {
       for (final pick in ["take theirs", "keep ours"]) {
         test("a setting both sides changed: $pick", () async {
@@ -368,7 +513,7 @@ void main() {
             ),
           );
 
-          await resolveAll(output, pick);
+          await resolveAll(how, output, pick);
 
           expect(
             talk.readStudio(
@@ -391,7 +536,7 @@ void main() {
             side((store) => store.putClips([tick(sound, gain: -9)])),
           );
 
-          await resolveAll(output, pick);
+          await resolveAll(how, output, pick);
 
           expect(
             talk.readStudio((store) => store.clips.single.gain),
@@ -401,8 +546,8 @@ void main() {
         }, timeout: Timeout(3.minutes));
 
         for (final removed in ["ours", "theirs"]) {
-          test("a clip $removed removed, with its audio, and the other "
-              "side changed: $pick", () async {
+          test("a clip $removed removed and the other side changed: "
+              "$pick", () async {
             final sound = tone("tick", 1000);
             final change = side(
               (store) =>
@@ -412,7 +557,7 @@ void main() {
                 ? meet(how, withTick(), removing("tick"), change)
                 : meet(how, withTick(), change, removing("tick"));
 
-            await resolveAll(output, pick);
+            await resolveAll(how, output, pick);
 
             final kept = (pick == "take theirs") == (removed == "ours");
             expect(
@@ -427,8 +572,8 @@ void main() {
             );
             expect(
               audioOf(sound).existsSync(),
-              kept,
-              reason: "the clip's audio should come back with it, by its hash",
+              isTrue,
+              reason: "the clip's audio should stay on both sides",
             );
           }, timeout: Timeout(3.minutes));
         }
@@ -453,7 +598,7 @@ void main() {
                 "two voices on one stage should be one conflict on its "
                 "voice",
           );
-          await resolveAll(output, pick);
+          await resolveAll(how, output, pick);
 
           final kept = pick == "take theirs" ? theirs : ours;
           expect(
@@ -466,51 +611,6 @@ void main() {
             reason: "the stage should keep one voice, the one $pick chose",
           );
         }, timeout: Timeout(3.minutes));
-
-        for (final removed in ["ours", "theirs"]) {
-          test("$removed removed the last clip of a sound the other side "
-              "added a clip of: $pick", () async {
-            final sound = tone("tick", 1000);
-            final tock = StudioClip(
-              id: "tock",
-              track: ClipTrack.sound,
-              key: "Launch/intro",
-              sound: sound,
-            );
-            final adding = side((store) => store.putClips([tock]));
-            final output = removed == "ours"
-                ? meet(how, withTick(), removing("tick"), adding)
-                : meet(how, withTick(), adding, removing("tick"));
-
-            expect(
-              output,
-              contains("clips tock"),
-              reason:
-                  "a clip whose sound the other side removed should be a "
-                  "conflict, not lost",
-            );
-            expect(
-              await studio(["check", "intro"]),
-              1,
-              reason: "check should fail until the conflict is resolved",
-            );
-            await resolveAll(output, pick);
-
-            final kept = (pick == "take theirs") == (removed == "ours");
-            expect(
-              talk.readStudio(
-                (store) => [for (final clip in store.clips) clip.id],
-              ),
-              kept ? ["tock"] : isEmpty,
-              reason: "the added clip should stay with its sound, or go",
-            );
-            expect(
-              audioOf(sound).existsSync(),
-              kept,
-              reason: "the audio should be there exactly when a clip plays it",
-            );
-          }, timeout: Timeout(3.minutes));
-        }
 
         test("a cut past the end of the sound the other side chose: "
             "$pick", () async {
@@ -541,7 +641,7 @@ void main() {
             contains("clips tick"),
             reason: "a merged clip that cuts past its sound should conflict",
           );
-          await resolveAll(output, pick);
+          await resolveAll(how, output, pick);
 
           expect(
             talk.readStudio(
@@ -552,23 +652,6 @@ void main() {
             [if (pick == "take theirs") (long, 1500.ms) else (short, null)],
             reason: "the clip should be one side's whole clip",
           );
-        }, timeout: Timeout(3.minutes));
-
-        test("a schema both sides changed: $pick", () async {
-          void index(String column) {
-            sqlite3.open(talk.studioFile)
-              ..execute("CREATE INDEX by_hand ON settings ($column)")
-              ..close();
-          }
-
-          final output = meet(
-            how,
-            unchanged,
-            side((_) => index("key")),
-            side((_) => index("setting")),
-          );
-
-          await resolveAll(output, pick);
         }, timeout: Timeout(3.minutes));
       }
     });
@@ -583,4 +666,20 @@ List<String> _argv(String command) {
   ]);
   final out = result.stdout as String;
   return out.split("\u0000")..removeLast();
+}
+
+/// A [Stdout] that writes into [buffer].
+class _Buffer implements Stdout {
+  _Buffer(this.buffer);
+
+  final StringBuffer buffer;
+
+  @override
+  void write(Object? object) => buffer.write(object);
+
+  @override
+  void writeln([Object? object = ""]) => buffer.writeln(object);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

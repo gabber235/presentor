@@ -9,15 +9,21 @@ import "package:presentor_timing/src/studio_setting.dart";
 /// codec, how a merge conflict on it reads and the commands that resolve
 /// one all come from that list. So a new column is a new member of the
 /// list and nowhere else, until something plays it.
-abstract interface class StudioColumn {
+abstract mixin class StudioColumn {
   /// The column of the table that stores it.
   String get columnName;
 
   /// What `presentor studio` calls it.
   String get word;
 
-  /// The kind of value it holds.
+  /// The kind of value it holds, as the schema stores it.
   StudioValue get kind;
+
+  /// The kind of value it holds in [row], by column as the file stores it:
+  /// [kind], unless another column of the row decides it, such as the
+  /// setting of a settings row; null when no kind of this Presentor reads
+  /// it.
+  StudioValue? kindIn(Map<String, Object?> row) => kind;
 
   /// Whether it is part of the table's primary key.
   bool get isKey;
@@ -37,7 +43,7 @@ abstract interface class StudioColumn {
 
 /// The columns of the settings table: one row per key and [StudioSetting],
 /// with its value as that setting stores it ([StudioValue.store]).
-enum SettingField implements StudioColumn {
+enum SettingField with StudioColumn {
   /// The key it is set for, such as `Launch/liftoff`.
   key("key", StudioValue.label, isKey: true),
 
@@ -69,11 +75,18 @@ enum SettingField implements StudioColumn {
 
   @override
   String? get references => null;
+
+  @override
+  StudioValue? kindIn(Map<String, Object?> row) => switch (this) {
+    setting when StudioSetting.named("${row[columnName]}") == null => null,
+    value => StudioSetting.named("${row[setting.columnName]}")?.value,
+    _ => kind,
+  };
 }
 
 /// The columns of the sounds table: one row per audio file of the talk,
 /// keyed by the sha256 of its bytes, with what was measured of it.
-enum SoundField implements StudioColumn {
+enum SoundField with StudioColumn {
   /// The sha256 of the audio, in lowercase hex: the sound's id, the same
   /// for the same audio in every branch and every talk.
   hash("hash", "hash", StudioValue.label, isKey: true),
@@ -126,7 +139,7 @@ enum SoundField implements StudioColumn {
 
 /// The columns of the clips table: one row per clip by its id, which for
 /// a clip of a track with one clip per key is its key.
-enum ClipField implements StudioColumn {
+enum ClipField with StudioColumn {
   /// Its id ([StudioClip.id]).
   id("id", "id", StudioValue.label, isKey: true),
 
@@ -189,8 +202,8 @@ enum ClipField implements StudioColumn {
 /// The columns of the conflicts table: what a git merge could not merge,
 /// by the table, row key (as JSON) and column it is on (empty for a whole
 /// row), with the value of each side as the file stores it.
-enum ConflictField implements StudioColumn {
-  /// The table, or for a schema conflict the name of what it is on.
+enum ConflictField with StudioColumn {
+  /// The table it is on.
   table("table_name", isKey: true),
 
   /// The primary key of the row, as a JSON list.
@@ -235,22 +248,33 @@ enum ConflictField implements StudioColumn {
 /// A table of a talk's studio file, described once by its [columns]: its
 /// [schema], the change that brings an older file's table to it
 /// ([alterations]), its row codec ([rowOf], [valuesOf]), how a value reads
-/// to people ([show], [wordsOf]) and the `presentor studio` words that
-/// write one ([cellWords], [putWords], [removeWords]).
+/// to people ([show], [wordsOf]) and, through its [commands], the
+/// `presentor studio` words that write one ([cellWords], [putWords],
+/// [removeWords]).
 @immutable
 class StudioTable<F extends StudioColumn> {
   /// Describes the table [name] of [columns], in their order in the file.
-  /// A table with a [noun] is written by `presentor studio <noun> set`,
-  /// `put` and `rm`; one with [facts] holds a row that is the same on every
-  /// branch that has it, so a merge never conflicts on it.
-  const StudioTable(this.name, this.columns, {this.noun, this.facts = false});
+  /// A table with [commands] is written by `presentor studio`; one with
+  /// [facts] holds a row that is the same on every branch that has it, so
+  /// a merge never conflicts on it.
+  const StudioTable(
+    this.name,
+    this.columns, {
+    this.commands,
+    this.facts = false,
+  });
 
   /// What a value of an [StudioColumn.optional] column that holds nothing
   /// is written as.
   static const auto = "auto";
 
-  /// The settings, `(key, setting) -> value`.
-  static const settings = SettingsTable();
+  /// The settings, `(key, setting) -> value`, set and unset by key and
+  /// setting.
+  static const settings = StudioTable<SettingField>(
+    "settings",
+    SettingField.values,
+    commands: SettingCommands(),
+  );
 
   /// The sounds, one per audio file by its hash ([StudioSound]).
   static const sounds = StudioTable<SoundField>(
@@ -263,7 +287,7 @@ class StudioTable<F extends StudioColumn> {
   static const clips = StudioTable<ClipField>(
     "clips",
     ClipField.values,
-    noun: "clip",
+    commands: NounCommands("clip"),
   );
 
   /// What a git merge left in conflict: merge state, never merged itself.
@@ -285,9 +309,9 @@ class StudioTable<F extends StudioColumn> {
   /// Its columns, in their order in the file.
   final List<F> columns;
 
-  /// The word of `presentor studio` that writes its rows, such as `clip`,
-  /// or null for a table no command writes.
-  final String? noun;
+  /// How `presentor studio` names its rows and writes them, or null for a
+  /// table no command writes.
+  final StudioCommands? commands;
 
   /// Whether a row is a fact of its key, such as what was measured of an
   /// audio file by its hash: every branch that has the row has the same
@@ -332,13 +356,19 @@ class StudioTable<F extends StudioColumn> {
 
   /// The row that holds [values], as a deck plays them, by column, as the
   /// file stores it.
-  Map<String, Object?> rowOf(Map<F, Object?> values) => {
-    for (final column in columns)
-      column.columnName: switch (values[column]) {
-        null => null,
-        final value => column.kind.store(value),
-      },
-  };
+  Map<String, Object?> rowOf(Map<F, Object?> values) {
+    final row = <String, Object?>{
+      for (final column in columns) column.columnName: values[column],
+    };
+    return {
+      for (final column in columns)
+        column.columnName: switch ((values[column], column.kindIn(row))) {
+          (null, _) => null,
+          (final value?, final kind?) => kind.store(value),
+          (final value?, null) => value,
+        },
+    };
+  }
 
   /// The values [row] holds, as a deck plays them, by column: a column the
   /// row lacks or leaves empty holds its fallback, or nothing when it is
@@ -347,17 +377,17 @@ class StudioTable<F extends StudioColumn> {
   /// Throws a [FormatException] naming the column whose value does not
   /// read.
   Map<F, Object?> valuesOf(Map<String, Object?> row) => {
-    for (final column in columns)
-      column: _valueOf(column, row[column.columnName]),
+    for (final column in columns) column: _valueOf(column, row),
   };
 
-  Object? _valueOf(F column, Object? stored) {
+  Object? _valueOf(F column, Map<String, Object?> row) {
+    final stored = row[column.columnName];
     if (stored == null) {
       if (column.fallback case final fallback?) return fallback;
       if (column.optional) return null;
       throw FormatException("A row of $name has no ${column.word}");
     }
-    return column.kind.load(stored) ??
+    return column.kindIn(row)?.load(stored) ??
         (throw FormatException(
           '"$stored" is no ${column.word} of a row of $name',
         ));
@@ -368,14 +398,25 @@ class StudioTable<F extends StudioColumn> {
     for (final key in keys) row[key.columnName],
   ];
 
-  /// [stored], a value of [column] as the file stores it, as people write
-  /// it: [auto] for nothing in an optional column; null when it does not
-  /// read.
-  String? show(F column, Object? stored) {
+  /// The row of the key [key] with [stored] in the column called [name],
+  /// by column: what decides how that value reads.
+  Map<String, Object?> _cell(List<Object?> key, String name, Object? stored) =>
+      {
+        for (final (index, column) in keys.indexed)
+          column.columnName: key.elementAtOrNull(index),
+        name: stored,
+      };
+
+  /// The value of [column] in [row], as the file stores it, as people
+  /// write it: [auto] for nothing in an optional column; null when it does
+  /// not read.
+  String? show(F column, Map<String, Object?> row) {
+    final stored = row[column.columnName];
     if (stored == null) return column.optional ? auto : null;
-    return switch (column.kind.load(stored)) {
+    final kind = column.kindIn(row);
+    return switch (kind?.load(stored)) {
       null => null,
-      final value => column.kind.show(value),
+      final value => kind!.show(value),
     };
   }
 
@@ -383,7 +424,7 @@ class StudioTable<F extends StudioColumn> {
   /// people write it, or null when it does not read.
   String? showCell(List<Object?> key, String name, Object? stored) =>
       switch (column(name)) {
-        final column? => show(column, stored),
+        final column? => show(column, _cell(key, name, stored)),
         null => null,
       };
 
@@ -394,35 +435,50 @@ class StudioTable<F extends StudioColumn> {
   Object? parse(F column, String text) =>
       column.optional && text == auto ? null : column.kind.parse(text);
 
+  /// Every column of [row] that is not of the key as people write it, by
+  /// its word, such as `{track: sound, gain: -6dB}`; null when one does not
+  /// read.
+  Map<String, String>? shownOf(Map<String, Object?> row) {
+    final shown = <String, String>{};
+    for (final column in columns) {
+      if (column.isKey) continue;
+      final value = show(column, row);
+      if (value == null) return null;
+      shown[column.word] = value;
+    }
+    return shown;
+  }
+
   /// The words that write every column of [row] that is not of the key, as
   /// `<word>=<value>`, such as `track=sound gain=-6dB`; null when one does
   /// not read.
-  List<String>? wordsOf(Map<String, Object?> row) {
-    final words = <String>[];
-    for (final column in columns) {
-      if (column.isKey) continue;
-      final shown = show(column, row[column.columnName]);
-      if (shown == null) return null;
-      words.add("${column.word}=$shown");
-    }
-    return words;
-  }
+  List<String>? wordsOf(Map<String, Object?> row) => switch (shownOf(row)) {
+    null => null,
+    final shown => [
+      for (final MapEntry(:key, :value) in shown.entries) "$key=$value",
+    ],
+  };
 
   /// What a merge conflict on [column] of the row [key] is on, as people
   /// read it, such as `clips tick  gain`, or without a column the whole
   /// row, such as `clips tick`.
   String label(List<Object?> key, String? column) {
+    if (commands?.label(key) case final label?) return label;
     final word = column == null ? null : this.column(column)?.word ?? column;
     return "$name ${key.join(" ")}${word == null ? "" : "  $word"}";
   }
 
   /// A side of a merge conflict on the row [key], as people read it: a
-  /// value of [column], or a whole [side] row as its words; null when it
-  /// does not read.
+  /// value of [column], or a whole [side] row; null when it does not read.
   String? showSide(List<Object?> key, String? column, Object? side) {
     if (column != null) return showCell(key, column, side);
     if (side is! Map<String, Object?>) return null;
-    return wordsOf(side)?.join(" ");
+    final shown = shownOf(side);
+    if (shown == null) return null;
+    return commands?.showRow(shown) ??
+        [
+          for (final MapEntry(:key, :value) in shown.entries) "$key=$value",
+        ].join(" ");
   }
 
   /// The words after `presentor studio` that write [stored] into the column
@@ -436,11 +492,12 @@ class StudioTable<F extends StudioColumn> {
     Object? stored,
   ) {
     final column = this.column(name);
-    if (noun == null || column == null) return null;
+    final commands = this.commands;
+    if (commands == null || column == null || column.isKey) return null;
     if (stored == null && !column.optional) return removeWords(talk, key);
-    final shown = show(column, stored);
+    final shown = showCell(key, name, stored);
     if (shown == null) return null;
-    return [noun!, "set", talk, ...key.map(_word), "${column.word}=$shown"];
+    return commands.set(talk, key, column.word, shown);
   }
 
   /// The words after `presentor studio` that write the whole [row] under
@@ -451,89 +508,108 @@ class StudioTable<F extends StudioColumn> {
     List<Object?> key,
     Map<String, Object?> row,
   ) {
-    final words = wordsOf(row);
-    if (noun == null || words == null) return null;
-    return [noun!, "put", talk, ...key.map(_word), ...words];
+    final shown = shownOf(row);
+    if (commands == null || shown == null) return null;
+    return commands!.put(talk, key, shown);
   }
 
   /// The words after `presentor studio` that remove the row [key] from
   /// [talk]; null when no command removes it.
   List<String>? removeWords(String talk, List<Object?> key) =>
-      noun == null ? null : [noun!, "rm", talk, ...key.map(_word)];
-
-  static String _word(Object? value) => "$value";
+      commands?.remove(talk, key);
 
   @override
   String toString() => "StudioTable($name)";
 }
 
-/// The settings table: a row per key and setting, whose value is of the
-/// kind of its setting ([StudioSetting.value]). It is set and unset by key
-/// and setting, as `presentor studio set` and `unset` name them.
-class SettingsTable extends StudioTable<SettingField> {
-  /// The settings table.
-  const SettingsTable() : super("settings", SettingField.values);
+/// How `presentor studio` names the rows of a table and the words that
+/// write them, after `presentor studio`: one value of a row ([set]), a
+/// whole row ([put]) and its removal ([remove]).
+@immutable
+sealed class StudioCommands {
+  const StudioCommands();
+
+  /// What a row [key] is called in a conflict, or null to name it by its
+  /// table and key.
+  String? label(List<Object?> key) => null;
+
+  /// A whole row as people read it, from the values it [shown] by word, or
+  /// null to show them as `<word>=<value>`.
+  String? showRow(Map<String, String> shown) => null;
+
+  /// The words that set the value called [word] of the row [key] of
+  /// [talk] to [shown].
+  List<String> set(String talk, List<Object?> key, String word, String shown);
+
+  /// The words that write the row [key] of [talk] with the values [shown]
+  /// by word.
+  List<String> put(String talk, List<Object?> key, Map<String, String> shown);
+
+  /// The words that remove the row [key] from [talk].
+  List<String> remove(String talk, List<Object?> key);
+}
+
+/// The commands of a table whose rows are named by a [noun], such as
+/// `presentor studio clip set`, `clip put` and `clip rm`.
+class NounCommands extends StudioCommands {
+  /// The commands `presentor studio <noun> set`, `put` and `rm`.
+  const NounCommands(this.noun);
+
+  /// The word of `presentor studio` that writes the rows, such as `clip`.
+  final String noun;
 
   @override
-  String? showCell(List<Object?> key, String name, Object? stored) {
-    final setting = _settingOf(key);
-    if (name != SettingField.value.columnName || setting == null) {
-      return super.showCell(key, name, stored);
-    }
-    return switch (setting.value.load(stored)) {
-      null => null,
-      final value => setting.value.show(value),
-    };
-  }
+  List<String> set(String talk, List<Object?> key, String word, String shown) =>
+      [noun, "set", talk, ...key.map(_word), "$word=$shown"];
 
   @override
-  String label(List<Object?> key, String? column) => key.join("  ");
+  List<String> put(String talk, List<Object?> key, Map<String, String> shown) =>
+      [
+        noun,
+        "put",
+        talk,
+        ...key.map(_word),
+        for (final MapEntry(:key, :value) in shown.entries) "$key=$value",
+      ];
 
   @override
-  String? showSide(List<Object?> key, String? column, Object? side) =>
-      column == null && side is Map<String, Object?>
-      ? showCell(
-          key,
-          SettingField.value.columnName,
-          side[SettingField.value.columnName],
-        )
-      : super.showSide(key, column, side);
-
-  @override
-  List<String>? cellWords(
-    String talk,
-    List<Object?> key,
-    String name,
-    Object? stored,
-  ) {
-    final setting = _settingOf(key);
-    if (setting == null || name != SettingField.value.columnName) return null;
-    if (stored == null) return removeWords(talk, key);
-    final shown = showCell(key, name, stored);
-    if (shown == null) return null;
-    return ["set", talk, "${key.first}", "${setting.name}=$shown"];
-  }
-
-  @override
-  List<String>? putWords(
-    String talk,
-    List<Object?> key,
-    Map<String, Object?> row,
-  ) => cellWords(
+  List<String> remove(String talk, List<Object?> key) => [
+    noun,
+    "rm",
     talk,
-    key,
-    SettingField.value.columnName,
-    row[SettingField.value.columnName],
-  );
+    ...key.map(_word),
+  ];
+
+  static String _word(Object? value) => "$value";
+}
+
+/// The commands of the settings table, `presentor studio set` and `unset`,
+/// which name a row by its key and setting, such as
+/// `set intro Launch/intro hold=6s` and `unset intro Launch/intro:hold`.
+class SettingCommands extends StudioCommands {
+  /// The commands `presentor studio set` and `unset`.
+  const SettingCommands();
 
   @override
-  List<String>? removeWords(String talk, List<Object?> key) =>
-      _settingOf(key) == null ? null : ["unset", talk, key.join(":")];
+  String label(List<Object?> key) => key.join("  ");
 
-  static StudioSetting? _settingOf(List<Object?> key) => switch (key) {
-    [String(), final String name] => StudioSetting.named(name),
-    _ => null,
-  };
+  @override
+  String? showRow(Map<String, String> shown) => shown[SettingField.value.word];
+
+  @override
+  List<String> set(String talk, List<Object?> key, String word, String shown) =>
+      ["set", talk, "${key.first}", "${key.last}=$shown"];
+
+  @override
+  List<String> put(String talk, List<Object?> key, Map<String, String> shown) =>
+      set(talk, key, SettingField.value.word, shown[SettingField.value.word]!);
+
+  @override
+  List<String> remove(String talk, List<Object?> key) => [
+    "unset",
+    talk,
+    key.join(":"),
+  ];
 }
 
 /// How a [StudioColumn] is made in the schema.

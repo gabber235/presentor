@@ -271,6 +271,55 @@ void main() {
       );
     });
 
+    test("names unplayed sounds and how to prune them, as a note", () {
+      makeFolder();
+      final talk = TalksFolder.read(root.path).talks.single;
+      final sound = StudioSound(
+        hash: "a" * 64,
+        name: "take",
+        format: "wav",
+        length: 1.seconds,
+      );
+      final store = StudioStore.create(talk.studioFile)
+        ..putClips(
+          [
+            StudioClip(
+              track: ClipTrack.voice,
+              key: "Intro/title",
+              sound: sound,
+            ),
+          ],
+          sounds: [sound],
+        );
+      addTearDown(store.close);
+      DoctorFinding sounds() => doctorFolder(
+        root.path,
+        flutterVersion: "3.50.3",
+      ).where((finding) => finding.check == "Studio sounds").single;
+      expect(
+        sounds().message,
+        isNot(contains("sound prune")),
+        reason: "a played sound needs no prune",
+      );
+
+      store.removeClips(["Intro/title"]);
+
+      final found = sounds();
+      expect(
+        found.level,
+        DoctorLevel.ok,
+        reason: "an unplayed sound is a note, no failure",
+      );
+      expect(
+        found.message,
+        allOf(
+          contains("${talk.id} (1)"),
+          contains("presentor studio sound prune ${talk.id}"),
+        ),
+        reason: "the note should name the talk and the command that prunes",
+      );
+    });
+
     test("reports a damaged studio file with how to restore it", () {
       makeFolder();
       final talk = TalksFolder.read(root.path).talks.single;

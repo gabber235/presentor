@@ -13,13 +13,19 @@ import "package:test/test.dart";
 
 import "studio_test_files.dart";
 
-const _schema = """
-CREATE TABLE holds (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL);
-CREATE TABLE beats (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL);
-CREATE TABLE takes (id TEXT PRIMARY KEY, file TEXT NOT NULL, start_ms INT NOT NULL, trim_ms INT NOT NULL);
-INSERT INTO holds VALUES ('S1', 1000), ('S2', 2000), ('S3', 3000), ('S4', 4000);
-INSERT INTO beats VALUES ('B1', 100);
-INSERT INTO takes VALUES ('c1', 'a.mov', 0, 0), ('c2', 'b.mov', 500, 10);
+final _hash = "a" * 64;
+
+/// The rows every side starts from, in the described tables: four holds
+/// and a beat length in the settings, and two clips of one sound.
+final _seed =
+    """
+INSERT INTO settings VALUES ('S1', 'hold', 1000), ('S2', 'hold', 2000),
+  ('S3', 'hold', 3000), ('S4', 'hold', 4000), ('B1', 'length', 100);
+INSERT INTO sounds (hash, name, format, length_ms, start_ms, end_ms)
+  VALUES ('$_hash', 'take', 'wav', 4000, 0, 4000);
+INSERT INTO clips (id, key, track, sound, offset_ms, gain_db)
+  VALUES ('c1', 'K/a', 'sound', '$_hash', 0, 0),
+  ('c2', 'K/b', 'sound', '$_hash', 500, 10);
 """;
 
 const _holds = ["S1|1000", "S2|2000", "S3|3000", "S4|4000"];
@@ -40,13 +46,19 @@ void main() {
     }
   }
 
-  /// Makes base, ours and theirs from the schema, with [ours] and [theirs]
+  /// Makes a studio file at [path] holding the rows of [_seed].
+  void seed(String path) {
+    StudioStore.create(path).close();
+    sql(path, _seed);
+  }
+
+  /// Makes base, ours and theirs from [_seed], with [ours] and [theirs]
   /// run on their copies.
   void sides(String ours, String theirs) {
     for (final side in ["base.db", "ours.db", "theirs.db"]) {
       if (File(at(side)).existsSync()) File(at(side)).deleteSync();
     }
-    sql(at("base.db"), _schema);
+    seed(at("base.db"));
     File(at("base.db")).copySync(at("ours.db"));
     File(at("base.db")).copySync(at("theirs.db"));
     sql(at("ours.db"), ours);
@@ -64,8 +76,8 @@ void main() {
     final cases = <(String, String, String, Map<String, List<String>>, bool)>[
       (
         "different keys",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-        "UPDATE holds SET ms = 3300 WHERE key = 'S3'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+        "UPDATE settings SET value = 3300 WHERE key = 'S3' AND setting = 'hold'",
         {
           "holds": ["S1|1100", "S2|2000", "S3|3300", "S4|4000"],
         },
@@ -73,8 +85,8 @@ void main() {
       ),
       (
         "neighbouring keys",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-        "UPDATE holds SET ms = 2200 WHERE key = 'S2'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+        "UPDATE settings SET value = 2200 WHERE key = 'S2' AND setting = 'hold'",
         {
           "holds": ["S1|1100", "S2|2200", "S3|3000", "S4|4000"],
         },
@@ -82,8 +94,8 @@ void main() {
       ),
       (
         "same key, different values",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-        "UPDATE holds SET ms = 1200 WHERE key = 'S1'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+        "UPDATE settings SET value = 1200 WHERE key = 'S1' AND setting = 'hold'",
         {
           "holds": ["S1|1100", "S2|2000", "S3|3000", "S4|4000"],
         },
@@ -91,8 +103,8 @@ void main() {
       ),
       (
         "same key, same value",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
         {
           "holds": ["S1|1100", "S2|2000", "S3|3000", "S4|4000"],
         },
@@ -100,8 +112,8 @@ void main() {
       ),
       (
         "ours changes, theirs deletes",
-        "UPDATE holds SET ms = 2200 WHERE key = 'S2'",
-        "DELETE FROM holds WHERE key = 'S2'",
+        "UPDATE settings SET value = 2200 WHERE key = 'S2' AND setting = 'hold'",
+        "DELETE FROM settings WHERE key = 'S2' AND setting = 'hold'",
         {
           "holds": ["S1|1000", "S2|2200", "S3|3000", "S4|4000"],
         },
@@ -109,8 +121,8 @@ void main() {
       ),
       (
         "ours deletes, theirs changes",
-        "DELETE FROM holds WHERE key = 'S2'",
-        "UPDATE holds SET ms = 2200 WHERE key = 'S2'",
+        "DELETE FROM settings WHERE key = 'S2' AND setting = 'hold'",
+        "UPDATE settings SET value = 2200 WHERE key = 'S2' AND setting = 'hold'",
         {
           "holds": ["S1|1000", "S3|3000", "S4|4000"],
         },
@@ -118,8 +130,8 @@ void main() {
       ),
       (
         "both delete",
-        "DELETE FROM holds WHERE key = 'S2'",
-        "DELETE FROM holds WHERE key = 'S2'",
+        "DELETE FROM settings WHERE key = 'S2' AND setting = 'hold'",
+        "DELETE FROM settings WHERE key = 'S2' AND setting = 'hold'",
         {
           "holds": ["S1|1000", "S3|3000", "S4|4000"],
         },
@@ -127,8 +139,8 @@ void main() {
       ),
       (
         "theirs deletes",
-        "UPDATE beats SET ms = 150",
-        "DELETE FROM holds WHERE key = 'S2'",
+        "UPDATE settings SET value = 150 WHERE setting = 'length'",
+        "DELETE FROM settings WHERE key = 'S2' AND setting = 'hold'",
         {
           "holds": ["S1|1000", "S3|3000", "S4|4000"],
           "beats": ["B1|150"],
@@ -137,8 +149,8 @@ void main() {
       ),
       (
         "both add different keys",
-        "INSERT INTO holds VALUES ('S5', 5000)",
-        "INSERT INTO holds VALUES ('S6', 6000)",
+        "INSERT INTO settings VALUES ('S5', 'hold', 5000)",
+        "INSERT INTO settings VALUES ('S6', 'hold', 6000)",
         {
           "holds": [..._holds, "S5|5000", "S6|6000"],
         },
@@ -146,8 +158,8 @@ void main() {
       ),
       (
         "both add the same key differently",
-        "INSERT INTO holds VALUES ('S5', 5000)",
-        "INSERT INTO holds VALUES ('S5', 5500)",
+        "INSERT INTO settings VALUES ('S5', 'hold', 5000)",
+        "INSERT INTO settings VALUES ('S5', 'hold', 5500)",
         {
           "holds": [..._holds, "S5|5000"],
         },
@@ -155,8 +167,8 @@ void main() {
       ),
       (
         "both add the same key alike",
-        "INSERT INTO holds VALUES ('S5', 5000)",
-        "INSERT INTO holds VALUES ('S5', 5000)",
+        "INSERT INTO settings VALUES ('S5', 'hold', 5000)",
+        "INSERT INTO settings VALUES ('S5', 'hold', 5000)",
         {
           "holds": [..._holds, "S5|5000"],
         },
@@ -164,8 +176,8 @@ void main() {
       ),
       (
         "different tables",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-        "UPDATE beats SET ms = 150 WHERE key = 'B1'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+        "UPDATE settings SET value = 150 WHERE setting = 'length'",
         {
           "holds": ["S1|1100", "S2|2000", "S3|3000", "S4|4000"],
           "beats": ["B1|150"],
@@ -174,73 +186,22 @@ void main() {
       ),
       (
         "ours changes and reverts",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'; "
-            "UPDATE holds SET ms = 1000 WHERE key = 'S1'",
-        "UPDATE holds SET ms = 1200 WHERE key = 'S1'",
+        "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'; "
+            "UPDATE settings SET value = 1000 WHERE key = 'S1' AND setting = 'hold'",
+        "UPDATE settings SET value = 1200 WHERE key = 'S1' AND setting = 'hold'",
         {
           "holds": ["S1|1200", "S2|2000", "S3|3000", "S4|4000"],
         },
         false,
       ),
       (
-        "theirs adds a table",
-        "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-        "CREATE TABLE marks (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL); "
-            "INSERT INTO marks VALUES ('B1@hit', 10)",
-        {
-          "holds": ["S1|1100", "S2|2000", "S3|3000", "S4|4000"],
-          "marks": ["B1@hit|10"],
-        },
-        false,
-      ),
-      (
-        "theirs adds a column",
-        "UPDATE takes SET start_ms = 700 WHERE id = 'c2'; "
-            "INSERT INTO takes VALUES ('c3', 'c.mov', 1, 2)",
-        "ALTER TABLE takes ADD COLUMN note TEXT NOT NULL DEFAULT ''; "
-            "UPDATE takes SET note = 'intro' WHERE id = 'c1'",
-        {
-          "takes": ["c1|a.mov|0|0|intro", "c2|b.mov|700|10|", "c3|c.mov|1|2|"],
-        },
-        false,
-      ),
-      (
-        "ours adds a column",
-        "ALTER TABLE takes ADD COLUMN note TEXT NOT NULL DEFAULT ''; "
-            "UPDATE takes SET note = 'intro' WHERE id = 'c1'",
-        "UPDATE takes SET start_ms = 700 WHERE id = 'c2'; "
-            "INSERT INTO takes VALUES ('c3', 'c.mov', 1, 2)",
-        {
-          "takes": ["c1|a.mov|0|0|intro", "c2|b.mov|700|10|", "c3|c.mov|1|2|"],
-        },
-        false,
-      ),
-      (
-        "both add a column differently",
-        "ALTER TABLE takes ADD COLUMN note TEXT",
-        "ALTER TABLE takes ADD COLUMN note INT",
-        {
-          "takes": ["c1|a.mov|0|0|null", "c2|b.mov|500|10|null"],
-        },
-        true,
-      ),
-      (
-        "theirs drops a column",
-        "UPDATE takes SET trim_ms = 5 WHERE id = 'c1'",
-        "ALTER TABLE takes DROP COLUMN trim_ms",
-        {
-          "takes": ["c1|a.mov|0|5", "c2|b.mov|500|10"],
-        },
-        true,
-      ),
-      (
         "a value of another type",
-        "CREATE TABLE meta (key TEXT PRIMARY KEY, v); "
-            "INSERT INTO meta VALUES ('b', X'00FF'), ('r', 1.5), ('t', '1')",
-        "CREATE TABLE meta (key TEXT PRIMARY KEY, v); "
-            "INSERT INTO meta VALUES ('b', X'00FF'), ('r', 1.5), ('t', 1)",
+        "INSERT INTO settings VALUES ('b', 'hold', X'00FF'), "
+            "('r', 'hold', 1.5), ('t', 'hold', '1')",
+        "INSERT INTO settings VALUES ('b', 'hold', X'00FF'), "
+            "('r', 'hold', 1.5), ('t', 'hold', 1)",
         {
-          "meta": ["b|[0, 255]", "r|1.5", "t|1"],
+          "holds": [..._holds, "b|[0, 255]", "r|1.5", "t|1"],
         },
         true,
       ),
@@ -280,19 +241,19 @@ void main() {
 
   test("column level merge", () {
     sides(
-      "UPDATE takes SET start_ms = 700 WHERE id = 'c2'",
-      "UPDATE takes SET trim_ms = 40 WHERE id = 'c2'",
+      "UPDATE clips SET offset_ms = 700 WHERE id = 'c2'",
+      "UPDATE clips SET gain_db = 40 WHERE id = 'c2'",
     );
     expect(merge(), isEmpty, reason: "different columns of one row merge");
     expect(_rows(at("ours.db"))["takes"], [
-      "c1|a.mov|0|0",
-      "c2|b.mov|700|40",
+      "c1|K/a|0|0",
+      "c2|K/b|700|40",
     ], reason: "both columns' changes should be kept");
 
     sides(
-      "UPDATE takes SET start_ms = 700, trim_ms = 20 WHERE id = 'c2'",
-      "UPDATE takes SET start_ms = 800, file = 'B.mov' WHERE id = 'c2'; "
-          "UPDATE holds SET ms = 4400 WHERE key = 'S4'",
+      "UPDATE clips SET offset_ms = 700, gain_db = 20 WHERE id = 'c2'",
+      "UPDATE clips SET offset_ms = 800, key = 'K/B' WHERE id = 'c2'; "
+          "UPDATE settings SET value = 4400 WHERE key = 'S4' AND setting = 'hold'",
     );
     final found = merge();
     expect(
@@ -300,7 +261,7 @@ void main() {
         for (final conflict in found)
           "${conflict.table} ${conflict.key.single} ${conflict.column}",
       ],
-      ["takes c2 start_ms"],
+      ["clips c2 offset_ms"],
       reason: "only the cell both changed differently should conflict",
     );
     expect(
@@ -309,11 +270,10 @@ void main() {
       reason: "the conflict should show base, ours and theirs",
     );
     final merged = _rows(at("ours.db"));
-    expect(
-      merged["takes"],
-      ["c1|a.mov|0|0", "c2|B.mov|700|20"],
-      reason: "the row should keep ours in the conflict and take theirs' file",
-    );
+    expect(merged["takes"], [
+      "c1|K/a|0|0",
+      "c2|K/B|700|20",
+    ], reason: "the row should keep ours in the conflict and take theirs' key");
     expect(merged["holds"], [
       "S1|1000",
       "S2|2000",
@@ -333,8 +293,8 @@ void main() {
     final store = StudioStore.open(at("ours.db"));
     try {
       expect(
-        [store.settings.isEmpty, store.clips, store.broken],
-        [true, isEmpty, isEmpty],
+        [store.settings.cells.length, store.clips.length, store.broken],
+        [5, 2, isEmpty],
         reason: "the merged file should read as a studio file",
       );
     } finally {
@@ -416,14 +376,44 @@ void main() {
     );
   });
 
+  group("what no description has stops the merge", () {
+    for (final (name, change) in [
+      ("a table", "CREATE TABLE marks (key TEXT PRIMARY KEY, ms INTEGER)"),
+      ("a column", "ALTER TABLE clips ADD COLUMN note TEXT"),
+      ("an index", "CREATE INDEX by_hand ON settings (setting)"),
+    ]) {
+      test("$name added by hand", () {
+        sides(change, "UPDATE settings SET value = 1100 WHERE key = 'S1'");
+        final before = File(at("ours.db")).readAsBytesSync();
+
+        expect(
+          merge,
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              "message",
+              contains("ours holds"),
+            ),
+          ),
+          reason: "$name no description has should refuse the merge",
+        );
+        expect(
+          File(at("ours.db")).readAsBytesSync(),
+          before,
+          reason: "ours should stay as it was",
+        );
+      });
+    }
+  });
+
   test("inner merge marks conflicting cells", () {
     sides(
-      "UPDATE holds SET ms = 1100 WHERE key = 'S1'; "
-          "DELETE FROM holds WHERE key = 'S2'; "
-          "UPDATE holds SET ms = 3300 WHERE key = 'S3'",
-      "UPDATE holds SET ms = 1200 WHERE key = 'S1'; "
-          "UPDATE holds SET ms = 2200 WHERE key = 'S2'; "
-          "UPDATE holds SET ms = 4400 WHERE key = 'S4'",
+      "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'; "
+          "DELETE FROM settings WHERE key = 'S2' AND setting = 'hold'; "
+          "UPDATE settings SET value = 3300 WHERE key = 'S3' AND setting = 'hold'",
+      "UPDATE settings SET value = 1200 WHERE key = 'S1' AND setting = 'hold'; "
+          "UPDATE settings SET value = 2200 WHERE key = 'S2' AND setting = 'hold'; "
+          "UPDATE settings SET value = 4400 WHERE key = 'S4' AND setting = 'hold'",
     );
     final found = merge(inner: true);
     expect(found, hasLength(2), reason: "S1 and S2 differ on both sides");
@@ -443,21 +433,27 @@ void main() {
 
   test("an outer merge over a marked base conflicts instead of picking", () {
     sides(
-      "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-      "UPDATE holds SET ms = 1200 WHERE key = 'S1'",
+      "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+      "UPDATE settings SET value = 1200 WHERE key = 'S1' AND setting = 'hold'",
     );
     merge(inner: true);
     File(at("ours.db")).renameSync(at("virtual.db"));
-    sql(at("x.db"), _schema);
-    sql(at("x.db"), "UPDATE holds SET ms = 1200 WHERE key = 'S1'");
-    sql(at("y.db"), _schema);
-    sql(at("y.db"), "UPDATE holds SET ms = 1100 WHERE key = 'S1'");
+    seed(at("x.db"));
+    sql(
+      at("x.db"),
+      "UPDATE settings SET value = 1200 WHERE key = 'S1' AND setting = 'hold'",
+    );
+    seed(at("y.db"));
+    sql(
+      at("y.db"),
+      "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
+    );
     final found = mergeStudio(
       base: at("virtual.db"),
       ours: at("x.db"),
       theirs: at("y.db"),
     );
-    expect(found.map((conflict) => conflict.key.single), [
+    expect(found.map((conflict) => conflict.key.first), [
       "S1",
     ], reason: "a criss cross merge must not take a side silently");
   });
@@ -675,13 +671,11 @@ void main() {
         {spaced: 1100.ms, shell: 1100.ms},
         {spaced: 2500.ms, shell: 2500.ms},
       );
-      sql(at("ours.db"), "CREATE TABLE notes (id TEXT PRIMARY KEY, file TEXT)");
       sql(
         at("theirs.db"),
-        "CREATE TABLE notes (id TEXT PRIMARY KEY, file TEXT); "
-        "INSERT INTO notes VALUES ('c1', '\$(touch $pwned)')",
+        "INSERT INTO settings VALUES ('c1', 'tempo', '\$(touch $pwned)')",
       );
-      sql(at("ours.db"), "INSERT INTO notes VALUES ('c1', 'ours.mov')");
+      sql(at("ours.db"), "INSERT INTO settings VALUES ('c1', 'tempo', 'ours')");
 
       final conflicts = {
         for (final conflict in merge())
@@ -705,8 +699,10 @@ void main() {
       final other = _argv(conflicts["c1"]!.commandsIn("intro", db).keepOurs);
       expect(
         other.sublist(1),
-        ["studio", "resolve", "intro", "notes", '["c1"]'],
-        reason: "keeping ours of a table without commands should name the row",
+        ["studio", "resolve", "intro", "settings", '["c1","tempo"]'],
+        reason:
+            "keeping ours of a value no command writes, such as a setting of "
+            "a newer Presentor, should name the row and column",
       );
       expect(
         File(pwned).existsSync(),
@@ -714,7 +710,7 @@ void main() {
         reason: "nothing from the other branch may run as shell",
       );
       expect(
-        conflicts.values.toList().reportIn("intro", db),
+        conflicts.values.toList().reportIn("intro", db, GitMeeting.merge),
         contains("\$(touch $pwned)"),
         reason: "the report should still show the value as written",
       );
@@ -723,12 +719,12 @@ void main() {
 
   test("clean filter copies under a shared lock", () async {
     final path = at(StudioStore.file);
-    sql(path, _schema);
+    seed(path);
     final writer = sqlite3.open(path)
       ..execute("PRAGMA busy_timeout = 5000")
       ..execute("BEGIN EXCLUSIVE")
-      ..execute("UPDATE holds SET ms = 9000")
-      ..execute("INSERT INTO holds VALUES ('S9', 9)");
+      ..execute("UPDATE settings SET value = 9000 WHERE setting = 'hold'")
+      ..execute("INSERT INTO settings VALUES ('S9', 'hold', 9)");
     final copy = Isolate.run(() => studioCleanCopy(path));
     var done = false;
     unawaited(copy.then((_) => done = true));
@@ -766,7 +762,7 @@ void main() {
 
     test("fails loudly when a writer holds the lock too long", () async {
       final path = at(StudioStore.file);
-      sql(path, _schema);
+      seed(path);
       final writer = sqlite3.open(path)..execute("BEGIN EXCLUSIVE");
       addTearDown(() {
         if (!writer.autocommit) writer.execute("ROLLBACK");
@@ -811,17 +807,17 @@ void main() {
 
   test("textconv lines", () {
     final path = at(StudioStore.file);
-    sql(path, _schema);
+    seed(path);
     final lines = studioLines(path).trimRight().split("\n");
-    expect(lines.where((line) => line.startsWith("holds ")), [
-      "holds S1 ms 1000",
-      "holds S2 ms 2000",
-      "holds S3 ms 3000",
-      "holds S4 ms 4000",
+    expect(lines.where((line) => line.startsWith("settings S")), [
+      "settings S1 hold value 1000",
+      "settings S2 hold value 2000",
+      "settings S3 hold value 3000",
+      "settings S4 hold value 4000",
     ], reason: "each cell should be one sorted table key column value line");
     expect(
       lines,
-      contains("takes c2 file 'b.mov'"),
+      contains("clips c2 key 'K/b'"),
       reason: "text values should be quoted",
     );
     expect(
@@ -841,17 +837,22 @@ Object? _pragma(String path, String name) {
   }
 }
 
+/// The rows of the studio file at [path] as short lines: the holds and
+/// the beat lengths of its settings by key, and its clips as id, key,
+/// offset and gain.
 Map<String, List<String>> _rows(String path) {
   final db = sqlite3.open(path, mode: OpenMode.readOnly);
   try {
+    List<String> lines(String query) =>
+        [for (final row in db.select(query)) row.values.join("|")]..sort();
     return {
-      for (final table in db.select(
-        "SELECT name FROM sqlite_master WHERE type = 'table'",
-      ))
-        table["name"] as String: [
-          for (final row in db.select('SELECT * FROM "${table["name"]}"'))
-            row.values.join("|"),
-        ]..sort(),
+      "holds": lines("SELECT key, value FROM settings WHERE setting = 'hold'"),
+      "beats": lines(
+        "SELECT key, value FROM settings WHERE setting = 'length'",
+      ),
+      "takes": lines(
+        "SELECT id, key, offset_ms, CAST(gain_db AS INTEGER) FROM clips",
+      ),
     };
   } finally {
     db.close();

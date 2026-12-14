@@ -420,7 +420,8 @@ class StudioClip {
   /// This clip with [changes] in place of its own values, and [sound] in
   /// place of its sound. A clip that comes to a track with one clip per key
   /// takes its key as its id; one that leaves such a track takes the id
-  /// [changes] give, or else the name of its sound ([StudioSound.name]).
+  /// [changes] give, or else one made of the name of its sound
+  /// ([clipIdFor]).
   ///
   /// Throws a [FormatException] when the clip it makes is no clip.
   StudioClip withValues(Map<ClipField, Object?> changes, {StudioSound? sound}) {
@@ -435,7 +436,7 @@ class StudioClip {
     if (track.onePerKey) {
       next[ClipField.id] = null;
     } else if (this.track.onePerKey && !changes.containsKey(ClipField.id)) {
-      next[ClipField.id] = played.name;
+      next[ClipField.id] = clipIdFor(played.name);
     }
     return StudioClip.of(next, played);
   }
@@ -454,8 +455,7 @@ class StudioClip {
       : withValues({field: StudioTable.clips.parse(field, text)});
 
   /// The value of [field] as people write it: what [withText] reads.
-  String show(ClipField field) =>
-      StudioTable.clips.show(field, toRow()[field.columnName])!;
+  String show(ClipField field) => StudioTable.clips.show(field, toRow())!;
 
   /// This clip with the values given in place of its own ([withValues]).
   StudioClip copyWith({
@@ -742,4 +742,17 @@ List<PlacedClip> placeClips(
           null => clip,
         },
   ];
+}
+
+/// An id for a clip of the sound called [name] that none of [taken] has:
+/// the name in letters, digits, `_` and `-`, with a number after it when
+/// that is taken, such as `my_take_2` for `my take`.
+String clipIdFor(String name, [Iterable<String> taken = const []]) {
+  final base = name.replaceAll(RegExp("[^A-Za-z0-9_-]+"), "_");
+  final id = base.isEmpty ? "clip" : base;
+  final used = taken.toSet();
+  if (!used.contains(id)) return id;
+  for (var count = 2; ; count++) {
+    if (!used.contains("${id}_$count")) return "${id}_$count";
+  }
 }
