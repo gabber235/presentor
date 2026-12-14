@@ -73,7 +73,7 @@ class StudioTimeline {
         steps: steps,
       ));
       for (final step in steps) {
-        final stageStart = _onTalk(slideFrame, step.start);
+        final stageStart = Animator.timeOf(slideFrame + step.startFrame);
         if (step.key case final key?) {
           cues.add((key: key, kind: StudioKind.stage, at: stageStart));
         }
@@ -105,8 +105,10 @@ class StudioTimeline {
                 slide: chapter,
                 index: index,
                 key: step.key ?? "",
-                start: _onTalk(frame, step.start),
-                length: _onTalk(frame, step.end) - _onTalk(frame, step.start),
+                start: Animator.timeOf(frame + step.startFrame),
+                length:
+                    Animator.timeOf(frame + step.endFrame) -
+                    Animator.timeOf(frame + step.startFrame),
                 hold: step.hold,
                 rests: step.duration,
                 holdFrom: from(StudioSetting.hold, step.key ?? ""),
@@ -115,7 +117,8 @@ class StudioTimeline {
                   for (final beat in step.beats)
                     TimelineBeat._(
                       key: beat.key,
-                      start: _onTalk(frame, step.start) + beat.start,
+                      start:
+                          Animator.timeOf(frame + step.startFrame) + beat.start,
                       length: beat.length,
                       lengthFrom: from(StudioSetting.length, beat.key),
                       marks: [
@@ -262,13 +265,6 @@ typedef _SlideShape = ({
   Duration start,
   List<ScriptStep> steps,
 });
-
-/// The moment [time] of a slide's clock lies on the talk's clock, for a
-/// slide that starts [frame] frames into the talk: counted in whole
-/// frames, so the stages of every slide start on the frame a film presses
-/// them on.
-Duration _onTalk(int frame, Duration time) =>
-    Animator.timeOf(frame + Animator.frameOf(time));
 
 /// One slide of a [StudioTimeline].
 @immutable

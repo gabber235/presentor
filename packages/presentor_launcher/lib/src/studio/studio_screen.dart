@@ -390,7 +390,7 @@ class _Inspector extends StatelessWidget {
       _TimeField(
         key: const ValueKey("inspector_hold"),
         label: "Hold",
-        value: stage.length,
+        value: stage.hold ?? stage.length,
         from: stage.holdFrom,
         onSet: (hold) => studio.setHold(stage.key, hold),
         onReset: stage.holdFrom == StudioSource.studio

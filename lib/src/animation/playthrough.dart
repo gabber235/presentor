@@ -144,12 +144,12 @@ class Playthrough {
 
   /// The frame of the talk chapter [chapter] starts on: where next was
   /// pressed on the last stage of the chapter before it
-  /// ([ScriptStep.end]), counted in whole frames ([Animator.frameOf]).
+  /// ([ScriptStep.endFrame]), counted in whole frames.
   int startFrameOf(int chapter) {
     _playTo(chapter);
     var frame = 0;
     for (final steps in _steps.take(chapter)) {
-      if (steps.isNotEmpty) frame += Animator.frameOf(steps.last.end);
+      if (steps.isNotEmpty) frame += steps.last.endFrame;
     }
     return frame;
   }

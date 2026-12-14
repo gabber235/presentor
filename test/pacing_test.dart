@@ -75,9 +75,9 @@ List<Duration> _plannedPresses(StagePacing pacing, Overrides overrides) {
   for (var slide = 0; slide < _slides.length; slide++) {
     final steps = play.steps(slide);
     for (final step in steps) {
-      presses.add(Animator.timeOf(slideFrame + Animator.frameOf(step.end)));
+      presses.add(Animator.timeOf(slideFrame + step.endFrame));
     }
-    slideFrame += Animator.frameOf(steps.last.end);
+    slideFrame += steps.last.endFrame;
   }
   return presses.take(3).toList();
 }
@@ -118,6 +118,41 @@ void main() {
       );
     });
   }
+
+  test("script steps hold whole frames and give them as time", () {
+    final play = Playthrough(
+      _slides,
+      overrides: Overrides({StudioSetting.hold.on("first/quick"): 4010.ms}),
+    );
+    final first = play.steps(0);
+    expect(
+      [for (final step in first) (step.restFrames, step.lengthFrames)],
+      [(60, 241), (30, 30), (120, 120)],
+      reason:
+          "the stages rest after 1, 0.5 and 2 seconds of whole frames, and "
+          "the 4.01s hold presses next on the nearest frame",
+    );
+    final second = play.steps(1).single;
+    expect(
+      second.origin,
+      first.last.endFrame,
+      reason: "the second chapter starts on the frame the first one ends",
+    );
+    for (final step in [...first, second]) {
+      Duration at(int frame) =>
+          Animator.timeOf(step.origin + frame) - Animator.timeOf(step.origin);
+      expect(
+        (step.start, step.end, step.length, step.duration),
+        (
+          at(step.startFrame),
+          at(step.endFrame),
+          at(step.endFrame) - at(step.startFrame),
+          at(step.startFrame + step.restFrames) - at(step.startFrame),
+        ),
+        reason: "${step.key} gives its frames as time on the talk's grid",
+      );
+    }
+  });
 
   test("autoplay paces a stage by its hold, its plan or its step", () {
     final steps = Playthrough(

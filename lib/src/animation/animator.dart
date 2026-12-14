@@ -209,7 +209,9 @@ class Animator {
   /// [ClockSignal] or a loop next to the script, runs on until that press,
   /// so the next stage starts from where a look at the waiting stage at
   /// that moment left the world. A next pressed by the presenter
-  /// ([nextStage]) presses at its own moment.
+  /// ([nextStage]) presses on the first frame of the talk at or after the
+  /// animation's clock, which a presentation keeps on whole frames
+  /// ([tickFrames]).
   final StagePacing pacing;
 
   /// The world this animation starts from, such as the start of its chapter
@@ -352,7 +354,7 @@ class Animator {
     final stage = _record(_stage);
     final start =
         animatorTime.steady(animatorTime.nextStart) -
-        (stage.at ?? Duration.zero);
+        _timeAt(stage.pressFrame ?? 0);
     stage.beats.add(
       ScriptBeat(key: key, start: start, length: length, marks: marks),
     );
@@ -368,10 +370,10 @@ class Animator {
         : signals.overrides.valueOf(StudioSetting.hold, key);
   }
 
-  /// How many frames [stage], which came to rest after [rest], stays up
-  /// when it plays by itself, as [pacing] says.
-  int _lengthOf(Signals signals, int stage, Duration rest) => pacing.pressAt(
-    rest: Animator.frameOf(rest),
+  /// How many frames [stage], which came to rest after [rest] frames,
+  /// stays up when it plays by itself, as [pacing] says.
+  int _lengthOf(Signals signals, int stage, int rest) => pacing.pressAt(
+    rest: rest,
     hold: _holdOf(signals, stage),
     planned: _record(stage).plan,
   );
@@ -425,9 +427,9 @@ class Animator {
   }) {
     void playStage() {
       final before = ref.signals.debugValues;
-      final rest = finishStage(ref, limit: limit);
+      finishStage(ref, limit: limit);
       _record(_stage)
-        ..rest = rest
+        ..restFrames = stageFrames
         ..moves = _moved(ref.signals, before);
       if (_lastResult is Waiting) onRest?.call();
     }
@@ -460,12 +462,11 @@ class Animator {
   /// and starts is folded into the step.
   ScriptStep _stepOf(Signals signals, int stage, {_StageRecord? exit}) {
     final record = _stages[stage];
-    final rest = record.rest!;
+    final rest = record.restFrames!;
     final phase = exit == null ? null : _exitOf(record, exit);
-    final start = record.at ?? Duration.zero;
     return ScriptStep(
       notes: [...record.notes, ...?phase?.notes],
-      duration: rest,
+      restFrames: rest,
       moves: [
         ...{...record.moves, ...?phase?.moves},
       ]..sort(),
@@ -473,8 +474,9 @@ class Animator {
       payoffs: [...record.payoffs, ...?exit?.payoffs],
       planned: exit?.plan ?? record.plan,
       key: record.key,
-      start: start,
-      length: _momentOf(stage, _lengthOf(signals, stage, rest)) - start,
+      origin: origin,
+      startFrame: record.pressFrame ?? 0,
+      lengthFrames: _lengthOf(signals, stage, rest),
       hold: _holdOf(signals, stage),
       beats: [...record.beats, ...?phase?.beats],
       exit: phase,
@@ -483,11 +485,12 @@ class Animator {
 
   /// The slide's [exit] after the last stage, [last], on the clock of that
   /// stage: from the press that started [last].
-  static ScriptExit _exitOf(_StageRecord last, _StageRecord exit) {
-    final start = exit.at! - (last.at ?? Duration.zero);
+  ScriptExit _exitOf(_StageRecord last, _StageRecord exit) {
+    final press = exit.pressFrame!;
+    final start = _timeAt(press) - _timeAt(last.pressFrame ?? 0);
     return ScriptExit(
       start: start,
-      duration: exit.rest ?? Duration.zero,
+      duration: _timeAt(press + (exit.restFrames ?? 0)) - _timeAt(press),
       notes: [
         for (final note in exit.notes)
           ScriptNote(note.text, at: start + note.at),
@@ -909,12 +912,18 @@ class Animator {
   }
 
   /// Moves to the next stage, playing the current one to its end first when it still animates.
+  /// | The next stage begins on the first frame of the talk at or after
+  /// | the press ([origin]), so every stage begins on the frame grid.
   /// | Returns whether the animation goes on after it.
   bool nextStage(AnimationRef ref) {
     // While the stage still animates, next plays it to its end first.
     var result = tick(ref, Duration.zero);
     if (result is Running) return _finish(ref) is! Finished;
 
+    final press = _timeAt(_frameFrom(animatorTime.elapsed));
+    if (press > animatorTime.elapsed) {
+      tick(ref, press - animatorTime.elapsed);
+    }
     _startStage(ref, _stage + 1);
 
     result = tick(ref, Duration.zero);
@@ -927,7 +936,7 @@ class Animator {
     for (var index = 0; index <= stage; index++) {
       _record(index).startedAt ??= ref.presentor.elapsed;
     }
-    _record(stage).at = animatorTime.elapsed;
+    _record(stage).pressFrame = _frameFrom(animatorTime.elapsed);
   }
 
   void _forgetStagesAfter(int stage) {
@@ -982,8 +991,11 @@ class Animator {
   /// the talk's frame grid ([origin]), where a presentation and a film
   /// press it. The clock never runs back at a press.
   void _holdAndPressNext(AnimationRef ref) {
-    final press = _momentOf(_stage, _lengthOf(ref.signals, _stage, _stageTime));
-    final began = _record(_stage).at ?? Duration.zero;
+    final press = _momentOf(
+      _stage,
+      _lengthOf(ref.signals, _stage, stageFrames),
+    );
+    final began = _momentOf(_stage, 0);
     _playStage(ref, until: press - began, throughWait: true, resume: true);
     // A stage that settled early changes nothing while it waits, so its
     // clock runs on to the press without playing.
@@ -992,15 +1004,32 @@ class Animator {
   }
 
   /// The moment [frames] frames after [stage] began, in [animatorTime]: on
-  /// that frame of the talk ([origin]) for a stage that began on the
-  /// talk's frame grid, and that long after it began for one that did
-  /// not, such as a stage a presenter pressed.
-  Duration _momentOf(int stage, int frames) {
-    final began = _record(stage).at ?? Duration.zero;
-    final talk = timeOf(origin);
-    final frame = frameOf(talk + began);
-    if (timeOf(frame) - talk != began) return began + timeOf(frames);
-    return timeOf(frame + frames) - talk;
+  /// that frame of the talk ([origin]), since every stage begins on one.
+  Duration _momentOf(int stage, int frames) =>
+      _timeAt((_record(stage).pressFrame ?? 0) + frames);
+
+  /// The moment of [frame] frames after this animation's start, in
+  /// [animatorTime], on the talk's frame grid ([origin]).
+  Duration _timeAt(int frame) => timeOf(origin + frame) - timeOf(origin);
+
+  /// The first frame on the talk's frame grid ([origin]) at or after
+  /// [time] of [animatorTime], counted from this animation's start.
+  int _frameFrom(Duration time) =>
+      ((timeOf(origin) + time).inMicroseconds * framesPerSecond + 999999) ~/
+          1000000 -
+      origin;
+
+  /// How many whole frames of the talk the current stage has played since
+  /// its press.
+  int get stageFrames =>
+      _frameFrom(animatorTime.elapsed) - (_record(_stage).pressFrame ?? 0);
+
+  /// Plays [frames] whole frames of the talk on, as [tick] does: what a
+  /// presentation plays, so its clock stays on the talk's frame grid
+  /// ([origin]) and a stage pressed live begins on a frame of it.
+  AnimatorResult tickFrames(AnimationRef ref, int frames) {
+    final to = _timeAt(_frameFrom(animatorTime.elapsed) + frames);
+    return tick(ref, to - animatorTime.elapsed);
   }
 
   /// The first moment on the talk's frame grid ([origin]) after [time], in
@@ -1047,9 +1076,9 @@ class Animator {
 
   /// Shows [stage] as it was [time] after it began, by playing this
   /// animation again from its start: every earlier stage to its end and on
-  /// until its press ([pacing]), then [stage] a frame at a time. A [time]
-  /// on the frame grid ([onFrame]) is that many whole frames of the talk
-  /// after the press ([origin]).
+  /// until its press ([pacing]), then [stage] a frame at a time. [time] is
+  /// played as its nearest whole frame ([frameOf]) of the talk after the
+  /// press ([origin]).
   ///
   /// Like going back a stage, this restores the signals the animation
   /// started with and runs the script again, so values made with
@@ -1066,13 +1095,10 @@ class Animator {
     _playStage(ref, until: _sinceStage(time), throughWait: true);
   }
 
-  /// [time] after the stage began, on the talk's frame grid ([origin]) when
-  /// [time] is on the frame grid ([onFrame]): its whole frames.
-  Duration _sinceStage(Duration time) {
-    if (onFrame(time) != time) return time;
-    final began = _record(_stage).at ?? Duration.zero;
-    return _momentOf(_stage, frameOf(time)) - began;
-  }
+  /// [time] after the stage began, as the nearest whole frame of the
+  /// talk's frame grid ([origin]).
+  Duration _sinceStage(Duration time) =>
+      _momentOf(_stage, frameOf(time)) - _momentOf(_stage, 0);
 
   /// How many frames an animation plays a second.
   ///
@@ -1108,8 +1134,8 @@ class Animator {
   /// Plays the stage the last [seek] showed on to [time] after it began,
   /// from where it stands, without playing the animation again from its
   /// start. It shows what seeking to [time] shows, for a [time] no earlier
-  /// than the moment shown, when both are on the frame grid ([onFrame]), at
-  /// a cost that grows with the time played on instead of with the time
+  /// than the moment shown, both as their nearest whole frame ([frameOf]),
+  /// at a cost that grows with the time played on instead of with the time
   /// since the start.
   void playOn(AnimationRef ref, Duration time) => _playStage(
     ref,
@@ -1231,12 +1257,14 @@ class _StageRecord {
   /// slide without a script, or null for an animation that plays no slide.
   String? key;
 
-  /// When next was pressed for the stage, in [Animator.animatorTime], or
-  /// null for the first stage, which begins at the start.
-  Duration? at;
+  /// The frame of the talk next was pressed for the stage on, counted from
+  /// the animation's start, or null for the first stage, which begins at
+  /// the start.
+  int? pressFrame;
 
-  /// How long the stage played from its press until it came to rest.
-  Duration? rest;
+  /// How many frames the stage played from its press until it came to
+  /// rest.
+  int? restFrames;
 
   final notes = <ScriptNote>[];
   Duration? plan;
@@ -1249,8 +1277,8 @@ class _StageRecord {
   /// stage was first entered stays.
   void forget() {
     key = null;
-    at = null;
-    rest = null;
+    pressFrame = null;
+    restFrames = null;
     notes.clear();
     plan = null;
     plants.clear();
