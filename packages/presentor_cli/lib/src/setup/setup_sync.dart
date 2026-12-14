@@ -52,7 +52,7 @@ and replaced on every upgrade; put your own notes outside it.
 | List the talks | `presentor talks` |
 | Present a talk | `presentor run <talk>` |
 | Render or check slides headless | `presentor deck help` |
-| Show or set a talk's studio timings | `presentor studio help` |
+| Show or set a talk's studio timings and its voice and sound clips | `presentor studio help` |
 | Rewrite the launcher's talk list and each talk's style | `presentor generate` |
 | Build an app for one talk | `presentor build <talk> [platform]` |
 | Check the folder | `presentor doctor` |
