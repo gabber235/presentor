@@ -2,7 +2,6 @@ import "dart:convert";
 import "dart:io";
 
 import "package:crypto/crypto.dart";
-import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -95,16 +94,16 @@ void main() {
         ),
       },
     );
-    final intro = live["intro"]!;
+    final intro = live["intro"]!.live;
     expect(
-      intro.value.layer.settings.valueOf<Duration>(
+      intro.value.settings.valueOf<Duration>(
         StudioSetting.hold,
         "Launch/intro",
       ),
       1.seconds,
       reason: "the build's values should show until the file is read",
     );
-    await _until(() => intro.value.layer == StudioLayer.none);
+    await _until(() => intro.value == StudioLayer.none);
 
     final store = StudioStore.create(path);
     addTearDown(store.close);
@@ -114,7 +113,7 @@ void main() {
     final committed = Stopwatch()..start();
     await _until(
       () =>
-          intro.value.layer.settings.valueOf<Duration>(
+          intro.value.settings.valueOf<Duration>(
             StudioSetting.hold,
             "Launch/intro",
           ) ==
@@ -142,11 +141,11 @@ void main() {
       ..apply(StudioChange(clips: {clip.id: clip}));
     addTearDown(store.close);
 
-    final intro = followStudios({"intro": path})["intro"]!;
-    await _until(() => intro.value.layer.clips.length == 1);
+    final intro = followStudios({"intro": path})["intro"]!.live;
+    await _until(() => intro.value.clips.length == 1);
     store.apply(StudioChange(clips: {"tick": clip.copyWith(gain: -6)}));
     final committed = Stopwatch()..start();
-    await _until(() => intro.value.layer.clips.single.gain == -6);
+    await _until(() => intro.value.clips.single.gain == -6);
 
     expect(
       committed.elapsed,
@@ -155,7 +154,7 @@ void main() {
           "a changed gain should arrive within a few frames, as a hold does",
     );
     expect(
-      intro.value.layer.settings,
+      intro.value.settings,
       Overrides.none,
       reason: "a gain is no setting: only the clip should change",
     );
@@ -176,7 +175,7 @@ void main() {
       debugPrint = (message, {wrapWidth}) => told.add(message ?? "");
       addTearDown(() => debugPrint = print);
 
-      final intro = followStudios({"intro": path})["intro"]!;
+      final intro = followStudios({"intro": path})["intro"]!.live;
       await _until(() => told.isNotEmpty);
       await Future<void>.delayed(200.ms);
 
@@ -197,7 +196,7 @@ void main() {
       File(good).renameSync(path);
       await _until(
         () =>
-            intro.value.layer.settings.valueOf<Duration>(
+            intro.value.settings.valueOf<Duration>(
               StudioSetting.hold,
               "Launch/intro",
             ) ==
@@ -213,11 +212,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final studio = ValueNotifier(
-      StudioSnapshot(
-        StudioLayer(
-          Overrides({StudioSetting.hold.on("Launch/intro"): 2.seconds}),
-          const [],
-        ),
+      StudioLayer(
+        Overrides({StudioSetting.hold.on("Launch/intro"): 2.seconds}),
+        const [],
       ),
     );
     addTearDown(studio.dispose);
@@ -239,11 +236,9 @@ void main() {
       reason: "the deck should start with the studio's values",
     );
 
-    studio.value = StudioSnapshot(
-      StudioLayer(
-        Overrides({StudioSetting.hold.on("Launch/intro"): 6.seconds}),
-        const [],
-      ),
+    studio.value = StudioLayer(
+      Overrides({StudioSetting.hold.on("Launch/intro"): 6.seconds}),
+      const [],
     );
     await tester.pump();
 
@@ -265,17 +260,21 @@ void main() {
     late List<String> followed;
     late List<String> opened;
 
-    Map<String, ValueListenable<StudioSnapshot>> follow(
+    Map<String, FollowedStudio> follow(
       Map<String, String> files, {
       Map<String, StudioLayer> start = const {},
     }) {
       followed = [...files.keys];
       return {
-        for (final id in files.keys) id: ValueNotifier(StudioSnapshot.none),
+        for (final id in files.keys)
+          id: FollowedStudio(ValueNotifier(StudioLayer.none)),
       };
     }
 
-    StudioSession Function()? open(String folder) {
+    StudioSession Function()? open(
+      String folder,
+      StudioFile Function()? writer,
+    ) {
       opened.add(folder);
       return null;
     }

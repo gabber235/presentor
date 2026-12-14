@@ -221,8 +221,8 @@ void main() {
     );
   });
 
-  test("a whole change writes nothing when one clip changed since it was "
-      "read", () {
+  test("a clip edit of some fields keeps what another process changed in "
+      "the others", () {
     final sound = take(wav("tick"));
     final tick = StudioClip(
       id: "tick",
@@ -231,62 +231,94 @@ void main() {
       sound: sound,
     );
     store.apply(StudioChange(clips: {tick.id: tick}));
-    final read = store.clips.single;
-    store.apply(StudioChange(clips: {"tick": tick.copyWith(offset: 30.ms)}));
+    final agent = StudioStore.open(store.path);
+    addTearDown(agent.close);
+    agent.apply(StudioChange(clips: {"tick": tick.copyWith(gain: -6)}));
 
-    final applied = store.apply(
+    final nudged = store.apply(
       StudioChange(
-        cells: {_hold: 4.seconds},
-        clips: {"tick": read.copyWith(gain: -6)},
-        clipsWere: {"tick": read},
-        whole: true,
+        clips: {"tick": tick.copyWith(offset: 40.ms)},
+        clipFields: {
+          "tick": {ClipField.offset},
+        },
       ),
     );
 
     expect(
       (store.clips.single.offset, store.clips.single.gain),
-      (30.ms, 0.0),
-      reason: "the edit made in between should stay, not be overwritten",
+      (40.ms, -6.0),
+      reason: "the nudge should move the clip and keep the agent's gain",
     );
+    store.apply(nudged.undo);
     expect(
-      store.settings.cells,
-      isEmpty,
-      reason: "a whole change that skips a part should write no other part",
+      (store.clips.single.offset, store.clips.single.gain),
+      (Duration.zero, -6.0),
+      reason: "the undo should put back only the offset it wrote",
     );
-    expect(applied.skipped.clips.keys, [
-      "tick",
-    ], reason: "it should say which clip changed since it was read");
   });
 
-  test(
-    "every write raises the version another store reads with the layer",
-    () async {
-      final first = store.apply(StudioChange(cells: {_hold: 2.seconds}));
-      final second = store.apply(StudioChange(cells: {_hold: 3.seconds}));
-      final empty = store.apply(StudioChange(cells: {_hold: 3.seconds}));
+  test("an update works out its change from what the file holds when it "
+      "writes", () {
+    final sound = take(wav("tick"));
+    final tick = StudioClip(
+      id: "tick",
+      track: ClipTrack.sound,
+      key: "Launch/intro/rise",
+      sound: sound,
+    );
+    store.apply(StudioChange(clips: {tick.id: tick}));
+    final agent = StudioStore.open(store.path);
+    addTearDown(agent.close);
+    agent.apply(StudioChange(clips: {"tick": tick.copyWith(offset: 30.ms)}));
 
-      expect(
-        second.version!.isAfter(first.version),
-        isTrue,
-        reason: "a later write should have a later version",
-      );
-      expect(
-        first.version!.isAfter(second.version),
-        isFalse,
-        reason: "an earlier write should not be after a later one",
-      );
-      expect(
-        empty.version,
-        second.version,
-        reason: "a write that changes nothing should keep the version",
-      );
-      final other = StudioStore.open(store.path);
-      addTearDown(other.close);
-      expect(
-        other.snapshot,
-        StudioSnapshot(store.layer, version: second.version),
-        reason: "another store should read the layer at the writer's version",
-      );
-    },
-  );
+    final applied = store.update((held) {
+      final clip = held.layer.clips.single;
+      return StudioChange(clips: {clip.id: clip.copyWith(gain: -6)});
+    });
+
+    expect(
+      (store.clips.single.offset, store.clips.single.gain),
+      (30.ms, -6.0),
+      reason: "the change should start from the other store's write",
+    );
+    expect(
+      applied.skipped.isEmpty,
+      isTrue,
+      reason: "a change worked out in the write expects nothing to skip",
+    );
+    expect(
+      () => store.update((_) => throw const FormatException("no clip")),
+      throwsFormatException,
+      reason: "a change that cannot be worked out should fail the write",
+    );
+    expect(
+      store.clips.single.gain,
+      -6,
+      reason: "a failed update should write nothing",
+    );
+  });
+
+  test("a file replaced as a read starts is read as the new file", () {
+    final other = "${folder.path}/other.db";
+    StudioStore.create(other)
+      ..apply(StudioChange(cells: {_hold: 7.seconds}))
+      ..close();
+    StudioStore.beforeRead = (path) {
+      StudioStore.beforeRead = null;
+      File(other).renameSync(path);
+    };
+    addTearDown(() => StudioStore.beforeRead = null);
+
+    store
+      ..apply(StudioChange(cells: {_hold: 3.seconds}))
+      ..refresh();
+
+    expect(
+      store.settings.cells[_hold],
+      7.seconds,
+      reason:
+          "rows of the old file should never stay as what the new file "
+          "holds",
+    );
+  });
 }

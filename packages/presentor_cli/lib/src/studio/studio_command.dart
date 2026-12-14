@@ -538,31 +538,27 @@ extension on _StudioCommand {
   /// The studio file of [talk] opened to write, brought up to date first.
   StudioStore _writable(Talk talk) => StudioStore.create(talk.studioFile);
 
-  /// Writes [change], a whole change that expects what this command read,
-  /// into the studio file of [talk], with the audio it copies into
-  /// [folder]; returns whether it was written. When the file no longer
-  /// holds what the command read, since the studio or another command
-  /// wrote it in between, it says so, writes nothing and exits with 75, so
-  /// the command can be run again on the file as it is now.
-  bool _writeRead(Talk talk, StudioChange change, {String? folder}) {
+  /// Writes the change [change] works out of what the studio file of
+  /// [talk] holds, in the same write transaction ([StudioStore.update]),
+  /// with the audio it copies into [folder]; returns whether it was
+  /// written. So a clip the studio or another command changed just before
+  /// is changed from there, never written over. A change that cannot be
+  /// worked out, such as a clip that is not there, is refused with exit 64.
+  bool _update(
+    Talk talk,
+    StudioChange Function(StudioHeld held) change, {
+    String? folder,
+  }) {
     final store = _writable(talk);
-    final AppliedChange applied;
     try {
-      applied = store.apply(change, folder: folder);
+      store.update(change, folder: folder);
+      return true;
     } on FormatException catch (error) {
       _refuse(error);
       return false;
     } finally {
       store.close();
     }
-    if (applied.skipped.isEmpty) return true;
-    stderr.writeln(
-      "The clips ${applied.skipped.clips.keys.join(", ")} changed since this "
-      "command read them, by the studio or another command; nothing was "
-      "written. Run it again.",
-    );
-    exitCode = 75;
-    return false;
   }
 
   String _describe(StudioClip clip) =>
@@ -593,17 +589,20 @@ extension on _StudioCommand {
     talk.upgradeStudio();
     final keys = await _keys(id);
     if (keys == null) return;
-    final folder = talk.package.path;
-    final (clips, sounds) = talk.readStudio(
-      (store) =>
-          ({for (final clip in store.clips) clip.id: clip}, store.sounds),
-    );
-    final StudioClip clip;
+    final StudioSound measured;
+    final String hash;
     try {
-      final hash = source.sha256Hex;
-      final sound =
-          sounds[hash] ??
-          source.measured(name: p.basenameWithoutExtension(source.path));
+      hash = source.sha256Hex;
+      measured = source.measured(name: p.basenameWithoutExtension(source.path));
+    } on FormatException catch (error) {
+      _refuse(error);
+      return;
+    }
+    late StudioClip clip;
+    StudioClip? replaced;
+    final written = _update(talk, folder: talk.package.path, (held) {
+      final clips = {for (final clip in held.layer.clips) clip.id: clip};
+      final sound = held.sounds[hash] ?? measured;
       final clipId = addition.track.onePerKey
           ? addition.id
           : addition.id ??
@@ -615,25 +614,16 @@ extension on _StudioCommand {
       }
       clip = clipOf(addition, sound: sound, id: clipId);
       checkClipKey(keys, clip);
-    } on FormatException catch (error) {
-      _refuse(error);
-      return;
-    }
-    final replaced = clips[clip.id];
-    final written = _writeRead(
-      talk,
-      StudioChange(
+      replaced = clips[clip.id];
+      return StudioChange(
         clips: {clip.id: clip},
-        clipsWere: {clip.id: replaced},
         audio: {clip.sound.hash: source.path},
-        whole: true,
-      ),
-      folder: folder,
-    );
+      );
+    });
     if (!written) return;
     stdout.writeln(
       "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
-      "${replaced == null ? "" : " (it played ${replaced.sound.name})"}, "
+      "${replaced == null ? "" : " (it played ${replaced!.sound.name})"}, "
       "audio ${clip.sound.file}.",
     );
   }
@@ -648,15 +638,21 @@ extension on _StudioCommand {
       return;
     }
     talk.upgradeStudio();
-    final (clips, sounds) = talk.readStudio(
-      (store) =>
-          ({for (final clip in store.clips) clip.id: clip}, store.sounds),
+    final moves = changes.any(
+      (change) =>
+          change.$2.containsKey(ClipField.key) ||
+          change.$2.containsKey(ClipField.track),
     );
+    final keys = moves ? await _keys(id) : null;
+    if (moves && keys == null) return;
     final changed = <String, StudioClip>{};
     final fields = <String, Set<ClipField>>{};
-    final removing = <String>{};
-    final taken = {...clips.keys};
-    try {
+    final written = _update(talk, (held) {
+      changed.clear();
+      fields.clear();
+      final clips = {for (final clip in held.layer.clips) clip.id: clip};
+      final removing = <String>{};
+      final taken = {...clips.keys};
       for (final (clipId, values) in changes) {
         final before = changed[clipId] ?? clips[clipId];
         if (before == null) {
@@ -667,7 +663,7 @@ extension on _StudioCommand {
         }
         var clip = before;
         for (final MapEntry(key: field, value: text) in values.entries) {
-          clip = clip.withText(field, text, sounds: sounds);
+          clip = clip.withText(field, text, sounds: held.sounds);
         }
         if (clip.id != before.id) {
           removing.add(before.id);
@@ -688,35 +684,22 @@ extension on _StudioCommand {
         changed[clip.id] = clip;
         fields[clip.id] = {...?fields[before.id], ...values.keys};
       }
-      if (fields.values.any(
-        (named) =>
-            named.contains(ClipField.key) || named.contains(ClipField.track),
-      )) {
-        final keys = await _keys(id);
-        if (keys == null) return;
+      if (keys != null) {
         for (final clip in changed.values) {
           checkClipKey(keys, clip);
         }
       }
-    } on FormatException catch (error) {
-      _refuse(error);
-      return;
-    }
-    final written = _writeRead(
-      talk,
-      StudioChange(
+      return StudioChange(
         clips: {
           for (final id in removing) id: null,
           for (final clip in changed.values) clip.id: clip,
         },
-        clipFields: fields,
-        clipsWere: {
-          for (final id in removing) id: clips[id],
-          for (final clip in changed.values) clip.id: clips[clip.id],
+        clipFields: {
+          for (final clip in changed.values)
+            if (clips.containsKey(clip.id)) clip.id: fields[clip.id]!,
         },
-        whole: true,
-      ),
-    );
+      );
+    });
     if (!written) return;
     for (final clip in changed.values) {
       stdout.writeln(
@@ -732,27 +715,11 @@ extension on _StudioCommand {
   Future<void> clipPut(String id, String clipId, List<String> words) async {
     final talk = await _talk(id);
     talk.upgradeStudio();
-    final (sounds, held) = talk.readStudio(
-      (store) => (
-        store.sounds,
-        store.clips.where((clip) => clip.id == clipId).firstOrNull,
-      ),
-    );
-    final StudioClip clip;
-    try {
-      clip = parseClipPut(clipId, words, sounds);
-    } on FormatException catch (error) {
-      _refuse(error);
-      return;
-    }
-    final written = _writeRead(
-      talk,
-      StudioChange(
-        clips: {clip.id: clip},
-        clipsWere: {clip.id: held},
-        whole: true,
-      ),
-    );
+    late StudioClip clip;
+    final written = _update(talk, (held) {
+      clip = parseClipPut(clipId, words, held.sounds);
+      return StudioChange(clips: {clip.id: clip});
+    });
     if (!written) return;
     stdout.writeln("Wrote the ${_describe(clip)}.");
   }

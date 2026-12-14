@@ -68,13 +68,18 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   String? talksRoot,
   Map<String, StudioLayer> built = const {},
   String title = "Presentor",
-  Map<String, ValueListenable<StudioSnapshot>> Function(
+  Map<String, FollowedStudio> Function(
         Map<String, String> files, {
         Map<String, StudioLayer> start,
       })
       follow =
       followStudios,
-  StudioSession Function()? Function(String folder) open = studioSessionOf,
+  StudioSession Function()? Function(
+        String folder,
+        StudioFile Function()? writer,
+      )
+      open =
+      studioSessionOf,
 }) {
   if (talk.isNotEmpty && !talks.containsKey(talk)) {
     throw ArgumentError.value(
@@ -84,16 +89,19 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
     );
   }
   final ids = talk.isEmpty ? talks.keys : [talk];
-  final live = follow({
+  final followed = follow({
     for (final id in ids)
       if (folders[id] case final folder?) id: "$folder/studio.db",
   }, start: built);
   final recorded = withRehearsals({
     for (final id in ids) id: talks[id]!.withStudio(built[id]),
   }, folders);
-  TalkStudio? studioOf(String id) => switch ((live[id], folders[id])) {
-    (final live?, final folder?) => TalkStudio(live, openSession: open(folder)),
-    (final live?, null) => TalkStudio(live),
+  TalkStudio? studioOf(String id) => switch ((followed[id], folders[id])) {
+    (final file?, final folder?) => TalkStudio(
+      file.live,
+      openSession: open(folder, file.writer),
+    ),
+    (final file?, null) => TalkStudio(file.live),
     _ => null,
   };
   if (talk.isEmpty) {

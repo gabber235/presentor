@@ -120,9 +120,9 @@ class _StudioScreenState extends State<StudioScreen>
       case LogicalKeyboardKey.period:
         _studio.nudge(1);
       case LogicalKeyboardKey.keyZ when shift:
-        _studio.redo();
+        unawaited(_studio.redo());
       case LogicalKeyboardKey.keyZ:
-        _studio.undo();
+        unawaited(_studio.undo());
       case LogicalKeyboardKey.keyR when event is KeyDownEvent:
         unawaited(_record());
       case LogicalKeyboardKey.escape when event is KeyDownEvent:

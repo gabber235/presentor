@@ -558,7 +558,7 @@ void main() {
       expect(store.conflicts.map((conflict) => conflict.key.first), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
-      store.apply(const StudioChange(unsetKeys: {"S/2"}));
+      store.apply(StudioChange(unsetKeys: {"S/2"}));
       expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
     });
 

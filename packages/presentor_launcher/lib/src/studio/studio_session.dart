@@ -12,16 +12,31 @@ class TalkStudio {
   /// session [openSession] opens when there is one.
   const TalkStudio(this.live, {this.openSession});
 
-  /// The studio layer of the talk with the version of the file it was read
-  /// at, changed live when the file changes, by the studio or by another
-  /// process such as an agent's CLI command.
-  final ValueListenable<StudioSnapshot> live;
+  /// The studio layer the talk's file holds, changed live when the file
+  /// changes, by the studio or by another process such as an agent's CLI
+  /// command.
+  final ValueListenable<StudioLayer> live;
 
   /// Opens a session that writes the file, plays and records, for as long
   /// as the studio is open: the studio opens one with S and disposes it
   /// once it closed, after a take being recorded is kept. Null where the
   /// launcher may not write, such as in a built app or on the web.
   final StudioSession Function()? openSession;
+}
+
+/// One talk's studio file as the launcher follows it: [live], what it
+/// holds, and [writer], which opens a writer of it for a studio session,
+/// or null where nothing writes it, such as on the web.
+@immutable
+class FollowedStudio {
+  /// The file of a talk that holds [live], written through [writer].
+  const FollowedStudio(this.live, {this.writer});
+
+  /// The layer the file holds, changed live.
+  final ValueListenable<StudioLayer> live;
+
+  /// Opens a writer of the file for one studio session.
+  final StudioFile Function()? writer;
 }
 
 /// What the launcher's studio needs to write one talk: the file it writes,
@@ -48,25 +63,36 @@ class StudioSession {
   /// Records a voice take.
   final StudioRecorder recorder;
 
-  /// Lets go of the audio device, the microphone and every loaded sound;
-  /// the studio does so only once a take being recorded was kept.
+  /// Lets go of the audio device, the microphone, every loaded sound and
+  /// the file; the studio does so only once a take being recorded was
+  /// kept and its edits were written.
   Future<void> dispose() async {
     await audio.dispose();
     await recorder.dispose();
+    await file.close();
   }
 }
 
 /// The studio file of one talk, as the launcher's studio writes it.
+///
+/// The launcher has one owner of each talk's file, which follows it and
+/// writes it, away from the UI thread: an edit is sent ([apply]) and what
+/// it did comes back on [events], in the one order of everything that
+/// happened to the file, so the studio tells its own edits from another
+/// process's changes without guessing.
 abstract interface class StudioFile {
   /// The folder of the talk, where its `studio.db` and `audio` folder are.
   String get folder;
 
-  /// Writes [change] in one transaction (`StudioStore.apply`) and returns
-  /// what it did: the layer after it, its undo and what it skipped.
-  ///
-  /// Throws what the store throws, such as a [FormatException] for a value
-  /// a setting cannot hold.
-  AppliedChange apply(StudioChange change);
+  /// What happens to the file, in the order it happens: what another
+  /// process wrote ([StudioFileRead]), and for every [apply], in the order
+  /// they were sent, what it did ([StudioFileWrote]) or why it could not
+  /// be written ([StudioFileFailed]).
+  Stream<StudioFileEvent> get events;
+
+  /// Sends [change] to be written in one transaction (`StudioStore.apply`);
+  /// what it did comes on [events].
+  void apply(StudioChange change);
 
   /// The sound of the WAV file at [path], measured, called [name].
   StudioSound measure(String path, {required String name});
@@ -77,6 +103,42 @@ abstract interface class StudioFile {
   /// Removes the take at [path], once it was added, or once it turned out
   /// to be no take, such as no WAV.
   void discardTake(String path);
+
+  /// Lets go of the file: [events] ends.
+  Future<void> close();
+}
+
+/// Something that happened to a talk's studio file ([StudioFile.events]).
+@immutable
+sealed class StudioFileEvent {
+  const StudioFileEvent();
+}
+
+/// Another process changed the file, which now holds [layer].
+final class StudioFileRead extends StudioFileEvent {
+  /// The file now holds [layer].
+  const StudioFileRead(this.layer);
+
+  /// What the file holds.
+  final StudioLayer layer;
+}
+
+/// The next change sent was written, and did [applied].
+final class StudioFileWrote extends StudioFileEvent {
+  /// The change did [applied].
+  const StudioFileWrote(this.applied);
+
+  /// What the change did.
+  final AppliedChange applied;
+}
+
+/// The next change sent could not be written, for [reason].
+final class StudioFileFailed extends StudioFileEvent {
+  /// The change was not written, for [reason].
+  const StudioFileFailed(this.reason);
+
+  /// Why, such as a value a setting cannot hold or a file that is gone.
+  final String reason;
 }
 
 /// The sounds of a talk, loaded once each by their hash with [load] from

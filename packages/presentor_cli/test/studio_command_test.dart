@@ -1,5 +1,6 @@
 import "dart:convert";
 import "dart:io";
+import "dart:isolate";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
@@ -1008,6 +1009,38 @@ void main() {
         reason: "the message should say how to restore it, without a trace",
       );
     }, timeout: Timeout(2.minutes));
+
+    test("a clip set during another writer's edit of that clip keeps "
+        "both", () async {
+      await studio([
+        ...["clip", "add", "intro", "Launch/fall"],
+        ...[tone("tick.wav", 100.ms), "track=sound"],
+      ]);
+      final held = ReceivePort();
+      final holding = held.first;
+      final path = talk.studioFile;
+      final ready = held.sendPort;
+      final done = Isolate.run(() => _holdAndNudge(path, ready));
+      await holding;
+
+      await studio(["clip", "set", "intro", "tick", "gain=-6dB"]);
+      await done;
+
+      expect(
+        exitCode,
+        0,
+        reason: "the clip set should be written, not refused",
+      );
+      expect(
+        [
+          for (final clip in talk.readStudio((store) => store.clips))
+            (clip.offset, clip.gain),
+        ],
+        [(30.ms, -6.0)],
+        reason:
+            "the other writer's offset and the clip set's gain should both stay",
+      );
+    });
   });
 
   test("reading a talk's studio file never writes it", () {
@@ -1163,4 +1196,18 @@ class _Lines implements Stdout {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// Holds the write lock of the studio file at [path] while it moves the
+/// tick 30 ms, tells [ready] once it holds it, and commits a moment later,
+/// as the studio writing that clip while a command runs.
+void _holdAndNudge(String path, SendPort ready) {
+  final db = sqlite3.open(path)
+    ..execute("BEGIN IMMEDIATE")
+    ..execute("UPDATE clips SET offset_ms = 30 WHERE id = 'tick'");
+  ready.send(true);
+  sleep(300.ms);
+  db
+    ..execute("COMMIT")
+    ..close();
 }

@@ -6,64 +6,29 @@ import "package:flutter/foundation.dart";
 import "package:flutter_soloud/flutter_soloud.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
-import "package:presentor_studio/presentor_studio.dart";
 import "package:record/record.dart";
 
-/// How to open the studio session of the talk in [folder]: one writes the
-/// talk's `studio.db`, plays through SoLoud and records with the system's
+/// How to open the studio session of the talk in [folder], whose file
+/// [writer] writes: one plays through SoLoud and records with the system's
 /// microphone. Only a launcher on a desktop, run from a talks folder, opens
-/// one; on any other platform this gives null, so nothing writes.
-StudioSession Function()? studioSessionOf(String folder) {
+/// one; on any other platform, or without a writer, this gives null, so
+/// nothing writes.
+StudioSession Function()? studioSessionOf(
+  String folder,
+  StudioFile Function()? writer,
+) {
   final desktop = switch (defaultTargetPlatform) {
     TargetPlatform.macOS ||
     TargetPlatform.linux ||
     TargetPlatform.windows => true,
     _ => false,
   };
-  if (!desktop) return null;
+  if (!desktop || writer == null) return null;
   return () => StudioSession(
-    file: StoreStudioFile(folder),
+    file: writer(),
     audio: SoloudStudioAudio(folder),
     recorder: MicrophoneRecorder(),
   );
-}
-
-/// The `studio.db` of the talk in [folder], written through a
-/// [StudioStore], made on the first write when the talk has none.
-class StoreStudioFile implements StudioFile {
-  /// The studio file of the talk in [folder].
-  StoreStudioFile(this.folder);
-
-  @override
-  final String folder;
-
-  StudioStore? _store;
-
-  StudioStore get _open =>
-      _store ??= StudioStore.create("$folder/${StudioStore.file}");
-
-  @override
-  AppliedChange apply(StudioChange change) =>
-      _open.apply(change, folder: folder);
-
-  String get _takes => "$folder/build/studio_takes";
-
-  @override
-  void discardTake(String path) {
-    final file = File(path);
-    if (!file.path.startsWith(_takes) || !file.existsSync()) return;
-    file.deleteSync();
-  }
-
-  @override
-  StudioSound measure(String path, {required String name}) =>
-      File(path).measuredWav(name: name);
-
-  @override
-  String takePath() {
-    Directory(_takes).createSync(recursive: true);
-    return "$_takes/take_${DateTime.now().millisecondsSinceEpoch}.wav";
-  }
 }
 
 /// Plays the studio's clips with SoLoud: every clip of one play is
@@ -196,21 +161,28 @@ class SoloudStudioAudio implements StudioAudio {
 /// Records voice takes as 16 bit mono WAV at 48 kHz with the system's
 /// microphone.
 ///
-/// It takes hold of the microphone only once it starts recording.
+/// It takes hold of the microphone only once it starts recording, and
+/// never again once it is disposed: a start that is still going when it
+/// is disposed stops and lets go of what it started.
 class MicrophoneRecorder implements StudioRecorder {
   AudioRecorder? _made;
-
-  AudioRecorder get _recorder => _made ??= AudioRecorder();
+  bool _disposed = false;
   final _level = StreamController<double>.broadcast();
   StreamSubscription<Amplitude>? _amplitude;
 
   @override
   Stream<double> get level => _level.stream;
 
+  Future<bool>? _starting;
+
   @override
-  Future<bool> start(String path) async {
-    if (!await _recorder.hasPermission()) return false;
-    await _recorder.start(
+  Future<bool> start(String path) => _starting = _start(path);
+
+  Future<bool> _start(String path) async {
+    if (_disposed) return false;
+    final recorder = _made ??= AudioRecorder();
+    if (!await recorder.hasPermission() || _disposed) return false;
+    await recorder.start(
       const RecordConfig(
         encoder: AudioEncoder.wav,
         sampleRate: 48000,
@@ -221,7 +193,11 @@ class MicrophoneRecorder implements StudioRecorder {
       ),
       path: path,
     );
-    _amplitude = _recorder
+    if (_disposed) {
+      await recorder.stop();
+      return false;
+    }
+    _amplitude = recorder
         .onAmplitudeChanged(50.ms)
         .listen(
           (amplitude) => _level.add(
@@ -246,6 +222,8 @@ class MicrophoneRecorder implements StudioRecorder {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
+    await _starting?.catchError((Object _) => false);
     await _amplitude?.cancel();
     await _level.close();
     await _made?.dispose();
