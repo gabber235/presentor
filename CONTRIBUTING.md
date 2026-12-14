@@ -22,7 +22,7 @@ The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces): one 
 
 ### Optional: devenv
 
-[devenv](https://devenv.sh) gives the pinned Flutter, every tool, and git hooks that keep commits formatted, conventional and free of secrets. Run `devenv shell`; it lists its commands:
+[devenv](https://devenv.sh) gives the pinned Flutter, every tool (such as `ffmpeg`, which the studio clip tests make and measure audio with, and `git-lfs`, which the setup tests install hooks with), and git hooks that keep commits formatted, conventional and free of secrets. Run `devenv shell`; it lists its commands:
 
 ```sh
 check         # locked dependencies, formatting, analysis, every test (what CI runs)
@@ -37,6 +37,8 @@ goldens       # redraw the golden images on CI for the pushed branch
 To move to another Flutter release, change `.flutter-version`, run `devenv update flutter-overlay` when the release is new, and `flutter pub get`.
 
 ### Without devenv
+
+Use the Flutter release in `.flutter-version`, and put `ffmpeg` (with `ffprobe`) and `git-lfs` on the path: the studio clip tests of `packages/presentor_cli` and `packages/presentor_test` make and measure audio with ffmpeg, and the setup tests install Git LFS hooks.
 
 ```sh
 dart format .
