@@ -180,15 +180,14 @@ class _TalkViewState extends State<TalkView> {
   void dispose() {
     _exit.dispose();
     final studio = _studio;
-    if (studio != null) unawaited(studio.end());
+    if (studio != null) unawaited(studio.end().logged());
     super.dispose();
   }
 
   /// Ends the open studio and waits for every studio still closing, so a
   /// take being kept is written before the app exits.
   Future<AppExitResponse> _endBeforeExit() async {
-    await _studio?.end();
-    await Future.wait([..._ending]);
+    await Future.wait([?_studio?.end().logged(), ..._ending]);
     return AppExitResponse.exit;
   }
 
@@ -210,7 +209,7 @@ class _TalkViewState extends State<TalkView> {
     final studio = _studio;
     if (studio == null) return;
     final at = studio.shown?.stage.position ?? PresentationPosition.start;
-    final ending = studio.end();
+    final ending = studio.end().logged();
     _ending.add(ending);
     setState(() {
       _studio = null;
@@ -308,5 +307,18 @@ class _OpenStudioAction extends ContextAction<_OpenStudio> {
         ?.findAncestorWidgetOfExactType<PresentationData>();
     open(presentation?.presentor.position.value);
     return null;
+  }
+}
+
+extension on Future<void> {
+  /// Waits for the studio to end, and logs why it could not instead of
+  /// failing, so a part of its session that fails to let go never keeps
+  /// the app from closing the studio or quitting.
+  Future<void> logged() async {
+    try {
+      await this;
+    } on Object catch (error, stack) {
+      debugPrint("studio: could not end: $error\n$stack");
+    }
   }
 }

@@ -7,8 +7,9 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
-import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_studio/testing.dart";
 import "package:sqlite3/sqlite3.dart";
 
 class _Slide extends Slide {
@@ -125,6 +126,38 @@ void main() {
       committed.elapsed,
       lessThan(100.ms),
       reason: "a committed write should arrive within a few frames",
+    );
+  });
+
+  test("a take is measured by the owner in the background", () async {
+    final folder = Directory.systemTemp.createTempSync("studio_live");
+    final files = StudioFiles({"intro": "${folder.path}/${StudioStore.file}"});
+    addTearDown(() {
+      files.dispose();
+      folder.deleteSync(recursive: true);
+    });
+    final writer = files.writerOf("intro");
+    final take = File("${folder.path}/take.wav")
+      ..writeAsBytesSync(wavOf(List.filled(48000, 9000), rate: 48000));
+    final noWav = File("${folder.path}/take.txt")..writeAsStringSync("no");
+
+    final measuring = writer.measure(take.path, name: "intro take");
+
+    expect(
+      measuring,
+      isA<Future<StudioSound>>(),
+      reason: "the take should be measured away from the UI thread",
+    );
+    final sound = await measuring;
+    expect(
+      (sound.name, sound.format, sound.length),
+      ("intro take", "wav", 1.seconds),
+      reason: "the owner should measure the take as a sound",
+    );
+    await expectLater(
+      writer.measure(noWav.path, name: "no take"),
+      throwsFormatException,
+      reason: "a file that is no WAV should be told as unreadable",
     );
   });
 
@@ -260,31 +293,19 @@ void main() {
     final talks = {"launch": _deck, "other": other};
     final folders = {"launch": "/talks/launch", "other": "/talks/other"};
     late List<String> followed;
-    late List<String> opened;
 
-    Map<String, FollowedStudio> follow(
+    Map<String, TalkStudio> follow(
       Map<String, String> files, {
       Map<String, StudioLayer> start = const {},
     }) {
       followed = [...files.keys];
       return {
         for (final id in files.keys)
-          id: FollowedStudio(ValueNotifier(StudioLayer.none)),
+          id: TalkStudio(ValueNotifier(StudioLayer.none)),
       };
     }
 
-    StudioSession Function()? open(
-      String folder,
-      StudioFile Function()? writer,
-    ) {
-      opened.add(folder);
-      return null;
-    }
-
-    setUp(() {
-      followed = [];
-      opened = [];
-    });
+    setUp(() => followed = []);
 
     test("a talk that is not there fails", () {
       expect(
@@ -300,7 +321,6 @@ void main() {
         talk: "launch",
         folders: folders,
         follow: follow,
-        open: open,
       );
 
       expect(
@@ -318,21 +338,16 @@ void main() {
         isNotNull,
         reason: "the talk follows its studio file",
       );
-      expect(followed, [
-        "launch",
-      ], reason: "only the talk it runs follows its studio file");
-      expect(opened, [
-        "/talks/launch",
-      ], reason: "only the talk it runs may open a studio session");
+      expect(
+        followed,
+        ["launch"],
+        reason:
+            "only the talk it runs follows its studio file and opens its studio",
+      );
     });
 
     test("without a talk the picker offers every talk", () {
-      final launcher = launcherOf(
-        talks,
-        folders: folders,
-        follow: follow,
-        open: open,
-      );
+      final launcher = launcherOf(talks, folders: folders, follow: follow);
 
       expect(
         launcher.app,

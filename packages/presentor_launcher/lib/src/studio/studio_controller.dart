@@ -515,7 +515,7 @@ class StudioController extends ChangeNotifier {
     }
     final StudioClip clip;
     try {
-      final sound = session.file.measure(
+      final sound = await session.file.measure(
         path,
         name: "${key.split("/").last} take",
       );

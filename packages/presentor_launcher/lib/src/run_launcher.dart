@@ -4,7 +4,6 @@ import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
-import "package:presentor_launcher/src/studio/studio_open.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio_live.dart";
 
@@ -38,7 +37,7 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// `PRESENTOR_STUDIO` define ([studioFromDefine]).
 ///
 /// On a desktop with a talk's folder known, S opens the talk's studio,
-/// which writes its studio file ([studioSessionOf]); a built app and a
+/// which writes its studio file ([TalkStudio.openSession]); a built app and a
 /// web page have no studio and never write.
 ///
 /// Throws an [ArgumentError] when `TALK` names no talk of [talks].
@@ -58,7 +57,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
 /// [talks] titled [title], or with [talk] the app of that one talk
 /// ([TalkApp]), titled as the talk. Only the talks it shows follow their
 /// studio file in [folders] with [follow], over the layer a build carries
-/// in [built], and only those open a studio session with [open].
+/// in [built], and only those may open a studio session that writes it.
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
 ({Widget app, String title}) launcherOf(
@@ -68,18 +67,12 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   String? talksRoot,
   Map<String, StudioLayer> built = const {},
   String title = "Presentor",
-  Map<String, FollowedStudio> Function(
+  Map<String, TalkStudio> Function(
         Map<String, String> files, {
         Map<String, StudioLayer> start,
       })
       follow =
       followStudios,
-  StudioSession Function()? Function(
-        String folder,
-        StudioFile Function()? writer,
-      )
-      open =
-      studioSessionOf,
 }) {
   if (talk.isNotEmpty && !talks.containsKey(talk)) {
     throw ArgumentError.value(
@@ -96,14 +89,6 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   final recorded = withRehearsals({
     for (final id in ids) id: talks[id]!.withStudio(built[id]),
   }, folders);
-  TalkStudio? studioOf(String id) => switch ((followed[id], folders[id])) {
-    (final file?, final folder?) => TalkStudio(
-      file.live,
-      openSession: open(folder, file.writer),
-    ),
-    (final file?, null) => TalkStudio(file.live),
-    _ => null,
-  };
   if (talk.isEmpty) {
     return (
       app: LauncherApp(
@@ -111,14 +96,14 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
         talksFolder: talksRoot,
         studios: {
           for (final MapEntry(key: id, value: deck) in recorded.entries)
-            deck: ?studioOf(id),
+            deck: ?followed[id],
         },
       ),
       title: title,
     );
   }
   final deck = recorded[talk]!;
-  return (app: TalkApp(deck: deck, studio: studioOf(talk)), title: deck.title);
+  return (app: TalkApp(deck: deck, studio: followed[talk]), title: deck.title);
 }
 
 /// The studio layer of each talk in [define], the `PRESENTOR_STUDIO`
