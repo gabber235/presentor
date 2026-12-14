@@ -434,6 +434,44 @@ void main() {
     );
   });
 
+  test("conflict commands quote keys and values for the shell", () {
+    final pwned = at("pwned");
+    sides(
+      "UPDATE holds SET ms = 1100 WHERE key = 'S1'; "
+          "UPDATE holds SET key = 'Intro/my title' WHERE key = 'S2'; "
+          "UPDATE clips SET file = 'ours.mov' WHERE id = 'c1'",
+      "UPDATE holds SET ms = 1200 WHERE key = 'S1'; "
+          "UPDATE holds SET key = 'Intro/my title', ms = 2500 "
+          "WHERE key = 'S2'; "
+          "UPDATE clips SET file = '\$(touch $pwned)' WHERE id = 'c1'",
+    );
+
+    final conflicts = merge();
+
+    final commands = {
+      for (final conflict in conflicts) conflict.key: conflict.takeTheirs,
+    };
+    expect(_argv(commands["Intro/my title"]!), [
+      "presentor",
+      "studio",
+      "set",
+      "intro",
+      "Intro/my title",
+      "2500ms",
+    ], reason: "a key with a space should stay one argument");
+    final clip = _argv(commands["c1"]!);
+    expect(
+      File(pwned).existsSync(),
+      isFalse,
+      reason: "a value from the other branch must never run as shell",
+    );
+    expect(
+      clip.last,
+      contains("'\$(touch $pwned)'"),
+      reason: "the value should reach sqlite3 as written",
+    );
+  });
+
   test("clean filter copies under a shared lock", () async {
     final path = at(StudioStore.file);
     sql(path, _schema);
@@ -513,4 +551,14 @@ Map<String, List<String>> _rows(String path) {
   } finally {
     db.close();
   }
+}
+
+/// The arguments a POSIX shell splits [command] into, without running it.
+List<String> _argv(String command) {
+  final result = Process.runSync("/bin/sh", [
+    "-c",
+    "set -- $command; for a; do printf '%s\\0' \"\$a\"; done",
+  ]);
+  final out = result.stdout as String;
+  return out.split("\u0000")..removeLast();
 }

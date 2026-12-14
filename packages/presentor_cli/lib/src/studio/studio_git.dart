@@ -368,9 +368,18 @@ class _Merge {
     final timings = StudioKind.values.any((kind) => kind.table == table.name);
     String command(List<Object?>? row) {
       if (timings) {
-        if (row == null) return "presentor studio unset $talk $shown";
+        if (row == null) {
+          return shellCommand(["presentor", "studio", "unset", talk, shown]);
+        }
         final ms = row[table.names.indexOf("ms")];
-        return "presentor studio set $talk $shown ${ms}ms";
+        return shellCommand([
+          "presentor",
+          "studio",
+          "set",
+          talk,
+          shown,
+          "${ms}ms",
+        ]);
       }
       final where = _where(table.keys, key);
       final sql = row == null
@@ -378,7 +387,7 @@ class _Merge {
           : "INSERT OR REPLACE INTO ${_quote(table.name)} "
                 "(${table.names.map(_quote).join(", ")}) "
                 "VALUES (${row.map(_literal).join(", ")})";
-      return 'sqlite3 $path "${sql.replaceAll('"', r'\"')}"';
+      return shellCommand(["sqlite3", path, sql]);
     }
 
     return StudioConflict(
@@ -491,6 +500,20 @@ Map<String, List<Object?>> _read(
       row["k"] as String: row.values.skip(1).toList(),
   };
 }
+
+/// [words] as one command line for a POSIX shell: each word that holds
+/// anything but letters, digits and `_@%+=:,./-` in single quotes, so a
+/// key with a space stays one word and a value such as `$(...)` is never
+/// run.
+String shellCommand(List<String> words) => [
+  for (final word in words)
+    if (word.isNotEmpty && _plainWord.hasMatch(word))
+      word
+    else
+      "'${word.replaceAll("'", r"'\''")}'",
+].join(" ");
+
+final _plainWord = RegExp(r"^[A-Za-z0-9_@%+=:,./-]+$");
 
 String _quote(String name) => '"${name.replaceAll('"', '""')}"';
 
