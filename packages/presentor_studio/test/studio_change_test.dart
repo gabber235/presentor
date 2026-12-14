@@ -34,7 +34,7 @@ void main() {
     );
 
   test("one change is one write that returns its layer and its undo", () {
-    store.apply(StudioChange(cells: {_hold: 2.seconds}));
+    store.apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
     final source = wav("voice");
     final sound = take(source);
     final voice = StudioClip(
@@ -45,8 +45,11 @@ void main() {
 
     final applied = store.apply(
       StudioChange(
-        cells: {_hold: 3.seconds, _length: 400.ms},
-        clips: {voice.id: voice},
+        [
+          RowEdit.cell(_hold, 3.seconds),
+          RowEdit.cell(_length, 400.ms),
+          RowEdit.clip(voice.id, voice),
+        ],
         audio: {sound.hash: source.path},
       ),
       folder: folder.path,
@@ -68,17 +71,17 @@ void main() {
       isTrue,
       reason: "the new sound's audio is copied into the talk by its hash",
     );
-    expect(applied.undo.cells, {
-      _hold: 2.seconds,
-      _length: null,
-    }, reason: "the undo writes back what the cells held");
-    expect(applied.undo.clips, {
-      voice.id: null,
-    }, reason: "the undo removes the clip that was not there");
-    expect(applied.undo.cellsWere, {
-      _hold: 3.seconds,
-      _length: 400.ms,
-    }, reason: "the undo expects what the change wrote");
+    expect(
+      applied.undo.edits,
+      [
+        RowEdit.cell(_hold, 2.seconds, were: RowEdit.cellWas(_hold, 3.seconds)),
+        RowEdit.cell(_length, null, were: RowEdit.cellWas(_length, 400.ms)),
+        RowEdit.clip(voice.id, null, were: (row: voice.toRow())),
+      ],
+      reason:
+          "the undo writes back what the cells held and removes the clip "
+          "that was not there, each expecting what the change wrote",
+    );
 
     store.apply(applied.undo);
     expect(store.layer.settings.cells, {
@@ -105,16 +108,19 @@ void main() {
     expect(
       () => store.apply(
         StudioChange(
-          cells: {_hold: 3.seconds},
-          clips: {
-            voice.id: voice,
-            "gone": StudioClip(
-              id: "gone",
-              track: ClipTrack.sound,
-              key: "Launch/intro/rise",
-              sound: unknown,
+          [
+            RowEdit.cell(_hold, 3.seconds),
+            RowEdit.clip(voice.id, voice),
+            RowEdit.clip(
+              "gone",
+              StudioClip(
+                id: "gone",
+                track: ClipTrack.sound,
+                key: "Launch/intro/rise",
+                sound: unknown,
+              ),
             ),
-          },
+          ],
           audio: {sound.hash: source.path, unknown.hash: "/no/such/file"},
         ),
         folder: folder.path,
@@ -134,7 +140,7 @@ void main() {
     );
 
     expect(
-      () => store.apply(StudioChange(cells: {_hold: "long"})),
+      () => store.apply(StudioChange([RowEdit.cell(_hold, "long")])),
       throwsFormatException,
       reason: "a value a setting cannot hold is refused",
     );
@@ -142,11 +148,14 @@ void main() {
 
   test("an undo skips what another process changed since", () {
     final applied = store.apply(
-      StudioChange(cells: {_hold: 3.seconds, _length: 400.ms}),
+      StudioChange([
+        RowEdit.cell(_hold, 3.seconds),
+        RowEdit.cell(_length, 400.ms),
+      ]),
     );
     final outside = StudioStore.open("${folder.path}/studio.db");
     addTearDown(outside.close);
-    outside.apply(StudioChange(cells: {_hold: 5.seconds}));
+    outside.apply(StudioChange([RowEdit.cell(_hold, 5.seconds)]));
 
     final undone = store.apply(applied.undo);
 
@@ -160,12 +169,16 @@ void main() {
       isFalse,
       reason: "the length nobody else changed is undone",
     );
-    expect(undone.skipped.cells.keys, [
-      _hold,
-    ], reason: "the undo says it skipped the hold");
-    expect(undone.undo.cells, {
-      _length: 400.ms,
-    }, reason: "redo brings back only what the undo wrote");
+    expect(
+      [for (final edit in undone.skipped.edits) edit.key],
+      [
+        [_hold.key, _hold.setting.name],
+      ],
+      reason: "the undo says it skipped the hold",
+    );
+    expect(undone.undo.edits, [
+      RowEdit.cell(_length, 400.ms, were: RowEdit.cellWas(_length, null)),
+    ], reason: "redo brings back only what the undo wrote");
   });
 
   test("an undo of a clip skips a clip another process changed", () {
@@ -176,11 +189,11 @@ void main() {
       key: "Launch/intro/rise",
       sound: sound,
     );
-    store.apply(StudioChange(clips: {tick.id: tick}));
+    store.apply(StudioChange([RowEdit.clip(tick.id, tick)]));
     final applied = store.apply(
-      StudioChange(clips: {"tick": tick.copyWith(offset: 100.ms)}),
+      StudioChange([RowEdit.clip("tick", tick.copyWith(offset: 100.ms))]),
     );
-    store.apply(StudioChange(clips: {"tick": tick.copyWith(gain: -6)}));
+    store.apply(StudioChange([RowEdit.clip("tick", tick.copyWith(gain: -6))]));
 
     final undone = store.apply(applied.undo);
 
@@ -189,14 +202,18 @@ void main() {
       -6,
       reason: "the clip another process changed keeps that change",
     );
-    expect(undone.skipped.clips.keys, [
-      "tick",
-    ], reason: "the undo says it skipped the tick");
+    expect(
+      [for (final edit in undone.skipped.edits) edit.key],
+      [
+        ["tick"],
+      ],
+      reason: "the undo says it skipped the tick",
+    );
   });
 
   test("a write resolves the conflict on a cell even when it holds that "
       "value", () {
-    store.apply(StudioChange(cells: {_hold: 2.seconds}));
+    store.apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
     final raw = sqlite3.open(store.path);
     addTearDown(raw.close);
     StudioStore.putConflict(
@@ -212,7 +229,7 @@ void main() {
     );
     store
       ..refresh()
-      ..apply(StudioChange(cells: {_hold: 2.seconds}));
+      ..apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
 
     expect(
       store.conflicts,
@@ -230,18 +247,15 @@ void main() {
       key: "Launch/intro/rise",
       sound: sound,
     );
-    store.apply(StudioChange(clips: {tick.id: tick}));
+    store.apply(StudioChange([RowEdit.clip(tick.id, tick)]));
     final agent = StudioStore.open(store.path);
     addTearDown(agent.close);
-    agent.apply(StudioChange(clips: {"tick": tick.copyWith(gain: -6)}));
+    agent.apply(StudioChange([RowEdit.clip("tick", tick.copyWith(gain: -6))]));
 
     final nudged = store.apply(
-      StudioChange(
-        clips: {"tick": tick.copyWith(offset: 40.ms)},
-        clipFields: {
-          "tick": {ClipField.offset},
-        },
-      ),
+      StudioChange([
+        RowEdit.clipFields(tick.copyWith(offset: 40.ms), {ClipField.offset}),
+      ]),
     );
 
     expect(
@@ -266,14 +280,16 @@ void main() {
       key: "Launch/intro/rise",
       sound: sound,
     );
-    store.apply(StudioChange(clips: {tick.id: tick}));
+    store.apply(StudioChange([RowEdit.clip(tick.id, tick)]));
     final agent = StudioStore.open(store.path);
     addTearDown(agent.close);
-    agent.apply(StudioChange(clips: {"tick": tick.copyWith(offset: 30.ms)}));
+    agent.apply(
+      StudioChange([RowEdit.clip("tick", tick.copyWith(offset: 30.ms))]),
+    );
 
     final applied = store.update((held) {
       final clip = held.layer.clips.single;
-      return StudioChange(clips: {clip.id: clip.copyWith(gain: -6)});
+      return StudioChange([RowEdit.clip(clip.id, clip.copyWith(gain: -6))]);
     });
 
     expect(
@@ -301,7 +317,7 @@ void main() {
   test("a file replaced as a read starts is read as the new file", () {
     final other = "${folder.path}/other.db";
     StudioStore.create(other)
-      ..apply(StudioChange(cells: {_hold: 7.seconds}))
+      ..apply(StudioChange([RowEdit.cell(_hold, 7.seconds)]))
       ..close();
     StudioStore.beforeRead = (path) {
       StudioStore.beforeRead = null;
@@ -310,7 +326,7 @@ void main() {
     addTearDown(() => StudioStore.beforeRead = null);
 
     store
-      ..apply(StudioChange(cells: {_hold: 3.seconds}))
+      ..apply(StudioChange([RowEdit.cell(_hold, 3.seconds)]))
       ..refresh();
 
     expect(
@@ -319,6 +335,59 @@ void main() {
       reason:
           "rows of the old file should never stay as what the new file "
           "holds",
+    );
+  });
+
+  test("a field edit merged onto a row that no longer reads as a clip is "
+      "skipped and never written", () {
+    File tone(String name, int samples) =>
+        File("${folder.path}/$name.wav")..writeAsBytesSync(
+          wavOf([
+            for (var i = 0; i < samples; i++)
+              (sin(i / (name.length + 4)) * 9000).round(),
+          ], rate: 48000),
+        );
+    final long = take(tone("long", 48000));
+    final short = take(tone("short", 9600));
+    final voice = StudioClip(
+      id: "voice",
+      track: ClipTrack.sound,
+      key: "Launch/intro/rise",
+      sound: long,
+    );
+    store.apply(StudioChange([RowEdit.clip(voice.id, voice)]));
+    final cli = StudioStore.open(store.path);
+    addTearDown(cli.close);
+    cli.apply(
+      StudioChange([
+        RowEdit.clipFields(voice.copyWith(sound: short), {ClipField.sound}),
+      ]),
+    );
+
+    final cut = store.apply(
+      StudioChange([
+        RowEdit.clipFields(voice.copyWith(cutOut: () => 900.ms), {
+          ClipField.cutOut,
+        }),
+      ]),
+    );
+
+    expect(
+      store.broken,
+      isEmpty,
+      reason:
+          "the studio's old cut point should never be written onto the "
+          "shorter sound the CLI set",
+    );
+    expect(
+      (store.clips.single.sound, store.clips.single.cutOut),
+      (short, null),
+      reason: "the clip should keep the CLI's sound and no cut",
+    );
+    expect(
+      cut.skipped.isEmpty,
+      isFalse,
+      reason: "the cut that would not read should be reported as skipped",
     );
   });
 }

@@ -699,7 +699,13 @@ anything writes the file: every `presentor studio` command writes through
 it too), which works out the change from what the file holds as it
 writes. A command that changes a clip, such as `clip set`, so never writes
 over a studio edit made in between, and an edit of a clip writes only the
-fields it changes: a nudge of its offset keeps a gain an agent just set.
+fields it changes, as a patch of those columns (`RowEdit.patch`): a nudge
+of its offset keeps a gain an agent just set, and a patch whose row no
+longer reads, such as a cut past the end of a sound an agent just set,
+is skipped. What writing a change does is one pure function
+(`StudioRows.apply`), which the store writes in its transaction and the
+studio shows before the file gives it back, so the studio never shows an
+edit or an undo the file then skips.
 The launcher writes on the isolate that reads the file, one store per
 talk, so the UI thread never waits for a write, and each edit comes back
 in the order the file changed: the studio's own edit, such as while a

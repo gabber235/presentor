@@ -155,25 +155,23 @@ class _Talk {
   _Talk() : folder = Directory.systemTemp.createTempSync("studio_ui").path {
     StudioStore.create(db)
       ..apply(
-        StudioChange(
-          clips: {
-            for (final clip in [
-              StudioClip(
-                track: ClipTrack.voice,
-                key: "Launch/intro",
-                sound: voice,
-              ),
-              StudioClip(
-                id: "tick",
-                track: ClipTrack.sound,
-                key: _drift,
-                sound: tick,
-                offset: 100.ms,
-              ),
-            ])
-              clip.id: clip,
-          },
-        ),
+        StudioChange([
+          for (final clip in [
+            StudioClip(
+              track: ClipTrack.voice,
+              key: "Launch/intro",
+              sound: voice,
+            ),
+            StudioClip(
+              id: "tick",
+              track: ClipTrack.sound,
+              key: _drift,
+              sound: tick,
+              offset: 100.ms,
+            ),
+          ])
+            RowEdit.clip(clip.id, clip),
+        ]),
       )
       ..close();
     files = StudioFiles({"launch": db}, background: false, every: null);
@@ -583,7 +581,9 @@ void main() {
 
     StudioStore.create(talk.db)
       ..apply(
-        StudioChange(cells: {StudioSetting.hold.on("Launch/orbit"): 4.seconds}),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Launch/orbit"), 4.seconds),
+        ]),
       )
       ..close();
     talk.follow();
@@ -723,7 +723,9 @@ void main() {
     await tester.pump();
 
     StudioStore.create(talk.db)
-      ..apply(StudioChange(cells: {StudioSetting.hold.on(_orbit): 5.seconds}))
+      ..apply(
+        StudioChange([RowEdit.cell(StudioSetting.hold.on(_orbit), 5.seconds)]),
+      )
       ..close();
     talk.follow();
     await tester.pump();
@@ -746,6 +748,74 @@ void main() {
       contains("Undo skipped hold of $_orbit"),
       reason: "the studio should say the undo skipped the hold",
     );
+  });
+
+  testWidgets("a skipped undo of a field edit says what it skipped and "
+      "completes", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    final tick = studio.layer.clips.singleWhere((clip) => clip.id == "tick");
+    studio.setClip(tick.copyWith(gain: -3));
+    await tester.pump();
+
+    StudioStore.create(talk.db)
+      ..apply(
+        StudioChange([
+          RowEdit.clipFields(tick.copyWith(gain: -9), {ClipField.gain}),
+        ]),
+      )
+      ..close();
+    talk.follow();
+    await tester.pump();
+    var undone = false;
+    unawaited(studio.undo().then((_) => undone = true));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      undone,
+      isTrue,
+      reason: "the undo should complete even though it was skipped",
+    );
+    expect(
+      studio.toast,
+      contains("Undo skipped gain of tick"),
+      reason: "the studio should say the undo skipped the gain",
+    );
+    expect(
+      talk.read().clips.singleWhere((clip) => clip.id == "tick").gain,
+      -9,
+      reason: "the agent's gain should stay",
+    );
+  });
+
+  testWidgets("the studio never shows an undo the file then skips", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.setHold(_orbit, 3.seconds);
+    await tester.pump();
+
+    StudioStore.create(talk.db)
+      ..apply(
+        StudioChange([RowEdit.cell(StudioSetting.hold.on(_orbit), 5.seconds)]),
+      )
+      ..close();
+    talk.follow();
+    await tester.pump();
+    unawaited(studio.undo());
+
+    expect(
+      studio.layer.settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      5.seconds,
+      reason:
+          "while the undo is written the studio should already show the "
+          "agent's hold it keeps, not the hold of the code",
+    );
+    await tester.pump();
   });
 
   testWidgets("a missing audio file mutes only its clip and is said once", (
@@ -1119,7 +1189,9 @@ void main() {
     await tester.pump();
     StudioStore.create(talk.db)
       ..apply(
-        StudioChange(cells: {StudioSetting.hold.on("Launch/intro"): 4.seconds}),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 4.seconds),
+        ]),
       )
       ..close();
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
@@ -1150,13 +1222,14 @@ void main() {
 
     StudioStore.create(talk.db)
       ..update(
-        (held) => StudioChange(
-          clips: {
-            "tick": held.layer.clips
+        (held) => StudioChange([
+          RowEdit.clip(
+            "tick",
+            held.layer.clips
                 .firstWhere((clip) => clip.id == "tick")
                 .copyWith(gain: -6),
-          },
-        ),
+          ),
+        ]),
       )
       ..close();
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
@@ -1414,13 +1487,33 @@ void main() {
 
     expect(
       describeChange(before.changeTo(after)),
-      "hold of $_orbit 2.00s → 3.50s",
-      reason: "a change between two layers says what each cell was and is",
+      "hold of $_orbit 2000ms → 3500ms",
+      reason:
+          "a change between two layers says what each cell was and is, as "
+          "the CLI writes it",
     );
     expect(
-      describeChange(StudioChange(cells: {hold: 2.seconds})),
+      describeChange(StudioChange([RowEdit.cell(hold, 2.seconds)])),
       "hold of $_orbit",
       reason: "a change that does not say what was names only the cell",
+    );
+    final sound = _sound("tick", 200.ms);
+    final tick = StudioClip(
+      id: "tick",
+      track: ClipTrack.sound,
+      key: _drift,
+      sound: sound,
+    );
+    expect(
+      describeChange(
+        StudioChange([
+          RowEdit.clipFields(tick.copyWith(gain: -3), {
+            ClipField.gain,
+          }, were: tick.copyWith(gain: -9)),
+        ]),
+      ),
+      "gain of tick -9dB → -3dB",
+      reason: "a patch of a column says that column, also one an undo skipped",
     );
   });
 }

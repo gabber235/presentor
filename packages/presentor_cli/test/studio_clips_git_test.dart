@@ -325,11 +325,9 @@ void main() {
     final sound = tone("tick", 1000);
     return side(
       (store) => store.apply(
-        StudioChange(
-          clips: {
-            for (final clip in [tick(sound)]) clip.id: clip,
-          },
-        ),
+        StudioChange([
+          for (final clip in [tick(sound)]) RowEdit.clip(clip.id, clip),
+        ]),
       ),
       [sound],
     );
@@ -338,11 +336,9 @@ void main() {
   /// Removes the clip [id] as `clip rm` does: its sound and audio stay.
   _Side removing(String id) => side(
     (store) => store.apply(
-      StudioChange(
-        clips: {
-          for (final id in [id]) id: null,
-        },
-      ),
+      StudioChange([
+        for (final id in [id]) RowEdit.clip(id, null),
+      ]),
     ),
   );
 
@@ -365,36 +361,32 @@ void main() {
       unchanged,
       side((store) {
         store.apply(
-          StudioChange(
-            clips: {
-              for (final clip in [
-                StudioClip(
-                  id: "low",
-                  track: ClipTrack.sound,
-                  key: "Launch/intro",
-                  sound: bed,
-                ),
-              ])
-                clip.id: clip,
-            },
-          ),
+          StudioChange([
+            for (final clip in [
+              StudioClip(
+                id: "low",
+                track: ClipTrack.sound,
+                key: "Launch/intro",
+                sound: bed,
+              ),
+            ])
+              RowEdit.clip(clip.id, clip),
+          ]),
         );
       }, [bed]),
       side((store) {
         store.apply(
-          StudioChange(
-            clips: {
-              for (final clip in [
-                StudioClip(
-                  id: "high",
-                  track: ClipTrack.sound,
-                  key: "Launch/fall",
-                  sound: bed,
-                ),
-              ])
-                clip.id: clip,
-            },
-          ),
+          StudioChange([
+            for (final clip in [
+              StudioClip(
+                id: "high",
+                track: ClipTrack.sound,
+                key: "Launch/fall",
+                sound: bed,
+              ),
+            ])
+              RowEdit.clip(clip.id, clip),
+          ]),
         );
       }, [bed]),
       clean: true,
@@ -425,7 +417,7 @@ void main() {
           sound: sound,
         );
         final adding = side(
-          (store) => store.apply(StudioChange(clips: {tock.id: tock})),
+          (store) => store.apply(StudioChange([RowEdit.clip(tock.id, tock)])),
         );
         removed == "ours"
             ? meet(how, withTick(), removing("tick"), adding, clean: true)
@@ -469,13 +461,18 @@ void main() {
         how,
         withTick(),
         side((store) {
-          store.apply(StudioChange(clips: {"tick": null}));
-          for (final pruned
-              in store.apply(store.pruning).undo.sounds.values.nonNulls) {
+          store.apply(StudioChange([RowEdit.clip("tick", null)]));
+          for (final pruned in [
+            for (final row
+                in store.apply(store.pruning).undo.putsInto(StudioTable.sounds))
+              StudioSound.ofRow(row),
+          ]) {
             audioOf(pruned).deleteSync();
           }
         }),
-        side((store) => store.apply(StudioChange(clips: {tock.id: tock}))),
+        side(
+          (store) => store.apply(StudioChange([RowEdit.clip(tock.id, tock)])),
+        ),
         clean: true,
       );
 
@@ -526,23 +523,29 @@ void main() {
             how,
             side(
               (store) => store.apply(
-                StudioChange(
-                  cells: {StudioSetting.hold.on("Launch/intro"): 1.seconds},
-                ),
+                StudioChange([
+                  RowEdit.cell(
+                    StudioSetting.hold.on("Launch/intro"),
+                    1.seconds,
+                  ),
+                ]),
               ),
             ),
             side(
               (store) => store.apply(
-                StudioChange(
-                  cells: {StudioSetting.hold.on("Launch/intro"): 2.seconds},
-                ),
+                StudioChange([
+                  RowEdit.cell(
+                    StudioSetting.hold.on("Launch/intro"),
+                    2.seconds,
+                  ),
+                ]),
               ),
             ),
             side(
               (store) => store.apply(
-                StudioChange(
-                  cells: {StudioSetting.hold.on("Launch/intro"): null},
-                ),
+                StudioChange([
+                  RowEdit.cell(StudioSetting.hold.on("Launch/intro"), null),
+                ]),
               ),
             ),
           );
@@ -568,20 +571,18 @@ void main() {
             withTick(),
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [tick(sound, gain: -3)]) clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [tick(sound, gain: -3)])
+                    RowEdit.clip(clip.id, clip),
+                ]),
               ),
             ),
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [tick(sound, gain: -9)]) clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [tick(sound, gain: -9)])
+                    RowEdit.clip(clip.id, clip),
+                ]),
               ),
             ),
           );
@@ -601,12 +602,10 @@ void main() {
             final sound = tone("tick", 1000);
             final change = side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [tick(sound, gain: -9, offset: -40.ms)])
-                      clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [tick(sound, gain: -9, offset: -40.ms)])
+                    RowEdit.clip(clip.id, clip),
+                ]),
               ),
             );
             final output = removed == "ours"
@@ -641,21 +640,18 @@ void main() {
             unchanged,
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [voice(ours)]) clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [voice(ours)]) RowEdit.clip(clip.id, clip),
+                ]),
               ),
               [ours],
             ),
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [voice(theirs)]) clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [voice(theirs)])
+                    RowEdit.clip(clip.id, clip),
+                ]),
               ),
               [theirs],
             ),
@@ -692,35 +688,29 @@ void main() {
             how,
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [tick(long)]) clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [tick(long)]) RowEdit.clip(clip.id, clip),
+                ]),
               ),
               [long],
             ),
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [tick(long).copyWith(sound: short)])
-                      clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [tick(long).copyWith(sound: short)])
+                    RowEdit.clip(clip.id, clip),
+                ]),
               ),
               [short],
             ),
             side(
               (store) => store.apply(
-                StudioChange(
-                  clips: {
-                    for (final clip in [
-                      tick(long).copyWith(cutOut: () => 1500.ms),
-                    ])
-                      clip.id: clip,
-                  },
-                ),
+                StudioChange([
+                  for (final clip in [
+                    tick(long).copyWith(cutOut: () => 1500.ms),
+                  ])
+                    RowEdit.clip(clip.id, clip),
+                ]),
               ),
             ),
           );

@@ -22,7 +22,7 @@ import "package:sqlite3/sqlite3.dart";
 /// key ([StudioClip]), one row per clip by its id, which for a voice is its
 /// stage. A sound stays when no clip plays it any more ([unplayed]), so
 /// sounds only grow on a branch and a merge never loses one a clip plays;
-/// a change that removes them ([StudioChange.sounds]) prunes them, on
+/// a change that removes them ([RowEdit.sound]) prunes them, on
 /// purpose. The `conflicts` table holds what a git merge could not merge
 /// ([StudioConflict]), until a write of that value or row resolves it.
 /// Every write is one [StudioChange], written by [apply], which puts and
@@ -337,7 +337,7 @@ class StudioStore {
   List<StudioClip> get clips => _state.layer.clips;
 
   /// The sounds in the file as last read that no clip plays, which stay
-  /// until a change removes them ([StudioChange.sounds]).
+  /// until a change removes them ([RowEdit.sound]).
   List<StudioSound> get unplayed => _state.unplayed;
 
   /// The change that removes every sound no clip plays, as the file was
@@ -346,13 +346,14 @@ class StudioStore {
   /// only grow. Written ([apply]), its undo holds the sounds it removed
   /// that read, so their audio can go too; a sound a clip plays by then is
   /// skipped.
-  StudioChange get pruning => StudioChange(
-    sounds: {
-      for (final sound in unplayed) sound.hash: null,
+  StudioChange get pruning => StudioChange([
+    for (final hash in {
+      for (final sound in unplayed) sound.hash,
       for (final row in broken)
-        if (row.table == StudioTable.sounds.name) "${row.key.first}": null,
-    },
-  );
+        if (row.table == StudioTable.sounds.name) "${row.key.first}",
+    })
+      RowEdit.sound(hash, null),
+  ]);
 
   /// The rows of the file, as last read, that this Presentor cannot read:
   /// what is left out of [settings], [sounds] and [clips], and why.
@@ -626,11 +627,12 @@ class StudioStore {
   /// the change that undoes it, what it skipped and how many rows it put
   /// or removed.
   ///
-  /// An edit that expects what the file holds ([RowEdit.were]) is written
-  /// only where the file holds that, and skipped otherwise; an edit of some
-  /// fields of a row writes them onto the row the file holds
-  /// ([RowEdit.fields]). A clip writes its sound when the file has none of
-  /// its hash; the audio of a new sound ([StudioChange.audio]) is copied
+  /// What writing it does is [StudioRows.apply] on the rows the file holds:
+  /// an edit that expects what the file holds ([RowEdit.were]) is written
+  /// only where the file holds that, and skipped otherwise; a patch
+  /// ([RowEdit.patch]) writes its columns onto the row the file holds, and
+  /// is skipped where none is held or the row it makes does not read. A
+  /// clip writes its sound when the file has none of its hash; the audio of a new sound ([StudioChange.audio]) is copied
   /// into [folder], the talk's folder, as [StudioSound.file] when no file
   /// is there yet, and that copy is taken out again when the change is not
   /// written. The source audio is never touched. Conflicts a merge left on
@@ -657,9 +659,8 @@ class StudioStore {
         copied.clear();
         final held = _readFrom(db);
         final made = change((layer: held.layer, sounds: held.sounds));
-        _checkCells(made.cells);
-        _copyAudio(made, folder, copied);
         applied = _applyIn(db, made);
+        _copyAudio(made, folder, copied);
       });
       return AppliedChange(
         layer: layer,
@@ -675,12 +676,16 @@ class StudioStore {
     }
   }
 
+  /// Copies the audio of each new sound [change] brings into [folder], as
+  /// [StudioSound.file], where no file is there yet, and adds each copy to
+  /// [to].
   static void _copyAudio(StudioChange change, String? folder, List<File> to) {
-    for (final clip in change.clips.values.nonNulls) {
-      final source = change.audio[clip.sound.hash];
-      if (source == null) continue;
+    final brings = change.brings;
+    for (final MapEntry(key: hash, value: source) in change.audio.entries) {
+      final sound = brings[hash];
+      if (sound == null) continue;
       if (folder == null) throw ArgumentError.notNull("folder");
-      final target = File("$folder/${clip.sound.file}");
+      final target = File("$folder/${sound.file}");
       if (target.existsSync()) continue;
       target.parent.createSync(recursive: true);
       File(source).copySync(target.path);
@@ -688,95 +693,45 @@ class StudioStore {
     }
   }
 
-  /// Writes every edit of [change] into [db] by its table's description,
-  /// one loop for every table.
-  static _Applied _applyIn(Database db, StudioChange change) {
-    final batch = _Batch(db);
-    var rows = 0;
-    final undo = <RowEdit>[];
-    final skipped = <RowEdit>[];
-    final written = <RowEdit>[];
-    final undoSounds = <String, StudioSound>{};
-    void remember(StudioTable table, Map<String, Object?>? row) {
-      if (row == null || table.name != StudioTable.clips.name) return;
-      if (batch.sound("${row[ClipField.sound.columnName]}") case final sound?) {
-        undoSounds[sound.hash] = sound;
-      }
-    }
+  /// The rows of the tables of settings, sounds and clips [db] holds.
+  static StudioRows _rowsIn(Database db) => StudioRows({
+    for (final table in <StudioTable>[
+      StudioTable.settings,
+      StudioTable.sounds,
+      StudioTable.clips,
+    ])
+      table.name: _rows(db, table),
+  });
 
-    for (final edit in change.edits) {
-      final table = edit.table;
-      if (!edit.isRow) {
-        for (final held in batch.rowsUnder(table, edit.key)) {
-          final key = table.keyOf(held);
-          if (written.any((done) => done.writes(table, key))) continue;
-          final readable = batch.readable(table, held);
-          if (readable == null) continue;
-          remember(table, readable);
-          undo.add(RowEdit(table, key, readable, were: (row: null)));
-        }
-        rows += batch.remove(table, edit.key);
-        written.add(edit);
-        continue;
+  /// Writes [change] into [db]: works out what it does on the rows [db]
+  /// holds ([StudioRows.apply]) and writes the rows it gives, by their
+  /// table's description, then resolves the conflicts it keeps.
+  static _Applied _applyIn(Database db, StudioChange change) {
+    final applied = _rowsIn(db).apply(change);
+    final batch = _Batch(db);
+    for (final write in applied.writes) {
+      switch (write) {
+        case RowPut(:final table, :final row, :final columns):
+          batch.put(table, row, columns: columns);
+        case RowRemoval(:final table, :final key):
+          batch.remove(table, key);
+        case RowResolve(:final table, :final key, :final columns):
+          batch.resolve(table, key, columns: columns);
       }
-      final held = batch.held(table, edit.key);
-      if (!edit.expects(held)) {
-        skipped.add(edit);
-        continue;
-      }
-      final next = edit.onto(held);
-      if (next != null && RowEdit.same(next, held)) {
-        batch.resolve(table, edit.key, columns: edit.fields);
-        continue;
-      }
-      if (next == null) {
-        if (batch.referenced(table, edit.key)) {
-          skipped.add(edit);
-          continue;
-        }
-        final removed = batch.remove(table, edit.key);
-        rows += removed;
-        if (held == null || removed == 0) continue;
-      } else {
-        batch.bring(next, table, change.brings);
-        rows += batch.put(table, next, columns: edit.fields);
-      }
-      remember(table, held);
-      undo.add(
-        RowEdit(
-          table,
-          edit.key,
-          held,
-          fields: held == null || next == null ? null : edit.fields,
-          were: (row: held == null || next == null ? next : edit.partOf(next)),
-        ),
-      );
-      written.add(edit);
     }
     final skippedConflicts = [
       for (final conflict in change.keptConflicts)
         if (!_deleteConflict(db, conflict)) conflict,
     ];
     return (
-      undo: StudioChange.of(undo, brings: undoSounds),
-      skipped: StudioChange.of(
-        skipped,
+      undo: applied.undo,
+      skipped: StudioChange(
+        applied.skipped.edits,
         keptConflicts: skippedConflicts,
         brings: change.brings,
       ),
-      rows: rows,
+      rows: applied.count,
     );
-  }
-
-  static void _checkCells(Map<StudioCell, Object?> values) {
-    for (final MapEntry(key: (:key, :setting), :value) in values.entries) {
-      if (value == null) continue;
-      setting.check(key);
-      if (setting.value.plays(value)) continue;
-      throw FormatException(
-        "$value is no ${setting.value.name} for the ${setting.name} of $key",
-      );
-    }
   }
 
   /// Deletes the conflict on [on]; returns whether it was there.
@@ -1009,145 +964,31 @@ class _Batch {
   /// Writes [row], by column as the file stores it, into [table] in place
   /// of the row of its key, and resolves the conflicts on it: one on the
   /// whole row, and one on a value of the [columns] named, or of any column
-  /// when none are named. Returns how many rows changed.
-  ///
-  /// Throws a [FormatException] when a column of [row] names a row of
-  /// another table ([StudioColumn.references]) the file does not hold, such
-  /// as a clip of a sound that is not there.
-  int put(
+  /// when none are named.
+  void put(
     StudioTable table,
     Map<String, Object?> row, {
     Iterable<String>? columns,
   }) {
-    for (final column in table.columns) {
-      final target = switch (column.references) {
-        final name? => StudioTable.called(name),
-        null => null,
-      };
-      final named = row[column.columnName];
-      if (target == null || named == null || holds(target, [named])) {
-        continue;
-      }
-      throw FormatException(
-        "The ${table.name} row ${table.keyOf(row).join(" ")} names the "
-        "${column.word} $named, which the ${target.name} table does not hold",
-      );
-    }
     _db.execute(
       "INSERT OR REPLACE INTO ${table.name} (${row.keys.join(", ")}) "
       "VALUES (${List.filled(row.length, "?").join(", ")})",
       row.values.toList(),
     );
-    final changed = _db.updatedRows;
     resolve(table, table.keyOf(row), columns: columns?.toSet());
-    return changed;
   }
 
   /// Removes the rows of [table] whose key starts with [key], such as every
   /// setting of a key for a key without its setting, and every conflict on
-  /// them. Returns how many rows it removed.
-  int remove(StudioTable table, List<Object?> key) {
+  /// them.
+  void remove(StudioTable table, List<Object?> key) {
     final keys = table.keys.take(key.length);
     _db.execute(
       "DELETE FROM ${table.name} WHERE "
       "${keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
       key,
     );
-    final removed = _db.updatedRows;
     resolve(table, key);
-    return removed;
-  }
-
-  /// Whether [table] holds the row of [key].
-  bool holds(StudioTable table, List<Object?> key) => _db
-      .select(
-        "SELECT 1 FROM ${table.name} WHERE "
-        "${table.keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
-        key,
-      )
-      .isNotEmpty;
-
-  /// The rows of [table] whose key starts with [key], by column as the file
-  /// stores them.
-  List<Map<String, Object?>> rowsUnder(StudioTable table, List<Object?> key) {
-    final keys = table.keys.take(key.length);
-    return [
-      for (final row in _db.select(
-        "SELECT * FROM ${table.name} WHERE "
-        "${keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
-        key,
-      ))
-        {for (final column in row.keys) column: row[column]},
-    ];
-  }
-
-  /// The row of [key] in [table] as a deck reads it, by column as the file
-  /// stores it, or null when there is none or it does not read.
-  Map<String, Object?>? held(StudioTable table, List<Object?> key) =>
-      switch (rowsUnder(table, key)) {
-        [final row] => readable(table, row),
-        _ => null,
-      };
-
-  /// [row] of [table] as a deck reads it, or null when it does not read,
-  /// such as a clip whose sound is gone.
-  Map<String, Object?>? readable(StudioTable table, Map<String, Object?> row) {
-    try {
-      if (table.name == StudioTable.sounds.name) {
-        return StudioSound.ofRow(row).toRow();
-      }
-      if (table.name == StudioTable.clips.name) {
-        final sound = this.sound("${row[ClipField.sound.columnName]}");
-        if (sound == null) return null;
-        return StudioClip.ofRow(row, {sound.hash: sound}).toRow();
-      }
-      return table.rowOf(table.valuesOf(row));
-    } on FormatException {
-      return null;
-    }
-  }
-
-  /// The sound of [hash] the file holds, or null when it holds none that
-  /// reads.
-  StudioSound? sound(String hash) {
-    final row = held(StudioTable.sounds, [hash]);
-    return row == null ? null : StudioSound.ofRow(row);
-  }
-
-  /// Whether a row of another table, one that reads or not, names the row
-  /// of [key] in [table] ([StudioColumn.references]), such as a clip that
-  /// plays a sound.
-  bool referenced(StudioTable table, List<Object?> key) {
-    for (final other in StudioTable.all) {
-      for (final column in other.columns) {
-        if (column.references != table.name) continue;
-        if (_db.select(
-          "SELECT 1 FROM ${other.name} WHERE ${column.columnName} = ?",
-          [key.first],
-        ).isNotEmpty) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /// Puts the rows [row] of [table] names in another table
-  /// ([StudioColumn.references]) where the file holds none, from [brings],
-  /// the sounds a change brings by hash.
-  void bring(
-    Map<String, Object?> row,
-    StudioTable table,
-    Map<String, StudioSound> brings,
-  ) {
-    for (final column in table.columns) {
-      if (column.references != StudioTable.sounds.name) continue;
-      final hash = "${row[column.columnName]}";
-      if (holds(StudioTable.sounds, [hash])) continue;
-      if (brings[hash] case final sound?) {
-        put(StudioTable.sounds, sound.toRow());
-      }
-    }
   }
 
   /// Deletes the conflicts on the rows of [table] whose key starts with

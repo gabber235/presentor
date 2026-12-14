@@ -1,7 +1,7 @@
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
-import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_rows.dart";
 import "package:presentor_timing/src/studio_setting.dart";
 import "package:presentor_timing/src/studio_table.dart";
 
@@ -16,23 +16,43 @@ typedef RowWas = ({Map<String, Object?>? row});
 
 /// One row of a table of a talk's studio file that a [StudioChange]
 /// writes, described by its [table] ([StudioTable]): the row of [key] put
-/// as [row], by column as the file stores it, or removed where [row] is
-/// null. A [key] shorter than the table's key removes every row under it,
-/// such as every setting of a stage.
+/// whole as [row], by column as the file stores it, or removed where [row]
+/// is null; or, as a patch ([RowEdit.patch]), only the columns [row] holds
+/// written onto the row the file holds. A [key] shorter than the table's
+/// key removes every row under it, such as every setting of a stage.
 ///
-/// An edit of [fields] writes only those columns, onto the row the file
-/// holds when it writes, so what another process changed in the other
-/// columns stays; with no row there it puts [row] whole. It resolves the
-/// conflicts a merge left on those columns and on the whole row, and an
-/// edit of every column resolves every conflict on its row.
+/// A whole row resolves every conflict a merge left on its row; a patch
+/// resolves those on its columns and on the whole row, and leaves what
+/// another process changed in the other columns as it is.
 ///
 /// An edit that expects what the file holds ([were]) is written only where
-/// the file holds that, on [fields] when it names them, and skipped
-/// otherwise: what an undo does, so it never writes over another process.
+/// the file holds that, on a patch's columns, and skipped otherwise: what
+/// an undo does, so it never writes over another process.
 @immutable
 class RowEdit {
-  /// The edit that puts [row] under [key] in [table], or removes it.
-  const RowEdit(this.table, this.key, this.row, {this.fields, this.were});
+  /// The edit that puts [row] whole under [key] in [table], or removes it
+  /// where [row] is null, needing the sounds of [brings].
+  const RowEdit(
+    this.table,
+    this.key,
+    this.row, {
+    this.were,
+    this.brings = const {},
+  }) : patch = false;
+
+  /// The edit of only the columns of [columns], by column as the file
+  /// stores them, of the row of [key] in [table], written onto the row the
+  /// file holds; skipped where the file holds no such row, or where the
+  /// row it makes no longer reads. [were], when given, holds what those
+  /// columns must hold.
+  const RowEdit.patch(
+    this.table,
+    this.key,
+    Map<String, Object?> columns, {
+    this.were,
+    this.brings = const {},
+  }) : row = columns,
+       patch = true;
 
   /// The edit of the setting [cell] to [value], or back to its code where
   /// [value] is null. Throws a [FormatException] for a [value] its setting
@@ -45,25 +65,54 @@ class RowEdit {
         were: were,
       );
 
-  /// The edit of the clip [id] to [clip], or its removal where [clip] is
-  /// null; of only [fields] when they are given.
-  factory RowEdit.clip(
-    String id,
-    StudioClip? clip, {
-    Set<ClipField>? fields,
-    RowWas? were,
-  }) => RowEdit(
+  /// The edit that puts every setting of [key] back to the code.
+  factory RowEdit.unset(String key) =>
+      RowEdit(StudioTable.settings, [key], null);
+
+  /// The edit of the clip [id] to [clip], whole, or its removal where
+  /// [clip] is null.
+  factory RowEdit.clip(String id, StudioClip? clip, {RowWas? were}) => RowEdit(
     StudioTable.clips,
     [id],
     clip?.toRow(),
-    fields: fields?.map((field) => field.columnName).toSet(),
     were: were,
+    brings: {if (clip != null) clip.sound.hash: clip.sound},
   );
+
+  /// The edit of only the [fields] of [clip], onto the clip of its id the
+  /// file holds, expecting the values [were] has there when given.
+  factory RowEdit.clipFields(
+    StudioClip clip,
+    Set<ClipField> fields, {
+    StudioClip? were,
+  }) {
+    Map<String, Object?> columnsOf(StudioClip clip) {
+      final row = clip.toRow();
+      return {
+        for (final field in fields) field.columnName: row[field.columnName],
+      };
+    }
+
+    return RowEdit.patch(
+      StudioTable.clips,
+      [clip.id],
+      columnsOf(clip),
+      were: were == null ? null : (row: columnsOf(were)),
+      brings: {
+        if (fields.contains(ClipField.sound)) clip.sound.hash: clip.sound,
+      },
+    );
+  }
 
   /// The edit of the sound [hash] to [sound], or its removal where [sound]
   /// is null.
   factory RowEdit.sound(String hash, StudioSound? sound, {RowWas? were}) =>
       RowEdit(StudioTable.sounds, [hash], sound?.toRow(), were: were);
+
+  /// What [RowEdit.cell] of [cell] expects where the file holds [value],
+  /// or no setting where [value] is null.
+  static RowWas cellWas(StudioCell cell, Object? value) =>
+      (row: value == null ? null : _cellRow(cell, value));
 
   /// Throws a [FormatException] for a [value] its setting cannot hold.
   static Map<String, Object?> _cellRow(StudioCell cell, Object value) {
@@ -87,16 +136,22 @@ class RowEdit {
   /// removes.
   final List<Object?> key;
 
-  /// The row it puts, by column as the file stores it, or null to remove.
+  /// The row it puts whole, by column as the file stores it, or null to
+  /// remove; for a [patch], the columns it writes.
   final Map<String, Object?>? row;
 
-  /// The columns it writes onto the row the file holds, or null for the
-  /// whole row.
-  final Set<String>? fields;
+  /// Whether it writes only the columns of [row] onto the row the file
+  /// holds.
+  final bool patch;
 
   /// What the file must hold for it to be written, or null to write it
-  /// whatever the file holds.
+  /// whatever the file holds: the whole row, or for a [patch] the values of
+  /// its columns.
   final RowWas? were;
+
+  /// The sounds the row it writes plays, by hash, put where the file holds
+  /// none of that hash.
+  final Map<String, StudioSound> brings;
 
   static const _equality = DeepCollectionEquality();
 
@@ -113,28 +168,17 @@ class RowEdit {
         this.key,
       );
 
-  /// The part of [row] it writes: the columns of [fields], or all.
-  Map<String, Object?>? partOf(Map<String, Object?>? row) => switch (fields) {
-    _ when row == null => null,
-    null => row,
-    final fields => {for (final field in fields) field: row[field]},
-  };
-
-  /// The row it leaves where the file holds [held]: [row], or [held] with
-  /// the columns of [fields] from [row].
-  Map<String, Object?>? onto(Map<String, Object?>? held) {
-    final row = this.row;
-    if (row == null) return null;
-    final fields = this.fields;
-    if (fields == null || held == null) return row;
-    return {...held, for (final field in fields) field: row[field]};
-  }
-
-  /// Whether the file, holding [held], holds what it expects.
+  /// Whether the file, holding [held] as a deck reads it, holds what it
+  /// expects: the whole row, or for a [patch] the values of its columns.
   bool expects(Map<String, Object?>? held) {
     final were = this.were;
     if (were == null) return true;
-    return _equality.equals(partOf(were.row), partOf(held));
+    if (!patch) return _equality.equals(were.row, held);
+    if (held == null) return false;
+    final expected = were.row ?? const {};
+    return expected.keys.every(
+      (column) => _equality.equals(expected[column], held[column]),
+    );
   }
 
   /// Whether [a] and [b] are the same row, by column.
@@ -145,107 +189,55 @@ class RowEdit {
   bool operator ==(Object other) =>
       other is RowEdit &&
       other.table.name == table.name &&
+      other.patch == patch &&
       _equality.equals(other.key, key) &&
       _equality.equals(other.row, row) &&
-      _equality.equals(other.fields, fields) &&
       _equality.equals(other.were?.row, were?.row) &&
       (other.were == null) == (were == null);
 
   @override
   int get hashCode => Object.hash(
     table.name,
+    patch,
     _equality.hash(key),
     _equality.hash(row),
-    _equality.hash(fields),
     _equality.hash(were?.row),
   );
 
   @override
   String toString() =>
-      "RowEdit(${table.name} ${key.join(" ")}: $row"
-      "${fields == null ? "" : " on $fields"}"
+      "RowEdit(${table.name} ${key.join(" ")}${patch ? " patch" : ""}: $row"
       "${were == null ? "" : ", expects ${were!.row}"})";
 }
 
 /// One edit of a talk's studio file, written in one transaction, the only
-/// way anything writes one: [edits], each one row of a table or the rows
-/// under a key ([RowEdit]), and the conflicts of [keptConflicts] resolved
-/// by keeping what the file holds. [brings] holds the sounds the clips it
-/// writes play, put where the file has none of that hash, and [audio]
-/// gives, by sound hash, the audio file a new sound is copied from.
+/// way anything writes one: [edits], each one row of a table, the columns
+/// of one row, or the rows under a key ([RowEdit]), and the conflicts of
+/// [keptConflicts] resolved by keeping what the file holds. [brings] holds
+/// the sounds the rows it writes play, put where the file has none of that
+/// hash, and [audio] gives, by sound hash, the audio file a new sound is
+/// copied from.
 ///
-/// A sound is removed only where no clip plays it, and skipped otherwise.
-/// An edit that expects what the file holds ([RowEdit.were]) is skipped
-/// where the file holds something else: the undo of a change expects what
-/// the change wrote, so an undo never writes over what another process
+/// What writing it means is one pure function ([StudioRows.apply]), the
+/// same for the file and for what the launcher's studio shows. A sound is
+/// removed only where no clip plays it, and skipped otherwise. An edit
+/// that expects what the file holds ([RowEdit.were]) is skipped where the
+/// file holds something else: the undo of a change expects what the
+/// change wrote, so an undo never writes over what another process
 /// changed since.
 @immutable
 class StudioChange {
-  /// The change of [cells] to their value, or back to the code where the
-  /// value is null, every setting of [unsetKeys] back to the code, [clips]
-  /// by id to the clip, or removed where it is null, [sounds] by hash, put
-  /// or removed, and [keptConflicts] resolved by keeping what the file
-  /// holds, with the [audio] its new sounds need.
-  ///
-  /// A clip of an id [clipFields] names writes only those fields onto the
-  /// clip the file holds. Each cell in [cellsWere] and clip in [clipsWere]
-  /// is written only where the file holds the value given there, null
-  /// being none.
-  factory StudioChange({
-    Map<StudioCell, Object?> cells = const {},
-    Set<String> unsetKeys = const {},
-    Map<String, StudioClip?> clips = const {},
-    Map<String, Set<ClipField>> clipFields = const {},
-    Map<String, StudioSound?> sounds = const {},
-    List<ConflictOn> keptConflicts = const [],
-    Map<String, String> audio = const {},
-    Map<StudioCell, Object?> cellsWere = const {},
-    Map<String, StudioClip?> clipsWere = const {},
-  }) => StudioChange.of(
-    [
-      for (final MapEntry(key: cell, :value) in cells.entries)
-        RowEdit.cell(
-          cell,
-          value,
-          were: cellsWere.containsKey(cell)
-              ? (row: _cellRowOf(cell, cellsWere[cell]))
-              : null,
-        ),
-      for (final key in unsetKeys) RowEdit(StudioTable.settings, [key], null),
-      for (final MapEntry(key: id, value: clip) in clips.entries)
-        RowEdit.clip(
-          id,
-          clip,
-          fields: clipFields[id],
-          were: clipsWere.containsKey(id)
-              ? (row: clipsWere[id]?.toRow())
-              : null,
-        ),
-      for (final MapEntry(key: hash, value: sound) in sounds.entries)
-        RowEdit.sound(hash, sound),
-    ],
-    keptConflicts: keptConflicts,
-    audio: audio,
-    brings: {
-      for (final clip in [...clips.values, ...clipsWere.values].nonNulls)
-        clip.sound.hash: clip.sound,
-    },
-  );
-
-  /// The change of [edits], [keptConflicts], and the sounds and audio they
-  /// need ([brings], [audio]).
-  const StudioChange.of(
+  /// The change of [edits] and [keptConflicts], with the [audio] its new
+  /// sounds need and the sounds of [brings] beside those of its edits.
+  const StudioChange(
     this.edits, {
     this.keptConflicts = const [],
     this.audio = const {},
-    this.brings = const {},
-  });
+    Map<String, StudioSound> brings = const {},
+  }) : _brings = brings;
 
   /// The change that changes nothing.
-  static const nothing = StudioChange.of([]);
-
-  static Map<String, Object?>? _cellRowOf(StudioCell cell, Object? value) =>
-      value == null ? null : RowEdit._cellRow(cell, value);
+  static const nothing = StudioChange([]);
 
   /// The rows it writes, in order.
   final List<RowEdit> edits;
@@ -257,68 +249,24 @@ class StudioChange {
   /// The audio file of each new sound, by its hash.
   final Map<String, String> audio;
 
-  /// The sounds the clips it writes or expects play, by hash.
-  final Map<String, StudioSound> brings;
+  final Map<String, StudioSound> _brings;
+
+  /// The sounds the rows it writes or puts back play, by hash.
+  Map<String, StudioSound> get brings => {
+    for (final edit in edits) ...edit.brings,
+    ..._brings,
+  };
 
   /// Whether the change changes nothing.
   bool get isEmpty => edits.isEmpty && keptConflicts.isEmpty;
 
-  Iterable<RowEdit> _rowsOf(StudioTable table) =>
-      edits.where((edit) => edit.table.name == table.name && edit.isRow);
-
-  /// The settings it writes, by cell; null unsets one.
-  Map<StudioCell, Object?> get cells => {
-    for (final edit in _rowsOf(StudioTable.settings))
-      ?_cellOf(edit.key): _valueOf(edit.row),
-  };
-
-  /// What the file must hold for a cell of [cells] to be written, for the
-  /// cells that expect a value; null is a cell the file does not set.
-  Map<StudioCell, Object?> get cellsWere => {
-    for (final edit in _rowsOf(StudioTable.settings))
-      if (edit.were case final were?) ?_cellOf(edit.key): _valueOf(were.row),
-  };
-
-  /// The keys whose every setting it puts back to the code.
-  Set<String> get unsetKeys => {
+  /// The rows it puts whole into [table], by column as the file stores
+  /// them, such as the sounds the undo of a prune puts back; patches and
+  /// removals are left out.
+  List<Map<String, Object?>> putsInto(StudioTable table) => [
     for (final edit in edits)
-      if (edit.table.name == StudioTable.settings.name && !edit.isRow)
-        "${edit.key.first}",
-  };
-
-  /// The clips it writes, by id, each as it writes it whole; null removes
-  /// one.
-  Map<String, StudioClip?> get clips => {
-    for (final edit in _rowsOf(StudioTable.clips))
-      "${edit.key.first}": _clipOf(edit.row),
-  };
-
-  /// What the file must hold for a clip of [clips] to be written, for the
-  /// clips that expect one; null is no clip that reads.
-  Map<String, StudioClip?> get clipsWere => {
-    for (final edit in _rowsOf(StudioTable.clips))
-      if (edit.were case final were?) "${edit.key.first}": _clipOf(were.row),
-  };
-
-  /// The sounds it writes, by hash; null removes one.
-  Map<String, StudioSound?> get sounds => {
-    for (final edit in _rowsOf(StudioTable.sounds))
-      "${edit.key.first}": switch (edit.row) {
-        null => null,
-        final row => StudioSound.ofRow(row),
-      },
-  };
-
-  static StudioCell? _cellOf(List<Object?> key) =>
-      StudioSetting.named("${key.last}")?.on("${key.first}");
-
-  static Object? _valueOf(Map<String, Object?>? row) => switch (row) {
-    null => null,
-    final row => StudioTable.settings.valuesOf(row)[SettingField.value],
-  };
-
-  StudioClip? _clipOf(Map<String, Object?>? row) =>
-      row == null ? null : StudioClip.ofRow(row, brings);
+      if (edit.table.name == table.name && !edit.patch && edit.isRow) ?edit.row,
+  ];
 
   @override
   bool operator ==(Object other) =>
@@ -377,7 +325,7 @@ extension StudioLayerDiff on StudioLayer {
   StudioChange changeTo(StudioLayer after) {
     final before = {for (final clip in clips) clip.id: clip};
     final now = {for (final clip in after.clips) clip.id: clip};
-    return StudioChange.of(
+    return StudioChange(
       [
         for (final cell in {
           ...settings.cells.keys,
@@ -387,7 +335,7 @@ extension StudioLayerDiff on StudioLayer {
             RowEdit.cell(
               cell,
               after.settings.cells[cell],
-              were: (row: StudioChange._cellRowOf(cell, settings.cells[cell])),
+              were: RowEdit.cellWas(cell, settings.cells[cell]),
             ),
         for (final id in {...before.keys, ...now.keys})
           if (before[id] != now[id])
@@ -397,44 +345,18 @@ extension StudioLayerDiff on StudioLayer {
     );
   }
 
-  /// This layer with [change] written, as the file would hold it after,
-  /// where the change holds: what the studio shows of an edit until the
-  /// file gives its layer back. Expectations are not checked, sounds and
-  /// conflicts are left out, and a clip that would not read is left as it
-  /// was.
+  /// This layer with [change] written, as the file would hold it after
+  /// ([StudioRows.apply]): with its expectations, patches and sounds, so
+  /// what the studio shows of an edit until the file gives its layer back
+  /// is what the file then holds, also where it skips. A change the file
+  /// would refuse, such as a clip of a sound it does not hold, leaves the
+  /// layer as it is.
   StudioLayer withChange(StudioChange change) {
-    final cells = {...settings.cells};
-    final clips = {for (final clip in this.clips) clip.id: clip};
-    final sounds = {...this.sounds, ...change.brings};
-    for (final edit in change.edits) {
-      if (edit.table.name == StudioTable.settings.name) {
-        cells.removeWhere(
-          (cell, _) =>
-              edit.writes(StudioTable.settings, [cell.key, cell.setting.name]),
-        );
-        if (edit.row != null) {
-          if (StudioChange._cellOf(edit.key) case final cell?) {
-            cells[cell] = StudioChange._valueOf(edit.row)!;
-          }
-        }
-        continue;
-      }
-      if (edit.table.name != StudioTable.clips.name || !edit.isRow) continue;
-      final id = "${edit.key.first}";
-      final row = edit.onto(clips[id]?.toRow());
-      if (row == null) {
-        clips.remove(id);
-        continue;
-      }
-      try {
-        clips[id] = StudioClip.ofRow(row, sounds);
-      } on FormatException {
-        continue;
-      }
+    try {
+      return StudioRows.ofLayer(this).apply(change).rows.layer;
+    } on FormatException {
+      return this;
     }
-    return StudioLayer(Overrides(cells), [
-      for (final id in clips.keys.sorted()) clips[id]!,
-    ]);
   }
 }
 
@@ -443,7 +365,7 @@ extension StudioChangeOutside on StudioChange {
   /// The edits of this change that [other] does not write, and the
   /// conflicts it does not keep: what else changed when [other] was
   /// written.
-  StudioChange outside(StudioChange other) => StudioChange.of(
+  StudioChange outside(StudioChange other) => StudioChange(
     [
       for (final edit in edits)
         if (!other.edits.any((written) => written.writes(edit.table, edit.key)))

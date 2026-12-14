@@ -332,7 +332,7 @@ void main() {
       sound: tick,
     );
     StudioStore.create(at("theirs.db"))
-      ..apply(StudioChange(clips: {clip.id: clip}))
+      ..apply(StudioChange([RowEdit.clip(clip.id, clip)]))
       ..close();
 
     expect(merge(), isEmpty, reason: "the two sides changed different rows");
@@ -480,15 +480,30 @@ void main() {
         if (File(at(side)).existsSync()) File(at(side)).deleteSync();
       }
       StudioStore.create(at("base.db"))
-        ..apply(StudioChange(cells: base))
+        ..apply(
+          StudioChange([
+            for (final MapEntry(key: cell, :value) in base.entries)
+              RowEdit.cell(cell, value),
+          ]),
+        )
         ..close();
       File(at("base.db")).copySync(at("ours.db"));
       File(at("base.db")).copySync(at("theirs.db"));
       StudioStore.open(at("ours.db"))
-        ..apply(StudioChange(cells: ours))
+        ..apply(
+          StudioChange([
+            for (final MapEntry(key: cell, :value) in ours.entries)
+              RowEdit.cell(cell, value),
+          ]),
+        )
         ..close();
       StudioStore.open(at("theirs.db"))
-        ..apply(StudioChange(cells: theirs))
+        ..apply(
+          StudioChange([
+            for (final MapEntry(key: cell, :value) in theirs.entries)
+              RowEdit.cell(cell, value),
+          ]),
+        )
         ..close();
     }
 
@@ -554,11 +569,11 @@ void main() {
         reason: "git diff should show the conflicts and the settings",
       );
 
-      store.apply(StudioChange(cells: {hold("S/1"): 1200.ms}));
+      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1200.ms)]));
       expect(store.conflicts.map((conflict) => conflict.key.first), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
-      store.apply(StudioChange(unsetKeys: {"S/2"}));
+      store.apply(StudioChange([RowEdit.unset("S/2")]));
       expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
     });
 
@@ -619,7 +634,10 @@ void main() {
       final file = p.join(repo.path, StudioStore.file);
       StudioStore.create(file)
         ..apply(
-          StudioChange(cells: {hold("S/1"): 1000.ms, hold("S/2"): 2000.ms}),
+          StudioChange([
+            RowEdit.cell(hold("S/1"), 1000.ms),
+            RowEdit.cell(hold("S/2"), 2000.ms),
+          ]),
         )
         ..close();
       git(["add", "."]);
@@ -627,13 +645,16 @@ void main() {
       git(["checkout", "-qb", "theirs"]);
       StudioStore.open(file)
         ..apply(
-          StudioChange(cells: {hold("S/1"): 1200.ms, hold("S/2"): 2200.ms}),
+          StudioChange([
+            RowEdit.cell(hold("S/1"), 1200.ms),
+            RowEdit.cell(hold("S/2"), 2200.ms),
+          ]),
         )
         ..close();
       git(["commit", "-qam", "theirs"]);
       git(["checkout", "-q", "main"]);
       StudioStore.open(file)
-        ..apply(StudioChange(cells: {hold("S/1"): 1100.ms}))
+        ..apply(StudioChange([RowEdit.cell(hold("S/1"), 1100.ms)]))
         ..close();
       git(["commit", "-qam", "ours"]);
 

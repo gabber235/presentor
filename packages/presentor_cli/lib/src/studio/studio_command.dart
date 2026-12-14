@@ -104,7 +104,12 @@ Map<StudioCell, Object> studioSet(
   }
   final store = StudioStore.create(db);
   try {
-    store.apply(StudioChange(cells: values));
+    store.apply(
+      StudioChange([
+        for (final MapEntry(key: cell, :value) in values.entries)
+          RowEdit.cell(cell, value),
+      ]),
+    );
   } finally {
     store.close();
   }
@@ -123,16 +128,12 @@ int studioUnset(String db, List<(String, StudioSetting?)> cells) {
   try {
     return store
         .apply(
-          StudioChange(
-            cells: {
-              for (final (key, setting) in cells)
-                if (setting != null) setting.on(key): null,
-            },
-            unsetKeys: {
-              for (final (key, setting) in cells)
-                if (setting == null) key,
-            },
-          ),
+          StudioChange([
+            for (final (key, setting) in cells)
+              if (setting != null) RowEdit.cell(setting.on(key), null),
+            for (final (key, setting) in cells)
+              if (setting == null) RowEdit.unset(key),
+          ]),
         )
         .rows;
   } finally {
@@ -616,7 +617,7 @@ extension on _StudioCommand {
       checkClipKey(keys, clip);
       replaced = clips[clip.id];
       return StudioChange(
-        clips: {clip.id: clip},
+        [RowEdit.clip(clip.id, clip)],
         audio: {clip.sound.hash: source.path},
       );
     });
@@ -689,16 +690,14 @@ extension on _StudioCommand {
           checkClipKey(keys, clip);
         }
       }
-      return StudioChange(
-        clips: {
-          for (final id in removing) id: null,
-          for (final clip in changed.values) clip.id: clip,
-        },
-        clipFields: {
-          for (final clip in changed.values)
-            if (clips.containsKey(clip.id)) clip.id: fields[clip.id]!,
-        },
-      );
+      return StudioChange([
+        for (final id in removing) RowEdit.clip(id, null),
+        for (final clip in changed.values)
+          if (clips.containsKey(clip.id))
+            RowEdit.clipFields(clip, fields[clip.id]!)
+          else
+            RowEdit.clip(clip.id, clip),
+      ]);
     });
     if (!written) return;
     for (final clip in changed.values) {
@@ -718,7 +717,7 @@ extension on _StudioCommand {
     late StudioClip clip;
     final written = _update(talk, (held) {
       clip = parseClipPut(clipId, words, held.sounds);
-      return StudioChange(clips: {clip.id: clip});
+      return StudioChange([RowEdit.clip(clip.id, clip)]);
     });
     if (!written) return;
     stdout.writeln("Wrote the ${_describe(clip)}.");
@@ -759,7 +758,7 @@ extension on _StudioCommand {
     final store = _writable(talk);
     try {
       store.apply(
-        StudioChange(clips: {for (final clipId in ids) clipId: null}),
+        StudioChange([for (final clipId in ids) RowEdit.clip(clipId, null)]),
       );
     } finally {
       store.close();
@@ -783,7 +782,11 @@ extension on _StudioCommand {
     final store = _writable(talk);
     final List<StudioSound> pruned;
     try {
-      pruned = store.apply(store.pruning).undo.sounds.values.nonNulls.toList();
+      pruned = [
+        for (final row
+            in store.apply(store.pruning).undo.putsInto(StudioTable.sounds))
+          StudioSound.ofRow(row),
+      ];
     } finally {
       store.close();
     }
@@ -819,7 +822,10 @@ extension on _StudioCommand {
     final store = _writable(talk);
     try {
       final applied = store.apply(
-        StudioChange(keptConflicts: [(table: table, row: row, column: column)]),
+        StudioChange(
+          [],
+          keptConflicts: [(table: table, row: row, column: column)],
+        ),
       );
       if (applied.skipped.keptConflicts.isNotEmpty) {
         _refuse(FormatException("No conflict on $table $key ${column ?? ""}"));

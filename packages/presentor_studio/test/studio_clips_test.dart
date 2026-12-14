@@ -69,11 +69,9 @@ void main() {
     final store = StudioStore.create(path);
     addTearDown(store.close);
     store.apply(
-      StudioChange(
-        clips: {
-          for (final clip in [_voice, _tick]) clip.id: clip,
-        },
-      ),
+      StudioChange([
+        for (final clip in [_voice, _tick]) RowEdit.clip(clip.id, clip),
+      ]),
     );
     return store;
   }
@@ -217,7 +215,9 @@ void main() {
     );
 
     store.apply(
-      StudioChange(cells: {StudioSetting.hold.on("Launch/intro"): 5.seconds}),
+      StudioChange([
+        RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 5.seconds),
+      ]),
     );
     expect(
       store.overrides.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
@@ -225,7 +225,7 @@ void main() {
       reason: "a hold set for the stage should win over its voice clip",
     );
 
-    store.apply(StudioChange(clips: {"Launch/intro": null}));
+    store.apply(StudioChange([RowEdit.clip("Launch/intro", null)]));
     expect(store.clips, [
       _tick,
     ], reason: "a removed clip should be gone from the file");
@@ -237,21 +237,32 @@ void main() {
   });
 
   test("sounds only grow, and a prune removes those no clip plays", () {
-    final store = filled()..apply(StudioChange(clips: {"Launch/intro": null}));
+    final store = filled()
+      ..apply(StudioChange([RowEdit.clip("Launch/intro", null)]));
 
     expect(store.unplayed, [
       _intro,
     ], reason: "the sound of the removed voice should be named as unplayed");
-    expect(store.apply(store.pruning).undo.sounds.values.nonNulls, [
-      _intro,
-    ], reason: "a prune should remove and name every sound no clip plays");
+    expect(
+      [
+        for (final row
+            in store.apply(store.pruning).undo.putsInto(StudioTable.sounds))
+          StudioSound.ofRow(row),
+      ],
+      [_intro],
+      reason: "a prune should remove and name every sound no clip plays",
+    );
     expect(
       [...store.sounds.values, "|", ...store.unplayed],
       [_tickSound, "|"],
       reason: "after a prune only the played sounds should be left",
     );
     expect(
-      store.apply(store.pruning).undo.sounds.values.nonNulls,
+      [
+        for (final row
+            in store.apply(store.pruning).undo.putsInto(StudioTable.sounds))
+          StudioSound.ofRow(row),
+      ],
       isEmpty,
       reason: "a second prune should find nothing to remove",
     );
@@ -260,7 +271,7 @@ void main() {
   test("sounds by content: one audio placed twice is one sound", () {
     final store = filled();
     final tock = _tick.copyWith(id: "tock", key: "Launch/intro");
-    store.apply(StudioChange(clips: {tock.id: tock}));
+    store.apply(StudioChange([RowEdit.clip(tock.id, tock)]));
 
     expect(
       store.sounds.keys,
@@ -268,7 +279,9 @@ void main() {
       reason: "one audio placed twice should be one sound, by its hash",
     );
     final other = _sound("other", 1.seconds);
-    store.apply(StudioChange(clips: {"tick": _tick.copyWith(sound: other)}));
+    store.apply(
+      StudioChange([RowEdit.clip("tick", _tick.copyWith(sound: other))]),
+    );
     expect(
       store.sounds[other.hash],
       other,
@@ -281,18 +294,12 @@ void main() {
     final take2 = _sound("take2", 2.seconds);
 
     store.apply(
-      StudioChange(
-        clips: {
-          for (final clip in [
-            StudioClip(
-              track: ClipTrack.voice,
-              key: "Launch/intro",
-              sound: take2,
-            ),
-          ])
-            clip.id: clip,
-        },
-      ),
+      StudioChange([
+        for (final clip in [
+          StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: take2),
+        ])
+          RowEdit.clip(clip.id, clip),
+      ]),
     );
 
     expect(
@@ -316,7 +323,7 @@ void main() {
     final changes = other.changes(every: 5.ms);
     final next = changes.first;
 
-    store.apply(StudioChange(clips: {_voice.id: _voice}));
+    store.apply(StudioChange([RowEdit.clip(_voice.id, _voice)]));
 
     final played = await next.timeout(2.seconds);
     expect(
@@ -333,11 +340,10 @@ void main() {
     final next = other.changes(every: 5.ms).first;
 
     store.apply(
-      StudioChange(
-        clips: {
-          for (final clip in [_tick.copyWith(gain: -9)]) clip.id: clip,
-        },
-      ),
+      StudioChange([
+        for (final clip in [_tick.copyWith(gain: -9)])
+          RowEdit.clip(clip.id, clip),
+      ]),
     );
 
     final layer = await next.timeout(
@@ -403,12 +409,9 @@ void main() {
     store
       ..refresh()
       ..apply(
-        StudioChange(
-          clips: {"tick": _tick.copyWith(gain: -6)},
-          clipFields: {
-            "tick": {ClipField.gain},
-          },
-        ),
+        StudioChange([
+          RowEdit.clipFields(_tick.copyWith(gain: -6), {ClipField.gain}),
+        ]),
       );
 
     expect(
@@ -416,14 +419,14 @@ void main() {
       [ClipField.offset.columnName],
       reason: "only the conflict on the gain written should be resolved",
     );
-    store.apply(StudioChange(clips: {"tick": null}));
+    store.apply(StudioChange([RowEdit.clip("tick", null)]));
     expect(
       store.conflicts,
       isEmpty,
       reason: "removing a clip resolves every conflict on it",
     );
     expect(
-      store.apply(StudioChange(clips: {"tick": null})).rows,
+      store.apply(StudioChange([RowEdit.clip("tick", null)])).rows,
       0,
       reason: "removing a clip that is gone again changes nothing",
     );
@@ -452,6 +455,7 @@ void main() {
       store
           .apply(
             StudioChange(
+              [],
               keptConflicts: [
                 (
                   table: conflict.table,
