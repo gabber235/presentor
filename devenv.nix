@@ -35,6 +35,8 @@ in
     pkgs.gh # `goldens`
     pkgs.jq # `tests` lists the workspace with it
     pkgs.libwebp # the README banner's looping webp files
+    pkgs.ffmpeg # the studio's voice and sound clips, and a film's audio
+    pkgs.git-lfs # the setup of a talks folder's audio, which the command line tests
   ]
   ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
     pkgs.cocoapods # the macOS build's plugins
