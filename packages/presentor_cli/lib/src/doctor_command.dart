@@ -539,9 +539,9 @@ DoctorFinding audioLfsFinding(String root) {
     DoctorLevel.problem,
     "Missing: ${missing.join("; ")}.",
     installed
-        ? "Run presentor setup sync: it writes the line, and runs git lfs "
-              "install --local for the filter and the push hook, which every "
-              "clone needs once."
+        ? "Run presentor setup sync: it writes the line and the git-lfs "
+              "filter, and runs git lfs install --local for the push hook, "
+              "which every clone needs once."
         : "Install git-lfs (https://git-lfs.com), then run presentor setup "
               "sync.",
   );
