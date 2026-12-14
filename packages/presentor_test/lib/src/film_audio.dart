@@ -1,4 +1,5 @@
 import "dart:io";
+import "dart:math";
 
 import "package:presentor/presentor.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -92,6 +93,14 @@ typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 /// and a stereo sound keeps its sides.
 const _toStereo = "pan=stereo|FL=FL+FC|FR=FR+FC";
 
+/// The filter that keeps the whole mix under [StudioSound.peakCeiling], as
+/// the studio's limiter does: it only lowers the moments sounds that play
+/// together would go over it, with no gain of its own, and keeps them on
+/// their sample.
+final _limit =
+    "alimiter=limit=${pow(10, StudioSound.peakCeiling / 20)}:level=false:"
+    "latency=true";
+
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
 /// with the audio files of [folders], the talk's folder and the folder's
 /// sound library ([AudioFolders.pathOf]), and writes the film with its
@@ -104,8 +113,9 @@ const _toStereo = "pan=stereo|FL=FL+FC|FR=FR+FC";
 /// where the later one starts. The audio lasts as long as the video:
 /// silence fills it, and a sound that starts before the film or ends after
 /// it is cut there, which the cuts returned say, as they say a sound that
-/// lies wholly outside the film and is never heard. The video stream is
-/// copied as it is.
+/// lies wholly outside the film and is never heard. The whole mix is
+/// limited to [StudioSound.peakCeiling], so sounds that play together never
+/// clip. The video stream is copied as it is.
 ///
 /// Throws a [StateError] with what ffmpeg said when it fails, and a
 /// [FileSystemException] for an audio file that is not there.
@@ -177,7 +187,7 @@ Future<List<FilmCut>> mixFilm(
     "anullsrc=r=$rate:cl=stereo,atrim=end=${_seconds(length)}[silence]",
     "[silence]${mixed.map((label) => "[$label]").join()}"
         "amix=inputs=${mixed.length + 1}:normalize=0:duration=first,"
-        "atrim=end=${_seconds(length)}[a]",
+        "$_limit,atrim=end=${_seconds(length)}[a]",
   ];
   final lossless = film.path.toLowerCase().endsWith(".mkv");
   final extension = film.path.substring(film.path.lastIndexOf("."));
