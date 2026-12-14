@@ -1,7 +1,8 @@
 // The files of the launcher's native runner that differ from what
 // `flutter create` makes, copied from apps/launcher of the Presentor
 // repository: the engine starts without a window so Dart opens every
-// window, and the macOS app may write rehearsals and handouts.
+// window, the macOS app may write rehearsals and handouts, and it may
+// record a voice take with the microphone.
 
 /// The runner files `presentor create` writes over the ones `flutter
 /// create` made, by their path in the launcher.
@@ -430,6 +431,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 	<!-- Debug builds record rehearsals in the talk folders. -->
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<key>com.apple.security.files.downloads.read-write</key>
 	<true/>
 	<key>com.apple.security.network.client</key>
@@ -441,6 +444,43 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 </dict>
 </plist>
 ''',
+  "macos/Runner/Info.plist": r'''
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Managed by Presentor: presentor create wrote this file so the studio can record a voice take with the microphone. See the README at the root of the talks folder. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIconFile</key>
+	<string></string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>$(PRODUCT_COPYRIGHT)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The studio records a voice take for a stage of the talk.</string>
+	<key>NSMainNibFile</key>
+	<string>MainMenu</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>
+''',
   "macos/Runner/Release.entitlements": '''
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Managed by Presentor: presentor create wrote this file so the presenter view can open a window of its own. See the README at the root of the talks folder. -->
@@ -449,6 +489,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<key>com.apple.security.files.downloads.read-write</key>
 	<true/>
 	<key>com.apple.security.network.client</key>
@@ -456,4 +498,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 </dict>
 </plist>
 ''',
+};
+
+/// The sha256 of the runner files `flutter create` makes, by their path in
+/// the launcher, for the files of [runnerFiles] Presentor started to manage
+/// later: a file that still holds Flutter's own counts as untouched, so an
+/// upgrade replaces it instead of asking for a merge.
+const stockRunnerFiles = <String, String>{
+  "macos/Runner/Info.plist":
+      "f253e89c512b3a9a81bc5cdd7a14bf932470f835f261654a808ea4549cd94aad",
 };

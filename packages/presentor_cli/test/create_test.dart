@@ -407,6 +407,40 @@ void main() {
     }
   });
 
+  test("the launcher may record a voice take with the microphone", () {
+    const plist = "macos/Runner/Info.plist";
+    expect(
+      runnerFiles[plist],
+      contains("<key>NSMicrophoneUsageDescription</key>"),
+      reason: "macOS asks for the microphone with the reason the plist gives",
+    );
+    for (final entitlements in [
+      "macos/Runner/DebugProfile.entitlements",
+      "macos/Runner/Release.entitlements",
+    ]) {
+      expect(
+        runnerFiles[entitlements],
+        contains("<key>com.apple.security.device.audio-input</key>"),
+        reason: "$entitlements lets a hardened app use the microphone",
+      );
+    }
+    final root = Directory.systemTemp.createTempSync("stock_plist");
+    addTearDown(() => root.deleteSync(recursive: true));
+    final path = "${FolderTemplate.launcherFolder}/$plist";
+    File("${root.path}/$path")
+      ..createSync(recursive: true)
+      ..writeAsStringSync(_stockInfoPlist);
+    final change = planRunnerFiles(
+      root.path,
+      ManagedState(),
+    ).firstWhere((change) => change.path == path);
+    expect(
+      change.outcome,
+      ManagedOutcome.replaced,
+      reason: "the Info.plist flutter create makes is replaced on an upgrade",
+    );
+  });
+
   test("runner files match the launcher of this repository", () {
     final launcher = Directory("../../apps/launcher");
     if (!launcher.existsSync()) {
@@ -433,3 +467,39 @@ final _noteLines = RegExp(
 );
 
 bool _isNote(String line) => _noteLines.hasMatch(line);
+
+/// The macOS Info.plist `flutter create` makes.
+const _stockInfoPlist = r"""
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIconFile</key>
+	<string></string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>$(PRODUCT_COPYRIGHT)</string>
+	<key>NSMainNibFile</key>
+	<string>MainMenu</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>
+""";
