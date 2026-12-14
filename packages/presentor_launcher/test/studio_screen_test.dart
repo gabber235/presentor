@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:math";
+import "dart:ui" show AppExitResponse;
 
 import "package:crypto/crypto.dart";
 import "package:flutter/foundation.dart";
@@ -1048,6 +1049,40 @@ void main() {
     );
   });
 
+  testWidgets("an outside change an own nudge reads first gets its toast", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+
+    StudioStore.create(talk.db)
+      ..apply(
+        StudioChange(cells: {StudioSetting.hold.on("Launch/intro"): 4.seconds}),
+      )
+      ..close();
+    final outside = talk.snapshot();
+    await tester.sendKeyEvent(LogicalKeyboardKey.period);
+    await tester.pump();
+    talk.layer.value = outside;
+    await tester.pump();
+
+    expect(
+      studio.layer.settings.cells[StudioSetting.hold.on("Launch/intro")],
+      4.seconds,
+      reason: "the outside change should show",
+    );
+    expect(
+      studio.toast,
+      contains("hold of Launch/intro"),
+      reason:
+          "an outside change should get its toast also when an own "
+          "write read it before the follower brought it",
+    );
+  });
+
   testWidgets("a take survives a write that fails", (tester) async {
     final studio = await recordOrbit(tester);
     studio.setLength(_drift, 300.ms);
@@ -1116,6 +1151,32 @@ void main() {
       ),
       hasLength(1),
       reason: "the take should be kept when the app goes away",
+    );
+    expect(
+      talk.takes(),
+      isEmpty,
+      reason: "the kept take should leave no file behind",
+    );
+  });
+
+  testWidgets("quitting the app while recording keeps the take", (
+    tester,
+  ) async {
+    await recordOrbit(tester);
+
+    late final AppExitResponse response;
+    await tester.runAsync(
+      () async => response = await tester.binding.handleRequestAppExit(),
+    );
+    await tester.pump(10.ms);
+
+    expect(response, AppExitResponse.exit, reason: "the app should still quit");
+    expect(
+      talk.read().clips.where(
+        (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+      ),
+      hasLength(1),
+      reason: "the take should be the stage's voice before the app quits",
     );
     expect(
       talk.takes(),

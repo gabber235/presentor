@@ -704,7 +704,9 @@ still holds what the edit wrote; what another process changed since stays,
 and a toast names what was skipped. An undo that cannot be written keeps
 its place. What the file gives comes with the write it was read at, so the
 late echo of the studio's own edit, such as while a nudge key repeats, is
-never shown as another process's change. The studio plays its clips live with
+never shown as another process's change, and a change another process
+made just before a studio edit, which that edit reads with it, still gets
+its toast. The studio plays its clips live with
 flutter_soloud on the mix plan a film's ffmpeg mix follows (`ClipMix`):
 each clip of a play starts on its own sample, from its cut, at its gain,
 and music fades out as the film fades it, from as loud as it is where the
@@ -718,8 +720,8 @@ The take is a WAV, measured in Dart, added as a sound by its content into
 the talk's `audio` folder, as `clip add` does, and placed as the stage's
 voice; a stage that has a voice asks before the take replaces it, and
 undo brings the old voice back (its sound stays until a prune). Closing
-the studio while it records (S, its button, leaving the talk, or the app
-going away) keeps the take as the stage's voice and turns the microphone
+the studio while it records (S, its button, leaving the talk, quitting the
+app, or the app going away) keeps the take as the stage's voice and turns the microphone
 off; the studio opens its audio and microphone on S and lets go of them
 only after that. A take that cannot be written, such as while a checkout
 replaces `studio.db`, stays in the talk's `build/studio_takes`, and the

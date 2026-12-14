@@ -513,7 +513,9 @@ class StudioController extends ChangeNotifier {
     }
     _version = applied.version;
     _error = null;
+    final outside = _layer.changeTo(applied.layer).outside(change);
     _show(applied.layer);
+    if (!outside.isEmpty) _say(describeChange(outside));
     if (doing != null && !applied.skipped.isEmpty) {
       _say(
         "$doing skipped ${describeChange(applied.skipped)}: "
