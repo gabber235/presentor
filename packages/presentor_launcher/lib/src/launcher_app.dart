@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
@@ -14,6 +15,7 @@ class LauncherApp extends StatefulWidget {
     required this.talks,
     this.themeMemory = const ThemeModeMemory.userFile(),
     this.talksFolder,
+    this.studio = const {},
     super.key,
   });
 
@@ -27,6 +29,11 @@ class LauncherApp extends StatefulWidget {
   /// The root of the talks folder, where the style picker saves the folder
   /// style. See [DeckPicker.talksFolder].
   final String? talksFolder;
+
+  /// The studio settings of each talk that has them live, such as from
+  /// its studio file ([followStudios]): a started talk plays them over its
+  /// own overrides, and plays again from where it is when they change.
+  final Map<Deck, ValueListenable<Overrides>> studio;
 
   @override
   State<LauncherApp> createState() => _LauncherAppState();
@@ -80,12 +87,25 @@ class _LauncherAppState extends State<LauncherApp> {
               },
               child: KeyedSubtree(
                 key: ObjectKey(started),
-                child: Builder(
-                  builder: (context) =>
-                      started.deck.build(context, start: started.position),
-                ),
+                child: _presented(started),
               ),
             ),
+    );
+  }
+
+  Widget _presented(DeckSelection started) {
+    final deck = started.deck;
+    final studio = widget.studio[deck];
+    if (studio == null) {
+      return Builder(
+        builder: (context) => deck.build(context, start: started.position),
+      );
+    }
+    return ValueListenableBuilder(
+      valueListenable: studio,
+      builder: (context, overrides, _) => deck
+          .copyWith(overrides: deck.overrides.merge(overrides))
+          .build(context, start: started.position),
     );
   }
 }

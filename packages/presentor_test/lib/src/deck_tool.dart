@@ -11,6 +11,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/moment.dart";
@@ -47,13 +48,17 @@ void runDeckTool(Map<String, Deck> decks) {
           'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
         ));
     final out = Directory(request.out!)..createSync(recursive: true);
-    final studio = _studioOf(request);
+    final studio = switch (request.studioFile) {
+      final path? => readStudioOverrides(path),
+      null => Overrides.none,
+    };
     final report = await _DeckTool(
       tester,
       deck.copyWith(overrides: deck.overrides.merge(studio)),
       request,
       out,
-      studio,
+      code: deck.overrides,
+      studio: studio,
     ).run();
     File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
     File("${out.path}/report.json").writeAsStringSync(
@@ -81,31 +86,38 @@ class _Report {
   final Map<String, Object?> json;
 }
 
-/// The studio timings [request] carries, as overrides.
-Overrides _studioOf(DeckRequest request) {
-  Map<String, Duration> times(String table) => {
-    for (final MapEntry(:key, :value)
-        in (request.studio[table] ?? const <String, int>{}).entries)
-      key: Duration(milliseconds: value),
-  };
-  return Overrides(
-    holds: times("holds"),
-    beats: times("beats"),
-    marks: times("marks"),
-  );
+/// The settings of the studio file at [path] as overrides, read once
+/// without writing it; none when there is no whole file there.
+Overrides readStudioOverrides(String path) {
+  final store = StudioStore.open(path);
+  try {
+    return store.overrides;
+  } finally {
+    store.close();
+  }
 }
 
 class _DeckTool {
-  _DeckTool(this.tester, this.deck, this.request, this.out, this.studio);
+  _DeckTool(
+    this.tester,
+    this.deck,
+    this.request,
+    this.out, {
+    required this.code,
+    required this.studio,
+  });
 
   final WidgetTester tester;
 
-  /// The deck, with the [studio] timings over its own overrides.
+  /// The deck, with the [studio] settings over its own overrides.
   final Deck deck;
   final DeckRequest request;
   final Directory out;
 
-  /// The timings of the talk's studio file.
+  /// The deck's own overrides, from its code.
+  final Overrides code;
+
+  /// The settings of the talk's studio file, as overrides.
   final Overrides studio;
 
   late final List<int> _slides = switch (request.slides) {
@@ -165,8 +177,8 @@ class _DeckTool {
 
   void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
 
-  /// Adds a warning for every entry of the overrides the deck is shown
-  /// with that nothing reaches ([Overrides.unreachedIn]): a hold, beat or
+  /// Adds a warning for every entry of the deck's own overrides (the
+  /// studio's are the timeline's to report, once) that nothing reaches ([Overrides.unreachedIn]): a hold, beat or
   /// mark key no stage, beat or mark of the play has, such as a misspelled
   /// one, and a knob of the request that no slide shown read, where the
   /// command shows slides. A knob that no slide reads does not look like a
@@ -184,9 +196,9 @@ class _DeckTool {
     }
     final found = Overrides(
       knobs: request.knobs,
-      beats: deck.overrides.beats,
-      marks: deck.overrides.marks,
-      holds: deck.overrides.holds,
+      beats: code.beats,
+      marks: code.marks,
+      holds: code.holds,
     ).unreachedIn(_play, knobsRead: _knowsKnobs ? _knobsRead : null);
     if (found.isEmpty) return report;
     final read = _knobsRead.isEmpty ? "none" : _knobsRead.join(", ");

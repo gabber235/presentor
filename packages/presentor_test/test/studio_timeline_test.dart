@@ -60,7 +60,7 @@ void main() {
     Playthrough(
       _slides,
       overrides: code.merge(studio),
-      pacing: const StagePacing.afterRest(Duration(seconds: 1)),
+      pacing: StagePacing.afterRest(1.seconds),
     ),
     studio: studio,
   );

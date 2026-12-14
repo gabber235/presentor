@@ -14,3 +14,4 @@ library;
 
 export "src/launcher_app.dart" show LauncherApp;
 export "src/run_launcher.dart";
+export "src/studio_live.dart";
