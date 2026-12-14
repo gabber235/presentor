@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
+import "package:presentor_studio/src/clip_field.dart";
 import "package:presentor_studio/src/file_identity.dart";
 import "package:presentor_studio/src/studio_file_exception.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -14,9 +15,12 @@ import "package:sqlite3/sqlite3.dart";
 /// The file holds one table of settings, `settings (key, setting, value)`:
 /// the cells of the [Overrides] a deck plays with over its code, one row
 /// per key and [StudioSetting], such as `Launch/liftoff`, `hold`, `6000`,
-/// each value as its setting stores it ([StudioValue.store]). Its
-/// `conflicts (key, setting, base, ours, theirs)` table holds what a git
-/// merge could not merge, until a write of that cell resolves it.
+/// each value as its setting stores it ([StudioValue.store]). Its `clips`
+/// table holds the clips of audio that play with a key ([StudioClip]), one
+/// row per clip by its id. Its `conflicts (key, setting, base, ours,
+/// theirs)` table holds what a git merge could not merge, until a write of
+/// that cell resolves it: a setting by its key and name, a value of a clip
+/// by its id and `clips.<column>` ([ClipField]).
 ///
 /// The file is plain SQLite with a rollback journal, never a write ahead
 /// log, so the one file holds every committed row, as git needs it. Every
@@ -117,7 +121,7 @@ class StudioStore {
   static const file = "studio.db";
 
   /// The version of the schema this store makes and reads.
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   /// How long a connection to a studio file waits for another writer
   /// before it fails, here and in the git merge driver and clean filter.
@@ -134,6 +138,9 @@ class StudioStore {
 
   /// The table of settings, `(key, setting) -> value`.
   static const settingsTable = "settings";
+
+  /// The table of clips, one row per [StudioClip] by its id.
+  static const clipsTable = "clips";
 
   /// The table of the cells a git merge left in conflict,
   /// `(key, setting) -> base, ours, theirs`, each null where that side has
@@ -152,6 +159,13 @@ class StudioStore {
       "CREATE TABLE IF NOT EXISTS $settingsTable (key TEXT NOT NULL, "
           "setting TEXT NOT NULL, value NOT NULL, PRIMARY KEY (key, setting))",
       conflictsSchema,
+    ],
+    [
+      "CREATE TABLE IF NOT EXISTS $clipsTable (id TEXT NOT NULL PRIMARY KEY, "
+          "track TEXT NOT NULL, file TEXT NOT NULL, key TEXT NOT NULL, "
+          "offset_ms INTEGER NOT NULL DEFAULT 0, "
+          "trim_in_ms INTEGER NOT NULL DEFAULT 0, trim_out_ms INTEGER, "
+          "gain_db REAL NOT NULL DEFAULT 0, length_ms INTEGER NOT NULL)",
     ],
   ];
 
@@ -172,10 +186,18 @@ class StudioStore {
   _Read _state = _Read.none;
   final _watchers = <Timer>{};
 
-  /// Every setting in the file as last read, as the overrides a deck plays
-  /// with over its own. A row of a setting this Presentor does not know is
-  /// left out.
+  /// What a deck plays with over its own overrides, as the file was last
+  /// read: its [settings], with a hold for every stage that has a voice
+  /// clip and no hold set ([VoiceHolds.withVoiceHolds]).
   Overrides get overrides => _state.overrides;
+
+  /// Every setting in the file as last read. A row of a setting this
+  /// Presentor does not know is left out.
+  Overrides get settings => _state.settings;
+
+  /// Every clip in the file as last read, by id. A row that reads as no
+  /// clip, such as one a merge left marked, is left out.
+  List<StudioClip> get clips => _state.clips;
 
   /// Why the store could not read the file at [path] the last time it
   /// tried, or null when it could, or no whole file was there.
@@ -349,6 +371,11 @@ class StudioStore {
       if (setting == null || value == null) continue;
       settings[setting.on(row["key"] as String)] = value;
     }
+    final clips = [
+      if (_hasTable(db, clipsTable))
+        for (final row in db.select("SELECT * FROM $clipsTable ORDER BY id"))
+          ?_clipOf(row),
+    ];
     final conflicts = [
       for (final row in db.select(
         "SELECT key, setting, base, ours, theirs FROM $conflictsTable "
@@ -362,7 +389,20 @@ class StudioStore {
           theirs: row["theirs"],
         ),
     ];
-    return _Read(settings, conflicts);
+    return _Read(settings, clips, conflicts);
+  }
+
+  static bool _hasTable(Database db, String name) => db.select(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [name],
+  ).isNotEmpty;
+
+  static StudioClip? _clipOf(Row row) {
+    try {
+      return clipOfRow(row);
+    } on Object {
+      return null;
+    }
   }
 
   void _read() {
@@ -429,6 +469,51 @@ class StudioStore {
     return removed;
   });
 
+  /// Writes each of [clips] in one transaction, in place of the clip of its
+  /// id, and resolves the conflicts a merge left on its [fields], or on
+  /// every field when not given, and on the clip as a whole. Returns how
+  /// many rows changed.
+  int putClips(Iterable<StudioClip> clips, {Set<ClipField>? fields}) =>
+      _write((db) {
+        var changed = 0;
+        final slots = List.filled(clipColumns.length, "?").join(", ");
+        for (final clip in clips) {
+          db.execute(
+            "INSERT OR REPLACE INTO $clipsTable (${clipColumns.join(", ")}) "
+            "VALUES ($slots)",
+            rowOfClip(clip),
+          );
+          changed += db.updatedRows;
+          final resolved = [
+            clipsTable,
+            for (final field in fields ?? ClipField.values.toSet())
+              "$clipsTable.${field.column}",
+          ];
+          db.execute(
+            "DELETE FROM $conflictsTable WHERE key = ? AND setting IN "
+            "(${List.filled(resolved.length, "?").join(", ")})",
+            [clip.id, ...resolved],
+          );
+        }
+        return changed;
+      });
+
+  /// Removes the clips of [ids] and every conflict a merge left on them, in
+  /// one transaction; returns how many it removed.
+  int removeClips(Iterable<String> ids) => _write((db) {
+    var removed = 0;
+    for (final id in ids) {
+      db.execute("DELETE FROM $clipsTable WHERE id = ?", [id]);
+      removed += db.updatedRows;
+      db.execute(
+        "DELETE FROM $conflictsTable WHERE key = ? AND "
+        "(setting = ? OR setting LIKE ?)",
+        [id, clipsTable, "$clipsTable.%"],
+      );
+    }
+    return removed;
+  });
+
   /// Runs [change] in one write transaction on the file as it is now, and
   /// returns what it returns. A file replaced since the last look is opened
   /// first, and one being replaced is waited for ([replaceWait]); one
@@ -477,7 +562,7 @@ class StudioStore {
   static const _readonlyMoved = 1032;
 
   /// Looks once whether the file was written or replaced since it was last
-  /// read, and reads it again if so; returns whether [overrides] or
+  /// read, and reads it again if so; returns whether [settings], [clips] or
   /// [conflicts] changed.
   ///
   /// While no whole file is at [path], such as halfway through a git
@@ -593,25 +678,33 @@ class StudioConflict {
       "StudioConflict($key $setting: base $base, ours $ours, theirs $theirs)";
 }
 
-/// What a store read last: the settings as overrides, and the conflicts.
+/// What a store read last: the settings, the clips, what a deck plays
+/// with, and the conflicts.
 @immutable
 class _Read {
-  _Read(Map<StudioCell, Object> settings, this.conflicts)
-    : overrides = Overrides(settings);
+  _Read(Map<StudioCell, Object> settings, this.clips, this.conflicts)
+    : settings = Overrides(settings) {
+    overrides = this.settings.withVoiceHolds(clips);
+  }
 
-  static final none = _Read(const {}, const []);
+  static final none = _Read(const {}, const [], const []);
 
-  final Overrides overrides;
+  final Overrides settings;
+  late final Overrides overrides;
+  final List<StudioClip> clips;
   final List<StudioConflict> conflicts;
 
+  static const _clips = ListEquality<StudioClip>();
   static const _conflicts = ListEquality<StudioConflict>();
 
   @override
   bool operator ==(Object other) =>
       other is _Read &&
-      other.overrides == overrides &&
+      other.settings == settings &&
+      _clips.equals(other.clips, clips) &&
       _conflicts.equals(other.conflicts, conflicts);
 
   @override
-  int get hashCode => Object.hash(overrides, _conflicts.hash(conflicts));
+  int get hashCode =>
+      Object.hash(settings, _clips.hash(clips), _conflicts.hash(conflicts));
 }
