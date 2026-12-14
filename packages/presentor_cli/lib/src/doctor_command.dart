@@ -87,6 +87,7 @@ List<DoctorFinding> doctorFolder(
       ..._generated(folder),
     ..._managed(root),
     studioGitFinding(root),
+    audioLfsFinding(root),
     studioConflictsFinding(folder),
   ];
 }
@@ -517,6 +518,32 @@ DoctorFinding studioGitFinding(String root) {
     "Missing: ${missing.join("; ")}.",
     "Run presentor setup sync: it writes the lines and the local git "
         "config, which every clone needs once.",
+  );
+}
+
+/// Whether the talks folder at [root] keeps the audio of its talks in Git
+/// LFS ([missingAudioLfs]).
+DoctorFinding audioLfsFinding(String root) {
+  const check = "Audio in Git LFS";
+  final missing = missingAudioLfs(root);
+  if (missing.isEmpty) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.ok,
+      "the audio of every talk is stored and pushed through Git LFS",
+    );
+  }
+  final installed = !missing.contains("git-lfs: not installed");
+  return DoctorFinding(
+    check,
+    DoctorLevel.problem,
+    "Missing: ${missing.join("; ")}.",
+    installed
+        ? "Run presentor setup sync: it writes the line, and runs git lfs "
+              "install --local for the filter and the push hook, which every "
+              "clone needs once."
+        : "Install git-lfs (https://git-lfs.com), then run presentor setup "
+              "sync.",
   );
 }
 

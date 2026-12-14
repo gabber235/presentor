@@ -80,6 +80,101 @@ List<String> syncStudioGit(String root) {
   return missing;
 }
 
+/// The `.gitattributes` line that stores the audio of every talk, the
+/// files under a talk's `audio` folder, in Git LFS, also of a talk in a
+/// course folder.
+const audioAttributes = "talks/**/audio/** filter=lfs diff=lfs merge=lfs -text";
+
+/// What the talks folder at [root] lacks to keep its audio in Git LFS, one
+/// line each: the [audioAttributes] line, git-lfs itself, its filter in
+/// the git config, and the pre-push hook in the folder's hooks folder that
+/// uploads the audio a push needs. Empty when it has it all or is not in a
+/// git repository.
+List<String> missingAudioLfs(String root) {
+  if (!_inGit(root)) return const [];
+  final installed = _lfsInstalled(root);
+  return [
+    if (!_lines(root, ".gitattributes").contains(audioAttributes))
+      ".gitattributes: $audioAttributes",
+    if (!installed) "git-lfs: not installed",
+    if (installed && _anyConfig(root, "filter.lfs.process") == null)
+      "git config filter.lfs.process",
+    if (installed && !_pushesLfs(root)) "pre-push hook: git lfs pre-push",
+  ];
+}
+
+/// Writes what [missingAudioLfs] finds missing and can write: the line
+/// into `.gitattributes` at [root], after what it holds, and the filter and
+/// hooks of `git lfs install --local`, which leaves the hooks the folder
+/// has alone. Returns what it wrote; git-lfs itself it cannot install.
+List<String> syncAudioLfs(String root) {
+  final missing = missingAudioLfs(root);
+  final written = <String>[];
+  for (final line in missing) {
+    if (line.startsWith(".gitattributes")) {
+      _append(root, ".gitattributes", [audioAttributes]);
+      written.add(line);
+    }
+  }
+  final hooks = [
+    for (final line in missing)
+      if (line.startsWith("git config") || line.startsWith("pre-push")) line,
+  ];
+  if (hooks.isEmpty) return written;
+  final result = Process.runSync("git", [
+    "lfs",
+    "install",
+    "--local",
+  ], workingDirectory: root);
+  if (result.exitCode != 0) {
+    throw StateError("git lfs install failed: ${result.stderr}");
+  }
+  return [...written, ...hooks];
+}
+
+void _append(String root, String file, List<String> lines) {
+  final target = File(p.join(root, file));
+  final before = target.existsSync() ? target.readAsStringSync() : "";
+  final joint = before.isEmpty || before.endsWith("\n") ? "" : "\n";
+  target.writeAsStringSync("$before$joint${lines.join("\n")}\n");
+}
+
+bool _lfsInstalled(String root) {
+  try {
+    return Process.runSync("git", [
+          "lfs",
+          "version",
+        ], workingDirectory: root).exitCode ==
+        0;
+  } on ProcessException {
+    return false;
+  }
+}
+
+/// Whether the pre-push hook git runs in [root] (in `core.hooksPath` when
+/// set) uploads LFS files.
+bool _pushesLfs(String root) {
+  final result = Process.runSync("git", [
+    "rev-parse",
+    "--git-path",
+    "hooks",
+  ], workingDirectory: root);
+  if (result.exitCode != 0) return false;
+  final hooks = p.join(root, (result.stdout as String).trim());
+  final hook = File(p.join(hooks, "pre-push"));
+  return hook.existsSync() &&
+      hook.readAsStringSync().contains("git lfs pre-push");
+}
+
+String? _anyConfig(String root, String key) {
+  final result = Process.runSync("git", [
+    "config",
+    "--get",
+    key,
+  ], workingDirectory: root);
+  return result.exitCode == 0 ? (result.stdout as String).trim() : null;
+}
+
 bool _inGit(String root) =>
     Process.runSync("git", [
       "rev-parse",
