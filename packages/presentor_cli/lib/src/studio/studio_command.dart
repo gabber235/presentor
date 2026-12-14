@@ -211,6 +211,16 @@ Clips and sounds
   clip rm <talk> <id>...        removes clips, and the conflicts a merge
                                 left on them (also of a clip already gone);
                                 their sounds and audio stay
+  pin <talk> <key> <sound>      pins the pick of the beat of key, which hits
+                                a sound kind, to a sound of its group in the
+                                folder's library (presentor sounds), by name
+                                or hash: its audio is copied into the talk,
+                                as clip add does, and studio.db keeps a pick
+                                row keyed by the beat. clip set changes its
+                                offset, gain or muted
+  unpin <talk> <key>            leaves the pick to the library again;
+                                removes the row when it changes nothing
+                                else
   sound prune <talk>            removes the sounds no clip plays and their
                                 audio. Sounds only grow on a branch, so a
                                 merge never loses one a clip plays; prune
@@ -297,6 +307,10 @@ Future<void> runStudio(
       await command.clipPut(rest[1], rest[2], rest.skip(3).toList());
     case ("clip", >= 3) when rest.first == "rm":
       await command.clipRm(rest[1], rest.skip(2).toList());
+    case ("pin", 3):
+      await command.pin(rest[0], rest[1], rest[2]);
+    case ("unpin", 2):
+      await command.pin(rest[0], rest[1], null);
     case ("sound", 2) when rest.first == "prune":
       await command.soundPrune(rest[1]);
     case ("resolve", 3 || 4):
@@ -334,8 +348,10 @@ class _StudioCommand {
   final TalksFolder? _folder;
   final StudioTimelineRun _timeline;
 
+  Future<TalksFolder> _found() async => _folder ?? await TalksFolder.find();
+
   Future<Talk> _talk(String id) async {
-    final folder = _folder ?? await TalksFolder.find();
+    final folder = await _found();
     return folder.talk(id) ??
         (throw TalksFolderException(
           'Unknown talk "$id"; known: '
@@ -380,7 +396,7 @@ class _StudioCommand {
     try {
       cells = parseStudioSet(words);
     } on FormatException catch (error) {
-      _refuse(error);
+      refuseChange(error);
       return;
     }
     talk.upgradeStudio();
@@ -396,7 +412,7 @@ class _StudioCommand {
       }
       stdout.writeln("Wrote ${written.length} settings to ${p.relative(db)}.");
     } on FormatException catch (error) {
-      _refuse(error);
+      refuseChange(error);
     }
   }
 
@@ -437,6 +453,7 @@ class _StudioCommand {
         for (final key in keys) "$key:$setting",
     ];
     final silent = (json["unreachedClips"]! as List).cast<Map>();
+    final quiet = [...?(json["silentKinds"] as List?)?.cast<String>()];
     if (unplayed.isNotEmpty) {
       stdout
         ..writeln("No clip of $id plays these sounds, kept until a prune:")
@@ -453,6 +470,7 @@ class _StudioCommand {
     if (lost.isEmpty &&
         conflicts.isEmpty &&
         silent.isEmpty &&
+        quiet.isEmpty &&
         broken.isEmpty &&
         gone.isEmpty) {
       stdout.writeln(
@@ -505,6 +523,18 @@ class _StudioCommand {
           "${shellCommand(["presentor", "studio", "clip", "rm", id, for (final clip in silent) "${clip["id"]}"])}",
         );
     }
+    if (quiet.isNotEmpty) {
+      stderr
+        ..writeln(
+          "These sound kinds $id hits have no sounds in the library, so they "
+          "play nothing:",
+        )
+        ..writeln([for (final kind in quiet) "  $kind"].join("\n"))
+        ..writeln(
+          "Give them sounds with presentor sounds add <kind> <file> "
+          "source=.. license=.. author=.., or presentor sounds starter.",
+        );
+    }
     if (lost.isNotEmpty) {
       stderr
         ..writeln("These studio settings of $id are reached by no play:")
@@ -546,7 +576,7 @@ AppliedChange? writeStudioChange(
   try {
     applied = store.update(change, folder: folder);
   } on FormatException catch (error) {
-    _refuse(error);
+    refuseChange(error);
     return null;
   }
   said(applied).forEach(stdout.writeln);
@@ -561,7 +591,7 @@ AppliedChange? writeStudioChange(
 }
 
 /// Says [error] and that nothing was written, and exits with 64.
-void _refuse(FormatException error) {
+void refuseChange(FormatException error) {
   stderr.writeln("${error.message}\nNothing was written.");
   exitCode = 64;
 }
@@ -621,12 +651,12 @@ extension on _StudioCommand {
     try {
       addition = parseClipAdd(words);
     } on FormatException catch (error) {
-      _refuse(error);
+      refuseChange(error);
       return;
     }
     final source = File(addition.file);
     if (!source.existsSync()) {
-      _refuse(FormatException("No audio file at ${addition.file}"));
+      refuseChange(FormatException("No audio file at ${addition.file}"));
       return;
     }
     talk.upgradeStudio();
@@ -638,7 +668,7 @@ extension on _StudioCommand {
       hash = source.sha256Hex;
       measured = source.measured(name: p.basenameWithoutExtension(source.path));
     } on FormatException catch (error) {
-      _refuse(error);
+      refuseChange(error);
       return;
     }
     late StudioClip clip;
@@ -678,13 +708,92 @@ extension on _StudioCommand {
     );
   }
 
+  /// Pins the pick of the beat of [key] to the sound [named] of its kind's
+  /// group, or unpins it where [named] is null ([StudioLayerPins.pinning]).
+  Future<void> pin(String id, String key, String? named) async {
+    final talk = await _talk(id);
+    final folder = await _found();
+    final library = StudioStore.exists(folder.libraryFile)
+        ? folder.readLibrary((store) => store.library)
+        : SoundLibrary.none;
+    final out = await _timeline([id]);
+    if (out == null) return;
+    final kind = _kindOf(_json(out), key);
+    if (kind == null) {
+      refuseChange(
+        FormatException(
+          "$key is no beat that hits a sound kind; presentor studio show "
+          "$id lists the beats with their kinds",
+        ),
+      );
+      return;
+    }
+    final group = library.groupOf(kind.name);
+    final sound = named == null
+        ? null
+        : group
+              .where((sound) => sound.name == named || sound.hash == named)
+              .firstOrNull;
+    if (named != null && sound == null) {
+      refuseChange(
+        FormatException(
+          "The ${kind.name} group has no sound $named; it has "
+          "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
+        ),
+      );
+      return;
+    }
+    talk.upgradeStudio();
+    _update(
+      talk,
+      folder: talk.package.path,
+      (held) => held.layer
+          .withLibrary(library)
+          .pinning(
+            key,
+            kind,
+            sound,
+            folders: AudioFolders(
+              talk: talk.package.path,
+              library: folder.libraryFolder,
+            ),
+          ),
+      said: (applied) => [
+        if (applied.count == 0)
+          "$key plays ${sound == null ? "the library's pick" : sound.name} "
+              "already; nothing changed."
+        else if (sound == null)
+          "$key plays the library's pick of ${kind.name} again."
+        else
+          "Pinned $key to ${sound.name} of ${kind.name}, audio "
+              "${sound.file}.",
+      ],
+    );
+  }
+
+  /// The sound kind the beat of [key] hits in the timeline [json], or null.
+  static SoundKind? _kindOf(Map<String, Object?> json, String key) {
+    for (final slide in (json["slides"]! as List).cast<Map>()) {
+      for (final stage in (slide["stages"]! as List).cast<Map>()) {
+        for (final beat in (stage["beats"]! as List).cast<Map>()) {
+          if (beat["key"] != key) continue;
+          return switch (beat["sound"]) {
+            final String name => SoundKind(name),
+            _ => null,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
   Future<void> clipSet(String id, List<String> words) async {
     final talk = await _talk(id);
     final List<(String, Map<ClipField, String>)> changes;
     try {
       changes = parseClipSet(words);
     } on FormatException catch (error) {
-      _refuse(error);
+      refuseChange(error);
       return;
     }
     talk.upgradeStudio();
@@ -805,7 +914,7 @@ extension on _StudioCommand {
           clipId,
     ];
     if (unknown.isNotEmpty) {
-      _refuse(
+      refuseChange(
         FormatException(
           "The talk has no clip ${unknown.join(", ")}; its clips are "
           "${clips.isEmpty ? "none" : clips.join(", ")}",
@@ -870,7 +979,7 @@ extension on _StudioCommand {
     try {
       row = (jsonDecode(key) as List).cast<Object?>();
     } on Object {
-      _refuse(
+      refuseChange(
         FormatException(
           '"$key" is no row key; give it as JSON, such as ["tick"]',
         ),
@@ -886,7 +995,9 @@ extension on _StudioCommand {
         ),
       );
       if (applied.skipped.keptConflicts.isNotEmpty) {
-        _refuse(FormatException("No conflict on $table $key ${column ?? ""}"));
+        refuseChange(
+          FormatException("No conflict on $table $key ${column ?? ""}"),
+        );
         return;
       }
       stdout.writeln("Kept ours of $table $key ${column ?? ""}.");

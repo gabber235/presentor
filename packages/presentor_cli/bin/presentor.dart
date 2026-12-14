@@ -10,6 +10,7 @@ import "package:presentor_cli/src/doctor_command.dart";
 import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:presentor_cli/src/run_command.dart";
 import "package:presentor_cli/src/setup_command.dart";
+import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/upgrade/update_check.dart";
@@ -35,6 +36,11 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
     "<command> <talk> ...: show and set a talk's studio timings (holds, "
         "beats, marks), and git's merge driver; presentor studio help",
     runStudio,
+  ),
+  "sounds": (
+    "<command> ...: the folder's sound library that sound kinds pick from; "
+        "presentor sounds help",
+    runSounds,
   ),
   "rehearsals": (
     "[talk]: time per step from recorded rehearsals",

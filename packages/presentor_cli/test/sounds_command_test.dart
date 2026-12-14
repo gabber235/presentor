@@ -1,0 +1,546 @@
+import "dart:convert";
+import "dart:io";
+import "dart:math";
+
+import "package:path/path.dart" as p;
+import "package:presentor_cli/src/create/folder_template.dart";
+import "package:presentor_cli/src/create/framework_source.dart";
+import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/sounds/sounds_command.dart";
+import "package:presentor_cli/src/studio/studio_command.dart";
+import "package:presentor_cli/src/studio/studio_files.dart";
+import "package:presentor_cli/src/studio/studio_git.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
+import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_studio/testing.dart";
+import "package:presentor_timing/presentor_timing.dart";
+import "package:test/test.dart";
+
+/// A deck timeline of one slide whose beats hit sound kinds: whoosh on
+/// rise and pop on land.
+const _timeline = <String, Object?>{
+  "slides": [
+    {
+      "slide": 1,
+      "id": "Launch",
+      "stages": [
+        {
+          "key": "Launch/intro",
+          "beats": [
+            {
+              "key": "Launch/intro/rise",
+              "sound": "whoosh",
+              "marks": <Object?>[],
+            },
+            {"key": "Launch/intro/land", "sound": "pop", "marks": <Object?>[]},
+            {"key": "Launch/intro/still", "marks": <Object?>[]},
+          ],
+        },
+      ],
+    },
+  ],
+  "unreached": <String, Object?>{},
+  "unreachedClips": <Object?>[],
+  "silentKinds": ["rise"],
+};
+
+/// A mono 16 bit WAV at 48 kHz of a [hertz] tone of [peak], 300 ms long.
+List<int> _tone(double hertz, {double peak = 0.3}) => wavOf([
+  for (var i = 0; i < 14400; i++)
+    (sin(2 * pi * hertz * i / 48000) * peak * 32767).round(),
+], rate: 48000);
+
+void main() {
+  late Directory root;
+  late TalksFolder folder;
+  late Talk talk;
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync("sounds_cli");
+    writeFiles(
+      root.path,
+      FolderTemplate(
+        talk: "intro",
+        framework: PathFramework("/src/presentor"),
+      ).files,
+    );
+    folder = TalksFolder.read(root.path);
+    talk = folder.talks.single;
+    exitCode = 0;
+  });
+  tearDown(() {
+    exitCode = 0;
+    root.deleteSync(recursive: true);
+  });
+
+  String wav(String name, double hertz, {double peak = 0.3}) {
+    final path = p.join(root.path, "$name.wav");
+    File(path).writeAsBytesSync(_tone(hertz, peak: peak));
+    return path;
+  }
+
+  Future<String> outputOf(Future<void> Function() run) async {
+    final out = <String>[];
+    await IOOverrides.runZoned(
+      run,
+      stdout: () => _Lines(out),
+      stderr: () => _Lines(out),
+    );
+    return out.join();
+  }
+
+  Future<void> sounds(List<String> arguments) =>
+      runSounds(arguments, folder: folder);
+
+  Future<void> studio(List<String> arguments) => runStudio(
+    arguments,
+    folder: folder,
+    timeline: (arguments) async {
+      final out = Directory(p.join(root.path, "timeline"))
+        ..createSync(recursive: true);
+      File(
+        p.join(out.path, "report.json"),
+      ).writeAsStringSync(jsonEncode(_timeline));
+      File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
+      return out;
+    },
+  );
+
+  SoundLibrary library() => folder.readLibrary((store) => store.library);
+
+  group("presentor sounds", () {
+    test("add measures loudness in Dart and evens the group", () async {
+      await sounds([
+        ...["add", "whoosh", wav("soft", 300, peak: 0.1)],
+        ...["source=https://example.org/soft", "license=CC0-1.0", "author=A"],
+      ]);
+      await sounds([
+        ...["add", "whoosh", wav("loud", 500, peak: 0.4)],
+        ...["source=own", "license=CC0-1.0", "author=B"],
+      ]);
+
+      expect(exitCode, 0, reason: "both sounds should be added");
+      final group = library().groupOf("whoosh");
+      expect([for (final sound in group) sound.name]..sort(), [
+        "loud",
+        "soft",
+      ], reason: "both sounds should be in the whoosh group");
+      final gains = {for (final sound in group) sound.name: sound.evenedGain};
+      expect(
+        gains["soft"]! - gains["loud"]!,
+        closeTo(12.04, 0.2),
+        reason:
+            "a sound a quarter as loud should be raised 12 dB more, so the "
+            "group sounds even",
+      );
+      for (final sound in group) {
+        expect(
+          File(p.join(root.path, SoundLibrary.folder, sound.file)).existsSync(),
+          isTrue,
+          reason:
+              "the audio of ${sound.name} should be in sounds/audio by hash",
+        );
+      }
+    });
+
+    test("list names each kind with its sounds and their credits", () async {
+      await sounds([
+        ...["add", "pop", wav("bubble", 800)],
+        ...["source=own", "license=CC0-1.0", "author=A"],
+      ]);
+      final listed = await outputOf(() => sounds(["list"]));
+      expect(
+        listed,
+        allOf(contains("pop"), contains("bubble"), contains("CC0-1.0")),
+        reason: "list should show the kind, its sound and its license",
+      );
+    });
+
+    test(
+      "rm takes a sound out of its group; its audio stays until prune",
+      () async {
+        await sounds([
+          ...["add", "pop", wav("bubble", 800)],
+          ...["source=own", "license=CC0-1.0", "author=A"],
+        ]);
+        final sound = library().groupOf("pop").single;
+        await sounds(["rm", "pop", "bubble"]);
+
+        expect(
+          library().groupOf("pop"),
+          isEmpty,
+          reason: "rm should take the sound out of the pop group",
+        );
+        expect(
+          library().sounds.containsKey(sound.hash),
+          isTrue,
+          reason: "the sound itself should stay, as sounds only grow",
+        );
+        await sounds(["prune"]);
+        expect(
+          (
+            library().sounds.containsKey(sound.hash),
+            File(
+              p.join(root.path, SoundLibrary.folder, sound.file),
+            ).existsSync(),
+          ),
+          (false, false),
+          reason: "prune should remove a sound in no group, and its audio",
+        );
+      },
+    );
+
+    test("add refuses a sound without a license", () async {
+      final said = await outputOf(
+        () => sounds(["add", "pop", wav("bubble", 800)]),
+      );
+      expect(
+        exitCode,
+        64,
+        reason: "a sound without its license should be refused",
+      );
+      expect(
+        said,
+        contains("license="),
+        reason: "every library sound needs its license and where it is from",
+      );
+    });
+
+    test("CREDITS.md is written from the library on every change", () async {
+      await sounds([
+        ...["add", "pop", wav("bubble", 800)],
+        ...["source=https://example.org/bubble", "license=CC0-1.0", "author=A"],
+      ]);
+      final credits = File(
+        p.join(root.path, SoundLibrary.folder, SoundLibrary.creditsFile),
+      ).readAsStringSync();
+      expect(
+        credits,
+        library().credits,
+        reason: "CREDITS.md should be what the library's rows say",
+      );
+      expect(
+        credits,
+        contains("https://example.org/bubble"),
+        reason: "the credits should name where each sound is from",
+      );
+    });
+
+    test("starter copies about 20 CC0 sounds with credits", () async {
+      await sounds(["starter"]);
+
+      final read = library();
+      expect(
+        read.sounds.length,
+        inInclusiveRange(15, 25),
+        reason: "the starter pack should hold about 20 sounds",
+      );
+      for (final sound in read.sounds.values) {
+        expect(
+          (
+            sound.license,
+            sound.author,
+            sound.source?.startsWith("https://kenney.nl/"),
+          ),
+          ("CC0-1.0", "Kenney", true),
+          reason: "${sound.name} should be a CC0 sound of Kenney with its page",
+        );
+        expect(
+          File(p.join(root.path, SoundLibrary.folder, sound.file)).existsSync(),
+          isTrue,
+          reason: "the audio of ${sound.name} should be copied",
+        );
+      }
+      final bytes =
+          Directory(p.join(root.path, SoundLibrary.folder, StudioSound.folder))
+              .listSync()
+              .whereType<File>()
+              .fold<int>(0, (sum, file) => sum + file.lengthSync());
+      expect(
+        bytes,
+        lessThan(3 * 1024 * 1024),
+        reason: "the pack should stay small",
+      );
+      expect(
+        read.groups.keys.toSet(),
+        containsAll(["whoosh", "pop", "click"]),
+        reason: "the starter should group its sounds into useful kinds",
+      );
+      await sounds(["starter"]);
+      expect(
+        library().sounds.length,
+        read.sounds.length,
+        reason: "running starter again should add nothing twice",
+      );
+    });
+  });
+
+  group("picks in the talk", () {
+    Future<void> addWhooshes() async {
+      for (final (name, hertz) in [("a", 300.0), ("b", 400.0)]) {
+        await sounds([
+          ...["add", "whoosh", wav("whoosh_$name", hertz)],
+          ...["source=own", "license=CC0-1.0", "author=A"],
+        ]);
+      }
+    }
+
+    test("pin and unpin a pick from the CLI, stored in studio.db", () async {
+      await addWhooshes();
+      final pinned = library().groupOf("whoosh").last;
+
+      await studio(["pin", "intro", "Launch/intro/rise", pinned.name]);
+      expect(exitCode, 0, reason: "the pin should be written");
+      final clip = talk.readStudio((store) => store.clips).single;
+      expect(
+        (clip.track, clip.id, clip.sound?.hash),
+        (ClipTrack.pick, "Launch/intro/rise", pinned.hash),
+        reason: "a pin should be a pick row keyed by its key with its sound",
+      );
+      expect(
+        File(p.join(talk.package.path, pinned.file)).existsSync(),
+        isTrue,
+        reason: "a pin should copy the library sound into the talk",
+      );
+
+      await studio(["unpin", "intro", "Launch/intro/rise"]);
+      expect(
+        talk.readStudio((store) => store.clips),
+        isEmpty,
+        reason: "unpin of a row that changes nothing else should remove it",
+      );
+    });
+
+    test("a pin must be a sound of the kind its beat hits", () async {
+      await addWhooshes();
+      await sounds([
+        ...["add", "pop", wav("bubble", 900)],
+        ...["source=own", "license=CC0-1.0", "author=A"],
+      ]);
+      final said = await outputOf(
+        () => studio(["pin", "intro", "Launch/intro/rise", "bubble"]),
+      );
+      expect(
+        exitCode,
+        64,
+        reason: "pinning a pop on a whoosh beat should be refused",
+      );
+      expect(
+        said,
+        contains("whoosh"),
+        reason: "the refusal should name the group of the beat's kind",
+      );
+      exitCode = 0;
+      await studio(["pin", "intro", "Launch/intro/still", "whoosh_a"]);
+      expect(
+        exitCode,
+        64,
+        reason: "a beat that hits no kind has no pick to pin",
+      );
+    });
+
+    test("check names a kind with no group, which stays silent", () async {
+      final said = await outputOf(() => studio(["check", "intro"]));
+      expect(exitCode, 1, reason: "a silent kind should fail the check");
+      expect(
+        said,
+        allOf(contains("rise"), contains("presentor sounds")),
+        reason: "check should name the silent kind and how to give it sounds",
+      );
+    });
+
+    test("doctor names a kind the talk uses that no group has", () async {
+      File(p.join(talk.package.path, "lib", "sounds.dart")).writeAsStringSync(
+        'import "package:presentor/presentor.dart";\n\n'
+        "abstract final class Sounds {\n"
+        '  static const whoosh = SoundKind("whoosh");\n'
+        "}\n",
+      );
+      final finding = soundKindsFinding(folder);
+      expect(
+        (finding.check, finding.level),
+        ("Sound kinds", DoctorLevel.problem),
+        reason: "a kind with no sounds should be a doctor problem",
+      );
+      expect(
+        "${finding.message} ${finding.fix}",
+        allOf(
+          contains("whoosh"),
+          contains("intro"),
+          contains("presentor sounds"),
+        ),
+        reason:
+            "doctor should name the kind, the talk that uses it and the fix",
+      );
+      await addWhooshes();
+      expect(
+        soundKindsFinding(folder).level,
+        DoctorLevel.ok,
+        reason: "a kind with sounds is no problem",
+      );
+    });
+  });
+
+  group("merges by row", () {
+    test("pins on two keys merge clean; the same key conflicts", () async {
+      String file(String name, List<StudioClip> clips) {
+        final path = p.join(root.path, "$name.db");
+        final sounds = {
+          for (final clip in clips) ?clip.sound?.hash: ?clip.sound,
+        };
+        StudioStore.create(path)
+          ..apply(
+            StudioChange([
+              for (final clip in clips) RowEdit.clip(clip.id, clip),
+            ], brings: sounds),
+          )
+          ..close();
+        return path;
+      }
+
+      StudioSound sound(String name) => StudioSound(
+        hash: sha256Of(name),
+        name: name,
+        format: "wav",
+        length: 300.ms,
+      );
+      StudioClip pin(String key, String name) =>
+          StudioClip(track: ClipTrack.pick, key: key, sound: sound(name));
+
+      final base = file("base", const []);
+      final ours = file("ours", [pin("S/a", "x")]);
+      final theirs = file("theirs", [pin("S/b", "y")]);
+      expect(
+        mergeStudio(base: base, ours: ours, theirs: theirs),
+        isEmpty,
+        reason: "pins on two keys should merge as rows",
+      );
+      final merged = StudioStore.read(ours, (store) => store.clips);
+      expect(
+        [for (final clip in merged) clip.id],
+        ["S/a", "S/b"],
+        reason: "the merge should hold both pins",
+      );
+
+      final ours2 = file("ours2", [pin("S/a", "x")]);
+      final theirs2 = file("theirs2", [pin("S/a", "y")]);
+      final conflicts = mergeStudio(base: base, ours: ours2, theirs: theirs2);
+      expect(
+        [
+          for (final conflict in conflicts)
+            "${conflict.table} ${jsonEncode(conflict.key)}",
+        ],
+        [
+          "clips ${jsonEncode(["S/a"])}",
+        ],
+        reason: "two pins of one key should conflict on that row",
+      );
+    });
+
+    test("two branches adding sounds to a group merge clean", () async {
+      String file(String name, List<String> sounds) {
+        final path = p.join(root.path, "$name.db");
+        StudioStore.create(path, schema: StudioSchema.library)
+          ..apply(
+            StudioChange([
+              for (final name in sounds) ...[
+                RowEdit.sound(
+                  sha256Of(name),
+                  StudioSound(
+                    hash: sha256Of(name),
+                    name: name,
+                    format: "wav",
+                    length: 300.ms,
+                  ),
+                ),
+                RowEdit.group("whoosh", sha256Of(name)),
+              ],
+            ]),
+          )
+          ..close();
+        return path;
+      }
+
+      final base = file("base", ["a"]);
+      final ours = file("ours", ["a", "b"]);
+      final theirs = file("theirs", ["a", "c"]);
+      expect(
+        mergeStudio(base: base, ours: ours, theirs: theirs),
+        isEmpty,
+        reason: "adding sounds on two branches should never conflict",
+      );
+      expect(
+        [
+          for (final sound in StudioStore.read(
+            ours,
+            (store) => store.library,
+            schema: StudioSchema.library,
+          ).groupOf("whoosh"))
+            sound.name,
+        ]..sort(),
+        ["a", "b", "c"],
+        reason: "the merged library should hold every added sound",
+      );
+    });
+  });
+
+  group("git", () {
+    test("the library db merges by row and its audio is in Git LFS", () {
+      final requirements = [
+        ...studioGitRequirements(root.path),
+        ...audioLfsRequirements(root.path),
+      ].map((requirement) => "$requirement").join("\n");
+      expect(
+        requirements,
+        allOf(
+          contains("sounds/library.db -text merge=presentor-studio"),
+          contains("sounds/audio/** filter=lfs"),
+        ),
+        reason: "git should merge the library by row and keep its audio in LFS",
+      );
+    });
+
+    test("the guide and the skill name sound kinds and the library", () {
+      final framework = p.normalize(p.join(Directory.current.path, "..", ".."));
+      final guide = File(
+        p.join(framework, "doc", "guide.md"),
+      ).readAsStringSync();
+      final skill = File(
+        p.join(framework, ".claude", "skills", "presentor", "SKILL.md"),
+      ).readAsStringSync();
+      for (final (name, text) in [("guide", guide), ("skill", skill)]) {
+        expect(
+          text,
+          allOf(
+            contains("SoundKind"),
+            contains("presentor sounds"),
+            contains("studio pin"),
+          ),
+          reason: "the $name should teach kinds, the library and pins",
+        );
+      }
+    });
+  });
+}
+
+/// A made up sha256 of [name].
+String sha256Of(String name) => [
+  for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
+].join().padRight(64, "0").substring(0, 64);
+
+class _Lines implements Stdout {
+  _Lines(this.lines);
+
+  final List<String> lines;
+
+  @override
+  void write(Object? object) => lines.add("$object");
+
+  @override
+  void writeln([Object? object = ""]) => lines.add("$object\n");
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

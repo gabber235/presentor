@@ -23,6 +23,16 @@ void main() {
     );
   });
 
+  test("the bundled starter sounds match starter_sounds", () {
+    expect(
+      File(tool.starterFile).readAsStringSync(),
+      tool.starterSource(tool.starterFolder),
+      reason:
+          "a sound or sounds.json in starter_sounds changed; run dart run "
+          "tool/bundle.dart in packages/presentor_cli",
+    );
+  });
+
   test("every bundled skill has a name and a description", () {
     for (final MapEntry(key: path, value: text) in bundledSkills.entries) {
       if (!path.endsWith("/SKILL.md")) continue;

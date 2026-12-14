@@ -1,0 +1,162 @@
+[
+  {
+    "kind": "click",
+    "file": "click/click1.wav",
+    "name": "click1",
+    "source": "https://kenney.nl/assets/ui-audio",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "click",
+    "file": "click/click2.wav",
+    "name": "click2",
+    "source": "https://kenney.nl/assets/ui-audio",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "click",
+    "file": "click/click3.wav",
+    "name": "click3",
+    "source": "https://kenney.nl/assets/ui-audio",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "click",
+    "file": "click/click_001.wav",
+    "name": "click_001",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "impact",
+    "file": "impact/impactPunch_heavy_000.wav",
+    "name": "impactPunch_heavy_000",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "impact",
+    "file": "impact/impactSoft_heavy_001.wav",
+    "name": "impactSoft_heavy_001",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "impact",
+    "file": "impact/impactWood_heavy_000.wav",
+    "name": "impactWood_heavy_000",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "pop",
+    "file": "pop/drop_002.wav",
+    "name": "drop_002",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "pop",
+    "file": "pop/drop_003.wav",
+    "name": "drop_003",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "pop",
+    "file": "pop/drop_004.wav",
+    "name": "drop_004",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "rise",
+    "file": "rise/phaserUp3.wav",
+    "name": "phaserUp3",
+    "source": "https://kenney.nl/assets/digital-audio",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "rise",
+    "file": "rise/powerUp2.wav",
+    "name": "powerUp2",
+    "source": "https://kenney.nl/assets/digital-audio",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "rise",
+    "file": "rise/powerUp4.wav",
+    "name": "powerUp4",
+    "source": "https://kenney.nl/assets/digital-audio",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "tick",
+    "file": "tick/tick_001.wav",
+    "name": "tick_001",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "tick",
+    "file": "tick/tick_002.wav",
+    "name": "tick_002",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "tick",
+    "file": "tick/tick_004.wav",
+    "name": "tick_004",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "whoosh",
+    "file": "whoosh/maximize_001.wav",
+    "name": "maximize_001",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "whoosh",
+    "file": "whoosh/maximize_004.wav",
+    "name": "maximize_004",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "whoosh",
+    "file": "whoosh/maximize_005.wav",
+    "name": "maximize_005",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  },
+  {
+    "kind": "whoosh",
+    "file": "whoosh/minimize_005.wav",
+    "name": "minimize_005",
+    "source": "https://kenney.nl/assets/interface-sounds",
+    "license": "CC0-1.0",
+    "author": "Kenney"
+  }
+]

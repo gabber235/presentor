@@ -13,6 +13,7 @@ import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:pub_semver/pub_semver.dart";
 import "package:yaml/yaml.dart";
 
@@ -90,6 +91,7 @@ List<DoctorFinding> doctorFolder(
     audioLfsFinding(root),
     studioConflictsFinding(folder),
     studioSoundsFinding(folder),
+    soundKindsFinding(folder),
   ];
 }
 
@@ -571,6 +573,58 @@ DoctorFinding studioSoundsFinding(TalksFolder folder) {
               "removes them",
   );
 }
+
+/// Whether every sound kind a talk of [folder] names in its code
+/// (`SoundKind("name")` in its `lib`) has sounds in the folder's library:
+/// a kind with no group, or an empty one, plays nothing. It reads the code,
+/// not a play, so `presentor studio check` names exactly what a play hits.
+DoctorFinding soundKindsFinding(TalksFolder folder) {
+  const check = "Sound kinds";
+  final SoundLibrary library;
+  try {
+    library = StudioStore.exists(folder.libraryFile)
+        ? folder.readLibrary((store) => store.library)
+        : SoundLibrary.none;
+  } on StudioFileException catch (error) {
+    return DoctorFinding(
+      check,
+      DoctorLevel.problem,
+      "The sound library cannot be read.",
+      error.message,
+    );
+  }
+  final silent = <String, Set<String>>{};
+  for (final talk in folder.talks) {
+    final code = Directory(p.join(talk.package.path, "lib"));
+    if (!code.existsSync()) continue;
+    for (final file in code.listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith(".dart")) continue;
+      for (final named in _soundKind.allMatches(file.readAsStringSync())) {
+        final kind = named.group(1)!;
+        if (library.groupOf(kind).isNotEmpty) continue;
+        (silent[kind] ??= {}).add(talk.id);
+      }
+    }
+  }
+  if (silent.isEmpty) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.ok,
+      "every sound kind a talk names has sounds in the library",
+    );
+  }
+  final kinds = silent.keys.toList()..sort();
+  return DoctorFinding(
+    check,
+    DoctorLevel.problem,
+    "These sound kinds have no sounds in sounds/library.db, so they play "
+        "nothing: ${[for (final kind in kinds) "$kind (${(silent[kind]!.toList()..sort()).join(", ")})"].join(", ")}.",
+    "Give each sounds with presentor sounds add <kind> <file> source=.. "
+        "license=.. author=.., or run presentor sounds starter.",
+  );
+}
+
+final _soundKind = RegExp(r'SoundKind\(\s*"([A-Za-z0-9_-]+)"');
 
 /// Whether any talk of [folder] has conflicts a git merge left in its
 /// studio file ([StudioStore.conflicts]).
