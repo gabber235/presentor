@@ -208,6 +208,11 @@ class StudioSound {
     if (peak case final peak? when !peak.isFinite) {
       throw FormatException("The sound $name has no peak: $peak");
     }
+    if ((loudness == null) != (peak == null)) {
+      throw FormatException(
+        "The sound $name needs its loudness and its peak, measured together",
+      );
+    }
     if (start.isNegative || end > length || start >= end) {
       throw FormatException(
         "The sound $name sounds from ${start.inMilliseconds}ms to "
@@ -251,11 +256,12 @@ class StudioSound {
   Duration get end => values[SoundField.end]! as Duration;
 
   /// How loud it is where it sounds, in LUFS of short term loudness, as
-  /// measured when it was added, or null for a sound measured before.
+  /// measured with its [peak] when it was added, or null for a sound never
+  /// measured, such as one that never sounds.
   double? get loudness => values[SoundField.loudness] as double?;
 
   /// Its highest sample where it sounds, in dB of full scale, as measured
-  /// when it was added, or null for a sound measured before.
+  /// with its [loudness], or null when that is null.
   double? get peak => values[SoundField.peak] as double?;
 
   /// Where it is from, such as the page of its pack, or null.
@@ -275,21 +281,29 @@ class StudioSound {
   /// nearly silent file never comes out as noise.
   static const evenedRange = 24.0;
 
-  /// The highest an evened sound peaks, in dB of full scale: -1 dBFS, so
-  /// raising a quiet sound never clips it.
+  /// The highest anything plays, in dB of full scale: -1 dBFS. A pick's
+  /// level never lifts its [peak] above it ([levelAt]), and the studio and
+  /// the film limit their whole mix to it, so sounds that play together
+  /// never clip either.
   static const peakCeiling = -1.0;
 
   /// The gain, in decibels, that brings it to [evenedLoudness], so every
-  /// sound of a group sounds alike, but never lifts its [peak] above
-  /// [peakCeiling]: a quiet sound with a loud peak stays a little under the
-  /// target. 0 for a sound without a [loudness].
-  double get evenedGain {
-    final loudness = this.loudness;
-    if (loudness == null) return 0;
+  /// sound of a group sounds alike: its [levelAt] a normal importance.
+  double get evenedGain => levelAt(SoundImportance.normal);
+
+  /// The level, in decibels, it plays at for a kind of [importance]: the
+  /// gain that brings it to [evenedLoudness] and the importance's level on
+  /// top, but never so much that its [peak] goes over [peakCeiling], so a
+  /// quiet sound with a loud peak, or an important one, stays a little under
+  /// that. 0 for a sound never measured.
+  double levelAt(SoundImportance importance) {
+    final (loudness, peak) = (this.loudness, this.peak);
+    if (loudness == null || peak == null) return 0;
     final evened = (evenedLoudness - loudness).clamp(-evenedRange, evenedRange);
-    final peak = this.peak;
-    if (peak == null) return evened;
-    return min(evened, max(peakCeiling - peak, -evenedRange));
+    return min(
+      evened + importance.level,
+      max(peakCeiling - peak, -evenedRange),
+    );
   }
 
   /// This sound with where it is from, its license and its author.
@@ -1026,9 +1040,9 @@ class PlacedClip {
 /// [library] ([SoundLibrary.pick]): seeded by the cue's key, so the studio
 /// and a film agree, and never the sound the kind played last. A kind
 /// played again within [SoundLibrary.closeRepeat] shifts its pitch by up
-/// to [SoundLibrary.mostCents]. Its level is its sound's evened gain
-/// ([StudioSound.evenedGain]) and its kind's importance
-/// ([SoundImportance.level]). A kind with no sounds plays nothing.
+/// to [SoundLibrary.mostCents]. Its level is its sound's evened gain and
+/// its kind's importance, capped by the sound's peak
+/// ([StudioSound.levelAt]). A kind with no sounds plays nothing.
 List<PlacedClip> placeClips(
   Iterable<StudioCue> cues,
   Iterable<StudioClip> clips, {
@@ -1074,7 +1088,7 @@ List<PlacedClip> placeClips(
         cue.at,
         home: row?.sound == null ? SoundHome.library : SoundHome.talk,
         kind: kind,
-        level: sound.evenedGain + kind.importance.level,
+        level: sound.levelAt(kind.importance),
         cents: before != null && cue.at - before.at <= SoundLibrary.closeRepeat
             ? SoundLibrary.centsFor(cue.key)
             : 0,
