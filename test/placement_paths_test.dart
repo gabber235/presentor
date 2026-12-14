@@ -555,7 +555,7 @@ void main() {
       );
       final take = await tester.take(deck, 2);
       final first = _where(tester, "body");
-      await take.seek(stage: 0, time: Animator.frame);
+      await take.seek(stage: 0, time: Animator.timeOf(1));
       final second = _where(tester, "body");
       debugPrint("B5 rest $rest, +0.00s $first, one frame on $second");
       expect(first, rest);

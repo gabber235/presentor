@@ -51,7 +51,7 @@ extension on Presentor {
   void play(Duration time) {
     final end = elapsed + time;
     while (elapsed < end) {
-      final next = elapsed + Animator.frame;
+      final next = Animator.frameAfter(elapsed);
       tick(next < end ? next : end);
     }
   }

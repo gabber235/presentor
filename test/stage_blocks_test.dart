@@ -33,7 +33,7 @@ final _speed = Signal.constant(0.0, debugLabel: "speed");
 final _rounds = Signal.constant(0, debugLabel: "rounds");
 
 /// One frame as a film at 60 frames a second steps it: a whole number of
-/// microseconds, a little shorter than [Animator.frame].
+/// microseconds, a little shorter than a sixtieth of a second.
 const _filmFrame = Duration(microseconds: 16666);
 
 /// The steps of [slide] played through on its own with [overrides].
@@ -462,8 +462,8 @@ void main() {
       );
       final values = <double>[harness.read(_height)];
       harness.tick();
-      for (var frame = 1; Animator.frame * frame < 1.seconds; frame++) {
-        harness.tick(Animator.frame);
+      for (var frame = 1; Animator.timeOf(frame) < 1.seconds; frame++) {
+        harness.tick(Animator.timeOf(frame) - Animator.timeOf(frame - 1));
         values.add(harness.read(_height));
       }
       final speeds = [
@@ -475,7 +475,7 @@ void main() {
           (speeds[index] - speeds[index - 1]).abs(),
       ];
       final largest = jumps.reduce((a, b) => a > b ? a : b);
-      final frame = Animator.frame.inMicroseconds / 1e6;
+      const frame = 1 / Animator.framesPerSecond;
       final split = (0.5 / 0.3 - 0.5 / 0.7) * frame;
       expect(
         values[18],
@@ -587,7 +587,7 @@ void main() {
               marks: {"arrive": 0.5},
             );
           });
-        })..run(550.ms, frame: Animator.frame);
+        })..playFrames(550.ms);
         return harness.read(_rounds);
       }
 
@@ -616,7 +616,7 @@ void main() {
             ].sequence(),
           );
         });
-      })..run(350.ms, frame: Animator.frame);
+      })..playFrames(350.ms);
       expect(
         harness.read(_speed),
         closeTo(0.5, 0.11),
@@ -628,7 +628,7 @@ void main() {
         reason: "The body plays on past the beat",
       );
       expect(
-        () => harness.run(2.seconds, frame: Animator.frame),
+        () => harness.playFrames(2.seconds),
         returnsNormally,
         reason: "Each round of a named loop keys its beat anew",
       );
@@ -974,13 +974,13 @@ void main() {
       );
       expect(
         steps.first.length,
-        Animator.onPressFrame(1500.ms),
+        Animator.onFrame(1500.ms),
         reason:
             "The stage stays up for its hold, on the frame a presentation presses next on",
       );
       expect(
         steps.last.start,
-        Animator.onPressFrame(1500.ms),
+        Animator.onFrame(1500.ms),
         reason: "The next stage starts on the frame of the hold",
       );
       expect(
@@ -1051,25 +1051,34 @@ void main() {
     test("one rule says when next is pressed", () {
       const autoplay = StagePacing.planned(Duration(seconds: 4));
       expect(
-        autoplay.pressAt(rest: 300.ms, hold: 1.seconds, planned: 2.seconds),
-        Animator.onPressFrame(1.seconds),
-        reason:
-            "A hold wins over the plan and the step, on the frame a presentation presses next on",
+        autoplay.pressAt(rest: 18, hold: 1.seconds, planned: 2.seconds),
+        60,
+        reason: "A hold wins over the plan and the step, in whole frames",
       );
       expect(
-        autoplay.pressAt(rest: 300.ms, planned: 2.seconds),
-        Animator.onPressFrame(2.seconds),
+        autoplay.pressAt(rest: 18, planned: 2.seconds),
+        120,
         reason: "Without a hold an autoplay presses at the plan",
       );
       expect(
-        const StagePacing.afterRest().pressAt(rest: 300.ms, planned: 2.seconds),
-        300.ms,
+        const StagePacing.afterRest().pressAt(rest: 18, planned: 2.seconds),
+        18,
         reason: "Without a hold a play through presses at the rest",
       );
       expect(
-        autoplay.pressAt(rest: 1500.ms, hold: 1.seconds),
-        1500.ms,
+        StagePacing.afterRest(500.ms).pressAt(rest: 18),
+        48,
+        reason: "A play through presses its time past the rest",
+      );
+      expect(
+        autoplay.pressAt(rest: 90, hold: 1.seconds),
+        90,
         reason: "Next is never pressed before the stage comes to rest",
+      );
+      expect(
+        autoplay.pressAt(rest: 0, hold: 1017.ms),
+        61,
+        reason: "A hold presses on the frame nearest to it",
       );
     });
 

@@ -357,7 +357,7 @@ void main() {
       for (final (stage, step) in steps.indexed) {
         final pressAt = played.elapsed + step.duration + hold;
         while (played.elapsed < pressAt) {
-          final next = played.elapsed + Animator.frame;
+          final next = Animator.frameAfter(played.elapsed);
           played.tick(next < pressAt ? next : pressAt);
         }
         final jumped =

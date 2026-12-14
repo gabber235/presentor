@@ -62,12 +62,18 @@ class StudioTimeline {
   }) {
     final cues = <StudioCue>[];
     final shapes = <_SlideShape>[];
-    var slideStart = Duration.zero;
     for (var chapter = 0; chapter < play.slides.length; chapter++) {
       final steps = play.steps(chapter);
-      shapes.add((chapter: chapter, start: slideStart, steps: steps));
+      final slideFrame = play.startFrameOf(chapter);
+      final slideStart = Animator.timeOf(slideFrame);
+      shapes.add((
+        chapter: chapter,
+        frame: slideFrame,
+        start: slideStart,
+        steps: steps,
+      ));
       for (final step in steps) {
-        final stageStart = slideStart + step.start;
+        final stageStart = _onTalk(slideFrame, step.start);
         if (step.key case final key?) {
           cues.add((key: key, kind: StudioKind.stage, at: stageStart));
         }
@@ -79,7 +85,6 @@ class StudioTimeline {
           ));
         }
       }
-      slideStart += steps.isEmpty ? Duration.zero : steps.last.end;
     }
     final placed = placeClips(cues, studio.clips);
     final byKey = <String, List<PlacedClip>>{};
@@ -89,7 +94,7 @@ class StudioTimeline {
     StudioSource from(StudioSetting setting, String key) =>
         studio.sourceOf(setting, key);
     final timelineSlides = [
-      for (final (:chapter, :start, :steps) in shapes)
+      for (final (:chapter, :frame, :start, :steps) in shapes)
         TimelineSlide._(
           index: chapter,
           id: play.slides[chapter].id,
@@ -100,8 +105,8 @@ class StudioTimeline {
                 slide: chapter,
                 index: index,
                 key: step.key ?? "",
-                start: start + step.start,
-                length: step.length,
+                start: _onTalk(frame, step.start),
+                length: _onTalk(frame, step.end) - _onTalk(frame, step.start),
                 hold: step.hold,
                 rests: step.duration,
                 holdFrom: from(StudioSetting.hold, step.key ?? ""),
@@ -110,7 +115,7 @@ class StudioTimeline {
                   for (final beat in step.beats)
                     TimelineBeat._(
                       key: beat.key,
-                      start: start + step.start + beat.start,
+                      start: _onTalk(frame, step.start) + beat.start,
                       length: beat.length,
                       lengthFrom: from(StudioSetting.length, beat.key),
                       marks: [
@@ -251,7 +256,19 @@ class StudioTimeline {
   );
 }
 
-typedef _SlideShape = ({int chapter, Duration start, List<ScriptStep> steps});
+typedef _SlideShape = ({
+  int chapter,
+  int frame,
+  Duration start,
+  List<ScriptStep> steps,
+});
+
+/// The moment [time] of a slide's clock lies on the talk's clock, for a
+/// slide that starts [frame] frames into the talk: counted in whole
+/// frames, so the stages of every slide start on the frame a film presses
+/// them on.
+Duration _onTalk(int frame, Duration time) =>
+    Animator.timeOf(frame + Animator.frameOf(time));
 
 /// One slide of a [StudioTimeline].
 @immutable

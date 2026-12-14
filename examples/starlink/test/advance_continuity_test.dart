@@ -60,7 +60,11 @@ void main() {
     // the rest of scene 7 still fades out.
     final take = await tester.take(starlinkDeck, 7);
     final missing = <Duration>[];
-    for (var time = Duration.zero; time <= 1.seconds; time += Animator.frame) {
+    for (
+      var time = Duration.zero;
+      time <= 1.seconds;
+      time = Animator.frameAfter(time)
+    ) {
       await take.seek(stage: 0, time: Animator.onFrame(time));
       if (!_uploadRailShows(take)) missing.add(take.time);
     }
@@ -129,7 +133,7 @@ void main() {
     for (final (index, step) in steps.indexed) {
       final pressAt = presentor.elapsed + step.duration + _hold;
       while (presentor.elapsed < pressAt) {
-        final next = presentor.elapsed + Animator.frame;
+        final next = Animator.frameAfter(presentor.elapsed);
         presentor.tick(next < pressAt ? next : pressAt);
         final now = _counters(presentor.signals);
         _expectOnward(last, now, "step ${index + 1} at ${presentor.elapsed}");

@@ -151,7 +151,7 @@ void main() {
     for (var stage = 1; stage < steps.length; stage++) {
       final pressAt = live.elapsed - live.stageTime + steps[stage - 1].length;
       while (live.elapsed < pressAt) {
-        final next = live.elapsed + Animator.frame;
+        final next = Animator.frameAfter(live.elapsed);
         live.tick(next < pressAt ? next : pressAt);
       }
       live.nextStage();

@@ -58,7 +58,7 @@ void main() {
     while (presentor.currentSlideIndex < _slides.length) {
       ticking.start();
       for (var frame = 0; frame < 300 && presentor.awake.value; frame++) {
-        elapsed += Animator.frame;
+        elapsed = Animator.frameAfter(elapsed);
         presentor.tick(elapsed);
         ticks++;
       }

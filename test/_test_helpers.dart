@@ -77,6 +77,21 @@ class AnimationHarness {
     }
     return result;
   }
+
+  /// Ticks a frame at a time on the frame grid ([Animator.frameAfter]),
+  /// as a presentation at 60 frames a second does, until [total] has
+  /// passed.
+  AnimatorResult playFrames(Duration total) {
+    var result = tick();
+    var time = Duration.zero;
+    while (time < total) {
+      final next = Animator.frameAfter(time);
+      final end = next < total ? next : total;
+      result = tick(end - time);
+      time = end;
+    }
+    return result;
+  }
 }
 
 /// A choreographer that counts how often it was generated.

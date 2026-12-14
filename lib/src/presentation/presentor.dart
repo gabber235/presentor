@@ -342,8 +342,9 @@ class Presentor with ChangeNotifier {
     if (!animator.waitsForInput) return;
     final steps = playthrough.steps(_currentSlideIndex);
     final step = steps[min(animator.stage, steps.length - 1)];
-    // Frames a microsecond short of the grid do not press a frame late.
-    if (Animator.onFrame(animator.stageTime) < step.length) return;
+    if (Animator.frameOf(animator.stageTime) < Animator.frameOf(step.length)) {
+      return;
+    }
     final last =
         _currentSlideIndex == slides.length - 1 &&
         animator.stage >= steps.length - 1;

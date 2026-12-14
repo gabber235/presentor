@@ -39,7 +39,7 @@ extension on Presentor {
   void pressNext() {
     nextStage();
     for (var frame = 0; frame < 60; frame++) {
-      tick(elapsed + Animator.frame);
+      tick(Animator.frameAfter(elapsed));
     }
   }
 }
@@ -337,7 +337,7 @@ void main() {
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
     for (var frame = 0; frame < 60; frame++) {
-      presentor.tick(presentor.elapsed + Animator.frame);
+      presentor.tick(Animator.frameAfter(presentor.elapsed));
     }
     expect(presentor.signals.read(Cast.onStage).players, [board, free]);
 
@@ -377,7 +377,7 @@ void main() {
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
     for (var frame = 0; frame < 60; frame++) {
-      presentor.tick(presentor.elapsed + Animator.frame);
+      presentor.tick(Animator.frameAfter(presentor.elapsed));
     }
     final pages = presentor.playthrough.pages;
     final reader = DerivedSignals(signals: presentor.signals);
@@ -432,7 +432,7 @@ void main() {
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
     for (var frame = 0; frame < 60; frame++) {
-      presentor.tick(presentor.elapsed + Animator.frame);
+      presentor.tick(Animator.frameAfter(presentor.elapsed));
     }
     expect(presentor.signals.read(clock.speed), 1.0);
 

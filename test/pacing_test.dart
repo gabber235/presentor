@@ -43,17 +43,10 @@ final _slides = [
   const _Chapter("second", _closing),
 ];
 
-/// One frame of a film at 60 frames a second.
-const _filmFrame = Duration(microseconds: 16666);
-
 /// The moments, from the start, at which a presentor of [_slides] with
 /// [autoplay] and [overrides] moved on to each next stage, filmed a frame
-/// at a time.
-List<Duration> _filmedPresses(
-  Autoplay autoplay,
-  Overrides overrides, {
-  Duration Function(int frame) at = _onFilmGrid,
-}) {
+/// at a time on the frame grid ([Animator.timeOf]).
+List<Duration> _filmedPresses(Autoplay autoplay, Overrides overrides) {
   final presentor = Presentor(
     signals: Signals(overrides: overrides),
     slides: _slides,
@@ -63,7 +56,7 @@ List<Duration> _filmedPresses(
   final presses = <Duration>[];
   var shown = presentor.position.value;
   for (var frame = 0; presses.length < 3 && frame < 2000; frame++) {
-    final time = at(frame);
+    final time = Animator.timeOf(frame);
     presentor.tick(time);
     if (presentor.position.value == shown) continue;
     shown = presentor.position.value;
@@ -72,33 +65,22 @@ List<Duration> _filmedPresses(
   return presses;
 }
 
-/// Frame [frame] of a film at 60 frames a second, a whole [_filmFrame]
-/// each.
-Duration _onFilmGrid(int frame) => _filmFrame * frame;
-
-/// Frame [frame] of a film at 60 frames a second as the deck tool films
-/// one: at the whole microsecond below the exact sixtieth of a second.
-Duration _sixtieth(int frame) => Duration(microseconds: frame * 1000000 ~/ 60);
-
 /// When each stage of [_slides] after the first starts, from the start of
-/// the deck, as the play with [pacing] and [overrides] says.
+/// the deck, as the play with [pacing] and [overrides] says, counted in
+/// whole frames.
 List<Duration> _plannedPresses(StagePacing pacing, Overrides overrides) {
   final play = Playthrough(_slides, overrides: overrides, pacing: pacing);
   final presses = <Duration>[];
-  var slideStart = Duration.zero;
+  var slideFrame = 0;
   for (var slide = 0; slide < _slides.length; slide++) {
     final steps = play.steps(slide);
     for (final step in steps) {
-      presses.add(slideStart + step.end);
+      presses.add(Animator.timeOf(slideFrame + Animator.frameOf(step.end)));
     }
-    slideStart += steps.last.end;
+    slideFrame += Animator.frameOf(steps.last.end);
   }
   return presses.take(3).toList();
 }
-
-/// [time] on the grid of film frames.
-Duration _onFilmFrame(Duration time) =>
-    _filmFrame * (time.inMicroseconds / _filmFrame.inMicroseconds).round();
 
 void main() {
   setUp(Playthrough.forgetShared);
@@ -115,10 +97,7 @@ void main() {
     test("a film presses next where the steps of its play say, $name", () {
       expect(
         _filmedPresses(autoplay, overrides),
-        [
-          for (final press in _plannedPresses(autoplay.pacing, overrides))
-            _onFilmFrame(press),
-        ],
+        _plannedPresses(autoplay.pacing, overrides),
         reason:
             "The film and the steps of the play it is paced by agree on "
             "every press",
@@ -140,20 +119,6 @@ void main() {
     });
   }
 
-  test("each stage starts where a film presses next, to the microsecond", () {
-    final overrides = Overrides({
-      StudioSetting.hold.on("first/quick"): 1250.ms,
-    });
-
-    expect(
-      _filmedPresses(autoplay, overrides, at: _sixtieth),
-      _plannedPresses(autoplay.pacing, overrides),
-      reason:
-          "the times of the play should add up as a film at 60 frames a "
-          "second presses, with no drift of a microsecond a stage",
-    );
-  });
-
   test("autoplay paces a stage by its hold, its plan or its step", () {
     final steps = Playthrough(
       _slides,
@@ -163,9 +128,9 @@ void main() {
     expect(
       [for (final step in steps) step.length],
       [
-        Animator.onPressFrame(4.seconds),
-        Animator.onPressFrame(2.seconds),
-        Animator.onPressFrame(3.seconds),
+        Animator.onFrame(4.seconds),
+        Animator.onFrame(2.seconds),
+        Animator.onFrame(3.seconds),
       ],
       reason: "A hold wins, then a plan, and without either the step",
     );
@@ -179,9 +144,9 @@ void main() {
     expect(
       [for (final step in steps) step.length],
       [
-        Animator.onPressFrame(1.seconds + 500.ms),
-        Animator.onPressFrame(1.seconds),
-        Animator.onPressFrame(2.seconds + 500.ms),
+        Animator.onFrame(1.seconds + 500.ms),
+        Animator.onFrame(1.seconds),
+        Animator.onFrame(2.seconds + 500.ms),
       ],
       reason: "Without a hold, next is pressed half a second after the rest",
     );

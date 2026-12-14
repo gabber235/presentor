@@ -130,7 +130,7 @@ class Playthrough {
   ];
 
   /// The animation of chapter [chapter]: its slide's script, which turns
-  /// its page in first.
+  /// its page in first, on the frames of the talk from [startFrameOf].
   Animator animatorFor(
     int chapter, {
     Map<Signal, SignalData> Function()? start,
@@ -139,7 +139,20 @@ class Playthrough {
     page: pages[chapter],
     start: start,
     pacing: pacing,
+    origin: () => startFrameOf(chapter),
   );
+
+  /// The frame of the talk chapter [chapter] starts on: where next was
+  /// pressed on the last stage of the chapter before it
+  /// ([ScriptStep.end]), counted in whole frames ([Animator.frameOf]).
+  int startFrameOf(int chapter) {
+    _playTo(chapter);
+    var frame = 0;
+    for (final steps in _steps.take(chapter)) {
+      if (steps.isNotEmpty) frame += Animator.frameOf(steps.last.end);
+    }
+    return frame;
+  }
 
   late final Presentor _presentor = Presentor(
     signals: _signals,

@@ -68,7 +68,7 @@ extension on Presentor {
     for (var press = 0; press < times; press++) {
       nextStage();
       for (var frame = 0; frame < 60; frame++) {
-        tick(elapsed + Animator.frame);
+        tick(Animator.frameAfter(elapsed));
       }
     }
   }

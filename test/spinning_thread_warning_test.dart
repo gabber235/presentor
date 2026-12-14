@@ -79,7 +79,7 @@ void _play(Actor actor, {int slides = 1}) {
   for (var slide = 0; slide < slides; slide++) {
     if (slide > 0) presentor.nextStage();
     for (final end = frame + 90; frame <= end; frame++) {
-      presentor.tick(Animator.frame * frame);
+      presentor.tick(Animator.timeOf(frame));
     }
   }
   presentor.dispose();

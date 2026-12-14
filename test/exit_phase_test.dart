@@ -44,7 +44,7 @@ void main() {
     final leave = step.beats.singleWhere((beat) => beat.key == "Launch/leave");
     expect(
       leave.start,
-      Animator.onPressFrame(3.seconds) + 250.ms,
+      Animator.onFrame(3.seconds) + 250.ms,
       reason:
           "The exit starts at the 3 second hold of stage a, and its beat a "
           "quarter second later, on the clock of stage a",

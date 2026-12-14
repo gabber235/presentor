@@ -45,7 +45,9 @@ class _Launch extends Slide {
 List<StudioClip> _none(StudioSound tick) => const [];
 
 const _fps = 30;
-final _frame = (1000 / _fps).ms;
+
+/// One frame of the film: whole frames of the animator, as the film ticks.
+final _frame = Animator.timeOf(Animator.framesPerSecond ~/ _fps);
 
 /// The tones a test films with, made by ffmpeg into this folder.
 extension on Directory {
