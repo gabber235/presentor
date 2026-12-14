@@ -462,6 +462,7 @@ class Presentor with ChangeNotifier {
 
   /// Moves back to the previous slide and shows it at its last stage.
   void previousSlide({bool tick = true}) {
+    _restingCues.clear();
     if (_currentSlideIndex == 0) return;
     _currentSlideIndex = min(_currentSlideIndex, slides.length) - 1;
 
