@@ -168,12 +168,18 @@ class Presentor with ChangeNotifier {
   final _cueListeners = <PresentationCueListener>[];
   int _playingForward = 0;
 
+  /// The cues told while the presentation rested, each with how long
+  /// before the moment it plays to it started: the tick that wakes it
+  /// plays no time, so they started at that tick.
+  final _restingCues = <(String, Duration)>[];
+
   /// Calls [listener] with the key of every stage and beat that starts while
   /// the presentation plays forward, by ticking or by pressing next, and the
   /// moment it started on the clock of [elapsed], such as for the sounds of
   /// a film made of it. A loop's beat calls it each round, with its round in
-  /// the key. What a jump or going back plays again to show a position is
-  /// not told.
+  /// the key. A stage pressed while the presentation rests starts on the
+  /// tick that wakes it, and is told then. What a jump or going back plays
+  /// again to show a position is not told.
   void addCueListener(PresentationCueListener listener) =>
       _cueListeners.add(listener);
 
@@ -183,12 +189,32 @@ class Presentor with ChangeNotifier {
 
   /// Tells every cue listener that [key] started [ago] before the moment
   /// the presentation is playing to, while it plays forward
-  /// ([addCueListener]). The animator calls it as a stage or beat starts.
+  /// ([addCueListener]). Only the animator calls it, as a stage or beat
+  /// starts.
+  @internal
   void cue(String key, Duration ago) {
     if (_playingForward == 0 || _cueListeners.isEmpty) return;
-    final at = _elapsed - ago;
+    if (!_awake.value) {
+      _restingCues.add((key, ago));
+      return;
+    }
+    _tell(key, _elapsed - ago);
+  }
+
+  void _tell(String key, Duration at) {
     for (final listener in List.of(_cueListeners)) {
       listener(key, at);
+    }
+  }
+
+  /// Tells the cues held while the presentation rested, at the tick that
+  /// woke it.
+  void _tellRestingCues() {
+    if (_restingCues.isEmpty) return;
+    final cues = List.of(_restingCues);
+    _restingCues.clear();
+    for (final (key, ago) in cues) {
+      _tell(key, _elapsed - ago);
     }
   }
 
@@ -198,6 +224,18 @@ class Presentor with ChangeNotifier {
       return play();
     } finally {
       _playingForward--;
+    }
+  }
+
+  /// Runs [replay], which plays again what was played before to show a
+  /// position, without telling any cue.
+  T _quietly<T>(T Function() replay) {
+    final forward = _playingForward;
+    _playingForward = 0;
+    try {
+      return replay();
+    } finally {
+      _playingForward = forward;
     }
   }
 
@@ -244,8 +282,10 @@ class Presentor with ChangeNotifier {
     if (_currentSlideIndex >= slides.length) return null;
     if (_unplayedStage case final stage?) {
       _unplayedStage = null;
-      final animator = _rewind(_currentSlideIndex);
-      _seeded(() => animator.skipTo(_refFor(animator), stage));
+      _quietly(() {
+        final animator = _rewind(_currentSlideIndex);
+        _seeded(() => animator.skipTo(_refFor(animator), stage));
+      });
     }
     return _animators[_currentSlideIndex];
   }
@@ -279,6 +319,7 @@ class Presentor with ChangeNotifier {
     _resuming = false;
     _elapsed = elapsed;
     _soughtTime = null;
+    _tellRestingCues();
     _forward(() {
       _play(deltaTime);
       _playOnByItself();
@@ -347,6 +388,7 @@ class Presentor with ChangeNotifier {
   /// The slide index is clamped to the slides, and a stage past the end of
   /// the slide stops at its last stage.
   void jumpTo(PresentationPosition target, {Duration? time}) {
+    _restingCues.clear();
     final slide = target.slide.clamp(0, slides.length - 1);
     final stage = min(target.stage, playthrough.stageCount(slide) - 1);
 
@@ -453,6 +495,7 @@ class Presentor with ChangeNotifier {
 
   /// Moves back one stage, or to the last stage of the slide before.
   void previousStage() {
+    _restingCues.clear();
     final animator = _activeAnimator;
     _soughtTime = null;
     if (animator != null) _random = Playthrough.randomFor(_currentSlideIndex);

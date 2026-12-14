@@ -44,11 +44,16 @@ void main() {
       presentor.tick(time);
     }
 
-    expect(cues.take(3), [
-      ("Launch/intro", Duration.zero),
-      ("Launch/intro/rise", 100.ms),
-      ("Launch/fall", 500.ms),
-    ], reason: "each stage and beat should be told at the moment it started");
+    expect(
+      cues.take(3),
+      [
+        ("Launch/intro", Duration.zero),
+        ("Launch/intro/rise", 100.ms),
+        ("Launch/fall", 550.ms),
+      ],
+      reason:
+          "each stage and beat should be told at the moment it started; a stage pressed while the presentation rests starts on the tick after the press, which plays no time",
+    );
     final rounds = cues.skip(3).toList();
     expect(
       [for (final (key, _) in rounds) key],
@@ -60,19 +65,12 @@ void main() {
       reason: "a loop's beat should be told every round, with its round",
     );
     expect(
-      rounds.first.$2,
-      500.ms,
-      reason: "the first round starts with its stage",
+      [for (final (_, at) in rounds) at],
+      [550.ms, 850.ms, 1150.ms],
+      reason:
+          "each round should be told at the moment it started, one beat "
+          "after the round before: round 2 starts on time",
     );
-    for (var round = 1; round < rounds.length; round++) {
-      expect(
-        (rounds[round].$2 - rounds[round - 1].$2).inMilliseconds,
-        inInclusiveRange(300, 350),
-        reason:
-            "round ${round + 1} should be told when it started, a beat after "
-            "the round before and within one tick of it",
-      );
-    }
 
     cues.clear();
     presentor.previousStage();
@@ -80,6 +78,35 @@ void main() {
       cues,
       isEmpty,
       reason: "going back plays the script again without telling it",
+    );
+  });
+
+  test("a jump tells nothing of what it plays again to show its stage", () {
+    final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
+    addTearDown(presentor.dispose);
+    final cues = <String>[];
+    presentor
+      ..addCueListener((key, _) => cues.add(key))
+      ..tick(Duration.zero)
+      ..jumpTo(const PresentationPosition(0, 1));
+    for (var time = 50.ms; time <= 500.ms; time += 50.ms) {
+      presentor.tick(time);
+    }
+
+    expect(
+      cues,
+      isNot(contains("Launch/intro/rise")),
+      reason: "the beat of the stage jumped over was only played again",
+    );
+    expect(
+      cues.where((key) => key == "Launch/fall"),
+      isEmpty,
+      reason: "the stage jumped to was shown by playing it again, not played",
+    );
+    expect(
+      cues,
+      contains("Launch/fall/bounce#2/drop"),
+      reason: "a round that plays after the jump is played forward",
     );
   });
 }
