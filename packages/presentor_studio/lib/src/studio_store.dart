@@ -9,17 +9,21 @@ import "package:sqlite3/sqlite3.dart";
 /// A talk's studio file, open: reads its timings, writes single rows, and
 /// notices when another process writes it or replaces it.
 ///
-/// The file is plain SQLite in rollback journal mode, never a write ahead
-/// log, so the one file holds every committed row, as git needs it. Every
-/// connection waits for another writer ([busyTimeout]) instead of failing.
+/// The file is plain SQLite with a rollback journal, never a write ahead
+/// log, so the one file holds every committed row, as git needs it. The
+/// journal of a write stays in memory, never in a file next to it, since
+/// git may replace the file in the middle of a write. Every connection
+/// waits for another writer ([busyTimeout]) instead of failing.
 ///
 /// Another process can write the file, such as an agent through the
 /// `presentor studio` commands, or replace it, such as git switching
-/// branches. [refresh] notices both: a write through SQLite's
-/// `data_version`, a replaced file through its [FileIdentity], which an
-/// open connection does not see since it keeps the old file open. Before
-/// every write the store looks too, so a write never lands in a file git
-/// already replaced. [changes] looks every frame.
+/// branches, which unlinks the file, makes a new empty one and writes it.
+/// [refresh] notices both: a write through SQLite's `data_version`, a
+/// replaced file through its [FileIdentity], which an open connection does
+/// not see since it keeps the old file open. A missing or half written file
+/// is left alone until it is whole. Before every write the store looks too,
+/// so a write never lands in a file git already replaced, and never makes
+/// one. [changes] looks every frame.
 class StudioStore {
   /// Follows the studio file at [path]: reads it when it is there and
   /// whole, and never makes or migrates it.
@@ -46,7 +50,6 @@ class StudioStore {
       final db = sqlite3.open(path);
       try {
         _setUp(db);
-        db.select("PRAGMA journal_mode = DELETE");
         _migrate(db);
       } finally {
         db.close();
@@ -105,8 +108,14 @@ class StudioStore {
   /// The timings in the file as last read.
   StudioTimes get times => _times;
 
+  /// Waits for other writers, and keeps the rollback journal of a write in
+  /// memory: a journal file on disk outlives a git checkout that replaces
+  /// the file under it, and the next connection to the new file would play
+  /// the old file's pages into it.
   static void _setUp(Database db) {
-    db.execute("PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}");
+    db
+      ..execute("PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}")
+      ..select("PRAGMA journal_mode = MEMORY");
   }
 
   /// Opens the whole file at [path] read write, without making or
