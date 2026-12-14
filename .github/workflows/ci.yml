@@ -59,6 +59,9 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Framework tests
         run: flutter test --total-shards 2 --shard-index $(( ${{ matrix.shard }} - 1 ))
+      - name: ffmpeg, which the studio clip tests make and measure audio with
+        if: matrix.shard == 2
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Launcher, command line, timing and studio package tests
         if: matrix.shard == 2
         run: |
