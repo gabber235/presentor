@@ -633,6 +633,83 @@ void main() {
       expect(clips(), before, reason: "a refused set should change nothing");
     });
 
+    test(
+      "clip set moving one clip into the id another left keeps both whole",
+      () async {
+        final landing = {
+          ..._timeline,
+          "slides": [
+            {
+              "slide": 1,
+              "id": "Launch",
+              "stages": [
+                for (final key in [
+                  "Launch/intro",
+                  "Launch/fall",
+                  "Launch/land",
+                ])
+                  {"key": key, "beats": <Object?>[]},
+              ],
+            },
+          ],
+        };
+        final first = tone("first.wav", 300.ms);
+        final second = tone("second.wav", 500.ms);
+        await studio(["clip", "add", "intro", "Launch/intro", first]);
+        await studio(["clip", "add", "intro", "Launch/fall", second]);
+        expect(exitCode, 0, reason: "a voice on each of two stages is added");
+
+        await studio([
+          ...["clip", "set", "intro", "Launch/fall", "key=Launch/land"],
+          ...["Launch/intro", "key=Launch/fall"],
+        ], timeline: landing);
+
+        expect(exitCode, 0, reason: "both voices should move one stage on");
+        expect(
+          [for (final clip in clips()) (clip.key, clip.sound.name)],
+          unorderedEquals([
+            ("Launch/fall", "first"),
+            ("Launch/land", "second"),
+          ]),
+          reason:
+              "the voice moved into the stage the other voice left should be "
+              "written whole, with its own sound, and the other kept too",
+        );
+      },
+    );
+
+    test("a skipped edit is named and fails the command", () async {
+      await studio([
+        ...["clip", "add", "intro", "Launch/intro", tone("intro.wav", 300.ms)],
+      ]);
+      final gone = clips().single;
+      await studio(["clip", "rm", "intro", gone.id]);
+      final errors = <String>[];
+      final store = StudioStore.create(talk.studioFile);
+      late bool written;
+      try {
+        await IOOverrides.runZoned(
+          () async => written = writeStudioChange(
+            store,
+            (_) => StudioChange([
+              RowEdit.clipFields(gone.copyWith(gain: -6), {ClipField.gain}),
+            ]),
+          ),
+          stderr: () => _Lines(errors),
+        );
+      } finally {
+        store.close();
+      }
+
+      expect(written, isFalse, reason: "a skipped patch is no full write");
+      expect(exitCode, 1, reason: "a skipped edit should fail the command");
+      expect(
+        errors.join(),
+        allOf(contains("Skipped"), contains(gone.id)),
+        reason: "the command should name the edit the file skipped",
+      );
+    });
+
     test("a mistyped sound of clip put stages nothing", () async {
       final voice = tone("intro.wav", 600.ms);
       await studio(["clip", "add", "intro", "Launch/intro", voice]);
