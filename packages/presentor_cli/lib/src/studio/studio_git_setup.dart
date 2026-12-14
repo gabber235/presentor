@@ -9,8 +9,10 @@ const studioAttributes =
     "filter=presentor-studio";
 
 /// The `.gitignore` lines of a studio file's side files: SQLite's journal
-/// while a write is halfway, and the report of a conflicted merge.
-const studioIgnores = ["studio.db-journal", "studio.db.conflicts.txt"];
+/// while a write by hand (such as with `sqlite3`) is halfway. Presentor
+/// keeps its own journal in memory, and a merge keeps its conflicts in the
+/// file.
+const studioIgnores = ["studio.db-journal"];
 
 /// The local git config that defines the merge driver, the merge of
 /// criss cross bases, the clean filter and the diff of studio files.

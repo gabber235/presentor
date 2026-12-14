@@ -1,4 +1,5 @@
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// The keys a play of a talk reaches, by kind, from the JSON of its
 /// timeline (`presentor deck timeline --json`): what `presentor studio set`
@@ -39,19 +40,19 @@ class StudioKeys {
   /// Every mark key, with the round of each loop.
   final Set<String> marks;
 
-  /// What [key] sets: the hold of a stage, the length of a beat or the time
-  /// of a mark. A key without the rounds of its loops sets every round.
+  /// What [key] names: a stage, a beat or a mark. A key without the rounds
+  /// of its loops names it in every round.
   ///
   /// Throws a [FormatException] naming the nearest keys when no stage,
   /// beat or mark has [key].
   StudioKind kindOf(String key) {
     for (final (kind, reached) in [
-      (StudioKind.hold, stages),
+      (StudioKind.stage, stages),
       (StudioKind.beat, beats),
       (StudioKind.mark, marks),
     ]) {
       if (reached.any(
-        (found) => found == key || StudioKey.withoutRounds(found) == key,
+        (found) => found == key || ScriptKey.withoutRounds(found) == key,
       )) {
         return kind;
       }
@@ -68,7 +69,7 @@ class StudioKeys {
     final all = {
       for (final found in [...stages, ...beats, ...marks]) ...{
         found,
-        StudioKey.withoutRounds(found),
+        ScriptKey.withoutRounds(found),
       },
     }.toList()..sort();
     final distance = {for (final found in all) found: _distance(key, found)};
