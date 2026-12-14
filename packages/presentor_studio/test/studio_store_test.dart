@@ -3,6 +3,7 @@ import "dart:io";
 import "dart:isolate";
 
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
@@ -29,38 +30,25 @@ void main() {
     folder.deleteSync(recursive: true);
   });
 
-  test("opens with its rollback journal in memory and a busy timeout", () {
-    final studio = store();
+  test("makes one settings table and a conflicts table at its schema", () {
+    store();
 
+    final raw = sqlite3.open(path);
+    addTearDown(raw.close);
     expect(
-      studio.pragma("journal_mode"),
-      "memory",
-      reason:
-          "a studio file in git must never keep a write ahead log, and "
-          "no journal file that a checkout could leave behind",
-    );
-    expect(
-      studio.pragma("busy_timeout"),
-      greaterThan(0),
-      reason: "two writers should wait for each other instead of failing",
-    );
-    expect(
-      studio.pragma("user_version"),
+      raw.userVersion,
       StudioStore.schemaVersion,
       reason: "a new file should be made at the current schema",
     );
-    final raw = sqlite3.open(path);
-    addTearDown(raw.close);
-    final tables = {
-      for (final row in raw.select(
-        "SELECT name FROM sqlite_master WHERE type = 'table'",
-      ))
-        row["name"] as String,
-    };
     expect(
-      tables,
-      containsAll(["holds", "beats", "marks"]),
-      reason: "the schema should hold a table per kind of timing",
+      {
+        for (final row in raw.select(
+          "SELECT name FROM sqlite_master WHERE type = 'table'",
+        ))
+          row["name"] as String,
+      },
+      {StudioStore.settingsTable, StudioStore.conflictsTable},
+      reason: "every setting is a row of one table, not a table per kind",
     );
     expect(
       File("$path-wal").existsSync(),
@@ -69,13 +57,36 @@ void main() {
     );
   });
 
+  test("a write waits for another writer instead of failing", () async {
+    final studio = store();
+    final locked = ReceivePort();
+    await Isolate.spawn(_lockFor, (locked.sendPort, path, 300.ms));
+    await locked.first;
+
+    final watch = Stopwatch()..start();
+    studio.put(StudioKind.stage, "Intro/title", 3.seconds);
+
+    expect(
+      watch.elapsed,
+      greaterThan(200.ms),
+      reason: "the write should have waited for the other writer's lock",
+    );
+    expect(
+      studio.overrides.holdOf("Intro/title"),
+      3.seconds,
+      reason: "the write should land once the lock is gone",
+    );
+  });
+
   test("migrates a file of an older schema and refuses a newer one", () {
     sqlite3.open(path)
       ..execute("PRAGMA user_version = 0")
       ..close();
-
+    store();
+    final raw = sqlite3.open(path);
+    addTearDown(raw.close);
     expect(
-      store().pragma("user_version"),
+      raw.userVersion,
       StudioStore.schemaVersion,
       reason: "an older file should be brought to the current schema",
     );
@@ -90,141 +101,218 @@ void main() {
     );
   });
 
-  test("hold, beat and mark rows round trip to times", () {
+  test("one settings table round trips to overrides", () {
     final studio = store()
-      ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 6))
-      ..set(
-        StudioKind.beat,
-        "Intro/title/rise",
-        const Duration(milliseconds: 1400),
-      )
-      ..set(
-        StudioKind.mark,
-        "Intro/title/rise@top",
-        const Duration(milliseconds: 500),
-      )
-      ..set(
-        StudioKind.beat,
-        "Launch/fall/bounce/drop",
-        const Duration(milliseconds: 300),
-      );
-    final expected = StudioTimes(
-      holds: {"Intro/title": const Duration(seconds: 6)},
-      beats: {
-        "Intro/title/rise": const Duration(milliseconds: 1400),
-        "Launch/fall/bounce/drop": const Duration(milliseconds: 300),
-      },
-      marks: {"Intro/title/rise@top": const Duration(milliseconds: 500)},
+      ..write({
+        (key: "Intro/title", setting: StudioSetting.hold): 6000,
+        (key: "Intro/title/rise", setting: StudioSetting.length): 1400,
+        (key: "Intro/title/rise@top", setting: StudioSetting.at): 500,
+        (key: "Launch/fall/bounce/drop", setting: StudioSetting.length): 300,
+      });
+    final expected = Overrides(
+      holds: {"Intro/title": 6.seconds},
+      beats: {"Intro/title/rise": 1400.ms, "Launch/fall/bounce/drop": 300.ms},
+      marks: {"Intro/title/rise@top": 500.ms},
     );
 
     expect(
-      studio.times,
+      studio.overrides,
       expected,
       reason: "the store should read what it wrote",
+    );
+    final raw = sqlite3.open(path, mode: OpenMode.readOnly);
+    addTearDown(raw.close);
+    expect(
+      [
+        for (final row in raw.select(
+          "SELECT key, setting, value FROM settings ORDER BY key, setting",
+        ))
+          "${row["key"]} ${row["setting"]} ${row["value"]}",
+      ],
+      [
+        "Intro/title hold 6000",
+        "Intro/title/rise length 1400",
+        "Intro/title/rise@top at 500",
+        "Launch/fall/bounce/drop length 300",
+      ],
+      reason: "each value should be one row (key, setting) -> value",
     );
     studio.close();
     open.remove(studio);
     expect(
-      store().times,
+      store().overrides,
       expected,
       reason: "another store on the same file should read the same rows",
     );
 
-    final again = open.last
-      ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 7));
+    final again = open.last..put(StudioKind.stage, "Intro/title", 7.seconds);
     expect(
-      again.times.holds["Intro/title"],
-      const Duration(seconds: 7),
+      again.overrides.holds["Intro/title"],
+      7.seconds,
       reason: "setting a key again should replace its row",
     );
     expect(
-      again.unset("Intro/title/rise"),
-      isTrue,
-      reason: "unset should say it removed a row",
+      again.unset(["Intro/title/rise", "Intro/title/rise@top"]),
+      2,
+      reason: "unset should say how many settings it removed",
     );
     expect(
-      again.unset("Intro/title/rise"),
-      isFalse,
+      again.unset(["Intro/title/rise"]),
+      0,
       reason: "unset of a key without a row should say nothing was removed",
     );
-    expect(again.times.beats.keys, [
+    expect(again.overrides.beats.keys, [
       "Launch/fall/bounce/drop",
-    ], reason: "unset should remove only that key");
+    ], reason: "unset should remove only those keys");
+    again.write({
+      (key: "Launch/fall/bounce/drop", setting: StudioSetting.length): null,
+    });
+    expect(
+      again.overrides.beats,
+      isEmpty,
+      reason: "writing null should remove the setting",
+    );
+  });
+
+  test("a setting this Presentor does not know stays in the file", () {
+    final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
+    sqlite3.open(path)
+      ..execute(
+        "INSERT INTO settings VALUES ('Intro/title/rise', 'volume', 0.5)",
+      )
+      ..close();
+    studio.refresh();
+
+    expect(studio.settings.keys, [
+      (key: "Intro/title", setting: StudioSetting.hold),
+    ], reason: "a setting of a newer Presentor should be left out of the read");
+    studio.put(StudioKind.stage, "Intro/title", 4.seconds);
+    final raw = sqlite3.open(path, mode: OpenMode.readOnly);
+    addTearDown(raw.close);
+    expect(
+      raw.select("SELECT value FROM settings WHERE setting = 'volume'").length,
+      1,
+      reason: "a write should keep the rows it does not know",
+    );
   });
 
   test("keys are checked by the ScriptKey grammar", () {
     final studio = store();
     for (final (kind, key) in [
-      (StudioKind.hold, ""),
-      (StudioKind.hold, "Intro//title"),
-      (StudioKind.hold, "Intro/title/"),
+      (StudioKind.stage, ""),
+      (StudioKind.stage, "Intro//title"),
+      (StudioKind.stage, "Intro/title/"),
       (StudioKind.beat, "Intro/title#"),
       (StudioKind.beat, "Intro/title#two"),
       (StudioKind.mark, "Intro/title/rise"),
-      (StudioKind.hold, "Intro/title/rise@top"),
+      (StudioKind.stage, "Intro/title/rise@top"),
       (StudioKind.mark, "Intro/title/rise@"),
     ]) {
       expect(
-        () => studio.set(kind, key, const Duration(seconds: 1)),
+        () => studio.put(kind, key, 1.seconds),
         throwsA(isA<FormatException>()),
         reason: 'the ${kind.name} key "$key" should be rejected',
       );
     }
     expect(
-      studio.times,
-      StudioTimes.none,
-      reason: "a rejected key should write nothing",
+      () => studio.write({
+        (key: "Intro/title", setting: StudioSetting.hold): 1000,
+        (key: "Intro/title", setting: StudioSetting.at): 10,
+      }),
+      throwsA(isA<FormatException>()),
+      reason: "a batch with one bad cell should be rejected",
     );
     expect(
-      () => studio.set(
-        StudioKind.hold,
-        "Intro/title",
-        const Duration(milliseconds: -1),
-      ),
-      throwsA(isA<ArgumentError>()),
+      studio.overrides,
+      Overrides.none,
+      reason: "a rejected key should write nothing, also of its batch",
+    );
+    expect(
+      () => studio.put(StudioKind.stage, "Intro/title", -1.ms),
+      throwsA(isA<FormatException>()),
       reason: "a negative duration should be rejected",
+    );
+  });
+
+  test("conflicts are read from the file and resolved by a write", () {
+    final studio = store()
+      ..put(StudioKind.stage, "Intro/title", 3.seconds)
+      ..put(StudioKind.beat, "Intro/title/rise", 1.seconds);
+    sqlite3.open(path)
+      ..execute(
+        "INSERT INTO conflicts VALUES "
+        "('Intro/title', 'hold', 1000, 3000, 4000), "
+        "('Intro/title/rise', 'length', 500, 1000, NULL)",
+      )
+      ..close();
+    studio.refresh();
+
+    expect(studio.conflicts, [
+      const StudioConflict(
+        key: "Intro/title",
+        setting: "hold",
+        base: 1000,
+        ours: 3000,
+        theirs: 4000,
+      ),
+      const StudioConflict(
+        key: "Intro/title/rise",
+        setting: "length",
+        base: 500,
+        ours: 1000,
+        theirs: null,
+      ),
+    ], reason: "the store should list the conflicts the merge stored");
+    studio.put(StudioKind.stage, "Intro/title", 4.seconds);
+    expect(studio.conflicts.map((conflict) => conflict.key), [
+      "Intro/title/rise",
+    ], reason: "writing the cell should resolve its conflict");
+    studio.unset(["Intro/title/rise"]);
+    expect(
+      studio.conflicts,
+      isEmpty,
+      reason: "unsetting the key should resolve its conflict",
     );
   });
 
   test("an outside write is seen through data_version", () async {
     final studio = store();
-    final seen = <StudioTimes>[];
+    final seen = <Overrides>[];
     final subscription = studio.changes().listen(seen.add);
     addTearDown(subscription.cancel);
 
     final other = StudioStore.create(path);
     addTearDown(other.close);
     final written = DateTime.now();
-    other.set(StudioKind.hold, "Intro/title", const Duration(seconds: 3));
+    other.put(StudioKind.stage, "Intro/title", 3.seconds);
 
     await _until(() => seen.isNotEmpty);
     final waited = DateTime.now().difference(written);
     expect(seen.last.holds, {
-      "Intro/title": const Duration(seconds: 3),
+      "Intro/title": 3.seconds,
     }, reason: "the open store should read the other process's row");
     expect(
       waited,
-      lessThan(const Duration(milliseconds: 200)),
+      lessThan(200.ms),
       reason: "an outside write should be seen within a few frames",
     );
     expect(
-      studio.times,
+      studio.overrides,
       seen.last,
       reason: "the store's times should follow what the stream gave",
     );
   });
 
   test("a replaced file is seen through its identity and reloaded", () async {
-    final studio = store()
-      ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 3));
-    final seen = <StudioTimes>[];
+    final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
+    final seen = <Overrides>[];
     final subscription = studio.changes().listen(seen.add);
     addTearDown(subscription.cancel);
 
     final branch = "${folder.path}/branch.db";
     StudioStore.create(branch)
-      ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 9))
-      ..set(StudioKind.beat, "Intro/title/rise", const Duration(seconds: 2))
+      ..put(StudioKind.stage, "Intro/title", 9.seconds)
+      ..put(StudioKind.beat, "Intro/title/rise", 2.seconds)
       ..close();
     File(path).deleteSync();
     File(branch).renameSync(path);
@@ -232,45 +320,39 @@ void main() {
     await _until(() => seen.isNotEmpty);
     expect(
       seen.last.holds["Intro/title"],
-      const Duration(seconds: 9),
+      9.seconds,
       reason: "the store should read the file that replaced its own",
     );
 
-    studio.set(
-      StudioKind.mark,
-      "Intro/title/rise@top",
-      const Duration(seconds: 1),
-    );
+    studio.put(StudioKind.mark, "Intro/title/rise@top", 1.seconds);
     final raw = sqlite3.open(path, mode: OpenMode.readOnly);
     addTearDown(raw.close);
     expect(
-      raw.select("SELECT key FROM marks").map((row) => row["key"]).toList(),
+      raw
+          .select("SELECT key FROM settings WHERE setting = 'at'")
+          .map((row) => row["key"])
+          .toList(),
       ["Intro/title/rise@top"],
       reason: "a write after the switch should land in the new file",
     );
   });
 
   test("a write right after a replace lands in the new file", () {
-    final studio = store()
-      ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 3));
+    final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
     final branch = "${folder.path}/branch.db";
     StudioStore.create(branch)
-      ..set(StudioKind.beat, "Intro/title/rise", const Duration(seconds: 2))
+      ..put(StudioKind.beat, "Intro/title/rise", 2.seconds)
       ..close();
     File(path).deleteSync();
     File(branch).renameSync(path);
 
-    studio.set(
-      StudioKind.mark,
-      "Intro/title/rise@top",
-      const Duration(seconds: 1),
-    );
+    studio.put(StudioKind.mark, "Intro/title/rise@top", 1.seconds);
 
     expect(
-      studio.times,
-      StudioTimes(
-        beats: {"Intro/title/rise": const Duration(seconds: 2)},
-        marks: {"Intro/title/rise@top": const Duration(seconds: 1)},
+      studio.overrides,
+      Overrides(
+        beats: {"Intro/title/rise": 2.seconds},
+        marks: {"Intro/title/rise@top": 1.seconds},
       ),
       reason: "the store should check the file before it writes, not after",
     );
@@ -282,16 +364,16 @@ void main() {
     setUp(() {
       final other = "${folder.path}/branch.db";
       StudioStore.create(other)
-        ..set(StudioKind.hold, "Intro/title", 9.seconds)
-        ..set(StudioKind.beat, "Intro/title/rise", 2.seconds)
+        ..put(StudioKind.stage, "Intro/title", 9.seconds)
+        ..put(StudioKind.beat, "Intro/title/rise", 2.seconds)
         ..close();
       branch = File(other).readAsBytesSync();
       File(other).deleteSync();
     });
 
     test("a poll never writes into the file git is writing", () async {
-      final studio = store()..set(StudioKind.hold, "Intro/title", 3.seconds);
-      final seen = <StudioTimes>[];
+      final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
+      final seen = <Overrides>[];
       final subscription = studio.changes().listen(seen.add);
       addTearDown(subscription.cancel);
 
@@ -310,7 +392,7 @@ void main() {
       );
       expect(
         seen,
-        everyElement(isNot(StudioTimes.none)),
+        everyElement(isNot(Overrides.none)),
         reason:
             "a missing, empty or half written file should keep the last "
             "times instead of reading as no times",
@@ -323,14 +405,14 @@ void main() {
     });
 
     test("a write waits for the file git is writing and lands in it", () async {
-      final studio = store()..set(StudioKind.hold, "Intro/title", 3.seconds);
+      final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
       File(path).deleteSync();
       File(path).writeAsBytesSync(const []);
       final ready = ReceivePort();
       await Isolate.spawn(_writeLater, (ready.sendPort, path, branch));
       await ready.first;
 
-      studio.set(StudioKind.mark, "Intro/title/rise@top", 1.seconds);
+      studio.put(StudioKind.mark, "Intro/title/rise@top", 1.seconds);
 
       final raw = sqlite3.open(path, mode: OpenMode.readOnly);
       addTearDown(raw.close);
@@ -341,25 +423,24 @@ void main() {
       );
       expect(
         {
-          for (final table in ["holds", "beats", "marks"])
-            for (final row in raw.select("SELECT key, ms FROM $table"))
-              "$table ${row["key"]}": row["ms"],
+          for (final row in raw.select("SELECT * FROM settings"))
+            "${row["setting"]} ${row["key"]}": row["value"],
         },
         {
-          "holds Intro/title": 9000,
-          "beats Intro/title/rise": 2000,
-          "marks Intro/title/rise@top": 1000,
+          "hold Intro/title": 9000,
+          "length Intro/title/rise": 2000,
+          "at Intro/title/rise@top": 1000,
         },
         reason: "the write should land in the checked out file, after git",
       );
     });
 
     test("a write while no file is there fails and makes none", () {
-      final studio = store()..set(StudioKind.hold, "Intro/title", 3.seconds);
+      final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
       File(path).deleteSync();
 
       expect(
-        () => studio.set(StudioKind.hold, "Intro/title", 4.seconds),
+        () => studio.put(StudioKind.stage, "Intro/title", 4.seconds),
         throwsA(isA<StateError>()),
         reason: "a write without a file should fail with a clear error",
       );
@@ -383,8 +464,8 @@ void main() {
       addTearDown(empty.close);
 
       expect(
-        empty.times,
-        StudioTimes.none,
+        empty.overrides,
+        Overrides.none,
         reason: "an empty file has no times",
       );
       expect(
@@ -396,10 +477,10 @@ void main() {
   });
 
   test("a write never puts a journal next to the file", () async {
-    store().set(StudioKind.hold, "Intro/title", 3.seconds);
+    store().put(StudioKind.stage, "Intro/title", 3.seconds);
     final reader = sqlite3.open(path, mode: OpenMode.readOnly)
       ..execute("BEGIN")
-      ..select("SELECT * FROM holds");
+      ..select("SELECT * FROM settings");
     final done = ReceivePort();
     await Isolate.spawn(_setLater, (done.sendPort, path));
 
@@ -420,8 +501,8 @@ void main() {
   });
 
   test("a failed reopen keeps the store and reports on the stream", () async {
-    final studio = store()..set(StudioKind.hold, "Intro/title", 3.seconds);
-    final seen = <StudioTimes>[];
+    final studio = store()..put(StudioKind.stage, "Intro/title", 3.seconds);
+    final seen = <Overrides>[];
     final errors = <Object>[];
     final subscription = studio.changes().listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
@@ -440,7 +521,7 @@ void main() {
       reason: "a file of a newer schema should be reported on the stream",
     );
     expect(
-      studio.times.holds["Intro/title"],
+      studio.overrides.holds["Intro/title"],
       3.seconds,
       reason: "the store should keep the times it read last",
     );
@@ -449,7 +530,7 @@ void main() {
 
     final good = "${folder.path}/good.db";
     StudioStore.create(good)
-      ..set(StudioKind.hold, "Intro/title", 5.seconds)
+      ..put(StudioKind.stage, "Intro/title", 5.seconds)
       ..close();
     File(good).renameSync(path);
 
@@ -459,9 +540,9 @@ void main() {
       5.seconds,
       reason: "the store should follow the next file again",
     );
-    studio.set(StudioKind.hold, "Intro/title", 6.seconds);
+    studio.put(StudioKind.stage, "Intro/title", 6.seconds);
     expect(
-      studio.times.holds["Intro/title"],
+      studio.overrides.holds["Intro/title"],
       6.seconds,
       reason: "the store should still write after a failed reopen",
     );
@@ -504,27 +585,41 @@ Future<void> _writeLater((SendPort, String, List<int>) job) async {
   file.closeSync();
 }
 
+/// Holds a write lock on the file at the path for the time given, after
+/// saying it holds it.
+void _lockFor((SendPort, String, Duration) job) {
+  final (locked, path, time) = job;
+  final db = sqlite3.open(path)..execute("BEGIN IMMEDIATE");
+  locked.send(true);
+  sleep(time);
+  db
+    ..execute("COMMIT")
+    ..close();
+}
+
 /// Sets a hold through its own store on the file at the path, which waits
 /// for the reader holding its lock, then says it is done.
 void _setLater((SendPort, String) job) {
   final (done, path) = job;
   StudioStore.open(path)
-    ..set(StudioKind.hold, "Intro/title", 4.seconds)
+    ..put(StudioKind.stage, "Intro/title", 4.seconds)
     ..close();
   done.send(true);
 }
 
-extension on int {
-  Duration get ms => Duration(milliseconds: this);
-  Duration get seconds => Duration(seconds: this);
+extension on StudioStore {
+  /// Sets what a key of [kind] sets ([StudioSetting.of]) for [key].
+  void put(StudioKind kind, String key, Duration value) => write({
+    (key: key, setting: StudioSetting.of(kind)): value.inMilliseconds,
+  });
 }
 
 Future<void> _until(bool Function() done) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  final deadline = DateTime.now().add(2.seconds);
   while (!done()) {
     if (DateTime.now().isAfter(deadline)) {
       fail("nothing was seen within 2 seconds");
     }
-    await Future<void>.delayed(const Duration(milliseconds: 2));
+    await Future<void>.delayed(2.ms);
   }
 }

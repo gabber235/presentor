@@ -5,6 +5,7 @@ import "dart:isolate";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/studio/studio_git.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
@@ -53,7 +54,6 @@ void main() {
     ours: at("ours.db"),
     theirs: at("theirs.db"),
     inner: inner,
-    talk: "intro",
   );
 
   group("row three way merge cases", () {
@@ -258,7 +258,7 @@ void main() {
           conflicts,
           reason: conflicts
               ? "$name should be a conflict"
-              : "$name should merge clean, but found ${found.map((c) => "${c.table} ${c.key} ${c.column}").join(", ")}",
+              : "$name should merge clean, but found ${found.map((c) => "${c.key} ${c.setting}").join(", ")}",
         );
         expect(
           _pragma(at("ours.db"), "journal_mode"),
@@ -292,11 +292,8 @@ void main() {
     );
     final found = merge();
     expect(
-      [
-        for (final conflict in found)
-          "${conflict.table} ${conflict.key} ${conflict.column}",
-      ],
-      ["clips c2 start_ms"],
+      [for (final conflict in found) "${conflict.key} ${conflict.setting}"],
+      ["c2 clips.start_ms"],
       reason: "only the cell both changed differently should conflict",
     );
     expect(
@@ -374,102 +371,263 @@ void main() {
     ], reason: "a criss cross merge must not take a side silently");
   });
 
-  test("conflict report written and cleared", () {
-    final talk = Directory(at("talks/intro"))..createSync(recursive: true);
-    File(p.join(talk.path, "pubspec.yaml")).writeAsStringSync("name: intro\n");
-    final db = p.join(talk.path, StudioStore.file);
-    sides(
-      "UPDATE holds SET ms = 1100 WHERE key = 'S1'; "
-          "UPDATE holds SET ms = 2100 WHERE key = 'S2'",
-      "UPDATE holds SET ms = 1200 WHERE key = 'S1'; "
-          "DELETE FROM holds WHERE key = 'S2'",
-    );
-    File(at("ours.db")).copySync(db);
-    final report = File(conflictsFileOf(db));
+  group("conflicts in the settings table", () {
+    late String db;
 
-    final code = runStudioMerge(at("base.db"), db, at("theirs.db"), db);
+    setUp(() {
+      final talk = Directory(at("talks/intro"))..createSync(recursive: true);
+      File(
+        p.join(talk.path, "pubspec.yaml"),
+      ).writeAsStringSync("name: intro\n");
+      db = p.join(talk.path, StudioStore.file);
+    });
 
-    expect(code, isNot(0), reason: "a conflicted merge should fail for git");
-    expect(report.existsSync(), isTrue, reason: "the report should be written");
-    final text = report.readAsStringSync();
-    for (final part in [
-      "table holds  key S1  column ms",
-      "base   1000",
-      "ours   1100",
-      "theirs 1200",
-      "presentor studio set intro S1 1200ms",
-      "presentor studio unset intro S2",
-    ]) {
-      expect(text, contains(part), reason: "the report should say $part");
+    /// Makes base, ours and theirs as studio files with [base] settings,
+    /// then writes [ours] and [theirs] over their copies.
+    void studioSides(
+      Map<StudioCell, Object?> base,
+      Map<StudioCell, Object?> ours,
+      Map<StudioCell, Object?> theirs,
+    ) {
+      for (final side in ["base.db", "ours.db", "theirs.db"]) {
+        if (File(at(side)).existsSync()) File(at(side)).deleteSync();
+      }
+      StudioStore.create(at("base.db"))
+        ..write(base)
+        ..close();
+      File(at("base.db")).copySync(at("ours.db"));
+      File(at("base.db")).copySync(at("theirs.db"));
+      StudioStore.open(at("ours.db"))
+        ..write(ours)
+        ..close();
+      StudioStore.open(at("theirs.db"))
+        ..write(theirs)
+        ..close();
     }
 
-    resolveStudioConflicts(db, "S1");
-    expect(
-      report.readAsStringSync(),
-      isNot(contains("key S1 ")),
-      reason: "a resolved key should leave the report",
-    );
-    resolveStudioConflicts(db, "S2");
-    expect(
-      report.existsSync(),
-      isFalse,
-      reason: "the report should go once every conflict is resolved",
-    );
+    StudioCell hold(String key) => (key: key, setting: StudioSetting.hold);
 
-    report.writeAsStringSync("stale");
-    sides(
-      "UPDATE holds SET ms = 1100 WHERE key = 'S1'",
-      "UPDATE holds SET ms = 3300 WHERE key = 'S3'",
-    );
-    File(at("ours.db")).copySync(db);
-    expect(
-      runStudioMerge(at("base.db"), db, at("theirs.db"), db),
-      0,
-      reason: "a clean merge should succeed for git",
-    );
-    expect(
-      report.existsSync(),
-      isFalse,
-      reason: "a clean merge should remove an old report",
-    );
-  });
+    test("are stored in the merged file and resolved by a write", () {
+      studioSides(
+        {hold("S/1"): 1000, hold("S/2"): 2000, hold("S/3"): 3000},
+        {hold("S/1"): 1100, hold("S/2"): 2100},
+        {hold("S/1"): 1200, hold("S/2"): null, hold("S/3"): 3300},
+      );
+      File(at("ours.db")).copySync(db);
 
-  test("conflict commands quote keys and values for the shell", () {
-    final pwned = at("pwned");
-    sides(
-      "UPDATE holds SET ms = 1100 WHERE key = 'S1'; "
-          "UPDATE holds SET key = 'Intro/my title' WHERE key = 'S2'; "
-          "UPDATE clips SET file = 'ours.mov' WHERE id = 'c1'",
-      "UPDATE holds SET ms = 1200 WHERE key = 'S1'; "
-          "UPDATE holds SET key = 'Intro/my title', ms = 2500 "
-          "WHERE key = 'S2'; "
-          "UPDATE clips SET file = '\$(touch $pwned)' WHERE id = 'c1'",
-    );
+      final code = runStudioMerge(at("base.db"), db, at("theirs.db"), db);
 
-    final conflicts = merge();
+      expect(code, 1, reason: "a conflicted merge should fail for git");
+      expect(
+        File("$db.conflicts.txt").existsSync(),
+        isFalse,
+        reason: "no loose report should be written next to the file",
+      );
+      final store = StudioStore.open(db);
+      addTearDown(store.close);
+      expect(store.conflicts, const [
+        StudioConflict(
+          key: "S/1",
+          setting: "hold",
+          base: 1000,
+          ours: 1100,
+          theirs: 1200,
+        ),
+        StudioConflict(
+          key: "S/2",
+          setting: "hold",
+          base: 2000,
+          ours: 2100,
+          theirs: null,
+        ),
+      ], reason: "each cell both sides changed should be a row of conflicts");
+      expect(
+        store.overrides.holds,
+        {"S/1": 1100.ms, "S/2": 2100.ms, "S/3": 3300.ms},
+        reason: "the file should hold ours in a conflict and theirs elsewhere",
+      );
+      final commands = studioConflictCommands("intro", db, store.conflicts[0]);
+      expect(
+        (commands.takeTheirs, commands.keepOurs),
+        (
+          "presentor studio set intro S/1 1200ms",
+          "presentor studio set intro S/1 1100ms",
+        ),
+        reason: "the commands should set either side's value",
+      );
+      expect(
+        studioConflictCommands("intro", db, store.conflicts[1]).takeTheirs,
+        "presentor studio unset intro S/2",
+        reason: "taking a removal should unset the key",
+      );
+      expect(
+        studioLines(db),
+        allOf(
+          contains("conflicts S/1 hold base 1000"),
+          contains("conflicts S/1 hold ours 1100"),
+          contains("conflicts S/1 hold theirs 1200"),
+          contains("settings S/3 hold value 3300"),
+        ),
+        reason: "git diff should show the conflicts and the settings",
+      );
 
-    final commands = {
-      for (final conflict in conflicts) conflict.key: conflict.takeTheirs,
-    };
-    expect(_argv(commands["Intro/my title"]!), [
-      "presentor",
-      "studio",
-      "set",
-      "intro",
-      "Intro/my title",
-      "2500ms",
-    ], reason: "a key with a space should stay one argument");
-    final clip = _argv(commands["c1"]!);
-    expect(
-      File(pwned).existsSync(),
-      isFalse,
-      reason: "a value from the other branch must never run as shell",
-    );
-    expect(
-      clip.last,
-      contains("'\$(touch $pwned)'"),
-      reason: "the value should reach sqlite3 as written",
-    );
+      store.write({hold("S/1"): 1200});
+      expect(store.conflicts.map((conflict) => conflict.key), [
+        "S/2",
+      ], reason: "setting a cell should resolve its conflict");
+      store.unset(["S/2"]);
+      expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
+    });
+
+    test("a clean merge stores no conflicts", () {
+      studioSides({hold("S/1"): 1000, hold("S/2"): 2000}, {hold("S/1"): 1100}, {
+        hold("S/2"): 2200,
+      });
+      File(at("ours.db")).copySync(db);
+      expect(
+        runStudioMerge(at("base.db"), db, at("theirs.db"), db),
+        0,
+        reason: "a clean merge should succeed for git",
+      );
+      final store = StudioStore.open(db);
+      addTearDown(store.close);
+      expect(store.conflicts, isEmpty, reason: "nothing conflicted");
+      expect(store.overrides.holds, {
+        "S/1": 1100.ms,
+        "S/2": 2200.ms,
+      }, reason: "both sides' changes should be merged");
+    });
+
+    test("a real git merge keeps them in the file, and abort removes them", () {
+      final repo = Directory(at("repo"))..createSync();
+      final cli = Directory.current.path;
+      final driver = at("driver.sh");
+      File(driver).writeAsStringSync(
+        r'root="$PWD"; cd "$1" && dart run bin/presentor.dart studio merge '
+        r'"$root/$2" "$root/$3" "$root/$4" "$5"',
+      );
+      ProcessResult git(List<String> arguments) {
+        final result = Process.runSync(
+          "git",
+          arguments,
+          workingDirectory: repo.path,
+        );
+        return result;
+      }
+
+      for (final arguments in [
+        ["init", "-q", "-b", "main"],
+        ["config", "user.email", "studio@example.com"],
+        ["config", "user.name", "studio"],
+        ["config", "merge.presentor-studio.name", "studio"],
+        [
+          "config",
+          "merge.presentor-studio.driver",
+          "sh $driver $cli %O %A %B %P",
+        ],
+      ]) {
+        git(arguments);
+      }
+      File(
+        p.join(repo.path, ".gitattributes"),
+      ).writeAsStringSync("studio.db merge=presentor-studio -text\n");
+      final file = p.join(repo.path, StudioStore.file);
+      StudioStore.create(file)
+        ..write({hold("S/1"): 1000, hold("S/2"): 2000})
+        ..close();
+      git(["add", "."]);
+      git(["commit", "-qm", "base"]);
+      git(["checkout", "-qb", "theirs"]);
+      StudioStore.open(file)
+        ..write({hold("S/1"): 1200, hold("S/2"): 2200})
+        ..close();
+      git(["commit", "-qam", "theirs"]);
+      git(["checkout", "-q", "main"]);
+      StudioStore.open(file)
+        ..write({hold("S/1"): 1100})
+        ..close();
+      git(["commit", "-qam", "ours"]);
+
+      final merged = git(["merge", "theirs"]);
+
+      expect(
+        merged.exitCode,
+        isNot(0),
+        reason: "the same cell changed on both sides: ${merged.stdout}",
+      );
+      final (overrides, conflicts) = readOnce(file);
+      expect(overrides.holds, {
+        "S/1": 1100.ms,
+        "S/2": 2200.ms,
+      }, reason: "the merged file should hold ours and theirs' clean change");
+      expect(conflicts.map((conflict) => conflict.key), [
+        "S/1",
+      ], reason: "the conflict should be stored in the merged file");
+
+      final aborted = git(["merge", "--abort"]);
+      expect(aborted.exitCode, 0, reason: "abort should work");
+      expect(
+        readOnce(file).$2,
+        isEmpty,
+        reason: "abort should remove the conflicts with the merged file",
+      );
+      expect(readOnce(file).$1.holds, {
+        "S/1": 1100.ms,
+        "S/2": 2000.ms,
+      }, reason: "abort should bring back our file as it was");
+    }, timeout: Timeout(2.minutes));
+
+    test("conflict commands quote keys for the shell", () {
+      final pwned = at("pwned");
+      final spaced = hold("Intro/my title");
+      final shell = hold("Intro/\$(touch $pwned)");
+      studioSides({spaced: 1000, shell: 1000}, {spaced: 1100, shell: 1100}, {
+        spaced: 2500,
+        shell: 2500,
+      });
+      sql(at("ours.db"), "CREATE TABLE clips (id TEXT PRIMARY KEY, file TEXT)");
+      sql(
+        at("theirs.db"),
+        "CREATE TABLE clips (id TEXT PRIMARY KEY, file TEXT); "
+        "INSERT INTO clips VALUES ('c1', '\$(touch $pwned)')",
+      );
+      sql(at("ours.db"), "INSERT INTO clips VALUES ('c1', 'ours.mov')");
+
+      final conflicts = {
+        for (final conflict in merge()) conflict.key: conflict,
+      };
+      String take(String key) =>
+          studioConflictCommands("intro", db, conflicts[key]!).takeTheirs;
+
+      expect(_argv(take("Intro/my title")), [
+        "presentor",
+        "studio",
+        "set",
+        "intro",
+        "Intro/my title",
+        "2500ms",
+      ], reason: "a key with a space should stay one argument");
+      expect(_argv(take(shell.key)).sublist(4), [
+        shell.key,
+        "2500ms",
+      ], reason: r"a key holding $(...) should reach the command as written");
+      final clip = _argv(take("c1"));
+      expect(
+        clip.last,
+        contains("'c1'"),
+        reason: "the SQL that clears the conflict should name the row",
+      );
+      expect(
+        File(pwned).existsSync(),
+        isFalse,
+        reason: "nothing from the other branch may run as shell",
+      );
+      expect(
+        studioConflictReport("intro", db, conflicts.values.toList()),
+        contains("\$(touch $pwned)"),
+        reason: "the report should still show the value as written",
+      );
+    });
   });
 
   test("clean filter copies under a shared lock", () async {
@@ -483,7 +641,7 @@ void main() {
     final copy = Isolate.run(() => studioCleanCopy(path));
     var done = false;
     unawaited(copy.then((_) => done = true));
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await Future<void>.delayed(300.ms);
     expect(
       done,
       isFalse,
@@ -561,4 +719,14 @@ List<String> _argv(String command) {
   ]);
   final out = result.stdout as String;
   return out.split("\u0000")..removeLast();
+}
+
+/// The overrides and conflicts of the studio file at [path], read once.
+(Overrides, List<StudioConflict>) readOnce(String path) {
+  final store = StudioStore.open(path);
+  try {
+    return (store.overrides, store.conflicts);
+  } finally {
+    store.close();
+  }
 }

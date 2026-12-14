@@ -9,7 +9,6 @@ import "package:presentor_cli/src/setup/marker_block.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
-import "package:presentor_cli/src/studio/studio_source.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
@@ -87,6 +86,7 @@ List<DoctorFinding> doctorFolder(
       ..._generated(folder),
     ..._managed(root),
     studioGitFinding(root),
+    studioConflictsFinding(folder),
   ];
 }
 
@@ -254,7 +254,7 @@ List<DoctorFinding> _generated(TalksFolder folder) {
   final stale = <String>[
     if (!_sameCode(
       File(p.join(launcher.path, talksFile)),
-      talksSource(folder.talks, studios: studioTalks(folder)),
+      talksSource(folder.talks),
     ))
       p.relative(p.join(launcher.path, talksFile), from: folder.root),
     for (final talk in folder.talks)
@@ -265,12 +265,6 @@ List<DoctorFinding> _generated(TalksFolder folder) {
           ))
         p.relative(
           p.join(talk.package.path, TalkStyle.file),
-          from: folder.root,
-        ),
-    for (final talk in folder.talks)
-      if (_staleStudio(talk))
-        p.relative(
-          p.join(talk.package.path, studioSourceFile),
           from: folder.root,
         ),
   ];
@@ -441,14 +435,6 @@ DoctorFinding _skills(String root, ManagedState state) {
   );
 }
 
-/// Whether the generated studio timings of [talk] are missing, out of date
-/// or left behind by a studio file that is gone.
-bool _staleStudio(Talk talk) {
-  final file = File(p.join(talk.package.path, studioSourceFile));
-  if (!File(studioFileOf(talk)).existsSync()) return file.existsSync();
-  return !_sameCode(file, studioSource(readStudio(talk)));
-}
-
 /// Whether [file] holds [source], ignoring white space, which `dart format`
 /// changes.
 bool _sameCode(File file, String source) {
@@ -530,5 +516,45 @@ DoctorFinding studioGitFinding(String root) {
     "Missing: ${missing.join("; ")}.",
     "Run presentor setup sync: it writes the lines and the local git "
         "config, which every clone needs once.",
+  );
+}
+
+/// Whether any talk of [folder] has conflicts a git merge left in its
+/// studio file ([StudioStore.conflicts]).
+DoctorFinding studioConflictsFinding(TalksFolder folder) {
+  const check = "Studio conflicts";
+  final open = <String, int>{};
+  final unreadable = <String>[];
+  for (final talk in folder.talks) {
+    try {
+      final count = studioConflictsOf(talk);
+      if (count > 0) open[talk.id] = count;
+    } on Object catch (error) {
+      unreadable.add("${talk.id}: $error");
+    }
+  }
+  if (unreadable.isNotEmpty) {
+    return DoctorFinding(
+      check,
+      DoctorLevel.problem,
+      "These studio files cannot be read: ${unreadable.join("; ")}.",
+      "Upgrade Presentor when a file is of a newer schema, or check the file "
+          "out again with git.",
+    );
+  }
+  if (open.isEmpty) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.ok,
+      "no studio file holds a conflict from a merge",
+    );
+  }
+  return DoctorFinding(
+    check,
+    DoctorLevel.problem,
+    "A merge left conflicts in the studio file of "
+        "${[for (final MapEntry(key: talk, value: count) in open.entries) "$talk ($count)"].join(", ")}.",
+    "Run ${open.keys.map((talk) => "presentor studio show $talk").join("; ")} "
+        "and resolve each conflict with the command it gives.",
   );
 }

@@ -1,5 +1,5 @@
 name: presentor_studio
-description: "The studio data of a Presentor talk: a SQLite file of stage holds, beat lengths and mark times that the app and the command line share."
+description: "The studio data of a Presentor talk: a SQLite file of settings by key, such as stage holds, beat lengths and mark times, that the app and the command line share."
 version: 0.1.3
 homepage: https://github.com/gabber235/presentor
 repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_studio
@@ -19,8 +19,10 @@ platforms:
   windows:
 
 dependencies:
+  collection: ^1.19.1
   ffi: ^2.2.0
   meta: ^1.16.0
+  presentor_timing: ^0.1.3
   sqlite3: ^3.9.3
 
 dev_dependencies:

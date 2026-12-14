@@ -10,10 +10,11 @@ import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
-import "package:presentor_cli/src/studio/studio_source.dart";
+import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -213,31 +214,78 @@ void main() {
       }
     });
 
-    test("names a missing or stale studio timings file", () {
+    test("a studio file needs no generated copy", () {
       makeFolder();
-      final talk = TalksFolder.read(root.path).talks.single;
-      StudioStore.create(p.join(talk.package.path, StudioStore.file))
-        ..set(StudioKind.hold, "Intro/title", const Duration(seconds: 6))
-        ..close();
-
-      final generated = doctorFolder(
+      DoctorLevel level() => doctorFolder(
         root.path,
         flutterVersion: "3.50.3",
-      ).where((finding) => finding.check == "Generated files").single;
+      ).where((finding) => finding.check == "Generated files").single.level;
+      final before = level();
+      final talk = TalksFolder.read(root.path).talks.single;
+      StudioStore.create(studioFileOf(talk))
+        ..write({(key: "Intro/title", setting: StudioSetting.hold): 6000})
+        ..close();
+
       expect(
-        generated.level,
+        level(),
+        before,
+        reason: "the launcher reads studio.db itself, so nothing is stale",
+      );
+      expect(
+        exists(
+          p.join(
+            p.relative(talk.package.path, from: root.path),
+            "lib/studio.g.dart",
+          ),
+        ),
+        isFalse,
+        reason: "no Dart copy of the studio file should be written",
+      );
+    });
+
+    test("reports a talk with open studio conflicts", () {
+      makeFolder();
+      final talk = TalksFolder.read(root.path).talks.single;
+      final store = StudioStore.create(studioFileOf(talk))
+        ..write({(key: "Intro/title", setting: StudioSetting.hold): 6000});
+      addTearDown(store.close);
+      DoctorFinding conflicts() => doctorFolder(
+        root.path,
+        flutterVersion: "3.50.3",
+      ).where((finding) => finding.check == "Studio conflicts").single;
+      expect(
+        conflicts().level,
+        DoctorLevel.ok,
+        reason: "a studio file without conflicts is fine",
+      );
+      sqlite3.open(studioFileOf(talk))
+        ..execute(
+          "INSERT INTO conflicts VALUES ('Intro/title', 'hold', 1, 2, 3)",
+        )
+        ..close();
+
+      final found = conflicts();
+      expect(
+        found.level,
         DoctorLevel.problem,
-        reason: "a studio file without its Dart timings is out of date",
+        reason: "a merge left a conflict in the studio file",
       );
       expect(
-        generated.message,
-        allOf(contains(studioSourceFile), contains(talksFile)),
-        reason: "the timings and the talk list that imports them are named",
+        found.message,
+        contains(talk.id),
+        reason: "the talk with conflicts should be named",
       );
       expect(
-        generated.fix,
-        contains("presentor generate"),
-        reason: "generate writes them",
+        found.fix,
+        contains("presentor studio show ${talk.id}"),
+        reason: "the fix should point at the command that lists them",
+      );
+
+      store.write({(key: "Intro/title", setting: StudioSetting.hold): 3});
+      expect(
+        conflicts().level,
+        DoctorLevel.ok,
+        reason: "setting the cell should resolve the conflict",
       );
     });
 
