@@ -241,11 +241,12 @@ class _DeckTool {
   }
 
   /// Every stage, beat and mark with its times and where each value comes
-  /// from ([StudioTimeline]).
+  /// from, paced as the film and the launcher's studio pace it
+  /// ([StudioTimeline.filmed]).
   _Report _timeline() {
-    final timeline = StudioTimeline.of(
-      _play,
-      studio: studio,
+    final timeline = StudioTimeline.filmed(
+      deck,
+      knobs: _knobs(request.knobs),
       slides: request.slides == null ? null : _slides,
     );
     return _Report(timeline.text, timeline.json);
