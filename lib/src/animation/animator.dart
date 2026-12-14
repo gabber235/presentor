@@ -978,12 +978,11 @@ class Animator {
       resume: true,
     );
     // A stage that settled early changes nothing while it waits, so its
-    // clock runs on to the press without playing. One that rested on its
-    // last frame a few microseconds past the press, because a frame lasts a
-    // third of a microsecond more than a sixtieth, ends at the press, where
-    // a presentation shows that frame.
-    animatorTime.elapsed += press - _stageTime;
-    _stageTime = press;
+    // clock runs on to the press without playing.
+    if (_stageTime < press) {
+      animatorTime.elapsed += press - _stageTime;
+      _stageTime = press;
+    }
     _startStage(ref, _stage + 1);
   }
 

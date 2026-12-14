@@ -88,7 +88,8 @@ void main() {
       for (final (stage, step) in play.steps(slide).indexed) {
         for (
           var time = Duration.zero;
-          time <= step.duration + _hold;
+          time <= step.duration + _hold &&
+              Animator.onFrame(time) <= step.length;
           time += 100.ms
         ) {
           presentor.jumpTo(

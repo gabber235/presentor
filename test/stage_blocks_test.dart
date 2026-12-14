@@ -995,7 +995,7 @@ void main() {
       );
       expect(
         short.last.start,
-        Animator.onPressFrame(1.seconds),
+        Animator.onFrame(1.seconds),
         reason: "A hold shorter than the stage's motion presses at its rest",
       );
     });
@@ -1005,7 +1005,7 @@ void main() {
       expect(steps.first.hold, isNull, reason: "No hold was given");
       expect(
         steps.last.start,
-        Animator.onPressFrame(1.seconds),
+        Animator.onFrame(1.seconds),
         reason: "Next is pressed as the stage comes to rest",
       );
     });
@@ -1063,7 +1063,7 @@ void main() {
       );
       expect(
         const StagePacing.afterRest().pressAt(rest: 300.ms, planned: 2.seconds),
-        Animator.onPressFrame(300.ms),
+        300.ms,
         reason: "Without a hold a play through presses at the rest",
       );
       expect(
