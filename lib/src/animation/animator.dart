@@ -966,8 +966,8 @@ class Animator {
   /// starts the stage after it, as pressing next does: until the press
   /// [pacing] gives it.
   ///
-  /// Next is pressed on the frame grid ([onFrame]), so no moment of the
-  /// waiting stage on that grid up to the press lies past it.
+  /// Next is pressed on the frame a presentation presses it on
+  /// ([onPressFrame]).
   void _holdAndPressNext(AnimationRef ref, {Duration frame = _frame}) {
     final press = _lengthOf(ref.signals, _stage, _stageTime);
     _playStage(
@@ -978,11 +978,12 @@ class Animator {
       resume: true,
     );
     // A stage that settled early changes nothing while it waits, so its
-    // clock runs on to the press without playing.
-    if (_stageTime < press) {
-      animatorTime.elapsed += press - _stageTime;
-      _stageTime = press;
-    }
+    // clock runs on to the press without playing. One that rested on its
+    // last frame a few microseconds past the press, because a frame lasts a
+    // third of a microsecond more than a sixtieth, ends at the press, where
+    // a presentation shows that frame.
+    animatorTime.elapsed += press - _stageTime;
+    _stageTime = press;
     _startStage(ref, _stage + 1);
   }
 
@@ -1054,6 +1055,19 @@ class Animator {
   /// playing on and seeking from the start agree tick for tick.
   static Duration onFrame(Duration time) =>
       _frame * (time.inMicroseconds / _frame.inMicroseconds).round();
+
+  /// [time] on the frame grid a presentation presses next on: the nearest
+  /// whole number of sixtieths of a second, each at the whole microsecond
+  /// below it, where a presentation or a film at 60 frames a second ticks.
+  ///
+  /// It holds as many frames as [onFrame] does, but a [frame] lasts a third
+  /// of a microsecond more than a sixtieth, so stage lengths on that grid
+  /// would add up to presses a microsecond a stage later than a
+  /// presentation makes them. Next is pressed on the frame that ends on
+  /// this moment, which [onFrame] puts on or after it.
+  static Duration onPressFrame(Duration time) => Duration(
+    microseconds: (time.inMicroseconds * 60 / 1000000).round() * 1000000 ~/ 60,
+  );
 
   /// Plays the stage the last [seek] showed on to [time] after it began,
   /// from where it stands, without playing the animation again from its

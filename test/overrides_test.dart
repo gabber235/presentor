@@ -57,7 +57,7 @@ void main() {
     );
     expect(
       orbit.start,
-      Animator.onFrame(2.seconds),
+      Animator.onPressFrame(2.seconds),
       reason: "The stage is held as long as the overrides say",
     );
   });

@@ -974,12 +974,13 @@ void main() {
       );
       expect(
         steps.first.length,
-        Animator.onFrame(1500.ms),
-        reason: "The stage stays up for its hold, on the frame grid",
+        Animator.onPressFrame(1500.ms),
+        reason:
+            "The stage stays up for its hold, on the frame a presentation presses next on",
       );
       expect(
         steps.last.start,
-        Animator.onFrame(1500.ms),
+        Animator.onPressFrame(1500.ms),
         reason: "The next stage starts on the frame of the hold",
       );
       expect(
@@ -994,7 +995,7 @@ void main() {
       );
       expect(
         short.last.start,
-        Animator.onFrame(1.seconds),
+        Animator.onPressFrame(1.seconds),
         reason: "A hold shorter than the stage's motion presses at its rest",
       );
     });
@@ -1004,7 +1005,7 @@ void main() {
       expect(steps.first.hold, isNull, reason: "No hold was given");
       expect(
         steps.last.start,
-        Animator.onFrame(1.seconds),
+        Animator.onPressFrame(1.seconds),
         reason: "Next is pressed as the stage comes to rest",
       );
     });
@@ -1051,17 +1052,18 @@ void main() {
       const autoplay = StagePacing.planned(Duration(seconds: 4));
       expect(
         autoplay.pressAt(rest: 300.ms, hold: 1.seconds, planned: 2.seconds),
-        Animator.onFrame(1.seconds),
-        reason: "A hold wins over the plan and the step, on the frame grid",
+        Animator.onPressFrame(1.seconds),
+        reason:
+            "A hold wins over the plan and the step, on the frame a presentation presses next on",
       );
       expect(
         autoplay.pressAt(rest: 300.ms, planned: 2.seconds),
-        Animator.onFrame(2.seconds),
+        Animator.onPressFrame(2.seconds),
         reason: "Without a hold an autoplay presses at the plan",
       );
       expect(
         const StagePacing.afterRest().pressAt(rest: 300.ms, planned: 2.seconds),
-        Animator.onFrame(300.ms),
+        Animator.onPressFrame(300.ms),
         reason: "Without a hold a play through presses at the rest",
       );
       expect(
