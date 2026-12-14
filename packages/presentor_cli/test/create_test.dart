@@ -313,6 +313,7 @@ void main() {
           "presentor_test",
           "presentor_cli",
           "presentor_studio",
+          "presentor_timing",
         ]),
         reason:
             "the packages depend on each other by version, so each must "

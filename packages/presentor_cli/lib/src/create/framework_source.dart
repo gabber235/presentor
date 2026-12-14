@@ -20,6 +20,7 @@ sealed class FrameworkSource {
     ...packages,
     "presentor_cli": "packages/presentor_cli",
     "presentor_studio": "packages/presentor_studio",
+    "presentor_timing": "packages/presentor_timing",
   };
 
   /// The YAML lines under the key [package] of a `dependencies` section,

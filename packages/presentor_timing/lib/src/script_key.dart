@@ -1,3 +1,5 @@
+import "package:presentor_timing/src/overrides.dart";
+
 /// The keys that name the stages, beats and marks of a deck, such as
 /// `Launch/fall/bounce#2/drop@hit`: how they are built from names, read
 /// back and matched, in one place.
@@ -23,6 +25,22 @@ extension type ScriptKey._(String _) {
 
   /// The round of a loop in a key: `#` and its number.
   static final _rounds = RegExp("#[0-9]+");
+
+  static const _name = "[^/#@]+";
+  static const _scope = "@?$_name(?:#[0-9]+)?";
+  static final _key = RegExp("^$_scope(?:/$_scope)*(?:(?<!/)@$_name)?\$");
+  static final _markEnd = RegExp("[^/]@$_name\$");
+
+  /// Whether [key] reads as a key: scopes joined by `/`, each a name with an
+  /// optional `#round` or an `@actor`, and an optional `@mark` at the end,
+  /// such as `Launch/fall/bounce#2/drop@hit`. Every key the builders here
+  /// make reads as one, so a key read from outside, such as a row of the
+  /// studio file, can be checked before anything plays it.
+  static bool isKey(String key) => _key.hasMatch(key);
+
+  /// Whether [key] is a key ([isKey]) of a mark of a beat ([mark]), such as
+  /// `Launch/climb@arrive`, rather than of a stage or a beat.
+  static bool isMark(String key) => isKey(key) && _markEnd.hasMatch(key);
 
   /// Returns [name], which [what] names, such as `stage name` or `slide
   /// id`: a name that is part of a key.
