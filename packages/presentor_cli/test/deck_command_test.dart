@@ -156,6 +156,22 @@ void main() {
     }
   });
 
+  test("refuses a film whose frames are not frames of the talk", () {
+    for (final fps in ["24", "25", "50"]) {
+      expect(
+        () => DeckRequest.parse(["film", "intro", "--fps", fps]),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            "message",
+            contains("60"),
+          ),
+        ),
+        reason: "$fps fps does not divide the talk's 60 frames a second",
+      );
+    }
+  });
+
   test("rejects what it does not know", () {
     for (final arguments in [
       ["reel", "intro"],
@@ -206,7 +222,7 @@ void main() {
     ]).forRun(deck: "intro", out: "/tmp/out");
 
     expect(parse(["--resume", "--json"]).question, parse([]).question);
-    expect(parse(["--fps", "24"]).question, isNot(parse([]).question));
+    expect(parse(["--fps", "20"]).question, isNot(parse([]).question));
   });
 
   test("a handout is full size and light unless asked otherwise", () {
