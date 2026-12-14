@@ -21,6 +21,20 @@ List<NativeScreen> nativeScreens() {
   ];
 }
 
+/// Whether the Flutter engine numbered [engineId] has no view controller for
+/// its implicit view (`FlutterEngine.viewController`), which is when the
+/// runner started it without a window.
+///
+/// False when the process has no macOS Flutter engine, as under
+/// `flutter test`.
+bool engineHasNoWindow(int engineId) {
+  final engineClass = _class("FlutterEngine");
+  if (engineClass == nullptr) return false;
+  final engine = _sendInt1(engineClass, "engineForIdentifier:", engineId);
+  if (engine == 0) return false;
+  return _sendInt0(Pointer.fromAddress(engine), "viewController") == 0;
+}
+
 /// The app's presentation options (`NSApplicationPresentationOptions`).
 int get presentationOptions => _sendInt0(_application, "presentationOptions");
 

@@ -19,17 +19,39 @@ export "package:presentor/src/presentation/presenting.dart" show Presenting;
 /// windowing API.
 ///
 /// On macOS and Windows a runner made for it starts the engine without a
-/// window of its own, so there is no implicit view; the runner of a plain
-/// `flutter create` opens one. On Linux the API calls GTK straight from Dart,
-/// so Dart must run on the platform thread, which is the process's main
-/// thread. The plain runner of Flutter 3.50 already runs it there.
+/// window of its own; the runner of a plain `flutter create` opens one for
+/// the implicit view. Dart sees an implicit view either way, since the engine
+/// always adds it, so the embedder is asked whether that view has a window.
+/// On Linux the API calls GTK straight from Dart, so Dart must run on the
+/// platform thread, which is the process's main thread. The plain runner of
+/// Flutter 3.50 already runs it there.
 bool runnerOpensWindows() {
-  if (Platform.isMacOS || Platform.isWindows) {
-    return PlatformDispatcher.instance.implicitView == null;
-  }
   if (Platform.isLinux) return _onMainThread();
-  return false;
+  if (!Platform.isMacOS && !Platform.isWindows) return false;
+  final engineId = PlatformDispatcher.instance.engineId;
+  if (engineId == null) return false;
+  if (Platform.isMacOS) return engineHasNoWindow(engineId);
+  return _windowsEngineHasNoWindow(engineId);
 }
+
+const _topLevelWindowSymbol =
+    "InternalFlutterWindows_WindowManager_GetTopLevelWindowHandle";
+
+/// Whether the Windows Flutter engine numbered [engineId] has no window for
+/// its implicit view, asked the way Flutter's windowing API asks for the
+/// window of a view. False when the process has no Windows Flutter engine.
+bool _windowsEngineHasNoWindow(int engineId) {
+  final process = ffi.DynamicLibrary.process();
+  if (!process.providesSymbol(_topLevelWindowSymbol)) return false;
+  final topLevelWindow = process
+      .lookupFunction<
+        ffi.Pointer<ffi.Void> Function(ffi.Int64, ffi.Int64),
+        ffi.Pointer<ffi.Void> Function(int, int)
+      >(_topLevelWindowSymbol);
+  return topLevelWindow(engineId, _implicitViewId) == ffi.nullptr;
+}
+
+const _implicitViewId = 0;
 
 bool _onMainThread() {
   try {
