@@ -56,10 +56,14 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     final path = "${folder.path}/${StudioStore.file}";
     StudioStore.create(path)
-      ..write({
-        StudioSetting.hold.on("Launch/intro"): 6.seconds,
-        StudioSetting.length.on("Launch/intro/rise"): 1400.ms,
-      })
+      ..apply(
+        StudioChange(
+          cells: {
+            StudioSetting.hold.on("Launch/intro"): 6.seconds,
+            StudioSetting.length.on("Launch/intro/rise"): 1400.ms,
+          },
+        ),
+      )
       ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
     final plain = await tester.take(deck, 0);
@@ -99,7 +103,7 @@ void main() {
       cutOut: 3.seconds,
     );
     StudioStore.create(path)
-      ..putClips([voice], sounds: [voice.sound])
+      ..apply(StudioChange(clips: {voice.id: voice}))
       ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
 
@@ -126,11 +130,23 @@ void main() {
     final path = "${folder.path}/${StudioStore.file}";
     final sound = _sound("intro", 4.seconds);
     StudioStore.create(path)
-      ..putClips(
-        [StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: sound)],
-        sounds: [sound],
+      ..apply(
+        StudioChange(
+          clips: {
+            for (final clip in [
+              StudioClip(
+                track: ClipTrack.voice,
+                key: "Launch/intro",
+                sound: sound,
+              ),
+            ])
+              clip.id: clip,
+          },
+        ),
       )
-      ..write({StudioSetting.hold.on("Launch/intro"): 2.seconds})
+      ..apply(
+        StudioChange(cells: {StudioSetting.hold.on("Launch/intro"): 2.seconds}),
+      )
       ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
 

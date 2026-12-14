@@ -2,9 +2,9 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
 /// Every stage, beat and mark of a play of a deck with its times, where
-/// each value comes from, and the clips placed on them: the one timeline
-/// that `presentor studio show` prints, the launcher's studio draws and a
-/// film's clips follow ([placeClips]).
+/// each value comes from, and the clips placed on them ([placeClips]): the
+/// one timeline that `presentor studio show` prints, the launcher's studio
+/// draws and plays, and a film mixes.
 ///
 /// Each stage, beat and mark says, per setting of its kind
 /// ([StudioSetting.kind]), where it comes from ([StudioLayer.sourceOf]):

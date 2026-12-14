@@ -111,12 +111,16 @@ void main() {
 
   test("one settings table round trips to overrides", () {
     final studio = store()
-      ..write({
-        StudioSetting.hold.on("Intro/title"): 6.seconds,
-        StudioSetting.length.on("Intro/title/rise"): 1400.ms,
-        StudioSetting.at.on("Intro/title/rise@top"): 500.ms,
-        StudioSetting.length.on("Launch/fall/bounce/drop"): 300.ms,
-      });
+      ..apply(
+        StudioChange(
+          cells: {
+            StudioSetting.hold.on("Intro/title"): 6.seconds,
+            StudioSetting.length.on("Intro/title/rise"): 1400.ms,
+            StudioSetting.at.on("Intro/title/rise@top"): 500.ms,
+            StudioSetting.length.on("Launch/fall/bounce/drop"): 300.ms,
+          },
+        ),
+      );
     final expected = Overrides({
       StudioSetting.hold.on("Intro/title"): 6.seconds,
       StudioSetting.length.on("Intro/title/rise"): 1400.ms,
@@ -161,12 +165,18 @@ void main() {
       reason: "setting a key again should replace its row",
     );
     expect(
-      again.unset([("Intro/title/rise", null), ("Intro/title/rise@top", null)]),
+      again
+          .apply(
+            const StudioChange(
+              unsetKeys: {"Intro/title/rise", "Intro/title/rise@top"},
+            ),
+          )
+          .rows,
       2,
       reason: "unset should say how many settings it removed",
     );
     expect(
-      again.unset([("Intro/title/rise", null)]),
+      again.apply(const StudioChange(unsetKeys: {"Intro/title/rise"})).rows,
       0,
       reason: "unset of a key without a row should say nothing was removed",
     );
@@ -175,16 +185,30 @@ void main() {
       StudioSetting.length.on("Launch/fall/bounce/drop"),
     ], reason: "unset should remove only those keys");
     expect(
-      again.unset([("Launch/fall/bounce/drop", StudioSetting.at)]),
+      again
+          .apply(
+            StudioChange(
+              cells: {StudioSetting.at.on("Launch/fall/bounce/drop"): null},
+            ),
+          )
+          .rows,
       0,
       reason: "unset of one setting should leave the key's other settings",
     );
     expect(
-      again.unset([("Launch/fall/bounce/drop", StudioSetting.length)]),
+      again
+          .apply(
+            StudioChange(
+              cells: {StudioSetting.length.on("Launch/fall/bounce/drop"): null},
+            ),
+          )
+          .rows,
       1,
       reason: "unset of one setting should remove that cell",
     );
-    again.write({StudioSetting.hold.on("Intro/title"): null});
+    again.apply(
+      StudioChange(cells: {StudioSetting.hold.on("Intro/title"): null}),
+    );
     expect(
       again.overrides,
       Overrides.none,
@@ -233,10 +257,14 @@ void main() {
       );
     }
     expect(
-      () => studio.write({
-        StudioSetting.hold.on("Intro/title"): 1.seconds,
-        StudioSetting.at.on("Intro/title"): 10.ms,
-      }),
+      () => studio.apply(
+        StudioChange(
+          cells: {
+            StudioSetting.hold.on("Intro/title"): 1.seconds,
+            StudioSetting.at.on("Intro/title"): 10.ms,
+          },
+        ),
+      ),
       throwsA(isA<FormatException>()),
       reason: "a batch with one bad cell should be rejected",
     );
@@ -290,7 +318,7 @@ void main() {
     expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
     ], reason: "writing the cell should resolve its conflict");
-    studio.unset([("Intro/title/rise", null)]);
+    studio.apply(const StudioChange(unsetKeys: {"Intro/title/rise"}));
     expect(
       studio.conflicts,
       isEmpty,
@@ -303,7 +331,7 @@ void main() {
     final seen = <Overrides>[];
     final subscription = studio
         .changes()
-        .map((layer) => layer.settings)
+        .map((snapshot) => snapshot.layer.settings)
         .listen(seen.add);
     addTearDown(subscription.cancel);
 
@@ -336,7 +364,7 @@ void main() {
     final seen = <Overrides>[];
     final subscription = studio
         .changes()
-        .map((layer) => layer.settings)
+        .map((snapshot) => snapshot.layer.settings)
         .listen(seen.add);
     addTearDown(subscription.cancel);
 
@@ -407,7 +435,7 @@ void main() {
       final seen = <Overrides>[];
       final subscription = studio
           .changes()
-          .map((layer) => layer.settings)
+          .map((snapshot) => snapshot.layer.settings)
           .listen(seen.add);
       addTearDown(subscription.cancel);
 
@@ -540,7 +568,7 @@ void main() {
     final errors = <Object>[];
     final subscription = studio
         .changes()
-        .map((layer) => layer.settings)
+        .map((snapshot) => snapshot.layer.settings)
         .listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
 
@@ -647,7 +675,7 @@ void main() {
     final errors = <Object>[];
     final subscription = studio
         .changes(every: 5.ms)
-        .map((layer) => layer.settings)
+        .map((snapshot) => snapshot.layer.settings)
         .listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
     await Future<void>.delayed(200.ms);
@@ -734,7 +762,7 @@ void _setLater((SendPort, String) job) {
 extension on StudioStore {
   /// Sets [setting] of [key] to [value].
   void put(StudioSetting setting, String key, Duration value) =>
-      write({setting.on(key): value});
+      apply(StudioChange(cells: {setting.on(key): value}));
 }
 
 /// A [StudioFileException] of [problem] whose message holds [fix].

@@ -39,7 +39,7 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// without a word.
 ///
 /// Sounds only grow on a branch, so a merge removes one only when a side
-/// pruned it ([StudioStore.pruneSounds]); a row the merged file still names,
+/// pruned it (`presentor studio sound prune`); a row the merged file still names,
 /// such as the sound of a clip the other side added, stays. A row whose
 /// clean changes from both sides do not read together, such as a cut one
 /// side made past the end of the sound the other side chose, is a conflict

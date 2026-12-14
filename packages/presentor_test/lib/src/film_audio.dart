@@ -2,22 +2,83 @@ import "dart:io";
 
 import "package:presentor/presentor.dart";
 
-/// The clips of [clips] a film plays for [cues], the stages and beats the
-/// deck played and when, in the film ([placeClips]): a cue at or past
-/// [length], the film's end, or before its start plays nothing. Every
-/// track is mixed: voices and sounds with their cues, and music from the
-/// first cue of its key on, until it ends or the next music takes over.
-List<PlacedClip> filmClips(
+/// The clips of [timeline], the clips of the timeline of the deck a film
+/// films ([StudioTimeline.filmed]), as the film plays them: moved onto the
+/// film's clock, which starts at [start] of the talk's clock, each whose
+/// stage or beat starts within the film, from its start until [length].
+/// Every track is mixed: voices and sounds with their keys, and music from
+/// the first start of its key on, until it ends or the next music takes
+/// over.
+List<PlacedClip> filmedClips(
+  Iterable<PlacedClip> timeline, {
+  required Duration start,
+  required Duration length,
+}) => [
+  for (final placed in timeline)
+    if (placed.movedBy(-start) case final moved
+        when !moved.at.isNegative && moved.at < length)
+      moved,
+];
+
+/// Checks the clips a film mixes, [mixed] ([filmedClips]), against the
+/// [cues] the film saw its deck play, on the film's clock: each clip of
+/// [clips] a cue places ([placeClips]) must be mixed, and each clip mixed
+/// must be placed by a cue, within [tolerance] of each other, such as a
+/// frame. A cue within [tolerance] of [length], the film's end, is left
+/// out on both sides, since a frame decides whether it is in the film.
+///
+/// Throws a [StateError] naming the first clip where the film and the
+/// timeline disagree: the deck then plays otherwise than its timeline
+/// says, and the film's sound would not be what the studio plays.
+void checkFilmCues(
+  List<PlacedClip> mixed,
   Iterable<StudioCue> cues,
   List<StudioClip> clips, {
   required Duration length,
-}) => placeClips([
-  for (final cue in cues)
-    if (!cue.at.isNegative && cue.at < length) cue,
-], clips);
+  required Duration tolerance,
+}) {
+  final edge = length - tolerance;
+  final seen = placeClips([
+    for (final cue in cues)
+      if (!cue.at.isNegative && cue.at < edge) cue,
+  ], clips);
+  final placed = [
+    for (final clip in mixed)
+      if (clip.at < edge) clip,
+  ];
+  String name(PlacedClip clip) =>
+      "${clip.clip.id} on ${clip.key} at ${clip.start.inMilliseconds}ms";
+  final left = [...placed];
+  for (final observed in seen) {
+    final match = left
+        .where(
+          (clip) =>
+              clip.clip.id == observed.clip.id &&
+              clip.key == observed.key &&
+              (clip.start - observed.start).abs() <= tolerance,
+        )
+        .firstOrNull;
+    if (match == null) {
+      throw StateError(
+        "The film played ${name(observed)}, which the timeline does not "
+        "place within ${tolerance.inMilliseconds}ms; the deck plays "
+        "otherwise than its timeline says",
+      );
+    }
+    left.remove(match);
+  }
+  if (left.isNotEmpty) {
+    throw StateError(
+      "The timeline places ${name(left.first)}, which the film never "
+      "played within ${tolerance.inMilliseconds}ms; the deck plays "
+      "otherwise than its timeline says",
+    );
+  }
+}
 
-/// A part of a sound the film could not play, since it starts before the
-/// film or ends after it.
+/// A part of a sound the film could not play: [where] is `start` for a
+/// sound that starts before the film, `end` for one that ends after it,
+/// and `all` for one that lies wholly outside it and is never heard.
 typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
@@ -28,7 +89,8 @@ typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 /// music a later one took over fades out over [ClipTrack.handover] from
 /// where the later one starts. The audio lasts as long as the video:
 /// silence fills it, and a sound that starts before the film or ends after
-/// it is cut there, which the cuts returned say. The video stream is
+/// it is cut there, which the cuts returned say, as they say a sound that
+/// lies wholly outside the film and is never heard. The video stream is
 /// copied as it is.
 ///
 /// Throws a [StateError] with what ffmpeg said when it fails, and a
@@ -44,8 +106,12 @@ Future<List<FilmCut>> mixFilm(
   final files = <String>[];
   final uses = <String, List<String>>{};
   final placed = <String>[];
-  for (final (index, mix)
-      in sounds.mixFrom(Duration.zero, until: length).indexed) {
+  final mixes = sounds.mixFrom(Duration.zero, until: length);
+  for (final sound in sounds) {
+    if (mixes.any((mix) => identical(mix.placed, sound))) continue;
+    cuts.add((sound: sound, cut: sound.end - sound.start, where: "all"));
+  }
+  for (final (index, mix) in mixes.indexed) {
     final sound = mix.placed;
     final path = "$folder/${sound.clip.sound.file}";
     if (!File(path).existsSync()) {
@@ -63,9 +129,11 @@ Future<List<FilmCut>> mixFilm(
     if (mix.cutAfter > Duration.zero) {
       cuts.add((sound: sound, cut: mix.cutAfter, where: "end"));
     }
-    final fade = switch (mix.fadeWithin) {
-      final at? =>
-        "afade=t=out:st=${_seconds(at)}:d=${_seconds(ClipTrack.handover)},",
+    final fade = switch (mix.fade) {
+      final fade? =>
+        "${fade.from < 1 ? "volume=${fade.from}," : ""}"
+            "afade=t=out:st=${_seconds(fade.after)}:"
+            "d=${_seconds(fade.length)},",
       null => "",
     };
     placed.add(

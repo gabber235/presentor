@@ -1,4 +1,4 @@
 import "package:presentor_launcher/src/studio/studio_session.dart";
 
 /// On the web there is no studio file to write: the studio stays closed.
-StudioSession? openStudioSession(String folder) => null;
+StudioSession Function()? studioSessionOf(String folder) => null;

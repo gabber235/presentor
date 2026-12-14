@@ -104,22 +104,37 @@ Map<StudioCell, Object> studioSet(
   }
   final store = StudioStore.create(db);
   try {
-    store.write(values);
+    store.apply(StudioChange(cells: values));
   } finally {
     store.close();
   }
   return values;
 }
 
-/// Removes [cells] from the studio file [db] ([StudioStore.unset]), and
-/// resolves their conflicts, in one transaction, after bringing an older
-/// file up to date; returns how many settings it removed. A talk without a
-/// studio file has none to remove.
+/// Removes [cells] from the studio file [db], each a key with one setting
+/// or with null every setting of the key (also those this Presentor does
+/// not know), and resolves their conflicts, in one change
+/// ([StudioStore.apply]), after bringing an older file up to date; returns
+/// how many settings it removed. A talk without a studio file has none to
+/// remove.
 int studioUnset(String db, List<(String, StudioSetting?)> cells) {
   if (!StudioStore.exists(db)) return 0;
   final store = StudioStore.create(db);
   try {
-    return store.unset(cells);
+    return store
+        .apply(
+          StudioChange(
+            cells: {
+              for (final (key, setting) in cells)
+                if (setting != null) setting.on(key): null,
+            },
+            unsetKeys: {
+              for (final (key, setting) in cells)
+                if (setting == null) key,
+            },
+          ),
+        )
+        .rows;
   } finally {
     store.close();
   }
@@ -523,6 +538,33 @@ extension on _StudioCommand {
   /// The studio file of [talk] opened to write, brought up to date first.
   StudioStore _writable(Talk talk) => StudioStore.create(talk.studioFile);
 
+  /// Writes [change], a whole change that expects what this command read,
+  /// into the studio file of [talk], with the audio it copies into
+  /// [folder]; returns whether it was written. When the file no longer
+  /// holds what the command read, since the studio or another command
+  /// wrote it in between, it says so, writes nothing and exits with 75, so
+  /// the command can be run again on the file as it is now.
+  bool _writeRead(Talk talk, StudioChange change, {String? folder}) {
+    final store = _writable(talk);
+    final AppliedChange applied;
+    try {
+      applied = store.apply(change, folder: folder);
+    } on FormatException catch (error) {
+      _refuse(error);
+      return false;
+    } finally {
+      store.close();
+    }
+    if (applied.skipped.isEmpty) return true;
+    stderr.writeln(
+      "The clips ${applied.skipped.clips.keys.join(", ")} changed since this "
+      "command read them, by the studio or another command; nothing was "
+      "written. Run it again.",
+    );
+    exitCode = 75;
+    return false;
+  }
+
   String _describe(StudioClip clip) =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: ${clip.sound.name} "
       "from ${clip.from.inMilliseconds}ms to ${clip.to.inMilliseconds}ms, "
@@ -578,12 +620,17 @@ extension on _StudioCommand {
       return;
     }
     final replaced = clips[clip.id];
-    final store = _writable(talk);
-    try {
-      store.addClip(clip, source: source, folder: folder);
-    } finally {
-      store.close();
-    }
+    final written = _writeRead(
+      talk,
+      StudioChange(
+        clips: {clip.id: clip},
+        clipsWere: {clip.id: replaced},
+        audio: {clip.sound.hash: source.path},
+        whole: true,
+      ),
+      folder: folder,
+    );
+    if (!written) return;
     stdout.writeln(
       "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
       "${replaced == null ? "" : " (it played ${replaced.sound.name})"}, "
@@ -655,15 +702,22 @@ extension on _StudioCommand {
       _refuse(error);
       return;
     }
-    final store = _writable(talk);
-    try {
-      store.putClips(changed.values, removing: removing, fields: fields);
-    } on FormatException catch (error) {
-      _refuse(error);
-      return;
-    } finally {
-      store.close();
-    }
+    final written = _writeRead(
+      talk,
+      StudioChange(
+        clips: {
+          for (final id in removing) id: null,
+          for (final clip in changed.values) clip.id: clip,
+        },
+        clipFields: fields,
+        clipsWere: {
+          for (final id in removing) id: clips[id],
+          for (final clip in changed.values) clip.id: clips[clip.id],
+        },
+        whole: true,
+      ),
+    );
+    if (!written) return;
     for (final clip in changed.values) {
       stdout.writeln(
         "Set ${[for (final field in fields[clip.id]!) "${field.word}=${clip.show(field)}"].join(" ")} "
@@ -678,7 +732,12 @@ extension on _StudioCommand {
   Future<void> clipPut(String id, String clipId, List<String> words) async {
     final talk = await _talk(id);
     talk.upgradeStudio();
-    final sounds = talk.readStudio((store) => store.sounds);
+    final (sounds, held) = talk.readStudio(
+      (store) => (
+        store.sounds,
+        store.clips.where((clip) => clip.id == clipId).firstOrNull,
+      ),
+    );
     final StudioClip clip;
     try {
       clip = parseClipPut(clipId, words, sounds);
@@ -686,15 +745,15 @@ extension on _StudioCommand {
       _refuse(error);
       return;
     }
-    final store = _writable(talk);
-    try {
-      store.putClips([clip]);
-    } on FormatException catch (error) {
-      _refuse(error);
-      return;
-    } finally {
-      store.close();
-    }
+    final written = _writeRead(
+      talk,
+      StudioChange(
+        clips: {clip.id: clip},
+        clipsWere: {clip.id: held},
+        whole: true,
+      ),
+    );
+    if (!written) return;
     stdout.writeln("Wrote the ${_describe(clip)}.");
   }
 
@@ -732,7 +791,9 @@ extension on _StudioCommand {
     }
     final store = _writable(talk);
     try {
-      store.removeClips(ids);
+      store.apply(
+        StudioChange(clips: {for (final clipId in ids) clipId: null}),
+      );
     } finally {
       store.close();
     }
@@ -755,7 +816,7 @@ extension on _StudioCommand {
     final store = _writable(talk);
     final List<StudioSound> pruned;
     try {
-      pruned = store.pruneSounds();
+      pruned = store.apply(store.pruning).undo.sounds.values.nonNulls.toList();
     } finally {
       store.close();
     }
@@ -790,17 +851,10 @@ extension on _StudioCommand {
     }
     final store = _writable(talk);
     try {
-      final resolved = store.resolve(
-        StudioConflict(
-          table: table,
-          key: row,
-          column: column,
-          base: null,
-          ours: null,
-          theirs: null,
-        ),
+      final applied = store.apply(
+        StudioChange(keptConflicts: [(table: table, row: row, column: column)]),
       );
-      if (!resolved) {
+      if (applied.skipped.keptConflicts.isNotEmpty) {
         _refuse(FormatException("No conflict on $table $key ${column ?? ""}"));
         return;
       }

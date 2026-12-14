@@ -8,6 +8,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/presentor_test.dart";
+import "package:presentor_test/src/film_audio.dart";
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
@@ -178,26 +179,32 @@ void main() {
     final intro = talk.sound("intro", hertz: 440, length: 600.ms);
     final tick = talk.sound("tick", hertz: 1000, length: 50.ms);
     StudioStore.create(studio)
-      ..putClips(
-        [
-          StudioClip(
-            track: ClipTrack.voice,
-            key: "Launch/intro",
-            sound: intro,
-            offset: 200.ms,
-          ),
-          StudioClip(
-            id: "tick",
-            track: ClipTrack.sound,
-            key: "Launch/fall/bounce/drop",
-            sound: tick,
-            offset: 100.ms,
-          ),
-          ...extra(tick),
-        ],
-        sounds: [intro, tick],
+      ..apply(
+        StudioChange(
+          clips: {
+            for (final clip in [
+              StudioClip(
+                track: ClipTrack.voice,
+                key: "Launch/intro",
+                sound: intro,
+                offset: 200.ms,
+              ),
+              StudioClip(
+                id: "tick",
+                track: ClipTrack.sound,
+                key: "Launch/fall/bounce/drop",
+                sound: tick,
+                offset: 100.ms,
+              ),
+              ...extra(tick),
+            ])
+              clip.id: clip,
+          },
+        ),
       )
-      ..write({StudioSetting.hold.on("Launch/fall"): 1500.ms})
+      ..apply(
+        StudioChange(cells: {StudioSetting.hold.on("Launch/fall"): 1500.ms}),
+      )
       ..close();
   }
 
@@ -337,6 +344,94 @@ void main() {
     );
   });
 
+  testWidgets("the film names a clip wholly before it as never heard", (
+    tester,
+  ) async {
+    voiceAndTicks(
+      extra: (tick) => [
+        StudioClip(
+          id: "early",
+          track: ClipTrack.sound,
+          key: "Launch/intro",
+          sound: tick,
+          offset: -1.seconds,
+        ),
+      ],
+    );
+
+    final report = await film(tester, "early.mp4");
+
+    final cuts = ((report["audio"]! as Map)["cut"]! as List).cast<Map>();
+    expect(
+      cuts.where((cut) => cut["clip"] == "early"),
+      [
+        {"clip": "early", "key": "Launch/intro", "cutMs": 50, "where": "all"},
+      ],
+      reason:
+          "a clip that ends a second before the film should be reported as "
+          "never heard, all of it cut",
+    );
+  });
+
+  group("the film checks its clips against the cues it saw", () {
+    final tick = StudioSound(
+      hash: "b" * 64,
+      name: "tick",
+      format: "wav",
+      length: 50.ms,
+    );
+    final clip = StudioClip(
+      id: "tick",
+      track: ClipTrack.sound,
+      key: "Launch/intro",
+      sound: tick,
+    );
+    StudioCue cue(Duration at) =>
+        (key: "Launch/intro", kind: StudioKind.stage, at: at);
+
+    test("clips within a frame of the cues pass", () {
+      expect(
+        () => checkFilmCues(
+          [PlacedClip(clip, "Launch/intro", 1.seconds)],
+          [cue(1.seconds + 20.ms)],
+          [clip],
+          length: 5.seconds,
+          tolerance: _frame,
+        ),
+        returnsNormally,
+        reason: "a clip 20 ms from its cue is within a frame at 30 fps",
+      );
+    });
+
+    test("a clip further than a frame from its cue fails the film", () {
+      expect(
+        () => checkFilmCues(
+          [PlacedClip(clip, "Launch/intro", 1.seconds)],
+          [cue(1.seconds + 100.ms)],
+          [clip],
+          length: 5.seconds,
+          tolerance: _frame,
+        ),
+        throwsStateError,
+        reason: "the film should fail when the timeline and the deck disagree",
+      );
+    });
+
+    test("a clip the film never cued fails the film", () {
+      expect(
+        () => checkFilmCues(
+          [PlacedClip(clip, "Launch/intro", 1.seconds)],
+          const [],
+          [clip],
+          length: 5.seconds,
+          tolerance: _frame,
+        ),
+        throwsStateError,
+        reason: "a clip only the timeline places should fail the film",
+      );
+    });
+  });
+
   testWidgets("one clip placement shared by timeline and film", (tester) async {
     voiceAndTicks(
       extra: (tick) => [
@@ -431,25 +526,31 @@ void main() {
     final bed = talk.sound("bed", hertz: 440, length: 8.seconds);
     final theme = talk.sound("theme", hertz: 880, length: 8.seconds);
     StudioStore.create(studio)
-      ..putClips(
-        [
-          StudioClip(
-            id: "bed",
-            track: ClipTrack.music,
-            key: "Launch/intro",
-            sound: bed,
-          ),
-          StudioClip(
-            id: "theme",
-            track: ClipTrack.music,
-            key: "Launch/fall/bounce/drop",
-            sound: theme,
-            gain: -6,
-          ),
-        ],
-        sounds: [bed, theme],
+      ..apply(
+        StudioChange(
+          clips: {
+            for (final clip in [
+              StudioClip(
+                id: "bed",
+                track: ClipTrack.music,
+                key: "Launch/intro",
+                sound: bed,
+              ),
+              StudioClip(
+                id: "theme",
+                track: ClipTrack.music,
+                key: "Launch/fall/bounce/drop",
+                sound: theme,
+                gain: -6,
+              ),
+            ])
+              clip.id: clip,
+          },
+        ),
       )
-      ..write({StudioSetting.hold.on("Launch/fall"): 1500.ms})
+      ..apply(
+        StudioChange(cells: {StudioSetting.hold.on("Launch/fall"): 1500.ms}),
+      )
       ..close();
 
     final report = await film(tester, "music.mp4");

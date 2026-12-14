@@ -9,11 +9,11 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:record/record.dart";
 
-/// The studio session of the talk in [folder]: it writes the talk's
-/// `studio.db`, plays through SoLoud and records with the system's
+/// How to open the studio session of the talk in [folder]: one writes the
+/// talk's `studio.db`, plays through SoLoud and records with the system's
 /// microphone. Only a launcher on a desktop, run from a talks folder, opens
 /// one; on any other platform this gives null, so nothing writes.
-StudioSession? openStudioSession(String folder) {
+StudioSession Function()? studioSessionOf(String folder) {
   final desktop = switch (defaultTargetPlatform) {
     TargetPlatform.macOS ||
     TargetPlatform.linux ||
@@ -21,7 +21,7 @@ StudioSession? openStudioSession(String folder) {
     _ => false,
   };
   if (!desktop) return null;
-  return StudioSession(
+  return () => StudioSession(
     file: StoreStudioFile(folder),
     audio: SoloudStudioAudio(folder),
     recorder: MicrophoneRecorder(),
@@ -112,17 +112,22 @@ class SoloudStudioAudio implements StudioAudio {
     for (final (index, play) in plays.indexed) {
       final source = sources[index];
       if (source == null) continue;
-      final handle = _soloud.play(source, paused: true, volume: play.volume);
+      final fade = play.fade;
+      final handle = _soloud.play(
+        source,
+        paused: true,
+        volume: play.volume * (fade?.from ?? 1),
+      );
       _soloud
         ..seek(handle, play.seek)
         ..setDelaySamples(handle, play.delayIn(rate))
         ..scheduleStop(handle, play.delay + play.plays);
       _playing.add(handle);
-      if (play.fadeAfter case final fade?) {
+      if (fade != null) {
         _fades.add(
-          Timer(fade, () {
+          Timer(play.delay + fade.after, () {
             if (_soloud.getIsValidVoiceHandle(handle)) {
-              _soloud.fadeVolume(handle, 0, ClipTrack.handover);
+              _soloud.fadeVolume(handle, 0, fade.length);
             }
           }),
         );
@@ -158,6 +163,7 @@ class SoloudStudioAudio implements StudioAudio {
 
   @override
   Future<List<double>?> peaks(StudioSound sound, int count) async {
+    if (!File("$folder/${sound.file}").existsSync()) return null;
     try {
       await _init();
       final samples = await _soloud.readSamplesFromFile(

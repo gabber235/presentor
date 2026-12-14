@@ -636,6 +636,12 @@ class _DeckTool {
   /// the deck starts over, so a player that loops it makes the same cut the
   /// autoplay loop makes. A deck without autoplay plays with the default
   /// [Autoplay]; one that does not loop is filmed as if it did.
+  ///
+  /// Its sound mixes the clips of the deck's timeline
+  /// ([StudioTimeline.filmed]), the ones the launcher's studio plays, on
+  /// the film's clock ([filmedClips]). The stages and beats the film saw
+  /// start only check them: the film fails when the two disagree by more
+  /// than a frame ([checkFilmCues]).
   Future<_Report> _filmLoop() async {
     final autoplay = deck.autoplay ?? const Autoplay();
     final looping = deck.copyWith(autoplay: Autoplay(step: autoplay.step));
@@ -765,13 +771,20 @@ class _DeckTool {
     final seconds = count * frame.inMicroseconds / 1000000;
     final length = (count * frame.inMicroseconds).microseconds;
     final start = first ?? Duration.zero;
-    final sounds = filmClips(
+    final sounds = filmedClips(
+      StudioTimeline.filmed(looping).clips,
+      start: start,
+      length: length,
+    );
+    checkFilmCues(
+      sounds,
       [
         for (final (:key, :kind, :at) in cues)
           (key: key, kind: kind, at: at - start),
       ],
       studio.clips,
       length: length,
+      tolerance: frame,
     );
     final audio = sounds.isEmpty
         ? null
@@ -796,8 +809,12 @@ class _DeckTool {
               "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}"
               "${sound.fadeAt == null ? "" : ", fades out at ${sound.fadeAt!.inMilliseconds / 1000}s"}",
         for (final (:sound, :cut, :where) in audio)
-          "  cut: ${sound.clip.id} on ${sound.key} loses "
-              "${cut.inMilliseconds}ms at its $where, past the film",
+          if (where == "all")
+            "  cut: ${sound.clip.id} on ${sound.key} is never heard: "
+                "all ${cut.inMilliseconds}ms of it lie outside the film"
+          else
+            "  cut: ${sound.clip.id} on ${sound.key} loses "
+                "${cut.inMilliseconds}ms at its $where, past the film",
       ],
       "  ${output.path}",
     ];

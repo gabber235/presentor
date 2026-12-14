@@ -661,6 +661,11 @@ class PlacedClip {
     return out < whole ? out : whole;
   }
 
+  /// This placement moved by [by] on the clock of the play, such as onto
+  /// a film's clock that starts later.
+  PlacedClip movedBy(Duration by) =>
+      PlacedClip(clip, key, at + by, until: until == null ? null : until! + by);
+
   /// This placement, ended by a later clip of its track that starts at
   /// [until].
   PlacedClip handedOver(Duration until) =>

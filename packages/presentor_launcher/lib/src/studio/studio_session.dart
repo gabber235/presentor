@@ -3,29 +3,33 @@ import "dart:async";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
-/// What the launcher knows of one talk's studio file: its [layer], live,
-/// and the [session] that writes it, when the launcher may.
+/// What the launcher knows of one talk's studio file: its layer, [live],
+/// and how to open the session that writes it ([openSession]), when the
+/// launcher may.
 @immutable
 class TalkStudio {
-  /// The studio of a talk whose file gives [layer], written through
-  /// [session] when there is one.
-  const TalkStudio(this.layer, {this.session});
+  /// The studio of a talk whose file gives [live], written through a
+  /// session [openSession] opens when there is one.
+  const TalkStudio(this.live, {this.openSession});
 
-  /// The studio layer of the talk, changed live when the file changes, by
-  /// the studio or by another process such as an agent's CLI command.
-  final ValueListenable<StudioLayer> layer;
+  /// The studio layer of the talk with the version of the file it was read
+  /// at, changed live when the file changes, by the studio or by another
+  /// process such as an agent's CLI command.
+  final ValueListenable<StudioSnapshot> live;
 
-  /// The session that writes the file, plays and records; null where the
+  /// Opens a session that writes the file, plays and records, for as long
+  /// as the studio is open: the studio opens one with S and disposes it
+  /// once it closed, after a take being recorded is kept. Null where the
   /// launcher may not write, such as in a built app or on the web.
-  final StudioSession? session;
+  final StudioSession Function()? openSession;
 }
 
 /// What the launcher's studio needs to write one talk: the file it writes,
 /// the audio it plays and the recorder it records a voice take with.
 ///
-/// Only a launcher run from a talks folder on a desktop has one
-/// ([openStudioSession]); a built app and the web have none, so they never
-/// write.
+/// Only a launcher run from a talks folder on a desktop opens one
+/// ([studioSessionOf]); a built app and the web have none, so they never
+/// write. The studio owns the one it opens, from S until it closed.
 class StudioSession {
   /// The session of a talk written through [file], heard through [audio]
   /// and recorded with [recorder].
@@ -44,7 +48,8 @@ class StudioSession {
   /// Records a voice take.
   final StudioRecorder recorder;
 
-  /// Lets go of the audio device, the microphone and every loaded sound.
+  /// Lets go of the audio device, the microphone and every loaded sound;
+  /// the studio does so only once a take being recorded was kept.
   Future<void> dispose() async {
     await audio.dispose();
     await recorder.dispose();
@@ -69,7 +74,8 @@ abstract interface class StudioFile {
   /// A fresh path in the talk's folder to record a take into.
   String takePath();
 
-  /// Removes the take at [path], once it was added or could not be.
+  /// Removes the take at [path], once it was added, or once it turned out
+  /// to be no take, such as no WAV.
   void discardTake(String path);
 }
 

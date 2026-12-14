@@ -47,7 +47,7 @@ void main() {
       closeTo(0.501, 0.001),
       reason: "-6 dB is about half the amplitude",
     );
-    expect(clip.fadeAfter, isNull, reason: "nothing takes over from a voice");
+    expect(clip.fade, isNull, reason: "nothing takes over from a voice");
     expect(
       clip.delayIn(48000),
       48000,
@@ -87,14 +87,57 @@ void main() {
     ].mixFrom(400.ms).single;
 
     expect(
-      clip.fadeAfter,
-      600.ms,
-      reason: "it fades where the next piece starts, on the mix's clock",
+      clip.fade,
+      ClipFade(after: 600.ms, from: 1, length: ClipTrack.handover),
+      reason:
+          "it fades from full volume where the next piece starts, 600 ms "
+          "after it starts in the mix, over the whole handover",
     );
     expect(
       clip.plays,
       600.ms + ClipTrack.handover,
       reason: "it plays until it faded out",
+    );
+  });
+
+  test("a mix that starts at the handover fades at once from full volume", () {
+    final clip = [
+      _placed(at: Duration.zero, until: 1.seconds, track: ClipTrack.music),
+    ].mixFrom(1.seconds).single;
+
+    expect(
+      clip.fade,
+      ClipFade(after: Duration.zero, from: 1, length: ClipTrack.handover),
+      reason: "it fades over the whole handover, from its start",
+    );
+  });
+
+  test("a mix that starts inside a handover fades from where it is", () {
+    final into = ClipTrack.handover ~/ 3;
+    final clip = [
+      _placed(at: Duration.zero, until: 1.seconds, track: ClipTrack.music),
+    ].mixFrom(1.seconds + into).single;
+    final fade = clip.fade!;
+
+    expect(
+      fade.after,
+      Duration.zero,
+      reason: "it is fading already, so it fades at once",
+    );
+    expect(
+      fade.from,
+      closeTo(2 / 3, 1e-9),
+      reason: "a third into the handover it is at two thirds of its volume",
+    );
+    expect(
+      fade.length,
+      ClipTrack.handover - into,
+      reason: "it fades over what is left of the handover",
+    );
+    expect(
+      clip.plays,
+      fade.length,
+      reason: "it plays until the fade ends, not cut at partial volume",
     );
   });
 

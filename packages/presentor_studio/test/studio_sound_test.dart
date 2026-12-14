@@ -104,7 +104,13 @@ void main() {
       key: "Launch/intro",
       sound: sound,
     );
-    store.addClip(clip, source: source, folder: folder.path);
+    store.apply(
+      StudioChange(
+        clips: {clip.id: clip},
+        audio: {clip.sound.hash: source.path},
+      ),
+      folder: folder.path,
+    );
     final copied = File("${folder.path}/audio/${sound.hash}.wav");
     expect(
       copied.existsSync(),
@@ -114,7 +120,13 @@ void main() {
     expect(store.clips, [
       clip,
     ], reason: "the clip is placed in the studio file");
-    store.addClip(clip, source: source, folder: folder.path);
+    store.apply(
+      StudioChange(
+        clips: {clip.id: clip},
+        audio: {clip.sound.hash: source.path},
+      ),
+      folder: folder.path,
+    );
     expect(
       Directory("${folder.path}/audio").listSync(),
       hasLength(1),
@@ -134,7 +146,13 @@ void main() {
     );
     File("${folder.path}/studio.db").deleteSync();
     expect(
-      () => store.addClip(clip, source: source, folder: folder.path),
+      () => store.apply(
+        StudioChange(
+          clips: {clip.id: clip},
+          audio: {clip.sound.hash: source.path},
+        ),
+        folder: folder.path,
+      ),
       throwsA(anything),
       reason: "a write never makes a studio file",
     );
