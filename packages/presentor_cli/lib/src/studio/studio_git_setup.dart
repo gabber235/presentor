@@ -1,6 +1,8 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/talks_folder.dart";
+import "package:yaml/yaml.dart";
 
 /// The `.gitattributes` line that has git merge, add and diff every
 /// studio file through `presentor studio`.
@@ -80,22 +82,55 @@ List<String> syncStudioGit(String root) {
   return missing;
 }
 
-/// The `.gitattributes` line that stores the audio of every talk, the
-/// files under a talk's `audio` folder, in Git LFS, also of a talk in a
-/// course folder.
-const audioAttributes = "talks/**/audio/** filter=lfs diff=lfs merge=lfs -text";
+/// The `.gitattributes` lines that store the audio of the talks at
+/// [talks], their folders relative to the talks folder, in Git LFS: the
+/// files under a talk's `audio` folder. One line per top folder that holds
+/// talks, such as `talks/**/audio/** filter=lfs ...`, so a talk in a course
+/// folder below it, or a new one, is covered too; `talks` when there are
+/// none.
+List<String> audioAttributesFor(Iterable<String> talks) {
+  final tops = {
+    for (final talk in talks)
+      if (p.split(p.normalize(talk)) case [final top, ...] when top != ".") top,
+  };
+  return [
+    for (final top in tops.isEmpty ? const ["talks"] : (tops.toList()..sort()))
+      "$top/**/audio/** filter=lfs diff=lfs merge=lfs -text",
+  ];
+}
+
+/// The `.gitattributes` lines that store the audio of the talks of the
+/// talks folder at [root] in Git LFS ([audioAttributesFor]).
+List<String> audioAttributes(String root) {
+  final List<String> talks;
+  try {
+    talks = [
+      for (final talk in TalksFolder.read(root).talks)
+        p.relative(talk.package.path, from: root),
+    ];
+  } on Object catch (error) {
+    if (error is! FileSystemException &&
+        error is! YamlException &&
+        error is! TalksFolderException) {
+      rethrow;
+    }
+    return audioAttributesFor(const []);
+  }
+  return audioAttributesFor(talks);
+}
 
 /// What the talks folder at [root] lacks to keep its audio in Git LFS, one
-/// line each: the [audioAttributes] line, git-lfs itself, its filter in
+/// line each: the [audioAttributes] lines, git-lfs itself, its filter in
 /// the git config, and the pre-push hook in the folder's hooks folder that
 /// uploads the audio a push needs. Empty when it has it all or is not in a
 /// git repository.
 List<String> missingAudioLfs(String root) {
   if (!_inGit(root)) return const [];
   final installed = _lfsInstalled(root);
+  final have = _lines(root, ".gitattributes");
   return [
-    if (!_lines(root, ".gitattributes").contains(audioAttributes))
-      ".gitattributes: $audioAttributes",
+    for (final line in audioAttributes(root))
+      if (!have.contains(line)) ".gitattributes: $line",
     if (!installed) "git-lfs: not installed",
     if (installed && _anyConfig(root, "filter.lfs.process") == null)
       "git config filter.lfs.process",
@@ -103,18 +138,21 @@ List<String> missingAudioLfs(String root) {
   ];
 }
 
-/// Writes what [missingAudioLfs] finds missing and can write: the line
+/// Writes what [missingAudioLfs] finds missing and can write: the lines
 /// into `.gitattributes` at [root], after what it holds, and the filter and
 /// hooks of `git lfs install --local`, which leaves the hooks the folder
 /// has alone. Returns what it wrote; git-lfs itself it cannot install.
 List<String> syncAudioLfs(String root) {
   final missing = missingAudioLfs(root);
-  final written = <String>[];
-  for (final line in missing) {
-    if (line.startsWith(".gitattributes")) {
-      _append(root, ".gitattributes", [audioAttributes]);
-      written.add(line);
-    }
+  const prefix = ".gitattributes: ";
+  final written = [
+    for (final line in missing)
+      if (line.startsWith(prefix)) line,
+  ];
+  if (written.isNotEmpty) {
+    _append(root, ".gitattributes", [
+      for (final line in written) line.substring(prefix.length),
+    ]);
   }
   final hooks = [
     for (final line in missing)
