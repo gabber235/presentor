@@ -83,16 +83,14 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     final path = "${folder.path}/${StudioStore.file}";
     final voice = StudioClip(
-      id: "intro",
       track: ClipTrack.voice,
-      file: "audio/intro.wav",
       key: "Launch/intro",
-      length: 4.seconds,
+      sound: StudioSound(file: "audio/intro.wav", length: 4.seconds),
       offset: 500.ms,
-      trimOut: 3.seconds,
+      cutOut: 3.seconds,
     );
     StudioStore.create(path)
-      ..putClips([voice])
+      ..putClips([voice], sounds: [voice.sound])
       ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
 
@@ -117,16 +115,12 @@ void main() {
     final folder = Directory.systemTemp.createTempSync("studio_voice_hold");
     addTearDown(() => folder.deleteSync(recursive: true));
     final path = "${folder.path}/${StudioStore.file}";
+    final sound = StudioSound(file: "audio/intro.wav", length: 4.seconds);
     StudioStore.create(path)
-      ..putClips([
-        StudioClip(
-          id: "intro",
-          track: ClipTrack.voice,
-          file: "audio/intro.wav",
-          key: "Launch/intro",
-          length: 4.seconds,
-        ),
-      ])
+      ..putClips(
+        [StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: sound)],
+        sounds: [sound],
+      )
       ..write({StudioSetting.hold.on("Launch/intro"): 2.seconds})
       ..close();
     final deck = Deck(title: "Launch", slides: const [_Launch()]);

@@ -40,6 +40,8 @@ class _Launch extends Slide {
   }
 }
 
+List<StudioClip> _none(StudioSound tick) => const [];
+
 const _fps = 30;
 final _frame = (1000 / _fps).ms;
 
@@ -125,30 +127,36 @@ void main() {
   }
 
   /// Writes the voice on the intro, ending 800 ms in, a tick on every
-  /// round of the bounce 100 ms late, and a hold on the fall.
-  void voiceAndTicks() {
+  /// round of the bounce 100 ms late, a hold on the fall, and [extra]
+  /// clips of the tick's sound.
+  void voiceAndTicks({
+    List<StudioClip> Function(StudioSound tick) extra = _none,
+  }) {
     Directory("${talk.path}/audio")
       ..tone("intro.wav", hertz: 440, length: 600.ms)
       ..tone("tick.wav", hertz: 1000, length: 50.ms);
+    final intro = StudioSound(file: "audio/intro.wav", length: 600.ms);
+    final tick = StudioSound(file: "audio/tick.wav", length: 50.ms);
     StudioStore.create(studio)
-      ..putClips([
-        StudioClip(
-          id: "intro",
-          track: ClipTrack.voice,
-          file: "audio/intro.wav",
-          key: "Launch/intro",
-          length: 600.ms,
-          offset: 200.ms,
-        ),
-        StudioClip(
-          id: "tick",
-          track: ClipTrack.sound,
-          file: "audio/tick.wav",
-          key: "Launch/fall/bounce/drop",
-          length: 50.ms,
-          offset: 100.ms,
-        ),
-      ])
+      ..putClips(
+        [
+          StudioClip(
+            track: ClipTrack.voice,
+            key: "Launch/intro",
+            sound: intro,
+            offset: 200.ms,
+          ),
+          StudioClip(
+            id: "tick",
+            track: ClipTrack.sound,
+            key: "Launch/fall/bounce/drop",
+            sound: tick,
+            offset: 100.ms,
+          ),
+          ...extra(tick),
+        ],
+        sounds: [intro, tick],
+      )
       ..write({StudioSetting.hold.on("Launch/fall"): 1500.ms})
       ..close();
   }
@@ -165,7 +173,7 @@ void main() {
     expect(
       events.first,
       allOf(
-        containsPair("clip", "intro"),
+        containsPair("clip", "Launch/intro"),
         containsPair("key", "Launch/intro"),
         containsPair("track", "voice"),
         containsPair("atMs", 0),
@@ -212,6 +220,14 @@ void main() {
         reason: "the nudge should move round ${index + 1} along",
       );
     }
+    expect(
+      [
+        for (var round = 1; round < ticks.length; round++)
+          (ticks[round]["atMs"]! as int) - (ticks[round - 1]["atMs"]! as int),
+      ],
+      [300, 300, 300, 300],
+      reason: "each round, round 2 too, should start one beat after the last",
+    );
   });
 
   testWidgets("film mixes voice and sounds with onsets within one frame", (
@@ -278,6 +294,92 @@ void main() {
       empty.keys.toSet(),
       plain.keys.toSet(),
       reason: "a studio file without clips should report the same things",
+    );
+  });
+
+  testWidgets("one clip placement shared by timeline and film", (tester) async {
+    voiceAndTicks(
+      extra: (tick) => [
+        StudioClip(
+          id: "late",
+          track: ClipTrack.sound,
+          key: "Launch/fall/bounce#2/drop",
+          sound: tick,
+          offset: -40.ms,
+        ),
+      ],
+    );
+    final filmed = await film(tester, "shared.mp4");
+    final out = "${talk.path}/out_timeline";
+    final request = DeckRequest.parse([
+      "timeline",
+      "launch",
+    ]).forRun(deck: "launch", out: out, studioFile: studio);
+    await runDeckRequest(tester, {"launch": deck}, request);
+    final timeline =
+        jsonDecode(File("$out/report.json").readAsStringSync())
+            as Map<String, Object?>;
+
+    final length = ((filmed["seconds"]! as num) * 1000).round();
+    final clips = [
+      for (final slide in (timeline["slides"]! as List).cast<Map>())
+        for (final stage in (slide["stages"]! as List).cast<Map>()) ...[
+          ...(stage["clips"]! as List).cast<Map>(),
+          for (final beat in (stage["beats"]! as List).cast<Map>())
+            ...(beat["clips"]! as List).cast<Map>(),
+        ],
+    ];
+    final placed = [
+      for (final clip in clips)
+        if ((clip["atMs"]! as int) < length)
+          (clip["clip"], clip["key"], clip["startMs"]),
+    ]..sort((a, b) => (a.$3! as int).compareTo(b.$3! as int));
+    final heard = [
+      for (final event
+          in ((filmed["audio"]! as Map)["events"]! as List).cast<Map>())
+        (event["clip"], event["key"], event["startMs"]),
+    ];
+
+    expect(
+      heard,
+      placed,
+      reason:
+          "the film should place every clip where the timeline shows it, "
+          "loop rounds too, up to the end of the film",
+    );
+  });
+
+  testWidgets("music left out said in the film report", (tester) async {
+    voiceAndTicks(
+      extra: (tick) => [
+        StudioClip(
+          id: "bed",
+          track: ClipTrack.music,
+          key: "Launch/intro",
+          sound: tick,
+        ),
+      ],
+    );
+
+    final report = await film(tester, "music.mp4");
+
+    expect(
+      [for (final clip in report["leftOut"]! as List) (clip as Map)["clip"]],
+      ["bed"],
+      reason: "the report should list the music a film does not mix",
+    );
+    expect(
+      File("${talk.path}/out_music.mp4/report.txt").readAsStringSync(),
+      contains("left out: 1 music clips (bed)"),
+      reason: "the text report should say the music was left out",
+    );
+    expect(
+      [
+        for (final event in ((report["audio"]! as Map)["events"]! as List))
+          (event as Map)["clip"],
+      ],
+      isNot(contains("bed")),
+      reason: "the music should not be mixed",
     );
   });
 }

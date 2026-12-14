@@ -232,11 +232,18 @@ void main() {
         DoctorLevel.ok,
         reason: "a studio file without conflicts is fine",
       );
-      sqlite3.open(talk.studioFile)
-        ..execute(
-          "INSERT INTO conflicts VALUES ('Intro/title', 'hold', 1, 2, 3)",
-        )
-        ..close();
+      final db = sqlite3.open(talk.studioFile);
+      StudioStore.putConflict(
+        db,
+        StudioConflict.setting(
+          "Intro/title",
+          "hold",
+          base: 1,
+          ours: 2,
+          theirs: 3,
+        ),
+      );
+      db.close();
 
       final found = conflicts();
       expect(

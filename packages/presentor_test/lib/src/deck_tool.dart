@@ -49,8 +49,8 @@ void runDeckTool(Map<String, Deck> decks) {
 
 /// Runs one [request] of the deck tool ([runDeckTool]) on its deck of
 /// [decks] with [tester], and writes `report.txt` and `report.json` into
-/// its output folder. The deck plays the settings and clips of the
-/// request's studio file, read once.
+/// its output folder. The deck plays what the request's studio file gives
+/// it, read once ([StudioLayer]).
 Future<void> runDeckRequest(
   WidgetTester tester,
   Map<String, Deck> decks,
@@ -63,19 +63,15 @@ Future<void> runDeckRequest(
       ));
   final out = Directory(request.out!)..createSync(recursive: true);
   final file = request.studioFile;
-  final (played, settings, clips) = file == null
-      ? (Overrides.none, Overrides.none, const <StudioClip>[])
-      : StudioStore.read(
-          file,
-          (store) => (store.overrides, store.settings, store.clips),
-        );
+  final studio = file == null
+      ? StudioLayer.none
+      : StudioStore.read(file, (store) => store.layer);
   final report = await _DeckTool(
     tester,
-    deck.withStudio(played),
+    deck.withStudio(studio.overrides),
     request,
     out,
-    settings: settings,
-    clips: clips,
+    studio: studio,
   ).run();
   File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
   File(
@@ -108,8 +104,7 @@ class _DeckTool {
     this.deck,
     this.request,
     this.out, {
-    required this.settings,
-    required this.clips,
+    required this.studio,
   });
 
   final WidgetTester tester;
@@ -120,12 +115,9 @@ class _DeckTool {
   final DeckRequest request;
   final Directory out;
 
-  /// The settings of the talk's studio file, without the holds its voice
-  /// clips give.
-  final Overrides settings;
-
-  /// The clips of the talk's studio file.
-  final List<StudioClip> clips;
+  /// What the talk's studio file gives the deck: its settings and clips,
+  /// and the holds its voices give.
+  final StudioLayer studio;
 
   late final List<int> _slides = switch (request.slides) {
     null => List.generate(deck.slides.length, (index) => index),
@@ -261,9 +253,8 @@ class _DeckTool {
   _Report _timeline() {
     final timeline = StudioTimeline.of(
       _play,
-      studio: settings,
+      studio: studio,
       slides: request.slides == null ? null : _slides,
-      clips: clips,
     );
     return _Report(timeline.text, timeline.json);
   }
@@ -688,8 +679,9 @@ class _DeckTool {
     unawaited(ffmpeg.stderr.transform(utf8.decoder).forEach(errors.write));
 
     const key = ValueKey("film");
-    final cues = <(String, Duration)>[];
-    void cue(String key, Duration at) => cues.add((key, at));
+    final cues = <StudioCue>[];
+    void cue(String key, StudioKind kind, Duration at) =>
+        cues.add((key: key, kind: kind, at: at));
     late Presentor presentor;
     await withClock(Clock.fixed(Take.now), () async {
       await tester.pumpWidget(
@@ -780,9 +772,12 @@ class _DeckTool {
     final seconds = count * frame.inMicroseconds / 1000000;
     final length = (count * frame.inMicroseconds).microseconds;
     final start = first ?? Duration.zero;
-    final sounds = filmSounds(
-      [for (final (key, at) in cues) (key, at - start)],
-      clips,
+    final (mixed: sounds, :leftOut) = filmClips(
+      [
+        for (final (:key, :kind, :at) in cues)
+          (key: key, kind: kind, at: at - start),
+      ],
+      studio.clips,
       length: length,
     );
     final audio = sounds.isEmpty
@@ -810,6 +805,10 @@ class _DeckTool {
           "  cut: ${sound.clip.id} on ${sound.key} loses "
               "${cut.inMilliseconds}ms at its $where, past the film",
       ],
+      if (leftOut.isNotEmpty)
+        "  left out: ${leftOut.length} ${leftOut.map((clip) => clip.clip.track.name).toSet().join(" and ")} "
+            "clips (${leftOut.map((clip) => clip.clip.id).toSet().join(", ")}), "
+            "which a film does not mix yet",
       "  ${output.path}",
     ];
     return _Report(lines.join("\n"), {
@@ -819,6 +818,8 @@ class _DeckTool {
       "frames": count,
       "seconds": seconds,
       "steps": steps,
+      if (leftOut.isNotEmpty)
+        "leftOut": [for (final clip in leftOut) clip.toJson()],
       if (audio != null)
         "audio": {
           "events": [for (final sound in sounds) sound.toJson()],

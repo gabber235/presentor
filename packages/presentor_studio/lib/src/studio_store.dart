@@ -1,10 +1,12 @@
 import "dart:async";
+import "dart:convert";
 import "dart:io";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_studio/src/clip_field.dart";
 import "package:presentor_studio/src/file_identity.dart";
+import "package:presentor_studio/src/studio_conflict.dart";
 import "package:presentor_studio/src/studio_file_exception.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
@@ -15,12 +17,12 @@ import "package:sqlite3/sqlite3.dart";
 /// The file holds one table of settings, `settings (key, setting, value)`:
 /// the cells of the [Overrides] a deck plays with over its code, one row
 /// per key and [StudioSetting], such as `Launch/liftoff`, `hold`, `6000`,
-/// each value as its setting stores it ([StudioValue.store]). Its `clips`
-/// table holds the clips of audio that play with a key ([StudioClip]), one
-/// row per clip by its id. Its `conflicts (key, setting, base, ours,
-/// theirs)` table holds what a git merge could not merge, until a write of
-/// that cell resolves it: a setting by its key and name, a value of a clip
-/// by its id and `clips.<column>` ([ClipField]).
+/// each value as its setting stores it ([StudioValue.store]). Its `sounds`
+/// table holds the audio files of the talk and what was measured of them
+/// ([StudioSound]), one row per file; its `clips` table places a sound on
+/// a key ([StudioClip]), one row per clip by its id, which for a voice is
+/// its stage. Its `conflicts` table holds what a git merge could not merge
+/// ([StudioConflict]), until a write of that value or row resolves it.
 ///
 /// The file is plain SQLite with a rollback journal, never a write ahead
 /// log, so the one file holds every committed row, as git needs it. Every
@@ -137,43 +139,134 @@ class StudioStore {
   static int connections = 0;
 
   /// The table of settings, `(key, setting) -> value`.
-  static const settingsTable = "settings";
+  static const settingsTable = StudioConflict.settingsTable;
+
+  /// The table of sounds, one row per [StudioSound] by its file.
+  static const soundsTable = "sounds";
 
   /// The table of clips, one row per [StudioClip] by its id.
   static const clipsTable = "clips";
 
-  /// The table of the cells a git merge left in conflict,
-  /// `(key, setting) -> base, ours, theirs`, each null where that side has
-  /// no row.
+  /// The table of what a git merge left in conflict, one row per
+  /// [StudioConflict] ([StudioConflict.toRow]).
   static const conflictsTable = "conflicts";
 
-  /// The statements that bring a file from each version to the next: the
-  /// first from 0 to 1, and so on. A new setting needs no step,
-  /// since every setting is a row of [settingsTable] ([StudioSetting]); a
-  /// step only adds tables and columns, which the row merge of git takes
-  /// from either side. Version 1, a table per kind of timing, never left a
-  /// development checkout, so its step makes nothing.
-  static const migrations = [
-    <String>[],
-    [
-      "CREATE TABLE IF NOT EXISTS $settingsTable (key TEXT NOT NULL, "
-          "setting TEXT NOT NULL, value NOT NULL, PRIMARY KEY (key, setting))",
-      conflictsSchema,
-    ],
-    [
-      "CREATE TABLE IF NOT EXISTS $clipsTable (id TEXT NOT NULL PRIMARY KEY, "
-          "track TEXT NOT NULL, file TEXT NOT NULL, key TEXT NOT NULL, "
-          "offset_ms INTEGER NOT NULL DEFAULT 0, "
-          "trim_in_ms INTEGER NOT NULL DEFAULT 0, trim_out_ms INTEGER, "
-          "gain_db REAL NOT NULL DEFAULT 0, length_ms INTEGER NOT NULL)",
-    ],
+  /// The steps that bring a file from each version to the next: the first
+  /// from 0 to 1, and so on. A new setting needs no step, since every
+  /// setting is a row of [settingsTable] ([StudioSetting]); a step only
+  /// adds tables and columns, which the row merge of git takes from either
+  /// side. Version 1, a table per kind of timing, never left a development
+  /// checkout, so its step makes nothing.
+  static final List<void Function(Database db)> migrations = [
+    (_) {},
+    (db) => db
+      ..execute(
+        "CREATE TABLE IF NOT EXISTS $settingsTable (key TEXT NOT NULL, "
+        "setting TEXT NOT NULL, value NOT NULL, PRIMARY KEY (key, setting))",
+      )
+      ..execute(
+        "CREATE TABLE IF NOT EXISTS $conflictsTable (key TEXT NOT NULL, "
+        "setting TEXT NOT NULL, base, ours, theirs, PRIMARY KEY (key, setting))",
+      ),
+    (db) {
+      db
+        ..execute(
+          "CREATE TABLE IF NOT EXISTS $soundsTable (file TEXT NOT NULL "
+          "PRIMARY KEY, length_ms INTEGER NOT NULL, start_ms INTEGER NOT NULL "
+          "DEFAULT 0, end_ms INTEGER NOT NULL)",
+        )
+        ..execute(
+          "CREATE TABLE IF NOT EXISTS $clipsTable (id TEXT NOT NULL PRIMARY "
+          "KEY, key TEXT NOT NULL, track TEXT NOT NULL, sound TEXT NOT NULL, "
+          "offset_ms INTEGER NOT NULL DEFAULT 0, gain_db REAL NOT NULL "
+          "DEFAULT 0, in_ms INTEGER, out_ms INTEGER)",
+        );
+      _typeConflicts(db);
+    },
   ];
+
+  /// Brings [db] from its version up to [to], in one transaction.
+  @visibleForTesting
+  static void migrate(Database db, {int to = schemaVersion}) {
+    if (db.userVersion >= to) return;
+    db.execute("BEGIN IMMEDIATE");
+    try {
+      for (var version = db.userVersion; version < to; version++) {
+        migrations[version](db);
+      }
+      db
+        ..userVersion = to
+        ..execute("COMMIT");
+    } on Object {
+      db.execute("ROLLBACK");
+      rethrow;
+    }
+  }
 
   /// The statement that makes [conflictsTable] where it is missing, such as
   /// in a file of a merge that brings its first conflict.
   static const conflictsSchema =
-      "CREATE TABLE IF NOT EXISTS $conflictsTable (key TEXT NOT NULL, "
-      "setting TEXT NOT NULL, base, ours, theirs, PRIMARY KEY (key, setting))";
+      "CREATE TABLE IF NOT EXISTS $conflictsTable (table_name TEXT NOT NULL, "
+      "row_key TEXT NOT NULL, column_name TEXT NOT NULL, base, ours, theirs, "
+      "PRIMARY KEY (table_name, row_key, column_name))";
+
+  /// Makes [conflictsTable] hold typed conflicts ([conflictsSchema]),
+  /// bringing over the conflicts of a file of version 2, each a setting of
+  /// a key or a schema, when it holds them as `(key, setting)`.
+  static void _typeConflicts(Database db) {
+    final columns = {
+      for (final row in db.select("SELECT name FROM pragma_table_info(?)", [
+        conflictsTable,
+      ]))
+        row["name"] as String,
+    };
+    if (columns.contains("table_name")) return;
+    if (columns.isEmpty) {
+      db.execute(conflictsSchema);
+      return;
+    }
+    final old = [
+      for (final row in db.select(
+        "SELECT key, setting, base, ours, theirs FROM $conflictsTable",
+      ))
+        if (row["setting"] == "(schema)")
+          StudioConflict.schema(
+            row["key"]! as String,
+            base: "${row["base"] ?? StudioConflict.absent}",
+            ours: "${row["ours"] ?? StudioConflict.absent}",
+            theirs: "${row["theirs"] ?? StudioConflict.absent}",
+          )
+        else
+          StudioConflict.setting(
+            row["key"]! as String,
+            row["setting"]! as String,
+            base: row["base"],
+            ours: row["ours"],
+            theirs: row["theirs"],
+          ),
+    ];
+    db
+      ..execute("DROP TABLE $conflictsTable")
+      ..execute(conflictsSchema);
+    for (final conflict in old) {
+      putConflict(db, conflict);
+    }
+  }
+
+  /// Stores [conflict] in the conflicts table of [db], in place of one on
+  /// the same value or row.
+  static void putConflict(
+    Database db,
+    StudioConflict conflict, {
+    String schema = "main",
+  }) {
+    final row = conflict.toRow();
+    db.execute(
+      "INSERT OR REPLACE INTO $schema.$conflictsTable (${row.keys.join(", ")}) "
+      "VALUES (${List.filled(row.length, "?").join(", ")})",
+      row.values.toList(),
+    );
+  }
 
   /// The path of the file.
   final String path;
@@ -186,18 +279,27 @@ class StudioStore {
   _Read _state = _Read.none;
   final _watchers = <Timer>{};
 
+  /// What the file gives a deck, as last read: its settings and clips, and
+  /// the holds its voice clips give ([StudioLayer]).
+  StudioLayer get layer => _state.layer;
+
   /// What a deck plays with over its own overrides, as the file was last
   /// read: its [settings], with a hold for every stage that has a voice
-  /// clip and no hold set ([VoiceHolds.withVoiceHolds]).
-  Overrides get overrides => _state.overrides;
+  /// clip and no hold set ([StudioLayer.overrides]).
+  Overrides get overrides => _state.layer.overrides;
 
   /// Every setting in the file as last read. A row of a setting this
   /// Presentor does not know is left out.
-  Overrides get settings => _state.settings;
+  Overrides get settings => _state.layer.settings;
+
+  /// Every sound in the file as last read, by file. A row that reads as no
+  /// sound is left out.
+  Map<String, StudioSound> get sounds => _state.sounds;
 
   /// Every clip in the file as last read, by id. A row that reads as no
-  /// clip, such as one a merge left marked, is left out.
-  List<StudioClip> get clips => _state.clips;
+  /// clip, such as one a merge left marked or one whose sound is gone, is
+  /// left out.
+  List<StudioClip> get clips => _state.layer.clips;
 
   /// Why the store could not read the file at [path] the last time it
   /// tried, or null when it could, or no whole file was there.
@@ -343,19 +445,7 @@ class StudioStore {
         "schema $found, this Presentor knows $schemaVersion",
       );
     }
-    if (found == schemaVersion) return;
-    db.execute("BEGIN IMMEDIATE");
-    try {
-      for (var version = db.userVersion; version < schemaVersion; version++) {
-        migrations[version].forEach(db.execute);
-      }
-      db
-        ..userVersion = schemaVersion
-        ..execute("COMMIT");
-    } on Object {
-      db.execute("ROLLBACK");
-      rethrow;
-    }
+    migrate(db);
   }
 
   static int _versionOf(Database db) =>
@@ -371,35 +461,55 @@ class StudioStore {
       if (setting == null || value == null) continue;
       settings[setting.on(row["key"] as String)] = value;
     }
+    final sounds = <String, StudioSound>{
+      for (final sound in [
+        for (final row in _rows(db, soundsTable, "file")) ?_soundOf(row),
+      ])
+        sound.file: sound,
+    };
     final clips = [
-      if (_hasTable(db, clipsTable))
-        for (final row in db.select("SELECT * FROM $clipsTable ORDER BY id"))
-          ?_clipOf(row),
+      for (final row in _rows(db, clipsTable, "id")) ?_clipOf(row, sounds),
     ];
     final conflicts = [
-      for (final row in db.select(
-        "SELECT key, setting, base, ours, theirs FROM $conflictsTable "
-        "ORDER BY key, setting",
+      for (final row in _rows(
+        db,
+        conflictsTable,
+        "table_name, row_key, column_name",
       ))
-        StudioConflict(
-          key: row["key"] as String,
-          setting: row["setting"] as String,
-          base: row["base"],
-          ours: row["ours"],
-          theirs: row["theirs"],
-        ),
+        StudioConflict.ofRow(row),
     ];
-    return _Read(settings, clips, conflicts);
+    return _Read(StudioLayer(Overrides(settings), clips), sounds, conflicts);
   }
+
+  static List<Map<String, Object?>> _rows(
+    Database db,
+    String table,
+    String order,
+  ) => [
+    if (_hasTable(db, table))
+      for (final row in db.select("SELECT * FROM $table ORDER BY $order"))
+        {for (final column in row.keys) column: row[column]},
+  ];
 
   static bool _hasTable(Database db, String name) => db.select(
     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
     [name],
   ).isNotEmpty;
 
-  static StudioClip? _clipOf(Row row) {
+  static StudioClip? _clipOf(
+    Map<String, Object?> row,
+    Map<String, StudioSound> sounds,
+  ) {
     try {
-      return clipOfRow(row);
+      return clipOfRow(row, sounds);
+    } on Object {
+      return null;
+    }
+  }
+
+  static StudioSound? _soundOf(Map<String, Object?> row) {
+    try {
+      return soundOfRow(row);
     } on Object {
       return null;
     }
@@ -444,10 +554,7 @@ class StudioStore {
           );
         }
         changed += db.updatedRows;
-        db.execute(
-          "DELETE FROM $conflictsTable WHERE key = ? AND setting = ?",
-          [key, setting.name],
-        );
+        _resolve(db, settingsTable, [key, setting.name]);
       }
       return changed;
     });
@@ -464,57 +571,185 @@ class StudioStore {
       final arguments = [key, ?setting?.name];
       db.execute("DELETE FROM $settingsTable WHERE $where", arguments);
       removed += db.updatedRows;
-      db.execute("DELETE FROM $conflictsTable WHERE $where", arguments);
+      db.execute(
+        "DELETE FROM $conflictsTable WHERE table_name = ? AND "
+        r"json_extract(row_key, '$[0]') = ? "
+        "${setting == null ? "" : r"AND json_extract(row_key, '$[1]') = ?"}",
+        [settingsTable, ...arguments],
+      );
     }
     return removed;
   });
 
-  /// Writes each of [clips] in one transaction, in place of the clip of its
-  /// id, and resolves the conflicts a merge left on the clip as a whole and
-  /// on its fields named in [fields] by its id, or on every field of a clip
-  /// [fields] does not name. Returns how many rows changed.
-  int putClips(
-    Iterable<StudioClip> clips, {
-    Map<String, Set<ClipField>> fields = const {},
-  }) => _write((db) {
+  /// Deletes the conflicts on the row [key] of [table]: every one, or only
+  /// those on the whole row and on [columns].
+  static void _resolve(
+    Database db,
+    String table,
+    List<Object?> key, {
+    Iterable<String>? columns,
+  }) {
+    final named = columns?.toList();
+    db.execute(
+      "DELETE FROM $conflictsTable WHERE table_name = ? AND row_key = ?"
+      "${named == null ? "" : " AND column_name IN (${List.filled(named.length + 1, "?").join(", ")})"}",
+      [
+        table,
+        jsonEncode(key),
+        if (named != null) ...["", ...named],
+      ],
+    );
+  }
+
+  static void _insert(Database db, String table, Map<String, Object?> row) =>
+      db.execute(
+        "INSERT OR REPLACE INTO $table (${row.keys.join(", ")}) "
+        "VALUES (${List.filled(row.length, "?").join(", ")})",
+        row.values.toList(),
+      );
+
+  /// Writes each of [sounds] in one transaction, in place of the sound of
+  /// its file, and resolves every conflict a merge left on it. Returns how
+  /// many rows changed.
+  int putSounds(Iterable<StudioSound> sounds) => _write((db) {
     var changed = 0;
-    final slots = List.filled(clipColumns.length, "?").join(", ");
-    for (final clip in clips) {
-      db.execute(
-        "INSERT OR REPLACE INTO $clipsTable (${clipColumns.join(", ")}) "
-        "VALUES ($slots)",
-        rowOfClip(clip),
-      );
+    for (final sound in sounds) {
+      _insert(db, soundsTable, rowOfSound(sound));
       changed += db.updatedRows;
-      final resolved = [
-        clipsTable,
-        for (final field in fields[clip.id] ?? ClipField.values.toSet())
-          "$clipsTable.${field.column}",
-      ];
-      db.execute(
-        "DELETE FROM $conflictsTable WHERE key = ? AND setting IN "
-        "(${List.filled(resolved.length, "?").join(", ")})",
-        [clip.id, ...resolved],
-      );
+      _resolve(db, soundsTable, [sound.file]);
     }
     return changed;
   });
 
-  /// Removes the clips of [ids] and every conflict a merge left on them, in
-  /// one transaction; returns how many it removed.
-  int removeClips(Iterable<String> ids) => _write((db) {
-    var removed = 0;
-    for (final id in ids) {
-      db.execute("DELETE FROM $clipsTable WHERE id = ?", [id]);
-      removed += db.updatedRows;
-      db.execute(
-        "DELETE FROM $conflictsTable WHERE key = ? AND "
-        "(setting = ? OR setting LIKE ?)",
-        [id, clipsTable, "$clipsTable.%"],
+  /// Removes the sounds of [files] and every conflict a merge left on them,
+  /// in one transaction; returns how many it removed.
+  ///
+  /// Throws a [FormatException], and removes nothing, when a clip still
+  /// plays one of them.
+  int removeSounds(Iterable<String> files) => _write((db) {
+    final gone = files.toSet();
+    final playing = _inUse(db).intersection(gone);
+    if (playing.isNotEmpty) {
+      throw FormatException(
+        "A clip still plays ${playing.join(", ")}, so it stays",
       );
+    }
+    var removed = 0;
+    for (final file in gone) {
+      db.execute("DELETE FROM $soundsTable WHERE file = ?", [file]);
+      removed += db.updatedRows;
+      _resolve(db, soundsTable, [file]);
     }
     return removed;
   });
+
+  /// Writes [clips] in one transaction, in place of the clip of each id,
+  /// with the [sounds] they need in place of the sound of each file, after
+  /// removing the clips of [removing], such as the old id of a clip
+  /// that moved to another, and resolves the conflicts a merge left on
+  /// them: on a removed clip every one, on a written clip those on the
+  /// whole clip and on its fields named in [fields] by its id, or on every
+  /// field of a clip [fields] does not name. Then removes every sound no
+  /// clip and no conflict names, and returns their files, so their audio
+  /// can go too.
+  ///
+  /// Throws a [FormatException], and writes nothing, when a clip plays a
+  /// sound the file does not hold.
+  List<String> putClips(
+    Iterable<StudioClip> clips, {
+    Iterable<StudioSound> sounds = const [],
+    Iterable<String> removing = const [],
+    Map<String, Set<ClipField>> fields = const {},
+  }) {
+    final dropped = <String>[];
+    _write((db) {
+      for (final id in removing) {
+        db.execute("DELETE FROM $clipsTable WHERE id = ?", [id]);
+        _resolve(db, clipsTable, [id]);
+      }
+      for (final sound in sounds) {
+        _insert(db, soundsTable, rowOfSound(sound));
+        _resolve(db, soundsTable, [sound.file]);
+      }
+      final held = _held(db);
+      for (final clip in clips) {
+        if (!held.contains(clip.sound.file)) {
+          throw FormatException(
+            "The clip ${clip.id} plays ${clip.sound.file}, which is no sound "
+            "of the talk",
+          );
+        }
+        _insert(db, clipsTable, rowOfClip(clip));
+        _resolve(db, clipsTable, [
+          clip.id,
+        ], columns: fields[clip.id]?.map((field) => field.column));
+      }
+      dropped.addAll(_prune(db));
+      return 0;
+    });
+    return dropped;
+  }
+
+  /// Removes the clips of [ids] and every conflict a merge left on them, in
+  /// one transaction, also for an id that has only conflicts and no clip
+  /// left, then removes every sound no clip and no conflict names. Returns
+  /// the files of those sounds, so their audio can go too.
+  List<String> removeClips(Iterable<String> ids) =>
+      putClips(const [], removing: ids);
+
+  /// Removes [conflict] from the file, leaving what the file holds: our
+  /// side. Returns whether it was there.
+  bool resolve(StudioConflict conflict) =>
+      _write((db) {
+        final row = conflict.toRow();
+        db.execute(
+          "DELETE FROM $conflictsTable WHERE table_name = ? AND row_key = ? AND "
+          "column_name = ?",
+          [row["table_name"], row["row_key"], row["column_name"]],
+        );
+        return db.updatedRows;
+      }) >
+      0;
+
+  static Set<String> _held(Database db) => {
+    for (final row in db.select("SELECT file FROM $soundsTable"))
+      row["file"] as String,
+  };
+
+  /// The files of the sounds a clip plays or a conflict names, as a sound
+  /// or the sound of a clip.
+  static Set<String> _inUse(Database db) {
+    final named = <String>{
+      for (final row in db.select("SELECT sound FROM $clipsTable"))
+        "${row["sound"]}",
+    };
+    for (final row in _rows(db, conflictsTable, "table_name")) {
+      final conflict = StudioConflict.ofRow(row);
+      if (conflict.table == soundsTable) named.add("${conflict.key.first}");
+      if (conflict.table != clipsTable) continue;
+      for (final side in [conflict.base, conflict.ours, conflict.theirs]) {
+        switch ((conflict.column, side)) {
+          case (null, {"sound": final Object sound}):
+            named.add("$sound");
+          case ("sound", final String sound):
+            named.add(sound);
+        }
+      }
+    }
+    return named;
+  }
+
+  static List<String> _prune(Database db) {
+    final named = _inUse(db);
+    final dropped = [
+      for (final file in _held(db))
+        if (!named.contains(file)) file,
+    ];
+    for (final file in dropped) {
+      db.execute("DELETE FROM $soundsTable WHERE file = ?", [file]);
+    }
+    return dropped;
+  }
 
   /// Runs [change] in one write transaction on the file as it is now, and
   /// returns what it returns. A file replaced since the last look is opened
@@ -633,80 +868,29 @@ class StudioStore {
   }
 }
 
-/// A cell a git merge left in conflict: both sides changed the [setting]
-/// of [key] differently. The file holds [ours] until a write of the cell
-/// resolves it.
-@immutable
-class StudioConflict {
-  /// Creates the conflict on [setting] of [key], with the [base], [ours]
-  /// and [theirs] values, each null where that side has no row.
-  const StudioConflict({
-    required this.key,
-    required this.setting,
-    required this.base,
-    required this.ours,
-    required this.theirs,
-  });
-
-  /// The key, such as `Launch/liftoff`.
-  final String key;
-
-  /// The setting's name, such as `hold` ([StudioSetting.named]).
-  final String setting;
-
-  /// The value in the merge base, or null without a row.
-  final Object? base;
-
-  /// Our value, which the file holds, or null without a row.
-  final Object? ours;
-
-  /// Their value, or null without a row.
-  final Object? theirs;
-
-  @override
-  bool operator ==(Object other) =>
-      other is StudioConflict &&
-      other.key == key &&
-      other.setting == setting &&
-      other.base == base &&
-      other.ours == ours &&
-      other.theirs == theirs;
-
-  @override
-  int get hashCode => Object.hash(key, setting, base, ours, theirs);
-
-  @override
-  String toString() =>
-      "StudioConflict($key $setting: base $base, ours $ours, theirs $theirs)";
-}
-
-/// What a store read last: the settings, the clips, what a deck plays
-/// with, and the conflicts.
+/// What a store read last: what the file gives a deck, its sounds, and
+/// its conflicts.
 @immutable
 class _Read {
-  _Read(Map<StudioCell, Object> settings, this.clips, this.conflicts)
-    : settings = Overrides(settings) {
-    overrides = this.settings.withVoiceHolds(clips);
-  }
+  const _Read(this.layer, this.sounds, this.conflicts);
 
-  static final none = _Read(const {}, const [], const []);
+  static final none = _Read(StudioLayer.none, const {}, const []);
 
-  final Overrides settings;
-  late final Overrides overrides;
-  final List<StudioClip> clips;
+  final StudioLayer layer;
+  final Map<String, StudioSound> sounds;
   final List<StudioConflict> conflicts;
 
-  static const _clips = ListEquality<StudioClip>();
+  static const _sounds = MapEquality<String, StudioSound>();
   static const _conflicts = ListEquality<StudioConflict>();
 
   @override
   bool operator ==(Object other) =>
       other is _Read &&
-      other.settings == settings &&
-      _clips.equals(other.clips, clips) &&
+      other.layer == layer &&
+      _sounds.equals(other.sounds, sounds) &&
       _conflicts.equals(other.conflicts, conflicts);
 
   @override
   int get hashCode =>
-      Object.hash(settings, _clips.hash(clips), _conflicts.hash(conflicts));
+      Object.hash(layer, _sounds.hash(sounds), _conflicts.hash(conflicts));
 }

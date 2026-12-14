@@ -538,11 +538,16 @@ runs it once; `presentor doctor` checks it). A change, an added row or a
 removed row on one branch merges in; both branches changing one cell
 differently, a change against a removal, and a schema change other than an
 added table or column are conflicts. The merged file then holds your side,
-every clean change, and each conflict as a row of its `conflicts` table
-(key, setting, base, ours, theirs). The merge prints them with the one
-`presentor studio set` or `unset` that takes either side, naming the cell
-(`key setting=value` or `key:setting`), every word quoted for the shell;
-that command resolves the conflict. `presentor studio show` lists open
+every clean change, and each conflict as a row of its `conflicts` table:
+the table, the key of the row, the column (none for a whole row), and the
+base, our and their values (`StudioConflict`). The merge prints each with
+the one command that takes either side, every word quoted for the shell,
+and each table owns its commands: `presentor studio set` or `unset` for a
+setting (`key setting=value` or `key:setting`), `clip set`, `clip put` or
+`clip rm` for a clip, `sound --ours` or `--theirs` for a sound, and for
+anything else, such as a schema, `presentor studio resolve` to keep ours or
+`git checkout --theirs` for their whole file. Run as printed, that command
+resolves the conflict. `presentor studio show` lists open
 conflicts, `check` fails and `presentor doctor` names the talk while any
 remain, and `git merge --abort` removes them with the merged file. `git
 diff` and `git log -p` show one `table key column value` line per cell,
@@ -551,55 +556,67 @@ copy the file under a lock.
 
 #### Studio clips
 
-The studio file also holds the talk's clips: audio that plays with a stage
-or a beat, one row of its `clips` table each (`StudioClip`). A clip is on a
-track, `voice`, `sound` or `music`; its audio lies in the talk's `audio`
-folder, which git keeps in Git LFS; it is tied to a key, and has an offset
-from the start of its key (negative to start before it, such as to land an
-impact on its frame), a trim (`in` and `out`), a gain in dB and its length,
-measured when it was added.
+The studio file also holds the talk's sounds and clips. A sound is an audio
+file in the talk's `audio` folder, which git keeps in Git LFS, one row of
+the `sounds` table each (`StudioSound`): its file, its length and where it
+sounds, without the silence at its edges, measured when it was added. A
+clip places a sound on a stage or a beat, one row of the `clips` table each
+(`StudioClip`): its track, `voice`, `sound` or `music`, its key, its sound,
+an offset from the start of its key (negative to start before it, such as
+to land an impact on its frame), a cut (`in` and `out`, within the sound)
+and a gain in dB. Many clips can play one sound.
 
-The voice leads: a stage holds until its voice clip ends (its offset and
-its trimmed length), unless the studio gives the stage a hold of its own,
+A voice is the one clip of its stage, keyed by it: a second voice on a stage
+replaces the first, and two branches that each voice one stage conflict on
+that voice. The voice leads: a stage holds until its voice ends (its offset
+and its cut length), unless the studio gives the stage a hold of its own,
 which wins. The hold is worked out where the studio file is read
-(`Overrides.withVoiceHolds`), so the open launcher, `presentor deck`, takes
-and builds all play it; a build has no audio, so it carries the hold.
+(`StudioLayer`), so the open launcher, `presentor deck`, takes and builds
+all play it; a build has no audio, so it carries the hold.
 
 A sound clip on a beat plays every time the beat plays; one on a beat of a
 loop under the key without its round, such as `Launch/fall/bounce/drop` for
-`Launch/fall/bounce#2/drop`, plays every round, as many as the hold of the stage gives it. Clips are
-placed by playing the deck: `presentor deck film` notes the key and moment
-of every stage and beat as the presentation plays it
-(`Presentor.addCueListener`), places each voice and sound clip on the keys
-it covers, and mixes them into the film's audio with ffmpeg, each on the
-sample of its start, trimmed, at its gain. The audio lasts as long as the
-film; a clip that starts before the film or runs past its end is cut there,
-and the report says so. `report.json` lists every sound under `audio`, with
-its key, loop round, the moment its key started (`atMs`) and its own start
-(`startMs`). A talk without clips films as before, without audio. Music
-clips are kept and listed, and wait for the mix of a later Presentor.
+`Launch/fall/bounce#2/drop`, plays every round, as many as the hold of the
+stage gives it. Clips are placed by playing the deck: the presentation tells
+the key, kind and moment of every stage and beat as it starts
+(`Presentor.addCueListener`), at the tick it plays from, and tells nothing
+of what a jump plays again to show its stage. One function (`placeClips`)
+places each clip on the cues its key covers, for `presentor deck timeline`
+and `presentor deck film` alike. The film mixes the voice and sound clips
+into its audio with ffmpeg, each on the sample of its start, cut, at its
+gain. The audio lasts as long as the film; a clip that starts before the
+film or runs past its end is cut there, and the report says so.
+`report.json` lists every sound under `audio`, with its key, loop round,
+the moment its key started (`atMs`) and its own start (`startMs`). A talk
+without clips films as before, without audio. Music clips are kept and
+listed, and wait for the mix of a later Presentor; the film report says
+which it left out.
 
 ```sh
 presentor studio clip add starlink TcpSlide/drops drops.wav
-                                          # a voice clip on a stage
+                                          # the voice of a stage
 presentor studio clip add starlink BackOnThePlaneSlide/thanks chime.wav track=sound offset=-40ms
                                           # a sound with a stage, 40 ms early
-presentor studio clip set starlink drops gain=-3dB chime offset=-20ms
+presentor studio clip set starlink TcpSlide/drops gain=-3dB chime offset=-20ms
 presentor studio clip rm starlink chime
 ```
 
 `clip add` copies the file into `talks/<talk>/audio`, measures it with
-ffprobe, and names the clip after the file unless `id=` names it. A voice
-clip is tied to a stage, a sound or music clip to a stage or a beat; an
-unknown key is refused with the nearest keys. A sound without `in` or `out`
-is trimmed where it is silent at its edges. `clip set` takes a clip id,
-then its `key`, `track`, `offset`, `gain`, `in` or `out`, then the next
-clip; `clip rm` removes clips, and their audio once no clip plays it. Each
-writes all of its clips or none. `presentor studio show` and `presentor
-deck timeline` list the clips of each stage and beat with their start, and
-a hold a voice clip gives as from `voice`; `check` fails on clips whose key
-no play reaches. Git merges clips row by row like settings; a conflict on
-one value of a clip prints the `clip set` that takes either side.
+ffprobe as a sound, and places it on a key: a voice under the stage's key,
+a sound or music clip under its `id=`, or the file's name. A voice goes on
+a stage, a sound or music clip on a stage or a beat; an unknown key is
+refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
+track plays it: a sound where it sounds, a voice or music whole); an `out`
+past the sound's end and a gain that is not a finite number are refused.
+`clip set` takes a clip id, then its `key`, `track`, `sound`, `offset`,
+`gain`, `in` or `out`, then the next clip; `clip put` writes a whole clip,
+as a merge conflict prints it; `clip rm` removes clips, and the sounds and
+audio no clip plays any more. `sound` measures a sound again, or with
+`--ours` or `--theirs` first takes that side's audio from a merge. Each
+writes all of its rows or none. `presentor studio show` and `presentor deck
+timeline` list the clips of each stage and beat with their start, and a
+hold a voice gives as from `voice`; `check` fails on clips whose key no
+play reaches.
 
 ### Timing and rehearsals
 

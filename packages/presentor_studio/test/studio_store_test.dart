@@ -49,12 +49,13 @@ void main() {
       },
       {
         StudioStore.settingsTable,
+        StudioStore.soundsTable,
         StudioStore.clipsTable,
         StudioStore.conflictsTable,
       },
       reason:
-          "every setting is a row of one table, not a table per kind, and "
-          "every clip a row of the clips table",
+          "every setting is a row of one table, not a table per kind, every "
+          "sound a row of the sounds table and every clip a row of clips",
     );
     expect(
       File("$path-wal").existsSync(),
@@ -260,33 +261,36 @@ void main() {
     final studio = store()
       ..put(StudioSetting.hold, "Intro/title", 3.seconds)
       ..put(StudioSetting.length, "Intro/title/rise", 1.seconds);
-    sqlite3.open(path)
-      ..execute(
-        "INSERT INTO conflicts VALUES "
-        "('Intro/title', 'hold', 1000, 3000, 4000), "
-        "('Intro/title/rise', 'length', 500, 1000, NULL)",
-      )
-      ..close();
-    studio.refresh();
-
-    expect(studio.conflicts, [
-      const StudioConflict(
-        key: "Intro/title",
-        setting: "hold",
+    final expected = [
+      StudioConflict.setting(
+        "Intro/title",
+        "hold",
         base: 1000,
         ours: 3000,
         theirs: 4000,
       ),
-      const StudioConflict(
-        key: "Intro/title/rise",
-        setting: "length",
+      StudioConflict.setting(
+        "Intro/title/rise",
+        "length",
         base: 500,
         ours: 1000,
         theirs: null,
       ),
-    ], reason: "the store should list the conflicts the merge stored");
+    ];
+    final raw = sqlite3.open(path);
+    for (final conflict in expected) {
+      StudioStore.putConflict(raw, conflict);
+    }
+    raw.close();
+    studio.refresh();
+
+    expect(
+      studio.conflicts,
+      expected,
+      reason: "the store should list the conflicts the merge stored",
+    );
     studio.put(StudioSetting.hold, "Intro/title", 4.seconds);
-    expect(studio.conflicts.map((conflict) => conflict.key), [
+    expect(studio.conflicts.map((conflict) => conflict.setting?.key), [
       "Intro/title/rise",
     ], reason: "writing the cell should resolve its conflict");
     studio.unset([("Intro/title/rise", null)]);
