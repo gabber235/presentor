@@ -147,7 +147,12 @@ void main() {
     );
     store
       ..refresh()
-      ..putClips([_voice.copyWith(gain: -6)], fields: {ClipField.gain});
+      ..putClips(
+        [_voice.copyWith(gain: -6)],
+        fields: {
+          "intro": {ClipField.gain},
+        },
+      );
 
     expect(
       [for (final conflict in store.conflicts) conflict.setting],

@@ -470,33 +470,35 @@ class StudioStore {
   });
 
   /// Writes each of [clips] in one transaction, in place of the clip of its
-  /// id, and resolves the conflicts a merge left on its [fields], or on
-  /// every field when not given, and on the clip as a whole. Returns how
-  /// many rows changed.
-  int putClips(Iterable<StudioClip> clips, {Set<ClipField>? fields}) =>
-      _write((db) {
-        var changed = 0;
-        final slots = List.filled(clipColumns.length, "?").join(", ");
-        for (final clip in clips) {
-          db.execute(
-            "INSERT OR REPLACE INTO $clipsTable (${clipColumns.join(", ")}) "
-            "VALUES ($slots)",
-            rowOfClip(clip),
-          );
-          changed += db.updatedRows;
-          final resolved = [
-            clipsTable,
-            for (final field in fields ?? ClipField.values.toSet())
-              "$clipsTable.${field.column}",
-          ];
-          db.execute(
-            "DELETE FROM $conflictsTable WHERE key = ? AND setting IN "
-            "(${List.filled(resolved.length, "?").join(", ")})",
-            [clip.id, ...resolved],
-          );
-        }
-        return changed;
-      });
+  /// id, and resolves the conflicts a merge left on the clip as a whole and
+  /// on its fields named in [fields] by its id, or on every field of a clip
+  /// [fields] does not name. Returns how many rows changed.
+  int putClips(
+    Iterable<StudioClip> clips, {
+    Map<String, Set<ClipField>> fields = const {},
+  }) => _write((db) {
+    var changed = 0;
+    final slots = List.filled(clipColumns.length, "?").join(", ");
+    for (final clip in clips) {
+      db.execute(
+        "INSERT OR REPLACE INTO $clipsTable (${clipColumns.join(", ")}) "
+        "VALUES ($slots)",
+        rowOfClip(clip),
+      );
+      changed += db.updatedRows;
+      final resolved = [
+        clipsTable,
+        for (final field in fields[clip.id] ?? ClipField.values.toSet())
+          "$clipsTable.${field.column}",
+      ];
+      db.execute(
+        "DELETE FROM $conflictsTable WHERE key = ? AND setting IN "
+        "(${List.filled(resolved.length, "?").join(", ")})",
+        [clip.id, ...resolved],
+      );
+    }
+    return changed;
+  });
 
   /// Removes the clips of [ids] and every conflict a merge left on them, in
   /// one transaction; returns how many it removed.
