@@ -502,80 +502,10 @@ class StudioStore {
   static int _versionOf(Database db) =>
       db.select("PRAGMA data_version").first.values.first! as int;
 
-  static _Read _readFrom(Database db) {
-    final problems = <StudioRowProblem>[];
-    final settingRows = _rows(db, StudioTable.settings);
-    final soundRows = _rows(db, StudioTable.sounds);
-    final settings = <StudioCell, Object>{
-      for (final values in [
-        for (final row in settingRows)
-          ?_readRow(
-            StudioTable.settings,
-            row,
-            problems,
-            StudioTable.settings.valuesOf,
-          ),
-      ])
-        StudioSetting.named(
-          values[SettingField.setting]! as String,
-        )!.on(values[SettingField.key]! as String): values[SettingField.value]!,
-    };
-    final sounds = <String, StudioSound>{
-      for (final sound in [
-        for (final row in soundRows)
-          ?_readRow(StudioTable.sounds, row, problems, StudioSound.ofRow),
-      ])
-        sound.hash: sound,
-    };
-    final clipRows = _rows(db, StudioTable.clips);
-    final played = {
-      for (final row in clipRows) row[ClipField.sound.columnName],
-    };
-    final clips = [
-      for (final row in clipRows)
-        ?_readRow(
-          StudioTable.clips,
-          row,
-          problems,
-          (row) => StudioClip.ofRow(row, sounds),
-        ),
-    ];
-    final conflicts = [
-      for (final row in _rows(db, StudioTable.conflicts))
-        StudioConflict.ofRow(row),
-    ];
-    return _Read(
-      StudioRows({
-        StudioTable.settings.name: settingRows,
-        StudioTable.sounds.name: soundRows,
-        StudioTable.clips.name: clipRows,
-      }),
-      StudioLayer(Overrides(settings), clips),
-      sounds,
-      [
-        for (final sound in sounds.values)
-          if (!played.contains(sound.hash)) sound,
-      ],
-      conflicts,
-      problems,
-    );
-  }
-
-  static T? _readRow<T>(
-    StudioTable table,
-    Map<String, Object?> row,
-    List<StudioRowProblem> problems,
-    T Function(Map<String, Object?> row) read,
-  ) {
-    try {
-      return read(row);
-    } on FormatException catch (error) {
-      problems.add(
-        StudioRowProblem(table.name, table.keyOf(row), error.message),
-      );
-      return null;
-    }
-  }
+  static _Read _readFrom(Database db) => _Read(_rowsIn(db), [
+    for (final row in _rows(db, StudioTable.conflicts))
+      StudioConflict.ofRow(row),
+  ]);
 
   static List<Map<String, Object?>> _rows(Database db, StudioTable table) => [
     if (_hasTable(db, table.name))
@@ -919,55 +849,43 @@ class StudioRowProblem {
 /// conflicts and the rows it could not read.
 @immutable
 class _Read {
-  const _Read(
-    this.rows,
-    this.layer,
-    this.sounds,
-    this.unplayed,
-    this.conflicts,
-    this.problems,
-  );
+  const _Read(this.rows, this.conflicts);
 
-  static final none = _Read(
-    StudioRows.empty,
-    StudioLayer.none,
-    const {},
-    const [],
-    const [],
-    const [],
-  );
+  static final none = _Read(StudioRows.empty, const []);
 
   final StudioRows rows;
-  final StudioLayer layer;
-  final Map<String, StudioSound> sounds;
-  final List<StudioSound> unplayed;
   final List<StudioConflict> conflicts;
-  final List<StudioRowProblem> problems;
 
-  static const _sounds = MapEquality<String, StudioSound>();
-  static const _unplayed = ListEquality<StudioSound>();
+  StudioLayer get layer => rows.layer;
+
+  Map<String, StudioSound> get sounds => rows.sounds;
+
+  List<StudioSound> get unplayed {
+    final played = {
+      for (final row in rows.rowsOf(StudioTable.clips))
+        row[ClipField.sound.columnName],
+    };
+    return [
+      for (final sound in sounds.values)
+        if (!played.contains(sound.hash)) sound,
+    ];
+  }
+
+  List<StudioRowProblem> get problems => [
+    for (final (:table, :row, :why) in rows.unread)
+      StudioRowProblem(table.name, table.keyOf(row), why),
+  ];
+
   static const _conflicts = ListEquality<StudioConflict>();
-  static const _problems = ListEquality<StudioRowProblem>();
 
   @override
   bool operator ==(Object other) =>
       other is _Read &&
       other.rows == rows &&
-      other.layer == layer &&
-      _sounds.equals(other.sounds, sounds) &&
-      _unplayed.equals(other.unplayed, unplayed) &&
-      _conflicts.equals(other.conflicts, conflicts) &&
-      _problems.equals(other.problems, problems);
+      _conflicts.equals(other.conflicts, conflicts);
 
   @override
-  int get hashCode => Object.hash(
-    rows,
-    layer,
-    _sounds.hash(sounds),
-    _unplayed.hash(unplayed),
-    _conflicts.hash(conflicts),
-    _problems.hash(problems),
-  );
+  int get hashCode => Object.hash(rows, _conflicts.hash(conflicts));
 }
 
 /// The rows one write transaction of a [StudioStore] puts and removes, by
