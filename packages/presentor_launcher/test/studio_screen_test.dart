@@ -139,6 +139,57 @@ class _Recorder implements StudioRecorder {
   }
 }
 
+/// A studio file that writes through [_file] and, while [holding], holds
+/// back what happened to the file until it is let go ([release]), as a
+/// write that waits for another writer's lock does.
+class _HeldFile implements StudioFile {
+  _HeldFile(this._file) {
+    _file.events.listen((event) {
+      if (holding) {
+        _held.add(event);
+      } else {
+        _events.add(event);
+      }
+    }, onDone: _events.close);
+  }
+
+  final StudioFile _file;
+  final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
+  final _held = <StudioFileEvent>[];
+  bool holding = false;
+
+  /// Lets go of what was held back, in order, and holds no more.
+  void release() {
+    holding = false;
+    for (final event in [..._held]) {
+      _events.add(event);
+    }
+    _held.clear();
+  }
+
+  @override
+  String get folder => _file.folder;
+
+  @override
+  Stream<StudioFileEvent> get events => _events.stream;
+
+  @override
+  void apply(StudioChange change) => _file.apply(change);
+
+  @override
+  StudioSound measure(String path, {required String name}) =>
+      _file.measure(path, name: name);
+
+  @override
+  String takePath() => _file.takePath();
+
+  @override
+  void discardTake(String path) => _file.discardTake(path);
+
+  @override
+  Future<void> close() => _file.close();
+}
+
 /// A sound named [name] that lasts [length], with a made up hash.
 StudioSound _sound(String name, Duration length) => StudioSound(
   hash: sha256.convert(utf8.encode(name)).toString(),
@@ -196,12 +247,16 @@ class _Talk {
   /// with the talk's audio and recorder.
   StudioSession session() {
     sessions++;
+    final writer = files.followed["launch"]!.writer!();
     return StudioSession(
-      file: files.followed["launch"]!.writer!(),
+      file: held = _HeldFile(writer),
       audio: audio,
       recorder: recorder,
     );
   }
+
+  /// The file of the last session, whose results can be held back.
+  _HeldFile? held;
 
   /// What `presentor studio show` reads of the file now.
   StudioLayer read() => StudioStore.read(db, (store) => store.layer);
@@ -747,6 +802,45 @@ void main() {
       studio.toast,
       contains("Undo skipped hold of $_orbit"),
       reason: "the studio should say the undo skipped the hold",
+    );
+  });
+
+  testWidgets("undo while an edit is still written undoes that edit and "
+      "keeps its redo", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    final hold = StudioSetting.hold.on(_orbit);
+    studio.setHold(_orbit, 3.seconds);
+    await tester.pump();
+    talk.held!.holding = true;
+    studio.setHold(_orbit, 4.seconds);
+    await tester.pump();
+
+    var undone = false;
+    unawaited(studio.undo().then((_) => undone = true));
+    await tester.pump();
+    talk.held!.release();
+    await tester.pump();
+    await tester.pump();
+
+    expect(undone, isTrue, reason: "the undo should complete");
+    expect(
+      talk.read().settings.cells[hold],
+      3.seconds,
+      reason: "the undo should undo the nudge that was still written",
+    );
+    expect(
+      studio.canRedo,
+      isTrue,
+      reason: "the nudge's late result should not clear the undo's redo",
+    );
+    await studio.redo();
+    await tester.pump();
+    expect(
+      talk.read().settings.cells[hold],
+      4.seconds,
+      reason: "the redo should do the nudge again",
     );
   });
 
