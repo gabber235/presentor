@@ -5,6 +5,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/studio/studio_clips.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
@@ -12,6 +13,8 @@ import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
+
+import "studio_test_files.dart";
 
 const _timeline = <String, Object?>{
   "slides": [
@@ -33,27 +36,58 @@ const _timeline = <String, Object?>{
   "unreachedClips": <Object?>[],
 };
 
-/// A side of a merge: what it changes in the talk's studio file, and the
-/// audio files it writes into the talk's audio folder first.
+/// How the two sides meet: the git operations that run the merge driver.
+enum _Meet {
+  merge(["merge", "theirs"]),
+  rebase(["rebase", "main"]),
+  cherryPick(["cherry-pick", "theirs"]);
+
+  const _Meet(this.arguments);
+
+  /// What runs on the branch it runs on: a rebase runs on theirs, the
+  /// others on main.
+  final List<String> arguments;
+}
+
+/// A side of a merge: what it changes in the talk's studio file, after
+/// writing the audio of the sounds it names into the talk's audio folder.
 typedef _Side = ({
   void Function(StudioStore store) studio,
-  Map<String, int> audio,
+  List<StudioSound> audio,
 });
 
 void main() {
   late Directory scratch;
   late String driver;
+  final tones = <StudioSound, File>{};
 
   setUpAll(() {
     scratch = Directory.systemTemp.createTempSync("clips_git");
-    final script = p.join(scratch.path, "driver.sh");
-    File(script).writeAsStringSync(
-      r'root="$PWD"; cd "$1" && dart run bin/presentor.dart studio merge '
-      r'"$root/$2" "$root/$3" "$root/$4" "$5"',
-    );
-    driver = "sh $script ${Directory.current.path}";
+    final built = p.join(scratch.path, "presentor");
+    final compiled = Process.runSync(dartExecutable, [
+      ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
+    ]);
+    if (compiled.exitCode != 0) throw StateError("${compiled.stderr}");
+    driver = "${p.join(built, "bundle", "bin", "presentor")} studio merge";
   });
   tearDownAll(() => scratch.deleteSync(recursive: true));
+
+  /// The sound of a tone of [hertz] for [seconds], made once.
+  StudioSound tone(String name, int hertz, {double seconds = 0.4}) {
+    final file = File(p.join(scratch.path, "tones", "$name-$hertz.wav"))
+      ..parent.createSync(recursive: true);
+    if (!file.existsSync()) {
+      final made = Process.runSync("ffmpeg", [
+        ...["-y", "-loglevel", "error", "-f", "lavfi"],
+        ...["-i", "sine=frequency=$hertz:sample_rate=48000:duration=$seconds"],
+        file.path,
+      ]);
+      if (made.exitCode != 0) throw StateError("${made.stderr}");
+    }
+    final sound = file.measured(name: name);
+    tones[sound] = file;
+    return sound;
+  }
 
   late Directory root;
   late Talk talk;
@@ -61,21 +95,13 @@ void main() {
   ProcessResult git(List<String> arguments) =>
       Process.runSync("git", arguments, workingDirectory: root.path);
 
-  /// A tone of [hertz] for 400 ms as the audio file [name] of the talk.
-  void tone(String name, int hertz) {
-    final file = File(p.join(talk.package.path, "audio", name))
-      ..parent.createSync(recursive: true);
-    final made = Process.runSync("ffmpeg", [
-      ...["-y", "-loglevel", "error", "-f", "lavfi"],
-      ...["-i", "sine=frequency=$hertz:sample_rate=48000:duration=0.4"],
-      file.path,
-    ]);
-    if (made.exitCode != 0) throw StateError("${made.stderr}");
-  }
+  File audioOf(StudioSound sound) =>
+      File(p.join(talk.package.path, sound.file));
 
   void apply(_Side side) {
-    for (final MapEntry(key: name, value: hertz) in side.audio.entries) {
-      tone(name, hertz);
+    for (final sound in side.audio) {
+      final target = audioOf(sound)..parent.createSync(recursive: true);
+      tones[sound]!.copySync(target.path);
     }
     final store = StudioStore.create(talk.studioFile);
     try {
@@ -85,9 +111,16 @@ void main() {
     }
   }
 
-  /// Commits [base], then [theirs] on a branch and [ours] on main, merges
-  /// the branch, and returns what the merge printed.
-  String merge(_Side base, _Side ours, _Side theirs) {
+  /// Commits [base], then [theirs] on a branch and [ours] on main, meets
+  /// them as [meet] does, and returns what git printed. With [clean], the
+  /// meeting should need no hand.
+  String meet(
+    _Meet meet,
+    _Side base,
+    _Side ours,
+    _Side theirs, {
+    bool clean = false,
+  }) {
     root = Directory(p.join(scratch.path, "repo_${scratch.listSync().length}"))
       ..createSync();
     writeFiles(
@@ -120,13 +153,16 @@ void main() {
     apply(ours);
     git(["add", "-A"]);
     git(["commit", "-qm", "ours"]);
-    final merged = git(["merge", "theirs"]);
+    if (meet == _Meet.rebase) git(["checkout", "-q", "theirs"]);
+    final met = git(meet.arguments);
     expect(
-      merged.exitCode,
-      isNot(0),
-      reason: "the merge should stop on a conflict: ${merged.stdout}",
+      met.exitCode == 0,
+      clean,
+      reason:
+          "the ${meet.name} should ${clean ? "run clean" : "stop on a "
+                    "conflict"}: ${met.stdout}${met.stderr}",
     );
-    return "${merged.stdout}${merged.stderr}";
+    return "${met.stdout}${met.stderr}";
   }
 
   /// The commands the merge printed for [side], `take theirs` or
@@ -137,10 +173,37 @@ void main() {
         line.trim().substring(side.length + 1).trim(),
   ];
 
+  /// Runs `presentor studio` with [words] in this process, with a timeline
+  /// of [_timeline], in the repository, and returns its exit code.
+  Future<int> studio(List<String> words) async {
+    exitCode = 0;
+    final previous = Directory.current;
+    Directory.current = root;
+    try {
+      await runStudio(
+        words,
+        folder: TalksFolder.read(root.path),
+        timeline: (_) async {
+          final out = Directory(p.join(scratch.path, "timeline"))
+            ..createSync(recursive: true);
+          File(
+            p.join(out.path, "report.json"),
+          ).writeAsStringSync(jsonEncode(_timeline));
+          File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
+          return out;
+        },
+      );
+    } finally {
+      Directory.current = previous;
+    }
+    final code = exitCode;
+    exitCode = 0;
+    return code;
+  }
+
   /// Runs [command] as printed, each part of an `&&` chain in turn:
-  /// `presentor studio ...` in this process, with a timeline of
-  /// [_timeline], and anything else in a shell in the repository. Fails
-  /// the test when a part fails.
+  /// `presentor studio ...` in this process, and anything else in a shell
+  /// in the repository. Fails the test when a part fails.
   Future<void> run(String command) async {
     final parts = command.split(" && ");
     if (parts.length > 1) {
@@ -158,48 +221,40 @@ void main() {
       expect(result.exitCode, 0, reason: "$command: ${result.stderr}");
       return;
     }
-    exitCode = 0;
-    final previous = Directory.current;
-    Directory.current = root;
-    try {
-      await runStudio(
-        words.skip(2).toList(),
-        folder: TalksFolder.read(root.path),
-        timeline: (_) async {
-          final out = Directory(p.join(scratch.path, "timeline"))
-            ..createSync(recursive: true);
-          File(
-            p.join(out.path, "report.json"),
-          ).writeAsStringSync(jsonEncode(_timeline));
-          File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-          return out;
-        },
-      );
-    } finally {
-      Directory.current = previous;
-    }
-    expect(exitCode, 0, reason: "$command should run as printed");
-    exitCode = 0;
+    expect(
+      await studio(words.skip(2).toList()),
+      0,
+      reason: "$command should run as printed",
+    );
   }
 
   /// Runs every command the merge printed for [side], then checks that no
-  /// conflict is left in the file, nor an unmerged path in git once the
-  /// studio file is added.
+  /// conflict is left in the file, that check passes, and that nothing is
+  /// left unmerged in git once the studio file is added.
   Future<void> resolveAll(String output, String side) async {
     final commands = printed(output, side);
     expect(commands, isNotEmpty, reason: "the merge should print $side");
     for (final command in commands) {
       expect(
         command,
-        isNot(contains("sqlite3")),
-        reason: "no printed command should edit the file by hand",
+        isNot(anyOf(contains("sqlite3"), contains("_HEAD"))),
+        reason:
+            "no printed command should edit the file by hand or name a "
+            "commit only one kind of merge has",
       );
       await run(command);
     }
     expect(
-      talk.readStudio((store) => store.conflicts),
+      talk.readStudio((store) => [...store.conflicts, ...store.broken]),
       isEmpty,
-      reason: "running every $side command should resolve every conflict",
+      reason:
+          "running every $side command should resolve every conflict and "
+          "leave every row readable",
+    );
+    expect(
+      await studio(["check", "intro"]),
+      0,
+      reason: "check should pass once every conflict is resolved",
     );
     git(["add", "--", talk.studioFile]);
     expect(
@@ -208,9 +263,6 @@ void main() {
       reason: "nothing should be left unmerged in git after $side",
     );
   }
-
-  StudioSound sound(String name) =>
-      StudioSound(file: "audio/$name", length: 400.ms);
 
   StudioClip tick(StudioSound sound, {double gain = 0, Duration? offset}) =>
       StudioClip(
@@ -227,181 +279,300 @@ void main() {
 
   _Side side(
     void Function(StudioStore store) studio, [
-    Map<String, int>? audio,
-  ]) => (studio: studio, audio: audio ?? const {});
+    List<StudioSound> audio = const [],
+  ]) => (studio: studio, audio: audio);
 
   final unchanged = side((_) {});
 
-  final withTick = side(
-    (store) =>
-        store.putClips([tick(sound("tick.wav"))], sounds: [sound("tick.wav")]),
-    {"tick.wav": 1000},
-  );
+  _Side withTick() {
+    final sound = tone("tick", 1000);
+    return side((store) => store.putClips([tick(sound)], sounds: [sound]), [
+      sound,
+    ]);
+  }
 
-  group("every printed conflict command resolves its conflict when run", () {
-    for (final pick in ["take theirs", "keep ours"]) {
-      test("a setting both sides changed: $pick", () async {
-        final output = merge(
-          side(
-            (store) =>
-                store.write({StudioSetting.hold.on("Launch/intro"): 1.seconds}),
-          ),
-          side(
-            (store) =>
-                store.write({StudioSetting.hold.on("Launch/intro"): 2.seconds}),
-          ),
-          side((store) => store.unset([("Launch/intro", StudioSetting.hold)])),
-        );
+  /// Removes the clip [id], and the audio of a sound it was the last clip
+  /// of, as `clip rm` does.
+  _Side removing(String id) => side((store) {
+    for (final sound in store.removeClips([id])) {
+      audioOf(sound).deleteSync();
+    }
+  });
 
-        await resolveAll(output, pick);
-
-        expect(
-          talk.readStudio(
-            (store) => store.settings.valueOf<Duration>(
-              StudioSetting.hold,
-              "Launch/intro",
+  test("the same audio added on two branches is one sound, and no "
+      "conflict", () {
+    final bed = tone("bed", 330);
+    meet(
+      _Meet.merge,
+      unchanged,
+      side((store) {
+        store.putClips(
+          [
+            StudioClip(
+              id: "low",
+              track: ClipTrack.sound,
+              key: "Launch/intro",
+              sound: bed,
             ),
-          ),
-          pick == "take theirs" ? isNull : 2.seconds,
-          reason: "the file should hold the side $pick chose",
+          ],
+          sounds: [bed],
         );
-      }, timeout: Timeout(2.minutes));
-
-      test("a clip's gain both sides changed: $pick", () async {
-        final output = merge(
-          withTick,
-          side((store) => store.putClips([tick(sound("tick.wav"), gain: -3)])),
-          side((store) => store.putClips([tick(sound("tick.wav"), gain: -9)])),
+      }, [bed]),
+      side((store) {
+        store.putClips(
+          [
+            StudioClip(
+              id: "high",
+              track: ClipTrack.sound,
+              key: "Launch/fall",
+              sound: bed,
+            ),
+          ],
+          sounds: [bed],
         );
+      }, [bed]),
+      clean: true,
+    );
 
-        await resolveAll(output, pick);
+    expect(
+      talk.readStudio(
+        (store) => [
+          ...store.sounds.keys,
+          ...[for (final clip in store.clips) clip.id]..sort(),
+          "conflicts ${store.conflicts.length}",
+        ],
+      ),
+      [bed.hash, "high", "low", "conflicts 0"],
+      reason: "the same audio should be one sound on both branches",
+    );
+  }, timeout: Timeout(3.minutes));
 
-        expect(
-          talk.readStudio((store) => store.clips.single.gain),
-          pick == "take theirs" ? -9.0 : -3.0,
-          reason: "the clip should have the gain of the side $pick chose",
-        );
-      }, timeout: Timeout(2.minutes));
-
-      for (final removed in ["ours", "theirs"]) {
-        test("a clip $removed removed, with its audio, and the other side "
-            "changed: $pick", () async {
-          final removal = side((store) {
-            for (final file in store.removeClips(["tick"])) {
-              File(p.join(talk.package.path, file)).deleteSync();
-            }
-          });
-          final change = side(
-            (store) => store.putClips([
-              tick(sound("tick.wav"), gain: -9, offset: -40.ms),
-            ]),
+  for (final how in _Meet.values) {
+    group("every printed command resolves its conflict in a ${how.name}", () {
+      for (final pick in ["take theirs", "keep ours"]) {
+        test("a setting both sides changed: $pick", () async {
+          final output = meet(
+            how,
+            side(
+              (store) => store.write({
+                StudioSetting.hold.on("Launch/intro"): 1.seconds,
+              }),
+            ),
+            side(
+              (store) => store.write({
+                StudioSetting.hold.on("Launch/intro"): 2.seconds,
+              }),
+            ),
+            side(
+              (store) => store.unset([("Launch/intro", StudioSetting.hold)]),
+            ),
           );
-          final output = removed == "ours"
-              ? merge(withTick, removal, change)
-              : merge(withTick, change, removal);
 
           await resolveAll(output, pick);
 
-          final kept = (pick == "take theirs") == (removed == "ours");
+          expect(
+            talk.readStudio(
+              (store) => store.settings.valueOf<Duration>(
+                StudioSetting.hold,
+                "Launch/intro",
+              ),
+            ),
+            pick == "take theirs" ? isNull : 2.seconds,
+            reason: "the file should hold the side $pick chose",
+          );
+        }, timeout: Timeout(3.minutes));
+
+        test("a clip's gain both sides changed: $pick", () async {
+          final sound = tone("tick", 1000);
+          final output = meet(
+            how,
+            withTick(),
+            side((store) => store.putClips([tick(sound, gain: -3)])),
+            side((store) => store.putClips([tick(sound, gain: -9)])),
+          );
+
+          await resolveAll(output, pick);
+
+          expect(
+            talk.readStudio((store) => store.clips.single.gain),
+            pick == "take theirs" ? -9.0 : -3.0,
+            reason: "the clip should have the gain of the side $pick chose",
+          );
+        }, timeout: Timeout(3.minutes));
+
+        for (final removed in ["ours", "theirs"]) {
+          test("a clip $removed removed, with its audio, and the other "
+              "side changed: $pick", () async {
+            final sound = tone("tick", 1000);
+            final change = side(
+              (store) =>
+                  store.putClips([tick(sound, gain: -9, offset: -40.ms)]),
+            );
+            final output = removed == "ours"
+                ? meet(how, withTick(), removing("tick"), change)
+                : meet(how, withTick(), change, removing("tick"));
+
+            await resolveAll(output, pick);
+
+            final kept = (pick == "take theirs") == (removed == "ours");
+            expect(
+              talk.readStudio(
+                (store) => [
+                  for (final clip in store.clips)
+                    (clip.id, clip.gain, clip.offset, clip.sound),
+                ],
+              ),
+              kept ? [("tick", -9.0, -40.ms, sound)] : isEmpty,
+              reason: "the clip should be back as changed, or stay removed",
+            );
+            expect(
+              audioOf(sound).existsSync(),
+              kept,
+              reason: "the clip's audio should come back with it, by its hash",
+            );
+          }, timeout: Timeout(3.minutes));
+        }
+
+        test("two branches voicing one stage conflict: $pick", () async {
+          final (ours, theirs) = (tone("ours", 440), tone("theirs", 660));
+          final output = meet(
+            how,
+            unchanged,
+            side((store) => store.putClips([voice(ours)], sounds: [ours]), [
+              ours,
+            ]),
+            side((store) => store.putClips([voice(theirs)], sounds: [theirs]), [
+              theirs,
+            ]),
+          );
+
+          expect(
+            output,
+            contains("clips Launch/intro"),
+            reason:
+                "two voices on one stage should be one conflict on its "
+                "voice",
+          );
+          await resolveAll(output, pick);
+
+          final kept = pick == "take theirs" ? theirs : ours;
           expect(
             talk.readStudio(
               (store) => [
-                for (final clip in store.clips)
-                  (clip.id, clip.gain, clip.offset, clip.sound.length),
+                for (final clip in store.clips) (clip.id, clip.sound),
               ],
             ),
-            kept ? [("tick", -9.0, -40.ms, 400.ms)] : isEmpty,
-            reason: "the clip should be back as changed, or stay removed",
+            [("Launch/intro", kept)],
+            reason: "the stage should keep one voice, the one $pick chose",
           );
-          expect(
-            File(p.join(talk.package.path, "audio", "tick.wav")).existsSync(),
-            kept,
-            reason: "the clip's audio should come back with it",
-          );
-        }, timeout: Timeout(2.minutes));
-      }
+        }, timeout: Timeout(3.minutes));
 
-      test("two branches voicing one stage conflict: $pick", () async {
-        final output = merge(
-          unchanged,
-          side(
-            (store) => store.putClips(
-              [voice(sound("ours.wav"))],
-              sounds: [sound("ours.wav")],
-            ),
-            {"ours.wav": 440},
-          ),
-          side(
-            (store) => store.putClips(
-              [voice(sound("theirs.wav"))],
-              sounds: [sound("theirs.wav")],
-            ),
-            {"theirs.wav": 660},
-          ),
-        );
+        for (final removed in ["ours", "theirs"]) {
+          test("$removed removed the last clip of a sound the other side "
+              "added a clip of: $pick", () async {
+            final sound = tone("tick", 1000);
+            final tock = StudioClip(
+              id: "tock",
+              track: ClipTrack.sound,
+              key: "Launch/intro",
+              sound: sound,
+            );
+            final adding = side((store) => store.putClips([tock]));
+            final output = removed == "ours"
+                ? meet(how, withTick(), removing("tick"), adding)
+                : meet(how, withTick(), adding, removing("tick"));
 
-        expect(
-          output,
-          contains("clips Launch/intro"),
-          reason: "two voices on one stage should be one conflict on its voice",
-        );
-        await resolveAll(output, pick);
+            expect(
+              output,
+              contains("clips tock"),
+              reason:
+                  "a clip whose sound the other side removed should be a "
+                  "conflict, not lost",
+            );
+            expect(
+              await studio(["check", "intro"]),
+              1,
+              reason: "check should fail until the conflict is resolved",
+            );
+            await resolveAll(output, pick);
 
-        final kept = pick == "take theirs" ? "theirs" : "ours";
-        expect(
-          talk.readStudio(
-            (store) => [
-              for (final clip in store.clips) (clip.id, clip.sound.file),
-            ],
-          ),
-          [("Launch/intro", "audio/$kept.wav")],
-          reason: "the stage should keep one voice, the one $pick chose",
-        );
-      }, timeout: Timeout(2.minutes));
-
-      test("one audio file both sides recorded differently: $pick", () async {
-        final short = StudioSound(file: "audio/take.wav", length: 300.ms);
-        final output = merge(
-          unchanged,
-          side((store) => store.putClips([voice(short)], sounds: [short]), {
-            "take.wav": 440,
-          }),
-          side(
-            (store) =>
-                store.putClips([voice(short)], sounds: [sound("take.wav")]),
-            {"take.wav": 660},
-          ),
-        );
-
-        await resolveAll(output, pick);
-
-        expect(
-          talk.readStudio(
-            (store) => store.sounds["audio/take.wav"]?.length.inMilliseconds,
-          ),
-          closeTo(400, 5),
-          reason:
-              "the sound should be measured again from the audio $pick took",
-        );
-      }, timeout: Timeout(2.minutes));
-
-      test("a schema both sides changed: $pick", () async {
-        void index(String column) {
-          sqlite3.open(talk.studioFile)
-            ..execute("CREATE INDEX by_hand ON settings ($column)")
-            ..close();
+            final kept = (pick == "take theirs") == (removed == "ours");
+            expect(
+              talk.readStudio(
+                (store) => [for (final clip in store.clips) clip.id],
+              ),
+              kept ? ["tock"] : isEmpty,
+              reason: "the added clip should stay with its sound, or go",
+            );
+            expect(
+              audioOf(sound).existsSync(),
+              kept,
+              reason: "the audio should be there exactly when a clip plays it",
+            );
+          }, timeout: Timeout(3.minutes));
         }
 
-        final output = merge(
-          unchanged,
-          side((_) => index("key")),
-          side((_) => index("setting")),
-        );
+        test("a cut past the end of the sound the other side chose: "
+            "$pick", () async {
+          final (long, short) = (
+            tone("long", 1000, seconds: 2),
+            tone("short", 700, seconds: 0.5),
+          );
+          final output = meet(
+            how,
+            side((store) => store.putClips([tick(long)], sounds: [long]), [
+              long,
+            ]),
+            side(
+              (store) => store.putClips(
+                [tick(long).copyWith(sound: short)],
+                sounds: [short],
+              ),
+              [short],
+            ),
+            side(
+              (store) =>
+                  store.putClips([tick(long).copyWith(cutOut: () => 1500.ms)]),
+            ),
+          );
 
-        await resolveAll(output, pick);
-      }, timeout: Timeout(2.minutes));
-    }
-  });
+          expect(
+            output,
+            contains("clips tick"),
+            reason: "a merged clip that cuts past its sound should conflict",
+          );
+          await resolveAll(output, pick);
+
+          expect(
+            talk.readStudio(
+              (store) => [
+                for (final clip in store.clips) (clip.sound, clip.cutOut),
+              ],
+            ),
+            [if (pick == "take theirs") (long, 1500.ms) else (short, null)],
+            reason: "the clip should be one side's whole clip",
+          );
+        }, timeout: Timeout(3.minutes));
+
+        test("a schema both sides changed: $pick", () async {
+          void index(String column) {
+            sqlite3.open(talk.studioFile)
+              ..execute("CREATE INDEX by_hand ON settings ($column)")
+              ..close();
+          }
+
+          final output = meet(
+            how,
+            unchanged,
+            side((_) => index("key")),
+            side((_) => index("setting")),
+          );
+
+          await resolveAll(output, pick);
+        }, timeout: Timeout(3.minutes));
+      }
+    });
+  }
 }
 
 /// The arguments a POSIX shell splits [command] into, without running it.

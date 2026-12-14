@@ -16,10 +16,10 @@ import "studio_test_files.dart";
 const _schema = """
 CREATE TABLE holds (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL);
 CREATE TABLE beats (key TEXT PRIMARY KEY NOT NULL, ms INTEGER NOT NULL);
-CREATE TABLE clips (id TEXT PRIMARY KEY, file TEXT NOT NULL, start_ms INT NOT NULL, trim_ms INT NOT NULL);
+CREATE TABLE takes (id TEXT PRIMARY KEY, file TEXT NOT NULL, start_ms INT NOT NULL, trim_ms INT NOT NULL);
 INSERT INTO holds VALUES ('S1', 1000), ('S2', 2000), ('S3', 3000), ('S4', 4000);
 INSERT INTO beats VALUES ('B1', 100);
-INSERT INTO clips VALUES ('c1', 'a.mov', 0, 0), ('c2', 'b.mov', 500, 10);
+INSERT INTO takes VALUES ('c1', 'a.mov', 0, 0), ('c2', 'b.mov', 500, 10);
 """;
 
 const _holds = ["S1|1000", "S2|2000", "S3|3000", "S4|4000"];
@@ -195,41 +195,41 @@ void main() {
       ),
       (
         "theirs adds a column",
-        "UPDATE clips SET start_ms = 700 WHERE id = 'c2'; "
-            "INSERT INTO clips VALUES ('c3', 'c.mov', 1, 2)",
-        "ALTER TABLE clips ADD COLUMN note TEXT NOT NULL DEFAULT ''; "
-            "UPDATE clips SET note = 'intro' WHERE id = 'c1'",
+        "UPDATE takes SET start_ms = 700 WHERE id = 'c2'; "
+            "INSERT INTO takes VALUES ('c3', 'c.mov', 1, 2)",
+        "ALTER TABLE takes ADD COLUMN note TEXT NOT NULL DEFAULT ''; "
+            "UPDATE takes SET note = 'intro' WHERE id = 'c1'",
         {
-          "clips": ["c1|a.mov|0|0|intro", "c2|b.mov|700|10|", "c3|c.mov|1|2|"],
+          "takes": ["c1|a.mov|0|0|intro", "c2|b.mov|700|10|", "c3|c.mov|1|2|"],
         },
         false,
       ),
       (
         "ours adds a column",
-        "ALTER TABLE clips ADD COLUMN note TEXT NOT NULL DEFAULT ''; "
-            "UPDATE clips SET note = 'intro' WHERE id = 'c1'",
-        "UPDATE clips SET start_ms = 700 WHERE id = 'c2'; "
-            "INSERT INTO clips VALUES ('c3', 'c.mov', 1, 2)",
+        "ALTER TABLE takes ADD COLUMN note TEXT NOT NULL DEFAULT ''; "
+            "UPDATE takes SET note = 'intro' WHERE id = 'c1'",
+        "UPDATE takes SET start_ms = 700 WHERE id = 'c2'; "
+            "INSERT INTO takes VALUES ('c3', 'c.mov', 1, 2)",
         {
-          "clips": ["c1|a.mov|0|0|intro", "c2|b.mov|700|10|", "c3|c.mov|1|2|"],
+          "takes": ["c1|a.mov|0|0|intro", "c2|b.mov|700|10|", "c3|c.mov|1|2|"],
         },
         false,
       ),
       (
         "both add a column differently",
-        "ALTER TABLE clips ADD COLUMN note TEXT",
-        "ALTER TABLE clips ADD COLUMN note INT",
+        "ALTER TABLE takes ADD COLUMN note TEXT",
+        "ALTER TABLE takes ADD COLUMN note INT",
         {
-          "clips": ["c1|a.mov|0|0|null", "c2|b.mov|500|10|null"],
+          "takes": ["c1|a.mov|0|0|null", "c2|b.mov|500|10|null"],
         },
         true,
       ),
       (
         "theirs drops a column",
-        "UPDATE clips SET trim_ms = 5 WHERE id = 'c1'",
-        "ALTER TABLE clips DROP COLUMN trim_ms",
+        "UPDATE takes SET trim_ms = 5 WHERE id = 'c1'",
+        "ALTER TABLE takes DROP COLUMN trim_ms",
         {
-          "clips": ["c1|a.mov|0|5", "c2|b.mov|500|10"],
+          "takes": ["c1|a.mov|0|5", "c2|b.mov|500|10"],
         },
         true,
       ),
@@ -280,18 +280,18 @@ void main() {
 
   test("column level merge", () {
     sides(
-      "UPDATE clips SET start_ms = 700 WHERE id = 'c2'",
-      "UPDATE clips SET trim_ms = 40 WHERE id = 'c2'",
+      "UPDATE takes SET start_ms = 700 WHERE id = 'c2'",
+      "UPDATE takes SET trim_ms = 40 WHERE id = 'c2'",
     );
     expect(merge(), isEmpty, reason: "different columns of one row merge");
-    expect(_rows(at("ours.db"))["clips"], [
+    expect(_rows(at("ours.db"))["takes"], [
       "c1|a.mov|0|0",
       "c2|b.mov|700|40",
     ], reason: "both columns' changes should be kept");
 
     sides(
-      "UPDATE clips SET start_ms = 700, trim_ms = 20 WHERE id = 'c2'",
-      "UPDATE clips SET start_ms = 800, file = 'B.mov' WHERE id = 'c2'; "
+      "UPDATE takes SET start_ms = 700, trim_ms = 20 WHERE id = 'c2'",
+      "UPDATE takes SET start_ms = 800, file = 'B.mov' WHERE id = 'c2'; "
           "UPDATE holds SET ms = 4400 WHERE key = 'S4'",
     );
     final found = merge();
@@ -300,7 +300,7 @@ void main() {
         for (final conflict in found)
           "${conflict.table} ${conflict.key.single} ${conflict.column}",
       ],
-      ["clips c2 start_ms"],
+      ["takes c2 start_ms"],
       reason: "only the cell both changed differently should conflict",
     );
     expect(
@@ -310,7 +310,7 @@ void main() {
     );
     final merged = _rows(at("ours.db"));
     expect(
-      merged["clips"],
+      merged["takes"],
       ["c1|a.mov|0|0", "c2|B.mov|700|20"],
       reason: "the row should keep ours in the conflict and take theirs' file",
     );
@@ -322,13 +322,97 @@ void main() {
     ], reason: "a clean change in another table should still merge");
   });
 
-  test("the merged file keeps the newer schema version", () {
+  test("every side is brought to this schema before the merge", () {
     sides("PRAGMA user_version = 1", "PRAGMA user_version = 2");
     merge();
     expect(
       _pragma(at("ours.db"), "user_version"),
-      2,
-      reason: "tables theirs migrated to should be known as migrated",
+      StudioStore.schemaVersion,
+      reason: "the merged file should be of this Presentor's schema",
+    );
+    final store = StudioStore.open(at("ours.db"));
+    try {
+      expect(
+        [store.settings.isEmpty, store.clips, store.broken],
+        [true, isEmpty, isEmpty],
+        reason: "the merged file should read as a studio file",
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a schema 2 file merges with a schema 3 file into a readable one", () {
+    void schema2(String path, String hold) {
+      final db = sqlite3.open(path);
+      try {
+        db.execute("PRAGMA journal_mode = DELETE");
+        StudioStore.migrate(db, to: 2);
+        db.execute(
+          "INSERT INTO settings VALUES ('Launch/intro', 'hold', $hold)",
+        );
+      } finally {
+        db.close();
+      }
+    }
+
+    schema2(at("base.db"), "1000");
+    schema2(at("ours.db"), "2000");
+    File(at("base.db")).copySync(at("theirs.db"));
+    final tick = StudioSound(
+      hash: "a" * 64,
+      name: "tick",
+      format: "wav",
+      length: 400.ms,
+    );
+    final clip = StudioClip(
+      id: "tick",
+      track: ClipTrack.sound,
+      key: "Launch/intro",
+      sound: tick,
+    );
+    StudioStore.create(at("theirs.db"))
+      ..putClips([clip], sounds: [tick])
+      ..close();
+
+    expect(merge(), isEmpty, reason: "the two sides changed different rows");
+    final store = StudioStore.open(at("ours.db"));
+    try {
+      expect(
+        store.error,
+        isNull,
+        reason: "the merged file should read, conflicts table and all",
+      );
+      expect(
+        [
+          store.settings.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
+          store.clips,
+          store.broken,
+        ],
+        [
+          2.seconds,
+          [clip],
+          isEmpty,
+        ],
+        reason: "ours' setting and theirs' clip should both be in it",
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a side of a newer schema stops the merge", () {
+    sides("", "PRAGMA user_version = ${StudioStore.schemaVersion + 1}");
+    final before = File(at("ours.db")).readAsBytesSync();
+    expect(
+      merge,
+      throwsStateError,
+      reason: "an older Presentor should not merge a newer file",
+    );
+    expect(
+      File(at("ours.db")).readAsBytesSync(),
+      before,
+      reason: "ours should stay as it was",
     );
   });
 
@@ -428,18 +512,19 @@ void main() {
       final store = StudioStore.open(db);
       addTearDown(store.close);
       expect(store.conflicts, [
-        StudioConflict.setting(
-          "S/1",
-          "hold",
+        StudioConflict(
+          table: "settings",
+          key: ["S/1", "hold"],
+          column: "value",
           base: 1000,
           ours: 1100,
           theirs: 1200,
         ),
-        StudioConflict.setting(
-          "S/2",
-          "hold",
-          base: 2000,
-          ours: 2100,
+        const StudioConflict(
+          table: "settings",
+          key: ["S/2", "hold"],
+          base: {"key": "S/2", "setting": "hold", "value": 2000},
+          ours: {"key": "S/2", "setting": "hold", "value": 2100},
           theirs: null,
         ),
       ], reason: "each cell both sides changed should be a row of conflicts");
@@ -448,7 +533,7 @@ void main() {
         {"S/1": 1100.ms, "S/2": 2100.ms, "S/3": 3300.ms},
         reason: "the file should hold ours in a conflict and theirs elsewhere",
       );
-      final commands = studioConflictCommands("intro", db, store.conflicts[0]);
+      final commands = store.conflicts[0].commandsIn("intro", db);
       expect(
         (commands.takeTheirs, commands.keepOurs),
         (
@@ -458,7 +543,7 @@ void main() {
         reason: "the commands should set either side's value of the cell",
       );
       expect(
-        studioConflictCommands("intro", db, store.conflicts[1]).takeTheirs,
+        store.conflicts[1].commandsIn("intro", db).takeTheirs,
         "presentor studio unset intro S/2:hold",
         reason: "taking a removal should unset only that cell",
       );
@@ -474,7 +559,7 @@ void main() {
       );
 
       store.write({hold("S/1"): 1200.ms});
-      expect(store.conflicts.map((conflict) => conflict.setting?.key), [
+      expect(store.conflicts.map((conflict) => conflict.key.first), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
       store.unset([("S/2", null)]);
@@ -564,7 +649,7 @@ void main() {
         "S/1": 1100.ms,
         "S/2": 2200.ms,
       }, reason: "the merged file should hold ours and theirs' clean change");
-      expect(conflicts.map((conflict) => conflict.setting?.key), [
+      expect(conflicts.map((conflict) => conflict.key.first), [
         "S/1",
       ], reason: "the conflict should be stored in the merged file");
 
@@ -600,10 +685,10 @@ void main() {
 
       final conflicts = {
         for (final conflict in merge())
-          conflict.setting?.key ?? "${conflict.key.first}": conflict,
+          conflict.key.first ?? "${conflict.key.first}": conflict,
       };
       String take(String key) =>
-          studioConflictCommands("intro", db, conflicts[key]!).takeTheirs;
+          conflicts[key]!.commandsIn("intro", db).takeTheirs;
 
       expect(_argv(take("Intro/my title")), [
         "presentor",
@@ -617,9 +702,7 @@ void main() {
         shell.key,
         "hold=2500ms",
       ], reason: r"a key holding $(...) should reach the command as written");
-      final other = _argv(
-        studioConflictCommands("intro", db, conflicts["c1"]!).keepOurs,
-      );
+      final other = _argv(conflicts["c1"]!.commandsIn("intro", db).keepOurs);
       expect(
         other.sublist(1),
         ["studio", "resolve", "intro", "notes", '["c1"]'],
@@ -631,7 +714,7 @@ void main() {
         reason: "nothing from the other branch may run as shell",
       );
       expect(
-        studioConflictReport("intro", db, conflicts.values.toList()),
+        conflicts.values.toList().reportIn("intro", db),
         contains("\$(touch $pwned)"),
         reason: "the report should still show the value as written",
       );
@@ -738,7 +821,7 @@ void main() {
     ], reason: "each cell should be one sorted table key column value line");
     expect(
       lines,
-      contains("clips c2 file 'b.mov'"),
+      contains("takes c2 file 'b.mov'"),
       reason: "text values should be quoted",
     );
     expect(

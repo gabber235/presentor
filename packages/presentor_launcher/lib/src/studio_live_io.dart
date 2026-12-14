@@ -7,30 +7,32 @@ import "package:presentor/presentor.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
 /// Follows the studio file of each talk in [files], by talk id, and gives
-/// the overrides of each as it is now, changed within a frame of another
+/// the studio layer of each as it is now (its settings and clips, so a
+/// changed gain of a clip arrives as well as a changed hold), changed within a frame of another
 /// process writing or replacing the file, such as `presentor studio set`
 /// or a git checkout.
 ///
 /// One background isolate follows every file with its store
 /// ([StudioStore.changes]), so a read that waits for a writer's lock never
 /// stalls a frame. Until a file's first read arrives, a talk shows its
-/// value in [start], such as the settings its build carries. A talk without
+/// value in [start], such as the layer its build carries. A talk without
 /// a file plays its code, and picks the file up once it appears. A file the
 /// store cannot read, such as one of a newer schema, is told once in the
 /// log with its fix, and opened again only once it changes.
-Map<String, ValueListenable<Overrides>> followStudios(
+Map<String, ValueListenable<StudioLayer>> followStudios(
   Map<String, String> files, {
-  Map<String, Overrides> start = const {},
+  Map<String, StudioLayer> start = const {},
 }) {
   if (files.isEmpty) return const {};
   final notifiers = {
-    for (final id in files.keys) id: ValueNotifier(start[id] ?? Overrides.none),
+    for (final id in files.keys)
+      id: ValueNotifier(start[id] ?? StudioLayer.none),
   };
   final port = ReceivePort()
     ..listen((message) {
       switch (message) {
-        case (final String id, final Overrides overrides):
-          _apply(id, notifiers[id]!, overrides);
+        case (final String id, final StudioLayer layer):
+          _apply(id, notifiers[id]!, layer);
         case (final String id, final String error):
           debugPrint("studio: $id: $error");
       }
@@ -39,7 +41,7 @@ Map<String, ValueListenable<Overrides>> followStudios(
   return notifiers;
 }
 
-void _apply(String id, ValueNotifier<Overrides> notifier, Overrides value) {
+void _apply(String id, ValueNotifier<StudioLayer> notifier, StudioLayer value) {
   if (notifier.value == value) return;
   final arrived = DateTime.now();
   final watch = Stopwatch()..start();
@@ -53,15 +55,15 @@ void _apply(String id, ValueNotifier<Overrides> notifier, Overrides value) {
   });
 }
 
-/// The isolate: opens each file without making it, sends its overrides,
+/// The isolate: opens each file without making it, sends its layer,
 /// then forwards what its store's [StudioStore.changes] gives.
 void _follow((SendPort, Map<String, String>) job) {
   final (out, files) = job;
   for (final MapEntry(key: id, value: path) in files.entries) {
     final store = StudioStore.open(path);
-    if (store.error == null) out.send((id, store.overrides));
+    if (store.error == null) out.send((id, store.layer));
     store.changes().listen(
-      (overrides) => out.send((id, overrides)),
+      (layer) => out.send((id, layer)),
       onError: (Object error) => out.send((
         id,
         error is StudioFileException ? error.message : "$error",

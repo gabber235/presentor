@@ -28,7 +28,7 @@ class Deck {
     this.credit = true,
     this.autoplay,
     this.overrides = Overrides.none,
-    this.studio = Overrides.none,
+    this.studio,
   });
 
   /// The name of the deck, used as the app title.
@@ -83,15 +83,20 @@ class Deck {
   /// them. See [Overrides].
   final Overrides overrides;
 
-  /// The settings of the talk's studio file, which win over [overrides]:
-  /// what a host app, such as the launcher or the deck tool, reads from the
-  /// file or a build carries ([withStudio]). Kept apart from [overrides],
-  /// so a report can tell what comes from the code and what from the
-  /// studio.
-  final Overrides studio;
+  /// What the talk's studio file gives the deck, or `null` for none: its
+  /// settings, which win over [overrides], its voice, sound and music
+  /// clips, and the holds its voices give. A host app, such as the
+  /// launcher or the deck tool, reads it from the file or from what a build
+  /// carries ([withStudio]). Kept apart from [overrides], so a report can
+  /// tell what comes from the code and what from the studio.
+  final StudioLayer? studio;
 
-  /// What the deck plays with: [overrides] with [studio] merged over them.
-  Overrides get playedOverrides => overrides.merge(studio);
+  /// What the deck plays with: [overrides] with the overrides of [studio]
+  /// ([StudioLayer.overrides]) merged over them.
+  Overrides get playedOverrides => switch (studio) {
+    final studio? => overrides.merge(studio.overrides),
+    null => overrides,
+  };
 
   /// This deck with [rehearsals], [autoplay] or [overrides] in place of
   /// its own, such as the [RehearsalFile] a host app records it in, the
@@ -109,8 +114,8 @@ class Deck {
   );
 
   /// This deck with [studio] as its studio layer in place of the one it
-  /// has, such as the settings of the talk's studio file as they are now.
-  Deck withStudio(Overrides studio) => _copy(
+  /// has, such as what the talk's studio file gives as it is now.
+  Deck withStudio(StudioLayer? studio) => _copy(
     rehearsals: rehearsals,
     autoplay: autoplay,
     overrides: overrides,
@@ -121,7 +126,7 @@ class Deck {
     required RehearsalLog? rehearsals,
     required Autoplay? autoplay,
     required Overrides overrides,
-    required Overrides studio,
+    required StudioLayer? studio,
   }) => Deck(
     title: title,
     slides: slides,

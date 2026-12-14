@@ -47,12 +47,7 @@ void main() {
         ))
           row["name"] as String,
       },
-      {
-        StudioStore.settingsTable,
-        StudioStore.soundsTable,
-        StudioStore.clipsTable,
-        StudioStore.conflictsTable,
-      },
+      {for (final table in StudioTable.all) table.name},
       reason:
           "every setting is a row of one table, not a table per kind, every "
           "sound a row of the sounds table and every clip a row of clips",
@@ -262,16 +257,18 @@ void main() {
       ..put(StudioSetting.hold, "Intro/title", 3.seconds)
       ..put(StudioSetting.length, "Intro/title/rise", 1.seconds);
     final expected = [
-      StudioConflict.setting(
-        "Intro/title",
-        "hold",
+      StudioConflict(
+        table: StudioTable.settings.name,
+        key: const ["Intro/title", "hold"],
+        column: SettingField.value.columnName,
         base: 1000,
         ours: 3000,
         theirs: 4000,
       ),
-      StudioConflict.setting(
-        "Intro/title/rise",
-        "length",
+      StudioConflict(
+        table: StudioTable.settings.name,
+        key: const ["Intro/title/rise", "length"],
+        column: SettingField.value.columnName,
         base: 500,
         ours: 1000,
         theirs: null,
@@ -290,7 +287,7 @@ void main() {
       reason: "the store should list the conflicts the merge stored",
     );
     studio.put(StudioSetting.hold, "Intro/title", 4.seconds);
-    expect(studio.conflicts.map((conflict) => conflict.setting?.key), [
+    expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
     ], reason: "writing the cell should resolve its conflict");
     studio.unset([("Intro/title/rise", null)]);
@@ -304,7 +301,10 @@ void main() {
   test("an outside write is seen through data_version", () async {
     final studio = store();
     final seen = <Overrides>[];
-    final subscription = studio.changes().listen(seen.add);
+    final subscription = studio
+        .changes()
+        .map((layer) => layer.settings)
+        .listen(seen.add);
     addTearDown(subscription.cancel);
 
     final other = StudioStore.create(path);
@@ -334,7 +334,10 @@ void main() {
   test("a replaced file is seen through its identity and reloaded", () async {
     final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
     final seen = <Overrides>[];
-    final subscription = studio.changes().listen(seen.add);
+    final subscription = studio
+        .changes()
+        .map((layer) => layer.settings)
+        .listen(seen.add);
     addTearDown(subscription.cancel);
 
     final branch = "${folder.path}/branch.db";
@@ -402,7 +405,10 @@ void main() {
     test("a poll never writes into the file git is writing", () async {
       final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
       final seen = <Overrides>[];
-      final subscription = studio.changes().listen(seen.add);
+      final subscription = studio
+          .changes()
+          .map((layer) => layer.settings)
+          .listen(seen.add);
       addTearDown(subscription.cancel);
 
       final sizes = await _checkout(path, branch);
@@ -532,7 +538,10 @@ void main() {
     final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
     final seen = <Overrides>[];
     final errors = <Object>[];
-    final subscription = studio.changes().listen(seen.add, onError: errors.add);
+    final subscription = studio
+        .changes()
+        .map((layer) => layer.settings)
+        .listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
 
     final newer = "${folder.path}/newer.db";
@@ -638,6 +647,7 @@ void main() {
     final errors = <Object>[];
     final subscription = studio
         .changes(every: 5.ms)
+        .map((layer) => layer.settings)
         .listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
     await Future<void>.delayed(200.ms);
