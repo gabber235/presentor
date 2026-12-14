@@ -44,11 +44,15 @@ void main() {
         reason: "the fix should be the setup command",
       );
       expect(
-        missingStudioGit(root.path),
+        [
+          for (final requirement in missingStudioGit(root.path))
+            requirement.line,
+        ],
         containsAll([
           ".gitattributes: $studioAttributes",
           for (final line in studioIgnores) ".gitignore: $line",
-          for (final key in studioGitConfig.keys) "git config $key",
+          for (final MapEntry(:key, :value) in studioGitConfig.entries)
+            "git config $key: $value",
         ]),
         reason: "every missing part should be named",
       );
@@ -86,9 +90,17 @@ void main() {
         "filter.presentor-studio.clean",
         "cat",
       ], workingDirectory: root.path);
-      expect(missingStudioGit(root.path), [
-        "git config filter.presentor-studio.clean",
-      ], reason: "a changed git config value should be found");
+      expect(
+        [
+          for (final requirement in missingStudioGit(root.path))
+            requirement.line,
+        ],
+        [
+          "git config filter.presentor-studio.clean: "
+              "${studioGitConfig["filter.presentor-studio.clean"]}",
+        ],
+        reason: "a changed git config value should be found",
+      );
     },
   );
 
@@ -145,7 +157,7 @@ void main() {
       reason: "audio is not routed through LFS yet",
     );
     expect(
-      missingAudioLfs(root.path),
+      [for (final requirement in missingAudioLfs(root.path)) requirement.line],
       containsAll([
         ".gitattributes: $audioAttributes",
         "pre-push hook: git lfs pre-push",
@@ -195,6 +207,87 @@ void main() {
     );
   });
 
+  group("a checkout with hooks of its own", () {
+    late Directory hooks;
+
+    setUp(() {
+      hooks = Directory(p.join(root.path, "own_hooks"))..createSync();
+      Process.runSync("git", [
+        "config",
+        "--local",
+        "core.hooksPath",
+        hooks.path,
+      ], workingDirectory: root.path);
+    });
+
+    test("an own pre-push hook is named with the line to add, never "
+        "overwritten", () {
+      const own = "#!/bin/sh\necho checking before the push\n";
+      final prePush = File(p.join(hooks.path, "pre-push"))
+        ..writeAsStringSync(own);
+
+      final written = syncAudioLfs(root.path);
+
+      expect(
+        prePush.readAsStringSync(),
+        own,
+        reason: "the folder's own push hook should be left as it is",
+      );
+      expect(
+        [for (final requirement in written) requirement.line],
+        isNot(contains(startsWith("pre-push"))),
+        reason: "the sync should not claim it wrote the push hook",
+      );
+      final finding = audioLfsFinding(root.path);
+      expect(
+        "${finding.level} ${finding.message}",
+        allOf(startsWith("${DoctorLevel.problem}"), contains("pre-push")),
+        reason: "doctor should still name the push hook that lacks LFS",
+      );
+      expect(
+        finding.fix,
+        allOf(contains(prePush.path), contains(r'git lfs pre-push "$@"')),
+        reason: "the fix should name the hook and the line to add to it",
+      );
+
+      prePush.writeAsStringSync(
+        "$own"
+        r'git lfs pre-push "$@"'
+        "\n",
+      );
+
+      expect(
+        audioLfsFinding(root.path).level,
+        DoctorLevel.ok,
+        reason: "doctor should be content once the hook runs LFS",
+      );
+    });
+
+    test("an own hook of another name leaves the push hook to the sync", () {
+      const own = "#!/bin/sh\necho checked out\n";
+      final postCheckout = File(p.join(hooks.path, "post-checkout"))
+        ..writeAsStringSync(own);
+
+      syncAudioLfs(root.path);
+
+      expect(
+        File(p.join(hooks.path, "pre-push")).readAsStringSync(),
+        contains(r'git lfs pre-push "$@"'),
+        reason: "the sync should write the push hook next to the own hook",
+      );
+      expect(
+        postCheckout.readAsStringSync(),
+        own,
+        reason: "the own hook should be left as it is",
+      );
+      expect(
+        audioLfsFinding(root.path).level,
+        DoctorLevel.ok,
+        reason: "doctor should be content with the push hook written",
+      );
+    });
+  });
+
   test("git lfs config holds no nix store path", () {
     const store = "/nix/store/0000-git-lfs-3.8.1/bin/git-lfs";
     syncAudioLfs(root.path);
@@ -212,7 +305,7 @@ void main() {
     }
 
     expect(
-      missingAudioLfs(root.path),
+      [for (final requirement in missingAudioLfs(root.path)) requirement.line],
       contains("git config filter.lfs.process: git-lfs filter-process"),
       reason:
           "a filter that runs git-lfs from one store path breaks once that "
@@ -274,9 +367,11 @@ void main() {
         DoctorLevel.ok,
         reason: "the main checkout has its push hook",
       );
-      expect(missingAudioLfs(worktree), [
-        "pre-push hook: git lfs pre-push",
-      ], reason: "the worktree's own hooks folder has no push hook");
+      expect(
+        [for (final requirement in missingAudioLfs(worktree)) requirement.line],
+        ["pre-push hook: git lfs pre-push"],
+        reason: "the worktree's own hooks folder has no push hook",
+      );
       expect(
         audioLfsFinding(worktree).level,
         DoctorLevel.problem,

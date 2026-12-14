@@ -29,58 +29,27 @@ const studioGitConfig = {
   "diff.presentor-studio.textconv": "presentor studio textconv",
 };
 
-/// What the talks folder at [root] lacks of the git setup of studio files,
-/// one line each, such as `.gitignore: studio.db-journal` or
-/// `git config filter.presentor-studio.clean`; empty when it has it all or
-/// is not in a git repository.
-List<String> missingStudioGit(String root) {
-  if (!_inGit(root)) return const [];
-  return [
-    if (!_lines(root, ".gitattributes").contains(studioAttributes))
-      ".gitattributes: $studioAttributes",
-    for (final line in studioIgnores)
-      if (!_lines(root, ".gitignore").contains(line)) ".gitignore: $line",
-    for (final MapEntry(:key, :value) in studioGitConfig.entries)
-      if (_config(root, key) != value) "git config $key",
-  ];
-}
+/// What the talks folder at [root] lacks of the git setup of studio files
+/// ([studioGitRequirements]); empty when it has it all or is not in a git
+/// repository.
+List<GitRequirement> missingStudioGit(String root) =>
+    _unmet(root, studioGitRequirements);
 
 /// Writes what [missingStudioGit] finds missing: the lines into
 /// `.gitattributes` and `.gitignore` at [root], after what they hold, and
 /// the values into the repository's local git config. Returns what it
 /// wrote.
-List<String> syncStudioGit(String root) {
-  final missing = missingStudioGit(root);
-  if (missing.isEmpty) return const [];
-  for (final (file, lines) in [
-    (".gitattributes", [studioAttributes]),
-    (".gitignore", studioIgnores),
-  ]) {
-    final have = _lines(root, file);
-    final add = [
-      for (final line in lines)
-        if (!have.contains(line)) line,
-    ];
-    if (add.isEmpty) continue;
-    final target = File(p.join(root, file));
-    final before = target.existsSync() ? target.readAsStringSync() : "";
-    final joint = before.isEmpty || before.endsWith("\n") ? "" : "\n";
-    target.writeAsStringSync("$before$joint${add.join("\n")}\n");
-  }
-  for (final MapEntry(:key, :value) in studioGitConfig.entries) {
-    if (_config(root, key) == value) continue;
-    final result = Process.runSync("git", [
-      "config",
-      "--local",
-      key,
-      value,
-    ], workingDirectory: root);
-    if (result.exitCode != 0) {
-      throw StateError("git config $key failed: ${result.stderr}");
-    }
-  }
-  return missing;
-}
+List<GitRequirement> syncStudioGit(String root) =>
+    _sync(root, studioGitRequirements);
+
+/// What git needs in the talks folder at [root] to merge, add and diff
+/// studio files through `presentor studio`.
+List<GitRequirement> studioGitRequirements(String root) => [
+  const GitLine(".gitattributes", studioAttributes),
+  for (final line in studioIgnores) GitLine(".gitignore", line),
+  for (final MapEntry(:key, :value) in studioGitConfig.entries)
+    GitConfig(key, value),
+];
 
 /// The `.gitattributes` lines that store the audio of the talks at
 /// [talks], their folders relative to the talks folder, in Git LFS: the
@@ -130,85 +99,218 @@ const lfsFilterConfig = {
   "filter.lfs.required": "true",
 };
 
-/// What the talks folder at [root] lacks to keep its audio in Git LFS, one
-/// line each: the [audioAttributes] lines, git-lfs itself, the
-/// [lfsFilterConfig] entries its local git config does not hold as they
-/// are, and the pre-push hook in the folder's hooks folder that uploads the
-/// audio a push needs. Empty when it has it all or is not in a git
+/// What git needs in the talks folder at [root] to keep the audio of its
+/// talks in Git LFS: the [audioAttributes] lines, git-lfs itself, and once
+/// it is there the [lfsFilterConfig] entries as they are and the pre-push
+/// hook that uploads the audio a push needs ([LfsPushHook]).
+List<GitRequirement> audioLfsRequirements(String root) => [
+  for (final line in audioAttributes(root)) GitLine(".gitattributes", line),
+  if (!_lfsInstalled(root))
+    const LfsInstalled()
+  else ...[
+    for (final MapEntry(:key, :value) in lfsFilterConfig.entries)
+      GitConfig(key, value),
+    const LfsPushHook(),
+  ],
+];
+
+/// What the talks folder at [root] lacks to keep its audio in Git LFS
+/// ([audioLfsRequirements]); empty when it has it all or is not in a git
 /// repository.
-List<String> missingAudioLfs(String root) {
-  if (!_inGit(root)) return const [];
-  final installed = _lfsInstalled(root);
-  final have = _lines(root, ".gitattributes");
-  return [
-    for (final line in audioAttributes(root))
-      if (!have.contains(line)) ".gitattributes: $line",
-    if (!installed) "git-lfs: not installed",
-    if (installed)
-      for (final MapEntry(:key, :value) in lfsFilterConfig.entries)
-        if (_localConfig(root, key) != value) "git config $key: $value",
-    if (installed && !_pushesLfs(root)) "pre-push hook: git lfs pre-push",
-  ];
-}
+List<GitRequirement> missingAudioLfs(String root) =>
+    _unmet(root, audioLfsRequirements);
 
 /// Writes what [missingAudioLfs] finds missing and can write: the lines
-/// into `.gitattributes` at [root], after what it holds, the
-/// [lfsFilterConfig] entries into the local git config, and the hooks of
-/// `git lfs install --local`, which leaves the hooks the folder has alone.
-/// Returns what it wrote; git-lfs itself it cannot install.
-List<String> syncAudioLfs(String root) {
-  final missing = missingAudioLfs(root);
-  const prefix = ".gitattributes: ";
-  final written = [
-    for (final line in missing)
-      if (line.startsWith(prefix)) line,
-  ];
-  if (written.isNotEmpty) {
-    _append(root, ".gitattributes", [
-      for (final line in written) line.substring(prefix.length),
-    ]);
+/// into `.gitattributes` at [root], the [lfsFilterConfig] entries into the
+/// local git config, and the pre-push hook where the folder has none of
+/// its own. Returns what it wrote; git-lfs itself, and a line in a push
+/// hook of the folder's own, are left to the presenter ([GitRequirement.byHandIn]).
+List<GitRequirement> syncAudioLfs(String root) =>
+    _sync(root, audioLfsRequirements);
+
+List<GitRequirement> _unmet(
+  String root,
+  List<GitRequirement> Function(String root) requirements,
+) => [
+  if (_inGit(root))
+    for (final requirement in requirements(root))
+      if (!requirement.metIn(root)) requirement,
+];
+
+List<GitRequirement> _sync(
+  String root,
+  List<GitRequirement> Function(String root) requirements,
+) => [
+  for (final requirement in _unmet(root, requirements))
+    if (requirement.byHandIn(root) == null) requirement..writeIn(root),
+];
+
+/// One thing a talks folder's git checkout needs, which doctor checks
+/// ([metIn]) and `presentor setup sync` writes ([writeIn]), or which the
+/// presenter does by hand ([byHandIn]).
+sealed class GitRequirement {
+  const GitRequirement();
+
+  /// What it is, as doctor names it when it is missing, such as
+  /// `.gitignore: studio.db-journal`.
+  String get line;
+
+  /// Whether the checkout at [root] has it.
+  bool metIn(String root);
+
+  /// What the presenter does by hand to meet it in the checkout at [root],
+  /// or null when [writeIn] can.
+  String? byHandIn(String root) => null;
+
+  /// Writes it into the checkout at [root].
+  ///
+  /// Throws a [StateError] when git refuses it.
+  void writeIn(String root);
+
+  @override
+  String toString() => line;
+}
+
+/// A [line] of the [file] at the root of the folder, such as
+/// `.gitattributes`, added after the lines it holds.
+class GitLine extends GitRequirement {
+  /// The line [line] of [file].
+  const GitLine(this.file, this.text);
+
+  /// The file, relative to the root of the folder.
+  final String file;
+
+  /// The line.
+  final String text;
+
+  @override
+  String get line => "$file: $text";
+
+  @override
+  bool metIn(String root) => _lines(root, file).contains(text);
+
+  @override
+  void writeIn(String root) {
+    final target = File(p.join(root, file));
+    final before = target.existsSync() ? target.readAsStringSync() : "";
+    final joint = before.isEmpty || before.endsWith("\n") ? "" : "\n";
+    target.writeAsStringSync("$before$joint$text\n");
   }
-  final hooks = [
-    for (final line in missing)
-      if (line.startsWith("pre-push")) line,
-  ];
-  if (hooks.isNotEmpty) {
-    _git(root, ["lfs", "install", "--local"]);
+}
+
+/// An entry of the checkout's local git config.
+class GitConfig extends GitRequirement {
+  /// The entry [key] set to [value].
+  const GitConfig(this.key, this.value);
+
+  /// The key, such as `filter.lfs.clean`.
+  final String key;
+
+  /// The value it needs.
+  final String value;
+
+  @override
+  String get line => "git config $key: $value";
+
+  @override
+  bool metIn(String root) {
+    final result = Process.runSync("git", [
+      ...["config", "--local", "--get", key],
+    ], workingDirectory: root);
+    return result.exitCode == 0 && "${result.stdout}".trim() == value;
   }
-  final filter = [
-    for (final line in missing)
-      if (line.startsWith("git config")) line,
-  ];
-  for (final MapEntry(:key, :value) in lfsFilterConfig.entries) {
-    if (filter.contains("git config $key: $value")) {
-      _git(root, ["config", "--local", key, value]);
-    }
+
+  @override
+  void writeIn(String root) => _git(root, ["config", "--local", key, value]);
+}
+
+/// git-lfs on the path, which no sync can install.
+class LfsInstalled extends GitRequirement {
+  /// git-lfs, installed.
+  const LfsInstalled();
+
+  @override
+  String get line => "git-lfs: not installed";
+
+  @override
+  bool metIn(String root) => _lfsInstalled(root);
+
+  @override
+  String? byHandIn(String root) =>
+      "Install git-lfs (https://git-lfs.com), then run presentor setup sync.";
+
+  @override
+  void writeIn(String root) {}
+}
+
+/// The pre-push hook git runs in the checkout (in `core.hooksPath` when
+/// set), running `git lfs pre-push` so a push uploads the audio it needs.
+/// Where the checkout has no pre-push hook, the sync writes the one `git
+/// lfs install` writes; a pre-push hook of the folder's own is never
+/// changed, since `git lfs pre-push` reads the refs git gives the hook on
+/// its input, which the own hook reads too: the presenter adds it there.
+class LfsPushHook extends GitRequirement {
+  /// The pre-push hook, running Git LFS.
+  const LfsPushHook();
+
+  /// The line of the hook that runs Git LFS.
+  static const run = r'git lfs pre-push "$@"';
+
+  /// The hook `git lfs install` writes when the checkout has none.
+  static const hook =
+      "#!/bin/sh\n"
+      "command -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" "
+      "\"This repository is configured for Git LFS but 'git-lfs' was not "
+      "found on your path. If you no longer wish to use Git LFS, remove "
+      "this hook by deleting the 'pre-push' file in the hooks directory "
+      "(set by 'core.hookspath'; usually '.git/hooks').\"; exit 2; }\n"
+      "$run\n";
+
+  @override
+  String get line => "pre-push hook: git lfs pre-push";
+
+  @override
+  bool metIn(String root) {
+    final hook = _hookIn(root);
+    return hook != null &&
+        hook.existsSync() &&
+        hook.readAsStringSync().contains("git lfs pre-push");
   }
-  return [...written, ...hooks, ...filter];
+
+  @override
+  String? byHandIn(String root) {
+    final hook = _hookIn(root);
+    if (hook == null || !hook.existsSync()) return null;
+    return "The pre-push hook ${hook.path} is the folder's own: add the line "
+        "$run to it, so that it gets the refs git gives the hook on its "
+        "input (git lfs update --manual shows it), then run presentor "
+        "doctor again.";
+  }
+
+  @override
+  void writeIn(String root) {
+    final hook = _hookIn(root);
+    if (hook == null) throw StateError("git finds no hooks folder in $root");
+    hook
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(LfsPushHook.hook);
+    if (!Platform.isWindows) Process.runSync("chmod", ["+x", hook.path]);
+  }
+
+  /// The pre-push hook file git runs in [root], or null outside git.
+  static File? _hookIn(String root) {
+    final result = Process.runSync("git", [
+      ...["rev-parse", "--git-path", "hooks"],
+    ], workingDirectory: root);
+    if (result.exitCode != 0) return null;
+    return File(p.join(p.join(root, "${result.stdout}".trim()), "pre-push"));
+  }
 }
 
 void _git(String root, List<String> arguments) {
   final result = Process.runSync("git", arguments, workingDirectory: root);
-  if (result.exitCode != 0) {
-    throw StateError("git ${arguments.join(" ")} failed: ${result.stderr}");
-  }
-}
-
-String? _localConfig(String root, String key) {
-  final result = Process.runSync("git", [
-    "config",
-    "--local",
-    "--get",
-    key,
-  ], workingDirectory: root);
-  return result.exitCode == 0 ? (result.stdout as String).trim() : null;
-}
-
-void _append(String root, String file, List<String> lines) {
-  final target = File(p.join(root, file));
-  final before = target.existsSync() ? target.readAsStringSync() : "";
-  final joint = before.isEmpty || before.endsWith("\n") ? "" : "\n";
-  target.writeAsStringSync("$before$joint${lines.join("\n")}\n");
+  if (result.exitCode == 0) return;
+  throw StateError("git ${arguments.join(" ")} failed: ${result.stderr}");
 }
 
 bool _lfsInstalled(String root) {
@@ -223,21 +325,6 @@ bool _lfsInstalled(String root) {
   }
 }
 
-/// Whether the pre-push hook git runs in [root] (in `core.hooksPath` when
-/// set) uploads LFS files.
-bool _pushesLfs(String root) {
-  final result = Process.runSync("git", [
-    "rev-parse",
-    "--git-path",
-    "hooks",
-  ], workingDirectory: root);
-  if (result.exitCode != 0) return false;
-  final hooks = p.join(root, (result.stdout as String).trim());
-  final hook = File(p.join(hooks, "pre-push"));
-  return hook.existsSync() &&
-      hook.readAsStringSync().contains("git lfs pre-push");
-}
-
 bool _inGit(String root) =>
     Process.runSync("git", [
       "rev-parse",
@@ -249,14 +336,4 @@ List<String> _lines(String root, String file) {
   final target = File(p.join(root, file));
   if (!target.existsSync()) return const [];
   return [for (final line in target.readAsLinesSync()) line.trim()];
-}
-
-String? _config(String root, String key) {
-  final result = Process.runSync("git", [
-    "config",
-    "--local",
-    "--get",
-    key,
-  ], workingDirectory: root);
-  return result.exitCode == 0 ? (result.stdout as String).trim() : null;
 }

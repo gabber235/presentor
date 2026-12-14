@@ -503,48 +503,45 @@ and exits non zero when there is one.
 
 /// Whether the talks folder at [root] has git merge, add and diff studio
 /// files through `presentor studio` ([missingStudioGit]).
-DoctorFinding studioGitFinding(String root) {
-  const check = "Studio in git";
-  final missing = missingStudioGit(root);
-  if (missing.isEmpty) {
-    return const DoctorFinding(
-      check,
-      DoctorLevel.ok,
-      "studio.db files merge, add and diff through presentor studio",
-    );
-  }
-  return DoctorFinding(
-    check,
-    DoctorLevel.problem,
-    "Missing: ${missing.join("; ")}.",
-    "Run presentor setup sync: it writes the lines and the local git "
-        "config, which every clone needs once.",
-  );
-}
+DoctorFinding studioGitFinding(String root) => _gitFinding(
+  root,
+  "Studio in git",
+  missingStudioGit(root),
+  "studio.db files merge, add and diff through presentor studio",
+);
 
 /// Whether the talks folder at [root] keeps the audio of its talks in Git
 /// LFS ([missingAudioLfs]).
-DoctorFinding audioLfsFinding(String root) {
-  const check = "Audio in Git LFS";
-  final missing = missingAudioLfs(root);
-  if (missing.isEmpty) {
-    return const DoctorFinding(
-      check,
-      DoctorLevel.ok,
-      "the audio of every talk is stored and pushed through Git LFS",
-    );
-  }
-  final installed = !missing.contains("git-lfs: not installed");
+DoctorFinding audioLfsFinding(String root) => _gitFinding(
+  root,
+  "Audio in Git LFS",
+  missingAudioLfs(root),
+  "the audio of every talk is stored and pushed through Git LFS",
+);
+
+/// The finding [check] of the git requirements [missing] in the folder at
+/// [root]: ok with [ok] when none are, else a problem whose fix is what
+/// the presenter does by hand and `presentor setup sync` for the rest.
+DoctorFinding _gitFinding(
+  String root,
+  String check,
+  List<GitRequirement> missing,
+  String ok,
+) {
+  if (missing.isEmpty) return DoctorFinding(check, DoctorLevel.ok, ok);
+  final byHand = [
+    for (final requirement in missing) ?requirement.byHandIn(root),
+  ];
   return DoctorFinding(
     check,
     DoctorLevel.problem,
     "Missing: ${missing.join("; ")}.",
-    installed
-        ? "Run presentor setup sync: it writes the line and the git-lfs "
-              "filter, and runs git lfs install --local for the push hook, "
-              "which every clone needs once."
-        : "Install git-lfs (https://git-lfs.com), then run presentor setup "
-              "sync.",
+    [
+      ...byHand,
+      if (byHand.length < missing.length)
+        "Run presentor setup sync: it writes the lines, the local git config "
+            "and the hooks, which every clone needs once.",
+    ].join(" "),
   );
 }
 

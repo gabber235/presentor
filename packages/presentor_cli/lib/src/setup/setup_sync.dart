@@ -116,7 +116,13 @@ class SetupReport {
   /// A report of the [agents] written for, the [changes] to skill files,
   /// the instructions files that were written or got a pointer, and the
   /// [git] setup of studio files that was written.
-  const SetupReport(this.agents, this.changes, this.instructions, this.git);
+  const SetupReport(
+    this.agents,
+    this.changes,
+    this.instructions,
+    this.git,
+    this.byHand,
+  );
 
   /// The agents the folder now has skills for.
   final Set<String> agents;
@@ -127,9 +133,13 @@ class SetupReport {
   /// The instructions files that were written or changed.
   final List<String> instructions;
 
-  /// What was written of the git setup of studio files
-  /// ([syncStudioGit]).
-  final List<String> git;
+  /// What was written of the git setup of studio files and audio
+  /// ([syncStudioGit], [syncAudioLfs]).
+  final List<GitRequirement> git;
+
+  /// What of the git setup the presenter does by hand, such as a line in a
+  /// push hook of the folder's own ([GitRequirement.byHandIn]).
+  final List<String> byHand;
 }
 
 /// Writes the skills for [agents] (see [pickAgents] for how they are
@@ -162,10 +172,19 @@ SetupReport syncSetup(String root, {Iterable<String> agents = const []}) {
   state
     ..version = cliVersion
     ..write(root);
-  return SetupReport(state.agents, changes, instructions, [
-    ...syncStudioGit(root),
-    ...syncAudioLfs(root),
-  ]);
+  return SetupReport(
+    state.agents,
+    changes,
+    instructions,
+    [...syncStudioGit(root), ...syncAudioLfs(root)],
+    [
+      for (final requirement in [
+        ...missingStudioGit(root),
+        ...missingAudioLfs(root),
+      ])
+        ?requirement.byHandIn(root),
+    ],
+  );
 }
 
 /// Adds [pointerLine] to the instructions file of agent [name] when it does
@@ -238,7 +257,10 @@ void printSetupReport(SetupReport report) {
   for (final file in report.instructions) {
     stdout.writeln("  $file: written");
   }
-  for (final line in report.git) {
-    stdout.writeln("  $line: written");
+  for (final requirement in report.git) {
+    stdout.writeln("  ${requirement.line}: written");
+  }
+  for (final step in report.byHand) {
+    stdout.writeln("  To do by hand: $step");
   }
 }
