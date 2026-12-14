@@ -389,6 +389,42 @@ void main() {
     );
   });
 
+  testWidgets("deck timeline paces stages as the film does", (tester) async {
+    final filmed = await film(tester, "paced.mp4", withStudio: false);
+    final out = "${talk.path}/out_paced";
+    final request = DeckRequest.parse([
+      "timeline",
+      "launch",
+    ]).forRun(deck: "launch", out: out);
+    await runDeckRequest(tester, {"launch": deck}, request);
+    final timeline =
+        jsonDecode(File("$out/report.json").readAsStringSync())
+            as Map<String, Object?>;
+
+    final shown = {
+      for (final slide in (timeline["slides"]! as List).cast<Map>())
+        for (final stage in (slide["stages"]! as List).cast<Map>())
+          (slide["slide"], stage["stage"]): stage["startMs"]! as int,
+    };
+    final steps = (filmed["steps"]! as List).cast<Map>();
+    expect(
+      steps,
+      hasLength(shown.length),
+      reason: "the film should show every stage the timeline lists",
+    );
+    for (final step in steps) {
+      final at = ((step["seconds"]! as num) * 1000).round();
+      final start = shown[(step["slide"], step["stage"])]!;
+      expect(
+        (at - start).abs(),
+        lessThanOrEqualTo(_frame.inMilliseconds + 1),
+        reason:
+            "stage ${step["stage"]} without a hold should start at ${at}ms "
+            "as the film starts it, not at ${start}ms",
+      );
+    }
+  });
+
   testWidgets("music starts once and plays on until the next takes over", (
     tester,
   ) async {

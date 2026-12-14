@@ -22,11 +22,32 @@ import "package:presentor/presentor.dart";
 @immutable
 class StudioTimeline {
   const StudioTimeline._(
+    this.play,
     this.slides,
     this.clips,
     this.unreached,
     this.unreachedClips,
     this._shown,
+  );
+
+  /// The timeline of [deck] as a film films it, the launcher's studio shows
+  /// it and `presentor studio show` prints it: played with its studio layer
+  /// ([Deck.studio]) and [knobs] over its own overrides, and each stage
+  /// without a hold paced as the deck's [Autoplay] paces it, or the
+  /// default [Autoplay] for a deck without one. [json] and [text] show the
+  /// [slides] given (by index from 0), or every slide.
+  factory StudioTimeline.filmed(
+    Deck deck, {
+    Overrides knobs = Overrides.none,
+    Iterable<int>? slides,
+  }) => StudioTimeline.of(
+    Playthrough(
+      deck.slides,
+      overrides: deck.playedOverrides.merge(knobs),
+      pacing: (deck.autoplay ?? const Autoplay()).pacing,
+    ),
+    studio: deck.studio ?? StudioLayer.none,
+    slides: slides,
   );
 
   /// The timeline of [play], a play of the deck with its studio layer
@@ -123,6 +144,7 @@ class StudioTimeline {
     bool reached(StudioKind kind, String key) =>
         (keys[kind] ?? const {}).any((found) => ScriptKey.covers(key, found));
     return StudioTimeline._(
+      play,
       List.unmodifiable(timelineSlides),
       List.unmodifiable(placed),
       studio.settings.unreachedIn(play),
@@ -133,6 +155,10 @@ class StudioTimeline {
       slides?.toSet(),
     );
   }
+
+  /// The play the timeline was built from, which shows the slides at each
+  /// moment of it.
+  final Playthrough play;
 
   /// Every slide of the play, in order.
   final List<TimelineSlide> slides;
