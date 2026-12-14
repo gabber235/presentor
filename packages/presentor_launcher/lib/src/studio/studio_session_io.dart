@@ -62,9 +62,21 @@ class SoloudStudioAudio implements StudioAudio {
 
   SoLoud get _soloud => SoLoud.instance;
 
-  Future<void> _init() => _ready ??= _soloud.isInitialized
-      ? Future.value()
-      : _soloud.init(sampleRate: 48000, bufferSize: 1024);
+  Future<void> _init() => _ready ??= _start();
+
+  /// Starts the engine with a limiter on its whole output at
+  /// [StudioSound.peakCeiling], as the film's mix has: it lowers only the
+  /// moments sounds that play together would go over it, with no drive of
+  /// its own.
+  Future<void> _start() async {
+    if (!_soloud.isInitialized) {
+      await _soloud.init(sampleRate: 48000, bufferSize: 1024);
+    }
+    final limiter = _soloud.filters.limiterFilter;
+    if (!limiter.isActive) limiter.activate();
+    limiter.threshold.value = 0;
+    limiter.outputCeiling.value = StudioSound.peakCeiling;
+  }
 
   @override
   Future<List<StudioSound>> play(List<ClipMix> plays) async {

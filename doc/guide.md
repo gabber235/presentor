@@ -707,8 +707,11 @@ is rendered once in Dart, by resampling the sound, and kept in the talk's
 `build/pitched` folder by the sound's hash and the cents, out of git; the
 studio and the film play the same rendered samples at their own speed.
 Each pick plays at the gain that evens its loudness to the others (to
--18 LUFS, but never lifting its peak above -1 dBFS, so a quiet sound with a
-loud peak stays a little under), plus its importance: low -6 dB, normal 0, high +3 dB. A kind with no group, or
+-18 LUFS) plus its importance: low -6 dB, normal 0, high +3 dB. That whole
+level never lifts the sound's peak above -1 dBFS, so a quiet sound with a
+loud peak, or an important one, stays a little under. The studio and the
+film also limit their whole mix to -1 dBFS, so sounds that play together
+never clip. A kind with no group, or
 an empty one, stays silent: `presentor studio check` names the kinds a
 play hits that have no sounds, and `presentor doctor` the kinds a talk's
 code names.
