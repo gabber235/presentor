@@ -459,43 +459,60 @@ carries it.
 #### Studio timings
 
 A talk's timings can also live outside its code, in `talks/<talk>/studio.db`:
-a plain SQLite file, committed to git, with a table each of stage holds,
-beat lengths and mark times by key. The launcher and an agent's command
-line both read and write it through `StudioStore` (package
-`presentor_studio`), which notices another process's write within a frame,
-and a file git replaced on a branch switch. An agent works with it through
-`presentor studio`:
+a plain SQLite file, committed to git, with one table of settings, a row
+`(key, setting) -> value` each. The key names a stage, a beat or a mark;
+the setting says what is set: `hold` for a stage (how long it stays up when
+the deck plays by itself), `length` for a beat, `at` for a mark (its time
+within its beat). The package `presentor_studio` reads and writes it
+(`StudioStore`) and lists the settings (`StudioSetting`); `ScriptKey` and
+`Overrides` come from the pure Dart package `presentor_timing`, which
+`presentor` exports.
+
+An agent works with it through `presentor studio`. The examples use real
+keys of the `bits_and_binary` talk:
 
 ```sh
-presentor studio show bits_and_binary          # every stage, beat and mark, with its
-                                               # start, length and hold, from code or studio
-presentor studio set bits_and_binary BaseComparisonSlide/decimaal 6s   # a stage key: a hold
-presentor studio set bits_and_binary Launch/fall/bounce/drop 300ms     # a beat in every round
-presentor studio set bits_and_binary Launch/liftoff/climb@arrive 450ms # a mark
-presentor studio unset bits_and_binary BaseComparisonSlide/decimaal    # back to the code
-presentor studio check bits_and_binary         # rows no play reaches; exits 1 on any
+presentor studio show bits_and_binary     # every stage, beat and mark, with its
+                                          # start, length and hold, from code or studio
+presentor studio set bits_and_binary BaseComparisonSlide/decimaal 6s
+                                          # a stage key: its hold
+presentor studio set bits_and_binary BaseComparisonSlide/decimaal 6s HumanBitGameSlide/kaart_1/verschijnen 600ms
+                                          # many pairs, one play checks them all
+presentor studio unset bits_and_binary BaseComparisonSlide/decimaal   # back to the code
+presentor studio check bits_and_binary    # rows no play reaches and merge conflicts;
+                                          # exits 1 on any
 ```
 
-The key decides what `set` sets, and an unknown key is refused with the
-nearest keys of the talk. `show --json` gives the same timeline as JSON.
-`presentor generate` writes each talk's rows as Dart, `lib/studio.g.dart`,
-and the launcher's talk list plays the deck with them over its own
-overrides, so presenting, built apps and web builds play the studio timings
-without a database. A talk without a `studio.db` gets no file and plays as
-before.
+The key decides what `set` sets: a stage key its hold, a beat key its
+length, a key ending in `@mark` the time of that mark of its beat. A key
+without the `#round` of its loops, such as `Slide/stage/loop/beat` for
+`Slide/stage/loop#2/beat`, sets every round. An unknown key is refused with
+the nearest keys of the talk, and then nothing of the call is written.
+`show --json` gives the same timeline as JSON.
+
+The open launcher (`presentor run`) reads each talk's `studio.db` itself,
+in a background isolate, and plays a change, such as an agent's `set` or a
+git checkout, within a frame, from the stage it shows. `presentor deck`
+reads the file too. A built app or a web page cannot read it:
+`presentor build` (and `presentor run`) hand the settings of every talk to
+Flutter as the `PRESENTOR_STUDIO` define, from a file in the launcher's
+`build` folder. No Dart copy of the file is written or committed.
 
 Git merges the file row by row: `presentor setup sync` adds `studio.db`
 to `.gitattributes` with a merge driver, a clean filter and a diff, ignores
-`studio.db-journal` and `studio.db.conflicts.txt`, and sets the local git
-config they need (every clone runs it once; `presentor doctor` checks it).
-A change, an added row or a removed row on one branch merges in; both
-branches changing one cell differently, a change against a removal, and a
-schema change other than an added table or column are conflicts. The file
-then holds your side and every clean change, and the report, printed and
-written to `studio.db.conflicts.txt`, shows base, ours and theirs with the
-one `presentor studio set` or `unset` that takes either side; each clears
-its conflict from the report. `git diff` and `git log -p` show one
-`table key column value` line per cell.
+`studio.db-journal`, and sets the local git config they need (every clone
+runs it once; `presentor doctor` checks it). A change, an added row or a
+removed row on one branch merges in; both branches changing one cell
+differently, a change against a removal, and a schema change other than an
+added table or column are conflicts. The merged file then holds your side,
+every clean change, and each conflict as a row of its `conflicts` table
+(key, setting, base, ours, theirs). The merge prints them with the one
+`presentor studio set` or `unset` that takes either side, every word quoted
+for the shell; that command resolves the conflict. `presentor studio show`
+lists open conflicts, `check` fails and `presentor doctor` names the talk
+while any remain, and `git merge --abort` removes them with the merged
+file. `git diff` and `git log -p` show one `table key column value` line
+per cell, conflicts included.
 
 ### Timing and rehearsals
 
