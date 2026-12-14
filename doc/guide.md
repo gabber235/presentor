@@ -702,7 +702,10 @@ presentor sounds prune                    # the sounds in no group, and their au
 A cue of a kind plays a pick from its group: the cue's key seeds it, so the
 same beat always gets the same sound, and a kind never plays one sound
 twice in a row. A kind that plays again within 300 ms shifts its pitch by
-10 to 30 cents, so a quick run of pops does not sound like a machine gun.
+10 to 30 cents, so a quick run of pops does not sound like a machine gun. The shift
+is rendered once in Dart, by resampling the sound, and kept in the talk's
+`build/pitched` folder by the sound's hash and the cents, out of git; the
+studio and the film play the same rendered samples at their own speed.
 Each pick plays at the gain that evens its loudness to the others (to
 -18 LUFS, but never lifting its peak above -1 dBFS, so a quiet sound with a
 loud peak stays a little under), plus its importance: low -6 dB, normal 0, high +3 dB. A kind with no group, or

@@ -151,18 +151,29 @@ final class StudioFileFailed extends StudioFileEvent {
   final String reason;
 }
 
-/// The sounds of a talk, loaded once each by their hash with [load] from
-/// the file a sound names in the folder of its home, the talk's or the
-/// sound library's ([AudioFolders]). A sound whose file is not
+/// The sounds of a talk, loaded once each by the file a placed clip plays
+/// ([AudioFolders.pathOf]): a sound in the folder of its home, the talk's or
+/// the sound library's, or a pick's pitch shift, which [prepare] renders
+/// first. A sound whose file is not
 /// there ([exists]) or does not load is left out and loaded again the next
 /// time it is asked for, so a missing or unpulled file mutes only its own
 /// clips until it is there.
 class SoundLoads<T extends Object> {
-  /// Loads the sounds in [folders] with [load], once each.
-  SoundLoads(this.folders, {required this.load, required this.exists});
+  /// Loads the sounds in [folders] with [load], once each, from the path
+  /// [prepare] makes ready.
+  SoundLoads(
+    this.folders, {
+    required this.prepare,
+    required this.load,
+    required this.exists,
+  });
 
   /// The folders of the talk and of the sound library.
   final AudioFolders folders;
+
+  /// Makes the file a placed clip plays ready and gives its path, such as
+  /// by rendering a pick's pitch shift.
+  final Future<String> Function(PlacedClip placed) prepare;
 
   /// Loads the audio file at a path.
   final Future<T> Function(String path) load;
@@ -176,23 +187,23 @@ class SoundLoads<T extends Object> {
   /// Every sound loaded so far.
   Iterable<T> get loaded => _loaded.values;
 
-  /// [sound], whose audio lives in [home], loaded, or null when its file is
+  /// The audio [placed] plays, loaded, or null when its sound's file is
   /// not there or does not load.
-  Future<T?> of(StudioSound sound, SoundHome home) async {
-    if (_loaded[sound.hash] case final source?) return source;
-    final path = folders.fileOf(sound, home);
-    if (!exists(path)) return null;
-    return _loading[sound.hash] ??= _loadOnce(sound.hash, path);
+  Future<T?> of(PlacedClip placed) async {
+    final path = folders.pathOf(placed);
+    if (_loaded[path] case final source?) return source;
+    if (!exists(folders.sourceOf(placed))) return null;
+    return _loading[path] ??= _loadOnce(path, placed);
   }
 
-  Future<T?> _loadOnce(String hash, String path) async {
+  Future<T?> _loadOnce(String path, PlacedClip placed) async {
     try {
-      return _loaded[hash] = await load(path);
+      return _loaded[path] = await load(await prepare(placed));
     } on Object catch (error) {
       debugPrint("studio: cannot load $path: $error");
       return null;
     } finally {
-      unawaited(_loading.remove(hash));
+      unawaited(_loading.remove(path));
     }
   }
 

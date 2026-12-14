@@ -54,10 +54,6 @@ class ClipMix {
   /// ([PlacedClip.gain]).
   double get gain => placed.gain;
 
-  /// How much faster than recorded it plays, for the cents of a pick
-  /// ([PlacedClip.speed]).
-  double get speed => placed.speed;
-
   /// Its gain as a linear volume, 1 at 0 dB.
   double get volume => pow(10, gain / 20).toDouble();
 
@@ -131,7 +127,7 @@ extension ClipMixing on Iterable<PlacedClip> {
     return ClipMix._(
       placed: placed,
       delay: starts - from,
-      seek: placed.clip.from + (starts - placed.start),
+      seek: placed.from + (starts - placed.start),
       plays: ends - starts,
       fade: _fadeOf(placed.fadeAt, starts),
       cutBefore: starts - placed.start,

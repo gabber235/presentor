@@ -85,14 +85,15 @@ void main() {
         "spiky.wav",
         wavOf([
           for (var i = 0; i < rate ~/ 2; i++)
-            i == rate ~/ 4
-                ? (0.9 * 32767).round()
-                : (sin(2 * pi * 1000 * i / rate) * 0.01 * 32767).round(),
+            if (i == rate ~/ 4)
+              (0.9 * 32767).round()
+            else
+              (sin(2 * pi * 1000 * i / rate) * 0.01 * 32767).round(),
         ], rate: rate),
       ).measuredWav(name: "spiky");
       expect(
-        spiky.loudness! + StudioSound.evenedRange,
-        lessThan(StudioSound.evenedLoudness + StudioSound.evenedRange),
+        spiky.loudness,
+        lessThan(StudioSound.evenedLoudness),
         reason: "the spike should not make the sound measure loud",
       );
       expect(

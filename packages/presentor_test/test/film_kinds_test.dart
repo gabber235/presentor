@@ -172,9 +172,15 @@ void main() {
   ) async {
     final out = "${folder.path}/out";
     final film = File("${folder.path}/hits.mkv");
-    final request = DeckRequest.parse([
-      ...["film", "hits", "--fps", "30", "--output", film.path],
-    ]).forRun(deck: "hits", out: out, libraryFile: library());
+    final request =
+        DeckRequest.parse([
+          ...["film", "hits", "--fps", "30", "--output", film.path],
+        ]).forRun(
+          deck: "hits",
+          out: out,
+          studioFile: "${folder.path}/talk/studio.db",
+          libraryFile: library(),
+        );
     await runDeckRequest(tester, {"hits": deck}, request);
     final report =
         jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
@@ -192,6 +198,14 @@ void main() {
     );
     final byKey = {for (final event in events) event["key"]: event};
     final b = byKey["Hits/hits/b"]!;
+    expect(
+      File(
+        "${folder.path}/talk/${AudioFolders.pitched}/"
+        "${b["sound"]}_${b["cents"]}.wav",
+      ).existsSync(),
+      isTrue,
+      reason: "the film should mix the shift rendered in the talk's build",
+    );
     expect(
       (b["cents"]! as num).abs(),
       inInclusiveRange(1, 30),
@@ -248,7 +262,7 @@ void main() {
           _level(_samples(File("${folder.path}/pop.wav"), 10.ms, 110.ms)),
     );
     expect(
-      levels["Hits/hits/a"]!,
+      levels["Hits/hits/a"],
       closeTo(source! + reported("Hits/hits/a"), 0.3),
       reason:
           "the film should play the first pop at its own level plus the "

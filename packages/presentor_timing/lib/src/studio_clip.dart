@@ -2,6 +2,7 @@ import "dart:math";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
+import "package:presentor_timing/src/durations.dart";
 import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/script_key.dart";
 import "package:presentor_timing/src/sound_kind.dart";
@@ -804,8 +805,9 @@ enum SoundHome {
 }
 
 /// The folders a placed clip's audio lives in: the talk's own folder and
-/// the folder's sound library. The one way the studio, the film and the
-/// launcher find a clip's audio ([pathOf]).
+/// the folder's sound library, and the talk's cache of pitch shifts. The
+/// one way the studio, the film and the launcher find a clip's audio
+/// ([pathOf]).
 @immutable
 class AudioFolders {
   /// The audio of the talk in [talk] and of the library in [library].
@@ -828,8 +830,21 @@ class AudioFolders {
   String fileOf(StudioSound sound, SoundHome home) =>
       "${folderOf(home)}/${sound.file}";
 
-  /// The path of the audio [placed] plays.
-  String pathOf(PlacedClip placed) => fileOf(placed.clip.sound!, placed.home);
+  /// The folder of the talk's pitch shifts, below its folder: each a
+  /// rendering of a sound shifted by some cents, made once, kept out of git
+  /// with the rest of `build`.
+  static const pitched = "build/pitched";
+
+  /// The path of the audio [placed] is made from: its sound's file in its
+  /// home.
+  String sourceOf(PlacedClip placed) => fileOf(placed.clip.sound!, placed.home);
+
+  /// The path of the audio [placed] plays: its [sourceOf], or for a pick
+  /// shifted by some cents the rendering of that shift in [pitched], by the
+  /// sound's hash and the cents, which plays at its own speed.
+  String pathOf(PlacedClip placed) => placed.cents == 0
+      ? sourceOf(placed)
+      : "$talk/$pitched/${placed.clip.sound!.hash}_${placed.cents}.wav";
 }
 
 /// A [clip] placed in a play: it plays for the cue of [key], which started
@@ -874,9 +889,20 @@ class PlacedClip {
   /// How loud it plays, in decibels: its clip's gain and its [level].
   double get gain => clip.gain + level;
 
-  /// How much faster than recorded it plays for its [cents], such as
-  /// 1.0174 for 30 cents up.
+  /// How much faster than recorded its shift plays for its [cents], such
+  /// as 1.0174 for 30 cents up: the file it plays ([AudioFolders.pathOf])
+  /// is rendered that much shorter.
   double get speed => pow(2, cents / 1200).toDouble();
+
+  /// Where in the file it plays it starts: its clip's cut in, on the clock
+  /// of its shift.
+  Duration get from => _shifted(clip.from);
+
+  /// How long it plays, on the clock of its shift.
+  Duration get played => _shifted(clip.played);
+
+  Duration _shifted(Duration time) =>
+      cents == 0 ? time : (time.inMicroseconds / speed).microseconds;
 
   /// The key of the stage or beat it plays with, with its rounds, such as
   /// `Launch/fall/bounce#2/drop`.
@@ -898,14 +924,14 @@ class PlacedClip {
   /// When it starts to fade out, over [ClipTrack.handover], since a later
   /// clip took over before it ended; null when it plays to its end.
   Duration? get fadeAt => switch (until) {
-    final until? when until < start + clip.played => until,
+    final until? when until < start + played => until,
     _ => null,
   };
 
   /// When the clip ends: at the end of what it plays, or once it faded
   /// out after a later clip took over.
   Duration get end {
-    final whole = start + clip.played;
+    final whole = start + played;
     final faded = fadeAt;
     if (faded == null) return whole;
     final out = faded + ClipTrack.handover;
@@ -950,7 +976,7 @@ class PlacedClip {
     "round": ?round,
     "atMs": at.inMilliseconds,
     "startMs": start.inMilliseconds,
-    "fromMs": clip.from.inMilliseconds,
+    "fromMs": from.inMilliseconds,
     "playsMs": (end - start).inMilliseconds,
     "fadeAtMs": ?fadeAt?.inMilliseconds,
     "offsetMs": clip.offset.inMilliseconds,

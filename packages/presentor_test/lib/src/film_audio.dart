@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:presentor/presentor.dart";
+import "package:presentor_studio/presentor_studio.dart";
 
 /// The clips of [timeline], the clips of the timeline of the deck a film
 /// films ([StudioTimeline.filmed]), as the film plays them: moved onto the
@@ -96,8 +97,8 @@ const _toStereo = "pan=stereo|FL=FL+FC|FR=FR+FC";
 /// sound library ([AudioFolders.pathOf]), and writes the film with its
 /// audio in its place. Each sound plays as the studio plays it
 /// ([ClipMixing.mixFrom], the one mix plan): from its trim, at its gain
-/// and level ([PlacedClip.gain]), shifted by its cents ([PlacedClip.speed],
-/// resampled, so it plays shorter or longer as it plays higher or lower),
+/// and level ([PlacedClip.gain]), a pick shifted by its cents from the
+/// rendering of that shift the studio plays too ([StudioReadyAudio.readyPathOf]),
 /// placed on the sample of its start, until its end; a piece of
 /// music a later one took over fades out over [ClipTrack.handover] from
 /// where the later one starts. The audio lasts as long as the video:
@@ -126,13 +127,14 @@ Future<List<FilmCut>> mixFilm(
   }
   for (final (index, mix) in mixes.indexed) {
     final sound = mix.placed;
-    final path = folders.pathOf(sound);
-    if (!File(path).existsSync()) {
+    final source = folders.sourceOf(sound);
+    if (!File(source).existsSync()) {
       throw FileSystemException(
         "No audio file for clip ${sound.clip.id}",
-        path,
+        source,
       );
     }
+    final path = folders.readyPathOf(sound);
     if (!uses.containsKey(path)) files.add(path);
     final label = "u$index";
     (uses[path] ??= []).add(label);
@@ -149,12 +151,9 @@ Future<List<FilmCut>> mixFilm(
             "d=${_seconds(fade.length)},",
       null => "",
     };
-    final pitch = mix.speed == 1
-        ? ""
-        : "aresample=$rate,asetrate=${(rate * mix.speed).round()},";
     placed.add(
       "[$label]atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
-      "asetpts=PTS-STARTPTS,${pitch}aresample=$rate,"
+      "asetpts=PTS-STARTPTS,aresample=$rate,"
       "$_toStereo,aformat=sample_fmts=fltp:channel_layouts=stereo,"
       "volume=${mix.gain}dB,$fade"
       "adelay=delays=${mix.delayIn(rate)}S:all=1[p$index]",
