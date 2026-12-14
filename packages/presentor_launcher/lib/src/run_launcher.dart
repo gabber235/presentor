@@ -28,12 +28,12 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// `--dart-define=TALKS_ROOT=<folder>`, which `presentor run` passes too,
 /// lets the style picker save the folder style into its root pubspec.
 ///
-/// Each talk plays the settings of its studio file (`studio.db`) over its
-/// code. With its folder known from `TALK_DIRS`, the launcher reads the
+/// Each talk plays what its studio file (`studio.db`) gives over its code:
+/// its settings and its clips. With its folder known from `TALK_DIRS`, the launcher reads the
 /// file itself and follows it live ([followStudios]), so a change by an
 /// agent or a git checkout plays within a frame. A built app or a web page
-/// has no file to read: it plays the settings `presentor build` carries in
-/// the `PRESENTOR_STUDIO` define ([studioFromDefine]).
+/// has no file to read: it plays the layer `presentor build` carries in the
+/// `PRESENTOR_STUDIO` define ([studioFromDefine]).
 void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   final folders = kIsWeb ? const <String, String>{} : talkFolders(_talkDirs);
   final built = studioFromDefine(_studio);
@@ -43,7 +43,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   }, start: built);
   final recorded = withRehearsals({
     for (final MapEntry(key: id, value: deck) in talks.entries)
-      id: deck.withStudio(built[id] ?? Overrides.none),
+      id: deck.withStudio(built[id]),
   }, folders);
   final live = {
     for (final MapEntry(key: id, value: deck) in recorded.entries)
@@ -68,30 +68,32 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
       "Unknown talk, expected one of ${talks.keys.join(", ")}",
     );
   }
-  final overrides = live[deck];
-  if (overrides == null) {
+  final layer = live[deck];
+  if (layer == null) {
     deck.run();
     return;
   }
   runPresentor(
     ValueListenableBuilder(
-      valueListenable: overrides,
+      valueListenable: layer,
       builder: (context, studio, _) => DeckApp(deck: deck.withStudio(studio)),
     ),
     title: deck.title,
   );
 }
 
-/// The overrides of each talk in [define], the `PRESENTOR_STUDIO` define
-/// `presentor build` and `presentor run` pass: per talk id, its studio
-/// settings as JSON ([Overrides.toJson]). Settings this Presentor does not
+/// The studio layer of each talk in [define], the `PRESENTOR_STUDIO`
+/// define `presentor build` and `presentor run` pass: per talk id, its
+/// layer as JSON ([StudioLayer.toJson]). Settings this Presentor does not
 /// know are left out; an empty define gives none.
-Map<String, Overrides> studioFromDefine(String define) {
+///
+/// Throws a [FormatException] for a sound or clip that does not read.
+Map<String, StudioLayer> studioFromDefine(String define) {
   if (define.isEmpty) return const {};
   final json = jsonDecode(define) as Map<String, Object?>;
   return {
     for (final MapEntry(key: id, :value) in json.entries)
-      if (value is Map<String, Object?>) id: Overrides.fromJson(value),
+      if (value is Map<String, Object?>) id: StudioLayer.fromJson(value),
   };
 }
 

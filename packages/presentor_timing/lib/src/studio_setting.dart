@@ -63,8 +63,9 @@ enum StudioKind {
   };
 }
 
-/// The kind of value a [StudioSetting] holds: what a deck plays with, how
-/// the studio file and JSON store it, and how people write it.
+/// The kind of value a [StudioSetting] or a column of a studio table holds
+/// ([StudioColumn]): what a deck plays with, how the studio file and JSON
+/// store it, and how people write it.
 enum StudioValue {
   /// A [Duration], stored as whole milliseconds and written as `6s`, `1.5s`
   /// or `1500ms`.
@@ -81,7 +82,25 @@ enum StudioValue {
 
   /// A JSON value, such as the number, text or switch of a knob, stored as
   /// its JSON text and written as JSON, or as plain text for a string.
-  json;
+  json,
+
+  /// Text that is not empty, such as a key, an id or a hash, stored and
+  /// written as it is.
+  label,
+
+  /// Any value the studio file stores, kept as it is stored: a cell whose
+  /// kind depends on its row, such as the value of a setting, or a side of
+  /// a conflict.
+  raw;
+
+  /// The type of a column of this kind in the studio file's schema, empty
+  /// for one that holds any value.
+  String get sqlType => switch (this) {
+    duration || offset => "INTEGER",
+    decibels => "REAL",
+    json || label => "TEXT",
+    raw => "",
+  };
 
   /// Whether [value] is a value of this kind as a deck plays it.
   bool plays(Object value) => switch (this) {
@@ -89,6 +108,8 @@ enum StudioValue {
     offset => value is Duration,
     decibels => value is double && value.isFinite,
     json => value is num || value is String || value is bool,
+    label => value is String && value.isNotEmpty,
+    raw => true,
   };
 
   /// The value [text] gives, as a deck plays it.
@@ -100,6 +121,9 @@ enum StudioValue {
     offset => _signedMilliseconds(text).ms,
     decibels => _decibels(text),
     json => _json(text),
+    label =>
+      text.isEmpty ? throw const FormatException("Write some text") : text,
+    raw => _json(text),
   };
 
   /// [value], as a deck plays it, as people write it, such as `6000ms`:
@@ -108,6 +132,7 @@ enum StudioValue {
     duration || offset => "${(value as Duration).inMilliseconds}ms",
     decibels => "${_number(value as double)}dB",
     json => jsonEncode(value),
+    label || raw => "$value",
   };
 
   /// [value], as a deck plays it, as the studio file and JSON store it.
@@ -115,6 +140,7 @@ enum StudioValue {
     duration || offset => (value as Duration).inMilliseconds,
     decibels => value as double,
     json => jsonEncode(value),
+    label || raw => value,
   };
 
   /// The value a deck plays for [stored], as the studio file or JSON holds
@@ -127,6 +153,8 @@ enum StudioValue {
       final String text => _decoded(text),
       _ => null,
     },
+    label => stored is String && stored.isNotEmpty ? stored : null,
+    raw => stored,
   };
 
   static Object? _decoded(String text) {

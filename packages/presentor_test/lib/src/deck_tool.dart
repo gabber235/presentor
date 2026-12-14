@@ -68,10 +68,9 @@ Future<void> runDeckRequest(
       : StudioStore.read(file, (store) => store.layer);
   final report = await _DeckTool(
     tester,
-    deck.withStudio(studio.overrides),
+    deck.withStudio(studio),
     request,
     out,
-    studio: studio,
   ).run();
   File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
   File(
@@ -99,13 +98,7 @@ class _Report {
 }
 
 class _DeckTool {
-  _DeckTool(
-    this.tester,
-    this.deck,
-    this.request,
-    this.out, {
-    required this.studio,
-  });
+  _DeckTool(this.tester, this.deck, this.request, this.out);
 
   final WidgetTester tester;
 
@@ -117,7 +110,7 @@ class _DeckTool {
 
   /// What the talk's studio file gives the deck: its settings and clips,
   /// and the holds its voices give.
-  final StudioLayer studio;
+  StudioLayer get studio => deck.studio ?? StudioLayer.none;
 
   late final List<int> _slides = switch (request.slides) {
     null => List.generate(deck.slides.length, (index) => index),
@@ -772,7 +765,7 @@ class _DeckTool {
     final seconds = count * frame.inMicroseconds / 1000000;
     final length = (count * frame.inMicroseconds).microseconds;
     final start = first ?? Duration.zero;
-    final (mixed: sounds, :leftOut) = filmClips(
+    final sounds = filmClips(
       [
         for (final (:key, :kind, :at) in cues)
           (key: key, kind: kind, at: at - start),
@@ -800,15 +793,12 @@ class _DeckTool {
         "  audio: ${sounds.length} clips mixed",
         for (final sound in sounds)
           "  ${"${sound.start.inMilliseconds / 1000}s".padLeft(8)}  "
-              "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}",
+              "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}"
+              "${sound.fadeAt == null ? "" : ", fades out at ${sound.fadeAt!.inMilliseconds / 1000}s"}",
         for (final (:sound, :cut, :where) in audio)
           "  cut: ${sound.clip.id} on ${sound.key} loses "
               "${cut.inMilliseconds}ms at its $where, past the film",
       ],
-      if (leftOut.isNotEmpty)
-        "  left out: ${leftOut.length} ${leftOut.map((clip) => clip.clip.track.name).toSet().join(" and ")} "
-            "clips (${leftOut.map((clip) => clip.clip.id).toSet().join(", ")}), "
-            "which a film does not mix yet",
       "  ${output.path}",
     ];
     return _Report(lines.join("\n"), {
@@ -818,8 +808,6 @@ class _DeckTool {
       "frames": count,
       "seconds": seconds,
       "steps": steps,
-      if (leftOut.isNotEmpty)
-        "leftOut": [for (final clip in leftOut) clip.toJson()],
       if (audio != null)
         "audio": {
           "events": [for (final sound in sounds) sound.toJson()],

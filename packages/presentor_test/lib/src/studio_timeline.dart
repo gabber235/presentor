@@ -184,9 +184,10 @@ class StudioTimeline {
   static Map<String, Object?> _clip(PlacedClip placed, List<String> lines) {
     final clip = placed.clip;
     lines.add(
-      "         clip ${clip.id}  ${clip.track.name} ${clip.sound.file}  start "
-      "${_seconds(placed.start)}  plays ${_seconds(clip.played)}  offset "
-      "${clip.offset.inMilliseconds}ms  gain ${clip.gain}dB",
+      "         clip ${clip.id}  ${clip.track.name} ${clip.sound.name}  start "
+      "${_seconds(placed.start)}  plays ${_seconds(placed.end - placed.start)}"
+      "${placed.fadeAt == null ? "" : "  fades out at ${_seconds(placed.fadeAt!)}"}"
+      "  offset ${clip.offset.inMilliseconds}ms  gain ${clip.gain}dB",
     );
     return {
       "id": clip.id,

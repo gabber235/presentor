@@ -235,9 +235,10 @@ void main() {
       final db = sqlite3.open(talk.studioFile);
       StudioStore.putConflict(
         db,
-        StudioConflict.setting(
-          "Intro/title",
-          "hold",
+        StudioConflict(
+          table: "settings",
+          key: ["Intro/title", "hold"],
+          column: "value",
           base: 1,
           ours: 2,
           theirs: 3,

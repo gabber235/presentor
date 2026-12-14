@@ -7,11 +7,18 @@ StudioSound _sound(
   Duration start = Duration.zero,
   Duration? end,
 }) => StudioSound(
-  file: "audio/$name.wav",
+  hash: _hashOf(name),
+  name: name,
+  format: "wav",
   length: length,
   start: start,
   end: end,
 );
+
+/// A made up sha256 of the audio called [name], the same for one name.
+String _hashOf(String name) => [
+  for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
+].join().padRight(64, "0").substring(0, 64);
 
 StudioClip _voice(
   String key, {
@@ -42,30 +49,32 @@ void main() {
         [300.ms, 300.ms],
         reason: "both clips should play where the one sound sounds",
       );
-      final remeasured = StudioSound(
-        file: tick.file,
-        length: 600.ms,
-        start: 50.ms,
-      );
       expect(
-        [
-          for (final clip in [first, second])
-            clip.copyWith(sound: remeasured).played,
-        ],
-        [550.ms, 550.ms],
-        reason: "a sound measured again should move every clip that plays it",
+        first.sound,
+        same(second.sound),
+        reason: "both clips should play the one sound of their audio",
       );
     });
 
     test("a sound checks what was measured of it", () {
       expect(
-        () => StudioSound(file: "audio/a.wav", length: Duration.zero),
+        () => StudioSound(
+          hash: _hashOf("a"),
+          name: "a",
+          format: "wav",
+          length: Duration.zero,
+        ),
         throwsFormatException,
         reason: "an empty sound is no sound",
       );
       expect(
-        () =>
-            StudioSound(file: "audio/a.wav", length: 1.seconds, end: 2.seconds),
+        () => StudioSound(
+          hash: _hashOf("a"),
+          name: "a",
+          format: "wav",
+          length: 1.seconds,
+          end: 2.seconds,
+        ),
         throwsFormatException,
         reason: "a sound cannot sound past its end",
       );
@@ -118,9 +127,9 @@ void main() {
         reason: "a sound may play with a beat",
       );
       expect(
-        [for (final track in ClipTrack.values) track.filmed],
-        [true, true, false],
-        reason: "a film mixes voice and sounds and leaves music out",
+        [for (final track in ClipTrack.values) track.playsOn],
+        [false, false, true],
+        reason: "only music starts once and plays on across stages",
       );
     });
 
@@ -335,6 +344,71 @@ void main() {
             "a key without rounds plays every round, a key with one only "
             "that round, each at its cue moved by its offset; a voice on a "
             "beat plays nowhere",
+      );
+    });
+
+    test("music starts once at the first start of its stage and plays on "
+        "across stages, even in a looped chapter", () {
+      final bed = StudioClip(
+        id: "bed",
+        track: ClipTrack.music,
+        key: "Breath/in",
+        sound: _sound("bed", length: 30.seconds),
+      );
+
+      final placed = placeClips(
+        [
+          (key: "Breath#1/in", kind: StudioKind.stage, at: 1.seconds),
+          (key: "Breath#1/out", kind: StudioKind.stage, at: 3.seconds),
+          (key: "Breath#2/in", kind: StudioKind.stage, at: 5.seconds),
+          (key: "Breath#3/in", kind: StudioKind.stage, at: 9.seconds),
+        ],
+        [bed],
+      );
+
+      expect(
+        [for (final clip in placed) (clip.key, clip.start, clip.end)],
+        [("Breath#1/in", 1.seconds, 31.seconds)],
+        reason:
+            "music should start once, at the first round, and play on "
+            "until it ends, never again per round",
+      );
+    });
+
+    test("a later music clip takes over with a short fade", () {
+      final first = StudioClip(
+        id: "first",
+        track: ClipTrack.music,
+        key: "Launch/intro",
+        sound: _sound("first", length: 30.seconds),
+      );
+      final second = StudioClip(
+        id: "second",
+        track: ClipTrack.music,
+        key: "Launch/fall",
+        sound: _sound("second", length: 2.seconds),
+      );
+
+      final placed = placeClips(
+        [
+          (key: "Launch/intro", kind: StudioKind.stage, at: 1.seconds),
+          (key: "Launch/fall", kind: StudioKind.stage, at: 6.seconds),
+        ],
+        [first, second],
+      );
+
+      expect(
+        [
+          for (final clip in placed)
+            (clip.clip.id, clip.start, clip.end, clip.fadeAt),
+        ],
+        [
+          ("first", 1.seconds, 6.seconds + ClipTrack.handover, 6.seconds),
+          ("second", 6.seconds, 8.seconds, null),
+        ],
+        reason:
+            "the first piece should fade out over the handover once the "
+            "second starts, and the second should play to its end",
       );
     });
 

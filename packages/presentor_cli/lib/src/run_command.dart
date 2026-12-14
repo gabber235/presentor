@@ -133,37 +133,38 @@ Future<int> _inherit(String executable, List<String> arguments, String dir) =>
       runInShell: Platform.isWindows,
     ).then((process) => process.exitCode);
 
-/// The file in a build folder that carries the studio settings of every
-/// talk into a build ([studioDefines]).
+/// The file in a build folder that carries the studio layer of every talk
+/// into a build ([studioDefines]).
 const studioDefinesFile = "presentor_studio.json";
 
-/// Writes the settings of the studio file of each of [talks] into
+/// Writes what the studio file of each of [talks] gives its deck into
 /// [studioDefinesFile] in the folder [build], as the `PRESENTOR_STUDIO`
-/// define: per talk id, its studio settings as JSON ([Overrides.toJson]).
-/// Returns the flag that hands the file to `flutter run` or `flutter
-/// build`, or none when no talk has a setting.
+/// define: per talk id, its studio layer as JSON ([StudioLayer.toJson]),
+/// its settings, sounds and clips. Returns the flag that hands the file to
+/// `flutter run` or `flutter build`, or none when no talk has a setting or
+/// a clip.
 ///
 /// Throws a [StudioFileException] when a talk's studio file cannot be
 /// read, which the command line prints with how to fix it.
 ///
-/// A built app and a web page play the settings from the define, since
-/// they have no studio file to read; the launcher on a desktop reads each
-/// talk's file itself, live. Nothing is written into a talk, so no copy of
+/// A built app and a web page play the layer from the define, since they
+/// have no studio file to read; the launcher on a desktop reads each talk's
+/// file itself, live. Nothing is written into a talk, so no copy of
 /// the file can go stale.
 List<String> studioDefines(List<Talk> talks, String build) {
-  final settings = {
+  final layers = {
     for (final talk in talks)
-      if (talk.readStudio((store) => store.overrides) case final overrides
-          when !overrides.isEmpty)
-        talk.id: overrides.toJson(),
+      if (talk.readStudio((store) => store.layer) case final layer
+          when !layer.isEmpty)
+        talk.id: layer.toJson(),
   };
   final file = File(p.join(build, studioDefinesFile));
-  if (settings.isEmpty) {
+  if (layers.isEmpty) {
     if (file.existsSync()) file.deleteSync();
     return const [];
   }
   file
     ..createSync(recursive: true)
-    ..writeAsStringSync(jsonEncode({"PRESENTOR_STUDIO": jsonEncode(settings)}));
+    ..writeAsStringSync(jsonEncode({"PRESENTOR_STUDIO": jsonEncode(layers)}));
   return ["--dart-define-from-file=${file.path}"];
 }

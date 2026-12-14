@@ -1,6 +1,7 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
@@ -60,6 +61,25 @@ extension on Directory {
     if (result.exitCode != 0) throw StateError("ffmpeg: ${result.stderr}");
     return file;
   }
+
+  /// A sine tone of [hertz] that lasts [length] as the sound [name] of the
+  /// talk in this folder: its audio in `audio/`, named by its sha256.
+  StudioSound sound(
+    String name, {
+    required int hertz,
+    required Duration length,
+  }) {
+    final made = Directory("$path/made")..createSync(recursive: true);
+    final file = made.tone("$name.wav", hertz: hertz, length: length);
+    final sound = StudioSound(
+      hash: sha256.convert(file.readAsBytesSync()).toString(),
+      name: name,
+      format: "wav",
+      length: length,
+    );
+    file.renameSync("$path/${sound.file}");
+    return sound;
+  }
 }
 
 /// What ffprobe and ffmpeg tell of a film.
@@ -71,6 +91,27 @@ extension on File {
       ...["-of", "csv=p=0", path],
     ]);
     return "${result.stdout}".trim().split("\n");
+  }
+
+  /// The mean loudness, in dB, of the part of its audio near [hertz]
+  /// between [from] and [to], from ffmpeg's volumedetect.
+  double loudnessNear(
+    int hertz, {
+    required Duration from,
+    required Duration to,
+  }) {
+    final result = Process.runSync("ffmpeg", [
+      ...["-hide_banner", "-nostats", "-i", path],
+      "-af",
+      "atrim=start=${_secondsOf(from)}:end=${_secondsOf(to)},"
+          "bandpass=f=$hertz:width_type=q:w=20,volumedetect",
+      ...["-f", "null", "-"],
+    ]);
+    final mean = RegExp(
+      "mean_volume: (-?[0-9.]+|-inf) dB",
+    ).firstMatch("${result.stderr}");
+    if (mean == null) throw StateError("ffmpeg: ${result.stderr}");
+    return mean[1] == "-inf" ? double.negativeInfinity : double.parse(mean[1]!);
   }
 
   /// When sound starts after a silence, from ffmpeg's silencedetect; a
@@ -88,6 +129,8 @@ extension on File {
     ];
   }
 }
+
+String _secondsOf(Duration time) => "${time.inMicroseconds / 1000000}";
 
 void main() {
   setUpAll(loadAppFonts);
@@ -132,11 +175,8 @@ void main() {
   void voiceAndTicks({
     List<StudioClip> Function(StudioSound tick) extra = _none,
   }) {
-    Directory("${talk.path}/audio")
-      ..tone("intro.wav", hertz: 440, length: 600.ms)
-      ..tone("tick.wav", hertz: 1000, length: 50.ms);
-    final intro = StudioSound(file: "audio/intro.wav", length: 600.ms);
-    final tick = StudioSound(file: "audio/tick.wav", length: 50.ms);
+    final intro = talk.sound("intro", hertz: 440, length: 600.ms);
+    final tick = talk.sound("tick", hertz: 1000, length: 50.ms);
     StudioStore.create(studio)
       ..putClips(
         [
@@ -349,37 +389,82 @@ void main() {
     );
   });
 
-  testWidgets("music left out said in the film report", (tester) async {
-    voiceAndTicks(
-      extra: (tick) => [
-        StudioClip(
-          id: "bed",
-          track: ClipTrack.music,
-          key: "Launch/intro",
-          sound: tick,
-        ),
-      ],
-    );
+  testWidgets("music starts once and plays on until the next takes over", (
+    tester,
+  ) async {
+    final bed = talk.sound("bed", hertz: 440, length: 8.seconds);
+    final theme = talk.sound("theme", hertz: 880, length: 8.seconds);
+    StudioStore.create(studio)
+      ..putClips(
+        [
+          StudioClip(
+            id: "bed",
+            track: ClipTrack.music,
+            key: "Launch/intro",
+            sound: bed,
+          ),
+          StudioClip(
+            id: "theme",
+            track: ClipTrack.music,
+            key: "Launch/fall/bounce/drop",
+            sound: theme,
+            gain: -6,
+          ),
+        ],
+        sounds: [bed, theme],
+      )
+      ..write({StudioSetting.hold.on("Launch/fall"): 1500.ms})
+      ..close();
 
     final report = await film(tester, "music.mp4");
 
+    final events = ((report["audio"]! as Map)["events"]! as List)
+        .cast<Map<String, Object?>>();
     expect(
-      [for (final clip in report["leftOut"]! as List) (clip as Map)["clip"]],
-      ["bed"],
-      reason: "the report should list the music a film does not mix",
+      [for (final event in events) (event["clip"], event["key"])],
+      [("bed", "Launch/intro"), ("theme", "Launch/fall/bounce#1/drop")],
+      reason:
+          "each piece should start once, the theme on the first round of "
+          "its loop only",
+    );
+    final (first, next) = (events.first, events.last);
+    final handover = (next["startMs"]! as int).ms;
+    expect(
+      (first["fadeAtMs"], first["playsMs"]),
+      (handover.inMilliseconds, (handover + ClipTrack.handover).inMilliseconds),
+      reason: "the bed should play across the stage and fade out at the theme",
     );
     expect(
-      File("${talk.path}/out_music.mp4/report.txt").readAsStringSync(),
-      contains("left out: 1 music clips (bed)"),
-      reason: "the text report should say the music was left out",
+      next.containsKey("fadeAtMs"),
+      isFalse,
+      reason: "the last piece should play on to the end of the film",
+    );
+
+    final mp4 = File("${talk.path}/music.mp4");
+    final end = ((report["seconds"]! as num) * 1000).ms;
+    final faded = handover + ClipTrack.handover + 100.ms;
+    final bedBefore = mp4.loudnessNear(440, from: 50.ms, to: handover);
+    final bedAfter = mp4.loudnessNear(440, from: faded, to: end);
+    final themeBefore = mp4.loudnessNear(880, from: 50.ms, to: handover);
+    final themeAfter = mp4.loudnessNear(880, from: faded, to: end);
+    expect(
+      bedBefore - bedAfter,
+      greaterThan(20),
+      reason:
+          "the bed should be heard until the theme and gone after its fade: "
+          "$bedBefore dB before, $bedAfter dB after",
     );
     expect(
-      [
-        for (final event in ((report["audio"]! as Map)["events"]! as List))
-          (event as Map)["clip"],
-      ],
-      isNot(contains("bed")),
-      reason: "the music should not be mixed",
+      themeAfter - themeBefore,
+      greaterThan(20),
+      reason:
+          "the theme should be heard from its start on, not before: "
+          "$themeBefore dB before, $themeAfter dB after",
+    );
+    expect(
+      bedBefore - themeAfter,
+      closeTo(6, 1.5),
+      reason: "the theme should be mixed at its gain, 6 dB under the bed",
     );
   });
 }

@@ -534,20 +534,28 @@ can damage the file, and git's last commit is the copy to restore.
 Git merges the file row by row: `presentor setup sync` adds `studio.db`
 to `.gitattributes` with a merge driver, a clean filter and a diff, ignores
 `studio.db-journal`, and sets the local git config they need (every clone
-runs it once; `presentor doctor` checks it). A change, an added row or a
-removed row on one branch merges in; both branches changing one cell
+runs it once; `presentor doctor` checks it). The driver first brings each
+side, and their base, to the newest schema, so a branch of an older
+Presentor merges with a newer one. A change, an added row or a removed row
+on one branch merges in; both branches changing one cell
 differently, a change against a removal, and a schema change other than an
-added table or column are conflicts. The merged file then holds your side,
+added table or column are conflicts. Sounds never conflict: a sound is
+named by its audio, so its row is the same on every branch that has it.
+After the merge every clip must still play a sound the file holds, with a
+cut within that sound's length; a clip the two branches broke together,
+such as one branch adding a clip to a sound whose last clip the other
+removed, is a conflict on that whole clip. The merged file then holds your side,
 every clean change, and each conflict as a row of its `conflicts` table:
 the table, the key of the row, the column (none for a whole row), and the
 base, our and their values (`StudioConflict`). The merge prints each with
 the one command that takes either side, every word quoted for the shell,
 and each table owns its commands: `presentor studio set` or `unset` for a
 setting (`key setting=value` or `key:setting`), `clip set`, `clip put` or
-`clip rm` for a clip, `sound --ours` or `--theirs` for a sound, and for
-anything else, such as a schema, `presentor studio resolve` to keep ours or
+`clip rm` for a clip (`clip put` takes the clip's audio back from git
+by its hash, from whichever commit has it), and for anything else, such as a schema, `presentor studio resolve` to keep ours or
 `git checkout --theirs` for their whole file. Run as printed, that command
-resolves the conflict. `presentor studio show` lists open
+resolves the conflict, in a merge, a rebase or a cherry pick alike.
+`presentor studio show` lists open
 conflicts, `check` fails and `presentor doctor` names the talk while any
 remain, and `git merge --abort` removes them with the merged file. `git
 diff` and `git log -p` show one `table key column value` line per cell,
@@ -557,9 +565,14 @@ copy the file under a lock.
 #### Studio clips
 
 The studio file also holds the talk's sounds and clips. A sound is an audio
-file in the talk's `audio` folder, which git keeps in Git LFS, one row of
-the `sounds` table each (`StudioSound`): its file, its length and where it
-sounds, without the silence at its edges, measured when it was added. A
+file in the talk's own `audio` folder (`talks/<talk>/audio/`), which git
+keeps in Git LFS, one row of the `sounds` table each (`StudioSound`). A
+sound is named by its content: the sha256 of its audio, which is also the
+Git LFS object id, and its file is `audio/<sha256>.<format>`. The same audio added twice, or on two branches, is
+one sound and one file, so audio never conflicts in git. Its row keeps a
+readable name (the name of the file it came from), its format, its length
+and where it sounds, without the silence at its edges, measured when it was
+added. A
 clip places a sound on a stage or a beat, one row of the `clips` table each
 (`StudioClip`): its track, `voice`, `sound` or `music`, its key, its sound,
 an offset from the start of its key (negative to start before it, such as
@@ -582,15 +595,18 @@ the key, kind and moment of every stage and beat as it starts
 (`Presentor.addCueListener`), at the tick it plays from, and tells nothing
 of what a jump plays again to show its stage. One function (`placeClips`)
 places each clip on the cues its key covers, for `presentor deck timeline`
-and `presentor deck film` alike. The film mixes the voice and sound clips
-into its audio with ffmpeg, each on the sample of its start, cut, at its
-gain. The audio lasts as long as the film; a clip that starts before the
+and `presentor deck film` alike. Music plays on: a music clip starts
+once, the first time its key starts (never again on a later loop round),
+and plays across stages until it ends or the next music clip starts, where
+it fades out over 300 ms (`ClipTrack.handover`). The film mixes every clip
+into its audio with ffmpeg, voices, sounds and music, each on the sample of
+its start, cut, at its gain. The audio lasts as long as the film; a clip that starts before the
 film or runs past its end is cut there, and the report says so.
 `report.json` lists every sound under `audio`, with its key, loop round,
-the moment its key started (`atMs`) and its own start (`startMs`). A talk
-without clips films as before, without audio. Music clips are kept and
-listed, and wait for the mix of a later Presentor; the film report says
-which it left out.
+the moment its key started (`atMs`), its own start (`startMs`), how long
+it plays (`playsMs`) and, for music a later piece took over, where it
+fades out (`fadeAtMs`). A talk without clips films as before, without
+audio.
 
 ```sh
 presentor studio clip add starlink TcpSlide/drops drops.wav
@@ -601,8 +617,9 @@ presentor studio clip set starlink TcpSlide/drops gain=-3dB chime offset=-20ms
 presentor studio clip rm starlink chime
 ```
 
-`clip add` copies the file into `talks/<talk>/audio`, measures it with
-ffprobe as a sound, and places it on a key: a voice under the stage's key,
+`clip add` copies the file into the talk's own `audio` folder, named by its
+sha256 (audio the talk holds already is reused), measures it with ffprobe
+as a sound, and places it on a key: a voice under the stage's key,
 a sound or music clip under its `id=`, or the file's name. A voice goes on
 a stage, a sound or music clip on a stage or a beat; an unknown key is
 refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
@@ -610,10 +627,10 @@ track plays it: a sound where it sounds, a voice or music whole); an `out`
 past the sound's end and a gain that is not a finite number are refused.
 `clip set` takes a clip id, then its `key`, `track`, `sound`, `offset`,
 `gain`, `in` or `out`, then the next clip; `clip put` writes a whole clip,
-as a merge conflict prints it; `clip rm` removes clips, and the sounds and
-audio no clip plays any more. `sound` measures a sound again, or with
-`--ours` or `--theirs` first takes that side's audio from a merge. Each
-writes all of its rows or none. `presentor studio show` and `presentor deck
+as a merge conflict prints it, and takes its audio back from git by its
+hash when the talk does not hold it; `clip rm` removes clips, and the
+sounds and audio no clip plays any more. Each writes all of its rows or
+none. `presentor studio show` and `presentor deck
 timeline` list the clips of each stage and beat with their start, and a
 hold a voice gives as from `voice`; `check` fails on clips whose key no
 play reaches.

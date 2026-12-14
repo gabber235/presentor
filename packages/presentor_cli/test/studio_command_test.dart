@@ -6,6 +6,7 @@ import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/run_command.dart";
+import "package:presentor_cli/src/studio/studio_clips.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_keys.dart";
@@ -228,9 +229,10 @@ void main() {
       ]) {
         StudioStore.putConflict(
           raw,
-          StudioConflict.setting(
-            key,
-            setting,
+          StudioConflict(
+            table: "settings",
+            key: [key, setting],
+            column: "value",
             base: 500,
             ours: 1000,
             theirs: 2000,
@@ -245,7 +247,7 @@ void main() {
         StudioStore.read(
           db,
           (store) => [
-            for (final conflict in store.conflicts) conflict.setting?.key,
+            for (final conflict in store.conflicts) conflict.key.first,
           ],
         ),
         ["Launch/intro/rise"],
@@ -366,7 +368,8 @@ void main() {
 
     List<StudioClip> clips() => talk.readStudio((store) => store.clips);
 
-    File audio(String name) => File(p.join(talk.package.path, "audio", name));
+    File audioOf(StudioSound sound) =>
+        File(p.join(talk.package.path, sound.file));
 
     /// What [arguments] print to stderr, run with `presentor studio`.
     Future<String> errorsOf(List<String> arguments) async {
@@ -398,15 +401,21 @@ void main() {
         ]);
 
         expect(exitCode, 0, reason: "both clips should be added");
+        final [added, sound] = clips();
+        final hash = File(voice).sha256Hex;
         expect(
-          audio("intro.wav").readAsBytesSync(),
+          (added.sound.file, added.sound.name),
+          ("audio/$hash.wav", "intro"),
+          reason: "the audio should be named by its sha256, its name kept",
+        );
+        expect(
+          audioOf(added.sound).readAsBytesSync(),
           File(voice).readAsBytesSync(),
           reason: "the audio should be copied into the talk's audio folder",
         );
-        final [added, sound] = clips();
         expect(
-          (added.id, added.track, added.sound.file, added.offset),
-          ("Launch/intro", ClipTrack.voice, "audio/intro.wav", 200.ms),
+          (added.id, added.track, added.offset),
+          ("Launch/intro", ClipTrack.voice, 200.ms),
           reason: "a voice should be keyed by its stage, on the voice track",
         );
         expect(
@@ -482,7 +491,7 @@ void main() {
         ["Launch/intro", "gain=-1dB", "tick", "gain=loud"],
         ["Launch/intro", "gain=-1dB", "tick", "key=Launch/nowhere"],
         ["Launch/intro", "gain=-1dB", "nosuch", "gain=-2dB"],
-        ["Launch/intro", "gain=-1dB", "tick", "sound=audio/nosuch.wav"],
+        ["Launch/intro", "gain=-1dB", "tick", "sound=nosuch"],
       ]) {
         await studio(["clip", "set", "intro", ...words]);
         expect(exitCode, 64, reason: "${words.last} should be refused");
@@ -498,6 +507,7 @@ void main() {
       expect(exitCode, 64, reason: "an unknown clip should be refused");
       expect(clips(), before, reason: "a refused rm should remove nothing");
       exitCode = 0;
+      final [introVoice, tickSound] = [for (final clip in before) clip.sound];
       await studio(["clip", "rm", "intro", "Launch/intro"]);
       expect(
         [for (final clip in clips()) clip.id],
@@ -505,12 +515,12 @@ void main() {
         reason: "rm should remove the clip",
       );
       expect(
-        audio("intro.wav").existsSync(),
+        audioOf(introVoice).existsSync(),
         isFalse,
         reason: "audio no clip plays any more should leave the talk",
       );
       expect(talk.readStudio((store) => store.sounds.keys.toList()), [
-        "audio/tick.wav",
+        tickSound.hash,
       ], reason: "the sound no clip plays should leave the sounds table");
     });
 
@@ -529,26 +539,53 @@ void main() {
 
         expect(exitCode, 0, reason: "a second voice should be taken");
         expect(
-          [for (final clip in clips()) (clip.id, clip.sound.file)],
-          [("Launch/intro", "audio/take2.wav")],
+          [for (final clip in clips()) (clip.id, clip.sound.name)],
+          [("Launch/intro", "take2")],
           reason: "the stage should keep one voice, the second take",
         );
         expect(
           out.join(),
           allOf(
             contains("Replaced the voice clip Launch/intro"),
-            contains("it played audio/take1.wav"),
-            contains("Removed the audio audio/take1.wav"),
+            contains("it played take1"),
+            contains("Removed the audio of take1"),
           ),
           reason: "the command should say it replaced the first take",
         );
         expect(
-          audio("take1.wav").existsSync(),
+          File(
+            p.join(talk.package.path, "audio", "${File(first).sha256Hex}.wav"),
+          ).existsSync(),
           isFalse,
           reason: "the first take's audio should go with its sound",
         );
       },
     );
+
+    test("the same audio added under two names is one sound", () async {
+      final tick = tone("tick.wav", 100.ms);
+      final copy = p.join(root.path, "click.wav");
+      File(tick).copySync(copy);
+
+      await studio([
+        ...["clip", "add", "intro", "Launch/fall", tick, "track=sound"],
+      ]);
+      await studio([
+        ...["clip", "add", "intro", "Launch/intro", copy, "track=sound"],
+      ]);
+
+      expect(exitCode, 0, reason: "both clips should be added");
+      expect(
+        [for (final clip in clips()) (clip.id, clip.sound.hash)],
+        [("click", File(tick).sha256Hex), ("tick", File(tick).sha256Hex)],
+        reason: "two clips of the same audio should play one sound",
+      );
+      expect(
+        Directory(p.join(talk.package.path, "audio")).listSync(),
+        hasLength(1),
+        reason: "the same audio should be one file in the talk",
+      );
+    });
 
     test("clip set to sound trims it", () async {
       final whoosh = tone("whoosh.wav", 300.ms, silence: 250.ms);
@@ -843,13 +880,17 @@ void main() {
             as Map<String, Object?>;
     expect(jsonDecode(defines["PRESENTOR_STUDIO"]! as String), {
       "intro": {
-        "Launch/intro": {"hold": 6000},
-        "Launch/intro/rise@top": {"at": 500},
+        "settings": {
+          "Launch/intro": {"hold": 6000},
+          "Launch/intro/rise@top": {"at": 500},
+        },
+        "sounds": <Object?>[],
+        "clips": <Object?>[],
       },
     }, reason: "each talk with settings should carry them by key and setting");
   });
 
-  test("derived holds reach builds through the define file", () {
+  test("the whole studio layer reaches builds through the define file", () {
     final folder = Directory.systemTemp.createTempSync("studio_voice_build");
     addTearDown(() => folder.deleteSync(recursive: true));
     final intro = Talk(
@@ -857,7 +898,18 @@ void main() {
       "deck",
     );
     Directory(intro.package.path).createSync();
-    final sound = StudioSound(file: "audio/intro.wav", length: 4200.ms);
+    final sound = StudioSound(
+      hash: "b" * 64,
+      name: "intro",
+      format: "wav",
+      length: 4200.ms,
+    );
+    final bed = StudioSound(
+      hash: "c" * 64,
+      name: "bed",
+      format: "wav",
+      length: 30.seconds,
+    );
     StudioStore.create(intro.studioFile)
       ..putClips(
         [
@@ -867,9 +919,17 @@ void main() {
             sound: sound,
             offset: 300.ms,
           ),
+          StudioClip(
+            id: "bed",
+            track: ClipTrack.music,
+            key: "Launch/intro",
+            sound: bed,
+            gain: -12,
+          ),
         ],
-        sounds: [sound],
+        sounds: [sound, bed],
       )
+      ..write({StudioSetting.length.on("Launch/intro/rise"): 1.seconds})
       ..close();
     final build = p.join(folder.path, "build");
 
@@ -878,16 +938,20 @@ void main() {
     final defines =
         jsonDecode(File(p.join(build, studioDefinesFile)).readAsStringSync())
             as Map<String, Object?>;
+    final carried = StudioLayer.fromJson(
+      ((jsonDecode(defines["PRESENTOR_STUDIO"]! as String) as Map)["intro"]
+              as Map)
+          .cast<String, Object?>(),
+    );
     expect(
-      jsonDecode(defines["PRESENTOR_STUDIO"]! as String),
-      {
-        "intro": {
-          "Launch/intro": {"hold": 4500},
-        },
-      },
-      reason:
-          "a build has no audio, so the hold the voice clip gives should "
-          "travel as a hold",
+      carried,
+      intro.readStudio((store) => store.layer),
+      reason: "a build should carry the whole layer: settings and clips",
+    );
+    expect(
+      carried.overrides.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
+      4500.ms,
+      reason: "the hold the voice clip gives should travel with its clip",
     );
   });
 }

@@ -5,6 +5,7 @@ import "dart:typed_data";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:yaml/yaml.dart";
 
@@ -16,7 +17,7 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// Merges the studio files [base], [ours] and [theirs] into [ours], per
 /// table, per primary key and per column, and returns what both sides
 /// changed differently, which it also stores in the conflicts table of
-/// [ours] ([StudioStore.conflictsTable]), typed ([StudioConflict]): a value
+/// [ours] ([StudioTable.conflicts]), typed ([StudioConflict]): a value
 /// by its table, row key and column, a whole row by its table and row key
 /// with the values of each side by column, a setting by its key and name,
 /// and a schema difference by its name. `git merge --abort` then removes
@@ -24,24 +25,40 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// one. The conflicts table itself is merge state, not data, so it is
 /// never merged.
 ///
+/// Each side, and the base, is first brought to this Presentor's schema
+/// ([StudioStore.bringUp]), so a file of an older Presentor merges with a
+/// newer one into a file of the newer schema.
+///
 /// A change, an added row or a removed row on one side is taken from that
 /// side; the same change on both sides is taken once. Two different values
 /// of one cell, a change against a removal, and a schema change other than
 /// an added table or an added column are conflicts: the file keeps our
-/// side there. With [inner], the merge of two merge bases into the virtual
+/// side there. A table of facts ([StudioTable.facts]), the sounds, whose
+/// row is the same on every branch that has it, never conflicts: the file
+/// keeps ours. With [inner], the merge of two merge bases into the virtual
 /// base of a criss cross merge, a conflicting cell holds
 /// [studioConflictMarker] instead, so the merge after it cannot take a
-/// side without a word. The merged file keeps the newer schema version of
-/// the two sides.
+/// side without a word.
+///
+/// After merging, every row must still read with the rows it names, such
+/// as a clip with its sound and a cut within the sound's length: a row
+/// each side's clean changes broke together, such as a clip one side added
+/// to a sound whose last clip the other side removed with the sound, is a
+/// conflict on that whole row, and the file holds ours of the row and of
+/// the rows it names.
 ///
 /// Throws a [StateError], and leaves [ours] as it was, when a side is not a
-/// sound SQLite file or the merged rows break a constraint.
+/// sound SQLite file, is of a newer schema, or the merged rows break a
+/// constraint.
 List<StudioConflict> mergeStudio({
   required String base,
   required String ours,
   required String theirs,
   bool inner = false,
 }) {
+  [base, ours, theirs]
+    ..forEach(_checkUp)
+    ..forEach(_bringUp);
   final db = sqlite3.open(ours, mode: OpenMode.readWrite);
   try {
     db
@@ -73,6 +90,57 @@ List<StudioConflict> mergeStudio({
     db.close();
   }
 }
+
+/// Throws a [StateError] when the file at [path] is no sound SQLite file
+/// or of a newer schema than this Presentor's, before any side changes.
+void _checkUp(String path) {
+  final db = sqlite3.open(path, mode: OpenMode.readOnly);
+  try {
+    final check = db.select("PRAGMA quick_check").first.values.first;
+    if (check != "ok") {
+      throw StateError("$path is not a sound SQLite file: $check");
+    }
+    final version = db.select("PRAGMA user_version").first.values.first;
+    if (version is int && version > StudioStore.schemaVersion) {
+      throw StateError(
+        "$path is of studio schema $version, newer than this Presentor's "
+        "${StudioStore.schemaVersion}: upgrade Presentor to merge it",
+      );
+    }
+  } on SqliteException catch (error) {
+    throw StateError("$error");
+  } finally {
+    db.close();
+  }
+}
+
+/// Brings the studio file at [path] to this Presentor's schema.
+void _bringUp(String path) {
+  final db = sqlite3.open(path, mode: OpenMode.readWrite);
+  try {
+    db
+      ..execute(
+        "PRAGMA busy_timeout = ${StudioStore.busyTimeout.inMilliseconds}",
+      )
+      ..select("PRAGMA journal_mode = DELETE");
+    StudioStore.bringUp(db, path: path);
+  } on StudioFileException catch (error) {
+    throw StateError(error.message);
+  } on SqliteException catch (error) {
+    throw StateError("$error");
+  } finally {
+    db.close();
+  }
+}
+
+/// The rows of one table on each side of a merge, by key, before the merge
+/// changed any, with the columns of the merged table.
+typedef _Sides = ({
+  _Table table,
+  Map<String, List<Object?>> base,
+  Map<String, List<Object?>> ours,
+  Map<String, List<Object?>> theirs,
+});
 
 /// One table as one side of a merge holds it.
 class _Table {
@@ -117,6 +185,7 @@ class _Merge {
   final Database db;
   final bool inner;
   final conflicts = <StudioConflict>[];
+  final _sides = <String, _Sides>{};
 
   void run() {
     final base = _tables(db, "base");
@@ -127,25 +196,114 @@ class _Merge {
       ...ours.keys,
       ...theirs.keys,
     }.toList()..sort()) {
-      if (name == StudioStore.conflictsTable) continue;
+      if (name == StudioTable.conflicts.name) continue;
       _table(name, base[name], ours[name], theirs[name]);
     }
     _others();
-    final versions = [
-      for (final side in ["main", "theirs"])
-        db.select("PRAGMA $side.user_version").first.values.first! as int,
-    ];
-    db.execute("PRAGMA main.user_version = ${versions.reduce(_max)}");
+    if (!inner) _links();
     if (inner || conflicts.isEmpty) return;
     db
-      ..execute("DROP TABLE IF EXISTS main.${StudioStore.conflictsTable}")
-      ..execute(StudioStore.conflictsSchema);
+      ..execute("DROP TABLE IF EXISTS main.${StudioTable.conflicts.name}")
+      ..execute(StudioTable.conflicts.schema);
     for (final conflict in conflicts) {
       StudioStore.putConflict(db, conflict);
     }
   }
 
-  static int _max(int a, int b) => a > b ? a : b;
+  /// Makes every row that no longer reads after the merge, with the rows
+  /// it names, a conflict on the whole row, in place of any conflict on
+  /// its values, and has the file hold ours of it and of the rows it names.
+  void _links() {
+    for (final problem in StudioStore.problemsIn(db)) {
+      final described = StudioTable.called(problem.table);
+      final sides = _sides[problem.table];
+      if (described == null || described.noun == null || sides == null) {
+        continue;
+      }
+      final key = jsonEncode(problem.key);
+      conflicts.removeWhere(
+        (conflict) =>
+            conflict.table == problem.table && jsonEncode(conflict.key) == key,
+      );
+      conflicts.add(
+        _conflict(sides.table, key, null, (
+          sides.base[key],
+          sides.ours[key],
+          sides.theirs[key],
+        )),
+      );
+      _holdOurs(sides, key);
+      final ours = sides.ours[key];
+      if (ours == null) continue;
+      for (final (target, named) in _named(described, sides.table, ours)) {
+        _holdOurs(target, named);
+      }
+    }
+    _keepNamed();
+  }
+
+  /// The rows, by table and key, that [row] of [table] names through a
+  /// column of [described] that references another table.
+  Iterable<(_Sides, String)> _named(
+    StudioTable described,
+    _Table table,
+    List<Object?> row,
+  ) sync* {
+    for (final column in described.columns) {
+      final target = _sides[column.references];
+      final at = table.names.indexOf(column.columnName);
+      if (target == null || at < 0) continue;
+      yield (target, jsonEncode([row[at]]));
+    }
+  }
+
+  /// Keeps in the merged file every row a side of a conflicting row names,
+  /// such as the sound of a clip one side removed, so a command that takes
+  /// that side finds it; the store drops it again once no clip plays it.
+  void _keepNamed() {
+    for (final conflict in conflicts) {
+      final described = StudioTable.called(conflict.table);
+      final sides = _sides[conflict.table];
+      if (described == null || sides == null) continue;
+      final key = jsonEncode(conflict.key);
+      for (final row in [sides.ours[key], sides.theirs[key]]) {
+        if (row == null) continue;
+        for (final (target, named) in _named(described, sides.table, row)) {
+          if (_holds(target.table, named)) continue;
+          final kept = target.ours[named] ?? target.theirs[named];
+          if (kept == null) continue;
+          _insertRow(target.table, kept);
+        }
+      }
+    }
+  }
+
+  bool _holds(_Table table, String key) => db
+      .select(
+        "SELECT 1 FROM main.${_quote(table.name)} "
+        "WHERE ${_where(table.keys, key)}",
+      )
+      .isNotEmpty;
+
+  /// Writes ours of the row [key] of the table of [sides] into the merged
+  /// file, or removes the row where ours has none.
+  void _holdOurs(_Sides sides, String key) {
+    final table = "main.${_quote(sides.table.name)}";
+    final ours = sides.ours[key];
+    db.execute("DELETE FROM $table WHERE ${_where(sides.table.keys, key)}");
+    if (ours == null) return;
+    _insertRow(sides.table, ours);
+  }
+
+  void _insertRow(_Table table, List<Object?> row) {
+    final columns = table.names;
+    db.execute(
+      "INSERT INTO main.${_quote(table.name)} "
+      "(${columns.map(_quote).join(", ")}) "
+      "VALUES (${List.filled(columns.length, "?").join(", ")})",
+      row,
+    );
+  }
 
   void _schemaConflict(String name, String base, String ours, String theirs) {
     conflicts.add(
@@ -229,6 +387,8 @@ class _Merge {
     final b = _read(db, "base", base, columns, fill);
     final o = _read(db, "main", merged, columns, fill);
     final t = _read(db, "theirs", theirs, columns, fill);
+    _sides[merged.name] = (table: merged, base: b, ours: o, theirs: t);
+    final facts = StudioTable.called(merged.name)?.facts ?? false;
     final table = "main.${_quote(merged.name)}";
     final list = columns.map(_quote).join(", ");
     final slots = List.filled(columns.length, "?").join(", ");
@@ -249,6 +409,7 @@ class _Merge {
         }
         continue;
       }
+      if (facts) continue;
       if (bv == null || ov == null || tv == null) {
         if (inner) {
           final values = jsonDecode(key) as List;
@@ -284,8 +445,7 @@ class _Merge {
 
   /// The conflict on [column] of the row [key] of [table], or on the whole
   /// row without a column, from its [rows] on each side (base, ours,
-  /// theirs): a setting of the settings table by its key and name, any
-  /// other by its table, row key and column, with each side's value, or
+  /// theirs), by its table, row key and column, with each side's value, or
   /// for a whole row its values by column.
   StudioConflict _conflict(
     _Table table,
@@ -295,18 +455,6 @@ class _Merge {
   ) {
     final values = (jsonDecode(key) as List).cast<Object?>();
     final names = table.names;
-    if (table.name == StudioStore.settingsTable &&
-        table.keys.join(",") == "key,setting") {
-      final at = names.indexOf(StudioConflict.valueColumn);
-      Object? value(List<Object?>? row) => row?[at];
-      return StudioConflict.setting(
-        "${values[0]}",
-        "${values[1]}",
-        base: value(rows.$1),
-        ours: value(rows.$2),
-        theirs: value(rows.$3),
-      );
-    }
     if (column != null) {
       final at = names.indexOf(column);
       return StudioConflict(
@@ -500,7 +648,7 @@ int runStudioMerge(
     return 2;
   }
   if (inner || conflicts.isEmpty) return 0;
-  stderr.write(studioConflictReport(_talkOf(path), path, conflicts));
+  stderr.write(conflicts.reportIn(_talkOf(path), path));
   return 1;
 }
 

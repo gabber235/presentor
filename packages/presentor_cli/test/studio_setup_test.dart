@@ -232,4 +232,69 @@ void main() {
       reason: "doctor should be content with plain git-lfs commands",
     );
   });
+
+  test(
+    "doctor names a worktree whose own hooks folder lacks the push hook",
+    () {
+      void git(List<String> arguments, {String? at}) {
+        final result = Process.runSync(
+          "git",
+          arguments,
+          workingDirectory: at ?? root.path,
+        );
+        if (result.exitCode != 0) fail("git $arguments: ${result.stderr}");
+      }
+
+      syncAudioLfs(root.path);
+      git(["add", "-A"]);
+      git([
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+      ]);
+      final worktree = p.join(root.path, "..", "${p.basename(root.path)}_wt");
+      addTearDown(() {
+        if (Directory(worktree).existsSync()) {
+          Directory(worktree).deleteSync(recursive: true);
+        }
+      });
+      git(["worktree", "add", "-q", worktree]);
+      final hooks = Directory(p.join(worktree, "hooks"))..createSync();
+      git(["config", "extensions.worktreeConfig", "true"]);
+      git(["config", "--worktree", "core.hooksPath", hooks.path], at: worktree);
+
+      expect(
+        audioLfsFinding(root.path).level,
+        DoctorLevel.ok,
+        reason: "the main checkout has its push hook",
+      );
+      expect(missingAudioLfs(worktree), [
+        "pre-push hook: git lfs pre-push",
+      ], reason: "the worktree's own hooks folder has no push hook");
+      expect(
+        audioLfsFinding(worktree).level,
+        DoctorLevel.problem,
+        reason: "doctor should report the missing hook in the worktree",
+      );
+
+      syncAudioLfs(worktree);
+
+      expect(
+        File(p.join(hooks.path, "pre-push")).readAsStringSync(),
+        contains("git lfs pre-push"),
+        reason: "the sync should write the hook into the worktree's folder",
+      );
+      expect(
+        audioLfsFinding(worktree).level,
+        DoctorLevel.ok,
+        reason: "doctor should be content once the worktree has its hook",
+      );
+    },
+  );
 }

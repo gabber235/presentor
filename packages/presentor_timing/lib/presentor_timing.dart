@@ -13,3 +13,4 @@ export "src/overrides.dart";
 export "src/script_key.dart";
 export "src/studio_clip.dart";
 export "src/studio_setting.dart";
+export "src/studio_table.dart";

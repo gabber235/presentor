@@ -2,34 +2,19 @@ import "dart:io";
 
 import "package:presentor/presentor.dart";
 
-/// What a film does with the clips of a talk: the [placed] ones it mixes,
-/// and those on a track it leaves out ([ClipTrack.filmed]), such as music.
-typedef FilmClips = ({List<PlacedClip> mixed, List<PlacedClip> leftOut});
-
 /// The clips of [clips] a film plays for [cues], the stages and beats the
 /// deck played and when, in the film ([placeClips]): a cue at or past
-/// [length], the film's end, or before its start plays nothing. Clips on a
-/// track a film does not mix are left out.
-FilmClips filmClips(
+/// [length], the film's end, or before its start plays nothing. Every
+/// track is mixed: voices and sounds with their cues, and music from the
+/// first cue of its key on, until it ends or the next music takes over.
+List<PlacedClip> filmClips(
   Iterable<StudioCue> cues,
   List<StudioClip> clips, {
   required Duration length,
-}) {
-  final placed = placeClips([
-    for (final cue in cues)
-      if (!cue.at.isNegative && cue.at < length) cue,
-  ], clips);
-  return (
-    mixed: [
-      for (final clip in placed)
-        if (clip.clip.track.filmed) clip,
-    ],
-    leftOut: [
-      for (final clip in placed)
-        if (!clip.clip.track.filmed) clip,
-    ],
-  );
-}
+}) => placeClips([
+  for (final cue in cues)
+    if (!cue.at.isNegative && cue.at < length) cue,
+], clips);
 
 /// A part of a sound the film could not play, since it starts before the
 /// film or ends after it.
@@ -38,7 +23,9 @@ typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
 /// with the audio files of [folder], the talk's folder, and writes the
 /// film with its audio in its place. Each sound plays from its trim, at
-/// its gain, placed on the sample of its start. The audio lasts as long as
+/// its gain, placed on the sample of its start, until its end
+/// ([PlacedClip.end]): a piece of music a later one took over fades out
+/// over [ClipTrack.handover] from where the later one starts. The audio lasts as long as
 /// the video: silence fills it, and a sound that starts before the film or
 /// ends after it is cut there, which the cuts returned say. The video
 /// stream is copied as it is.
@@ -74,7 +61,7 @@ Future<List<FilmCut>> mixFilm(
       trimIn -= start;
       start = Duration.zero;
     }
-    var trimOut = sound.clip.to;
+    var trimOut = sound.clip.from + (sound.end - sound.start);
     final over = start + (trimOut - trimIn) - length;
     if (over > Duration.zero) {
       cuts.add((sound: sound, cut: over, where: "end"));
@@ -82,11 +69,18 @@ Future<List<FilmCut>> mixFilm(
     }
     if (trimOut <= trimIn) continue;
     final delay = (start.inMicroseconds * rate / 1000000).round();
+    final fade = switch (sound.fadeAt) {
+      final at? =>
+        "afade=t=out:st=${_seconds(at < start ? Duration.zero : at - start)}:"
+            "d=${_seconds(ClipTrack.handover)},",
+      null => "",
+    };
     placed.add(
       "[$label]atrim=start=${_seconds(trimIn)}:end=${_seconds(trimOut)},"
       "asetpts=PTS-STARTPTS,aresample=$rate,"
       "aformat=sample_fmts=fltp:channel_layouts=stereo,"
-      "volume=${sound.clip.gain}dB,adelay=delays=${delay}S:all=1[p$index]",
+      "volume=${sound.clip.gain}dB,$fade"
+      "adelay=delays=${delay}S:all=1[p$index]",
     );
   }
   final split = [

@@ -129,9 +129,10 @@ void main() {
   });
 
   test("a deck plays its studio layer over its own overrides", () {
-    final studio = Overrides({
-      StudioSetting.hold.on("_Launch/liftoff"): 5.seconds,
-    });
+    final studio = StudioLayer(
+      Overrides({StudioSetting.hold.on("_Launch/liftoff"): 5.seconds}),
+      const [],
+    );
     final deck = Deck(
       title: "Launch",
       slides: const [_Launch()],
@@ -164,7 +165,7 @@ void main() {
       reason: "A copy keeps its studio layer",
     );
     expect(
-      deck.withStudio(Overrides.none).playedOverrides,
+      deck.withStudio(StudioLayer.none).playedOverrides,
       overrides,
       reason: "A new studio layer replaces the old one, never merges",
     );

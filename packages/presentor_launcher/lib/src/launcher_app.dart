@@ -30,10 +30,10 @@ class LauncherApp extends StatefulWidget {
   /// style. See [DeckPicker.talksFolder].
   final String? talksFolder;
 
-  /// The studio settings of each talk that has them live, such as from
-  /// its studio file ([followStudios]): a started talk plays them over its
-  /// own overrides, and plays again from where it is when they change.
-  final Map<Deck, ValueListenable<Overrides>> studio;
+  /// The studio layer of each talk that has one live, such as from its
+  /// studio file ([followStudios]): a started talk plays it over its own
+  /// overrides, and plays again from where it is when it changes.
+  final Map<Deck, ValueListenable<StudioLayer>> studio;
 
   @override
   State<LauncherApp> createState() => _LauncherAppState();

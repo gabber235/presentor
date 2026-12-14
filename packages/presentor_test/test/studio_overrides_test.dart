@@ -1,5 +1,6 @@
+import "dart:convert";
 import "dart:io";
-
+import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
@@ -28,6 +29,14 @@ class _Launch extends Slide {
   }
 }
 
+/// A sound named [name] that lasts [length], with a made up hash.
+StudioSound _sound(String name, Duration length) => StudioSound(
+  hash: sha256.convert(utf8.encode(name)).toString(),
+  name: name,
+  format: "wav",
+  length: length,
+);
+
 void main() {
   test("a missing studio file plays as the code says", () {
     expect(
@@ -55,7 +64,7 @@ void main() {
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
     final plain = await tester.take(deck, 0);
     final studio = await tester.take(
-      deck.withStudio(StudioStore.read(path, (store) => store.overrides)),
+      deck.withStudio(StudioStore.read(path, (store) => store.layer)),
       0,
     );
 
@@ -85,7 +94,7 @@ void main() {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: StudioSound(file: "audio/intro.wav", length: 4.seconds),
+      sound: _sound("intro", 4.seconds),
       offset: 500.ms,
       cutOut: 3.seconds,
     );
@@ -95,7 +104,7 @@ void main() {
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
 
     final voiced = await tester.take(
-      deck.withStudio(StudioStore.read(path, (store) => store.overrides)),
+      deck.withStudio(StudioStore.read(path, (store) => store.layer)),
       0,
     );
 
@@ -115,7 +124,7 @@ void main() {
     final folder = Directory.systemTemp.createTempSync("studio_voice_hold");
     addTearDown(() => folder.deleteSync(recursive: true));
     final path = "${folder.path}/${StudioStore.file}";
-    final sound = StudioSound(file: "audio/intro.wav", length: 4.seconds);
+    final sound = _sound("intro", 4.seconds);
     StudioStore.create(path)
       ..putClips(
         [StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: sound)],
@@ -126,7 +135,7 @@ void main() {
     final deck = Deck(title: "Launch", slides: const [_Launch()]);
 
     final held = await tester.take(
-      deck.withStudio(StudioStore.read(path, (store) => store.overrides)),
+      deck.withStudio(StudioStore.read(path, (store) => store.layer)),
       0,
     );
 

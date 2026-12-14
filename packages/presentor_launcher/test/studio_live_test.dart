@@ -1,6 +1,7 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:crypto/crypto.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -27,21 +28,50 @@ class _Slide extends Slide {
 
 const _deck = Deck(title: "Launch", slides: [_Slide()]);
 
+/// A sound named [name], with a made up hash.
+StudioSound _sound(String name) => StudioSound(
+  hash: sha256.convert(utf8.encode(name)).toString(),
+  name: name,
+  format: "wav",
+  length: 400.ms,
+);
+
 void main() {
-  test("a build's define gives each talk its studio settings", () {
-    final define = jsonEncode({
-      "intro": {
-        "Launch/intro": {"hold": 6000},
-        "Launch/intro/rise@top": {"at": 500, "volume": 0.5},
-      },
-    });
+  test("a build's define gives each talk its whole studio layer", () {
+    final tick = _sound("tick");
+    final layer = StudioLayer(
+      Overrides({StudioSetting.hold.on("Launch/intro"): 6.seconds}),
+      [
+        StudioClip(
+          id: "bed",
+          track: ClipTrack.music,
+          key: "Launch/intro",
+          sound: tick,
+          gain: -6,
+        ),
+      ],
+    );
+    final define = jsonEncode({"intro": layer.toJson()});
 
     expect(studioFromDefine(define), {
-      "intro": Overrides({
+      "intro": layer,
+    }, reason: "the settings and the clips should both reach the build");
+    final unknown = jsonEncode({
+      "intro": {
+        "settings": {
+          "Launch/intro": {"hold": 6000},
+          "Launch/intro/rise@top": {"at": 500, "volume": 0.5},
+        },
+      },
+    });
+    expect(
+      studioFromDefine(unknown)["intro"]!.settings,
+      Overrides({
         StudioSetting.hold.on("Launch/intro"): 6.seconds,
         StudioSetting.at.on("Launch/intro/rise@top"): 500.ms,
       }),
-    }, reason: "every known setting should become an override of its talk");
+      reason: "a setting this Presentor does not know should be left out",
+    );
     expect(
       studioFromDefine(""),
       isEmpty,
@@ -57,16 +87,22 @@ void main() {
     final live = followStudios(
       {"intro": path},
       start: {
-        "intro": Overrides({StudioSetting.hold.on("Launch/intro"): 1.seconds}),
+        "intro": StudioLayer(
+          Overrides({StudioSetting.hold.on("Launch/intro"): 1.seconds}),
+          const [],
+        ),
       },
     );
     final intro = live["intro"]!;
     expect(
-      intro.value.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
+      intro.value.settings.valueOf<Duration>(
+        StudioSetting.hold,
+        "Launch/intro",
+      ),
       1.seconds,
       reason: "the build's values should show until the file is read",
     );
-    await _until(() => intro.value == Overrides.none);
+    await _until(() => intro.value == StudioLayer.none);
 
     final store = StudioStore.create(path);
     addTearDown(store.close);
@@ -74,13 +110,49 @@ void main() {
     final committed = Stopwatch()..start();
     await _until(
       () =>
-          intro.value.valueOf<Duration>(StudioSetting.hold, "Launch/intro") ==
+          intro.value.settings.valueOf<Duration>(
+            StudioSetting.hold,
+            "Launch/intro",
+          ) ==
           6.seconds,
     );
     expect(
       committed.elapsed,
       lessThan(100.ms),
       reason: "a committed write should arrive within a few frames",
+    );
+  });
+
+  test("a gain changed on a sound clip arrives live", () async {
+    final folder = Directory.systemTemp.createTempSync("studio_live_gain");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = "${folder.path}/${StudioStore.file}";
+    final tick = _sound("tick");
+    final clip = StudioClip(
+      id: "tick",
+      track: ClipTrack.sound,
+      key: "Launch/intro",
+      sound: tick,
+    );
+    final store = StudioStore.create(path)..putClips([clip], sounds: [tick]);
+    addTearDown(store.close);
+
+    final intro = followStudios({"intro": path})["intro"]!;
+    await _until(() => intro.value.clips.length == 1);
+    store.putClips([clip.copyWith(gain: -6)]);
+    final committed = Stopwatch()..start();
+    await _until(() => intro.value.clips.single.gain == -6);
+
+    expect(
+      committed.elapsed,
+      lessThan(100.ms),
+      reason:
+          "a changed gain should arrive within a few frames, as a hold does",
+    );
+    expect(
+      intro.value.settings,
+      Overrides.none,
+      reason: "a gain is no setting: only the clip should change",
     );
   });
 
@@ -116,7 +188,10 @@ void main() {
       File(good).renameSync(path);
       await _until(
         () =>
-            intro.value.valueOf<Duration>(StudioSetting.hold, "Launch/intro") ==
+            intro.value.settings.valueOf<Duration>(
+              StudioSetting.hold,
+              "Launch/intro",
+            ) ==
             6.seconds,
       );
     },
@@ -129,7 +204,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final studio = ValueNotifier(
-      Overrides({StudioSetting.hold.on("Launch/intro"): 2.seconds}),
+      StudioLayer(
+        Overrides({StudioSetting.hold.on("Launch/intro"): 2.seconds}),
+        const [],
+      ),
     );
     addTearDown(studio.dispose);
     await tester.pumpWidget(
@@ -150,9 +228,10 @@ void main() {
       reason: "the deck should start with the studio's values",
     );
 
-    studio.value = Overrides({
-      StudioSetting.hold.on("Launch/intro"): 6.seconds,
-    });
+    studio.value = StudioLayer(
+      Overrides({StudioSetting.hold.on("Launch/intro"): 6.seconds}),
+      const [],
+    );
     await tester.pump();
 
     expect(

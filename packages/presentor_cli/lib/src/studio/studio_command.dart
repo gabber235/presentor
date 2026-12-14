@@ -129,17 +129,21 @@ int studioUnset(String db, List<(String, StudioSetting?)> cells) {
 const studioUsage = """
 presentor studio <command> [arguments]
 
-The settings a talk's studio file (talks/<talk>/studio.db) gives over its
-code, one row per key and setting: the hold of a stage, the length of a
-beat, the time (at) of a mark, the value of a knob. It also holds the
-talk's sounds, the audio files in talks/<talk>/audio (kept in Git LFS) with
-their measured length and where they sound, and its clips, which place a
-sound on a stage or beat. A voice is the one clip of its stage, keyed by
-it; a stage with a voice and no hold holds until the voice ends. The open
-launcher (presentor run) reads the file and plays a change within a frame;
-presentor deck reads it too, and films the voice and sound clips into the
-sound of deck film; presentor build carries its settings and the holds of
-voices into a built app or web page.
+The settings a talk's studio file (studio.db in the talk's folder) gives
+over its code, one row per key and setting: the hold of a stage, the
+length of a beat, the time (at) of a mark, the value of a knob. It also
+holds the talk's sounds, the audio files in the audio folder of the
+talk's folder (kept in Git LFS), each named by the sha256 of its bytes,
+with their measured length and where they sound, and its clips, which
+place a sound on a stage or beat. The same audio is the same sound on
+every branch, so a merge only ever conflicts on a clip. A voice is the one
+clip of its stage, keyed by it; a stage with a voice and no hold holds
+until the voice ends. Music starts once, the first time its key starts,
+and plays on across stages until it ends or the next music takes over.
+The open launcher (presentor run) reads the file and plays a change
+within a frame; presentor deck reads it too, and films the clips into the
+sound of deck film; presentor build carries the settings and clips into a
+built app or web page.
 
 For people and agents
   show <talk> [--json]          every stage, beat and mark with its start,
@@ -156,16 +160,18 @@ For people and agents
   unset <talk> <key>[:<setting>]...
                                 back to the values of the code: every
                                 setting of a key, or the one named
-  check <talk>                  studio settings and clips no play reaches
+  check <talk>                  studio settings and clips no play reaches,
+                                rows that do not read, audio that is gone
                                 and conflicts from a merge; exits non zero
                                 when there are any
 
 Clips and sounds
   clip add <talk> <key> <file> [track=voice|sound|music] [id=..]
            [offset=..] [gain=..] [in=..] [out=..]
-                                copies the audio into talks/<talk>/audio,
-                                measures it as a sound (its length, and
-                                where it sounds) and places it on a key. A
+                                copies the audio into the talk's audio
+                                folder, named by its sha256, measures it as
+                                a sound (its length, and where it sounds)
+                                and places it on a key. A
                                 voice (the default track) goes on a stage,
                                 keyed by it: a second voice on a stage
                                 replaces the first. A sound or music goes
@@ -177,24 +183,19 @@ Clips and sounds
                                 moves it from its key (-40ms, 0.2s), gain in
                                 dB (-6dB)
   clip set <talk> <id> <field>=<value> [<field>=<value>]... [<id> ...]
-                                changes clips: key, track, sound (a file of
-                                the talk's sounds), offset, gain, in, out;
+                                changes clips: key, track, sound (a sound of
+                                the talk, by hash or name), offset, gain,
+                                in, out;
                                 all are written at once or none. A voice's
                                 id is its stage
   clip put <talk> <id> track=.. key=.. sound=.. [<field>=<value>]...
                                 writes a whole clip, in place of the clip
-                                of that id, as a merge conflict prints it:
-                                of a sound the talk has, or of an audio
-                                file in the talk, which it measures
+                                of that id, as a merge conflict prints it;
+                                a sound by its hash whose audio is gone is
+                                brought back from git and measured
   clip rm <talk> <id>...        removes clips, and the conflicts a merge
                                 left on them (also of a clip already gone),
                                 then the sounds and audio no clip plays
-  sound <talk> <file> [--ours|--theirs]
-                                measures the audio file again and writes
-                                its sound, which moves every clip of it;
-                                with a side, first takes that side's audio
-                                from a git merge. A file that is gone
-                                removes its sound
 
 For merges
   resolve <talk> <table> <row key as JSON> [<column>]
@@ -275,8 +276,6 @@ Future<void> runStudio(
       await command.clipPut(rest[1], rest[2], rest.skip(3).toList());
     case ("clip", >= 3) when rest.first == "rm":
       await command.clipRm(rest[1], rest.skip(2).toList());
-    case ("sound", 2 || 3):
-      await command.sound(rest[0], rest[1], rest.elementAtOrNull(2));
     case ("resolve", 3 || 4):
       await command.resolve(rest[0], rest[1], rest[2], rest.elementAtOrNull(3));
     case ("help" || "-h" || "--help", _):
@@ -325,10 +324,7 @@ class _StudioCommand {
   /// commands that resolve it.
   List<(StudioConflict, ConflictCommands)> _conflicts(Talk talk) => [
     for (final conflict in talk.readStudio((store) => store.conflicts))
-      (
-        conflict,
-        studioConflictCommands(talk.id, p.relative(talk.studioFile), conflict),
-      ),
+      (conflict, conflict.commandsIn(talk.id, p.relative(talk.studioFile))),
   ];
 
   Future<void> show(List<String> arguments) async {
@@ -342,7 +338,7 @@ class _StudioCommand {
           ..._json(out),
           "conflicts": [
             for (final (conflict, commands) in conflicts)
-              conflictJson(conflict, commands),
+              conflict.toJsonWith(commands),
           ],
         }),
       );
@@ -351,7 +347,7 @@ class _StudioCommand {
     stdout.write(File(p.join(out.path, "report.txt")).readAsStringSync());
     if (conflicts.isEmpty) return;
     stdout.write(
-      "\n${studioConflictReport(talk.id, p.relative(talk.studioFile), [for (final (conflict, _) in conflicts) conflict])}",
+      "\n${[for (final (conflict, _) in conflicts) conflict].reportIn(talk.id, p.relative(talk.studioFile))}",
     );
   }
 
@@ -397,9 +393,18 @@ class _StudioCommand {
 
   Future<void> check(String id) async {
     final talk = await _talk(id);
-    final (count, clips) = talk.readStudio(
-      (store) => (store.settings.cells.length, store.clips.length),
+    final (count, clips, broken, sounds) = talk.readStudio(
+      (store) => (
+        store.settings.cells.length,
+        store.clips.length,
+        store.broken,
+        store.layer.sounds.values.toList(),
+      ),
     );
+    final gone = [
+      for (final sound in sounds)
+        if (!File(p.join(talk.package.path, sound.file)).existsSync()) sound,
+    ];
     final conflicts = _conflicts(talk);
     final out = await _timeline([id]);
     if (out == null) return;
@@ -410,12 +415,39 @@ class _StudioCommand {
         for (final key in keys) "$key:$setting",
     ];
     final silent = (json["unreachedClips"]! as List).cast<Map>();
-    if (lost.isEmpty && conflicts.isEmpty && silent.isEmpty) {
+    if (lost.isEmpty &&
+        conflicts.isEmpty &&
+        silent.isEmpty &&
+        broken.isEmpty &&
+        gone.isEmpty) {
       stdout.writeln(
         "ok: every one of the $count studio settings and $clips clips of $id "
-        "is reached, and no merge left a conflict.",
+        "is reached and reads, its audio is there, and no merge left a "
+        "conflict.",
       );
       return;
+    }
+    if (broken.isNotEmpty) {
+      stderr.writeln("These rows of $id do not read, so nothing plays them:");
+      for (final row in broken) {
+        final remove = StudioTable.called(row.table)?.removeWords(id, row.key);
+        stderr.writeln(
+          "  $row${remove == null ? "" : "\n    remove it: ${shellCommand(["presentor", "studio", ...remove])}"}",
+        );
+      }
+    }
+    if (gone.isNotEmpty) {
+      stderr
+        ..writeln("The audio of these sounds of $id is not in the talk:")
+        ..writeln(
+          [
+            for (final sound in gone) "  ${sound.name}: ${sound.file}",
+          ].join("\n"),
+        )
+        ..writeln(
+          "Bring it with git lfs pull, or write the clips that play it again "
+          "with presentor studio clip put, which takes it from git.",
+        );
     }
     if (silent.isNotEmpty) {
       stderr
@@ -443,9 +475,9 @@ class _StudioCommand {
     }
     if (conflicts.isNotEmpty) {
       stderr.write(
-        studioConflictReport(id, p.relative(talk.studioFile), [
+        [
           for (final (conflict, _) in conflicts) conflict,
-        ]),
+        ].reportIn(id, p.relative(talk.studioFile)),
       );
     }
     exitCode = 1;
@@ -462,22 +494,25 @@ extension on _StudioCommand {
   /// The studio file of [talk] opened to write, brought up to date first.
   StudioStore _writable(Talk talk) => StudioStore.create(talk.studioFile);
 
-  /// Deletes the audio of the sounds in [files] of [talk], which no clip
-  /// plays any more, and says so.
-  void _dropAudio(Talk talk, List<String> files) {
-    for (final file in files) {
-      final audio = File(p.join(talk.package.path, file));
-      if (!p.isWithin(audioFolder, file) || !audio.existsSync()) continue;
+  /// Deletes the audio of [sounds] of [talk], which no clip plays any
+  /// more, and says so.
+  void _dropAudio(Talk talk, List<StudioSound> sounds) {
+    for (final sound in sounds) {
+      final audio = File(p.join(talk.package.path, sound.file));
+      if (!audio.existsSync()) continue;
       audio.deleteSync();
-      stdout.writeln("Removed the audio $file, which no clip plays.");
+      stdout.writeln(
+        "Removed the audio of ${sound.name} (${sound.file}), which no clip "
+        "plays.",
+      );
     }
   }
 
   String _describe(StudioClip clip) =>
-      "${clip.track.name} clip ${clip.id} on ${clip.key}: ${clip.sound.file} "
+      "${clip.track.name} clip ${clip.id} on ${clip.key}: ${clip.sound.name} "
       "from ${clip.from.inMilliseconds}ms to ${clip.to.inMilliseconds}ms, "
       "${clip.offset.inMilliseconds}ms after its key, "
-      "${ClipField.gain.show(clip)}";
+      "${clip.show(ClipField.gain)}";
 
   Future<StudioKeys?> _keys(String id) async {
     final out = await _timeline([id]);
@@ -508,11 +543,14 @@ extension on _StudioCommand {
     );
     final StudioClip clip;
     try {
-      final file = audioTargetFor(folder, source.path);
-      final sound = measureSound(source, file);
+      final hash = source.sha256Hex;
+      final sound =
+          sounds[hash] ??
+          source.measured(name: p.basenameWithoutExtension(source.path));
       final clipId = addition.track.onePerKey
           ? addition.id
-          : addition.id ?? clipIdFor(sound.name, clips.keys);
+          : addition.id ??
+                clipIdFor(p.basenameWithoutExtension(source.path), clips.keys);
       if (!addition.track.onePerKey && clips.containsKey(clipId)) {
         throw FormatException(
           'The talk has a clip "$clipId" already; give this one its own id=',
@@ -532,12 +570,9 @@ extension on _StudioCommand {
     }
     final replaced = clips[clip.id];
     final store = _writable(talk);
-    final List<String> dropped;
+    final List<StudioSound> dropped;
     try {
-      dropped = store.putClips(
-        [clip],
-        sounds: [if (!sounds.containsKey(clip.sound.file)) clip.sound],
-      );
+      dropped = store.putClips([clip], sounds: [clip.sound]);
     } on Object {
       if (copied) target.deleteSync();
       rethrow;
@@ -546,7 +581,8 @@ extension on _StudioCommand {
     }
     stdout.writeln(
       "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
-      "${replaced == null ? "" : " (it played ${replaced.sound.file})"}.",
+      "${replaced == null ? "" : " (it played ${replaced.sound.name})"}, "
+      "audio ${clip.sound.file}.",
     );
     _dropAudio(talk, dropped);
   }
@@ -579,7 +615,7 @@ extension on _StudioCommand {
         }
         var clip = before;
         for (final MapEntry(key: field, value: text) in values.entries) {
-          clip = field.apply(clip, text, sounds: sounds);
+          clip = clip.withText(field, text, sounds: sounds);
         }
         if (clip.id != before.id) {
           removing.add(before.id);
@@ -608,7 +644,7 @@ extension on _StudioCommand {
       return;
     }
     final store = _writable(talk);
-    final List<String> dropped;
+    final List<StudioSound> dropped;
     try {
       dropped = store.putClips(
         changed.values,
@@ -623,7 +659,7 @@ extension on _StudioCommand {
     }
     for (final clip in changed.values) {
       stdout.writeln(
-        "Set ${[for (final field in fields[clip.id]!) "${field.word}=${field.show(clip)}"].join(" ")} "
+        "Set ${[for (final field in fields[clip.id]!) "${field.word}=${clip.show(field)}"].join(" ")} "
         "of the ${_describe(clip)}.",
       );
     }
@@ -638,22 +674,20 @@ extension on _StudioCommand {
     talk.upgradeStudio();
     final sounds = talk.readStudio((store) => store.sounds);
     final StudioClip clip;
+    final StudioSound? added;
     try {
-      clip = parseClipPut(clipId, words, {
-        ...sounds,
-        ..._unmeasured(talk, words, sounds),
-      });
+      added = _soundToPut(talk, soundOfPut(words), sounds);
+      final known = {...sounds};
+      if (added != null) known[added.hash] = added;
+      clip = parseClipPut(clipId, words, known);
     } on FormatException catch (error) {
       _refuse(error);
       return;
     }
     final store = _writable(talk);
-    final List<String> dropped;
+    final List<StudioSound> dropped;
     try {
-      dropped = store.putClips(
-        [clip],
-        sounds: [if (!sounds.containsKey(clip.sound.file)) clip.sound],
-      );
+      dropped = store.putClips([clip], sounds: [?added]);
     } on FormatException catch (error) {
       _refuse(error);
       return;
@@ -664,23 +698,47 @@ extension on _StudioCommand {
     _dropAudio(talk, dropped);
   }
 
-  /// The sound the `sound=` of [words] names, by its file, when the talk's file holds
-  /// none of that name but its audio file is in the talk, such as one a
-  /// merge took back from git: measured, as `clip add` does.
-  Map<String, StudioSound> _unmeasured(
+  /// The sound [named] by its hash that a clip put needs and the talk's
+  /// file does not hold, or whose audio is gone, such as after a merge took
+  /// the side that removed it: its audio brought back from git
+  /// ([restoreAudio]) and measured. Null when the talk has the sound and its
+  /// audio, or [named] is no hash.
+  ///
+  /// Throws a [FormatException] when no commit holds the audio, or the
+  /// audio found is not the one the hash names.
+  StudioSound? _soundToPut(
     Talk talk,
-    List<String> words,
+    String? named,
     Map<String, StudioSound> sounds,
   ) {
-    final named = [
-      for (final word in words)
-        if (word.startsWith("${ClipField.sound.word}="))
-          word.substring(ClipField.sound.word.length + 1),
-    ].lastOrNull;
-    if (named == null || sounds.containsKey(named)) return const {};
-    final audio = File(p.join(talk.package.path, named));
-    if (!audio.existsSync()) return const {};
-    return {named: measureSound(audio, named)};
+    if (named == null) return null;
+    final held = sounds[named];
+    if (held != null &&
+        File(p.join(talk.package.path, held.file)).existsSync()) {
+      return null;
+    }
+    if (held == null && sounds.values.any((sound) => sound.name == named)) {
+      return null;
+    }
+    final audio = restoreAudio(talk.package.path, named);
+    if (audio == null) {
+      throw FormatException(
+        "The talk has no sound $named, and no commit holds its audio "
+        "${StudioSound.folder}/$named.*",
+      );
+    }
+    stdout.writeln(
+      "Took the audio ${p.relative(audio.path, from: talk.package.path)} "
+      "back from git.",
+    );
+    final measured = audio.measured(name: held?.name ?? named.substring(0, 12));
+    if (measured.hash != named) {
+      throw FormatException(
+        "The audio ${audio.path} is not the sound $named: its sha256 is "
+        "${measured.hash}",
+      );
+    }
+    return held ?? measured;
   }
 
   Future<void> clipRm(String id, List<String> ids) async {
@@ -690,7 +748,7 @@ extension on _StudioCommand {
         {for (final clip in store.clips) clip.id},
         {
           for (final conflict in store.conflicts)
-            if (conflict.table == StudioStore.clipsTable)
+            if (conflict.table == StudioTable.clips.name)
               "${conflict.key.first}",
         },
       ),
@@ -709,7 +767,7 @@ extension on _StudioCommand {
       return;
     }
     final store = _writable(talk);
-    final List<String> dropped;
+    final List<StudioSound> dropped;
     try {
       dropped = store.removeClips(ids);
     } finally {
@@ -723,38 +781,6 @@ extension on _StudioCommand {
       );
     }
     _dropAudio(talk, dropped);
-  }
-
-  Future<void> sound(String id, String file, String? side) async {
-    final talk = await _talk(id);
-    if (side != null && side != "--ours" && side != "--theirs") {
-      _refuse(FormatException('"$side" is no side; give --ours or --theirs'));
-      return;
-    }
-    final audio = File(p.join(talk.package.path, file));
-    if (side != null) {
-      final taken = takeSide(audio.path, ours: side == "--ours");
-      if (taken != null) stdout.writeln(taken);
-    }
-    talk.upgradeStudio();
-    final store = _writable(talk);
-    try {
-      if (!audio.existsSync()) {
-        store.removeSounds([file]);
-        stdout.writeln("Removed the sound $file, whose audio is gone.");
-        return;
-      }
-      final sound = measureSound(audio, file);
-      store.putSounds([sound]);
-      stdout.writeln(
-        "Measured the sound $file: ${sound.length.inMilliseconds}ms, sounds "
-        "from ${sound.start.inMilliseconds}ms to ${sound.end.inMilliseconds}ms.",
-      );
-    } on FormatException catch (error) {
-      _refuse(error);
-    } finally {
-      store.close();
-    }
   }
 
   Future<void> resolve(

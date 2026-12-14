@@ -1,15 +1,36 @@
 import "dart:io";
 
+import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/studio/studio_keys.dart";
-import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// The folder of a talk that holds its audio, which Git LFS stores.
-const audioFolder = "audio";
-
-/// What ffprobe and ffmpeg measure of an audio file.
+/// What ffprobe and ffmpeg measure of an audio file, and the sha256 that
+/// names it.
 extension AudioProbe on File {
+  /// The sha256 of its bytes, in lowercase hex: the id of its sound
+  /// ([StudioSound.hash]), and the id Git LFS keeps it by.
+  String get sha256Hex => sha256.convert(readAsBytesSync()).toString();
+
+  /// The sound of this audio file, measured: its [sha256Hex], its length,
+  /// and where it sounds ([sounding]), called [name] and stored as a file of
+  /// its own extension.
+  ///
+  /// Throws a [FormatException] when ffprobe cannot read it.
+  StudioSound measured({required String name}) {
+    final length = audioLength;
+    final sounding = this.sounding(length);
+    final format = p.extension(path).replaceFirst(".", "").toLowerCase();
+    return StudioSound(
+      hash: sha256Hex,
+      name: name,
+      format: format.isEmpty ? "audio" : format,
+      length: length,
+      start: sounding?.start ?? Duration.zero,
+      end: sounding?.end,
+    );
+  }
+
   /// How long the audio is, from ffprobe.
   ///
   /// Throws a [FormatException] when ffprobe cannot read it as audio.
@@ -78,7 +99,7 @@ typedef ClipAddition = ({
 
 /// The fields `clip add` takes as options: the key and the sound come
 /// first, as words of their own.
-const _addFields = {
+const _addFields = <ClipField>{
   ClipField.offset,
   ClipField.gain,
   ClipField.cutIn,
@@ -158,12 +179,14 @@ List<(String, Map<ClipField, String>)> parseClipSet(List<String> words) {
   return (word.substring(0, at), word.substring(at + 1));
 }
 
-ClipField _field(String name) =>
-    ClipField.named(name) ??
-    (throw FormatException('No clip value is called "$name"; ${_fields()}'));
+ClipField _field(String name) => switch (StudioTable.clips.named(name)) {
+  final field? when !field.isKey => field,
+  _ => throw FormatException('No clip value is called "$name"; ${_fields()}'),
+};
 
 String _fields() =>
-    "a clip takes ${ClipField.values.map((field) => "${field.word}=").join(", ")}";
+    "a clip takes ${[for (final field in ClipField.values)
+      if (!field.isKey) "${field.word}="].join(", ")}";
 
 String _fieldsOf(String id) => 'Name what to set of "$id"; ${_fields()}';
 
@@ -185,21 +208,6 @@ void checkClipKey(StudioKeys keys, StudioClip clip) {
   );
 }
 
-/// The sound of the audio file [source], measured, stored as [file] in the
-/// talk: its length, and where it sounds ([AudioProbe.sounding]).
-///
-/// Throws a [FormatException] when ffprobe cannot read it.
-StudioSound measureSound(File source, String file) {
-  final length = source.audioLength;
-  final sounding = source.sounding(length);
-  return StudioSound(
-    file: file,
-    length: length,
-    start: sounding?.start ?? Duration.zero,
-    end: sounding?.end,
-  );
-}
-
 /// The clip [addition] makes of [sound], under [id] for a clip that is not
 /// one per key: its options applied.
 ///
@@ -217,10 +225,18 @@ StudioClip clipOf(
     sound: sound,
   );
   for (final MapEntry(key: field, value: text) in addition.fields.entries) {
-    clip = field.apply(clip, text, sounds: {sound.file: sound});
+    clip = clip.withText(field, text, sounds: {sound.hash: sound});
   }
   return clip;
 }
+
+/// The `sound=` [words] name, as `presentor studio clip put` takes them,
+/// or null.
+String? soundOfPut(List<String> words) => [
+  for (final word in words)
+    if (word.startsWith("${ClipField.sound.word}="))
+      word.substring(ClipField.sound.word.length + 1),
+].lastOrNull;
 
 /// The clip `presentor studio clip put` writes: [id] with every value
 /// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track, key
@@ -246,10 +262,10 @@ StudioClip parseClipPut(
     id: id,
     track: track,
     key: needed(ClipField.key),
-    sound: soundNamed(needed(ClipField.sound), sounds),
+    sound: sounds.named(needed(ClipField.sound)),
   );
   for (final MapEntry(key: field, value: text) in fields.entries) {
-    clip = field.apply(clip, text, sounds: sounds);
+    clip = clip.withText(field, text, sounds: sounds);
   }
   return clip;
 }
@@ -268,65 +284,62 @@ String clipIdFor(String file, Iterable<String> taken) {
   }
 }
 
-/// Where the audio [source] goes in the audio folder of the talk at
-/// [talk]: under its own name, or a numbered one when another file has
-/// that name. The path is relative to the talk.
-String audioTargetFor(String talk, String source) {
-  final name = p.basename(source);
-  final folder = p.join(talk, audioFolder);
-  String relative(String file) => p.join(audioFolder, file);
-  final target = File(p.join(folder, name));
-  if (!target.existsSync() ||
-      p.equals(target.absolute.path, File(source).absolute.path) ||
-      _same(target, File(source))) {
-    return relative(name);
-  }
-  final stem = p.basenameWithoutExtension(name);
-  final extension = p.extension(name);
-  for (var count = 2; ; count++) {
-    final other = "${stem}_$count$extension";
-    final file = File(p.join(folder, other));
-    if (!file.existsSync() || _same(file, File(source))) return relative(other);
-  }
-}
-
-bool _same(File a, File b) {
-  if (a.lengthSync() != b.lengthSync()) return false;
-  final left = a.readAsBytesSync();
-  final right = b.readAsBytesSync();
-  for (var index = 0; index < left.length; index++) {
-    if (left[index] != right[index]) return false;
-  }
-  return true;
-}
-
-/// Takes our or their side of the audio file at [path] in a git merge that
-/// left it in conflict: that side's file, or no file when that side has
-/// none, staged. Returns what it did, or null when git holds no conflict on
+/// Brings back the audio of the sound [hash] into the talk at [talk], its
+/// folder, from the git history of its repository, when the file is gone,
+/// such as after a merge that took the side that removed it. Since a
+/// sound's file is named by its hash, any commit that holds a file of that
+/// name holds that audio: the commit that is being merged, rebased or
+/// picked, or any branch. Returns the file, or null when no commit holds
 /// it.
-String? takeSide(String path, {required bool ours}) {
-  var folder = p.dirname(p.absolute(path));
-  while (!Directory(folder).existsSync()) {
-    folder = p.dirname(folder);
+File? restoreAudio(String talk, String hash) {
+  final folder = Directory(talk);
+  if (folder.existsSync()) {
+    for (final file in Directory(
+      p.join(talk, StudioSound.folder),
+    ).listSyncOrEmpty()) {
+      if (p.basenameWithoutExtension(file.path) == hash) return File(file.path);
+    }
   }
   ProcessResult git(List<String> arguments) =>
-      Process.runSync("git", arguments, workingDirectory: folder);
-  final listed = git(["ls-files", "-u", "--", path]);
-  final stages = {
-    for (final line in "${listed.stdout}".split("\n"))
-      if (line.split(RegExp(r"\s+")) case [_, _, final stage, ...])
-        int.tryParse(stage),
-  };
-  if (listed.exitCode != 0 || stages.isEmpty) return null;
-  final name = ours ? "ours" : "theirs";
-  if (!stages.contains(ours ? 2 : 3)) {
-    git(["rm", "-q", "--", path]);
-    return "Took $name of ${p.basename(path)}: it has no such file.";
+      Process.runSync("git", arguments, workingDirectory: talk);
+  final heads = [
+    "HEAD",
+    for (final head in [
+      "MERGE_HEAD",
+      "REBASE_HEAD",
+      "CHERRY_PICK_HEAD",
+      "REVERT_HEAD",
+      "ORIG_HEAD",
+    ])
+      if (git(["rev-parse", "-q", "--verify", head]).exitCode == 0) head,
+  ];
+  final listed = git([
+    "log",
+    "--format=commit %H",
+    "--name-only",
+    "--all",
+    ...heads,
+    "--",
+    ":(glob)${StudioSound.folder}/$hash.*",
+  ]);
+  if (listed.exitCode != 0) return null;
+  String? commit;
+  for (final line in "${listed.stdout}".split("\n")) {
+    if (line.startsWith("commit ")) {
+      commit = line.substring("commit ".length);
+      continue;
+    }
+    if (line.trim().isEmpty || commit == null) continue;
+    if (git(["cat-file", "-e", "$commit:$line"]).exitCode != 0) continue;
+    final taken = git(["checkout", commit, "--", ":/$line"]);
+    if (taken.exitCode != 0) continue;
+    final root = "${git(["rev-parse", "--show-toplevel"]).stdout}".trim();
+    return File(p.join(root, line));
   }
-  final taken = git(["checkout", "--$name", "--", path]);
-  if (taken.exitCode != 0) {
-    throw FormatException("git could not take $name of $path: ${taken.stderr}");
-  }
-  git(["add", "--", path]);
-  return "Took $name of ${p.basename(path)} from the merge.";
+  return null;
+}
+
+extension on Directory {
+  List<FileSystemEntity> listSyncOrEmpty() =>
+      existsSync() ? listSync() : const [];
 }

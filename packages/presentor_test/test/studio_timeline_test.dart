@@ -1,3 +1,5 @@
+import "dart:convert";
+import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
@@ -50,6 +52,14 @@ final _slides = <Slide>[
   const _Still(),
 ];
 
+/// A sound named [name] that lasts [length], with a made up hash.
+StudioSound _sound(String name, Duration length) => StudioSound(
+  hash: sha256.convert(utf8.encode(name)).toString(),
+  name: name,
+  format: "wav",
+  length: length,
+);
+
 void main() {
   setUp(Playthrough.forgetShared);
 
@@ -58,14 +68,14 @@ void main() {
       title: "Launch",
       slides: _slides,
       overrides: code,
-    ).withStudio(studio);
+    ).withStudio(StudioLayer(studio, const []));
     return StudioTimeline.of(
       Playthrough(
         deck.slides,
         overrides: deck.playedOverrides,
         pacing: StagePacing.afterRest(1.seconds),
       ),
-      studio: StudioLayer(deck.studio, const []),
+      studio: deck.studio!,
     );
   }
 
@@ -168,21 +178,21 @@ void main() {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: StudioSound(file: "audio/intro.wav", length: 3.seconds),
+      sound: _sound("intro", 3.seconds),
       offset: 200.ms,
     );
     final whoosh = StudioClip(
       id: "whoosh",
       track: ClipTrack.sound,
       key: "Launch/intro/rise",
-      sound: StudioSound(file: "audio/whoosh.wav", length: 400.ms),
+      sound: _sound("whoosh", 400.ms),
       gain: -6,
     );
     final lost = StudioClip(
       id: "lost",
       track: ClipTrack.sound,
       key: "Launch/outro",
-      sound: StudioSound(file: "audio/lost.wav", length: 400.ms),
+      sound: _sound("lost", 400.ms),
     );
     final misplaced = voice.copyWith(key: "Launch/intro/rise");
     final studio = StudioLayer(Overrides.none, [
@@ -191,10 +201,7 @@ void main() {
       lost,
       misplaced,
     ]);
-    final deck = Deck(
-      title: "Launch",
-      slides: _slides,
-    ).withStudio(studio.overrides);
+    final deck = Deck(title: "Launch", slides: _slides).withStudio(studio);
     final timeline = StudioTimeline.of(
       Playthrough(
         deck.slides,

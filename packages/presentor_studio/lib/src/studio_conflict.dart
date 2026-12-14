@@ -29,7 +29,8 @@ enum ConflictShape {
 /// [column], and holds the values of each side as the file stores them:
 /// a cell's value, a row's values by column, or a schema's SQL. Each table
 /// that knows its rows resolves its own conflicts, such as the settings
-/// with `presentor studio set`.
+/// with `presentor studio set`, and says how one reads
+/// ([StudioConflictView]), from its description ([StudioTable]).
 @immutable
 class StudioConflict {
   /// Creates the conflict on [column] of the row [key] of [table], with the
@@ -55,29 +56,19 @@ class StudioConflict {
        key = const [],
        column = schemaColumn;
 
-  /// The conflict on a setting of a key ([StudioCell]), with the value of
-  /// each side as the settings table stores it ([StudioValue.store]).
-  StudioConflict.setting(
-    String key,
-    String setting, {
-    required this.base,
-    required this.ours,
-    required this.theirs,
-  }) : table = settingsTable,
-       key = [key, setting],
-       column = valueColumn;
-
   /// The conflict a row of the conflicts table stores ([toRow]).
   factory StudioConflict.ofRow(Map<String, Object?> row) {
-    final table = row["table_name"]! as String;
-    final key = (jsonDecode(row["row_key"]! as String) as List).cast<Object?>();
-    final column = row["column_name"]! as String;
+    final table = row[ConflictField.table.columnName]! as String;
+    final key =
+        (jsonDecode(row[ConflictField.row.columnName]! as String) as List)
+            .cast<Object?>();
+    final column = row[ConflictField.column.columnName]! as String;
     if (column == schemaColumn) {
       return StudioConflict.schema(
         table,
-        base: "${row["base"] ?? absent}",
-        ours: "${row["ours"] ?? absent}",
-        theirs: "${row["theirs"] ?? absent}",
+        base: "${row[ConflictField.base.columnName] ?? absent}",
+        ours: "${row[ConflictField.ours.columnName] ?? absent}",
+        theirs: "${row[ConflictField.theirs.columnName] ?? absent}",
       );
     }
     Object? side(Object? stored) => column.isEmpty && stored is String
@@ -87,18 +78,11 @@ class StudioConflict {
       table: table,
       key: key,
       column: column.isEmpty ? null : column,
-      base: side(row["base"]),
-      ours: side(row["ours"]),
-      theirs: side(row["theirs"]),
+      base: side(row[ConflictField.base.columnName]),
+      ours: side(row[ConflictField.ours.columnName]),
+      theirs: side(row[ConflictField.theirs.columnName]),
     );
   }
-
-  /// The name of the settings table, whose conflicts are on a setting of a
-  /// key.
-  static const settingsTable = "settings";
-
-  /// The column of the settings table that holds a setting's value.
-  static const valueColumn = "value";
 
   /// The column of a conflict on a schema.
   static const schemaColumn = "(schema)";
@@ -132,15 +116,6 @@ class StudioConflict {
     _ => ConflictShape.cell,
   };
 
-  /// The setting and its key a conflict of the settings table is on, or
-  /// null for any other.
-  ({String key, String setting})? get setting {
-    if (table != settingsTable || key.length != 2) return null;
-    final [cellKey, name] = key;
-    if (cellKey is! String || name is! String) return null;
-    return (key: cellKey, setting: name);
-  }
-
   /// The row of the conflicts table that stores it, by column: its row key
   /// as JSON, its column (empty for a row), and a row's values as JSON.
   Map<String, Object?> toRow() {
@@ -150,12 +125,12 @@ class StudioConflict {
               : jsonEncode(_jsonable(value))
         : value;
     return {
-      "table_name": table,
-      "row_key": jsonEncode(_jsonable(key)),
-      "column_name": column ?? "",
-      "base": stored(base),
-      "ours": stored(ours),
-      "theirs": stored(theirs),
+      ConflictField.table.columnName: table,
+      ConflictField.row.columnName: jsonEncode(_jsonable(key)),
+      ConflictField.column.columnName: column ?? "",
+      ConflictField.base.columnName: stored(base),
+      ConflictField.ours.columnName: stored(ours),
+      ConflictField.theirs.columnName: stored(theirs),
     };
   }
 
@@ -205,4 +180,36 @@ class StudioConflict {
   String toString() =>
       "StudioConflict($table $key ${column ?? "(row)"}: base "
       "$base, ours $ours, theirs $theirs)";
+}
+
+/// How a [StudioConflict] reads to people, from the description of the
+/// table it is on ([StudioTable]).
+extension StudioConflictView on StudioConflict {
+  /// The description of the table it is on, or null for a schema or a
+  /// table no description has.
+  StudioTable? get described =>
+      shape == ConflictShape.schema ? null : StudioTable.called(table);
+
+  /// What it is on, such as `Launch/intro  hold` or `clips tick  gain`.
+  String get label => switch (described) {
+    _ when shape == ConflictShape.schema => "$table  schema",
+    final table? => table.label(key, column),
+    null => "$table ${key.join(" ")}${column == null ? "" : "  $column"}",
+  };
+
+  /// [side], one of its values, as people read it: a value as it is
+  /// written, a row as the words that write it, or what the file stores;
+  /// [StudioConflict.absent] where the side has none.
+  String show(Object? side) {
+    if (side == null) return StudioConflict.absent;
+    if (described?.showSide(key, column, side) case final shown?) {
+      return shown;
+    }
+    return switch (side) {
+      final Map<String, Object?> row => [
+        for (final MapEntry(:key, :value) in row.entries) "$key=$value",
+      ].join(" "),
+      _ => "$side",
+    };
+  }
 }
