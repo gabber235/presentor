@@ -59,11 +59,13 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Framework tests
         run: flutter test --total-shards 2 --shard-index $(( ${{ matrix.shard }} - 1 ))
-      - name: Launcher package and command line tests
+      - name: Launcher, command line, timing and studio package tests
         if: matrix.shard == 2
         run: |
           (cd packages/presentor_launcher && flutter test)
           (cd packages/presentor_cli && dart test)
+          (cd packages/presentor_timing && dart test)
+          (cd packages/presentor_studio && dart test)
 
   publish:
     name: publish dry run
@@ -74,7 +76,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Every package passes pub's checks
         run: |
-          for dir in . packages/presentor_cli packages/presentor_launcher packages/presentor_test; do
+          for dir in . packages/presentor_cli packages/presentor_launcher packages/presentor_studio packages/presentor_test packages/presentor_timing; do
             echo "::group::$dir"
             (cd "$dir" && dart pub publish --dry-run)
             echo "::endgroup::"
