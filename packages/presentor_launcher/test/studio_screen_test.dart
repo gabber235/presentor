@@ -16,8 +16,8 @@ import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_session_io.dart";
-import "package:presentor_launcher/src/studio/studio_session_none.dart" as none;
 import "package:presentor_launcher/src/studio_live_io.dart";
+import "package:presentor_launcher/src/studio_live_none.dart" as none;
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 
@@ -102,6 +102,9 @@ class _Recorder implements StudioRecorder {
   Completer<void>? stopping;
   Exception? failure;
 
+  /// When set, letting go of the microphone fails with it.
+  Exception? disposeFailure;
+
   @override
   Future<bool> start(String path) async {
     starts++;
@@ -136,6 +139,7 @@ class _Recorder implements StudioRecorder {
   Future<void> dispose() async {
     events.add("dispose");
     recording = null;
+    if (disposeFailure case final failure?) throw failure;
   }
 }
 
@@ -177,7 +181,7 @@ class _HeldFile implements StudioFile {
   void apply(StudioChange change) => _file.apply(change);
 
   @override
-  StudioSound measure(String path, {required String name}) =>
+  Future<StudioSound> measure(String path, {required String name}) =>
       _file.measure(path, name: name);
 
   @override
@@ -247,7 +251,7 @@ class _Talk {
   /// with the talk's audio and recorder.
   StudioSession session() {
     sessions++;
-    final writer = files.followed["launch"]!.writer!();
+    final writer = files.writerOf("launch");
     return StudioSession(
       file: held = _HeldFile(writer),
       audio: audio,
@@ -351,14 +355,15 @@ void main() {
       reason: "a built app has no studio session, so no studio opens",
     );
     expect(
-      none.studioSessionOf(talk.folder, talk.files.followed["launch"]!.writer),
-      isNull,
-      reason: "the web never opens a session that writes",
+      none.followStudios({"launch": talk.db}),
+      isEmpty,
+      reason:
+          "the web follows no file, so it never opens a session that writes",
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final phone = studioSessionOf(
       talk.folder,
-      talk.files.followed["launch"]!.writer,
+      () => talk.files.writerOf("launch"),
     );
     debugDefaultTargetPlatformOverride = null;
     expect(
@@ -1511,6 +1516,64 @@ void main() {
       voices,
       1,
       reason: "the take should be the stage's voice before the app quits",
+    );
+  });
+
+  testWidgets("a session whose microphone fails to let go still closes", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    talk.recorder.disposeFailure = Exception("the microphone is gone");
+    await _open(tester, talk);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.runAsync(() => Future<void>.delayed(10.ms));
+    await tester.pump();
+
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "a part that fails to let go should not fail the app",
+    );
+    expect(
+      talk.files.writers,
+      0,
+      reason: "the file should be let go even when the microphone was not",
+    );
+    AppExitResponse? response;
+    await tester.runAsync(() async {
+      response = await tester.binding.handleRequestAppExit();
+    });
+    expect(
+      response,
+      AppExitResponse.exit,
+      reason: "the app should still quit after a studio that failed to close",
+    );
+  });
+
+  testWidgets("quitting while a session fails to let go still quits", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    talk.recorder.disposeFailure = Exception("the microphone is gone");
+    await _open(tester, talk);
+
+    AppExitResponse? response;
+    await tester.runAsync(() async {
+      response = await tester.binding.handleRequestAppExit();
+    });
+
+    expect(
+      response,
+      AppExitResponse.exit,
+      reason: "the app should quit even when the open studio fails to end",
+    );
+    expect(
+      talk.files.writers,
+      0,
+      reason: "the file should be let go even when the microphone was not",
     );
   });
 

@@ -3,7 +3,7 @@ import "dart:async";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
-/// What the launcher knows of one talk's studio file: its layer, [live],
+/// One talk's studio file as the launcher follows it: its layer, [live],
 /// and how to open the session that writes it ([openSession]), when the
 /// launcher may.
 @immutable
@@ -22,21 +22,6 @@ class TalkStudio {
   /// once it closed, after a take being recorded is kept. Null where the
   /// launcher may not write, such as in a built app or on the web.
   final StudioSession Function()? openSession;
-}
-
-/// One talk's studio file as the launcher follows it: [live], what it
-/// holds, and [writer], which opens a writer of it for a studio session,
-/// or null where nothing writes it, such as on the web.
-@immutable
-class FollowedStudio {
-  /// The file of a talk that holds [live], written through [writer].
-  const FollowedStudio(this.live, {this.writer});
-
-  /// The layer the file holds, changed live.
-  final ValueListenable<StudioLayer> live;
-
-  /// Opens a writer of the file for one studio session.
-  final StudioFile Function()? writer;
 }
 
 /// What the launcher's studio needs to write one talk: the file it writes,
@@ -65,11 +50,18 @@ class StudioSession {
 
   /// Lets go of the audio device, the microphone, every loaded sound and
   /// the file; the studio does so only once a take being recorded was
-  /// kept and its edits were written.
+  /// kept and its edits were written. Each is let go even when letting go
+  /// of one before it failed, and a failure is thrown once all were.
   Future<void> dispose() async {
-    await audio.dispose();
-    await recorder.dispose();
-    await file.close();
+    try {
+      await audio.dispose();
+    } finally {
+      try {
+        await recorder.dispose();
+      } finally {
+        await file.close();
+      }
+    }
   }
 }
 
@@ -94,8 +86,11 @@ abstract interface class StudioFile {
   /// what it did comes on [events].
   void apply(StudioChange change);
 
-  /// The sound of the WAV file at [path], measured, called [name].
-  StudioSound measure(String path, {required String name});
+  /// The sound of the WAV file at [path], measured away from the UI
+  /// thread, called [name].
+  ///
+  /// Throws a [FormatException] when the file is no WAV it can read.
+  Future<StudioSound> measure(String path, {required String name});
 
   /// A fresh path in the talk's folder to record a take into.
   String takePath();

@@ -724,14 +724,17 @@ and plays, and shows its waveform, once its file is there.
 
 R records a voice take on the selected stage with the microphone (the
 launcher's macOS runner asks for it with the reason in its `Info.plist`).
-The take is a WAV, measured in Dart, added as a sound by its content into
+The take is a WAV, measured in Dart by the file's owner in the background
+isolate (a minute of take is about a tenth of a second of work, kept off
+the frames), added as a sound by its content into
 the talk's `audio` folder, as `clip add` does, and placed as the stage's
 voice; a stage that has a voice asks before the take replaces it, and
 undo brings the old voice back (its sound stays until a prune). Closing
 the studio while it records (S, its button, leaving the talk, quitting the
 app, or the app going away) keeps the take as the stage's voice and turns the microphone
 off; the studio opens its audio and microphone on S and lets go of them
-only after that. A take that cannot be written, such as while a checkout
+only after that, each even when another fails to (the failure goes to the
+log, and the studio still closes and the app still quits). A take that cannot be written, such as while a checkout
 replaces `studio.db`, stays in the talk's `build/studio_takes`, and the
 top bar says where and the `clip add` command that adds it. A recorder
 that does not start says why in the top bar.

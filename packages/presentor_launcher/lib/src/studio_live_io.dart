@@ -6,6 +6,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/studio_session_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
 /// Follows and writes the studio file of each talk in [files], by talk id,
@@ -13,17 +14,18 @@ import "package:presentor_studio/presentor_studio.dart";
 /// processes write, such as `presentor studio set` or a git checkout, and
 /// writes what the studio edits, in one order.
 ///
-/// Each talk's [FollowedStudio.live] is the layer its file holds (its
+/// Each talk's [TalkStudio.live] is the layer its file holds (its
 /// settings and clips, so a changed gain of a clip arrives as well as a
 /// changed hold), changed within a frame of another process writing or
-/// replacing the file. Its [FollowedStudio.writer] opens a writer for a
-/// studio session: its edits go to the same store, and what they did comes
-/// back in the order of everything that happened to the file
-/// ([StudioFile.events]), so the studio never takes its own edit for
+/// replacing the file. Its [TalkStudio.openSession] opens a studio session
+/// ([studioSessionOf]) whose file writes to the same store, and what its
+/// edits did comes back in the order of everything that happened to the
+/// file ([StudioFile.events]), so the studio never takes its own edit for
 /// another process's change, and no version of the file is needed.
 ///
 /// The stores live in one background isolate, so a read or a write that
-/// waits for another writer's lock never stalls a frame; with [background]
+/// waits for another writer's lock, or a long take being measured, never
+/// stalls a frame; with [background]
 /// false they live on this isolate instead, for tests, which also [look]
 /// by hand. Until a file's first read arrives, a talk shows its value in
 /// [start], such as the layer its build carries. A talk without a file
@@ -31,7 +33,7 @@ import "package:presentor_studio/presentor_studio.dart";
 /// of a session makes it, or brings an older one up to date. A file the
 /// store cannot read, such as one of a newer schema, is told once in the
 /// log with its fix, and opened again only once it changes.
-Map<String, FollowedStudio> followStudios(
+Map<String, TalkStudio> followStudios(
   Map<String, String> files, {
   Map<String, StudioLayer> start = const {},
 }) => StudioFiles(files, start: start).followed;
@@ -79,19 +81,37 @@ class StudioFiles {
   final Map<String, String> _files;
   final Map<String, ValueNotifier<StudioLayer>> _live;
   final _writers = <int, _Writer>{};
-  final _waiting = <Object>[];
-  void Function(Object message)? _post;
+  final _waiting = <_ToOwner>[];
+  void Function(_ToOwner message)? _post;
   _Owner? _owner;
   ReceivePort? _port;
   Isolate? _isolate;
   Timer? _timer;
   int _made = 0;
 
-  /// Every talk's file, followed.
-  Map<String, FollowedStudio> get followed => {
+  /// Every talk's file, followed, with the studio session that writes it
+  /// where the launcher may write ([studioSessionOf]).
+  Map<String, TalkStudio> get followed => {
     for (final MapEntry(key: id, value: live) in _live.entries)
-      id: FollowedStudio(live, writer: () => _open(id)),
+      id: TalkStudio(
+        live,
+        openSession: studioSessionOf(_folderOf(id), () => writerOf(id)),
+      ),
   };
+
+  /// Opens a writer of the file of [id] for one studio session.
+  StudioFile writerOf(String id) {
+    final number = _made++;
+    return _writers[number] = _Writer(
+      _folderOf(id),
+      talk: id,
+      number: number,
+      send: _send,
+      closed: () => _writers.remove(number),
+    );
+  }
+
+  String _folderOf(String id) => File(_files[id]!).parent.path;
 
   /// How many writers of the files are open, for tests.
   @visibleForTesting
@@ -113,18 +133,7 @@ class StudioFiles {
     }
   }
 
-  StudioFile _open(String id) {
-    final number = _made++;
-    return _writers[number] = _Writer(
-      File(_files[id]!).parent.path,
-      send: (change, folder) => _send(("apply", id, number, change, folder)),
-      closed: () => _writers.remove(number),
-      talk: id,
-      number: number,
-    );
-  }
-
-  void _send(Object message) {
+  void _send(_ToOwner message) {
     final post = _post;
     if (post == null) {
       _waiting.add(message);
@@ -140,24 +149,24 @@ class StudioFiles {
         _waiting
           ..forEach(port.send)
           ..clear();
-      case ("read", final String id, final StudioLayer layer):
+      case _Happened(:final id, by: null, event: StudioFileRead(:final layer)):
         _show(id, layer);
         for (final writer in _writersOf(id)) {
           writer.tell(StudioFileRead(layer));
         }
-      case ("wrote", final String id, final int by, final AppliedChange done):
-        _show(id, done.layer);
+      case _Happened(:final id, :final by?, event: final StudioFileWrote wrote):
+        _show(id, wrote.applied.layer);
         for (final writer in _writersOf(id)) {
           writer.tell(
-            writer.number == by
-                ? StudioFileWrote(done)
-                : StudioFileRead(done.layer),
+            writer.number == by ? wrote : StudioFileRead(wrote.applied.layer),
           );
         }
-      case ("failed", final String _, final int by, final String reason):
-        _writers[by]?.tell(StudioFileFailed(reason));
-      case ("error", final String id, final String error):
+      case _Happened(:final by?, :final event):
+        _writers[by]?.tell(event);
+      case _Broken(:final id, :final error):
         debugPrint("studio: $id: $error");
+      case _Measured(:final by, :final asked, :final sound, :final failure):
+        _writers[by]?.measured(asked, sound: sound, failure: failure);
     }
   }
 
@@ -187,7 +196,7 @@ void _run((SendPort, Map<String, String>, Duration) job) {
   final port = ReceivePort();
   out.send(port.sendPort);
   final owner = _Owner(files, out.send);
-  port.listen((message) => owner.handle(message!));
+  port.listen((message) => owner.handle(message! as _ToOwner));
   owner.look();
   Timer.periodic(every, (_) => owner.look());
 }
@@ -201,7 +210,7 @@ class _Owner {
           id: StudioStore.open(path),
       } {
     for (final MapEntry(key: id, value: store) in _stores.entries) {
-      if (store.error case final error?) send(("error", id, error.message));
+      if (store.error case final error?) send(_Broken(id, error.message));
     }
   }
 
@@ -209,7 +218,7 @@ class _Owner {
   final Map<String, StudioStore> _stores;
   final _made = <String>{};
   final _sent = <String, StudioLayer>{};
-  final void Function(Object message) send;
+  final void Function(_FromOwner message) send;
 
   /// Reads every file that changed since the last look, and sends each
   /// layer that changed.
@@ -218,36 +227,49 @@ class _Owner {
       try {
         store.refresh();
       } on StudioFileException catch (error) {
-        send(("error", id, error.message));
+        send(_Broken(id, error.message));
       } on Object catch (error) {
-        send(("error", id, "$error"));
+        send(_Broken(id, "$error"));
       }
       if (store.error != null) continue;
       final layer = store.layer;
       if (_sent[id] == layer) continue;
       _sent[id] = layer;
-      send(("read", id, layer));
+      send(_Happened(id, StudioFileRead(layer)));
     }
   }
 
-  /// Writes a change sent to it, and sends back what it did, or why not.
-  void handle(Object message) {
-    if (message case (
-      "apply",
-      final String id,
-      final int by,
-      final StudioChange change,
-      final String folder,
-    )) {
-      try {
-        final applied = _writable(id).apply(change, folder: folder);
-        _sent[id] = applied.layer;
-        send(("wrote", id, by, applied));
-      } on StudioFileException catch (error) {
-        send(("failed", id, by, error.message));
-      } on Object catch (error) {
-        send(("failed", id, by, "$error"));
-      }
+  /// Writes a change sent to it, or measures a take, and sends back what
+  /// it did, or why not.
+  void handle(_ToOwner message) {
+    switch (message) {
+      case _Apply(:final id, :final by, :final change, :final folder):
+        send(_Happened(id, _apply(id, change, folder), by: by));
+      case _Measure(:final by, :final asked, :final path, :final name):
+        send(_measure(by, asked, path, name));
+    }
+  }
+
+  StudioFileEvent _apply(String id, StudioChange change, String folder) {
+    try {
+      final applied = _writable(id).apply(change, folder: folder);
+      _sent[id] = applied.layer;
+      return StudioFileWrote(applied);
+    } on StudioFileException catch (error) {
+      return StudioFileFailed(error.message);
+    } on Object catch (error) {
+      return StudioFileFailed("$error");
+    }
+  }
+
+  _Measured _measure(int by, int asked, String path, String name) {
+    try {
+      final sound = File(path).measuredWav(name: name);
+      return _Measured(by, asked, sound: sound);
+    } on FormatException catch (error) {
+      return _Measured(by, asked, failure: error);
+    } on Object catch (error) {
+      return _Measured(by, asked, failure: "$error");
     }
   }
 
@@ -272,15 +294,15 @@ class _Owner {
 
 /// A writer of one talk's file for one studio session: its edits go to
 /// the talk's owner, and what happened to the file comes back on
-/// [events].
+/// [events]; a take is measured by the owner too, away from the UI thread.
 class _Writer implements StudioFile {
   _Writer(
     this.folder, {
     required this.talk,
     required this.number,
-    required void Function(StudioChange change, String folder) send,
+    required void Function(_ToOwner message) send,
     required void Function() closed,
-  }) : _sendChange = send,
+  }) : _send = send,
        _closed = closed;
 
   @override
@@ -289,12 +311,14 @@ class _Writer implements StudioFile {
   /// The talk's id.
   final String talk;
 
-  final void Function(StudioChange change, String folder) _sendChange;
-  final void Function() _closed;
-  final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
-
   /// The number of the writer among those the owner opened.
   final int number;
+
+  final void Function(_ToOwner message) _send;
+  final void Function() _closed;
+  final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
+  final _measuring = <int, Completer<StudioSound>>{};
+  int _asked = 0;
 
   @override
   Stream<StudioFileEvent> get events => _events.stream;
@@ -305,8 +329,20 @@ class _Writer implements StudioFile {
     _events.add(event);
   }
 
+  /// The owner measured the take it was [asked] for: its [sound], or the
+  /// [failure] why not, a [FormatException] for a file that is no WAV.
+  void measured(int asked, {StudioSound? sound, Object? failure}) {
+    final measuring = _measuring.remove(asked);
+    if (measuring == null) return;
+    if (sound != null) return measuring.complete(sound);
+    measuring.completeError(
+      failure is FormatException ? failure : StateError("$failure"),
+    );
+  }
+
   @override
-  void apply(StudioChange change) => _sendChange(change, folder);
+  void apply(StudioChange change) =>
+      _send(_Apply(talk, number, change, folder));
 
   String get _takes => "$folder/build/studio_takes";
 
@@ -318,8 +354,12 @@ class _Writer implements StudioFile {
   }
 
   @override
-  StudioSound measure(String path, {required String name}) =>
-      File(path).measuredWav(name: name);
+  Future<StudioSound> measure(String path, {required String name}) {
+    final asked = _asked++;
+    final measuring = _measuring[asked] = Completer<StudioSound>();
+    _send(_Measure(number, asked, path, name));
+    return measuring.future;
+  }
 
   @override
   String takePath() {
@@ -331,5 +371,72 @@ class _Writer implements StudioFile {
   Future<void> close() async {
     _closed();
     unawaited(_events.close());
+    for (final measuring in _measuring.values) {
+      measuring.completeError(StateError("the studio file was closed"));
+    }
+    _measuring.clear();
   }
+}
+
+/// What a studio sends to the owner of the files.
+@immutable
+sealed class _ToOwner {
+  const _ToOwner();
+}
+
+/// Writes [change] to the file of [id], for writer [by], with the audio
+/// it adds from [folder].
+final class _Apply extends _ToOwner {
+  const _Apply(this.id, this.by, this.change, this.folder);
+
+  final String id;
+  final int by;
+  final StudioChange change;
+  final String folder;
+}
+
+/// Measures the take at [path] as a sound called [name], for the measure
+/// [asked] of writer [by].
+final class _Measure extends _ToOwner {
+  const _Measure(this.by, this.asked, this.path, this.name);
+
+  final int by;
+  final int asked;
+  final String path;
+  final String name;
+}
+
+/// What the owner of the files sends back.
+@immutable
+sealed class _FromOwner {
+  const _FromOwner();
+}
+
+/// [event] happened to the file of [id]: read from another process, or,
+/// for the change writer [by] sent, written or failed.
+final class _Happened extends _FromOwner {
+  const _Happened(this.id, this.event, {this.by});
+
+  final String id;
+  final StudioFileEvent event;
+  final int? by;
+}
+
+/// The file of [id] cannot be read, for [error].
+final class _Broken extends _FromOwner {
+  const _Broken(this.id, this.error);
+
+  final String id;
+  final String error;
+}
+
+/// The take writer [by] [asked] to measure: its [sound], or the [failure]
+/// why not.
+final class _Measured extends _FromOwner {
+  const _Measured(this.by, this.asked, {this.sound, this.failure});
+
+  final int by;
+  final int asked;
+  final StudioSound? sound;
+  final Object? failure;
 }
