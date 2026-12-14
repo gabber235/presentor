@@ -167,7 +167,7 @@ void main() {
     expect(
       again
           .apply(
-            const StudioChange(
+            StudioChange(
               unsetKeys: {"Intro/title/rise", "Intro/title/rise@top"},
             ),
           )
@@ -176,7 +176,7 @@ void main() {
       reason: "unset should say how many settings it removed",
     );
     expect(
-      again.apply(const StudioChange(unsetKeys: {"Intro/title/rise"})).rows,
+      again.apply(StudioChange(unsetKeys: {"Intro/title/rise"})).rows,
       0,
       reason: "unset of a key without a row should say nothing was removed",
     );
@@ -318,7 +318,7 @@ void main() {
     expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
     ], reason: "writing the cell should resolve its conflict");
-    studio.apply(const StudioChange(unsetKeys: {"Intro/title/rise"}));
+    studio.apply(StudioChange(unsetKeys: {"Intro/title/rise"}));
     expect(
       studio.conflicts,
       isEmpty,
@@ -331,7 +331,7 @@ void main() {
     final seen = <Overrides>[];
     final subscription = studio
         .changes()
-        .map((snapshot) => snapshot.layer.settings)
+        .map((layer) => layer.settings)
         .listen(seen.add);
     addTearDown(subscription.cancel);
 
@@ -364,7 +364,7 @@ void main() {
     final seen = <Overrides>[];
     final subscription = studio
         .changes()
-        .map((snapshot) => snapshot.layer.settings)
+        .map((layer) => layer.settings)
         .listen(seen.add);
     addTearDown(subscription.cancel);
 
@@ -435,7 +435,7 @@ void main() {
       final seen = <Overrides>[];
       final subscription = studio
           .changes()
-          .map((snapshot) => snapshot.layer.settings)
+          .map((layer) => layer.settings)
           .listen(seen.add);
       addTearDown(subscription.cancel);
 
@@ -568,7 +568,7 @@ void main() {
     final errors = <Object>[];
     final subscription = studio
         .changes()
-        .map((snapshot) => snapshot.layer.settings)
+        .map((layer) => layer.settings)
         .listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
 
@@ -675,7 +675,7 @@ void main() {
     final errors = <Object>[];
     final subscription = studio
         .changes(every: 5.ms)
-        .map((snapshot) => snapshot.layer.settings)
+        .map((layer) => layer.settings)
         .listen(seen.add, onError: errors.add);
     addTearDown(subscription.cancel);
     await Future<void>.delayed(200.ms);

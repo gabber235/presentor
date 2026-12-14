@@ -320,10 +320,7 @@ void main() {
 
     final played = await next.timeout(2.seconds);
     expect(
-      played.layer.overrides.valueOf<Duration>(
-        StudioSetting.hold,
-        "Launch/intro",
-      ),
+      played.overrides.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
       3200.ms,
       reason: "another store should see the clip and the hold it gives",
     );
@@ -348,7 +345,7 @@ void main() {
       onTimeout: () => fail("a gain change should be a change of the layer"),
     );
     expect(
-      [for (final clip in layer.layer.clips) clip.gain],
+      [for (final clip in layer.clips) clip.gain],
       unorderedEquals([-3.0, -9.0]),
       reason: "the layer should carry the new gain of the sound clip",
     );

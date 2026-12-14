@@ -312,20 +312,12 @@ class StudioStore {
   FileIdentity? _failed;
   StudioFileException? _error;
   int _dataVersion = 0;
-  StudioVersion? _version;
   _Read _state = _Read.none;
   final _watchers = <Timer>{};
 
   /// What the file gives a deck, as last read: its settings and clips, and
   /// the holds its voice clips give ([StudioLayer]).
   StudioLayer get layer => _state.layer;
-
-  /// Which write of the file [layer] was read at, or null before a whole
-  /// file was read.
-  StudioVersion? get version => _version;
-
-  /// [layer] at [version].
-  StudioSnapshot get snapshot => StudioSnapshot(layer, version: _version);
 
   /// What a deck plays with over its own overrides, as the file was last
   /// read: its [settings], with a hold for every stage that has a voice
@@ -406,11 +398,10 @@ class StudioStore {
               "schema $found, this Presentor knows $schemaVersion",
             );
           }
-          final (state, version) = _snapshotOf(db, path);
+          final state = _readIn(db);
           _db?.close();
           _db = db;
           _state = state;
-          _version = version;
         } on Object {
           db.close();
           rethrow;
@@ -587,104 +578,91 @@ class StudioStore {
     [name],
   ).isNotEmpty;
 
+  /// Called as a read of the open file starts, before it looks at the
+  /// path: lets a test replace the file at that moment.
+  @visibleForTesting
+  static void Function(String path)? beforeRead;
+
+  /// Reads the open file again. The identity of the file at [path] is taken
+  /// before its rows, so a file replaced while they are read is seen on the
+  /// next look; a file at [path] that is not the one the connection holds,
+  /// by its inode, is opened in its place instead, so old rows are never
+  /// kept as what the new file holds.
   void _read() {
+    beforeRead?.call(path);
+    final identity = FileIdentity.of(path);
+    if (identity != null && identity.inode != _identity?.inode) {
+      _connect();
+      return;
+    }
     final db = _db!;
-    _identity = FileIdentity.of(path);
+    _identity = identity;
     _dataVersion = _versionOf(db);
-    final (state, version) = _snapshotOf(db, path);
-    _state = state;
-    _version = version;
+    _state = _readIn(db);
   }
 
-  /// What [db], the file at [path], holds, and at which write: read in one
-  /// read transaction, so no writer commits between its rows and the
-  /// change counter read with them.
-  static (_Read, StudioVersion) _snapshotOf(Database db, String path) {
+  /// What [db] holds, read in one read transaction, so no writer commits
+  /// between the rows of two tables.
+  static _Read _readIn(Database db) {
     db.execute("BEGIN");
     try {
-      final state = _readFrom(db);
-      return (state, _versionAt(path));
+      return _readFrom(db);
     } finally {
       db.execute("COMMIT");
     }
   }
 
-  /// The version of the file at [path]: its inode and the change counter
-  /// SQLite keeps in its header, which every write that changes the file
-  /// raises by one.
-  static StudioVersion _versionAt(String path) {
-    final file = File(path).openSync();
-    try {
-      file.setPositionSync(24);
-      final bytes = file.readSync(4);
-      final writes = bytes.length < 4
-          ? 0
-          : bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
-      return StudioVersion(FileIdentity.of(path)?.inode, writes);
-    } finally {
-      file.closeSync();
-    }
-  }
-
   /// Writes [change] in one transaction, the one way anything writes the
-  /// file, and returns what it did: the layer after it at its version, the
-  /// change that undoes it, what it skipped and how many rows it put or
-  /// removed. A cell or clip the change expects a value of
-  /// ([StudioChange.cellsWere], [StudioChange.clipsWere]) is written only
-  /// where the file holds that value, checked in the same transaction, and
-  /// skipped otherwise; a [StudioChange.whole] change that would skip a
-  /// part writes nothing and returns that part as skipped. A clip writes
-  /// its sound when the file has none of its hash; the audio of a new sound
-  /// ([StudioChange.audio]) is copied into [folder], the talk's folder, as
-  /// [StudioSound.file] when no file is there yet, and that copy is taken
-  /// out again when the change is not written. The source audio is never
-  /// touched. Conflicts a merge left on what it writes are resolved, also
-  /// where the file already holds the value written.
+  /// file, and returns what it did ([update]).
   ///
-  /// Throws a [FormatException], and writes nothing, for a value a setting
-  /// cannot hold, a key that cannot hold the setting it is given
-  /// ([StudioSetting.check]; unsetting never checks the key) or a clip of a sound the file does not hold,
-  /// a [FileSystemException] for audio that cannot be copied, and a
-  /// [StudioFileException] when the studio file is gone, since a write
-  /// never makes one.
-  AppliedChange apply(StudioChange change, {String? folder}) {
-    _checkCells(change.cells);
+  /// Throws what [update] throws.
+  AppliedChange apply(StudioChange change, {String? folder}) =>
+      update((_) => change, folder: folder);
+
+  /// Writes the change [change] makes of what the file holds, worked out
+  /// and written in one write transaction, so no other writer commits in
+  /// between: what a command that changes a clip it reads does, such as
+  /// `presentor studio clip set`. Returns what it did: the layer after it,
+  /// the change that undoes it, what it skipped and how many rows it put
+  /// or removed.
+  ///
+  /// An edit that expects what the file holds ([RowEdit.were]) is written
+  /// only where the file holds that, and skipped otherwise; an edit of some
+  /// fields of a row writes them onto the row the file holds
+  /// ([RowEdit.fields]). A clip writes its sound when the file has none of
+  /// its hash; the audio of a new sound ([StudioChange.audio]) is copied
+  /// into [folder], the talk's folder, as [StudioSound.file] when no file
+  /// is there yet, and that copy is taken out again when the change is not
+  /// written. The source audio is never touched. Conflicts a merge left on
+  /// what it writes are resolved, also where the file already holds the
+  /// value written.
+  ///
+  /// Throws, and writes nothing, what [change] throws, a [FormatException]
+  /// for a value a setting cannot hold, a key that cannot hold the setting
+  /// it is given ([StudioSetting.check]; unsetting never checks the key)
+  /// or a clip of a sound the file does not hold, a [FileSystemException]
+  /// for audio that cannot be copied, and a [StudioFileException] when the
+  /// studio file is gone, since a write never makes one.
+  AppliedChange update(
+    StudioChange Function(StudioHeld held) change, {
+    String? folder,
+  }) {
     final copied = <File>[];
     try {
-      for (final clip in change.clips.values.nonNulls) {
-        final source = change.audio[clip.sound.hash];
-        if (source == null) continue;
-        if (folder == null) {
-          throw ArgumentError.notNull("folder");
-        }
-        final target = File("$folder/${clip.sound.file}");
-        if (target.existsSync()) continue;
-        target.parent.createSync(recursive: true);
-        File(source).copySync(target.path);
-        copied.add(target);
-      }
       late _Applied applied;
-      try {
-        _write((db) {
-          applied = _applyIn(db, change);
-          if (change.whole && !applied.skipped.isEmpty) {
-            throw _Unwritten(applied.skipped);
-          }
-        });
-      } on _Unwritten catch (unwritten) {
+      _write((db) {
         for (final file in copied) {
           if (file.existsSync()) file.deleteSync();
         }
-        return AppliedChange(
-          layer: layer,
-          version: _version,
-          undo: const StudioChange(),
-          skipped: unwritten.skipped,
-        );
-      }
+        copied.clear();
+        final held = _readFrom(db);
+        final made = change((layer: held.layer, sounds: held.sounds));
+        _checkCells(made.cells);
+        _copyAudio(made, folder, copied);
+        applied = _applyIn(db, made);
+      });
       return AppliedChange(
         layer: layer,
-        version: _version,
         undo: applied.undo,
         skipped: applied.skipped,
         rows: applied.rows,
@@ -697,113 +675,94 @@ class StudioStore {
     }
   }
 
+  static void _copyAudio(StudioChange change, String? folder, List<File> to) {
+    for (final clip in change.clips.values.nonNulls) {
+      final source = change.audio[clip.sound.hash];
+      if (source == null) continue;
+      if (folder == null) throw ArgumentError.notNull("folder");
+      final target = File("$folder/${clip.sound.file}");
+      if (target.existsSync()) continue;
+      target.parent.createSync(recursive: true);
+      File(source).copySync(target.path);
+      to.add(target);
+    }
+  }
+
+  /// Writes every edit of [change] into [db] by its table's description,
+  /// one loop for every table.
   static _Applied _applyIn(Database db, StudioChange change) {
-    final read = _readFrom(db);
-    final before = read.layer;
     final batch = _Batch(db);
     var rows = 0;
-    final undoCells = <StudioCell, Object?>{};
-    final wroteCells = <StudioCell, Object?>{};
-    final skippedCells = <StudioCell, Object?>{};
-    for (final MapEntry(key: cell, :value) in change.cells.entries) {
-      final held = before.settings.cells[cell];
-      if (change.cellsWere.containsKey(cell) &&
-          change.cellsWere[cell] != held) {
-        skippedCells[cell] = value;
-        continue;
+    final undo = <RowEdit>[];
+    final skipped = <RowEdit>[];
+    final written = <RowEdit>[];
+    final undoSounds = <String, StudioSound>{};
+    void remember(StudioTable table, Map<String, Object?>? row) {
+      if (row == null || table.name != StudioTable.clips.name) return;
+      if (batch.sound("${row[ClipField.sound.columnName]}") case final sound?) {
+        undoSounds[sound.hash] = sound;
       }
-      final (:key, :setting) = cell;
-      final row = [key, setting.name];
-      if (held == value) {
-        batch.resolve(StudioTable.settings, row);
-        continue;
-      }
-      rows += value == null
-          ? batch.remove(StudioTable.settings, row)
-          : batch.put(
-              StudioTable.settings,
-              StudioTable.settings.rowOf({
-                SettingField.key: key,
-                SettingField.setting: setting.name,
-                SettingField.value: value,
-              }),
-            );
-      undoCells[cell] = held;
-      wroteCells[cell] = value;
     }
-    for (final key in change.unsetKeys) {
-      for (final MapEntry(key: cell, value: held)
-          in before.settings.cells.entries) {
-        if (cell.key != key || wroteCells.containsKey(cell)) continue;
-        undoCells[cell] = held;
-        wroteCells[cell] = null;
-      }
-      rows += batch.remove(StudioTable.settings, [key]);
-    }
-    final clipsBefore = {for (final clip in before.clips) clip.id: clip};
-    final undoClips = <String, StudioClip?>{};
-    final wroteClips = <String, StudioClip?>{};
-    final skippedClips = <String, StudioClip?>{};
-    for (final MapEntry(key: id, value: clip) in change.clips.entries) {
-      final held = clipsBefore[id];
-      if (change.clipsWere.containsKey(id) && change.clipsWere[id] != held) {
-        skippedClips[id] = clip;
-        continue;
-      }
-      final columns = change.clipFields[id]?.map((field) => field.columnName);
-      if (clip == null) {
-        rows += batch.remove(StudioTable.clips, [id]);
-        if (held == null) continue;
-      } else if (held == clip) {
-        batch.resolve(StudioTable.clips, [id], columns: columns?.toSet());
-        continue;
-      } else {
-        if (!batch.holds(StudioTable.sounds, [clip.sound.hash])) {
-          batch.put(StudioTable.sounds, clip.sound.toRow());
+
+    for (final edit in change.edits) {
+      final table = edit.table;
+      if (!edit.isRow) {
+        for (final held in batch.rowsUnder(table, edit.key)) {
+          final key = table.keyOf(held);
+          if (written.any((done) => done.writes(table, key))) continue;
+          final readable = batch.readable(table, held);
+          if (readable == null) continue;
+          remember(table, readable);
+          undo.add(RowEdit(table, key, readable, were: (row: null)));
         }
-        rows += batch.put(StudioTable.clips, clip.toRow(), columns: columns);
+        rows += batch.remove(table, edit.key);
+        written.add(edit);
+        continue;
       }
-      undoClips[id] = held;
-      wroteClips[id] = clip;
-    }
-    final undoSounds = <String, StudioSound?>{};
-    final skippedSounds = <String, StudioSound?>{};
-    for (final MapEntry(key: hash, value: sound) in change.sounds.entries) {
-      final held = read.sounds[hash];
-      if (sound == null) {
-        if (batch.played(hash)) {
-          skippedSounds[hash] = null;
+      final held = batch.held(table, edit.key);
+      if (!edit.expects(held)) {
+        skipped.add(edit);
+        continue;
+      }
+      final next = edit.onto(held);
+      if (next != null && RowEdit.same(next, held)) {
+        batch.resolve(table, edit.key, columns: edit.fields);
+        continue;
+      }
+      if (next == null) {
+        if (batch.referenced(table, edit.key)) {
+          skipped.add(edit);
           continue;
         }
-        final removed = batch.remove(StudioTable.sounds, [hash]);
+        final removed = batch.remove(table, edit.key);
         rows += removed;
-        if (held != null && removed > 0) undoSounds[hash] = held;
-        continue;
+        if (held == null || removed == 0) continue;
+      } else {
+        batch.bring(next, table, change.brings);
+        rows += batch.put(table, next, columns: edit.fields);
       }
-      if (held == sound) {
-        batch.resolve(StudioTable.sounds, [hash]);
-        continue;
-      }
-      rows += batch.put(StudioTable.sounds, sound.toRow());
-      undoSounds[hash] = held;
+      remember(table, held);
+      undo.add(
+        RowEdit(
+          table,
+          edit.key,
+          held,
+          fields: held == null || next == null ? null : edit.fields,
+          were: (row: held == null || next == null ? next : edit.partOf(next)),
+        ),
+      );
+      written.add(edit);
     }
     final skippedConflicts = [
       for (final conflict in change.keptConflicts)
         if (!_deleteConflict(db, conflict)) conflict,
     ];
     return (
-      undo: StudioChange(
-        cells: undoCells,
-        clips: undoClips,
-        sounds: undoSounds,
-        cellsWere: wroteCells,
-        clipsWere: wroteClips,
-      ),
-      skipped: StudioChange(
-        cells: skippedCells,
-        clips: skippedClips,
-        sounds: skippedSounds,
+      undo: StudioChange.of(undo, brings: undoSounds),
+      skipped: StudioChange.of(
+        skipped,
         keptConflicts: skippedConflicts,
+        brings: change.brings,
       ),
       rows: rows,
     );
@@ -907,20 +866,20 @@ class StudioStore {
     return _state != before;
   }
 
-  /// The [snapshot] each time the [layer] changes on disk, by this store or
-  /// another process, looked at every [every] (about once a frame by
-  /// default): a setting, or any value of a clip or its sound, such as the
-  /// gain of a sound effect, with the [version] it was read at. A file the
+  /// The [layer] each time it changes on disk, by this store or another
+  /// process, looked at every [every] (about once a frame by default): a
+  /// setting, or any value of a clip or its sound, such as the gain of a
+  /// sound effect. A file the
   /// store cannot read, such as one of a newer schema, is reported once as
   /// a [StudioFileException] on the stream, which goes on, also for the
   /// [error] the store opened with.
-  Stream<StudioSnapshot> changes({
+  Stream<StudioLayer> changes({
     Duration every = const Duration(milliseconds: 16),
   }) {
-    late StreamController<StudioSnapshot> controller;
+    late StreamController<StudioLayer> controller;
     Timer? timer;
     var last = layer;
-    controller = StreamController<StudioSnapshot>(
+    controller = StreamController<StudioLayer>(
       onListen: () {
         last = layer;
         if (_error case final error?) controller.addError(error);
@@ -933,7 +892,7 @@ class StudioStore {
           }
           if (layer == last) return;
           last = layer;
-          controller.add(snapshot);
+          controller.add(layer);
         });
         _watchers.add(timer!);
       },
@@ -1108,12 +1067,88 @@ class _Batch {
       )
       .isNotEmpty;
 
-  /// Whether a clip row, one that reads or not, plays the sound of [hash].
-  bool played(String hash) => _db.select(
-    "SELECT 1 FROM ${StudioTable.clips.name} WHERE "
-    "${ClipField.sound.columnName} = ?",
-    [hash],
-  ).isNotEmpty;
+  /// The rows of [table] whose key starts with [key], by column as the file
+  /// stores them.
+  List<Map<String, Object?>> rowsUnder(StudioTable table, List<Object?> key) {
+    final keys = table.keys.take(key.length);
+    return [
+      for (final row in _db.select(
+        "SELECT * FROM ${table.name} WHERE "
+        "${keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
+        key,
+      ))
+        {for (final column in row.keys) column: row[column]},
+    ];
+  }
+
+  /// The row of [key] in [table] as a deck reads it, by column as the file
+  /// stores it, or null when there is none or it does not read.
+  Map<String, Object?>? held(StudioTable table, List<Object?> key) =>
+      switch (rowsUnder(table, key)) {
+        [final row] => readable(table, row),
+        _ => null,
+      };
+
+  /// [row] of [table] as a deck reads it, or null when it does not read,
+  /// such as a clip whose sound is gone.
+  Map<String, Object?>? readable(StudioTable table, Map<String, Object?> row) {
+    try {
+      if (table.name == StudioTable.sounds.name) {
+        return StudioSound.ofRow(row).toRow();
+      }
+      if (table.name == StudioTable.clips.name) {
+        final sound = this.sound("${row[ClipField.sound.columnName]}");
+        if (sound == null) return null;
+        return StudioClip.ofRow(row, {sound.hash: sound}).toRow();
+      }
+      return table.rowOf(table.valuesOf(row));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// The sound of [hash] the file holds, or null when it holds none that
+  /// reads.
+  StudioSound? sound(String hash) {
+    final row = held(StudioTable.sounds, [hash]);
+    return row == null ? null : StudioSound.ofRow(row);
+  }
+
+  /// Whether a row of another table, one that reads or not, names the row
+  /// of [key] in [table] ([StudioColumn.references]), such as a clip that
+  /// plays a sound.
+  bool referenced(StudioTable table, List<Object?> key) {
+    for (final other in StudioTable.all) {
+      for (final column in other.columns) {
+        if (column.references != table.name) continue;
+        if (_db.select(
+          "SELECT 1 FROM ${other.name} WHERE ${column.columnName} = ?",
+          [key.first],
+        ).isNotEmpty) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Puts the rows [row] of [table] names in another table
+  /// ([StudioColumn.references]) where the file holds none, from [brings],
+  /// the sounds a change brings by hash.
+  void bring(
+    Map<String, Object?> row,
+    StudioTable table,
+    Map<String, StudioSound> brings,
+  ) {
+    for (final column in table.columns) {
+      if (column.references != StudioTable.sounds.name) continue;
+      final hash = "${row[column.columnName]}";
+      if (holds(StudioTable.sounds, [hash])) continue;
+      if (brings[hash] case final sound?) {
+        put(StudioTable.sounds, sound.toRow());
+      }
+    }
+  }
 
   /// Deletes the conflicts on the rows of [table] whose key starts with
   /// [key]: every one, or only those on a whole row and on [columns].
@@ -1143,9 +1178,6 @@ class _Batch {
 /// What [StudioStore._applyIn] did.
 typedef _Applied = ({StudioChange undo, StudioChange skipped, int rows});
 
-/// Rolls back a whole change that would skip [skipped].
-class _Unwritten implements Exception {
-  _Unwritten(this.skipped);
-
-  final StudioChange skipped;
-}
+/// What a studio file holds as a change is worked out inside its write
+/// ([StudioStore.update]): its [layer] and every sound it holds, by hash.
+typedef StudioHeld = ({StudioLayer layer, Map<String, StudioSound> sounds});

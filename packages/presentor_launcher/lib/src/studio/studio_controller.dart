@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:collection";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
@@ -60,39 +61,40 @@ final class SelectedClip extends StudioItem {
 /// selected, the edits that undo and redo, and what another process
 /// changed last ([toast]).
 ///
-/// Every edit writes the studio file through [StudioSession.file] at once,
-/// as one change ([StudioChange]); the timeline follows the file, so a
-/// change by an agent's CLI command shows within a frame, named in
-/// [toast]. What the file gives arrives with the version it was read at
-/// ([StudioSnapshot]): a read no newer than the studio's own last write,
-/// such as the late echo of an edit while a nudge key repeats, is left
-/// alone. Undo and redo write a cell or clip back only where the file
-/// still holds what the edit wrote, and say what they skipped.
+/// Every edit is sent to the studio file through [StudioSession.file] at
+/// once, as one change ([StudioChange]), and shows at once; the file's
+/// owner writes it away from the UI thread. What happens to the file comes
+/// back in one order ([StudioFile.events]): what another process wrote,
+/// such as an agent's CLI command, shows within a frame, named in
+/// [toast], and each own edit comes back with what it did, so an own edit
+/// is never taken for an outside change. Undo and redo write a cell or
+/// clip back only where the file still holds what the edit wrote, and say
+/// what they skipped.
 ///
 /// It owns its [session]: [end] closes the studio, keeping a take being
-/// recorded, and only then disposes the session.
+/// recorded and waiting for its edits to be written, and only then
+/// disposes the session.
 class StudioController extends ChangeNotifier {
   /// The studio of [deck], the talk without its studio layer, whose file
-  /// gives [live] its layer, written with [session], its playhead at the
+  /// holds [live] as it opens, written with [session], its playhead at the
   /// press of [start].
   StudioController({
     required this.deck,
     required this.live,
     required this.session,
     PresentationPosition start = PresentationPosition.start,
-  }) : _layer = live.value.layer,
-       _version = live.value.version {
+  }) : _file = live.value,
+       _layer = live.value {
     _build();
     _playhead = timeline.stageOf(start.slide, start.stage)?.start ?? .zero;
-    live.addListener(_followFile);
+    _events = session.file.events.listen(_onFile);
   }
 
   /// The talk, without its studio layer.
   final Deck deck;
 
-  /// The talk's studio layer as its file holds it, live, with the version
-  /// of the file it was read at.
-  final ValueListenable<StudioSnapshot> live;
+  /// The talk's studio layer as its file holds it, live.
+  final ValueListenable<StudioLayer> live;
 
   /// The talk's studio file, audio and recorder, which the studio disposes
   /// once it ended ([end]).
@@ -104,9 +106,11 @@ class StudioController extends ChangeNotifier {
   /// How far comma and period nudge a time.
   static final nudgeStep = 10.ms;
 
+  StudioLayer _file;
   StudioLayer _layer;
-  StudioVersion? _version;
-  bool _starting = false;
+  late final StreamSubscription<StudioFileEvent> _events;
+  final _pending = Queue<_Pending>();
+  Future<bool>? _starting;
   bool _closed = false;
   bool _disposed = false;
   final _unplayable = <String>{};
@@ -122,7 +126,8 @@ class StudioController extends ChangeNotifier {
   final _undo = <StudioChange>[];
   final _redo = <StudioChange>[];
 
-  /// The studio layer the timeline shows.
+  /// The studio layer the timeline shows: what the file holds with the
+  /// edits sent and not yet written.
   StudioLayer get layer => _layer;
 
   /// The play of the talk with its studio layer, which the slide shows.
@@ -188,22 +193,65 @@ class StudioController extends ChangeNotifier {
     _play = _timeline.play;
   }
 
-  void _followFile() {
-    final next = live.value;
-    final version = next.version;
-    final newer = version == null
-        ? _version == null
-        : version.isAfter(_version);
-    if (!newer) return;
-    _version = version;
-    final change = _layer.changeTo(next.layer);
-    if (change.isEmpty) return;
-    _show(next.layer);
-    _say(describeChange(change));
+  /// Takes what happened to the file, in the order it happened: another
+  /// process's change shows with its toast, and an own edit's result shows
+  /// with what else changed since the file was last told of.
+  void _onFile(StudioFileEvent event) {
+    switch (event) {
+      case StudioFileRead(:final layer):
+        final change = _file.changeTo(layer);
+        _file = layer;
+        if (change.isEmpty) return;
+        _show();
+        _say(describeChange(change));
+      case StudioFileWrote(:final applied):
+        if (_pending.isEmpty) return;
+        final sent = _pending.removeFirst();
+        final outside = _file.changeTo(applied.layer).outside(sent.change);
+        _file = applied.layer;
+        _error = null;
+        switch (sent.kind) {
+          case _Kind.edit:
+            if (!applied.undo.isEmpty) _undo.add(applied.undo);
+            _redo.clear();
+          case _Kind.undo:
+            if (!applied.undo.isEmpty) _redo.add(applied.undo);
+          case _Kind.redo:
+            if (!applied.undo.isEmpty) _undo.add(applied.undo);
+        }
+        _show();
+        if (!outside.isEmpty) _say(describeChange(outside));
+        if (sent.kind != _Kind.edit && !applied.skipped.isEmpty) {
+          _say(
+            "${sent.kind == _Kind.undo ? "Undo" : "Redo"} skipped "
+            "${describeChange(applied.skipped)}: another process changed it "
+            "since",
+          );
+        }
+        sent.done.complete(applied);
+      case StudioFileFailed(:final reason):
+        if (_pending.isEmpty) return;
+        final sent = _pending.removeFirst();
+        _error = reason;
+        switch (sent.kind) {
+          case _Kind.edit:
+            break;
+          case _Kind.undo:
+            _undo.add(sent.change);
+          case _Kind.redo:
+            _redo.add(sent.change);
+        }
+        _show();
+        sent.done.complete(null);
+    }
   }
 
-  void _show(StudioLayer next) {
-    _layer = next;
+  /// Shows what the file holds with the edits still being written.
+  void _show() {
+    _layer = _pending.fold(
+      _file,
+      (layer, sent) => layer.withChange(sent.change),
+    );
     _build();
     if (_playhead > _timeline.length) _playhead = _timeline.length;
     if (_playing) unawaited(_startAudio());
@@ -316,11 +364,26 @@ class StudioController extends ChangeNotifier {
   /// Puts back the value the code gives for [cell].
   void unset(StudioCell cell) => _cell(cell, null);
 
-  /// Writes [clip] in place of the clip of its id.
+  /// Writes [clip] in place of the clip of its id: only the fields it
+  /// changes, onto the clip the file holds, so what another process
+  /// changed in the others stays.
   void setClip(StudioClip clip) {
     final before = _clip(clip.id);
     if (before == clip) return;
-    _edit(StudioChange(clips: {clip.id: clip}));
+    final was = before?.toRow();
+    final now = clip.toRow();
+    _edit(
+      StudioChange(
+        clips: {clip.id: clip},
+        clipFields: {
+          if (was != null)
+            clip.id: {
+              for (final field in ClipField.values)
+                if (was[field.columnName] != now[field.columnName]) field,
+            },
+        },
+      ),
+    );
   }
 
   /// Moves the selected stage's end, beat's end or clip by [steps] times
@@ -341,22 +404,16 @@ class StudioController extends ChangeNotifier {
   /// Undoes the last edit where the file still holds what it wrote, and
   /// says what another process changed since and so stays. An undo that
   /// cannot be written keeps its place, so the next one tries it again.
-  void undo() {
+  Future<void> undo() async {
     if (_undo.isEmpty) return;
-    final applied = _write(_undo.last, doing: "Undo");
-    if (applied == null) return;
-    _undo.removeLast();
-    if (!applied.undo.isEmpty) _redo.add(applied.undo);
+    await _send(_undo.removeLast(), _Kind.undo);
   }
 
   /// Does the last undone edit again where the file still holds what the
   /// undo wrote. A redo that cannot be written keeps its place.
-  void redo() {
+  Future<void> redo() async {
     if (_redo.isEmpty) return;
-    final applied = _write(_redo.last, doing: "Redo");
-    if (applied == null) return;
-    _redo.removeLast();
-    if (!applied.undo.isEmpty) _undo.add(applied.undo);
+    await _send(_redo.removeLast(), _Kind.redo);
   }
 
   /// The voice clip of the stage of [key], or null.
@@ -370,22 +427,25 @@ class StudioController extends ChangeNotifier {
   /// Starts recording a voice take for the stage of [key]; false when the
   /// microphone may not be used or does not start, which [error] says, and
   /// while a recording starts or runs. Stops playing first.
-  Future<bool> startRecording(String key) async {
-    if (_recording || _starting || _closed) return false;
+  Future<bool> startRecording(String key) {
+    if (_recording || _starting != null || _closed) return Future.value(false);
     if (_playing) togglePlay();
-    _starting = true;
+    return _starting = _startRecording(
+      key,
+    ).whenComplete(() => _starting = null);
+  }
+
+  Future<bool> _startRecording(String key) async {
     final path = session.file.takePath();
     final bool started;
     try {
       started = await session.recorder.start(path);
     } on Object catch (error) {
-      _starting = false;
       session.file.discardTake(path);
       _error = "The microphone did not start: $error";
       _notify();
       return false;
     }
-    _starting = false;
     if (_closed) {
       if (started) await session.recorder.stop();
       session.file.discardTake(path);
@@ -450,7 +510,7 @@ class StudioController extends ChangeNotifier {
       _keptTake(key, path, error);
       return null;
     }
-    final applied = _edit(
+    final applied = await _edit(
       StudioChange(clips: {clip.id: clip}, audio: {clip.sound.hash: path}),
     );
     if (applied == null) {
@@ -470,11 +530,15 @@ class StudioController extends ChangeNotifier {
     _notify();
   }
 
-  /// Ends the studio: stops playing, keeps a take being recorded as the
-  /// voice of its stage, and stops a recording that is still starting, so
-  /// the microphone is off once it completes.
-  Future<void> close() async {
-    if (_closed) return;
+  /// Ends the studio: stops playing, waits for a recording that is still
+  /// starting and keeps a take being recorded as the voice of its stage,
+  /// so the microphone is off once it completes, and waits until every
+  /// edit sent was written or failed.
+  Future<void> close() => _closing ??= _close();
+
+  Future<void>? _closing;
+
+  Future<void> _close() async {
     _closed = true;
     _playing = false;
     try {
@@ -482,7 +546,11 @@ class StudioController extends ChangeNotifier {
     } on Object catch (error) {
       debugPrint("studio: cannot stop playing: $error");
     }
+    await _starting;
     if (_recording) await stopRecording();
+    while (_pending.isNotEmpty) {
+      await _pending.last.done.future;
+    }
   }
 
   StudioClip? _clip(String id) =>
@@ -494,36 +562,17 @@ class StudioController extends ChangeNotifier {
     _edit(StudioChange(cells: {cell: value}));
   }
 
-  AppliedChange? _edit(StudioChange change) {
-    final applied = _write(change);
-    if (applied == null) return null;
-    if (!applied.undo.isEmpty) _undo.add(applied.undo);
-    _redo.clear();
-    return applied;
-  }
+  /// Sends [change] as a new edit; gives what it did, or null when it
+  /// could not be written, which [error] says.
+  Future<AppliedChange?> _edit(StudioChange change) =>
+      _send(change, _Kind.edit);
 
-  AppliedChange? _write(StudioChange change, {String? doing}) {
-    final AppliedChange applied;
-    try {
-      applied = session.file.apply(change);
-    } on Object catch (error) {
-      _error = "$error";
-      _notify();
-      return null;
-    }
-    _version = applied.version;
-    _error = null;
-    final outside = _layer.changeTo(applied.layer).outside(change);
-    _show(applied.layer);
-    if (!outside.isEmpty) _say(describeChange(outside));
-    if (doing != null && !applied.skipped.isEmpty) {
-      _say(
-        "$doing skipped ${describeChange(applied.skipped)}: "
-        "another process changed it since",
-      );
-      _notify();
-    }
-    return applied;
+  Future<AppliedChange?> _send(StudioChange change, _Kind kind) {
+    final sent = _Pending(change, kind);
+    _pending.add(sent);
+    _show();
+    session.file.apply(change);
+    return sent.done.future;
   }
 
   static Duration _rounded(Duration time) =>
@@ -531,14 +580,16 @@ class StudioController extends ChangeNotifier {
 
   Future<void>? _ended;
 
-  /// Ends the studio: [close]s it, keeping a take being recorded, lets go
-  /// of the controller, and then disposes its [session], so the recorder
-  /// is never let go of before the take is kept.
+  /// Ends the studio: [close]s it, keeping a take being recorded and
+  /// waiting for its edits, lets go of the controller, and then disposes
+  /// its [session], so the recorder and the file are never let go of
+  /// before the take is kept.
   Future<void> end() => _ended ??= _end();
 
   Future<void> _end() async {
     await close();
     dispose();
+    unawaited(_events.cancel());
     await session.dispose();
   }
 
@@ -547,12 +598,25 @@ class StudioController extends ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
-    live.removeListener(_followFile);
     _toastTimer?.cancel();
     _disposed = true;
     super.dispose();
     unawaited(end());
   }
+}
+
+/// What an edit sent to the file is: a new edit, an undo or a redo.
+enum _Kind { edit, undo, redo }
+
+/// An edit sent to the file and not yet written: the [change], what
+/// [kind] of edit it is, and [done] once it was written, with what it did,
+/// or failed, with null.
+class _Pending {
+  _Pending(this.change, this.kind);
+
+  final StudioChange change;
+  final _Kind kind;
+  final done = Completer<AppliedChange?>();
 }
 
 /// What [change] writes, said in a line for a toast, such as

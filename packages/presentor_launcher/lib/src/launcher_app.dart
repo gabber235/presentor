@@ -167,6 +167,7 @@ class _TalkViewState extends State<TalkView> {
   late PresentationPosition? _start = widget.start;
   int _shown = 0;
   StudioController? _studio;
+  final _ending = <Future<void>>{};
   late final AppLifecycleListener _exit;
 
   @override
@@ -183,8 +184,11 @@ class _TalkViewState extends State<TalkView> {
     super.dispose();
   }
 
+  /// Ends the open studio and waits for every studio still closing, so a
+  /// take being kept is written before the app exits.
   Future<AppExitResponse> _endBeforeExit() async {
     await _studio?.end();
+    await Future.wait([..._ending]);
     return AppExitResponse.exit;
   }
 
@@ -206,12 +210,15 @@ class _TalkViewState extends State<TalkView> {
     final studio = _studio;
     if (studio == null) return;
     final at = studio.shown?.stage.position ?? PresentationPosition.start;
+    final ending = studio.end();
+    _ending.add(ending);
     setState(() {
       _studio = null;
       _start = at;
       _shown++;
     });
-    await studio.end();
+    await ending;
+    _ending.remove(ending);
   }
 
   @override
@@ -249,7 +256,7 @@ class _TalkViewState extends State<TalkView> {
     return ValueListenableBuilder(
       valueListenable: live,
       builder: (context, studio, _) =>
-          deck.withStudio(studio.layer).build(context, start: start),
+          deck.withStudio(studio).build(context, start: start),
     );
   }
 }
