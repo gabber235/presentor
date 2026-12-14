@@ -1208,8 +1208,14 @@ void main() {
   test("a sound that does not load is loaded again once it is there", () async {
     var there = false;
     final loads = <String>[];
+    final prepared = <String>[];
+    const folders = AudioFolders(talk: "/talk", library: "/sounds");
     final sounds = SoundLoads<String>(
-      const AudioFolders(talk: "/talk", library: "/sounds"),
+      folders,
+      prepare: (placed) async {
+        prepared.add(folders.pathOf(placed));
+        return folders.pathOf(placed);
+      },
       load: (path) async {
         loads.add(path);
         if (path.contains(talk.tick.hash) && !there) {
@@ -1219,33 +1225,60 @@ void main() {
       },
       exists: (path) => !path.contains(talk.voice.hash) || there,
     );
+    PlacedClip placed(StudioSound sound, {int cents = 0}) => PlacedClip(
+      StudioClip(
+        id: sound.name,
+        track: ClipTrack.sound,
+        key: _drift,
+        sound: sound,
+      ),
+      _drift,
+      Duration.zero,
+      cents: cents,
+    );
 
     expect(
-      await sounds.of(talk.voice, SoundHome.talk),
+      await sounds.of(placed(talk.voice)),
       isNull,
       reason: "a sound whose file is missing does not load",
     );
     expect(
-      await sounds.of(talk.tick, SoundHome.talk),
+      await sounds.of(placed(talk.tick)),
       isNull,
       reason: "a sound whose file does not load is left out",
     );
     there = true;
     expect(
-      await sounds.of(talk.voice, SoundHome.talk),
+      await sounds.of(placed(talk.voice)),
       "/talk/${talk.voice.file}",
       reason: "a sound loads once its file is there",
     );
     expect(
-      await sounds.of(talk.tick, SoundHome.talk),
+      await sounds.of(placed(talk.tick)),
       "/talk/${talk.tick.file}",
       reason: "a sound that failed to load is loaded again",
     );
-    await sounds.of(talk.tick, SoundHome.talk);
+    await sounds.of(placed(talk.tick));
     expect(
       loads.where((path) => path.contains(talk.tick.hash)),
       hasLength(2),
       reason: "a sound that loaded is loaded only once",
+    );
+
+    final shifted = "/talk/${AudioFolders.pitched}/${talk.tick.hash}_24.wav";
+    expect(
+      await sounds.of(placed(talk.tick, cents: 24)),
+      shifted,
+      reason:
+          "a shifted pick should load its rendered shift, played at its own "
+          "speed",
+    );
+    await sounds.of(placed(talk.tick, cents: 24));
+    expect(
+      (prepared.where((path) => path == shifted).length, loads.last),
+      (1, shifted),
+      reason:
+          "a shift should be rendered and loaded once, apart from its source",
     );
   });
 

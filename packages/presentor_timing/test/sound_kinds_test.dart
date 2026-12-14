@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
@@ -461,6 +463,49 @@ void main() {
         folders.pathOf(placed),
         "/f/sounds/audio/${_hashOf("pop_a")}.wav",
         reason: "an automatic pick should be found in the library's audio",
+      );
+    });
+
+    test("a shifted pick plays its rendered file, shorter or longer", () {
+      const folders = AudioFolders(talk: "/f/talks/a", library: "/f/sounds");
+      final sound = _whooshes.first;
+      final plain = PlacedClip(
+        StudioClip(track: ClipTrack.pick, key: "S/a", sound: sound),
+        "S/a",
+        Duration.zero,
+        home: SoundHome.library,
+      );
+      final up = PlacedClip(
+        plain.clip,
+        "S/a",
+        Duration.zero,
+        home: SoundHome.library,
+        cents: 30,
+      );
+      expect(
+        folders.pathOf(up),
+        "/f/talks/a/${AudioFolders.pitched}/${sound.hash}_30.wav",
+        reason: "a shifted pick should play the shift rendered for its cents",
+      );
+      expect(
+        folders.sourceOf(up),
+        folders.pathOf(plain),
+        reason: "the shift is rendered from the pick's own audio",
+      );
+      final speed = pow(2, 30 / 1200);
+      expect(
+        (up.end - up.start).inMicroseconds,
+        closeTo((plain.end - plain.start).inMicroseconds / speed, 1),
+        reason: "a pick shifted up should play shorter by its speed",
+      );
+      final mix = [up].mixFrom(Duration.zero).single;
+      expect(
+        (mix.seek.inMicroseconds, mix.plays.inMicroseconds),
+        (
+          (plain.clip.from.inMicroseconds / speed).round(),
+          (up.end - up.start).inMicroseconds,
+        ),
+        reason: "the mix should seek and play in the shifted file's own time",
       );
     });
 

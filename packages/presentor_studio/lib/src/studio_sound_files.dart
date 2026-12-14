@@ -45,6 +45,118 @@ extension StudioAudioFile on File {
   }
 }
 
+/// The WAV files of pitch shifts: a sound shifted by some cents, rendered
+/// once in Dart so the studio and the film play the same samples at their
+/// own speed.
+extension StudioPitchFile on File {
+  /// Its samples, from -1 to 1, by channel, and its sample rate.
+  ///
+  /// Throws a [FormatException] for a file that is no WAV this reads.
+  ({int rate, List<Float64List> channels}) wavSamples() {
+    final wav = _Wav.parse(readAsBytesSync());
+    return (
+      rate: wav.rate,
+      channels: [
+        for (var channel = 0; channel < wav.channels; channel++)
+          Float64List.fromList([
+            for (var frame = 0; frame < wav.frames; frame++)
+              wav._sample(frame, channel),
+          ]),
+      ],
+    );
+  }
+
+  /// Writes it shifted by [cents] to [target], as 32 bit float WAV of its
+  /// rate and channels ([pitchShifted]), through a file beside [target] that
+  /// takes its place once whole, so no reader finds half of it.
+  ///
+  /// Throws a [FormatException] for a file that is no WAV this reads.
+  void pitchedTo(File target, int cents) {
+    final (:rate, :channels) = wavSamples();
+    final speed = pow(2, cents / 1200).toDouble();
+    final shifted = [
+      for (final samples in channels) pitchShifted(samples, speed),
+    ];
+    target.parent.createSync(recursive: true);
+    File("${target.path}.part")
+      ..writeAsBytesSync(_floatWav(shifted, rate))
+      ..renameSync(target.path);
+  }
+}
+
+/// The audio of a placed clip, made ready to play.
+extension StudioReadyAudio on AudioFolders {
+  /// The path of the audio [placed] plays ([AudioFolders.pathOf]), with a
+  /// pick's pitch shift rendered there first when it is not yet.
+  ///
+  /// Throws a [FormatException] for a source that is no WAV this reads,
+  /// and a [FileSystemException] for one that is not there.
+  String readyPathOf(PlacedClip placed) {
+    final path = pathOf(placed);
+    if (placed.cents == 0 || File(path).existsSync()) return path;
+    File(sourceOf(placed)).pitchedTo(File(path), placed.cents);
+    return path;
+  }
+}
+
+/// [samples] played [speed] times as fast, by linear interpolation: as
+/// many samples as [samples] over [speed], rounded, starting on its first
+/// sample. A sample is never further from the one before than [speed]
+/// times the largest step of [samples], so a shift adds no click; past its
+/// last sample it holds that sample.
+Float64List pitchShifted(List<double> samples, double speed) {
+  final length = (samples.length / speed).round();
+  final shifted = Float64List(length);
+  final last = samples.length - 1;
+  for (var index = 0; index < length; index++) {
+    final at = index * speed;
+    final before = at.floor();
+    if (before >= last) {
+      shifted[index] = samples[last];
+      continue;
+    }
+    final past = at - before;
+    shifted[index] = samples[before] * (1 - past) + samples[before + 1] * past;
+  }
+  return shifted;
+}
+
+/// The bytes of a 32 bit float WAV of [channels] at [rate].
+Uint8List _floatWav(List<Float64List> channels, int rate) {
+  final frames = channels.isEmpty ? 0 : channels.first.length;
+  final count = channels.length;
+  final data = frames * count * 4;
+  final bytes = ByteData(44 + data);
+  void tag(int at, String text) {
+    for (var index = 0; index < 4; index++) {
+      bytes.setUint8(at + index, text.codeUnitAt(index));
+    }
+  }
+
+  tag(0, "RIFF");
+  bytes.setUint32(4, 36 + data, Endian.little);
+  tag(8, "WAVE");
+  tag(12, "fmt ");
+  bytes
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 3, Endian.little)
+    ..setUint16(22, count, Endian.little)
+    ..setUint32(24, rate, Endian.little)
+    ..setUint32(28, rate * count * 4, Endian.little)
+    ..setUint16(32, count * 4, Endian.little)
+    ..setUint16(34, 32, Endian.little);
+  tag(36, "data");
+  bytes.setUint32(40, data, Endian.little);
+  var at = 44;
+  for (var frame = 0; frame < frames; frame++) {
+    for (final samples in channels) {
+      bytes.setFloat32(at, samples[frame], Endian.little);
+      at += 4;
+    }
+  }
+  return bytes.buffer.asUint8List();
+}
+
 /// The window of short term loudness: 3 s.
 final _shortTerm = 3.seconds;
 

@@ -1,11 +1,13 @@
 import "dart:async";
 import "dart:io";
+import "dart:isolate";
 import "dart:math";
 
 import "package:flutter/foundation.dart";
 import "package:flutter_soloud/flutter_soloud.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:record/record.dart";
 
 /// How to open the studio session of the talk whose file [writer] writes:
@@ -43,6 +45,10 @@ class SoloudStudioAudio implements StudioAudio {
 
   late final _sources = SoundLoads<AudioSource>(
     folders,
+    prepare: (placed) {
+      final folders = this.folders;
+      return Isolate.run(() => folders.readyPathOf(placed));
+    },
     load: (path) async {
       await _init();
       return _soloud.loadFile(path);
@@ -65,8 +71,7 @@ class SoloudStudioAudio implements StudioAudio {
     final generation = ++_generation;
     await _init();
     final sources = await Future.wait([
-      for (final play in plays)
-        _sources.of(play.placed.clip.sound!, play.placed.home),
+      for (final play in plays) _sources.of(play.placed),
     ]);
     final missing = {
       for (final (index, play) in plays.indexed)
@@ -85,10 +90,9 @@ class SoloudStudioAudio implements StudioAudio {
         volume: play.volume * (fade?.from ?? 1),
       );
       _soloud
-        ..setRelativePlaySpeed(handle, play.speed)
         ..seek(handle, play.seek)
         ..setDelaySamples(handle, play.delayIn(rate))
-        ..scheduleStop(handle, play.delay + play.plays * (1 / play.speed));
+        ..scheduleStop(handle, play.delay + play.plays);
       _playing.add(handle);
       if (fade != null) {
         _fades.add(
