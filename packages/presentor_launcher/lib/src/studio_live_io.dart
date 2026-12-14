@@ -23,18 +23,17 @@ import "package:presentor_studio/presentor_studio.dart";
 /// file ([StudioFile.events]), so the studio never takes its own edit for
 /// another process's change, and no version of the file is needed.
 ///
-/// The stores live in one background isolate, so a read or a write that
-/// waits for another writer's lock, or a long take being measured, never
-/// stalls a frame; with [background]
-/// false they live on this isolate instead, for tests, which also [look]
-/// by hand. Until a file's first read arrives, a talk shows its value in
-/// [start], such as the layer its build carries, and a studio opened then
-/// shows it too and plays its edits on the rows of it ([StudioRows.of]),
-/// so the first read is no change unless the file holds another layer. A talk without a file
-/// plays its code, and picks the file up once it appears; the first edit
-/// of a session makes it, or brings an older one up to date. A file the
-/// store cannot read, such as one of a newer schema, is told once in the
-/// log with its fix, and opened again only once it changes.
+/// The stores live in one background isolate, so a read or a write that waits
+/// for another writer's lock, or a long take being measured, never stalls a
+/// frame; with [background] false they live on this isolate instead, for tests,
+/// which also [look] by hand. Until a file's first read arrives, a talk shows
+/// its value in [start], such as the layer its build carries, and a studio
+/// opened then shows it too and plays its edits on the rows of it
+/// ([StudioRows.of]), so the first read is no change unless the file holds
+/// another layer. A talk without a file plays its code, and picks the file up
+/// once it appears; the first edit of a session makes it, or brings an older
+/// one up to date. A file the store cannot read, such as one of a newer schema,
+/// is told once in the log with its fix, and opened again only once it changes.
 Map<String, TalkStudio> followStudios(
   Map<String, String> files, {
   Map<String, StudioLayer> start = const {},
@@ -44,9 +43,9 @@ Map<String, TalkStudio> followStudios(
 /// [followStudios] describes it.
 class StudioFiles {
   /// Follows [files], by talk id, each showing its layer in [start], and
-  /// writing onto the rows of it ([StudioRows.of]), until its file is read, looking every [every]; in a background isolate
-  /// unless [background] is false, and then only when told to ([look])
-  /// with no [every].
+  /// writing onto the rows of it ([StudioRows.of]), until its file is read,
+  /// looking every [every]; in a background isolate unless [background] is
+  /// false, and then only when told to ([look]) with no [every].
   StudioFiles(
     Map<String, String> files, {
     Map<String, StudioLayer> start = const {},

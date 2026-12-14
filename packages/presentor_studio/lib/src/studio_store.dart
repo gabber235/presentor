@@ -574,8 +574,9 @@ class StudioStore {
   /// only where the file holds that, and skipped otherwise; a patch
   /// ([RowEdit.patch]) writes its columns onto the row the file holds, and
   /// is skipped where none is held or the row it makes does not read. A
-  /// clip writes its sound when the file has none of its hash; the audio of a new sound ([StudioChange.audio]) is copied
-  /// into [folder], the talk's folder, as [StudioSound.file] when no file
+  /// clip writes its sound when the file has none of its hash; the audio
+  /// of a new sound ([StudioChange.audio]) is copied into [folder], the
+  /// talk's folder, as [StudioSound.file] when no file
   /// is there yet, and that copy is taken out again when the change is not
   /// written. The source audio is never touched. Conflicts a merge left on
   /// what it writes are resolved, also where the file already holds the
