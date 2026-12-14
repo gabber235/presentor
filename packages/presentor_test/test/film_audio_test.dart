@@ -182,30 +182,30 @@ void main() {
     final tick = talk.sound("tick", hertz: 1000, length: 50.ms);
     StudioStore.create(studio)
       ..apply(
-        StudioChange(
-          clips: {
-            for (final clip in [
-              StudioClip(
-                track: ClipTrack.voice,
-                key: "Launch/intro",
-                sound: intro,
-                offset: 200.ms,
-              ),
-              StudioClip(
-                id: "tick",
-                track: ClipTrack.sound,
-                key: "Launch/fall/bounce/drop",
-                sound: tick,
-                offset: 100.ms,
-              ),
-              ...extra(tick),
-            ])
-              clip.id: clip,
-          },
-        ),
+        StudioChange([
+          for (final clip in [
+            StudioClip(
+              track: ClipTrack.voice,
+              key: "Launch/intro",
+              sound: intro,
+              offset: 200.ms,
+            ),
+            StudioClip(
+              id: "tick",
+              track: ClipTrack.sound,
+              key: "Launch/fall/bounce/drop",
+              sound: tick,
+              offset: 100.ms,
+            ),
+            ...extra(tick),
+          ])
+            RowEdit.clip(clip.id, clip),
+        ]),
       )
       ..apply(
-        StudioChange(cells: {StudioSetting.hold.on("Launch/fall"): 1500.ms}),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Launch/fall"), 1500.ms),
+        ]),
       )
       ..close();
   }
@@ -529,29 +529,29 @@ void main() {
     final theme = talk.sound("theme", hertz: 880, length: 8.seconds);
     StudioStore.create(studio)
       ..apply(
-        StudioChange(
-          clips: {
-            for (final clip in [
-              StudioClip(
-                id: "bed",
-                track: ClipTrack.music,
-                key: "Launch/intro",
-                sound: bed,
-              ),
-              StudioClip(
-                id: "theme",
-                track: ClipTrack.music,
-                key: "Launch/fall/bounce/drop",
-                sound: theme,
-                gain: -6,
-              ),
-            ])
-              clip.id: clip,
-          },
-        ),
+        StudioChange([
+          for (final clip in [
+            StudioClip(
+              id: "bed",
+              track: ClipTrack.music,
+              key: "Launch/intro",
+              sound: bed,
+            ),
+            StudioClip(
+              id: "theme",
+              track: ClipTrack.music,
+              key: "Launch/fall/bounce/drop",
+              sound: theme,
+              gain: -6,
+            ),
+          ])
+            RowEdit.clip(clip.id, clip),
+        ]),
       )
       ..apply(
-        StudioChange(cells: {StudioSetting.hold.on("Launch/fall"): 1500.ms}),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Launch/fall"), 1500.ms),
+        ]),
       )
       ..close();
 

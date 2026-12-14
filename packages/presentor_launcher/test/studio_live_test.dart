@@ -108,7 +108,9 @@ void main() {
     final store = StudioStore.create(path);
     addTearDown(store.close);
     store.apply(
-      StudioChange(cells: {StudioSetting.hold.on("Launch/intro"): 6.seconds}),
+      StudioChange([
+        RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 6.seconds),
+      ]),
     );
     final committed = Stopwatch()..start();
     await _until(
@@ -138,12 +140,12 @@ void main() {
       sound: tick,
     );
     final store = StudioStore.create(path)
-      ..apply(StudioChange(clips: {clip.id: clip}));
+      ..apply(StudioChange([RowEdit.clip(clip.id, clip)]));
     addTearDown(store.close);
 
     final intro = followStudios({"intro": path})["intro"]!.live;
     await _until(() => intro.value.clips.length == 1);
-    store.apply(StudioChange(clips: {"tick": clip.copyWith(gain: -6)}));
+    store.apply(StudioChange([RowEdit.clip("tick", clip.copyWith(gain: -6))]));
     final committed = Stopwatch()..start();
     await _until(() => intro.value.clips.single.gain == -6);
 
@@ -188,9 +190,9 @@ void main() {
       final good = "${folder.path}/good.db";
       StudioStore.create(good)
         ..apply(
-          StudioChange(
-            cells: {StudioSetting.hold.on("Launch/intro"): 6.seconds},
-          ),
+          StudioChange([
+            RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 6.seconds),
+          ]),
         )
         ..close();
       File(good).renameSync(path);

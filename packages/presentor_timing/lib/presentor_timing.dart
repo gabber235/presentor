@@ -4,7 +4,7 @@
 /// its code ([Overrides]), the sounds of a talk and the clips that place
 /// them on a key ([StudioClip]), what a studio file gives a deck with the
 /// holds its voice clips give ([StudioLayer]), one edit of that file
-/// ([StudioChange]), where clips play for the stages and beats a play
+/// ([StudioChange]) and what writing it does ([StudioRows.apply]), where clips play for the stages and beats a play
 /// starts ([placeClips]), how they mix ([ClipMix]), and short ways to
 /// write durations, such as `500.ms`.
 library;
@@ -15,5 +15,6 @@ export "src/overrides.dart";
 export "src/script_key.dart";
 export "src/studio_change.dart";
 export "src/studio_clip.dart";
+export "src/studio_rows.dart";
 export "src/studio_setting.dart";
 export "src/studio_table.dart";

@@ -375,19 +375,19 @@ class StudioController extends ChangeNotifier {
   void setClip(StudioClip clip) {
     final before = _clip(clip.id);
     if (before == clip) return;
-    final was = before?.toRow();
+    if (before == null) {
+      _edit(StudioChange([RowEdit.clip(clip.id, clip)]));
+      return;
+    }
+    final was = before.toRow();
     final now = clip.toRow();
     _edit(
-      StudioChange(
-        clips: {clip.id: clip},
-        clipFields: {
-          if (was != null)
-            clip.id: {
-              for (final field in ClipField.values)
-                if (was[field.columnName] != now[field.columnName]) field,
-            },
-        },
-      ),
+      StudioChange([
+        RowEdit.clipFields(clip, {
+          for (final field in ClipField.values)
+            if (was[field.columnName] != now[field.columnName]) field,
+        }),
+      ]),
     );
   }
 
@@ -516,7 +516,10 @@ class StudioController extends ChangeNotifier {
       return null;
     }
     final applied = await _edit(
-      StudioChange(clips: {clip.id: clip}, audio: {clip.sound.hash: path}),
+      StudioChange(
+        [RowEdit.clip(clip.id, clip)],
+        audio: {clip.sound.hash: path},
+      ),
     );
     if (applied == null) {
       _keptTake(key, path, _error);
@@ -564,7 +567,7 @@ class StudioController extends ChangeNotifier {
   void _cell(StudioCell cell, Object? value) {
     final before = _layer.settings.cells[cell];
     if (before == value) return;
-    _edit(StudioChange(cells: {cell: value}));
+    _edit(StudioChange([RowEdit.cell(cell, value)]));
   }
 
   /// Sends [change] as a new edit; gives what it did, or null when it
@@ -624,47 +627,60 @@ class _Pending {
   final done = Completer<AppliedChange?>();
 }
 
-/// What [change] writes, said in a line for a toast, such as
-/// `hold of Launch/intro 2.29s → 3.79s` where it says what a cell or clip
-/// was ([StudioChange.cellsWere], [StudioChange.clipsWere]), or
-/// `hold of Launch/orbit` where it does not: what another process changed
-/// ([StudioLayerDiff.changeTo]), and what an undo skipped.
+/// What [change] writes, said in a line for a toast, one part per edit
+/// and read through its table's description ([StudioTable.showCell]),
+/// such as `hold of Launch/intro 2290ms → 3790ms` or `gain of tick -3dB →
+/// -9dB` where it says what was held ([RowEdit.were]), or `hold of
+/// Launch/orbit` where it does not: what another process changed
+/// ([StudioLayerDiff.changeTo]), and what an undo skipped. A patch of some
+/// columns of a row says those columns.
 String describeChange(StudioChange change) {
-  final lines = [
-    for (final MapEntry(key: cell, value: now) in change.cells.entries)
-      if (change.cellsWere.containsKey(cell))
-        "${cell.setting.name} of ${cell.key} "
-            "${_value(change.cellsWere[cell])} → ${_value(now)}"
-      else
-        "${cell.setting.name} of ${cell.key}",
-    for (final MapEntry(key: id, value: now) in change.clips.entries)
-      if (!change.clipsWere.containsKey(id))
-        "clip $id"
-      else
-        switch ((change.clipsWere[id], now)) {
-          (null, final now?) => "${now.track.name} clip $id added",
-          (final _?, null) => "clip $id removed",
-          (final was?, final now?) => _clipChange(id, was, now),
-          _ => "clip $id",
-        },
-  ];
+  final lines = [for (final edit in change.edits) _describe(edit)];
   if (lines.isEmpty) return "nothing";
   final more = lines.length - 1;
   return "${lines.first}${more == 0 ? "" : " and $more more"}";
 }
 
-String _clipChange(String id, StudioClip was, StudioClip now) {
-  if (was.gain != now.gain) return "gain of $id ${was.gain}dB → ${now.gain}dB";
-  if (was.offset != now.offset) {
-    return "offset of $id ${was.offset.inMilliseconds}ms → "
-        "${now.offset.inMilliseconds}ms";
+String _describe(RowEdit edit) {
+  final table = edit.table;
+  final were = edit.were;
+  final row = edit.row;
+  if (table.name == StudioTable.settings.name) {
+    final key = "${edit.key.first}";
+    if (!edit.isRow) return "every setting of $key";
+    final name = "${edit.key.last} of $key";
+    if (were == null) return name;
+    String shown(Map<String, Object?>? row) => switch (row) {
+      null => "code",
+      final row =>
+        table.showCell(
+              edit.key,
+              SettingField.value.columnName,
+              row[SettingField.value.columnName],
+            ) ??
+            "?",
+    };
+    return "$name ${shown(were.row)} → ${shown(row)}";
   }
-  if (was.sound != now.sound) return "clip $id plays ${now.sound.name}";
-  return "clip $id changed";
+  final noun = switch (table.commands) {
+    NounCommands(:final noun) => noun,
+    _ => table.name,
+  };
+  final named = "$noun ${edit.key.join(" ")}";
+  if (were == null) return named;
+  final was = were.row;
+  if (row == null) return was == null ? named : "$named removed";
+  if (was == null) return edit.patch ? named : "$named added";
+  for (final column in table.columns) {
+    final name = column.columnName;
+    if (column.isKey || !row.containsKey(name) || !was.containsKey(name)) {
+      continue;
+    }
+    if (RowEdit.same({name: was[name]}, {name: row[name]})) continue;
+    String shown(Object? stored) =>
+        table.showCell(edit.key, name, stored) ?? "?";
+    return "${column.word} of ${edit.key.join(" ")} "
+        "${shown(was[name])} → ${shown(row[name])}";
+  }
+  return "$named changed";
 }
-
-String _value(Object? value) => switch (value) {
-  null => "code",
-  final Duration time => "${(time.inMilliseconds / 1000).toStringAsFixed(2)}s",
-  _ => "$value",
-};

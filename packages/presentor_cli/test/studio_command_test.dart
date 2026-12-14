@@ -943,9 +943,9 @@ void main() {
     test("an unreadable file stops every command with its fix", () async {
       StudioStore.create(talk.studioFile)
         ..apply(
-          StudioChange(
-            cells: {StudioSetting.hold.on("Launch/intro"): 1.seconds},
-          ),
+          StudioChange([
+            RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 1.seconds),
+          ]),
         )
         ..close();
       damageStudioFile(talk.studioFile);
@@ -982,9 +982,9 @@ void main() {
     test("the command line prints the fix and exits non zero", () async {
       StudioStore.create(talk.studioFile)
         ..apply(
-          StudioChange(
-            cells: {StudioSetting.hold.on("Launch/intro"): 1.seconds},
-          ),
+          StudioChange([
+            RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 1.seconds),
+          ]),
         )
         ..close();
       damageStudioFile(talk.studioFile);
@@ -1078,12 +1078,10 @@ void main() {
     Directory(outro.package.path).createSync();
     StudioStore.create(intro.studioFile)
       ..apply(
-        StudioChange(
-          cells: {
-            StudioSetting.hold.on("Launch/intro"): 6.seconds,
-            StudioSetting.at.on("Launch/intro/rise@top"): 500.ms,
-          },
-        ),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Launch/intro"), 6.seconds),
+          RowEdit.cell(StudioSetting.at.on("Launch/intro/rise@top"), 500.ms),
+        ]),
       )
       ..close();
     final build = p.join(folder.path, "build");
@@ -1130,31 +1128,29 @@ void main() {
     );
     StudioStore.create(intro.studioFile)
       ..apply(
-        StudioChange(
-          clips: {
-            for (final clip in [
-              StudioClip(
-                track: ClipTrack.voice,
-                key: "Launch/intro",
-                sound: sound,
-                offset: 300.ms,
-              ),
-              StudioClip(
-                id: "bed",
-                track: ClipTrack.music,
-                key: "Launch/intro",
-                sound: bed,
-                gain: -12,
-              ),
-            ])
-              clip.id: clip,
-          },
-        ),
+        StudioChange([
+          for (final clip in [
+            StudioClip(
+              track: ClipTrack.voice,
+              key: "Launch/intro",
+              sound: sound,
+              offset: 300.ms,
+            ),
+            StudioClip(
+              id: "bed",
+              track: ClipTrack.music,
+              key: "Launch/intro",
+              sound: bed,
+              gain: -12,
+            ),
+          ])
+            RowEdit.clip(clip.id, clip),
+        ]),
       )
       ..apply(
-        StudioChange(
-          cells: {StudioSetting.length.on("Launch/intro/rise"): 1.seconds},
-        ),
+        StudioChange([
+          RowEdit.cell(StudioSetting.length.on("Launch/intro/rise"), 1.seconds),
+        ]),
       )
       ..close();
     final build = p.join(folder.path, "build");

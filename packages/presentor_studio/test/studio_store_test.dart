@@ -112,14 +112,15 @@ void main() {
   test("one settings table round trips to overrides", () {
     final studio = store()
       ..apply(
-        StudioChange(
-          cells: {
-            StudioSetting.hold.on("Intro/title"): 6.seconds,
-            StudioSetting.length.on("Intro/title/rise"): 1400.ms,
-            StudioSetting.at.on("Intro/title/rise@top"): 500.ms,
-            StudioSetting.length.on("Launch/fall/bounce/drop"): 300.ms,
-          },
-        ),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Intro/title"), 6.seconds),
+          RowEdit.cell(StudioSetting.length.on("Intro/title/rise"), 1400.ms),
+          RowEdit.cell(StudioSetting.at.on("Intro/title/rise@top"), 500.ms),
+          RowEdit.cell(
+            StudioSetting.length.on("Launch/fall/bounce/drop"),
+            300.ms,
+          ),
+        ]),
       );
     final expected = Overrides({
       StudioSetting.hold.on("Intro/title"): 6.seconds,
@@ -167,16 +168,17 @@ void main() {
     expect(
       again
           .apply(
-            StudioChange(
-              unsetKeys: {"Intro/title/rise", "Intro/title/rise@top"},
-            ),
+            StudioChange([
+              RowEdit.unset("Intro/title/rise"),
+              RowEdit.unset("Intro/title/rise@top"),
+            ]),
           )
           .rows,
       2,
       reason: "unset should say how many settings it removed",
     );
     expect(
-      again.apply(StudioChange(unsetKeys: {"Intro/title/rise"})).rows,
+      again.apply(StudioChange([RowEdit.unset("Intro/title/rise")])).rows,
       0,
       reason: "unset of a key without a row should say nothing was removed",
     );
@@ -187,9 +189,12 @@ void main() {
     expect(
       again
           .apply(
-            StudioChange(
-              cells: {StudioSetting.at.on("Launch/fall/bounce/drop"): null},
-            ),
+            StudioChange([
+              RowEdit.cell(
+                StudioSetting.at.on("Launch/fall/bounce/drop"),
+                null,
+              ),
+            ]),
           )
           .rows,
       0,
@@ -198,16 +203,19 @@ void main() {
     expect(
       again
           .apply(
-            StudioChange(
-              cells: {StudioSetting.length.on("Launch/fall/bounce/drop"): null},
-            ),
+            StudioChange([
+              RowEdit.cell(
+                StudioSetting.length.on("Launch/fall/bounce/drop"),
+                null,
+              ),
+            ]),
           )
           .rows,
       1,
       reason: "unset of one setting should remove that cell",
     );
     again.apply(
-      StudioChange(cells: {StudioSetting.hold.on("Intro/title"): null}),
+      StudioChange([RowEdit.cell(StudioSetting.hold.on("Intro/title"), null)]),
     );
     expect(
       again.overrides,
@@ -258,12 +266,10 @@ void main() {
     }
     expect(
       () => studio.apply(
-        StudioChange(
-          cells: {
-            StudioSetting.hold.on("Intro/title"): 1.seconds,
-            StudioSetting.at.on("Intro/title"): 10.ms,
-          },
-        ),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Intro/title"), 1.seconds),
+          RowEdit.cell(StudioSetting.at.on("Intro/title"), 10.ms),
+        ]),
       ),
       throwsA(isA<FormatException>()),
       reason: "a batch with one bad cell should be rejected",
@@ -318,7 +324,7 @@ void main() {
     expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
     ], reason: "writing the cell should resolve its conflict");
-    studio.apply(StudioChange(unsetKeys: {"Intro/title/rise"}));
+    studio.apply(StudioChange([RowEdit.unset("Intro/title/rise")]));
     expect(
       studio.conflicts,
       isEmpty,
@@ -762,7 +768,7 @@ void _setLater((SendPort, String) job) {
 extension on StudioStore {
   /// Sets [setting] of [key] to [value].
   void put(StudioSetting setting, String key, Duration value) =>
-      apply(StudioChange(cells: {setting.on(key): value}));
+      apply(StudioChange([RowEdit.cell(setting.on(key), value)]));
 }
 
 /// A [StudioFileException] of [problem] whose message holds [fix].

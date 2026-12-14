@@ -106,7 +106,7 @@ void main() {
     );
     store.apply(
       StudioChange(
-        clips: {clip.id: clip},
+        [RowEdit.clip(clip.id, clip)],
         audio: {clip.sound.hash: source.path},
       ),
       folder: folder.path,
@@ -122,7 +122,7 @@ void main() {
     ], reason: "the clip is placed in the studio file");
     store.apply(
       StudioChange(
-        clips: {clip.id: clip},
+        [RowEdit.clip(clip.id, clip)],
         audio: {clip.sound.hash: source.path},
       ),
       folder: folder.path,
@@ -148,7 +148,7 @@ void main() {
     expect(
       () => store.apply(
         StudioChange(
-          clips: {clip.id: clip},
+          [RowEdit.clip(clip.id, clip)],
           audio: {clip.sound.hash: source.path},
         ),
         folder: folder.path,
