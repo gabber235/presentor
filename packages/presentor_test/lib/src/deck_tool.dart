@@ -12,6 +12,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_test/src/film_audio.dart";
 import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/moment.dart";
@@ -42,27 +43,44 @@ void runDeckTool(Map<String, Deck> decks) {
     final request = DeckRequest.fromJson(
       jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>,
     );
-    final deck =
-        decks[request.deck!] ??
-        (throw ArgumentError(
-          'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
-        ));
-    final out = Directory(request.out!)..createSync(recursive: true);
-    final studio = switch (request.studioFile) {
-      final path? => StudioStore.read(path, (store) => store.overrides),
-      null => Overrides.none,
-    };
-    final report = await _DeckTool(
-      tester,
-      deck.withStudio(studio),
-      request,
-      out,
-    ).run();
-    File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
-    File("${out.path}/report.json").writeAsStringSync(
-      const JsonEncoder.withIndent("  ").convert(report.json),
-    );
+    await runDeckRequest(tester, decks, request);
   });
+}
+
+/// Runs one [request] of the deck tool ([runDeckTool]) on its deck of
+/// [decks] with [tester], and writes `report.txt` and `report.json` into
+/// its output folder. The deck plays the settings and clips of the
+/// request's studio file, read once.
+Future<void> runDeckRequest(
+  WidgetTester tester,
+  Map<String, Deck> decks,
+  DeckRequest request,
+) async {
+  final deck =
+      decks[request.deck!] ??
+      (throw ArgumentError(
+        'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
+      ));
+  final out = Directory(request.out!)..createSync(recursive: true);
+  final file = request.studioFile;
+  final (played, settings, clips) = file == null
+      ? (Overrides.none, Overrides.none, const <StudioClip>[])
+      : StudioStore.read(
+          file,
+          (store) => (store.overrides, store.settings, store.clips),
+        );
+  final report = await _DeckTool(
+    tester,
+    deck.withStudio(played),
+    request,
+    out,
+    settings: settings,
+    clips: clips,
+  ).run();
+  File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
+  File(
+    "${out.path}/report.json",
+  ).writeAsStringSync(const JsonEncoder.withIndent("  ").convert(report.json));
 }
 
 /// A deck made of whatever a sketch file declares as its `sketch`: a [Deck],
@@ -85,15 +103,29 @@ class _Report {
 }
 
 class _DeckTool {
-  _DeckTool(this.tester, this.deck, this.request, this.out);
+  _DeckTool(
+    this.tester,
+    this.deck,
+    this.request,
+    this.out, {
+    required this.settings,
+    required this.clips,
+  });
 
   final WidgetTester tester;
 
-  /// The deck, with the talk's studio file as its studio layer
+  /// The deck, with what the talk's studio file plays as its studio layer
   /// ([Deck.withStudio]).
   final Deck deck;
   final DeckRequest request;
   final Directory out;
+
+  /// The settings of the talk's studio file, without the holds its voice
+  /// clips give.
+  final Overrides settings;
+
+  /// The clips of the talk's studio file.
+  final List<StudioClip> clips;
 
   late final List<int> _slides = switch (request.slides) {
     null => List.generate(deck.slides.length, (index) => index),
@@ -229,8 +261,9 @@ class _DeckTool {
   _Report _timeline() {
     final timeline = StudioTimeline.of(
       _play,
-      studio: deck.studio,
+      studio: settings,
       slides: request.slides == null ? null : _slides,
+      clips: clips,
     );
     return _Report(timeline.text, timeline.json);
   }
@@ -655,6 +688,9 @@ class _DeckTool {
     unawaited(ffmpeg.stderr.transform(utf8.decoder).forEach(errors.write));
 
     const key = ValueKey("film");
+    final cues = <(String, Duration)>[];
+    void cue(String key, Duration at) => cues.add((key, at));
+    late Presentor presentor;
     await withClock(Clock.fixed(Take.now), () async {
       await tester.pumpWidget(
         MaterialApp(
@@ -666,14 +702,23 @@ class _DeckTool {
           ),
         ),
       );
+      presentor =
+          tester
+              .widget<PresentationData>(find.byType(PresentationData))
+              .presentor
+            ..addCueListener(cue);
       // The presentation starts ticking after its first frame, so that
       // frame is still empty; the film starts on the one after it, at the
       // same moment of the deck.
       await tester.pump();
     });
-    final presentor = tester
+    final filmed = tester
         .widget<PresentationData>(find.byType(PresentationData))
         .presentor;
+    if (!identical(filmed, presentor)) {
+      throw StateError("The presentation was made anew while it was filmed");
+    }
+    Duration? first;
 
     // Long enough for any deck that loops; a film past it never started over.
     const limit = Duration(minutes: 30);
@@ -685,9 +730,10 @@ class _DeckTool {
     for (; ; count++) {
       final at = Duration(microseconds: count * 1000000 ~/ request.fps);
       final position = presentor.position.value;
-      final first = position.slide == 0 && position.stage == 0;
-      if (!first) left = true;
-      if (left && first) break;
+      final atStart = position.slide == 0 && position.stage == 0;
+      if (!atStart) left = true;
+      if (left && atStart) break;
+      first ??= presentor.elapsed;
       if (at > limit) {
         throw StateError("${deck.title} did not start over within $limit");
       }
@@ -723,6 +769,7 @@ class _DeckTool {
       final next = Duration(microseconds: (count + 1) * 1000000 ~/ request.fps);
       await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
     }
+    presentor.removeCueListener(cue);
     final code = await tester.runAsync(() async {
       await ffmpeg.stdin.close();
       return ffmpeg.exitCode;
@@ -731,12 +778,38 @@ class _DeckTool {
       throw StateError("ffmpeg exited with $code: $errors");
     }
     final seconds = count * frame.inMicroseconds / 1000000;
+    final length = (count * frame.inMicroseconds).microseconds;
+    final start = first ?? Duration.zero;
+    final sounds = filmSounds(
+      [for (final (key, at) in cues) (key, at - start)],
+      clips,
+      length: length,
+    );
+    final audio = sounds.isEmpty
+        ? null
+        : await tester.runAsync(
+            () => mixFilm(
+              output,
+              sounds,
+              folder: File(request.studioFile!).parent.path,
+              length: length,
+            ),
+          );
     final lines = [
       "${deck.title}: one loop, ${theme.name}, $count frames at "
           "${request.fps} fps (${seconds.toStringAsFixed(2)}s)",
       for (final step in steps)
         "  ${"${step["seconds"]}s".padLeft(8)}  slide ${step["slide"]} "
             "stage ${step["stage"]}  (frame ${step["frame"]})",
+      if (audio != null) ...[
+        "  audio: ${sounds.length} clips mixed",
+        for (final sound in sounds)
+          "  ${"${sound.start.inMilliseconds / 1000}s".padLeft(8)}  "
+              "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}",
+        for (final (:sound, :cut, :where) in audio)
+          "  cut: ${sound.clip.id} on ${sound.key} loses "
+              "${cut.inMilliseconds}ms at its $where, past the film",
+      ],
       "  ${output.path}",
     ];
     return _Report(lines.join("\n"), {
@@ -746,6 +819,19 @@ class _DeckTool {
       "frames": count,
       "seconds": seconds,
       "steps": steps,
+      if (audio != null)
+        "audio": {
+          "events": [for (final sound in sounds) sound.toJson()],
+          "cut": [
+            for (final (:sound, :cut, :where) in audio)
+              {
+                "clip": sound.clip.id,
+                "key": sound.key,
+                "cutMs": cut.inMilliseconds,
+                "where": where,
+              },
+          ],
+        },
     });
   }
 
