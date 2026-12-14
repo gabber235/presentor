@@ -12,5 +12,4 @@ export "src/lint.dart";
 export "src/linux_goldens.dart";
 export "src/moment.dart";
 export "src/probe.dart";
-export "src/studio_timeline.dart";
 export "src/take.dart";

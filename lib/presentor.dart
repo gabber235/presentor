@@ -78,6 +78,7 @@ export "src/presentation/presentor.dart";
 export "src/presentation/rehearsal.dart";
 export "src/presentation/slide_at_stage.dart";
 export "src/presentation/slide_surface.dart";
+export "src/presentation/studio_timeline.dart";
 export "src/presentation/talk_clock.dart";
 export "src/presentation/theme_mode.dart";
 export "src/presentation/windows.dart";
