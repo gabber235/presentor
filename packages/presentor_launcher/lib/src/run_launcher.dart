@@ -4,6 +4,8 @@ import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
+import "package:presentor_launcher/src/studio/studio_open.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio_live.dart";
 
 // ignore: do_not_use_environment
@@ -34,6 +36,10 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// agent or a git checkout plays within a frame. A built app or a web page
 /// has no file to read: it plays the layer `presentor build` carries in the
 /// `PRESENTOR_STUDIO` define ([studioFromDefine]).
+///
+/// On a desktop with a talk's folder known, S opens the talk's studio,
+/// which writes its studio file ([openStudioSession]); a built app and a
+/// web page have no studio and never write.
 void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   final folders = kIsWeb ? const <String, String>{} : talkFolders(_talkDirs);
   final built = studioFromDefine(_studio);
@@ -49,12 +55,21 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
     for (final MapEntry(key: id, value: deck) in recorded.entries)
       deck: ?studio[id],
   };
-  if (_talkId.isEmpty) {
+  final sessions = <Deck, StudioSession>{
+    for (final MapEntry(key: id, value: deck) in recorded.entries)
+      if ((folders[id], studio[id]) case (final folder?, final layer?))
+        deck: ?openStudioSession(folder, layer),
+  };
+  if (_talkId.isEmpty || sessions.isNotEmpty) {
     runPresentor(
       LauncherApp(
-        talks: recorded.values.toList(),
+        talks: _talkId.isEmpty
+            ? recorded.values.toList()
+            : [?recorded[_talkId]],
         talksFolder: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
         studio: live,
+        studios: sessions,
+        startWith: _talkId.isEmpty ? null : recorded[_talkId],
       ),
       title: title,
     );
