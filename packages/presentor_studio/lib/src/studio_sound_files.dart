@@ -40,6 +40,7 @@ extension StudioAudioFile on File {
       start: sounding?.start ?? Duration.zero,
       end: sounding?.end,
       loudness: sounding == null ? null : wav.loudness(sounding),
+      peak: sounding == null ? null : wav.peak(sounding),
     );
   }
 }
@@ -203,6 +204,17 @@ class _Wav {
             8388608,
       _ => data.getInt32(at, Endian.little) / 2147483648,
     };
+  }
+
+  /// The highest sample of [part], of any channel, in dB of full scale.
+  double peak(({Duration start, Duration end}) part) {
+    final first = (part.start.inMicroseconds * rate / 1000000).floor();
+    final last = min(frames, (part.end.inMicroseconds * rate / 1000000).ceil());
+    var highest = 0.0;
+    for (var frame = first; frame < last; frame++) {
+      highest = max(highest, _level(frame));
+    }
+    return 20 * log(max(highest, 1e-9)) / ln10;
   }
 
   /// The short term loudness of [part], in LUFS: the loudest window of

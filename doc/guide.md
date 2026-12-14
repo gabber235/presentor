@@ -703,8 +703,9 @@ A cue of a kind plays a pick from its group: the cue's key seeds it, so the
 same beat always gets the same sound, and a kind never plays one sound
 twice in a row. A kind that plays again within 300 ms shifts its pitch by
 10 to 30 cents, so a quick run of pops does not sound like a machine gun.
-Each pick plays at the gain that evens its loudness to the others, plus
-its importance: low -6 dB, normal 0, high +3 dB. A kind with no group, or
+Each pick plays at the gain that evens its loudness to the others (to
+-18 LUFS, but never lifting its peak above -1 dBFS, so a quiet sound with a
+loud peak stays a little under), plus its importance: low -6 dB, normal 0, high +3 dB. A kind with no group, or
 an empty one, stays silent: `presentor studio check` names the kinds a
 play hits that have no sounds, and `presentor doctor` the kinds a talk's
 code names.

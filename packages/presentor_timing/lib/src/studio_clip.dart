@@ -162,6 +162,7 @@ class StudioSound {
     Duration start = Duration.zero,
     Duration? end,
     double? loudness,
+    double? peak,
     String? source,
     String? license,
     String? author,
@@ -173,6 +174,7 @@ class StudioSound {
          SoundField.start: start,
          SoundField.end: end ?? length,
          SoundField.loudness: loudness,
+         SoundField.peak: peak,
          SoundField.source: source,
          SoundField.license: license,
          SoundField.author: author,
@@ -201,6 +203,9 @@ class StudioSound {
     }
     if (loudness case final loudness? when !loudness.isFinite) {
       throw FormatException("The sound $name has no loudness: $loudness");
+    }
+    if (peak case final peak? when !peak.isFinite) {
+      throw FormatException("The sound $name has no peak: $peak");
     }
     if (start.isNegative || end > length || start >= end) {
       throw FormatException(
@@ -248,6 +253,10 @@ class StudioSound {
   /// measured when it was added, or null for a sound measured before.
   double? get loudness => values[SoundField.loudness] as double?;
 
+  /// Its highest sample where it sounds, in dB of full scale, as measured
+  /// when it was added, or null for a sound measured before.
+  double? get peak => values[SoundField.peak] as double?;
+
   /// Where it is from, such as the page of its pack, or null.
   String? get source => values[SoundField.source] as String?;
 
@@ -265,15 +274,22 @@ class StudioSound {
   /// nearly silent file never comes out as noise.
   static const evenedRange = 24.0;
 
+  /// The highest an evened sound peaks, in dB of full scale: -1 dBFS, so
+  /// raising a quiet sound never clips it.
+  static const peakCeiling = -1.0;
+
   /// The gain, in decibels, that brings it to [evenedLoudness], so every
-  /// sound of a group sounds alike; 0 for a sound without a [loudness].
-  double get evenedGain => switch (loudness) {
-    final loudness? => (evenedLoudness - loudness).clamp(
-      -evenedRange,
-      evenedRange,
-    ),
-    null => 0,
-  };
+  /// sound of a group sounds alike, but never lifts its [peak] above
+  /// [peakCeiling]: a quiet sound with a loud peak stays a little under the
+  /// target. 0 for a sound without a [loudness].
+  double get evenedGain {
+    final loudness = this.loudness;
+    if (loudness == null) return 0;
+    final evened = (evenedLoudness - loudness).clamp(-evenedRange, evenedRange);
+    final peak = this.peak;
+    if (peak == null) return evened;
+    return min(evened, max(peakCeiling - peak, -evenedRange));
+  }
 
   /// This sound with where it is from, its license and its author.
   StudioSound withCredits({

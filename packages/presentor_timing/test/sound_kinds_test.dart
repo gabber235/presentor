@@ -130,6 +130,40 @@ void main() {
       );
     });
 
+    test("evening never lifts a sound's peak above -1 dBFS", () {
+      StudioSound peaking(double loudness, double peak) => StudioSound(
+        hash: _hashOf("peak$loudness$peak"),
+        name: "peak",
+        format: "wav",
+        length: 400.ms,
+        loudness: loudness,
+        peak: peak,
+      );
+      final spiky = peaking(-34, -3);
+      expect(
+        spiky.evenedGain,
+        2.0,
+        reason:
+            "a quiet sound with a loud peak should be raised only until its "
+            "peak reaches -1 dBFS, staying under -18 LUFS",
+      );
+      expect(
+        spiky.peak! + spiky.evenedGain,
+        lessThanOrEqualTo(StudioSound.peakCeiling),
+        reason: "the evened peak should stay at or under -1 dBFS",
+      );
+      expect(
+        peaking(-30, -20).evenedGain,
+        12.0,
+        reason: "a sound with room under its peak should be evened fully",
+      );
+      expect(
+        peaking(-10, -0.5).evenedGain,
+        -8.0,
+        reason: "lowering a loud sound is never capped",
+      );
+    });
+
     test("credits name every sound with its source, license and author", () {
       final credits = _library().credits;
       expect(

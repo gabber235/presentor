@@ -114,6 +114,10 @@ enum SoundField with StudioColumn {
   /// measured when it was added; nothing for a sound measured before.
   loudness("loudness_lufs", "loudness", StudioValue.decibels, optional: true),
 
+  /// Its highest sample where it sounds, in dB of full scale, as measured
+  /// when it was added; nothing for a sound measured before.
+  peak("peak_dbfs", "peak", StudioValue.decibels, optional: true),
+
   /// Where it is from, such as the page of the pack it came in.
   source("source", "source", StudioValue.label, optional: true),
 
