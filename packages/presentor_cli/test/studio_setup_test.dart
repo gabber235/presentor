@@ -106,4 +106,73 @@ void main() {
       reason: "doctor should not fail a folder that is not in git",
     );
   });
+
+  test("audio files tracked by Git LFS and checked by doctor", () {
+    final hooks = Directory(p.join(root.path, "hooks"))..createSync();
+    File(p.join(hooks.path, "pre-commit"))
+      ..writeAsStringSync("#!/bin/sh\nexit 0\n")
+      ..setLastModifiedSync(DateTime(2026));
+    Process.runSync("git", [
+      "config",
+      "--local",
+      "core.hooksPath",
+      hooks.path,
+    ], workingDirectory: root.path);
+
+    final before = audioLfsFinding(root.path);
+    expect(
+      before.level,
+      DoctorLevel.problem,
+      reason: "audio is not routed through LFS yet",
+    );
+    expect(
+      missingAudioLfs(root.path),
+      containsAll([
+        ".gitattributes: $audioAttributes",
+        "pre-push hook: git lfs pre-push",
+      ]),
+      reason: "the attribute line and the push hook should be named",
+    );
+
+    final written = syncAudioLfs(root.path);
+
+    expect(written, isNotEmpty, reason: "the sync should say what it wrote");
+    expect(
+      read(".gitattributes"),
+      contains(audioAttributes),
+      reason: "the LFS line should be written",
+    );
+    expect(
+      File(p.join(hooks.path, "pre-push")).readAsStringSync(),
+      contains("git lfs pre-push"),
+      reason: "the push hook in the hooks folder should upload the audio",
+    );
+    expect(
+      File(p.join(hooks.path, "pre-commit")).readAsStringSync(),
+      "#!/bin/sh\nexit 0\n",
+      reason: "a hook the folder has should be left alone",
+    );
+    final attribute = Process.runSync("git", [
+      "check-attr",
+      "filter",
+      "talks/intro/audio/intro.wav",
+      "talks/networking/routers/audio/sub/tick.wav",
+      "talks/intro/studio.db",
+    ], workingDirectory: root.path);
+    expect("${attribute.stdout}".trim().split("\n"), [
+      "talks/intro/audio/intro.wav: filter: lfs",
+      "talks/networking/routers/audio/sub/tick.wav: filter: lfs",
+      "talks/intro/studio.db: filter: unspecified",
+    ], reason: "audio of any talk, also one in a course folder, goes to LFS");
+    expect(
+      audioLfsFinding(root.path).level,
+      DoctorLevel.ok,
+      reason: "doctor should be content once audio goes through LFS",
+    );
+    expect(
+      syncAudioLfs(root.path),
+      isEmpty,
+      reason: "a second sync should change nothing",
+    );
+  });
 }

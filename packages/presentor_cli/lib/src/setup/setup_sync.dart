@@ -162,7 +162,10 @@ SetupReport syncSetup(String root, {Iterable<String> agents = const []}) {
   state
     ..version = cliVersion
     ..write(root);
-  return SetupReport(state.agents, changes, instructions, syncStudioGit(root));
+  return SetupReport(state.agents, changes, instructions, [
+    ...syncStudioGit(root),
+    ...syncAudioLfs(root),
+  ]);
 }
 
 /// Adds [pointerLine] to the instructions file of agent [name] when it does
