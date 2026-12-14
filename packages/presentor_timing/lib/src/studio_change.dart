@@ -219,6 +219,34 @@ extension StudioLayerDiff on StudioLayer {
   }
 }
 
+/// The part of one change another one does not touch.
+extension StudioChangeOutside on StudioChange {
+  /// The cells and clips of this change that [other] does not write, with
+  /// what they were: what else changed when [other] was written.
+  StudioChange outside(StudioChange other) {
+    bool touches(StudioCell cell) =>
+        other.cells.containsKey(cell) || other.unsetKeys.contains(cell.key);
+    return StudioChange(
+      cells: {
+        for (final MapEntry(:key, :value) in cells.entries)
+          if (!touches(key)) key: value,
+      },
+      clips: {
+        for (final MapEntry(:key, :value) in clips.entries)
+          if (!other.clips.containsKey(key)) key: value,
+      },
+      cellsWere: {
+        for (final MapEntry(:key, :value) in cellsWere.entries)
+          if (!touches(key)) key: value,
+      },
+      clipsWere: {
+        for (final MapEntry(:key, :value) in clipsWere.entries)
+          if (!other.clips.containsKey(key)) key: value,
+      },
+    );
+  }
+}
+
 /// Whether two conflicts name one spot.
 extension ConflictOnSpot on ConflictOn {
   /// Whether this names the same conflict as [other].
