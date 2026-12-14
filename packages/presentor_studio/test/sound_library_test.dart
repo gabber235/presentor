@@ -67,6 +67,43 @@ void main() {
       );
     });
 
+    test("a sound's peak is measured in dBFS over where it sounds", () {
+      final sound = write(
+        "half.wav",
+        _sine(peak: 0.5, silent: 200.ms),
+      ).measuredWav(name: "half");
+      expect(
+        sound.peak,
+        closeTo(-6.02, 0.05),
+        reason: "a sine of half of full scale should peak at -6 dBFS",
+      );
+    });
+
+    test("a loud spike in a quiet sound caps its evening gain", () {
+      const rate = 48000;
+      final spiky = write(
+        "spiky.wav",
+        wavOf([
+          for (var i = 0; i < rate ~/ 2; i++)
+            i == rate ~/ 4
+                ? (0.9 * 32767).round()
+                : (sin(2 * pi * 1000 * i / rate) * 0.01 * 32767).round(),
+        ], rate: rate),
+      ).measuredWav(name: "spiky");
+      expect(
+        spiky.loudness! + StudioSound.evenedRange,
+        lessThan(StudioSound.evenedLoudness + StudioSound.evenedRange),
+        reason: "the spike should not make the sound measure loud",
+      );
+      expect(
+        spiky.peak! + spiky.evenedGain,
+        closeTo(StudioSound.peakCeiling, 0.01),
+        reason:
+            "a quiet sound with a loud spike should be raised only until the "
+            "spike reaches -1 dBFS",
+      );
+    });
+
     test("twice the amplitude measures 6 dB louder", () {
       final quiet = write("q.wav", _sine()).measuredWav(name: "q");
       final loud = write("l.wav", _sine(peak: 0.2)).measuredWav(name: "l");
