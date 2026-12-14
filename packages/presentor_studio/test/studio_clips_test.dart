@@ -426,7 +426,7 @@ void main() {
       reason: "removing a clip resolves every conflict on it",
     );
     expect(
-      store.apply(StudioChange([RowEdit.clip("tick", null)])).rows,
+      store.apply(StudioChange([RowEdit.clip("tick", null)])).count,
       0,
       reason: "removing a clip that is gone again changes nothing",
     );

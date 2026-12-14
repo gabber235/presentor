@@ -173,12 +173,12 @@ void main() {
               RowEdit.unset("Intro/title/rise@top"),
             ]),
           )
-          .rows,
+          .count,
       2,
       reason: "unset should say how many settings it removed",
     );
     expect(
-      again.apply(StudioChange([RowEdit.unset("Intro/title/rise")])).rows,
+      again.apply(StudioChange([RowEdit.unset("Intro/title/rise")])).count,
       0,
       reason: "unset of a key without a row should say nothing was removed",
     );
@@ -196,7 +196,7 @@ void main() {
               ),
             ]),
           )
-          .rows,
+          .count,
       0,
       reason: "unset of one setting should leave the key's other settings",
     );
@@ -210,7 +210,7 @@ void main() {
               ),
             ]),
           )
-          .rows,
+          .count,
       1,
       reason: "unset of one setting should remove that cell",
     );

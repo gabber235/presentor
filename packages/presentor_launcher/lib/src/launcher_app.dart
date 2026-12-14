@@ -198,7 +198,6 @@ class _TalkViewState extends State<TalkView> {
     setState(
       () => _studio = StudioController(
         deck: widget.deck,
-        live: studio.live,
         session: open(),
         start: at,
       ),

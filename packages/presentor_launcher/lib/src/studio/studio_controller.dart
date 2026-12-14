@@ -80,11 +80,10 @@ class StudioController extends ChangeNotifier {
   /// press of [start].
   StudioController({
     required this.deck,
-    required this.live,
     required this.session,
     PresentationPosition start = PresentationPosition.start,
-  }) : _file = live.value,
-       _layer = live.value {
+  }) : _file = session.file.rows,
+       _layer = session.file.rows.layer {
     _build();
     _playhead = timeline.stageOf(start.slide, start.stage)?.start ?? .zero;
     _events = session.file.events.listen(_onFile);
@@ -92,9 +91,6 @@ class StudioController extends ChangeNotifier {
 
   /// The talk, without its studio layer.
   final Deck deck;
-
-  /// The talk's studio layer as its file holds it, live.
-  final ValueListenable<StudioLayer> live;
 
   /// The talk's studio file, audio and recorder, which the studio disposes
   /// once it ended ([end]).
@@ -106,7 +102,7 @@ class StudioController extends ChangeNotifier {
   /// How far comma and period nudge a time.
   static final nudgeStep = 10.ms;
 
-  StudioLayer _file;
+  StudioRows _file;
   StudioLayer _layer;
   late final StreamSubscription<StudioFileEvent> _events;
   final _pending = Queue<_Pending>();
@@ -198,17 +194,19 @@ class StudioController extends ChangeNotifier {
   /// with what else changed since the file was last told of.
   void _onFile(StudioFileEvent event) {
     switch (event) {
-      case StudioFileRead(:final layer):
-        final change = _file.changeTo(layer);
-        _file = layer;
+      case StudioFileRead(:final rows):
+        final change = _file.layer.changeTo(rows.layer);
+        _file = rows;
         if (change.isEmpty) return;
         _show();
         _say(describeChange(change));
       case StudioFileWrote(:final applied):
         if (_pending.isEmpty) return;
         final sent = _pending.removeFirst();
-        final outside = _file.changeTo(applied.layer).outside(sent.change);
-        _file = applied.layer;
+        final outside = _file.layer
+            .changeTo(applied.layer)
+            .outside(sent.change);
+        _file = applied.rows;
         _error = null;
         switch (sent.kind) {
           case _Kind.edit:
@@ -246,14 +244,13 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Shows what the file holds with the edits still being written. The
+  /// Shows what the file holds with the edits still being written, each
+  /// played on the rows the file gave ([StudioRows.apply]) as the file
+  /// writes it, so what it shows is what the file then holds. The
   /// timeline is built again only when that layer changed, so an own edit
   /// that is written as it was sent costs one build, not two.
   void _show() {
-    final layer = _pending.fold(
-      _file,
-      (layer, sent) => layer.withChange(sent.change),
-    );
+    final layer = _pending.fold(_file, _written).layer;
     if (layer != _layer) {
       _layer = layer;
       _build();
@@ -261,6 +258,17 @@ class StudioController extends ChangeNotifier {
       if (_playing) unawaited(_startAudio());
     }
     _notify();
+  }
+
+  /// [rows] with [sent] written, as the file writes it: the file writes
+  /// none of a change it refuses, such as a value a setting cannot hold,
+  /// and says why ([StudioFileFailed]).
+  static StudioRows _written(StudioRows rows, _Pending sent) {
+    try {
+      return rows.apply(sent.change).rows;
+    } on FormatException {
+      return rows;
+    }
   }
 
   void _notify() {
