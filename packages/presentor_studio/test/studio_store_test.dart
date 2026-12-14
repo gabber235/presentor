@@ -30,7 +30,7 @@ void main() {
     folder.deleteSync(recursive: true);
   });
 
-  test("makes one settings table and a conflicts table at its schema", () {
+  test("makes the settings, clips and conflicts tables at its schema", () {
     store();
 
     final raw = sqlite3.open(path);
@@ -47,8 +47,14 @@ void main() {
         ))
           row["name"] as String,
       },
-      {StudioStore.settingsTable, StudioStore.conflictsTable},
-      reason: "every setting is a row of one table, not a table per kind",
+      {
+        StudioStore.settingsTable,
+        StudioStore.clipsTable,
+        StudioStore.conflictsTable,
+      },
+      reason:
+          "every setting is a row of one table, not a table per kind, and "
+          "every clip a row of the clips table",
     );
     expect(
       File("$path-wal").existsSync(),
