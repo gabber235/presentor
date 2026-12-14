@@ -442,6 +442,16 @@ void main() {
           lessThanOrEqualTo(10),
           reason: "a sound should be trimmed where it is silent at its start",
         );
+        expect(
+          (added.sound, sound.sound),
+          (
+            File(voice).measuredWav(name: "intro"),
+            File(tick).measuredWav(name: "tick"),
+          ),
+          reason:
+              "a WAV should be measured as the studio measures a take, with "
+              "one silence rule",
+        );
       },
     );
 

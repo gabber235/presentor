@@ -579,13 +579,7 @@ class StudioStore {
   /// ([StudioSetting.check]) or a value is not of its setting's kind, and
   /// writes nothing then.
   int write(Map<StudioCell, Object?> values) {
-    for (final MapEntry(key: (:key, :setting), :value) in values.entries) {
-      setting.check(key);
-      if (value == null || setting.value.plays(value)) continue;
-      throw FormatException(
-        "$value is no ${setting.value.name} for the ${setting.name} of $key",
-      );
-    }
+    _checkCells(values);
     return change((batch) {
       var changed = 0;
       for (final MapEntry(key: (:key, :setting), :value) in values.entries) {
@@ -602,6 +596,129 @@ class StudioStore {
       }
       return changed;
     });
+  }
+
+  /// Writes [change] in one transaction and returns what it did: the layer
+  /// after it, the change that undoes it, and what it skipped. A cell or
+  /// clip the change expects a value of ([StudioChange.cellsWere],
+  /// [StudioChange.clipsWere]) is written only where the file holds that
+  /// value, checked in the same transaction, and skipped otherwise. A clip
+  /// writes its sound when the file has none of its hash; the audio of a
+  /// new sound ([StudioChange.audio]) is copied into [folder], the talk's
+  /// folder, as [StudioSound.file] when no file is there yet, and taken out
+  /// again when the change is not written. Conflicts a merge left on what
+  /// it writes are resolved.
+  ///
+  /// Throws a [FormatException], and writes nothing, for a value a setting
+  /// cannot hold or a key that cannot hold its setting
+  /// ([StudioSetting.check]), a [FileSystemException] for audio that cannot
+  /// be copied, and what [change] throws, such as a [StudioFileException]
+  /// when the studio file is gone, since a write never makes one.
+  AppliedChange apply(StudioChange change, {String? folder}) {
+    _checkCells(change.cells);
+    final copied = <File>[];
+    try {
+      for (final clip in change.clips.values.nonNulls) {
+        final source = change.audio[clip.sound.hash];
+        if (source == null) continue;
+        if (folder == null) {
+          throw ArgumentError.notNull("folder");
+        }
+        final target = File("$folder/${clip.sound.file}");
+        if (target.existsSync()) continue;
+        target.parent.createSync(recursive: true);
+        File(source).copySync(target.path);
+        copied.add(target);
+      }
+      late StudioChange undo;
+      late StudioChange skipped;
+      _write((db) {
+        (undo, skipped) = _applyIn(db, change);
+        return 0;
+      });
+      return AppliedChange(layer: layer, undo: undo, skipped: skipped);
+    } on Object {
+      for (final file in copied) {
+        if (file.existsSync()) file.deleteSync();
+      }
+      rethrow;
+    }
+  }
+
+  static (StudioChange, StudioChange) _applyIn(
+    Database db,
+    StudioChange change,
+  ) {
+    final before = _readFrom(db).layer;
+    final batch = StudioBatch._(db);
+    final undoCells = <StudioCell, Object?>{};
+    final wroteCells = <StudioCell, Object?>{};
+    final skippedCells = <StudioCell, Object?>{};
+    for (final MapEntry(key: cell, :value) in change.cells.entries) {
+      final held = before.settings.cells[cell];
+      if (change.cellsWere.containsKey(cell) &&
+          change.cellsWere[cell] != held) {
+        skippedCells[cell] = value;
+        continue;
+      }
+      if (held == value) continue;
+      final (:key, :setting) = cell;
+      if (value == null) {
+        batch.remove(StudioTable.settings, [key, setting.name]);
+      } else {
+        batch.put(
+          StudioTable.settings,
+          StudioTable.settings.rowOf({
+            SettingField.key: key,
+            SettingField.setting: setting.name,
+            SettingField.value: value,
+          }),
+        );
+      }
+      undoCells[cell] = held;
+      wroteCells[cell] = value;
+    }
+    final clipsBefore = {for (final clip in before.clips) clip.id: clip};
+    final undoClips = <String, StudioClip?>{};
+    final wroteClips = <String, StudioClip?>{};
+    final skippedClips = <String, StudioClip?>{};
+    for (final MapEntry(key: id, value: clip) in change.clips.entries) {
+      final held = clipsBefore[id];
+      if (change.clipsWere.containsKey(id) && change.clipsWere[id] != held) {
+        skippedClips[id] = clip;
+        continue;
+      }
+      if (held == clip) continue;
+      if (clip == null) {
+        batch.remove(StudioTable.clips, [id]);
+      } else {
+        if (!batch._holds(StudioTable.sounds, [clip.sound.hash])) {
+          batch.put(StudioTable.sounds, clip.sound.toRow());
+        }
+        batch.put(StudioTable.clips, clip.toRow());
+      }
+      undoClips[id] = held;
+      wroteClips[id] = clip;
+    }
+    return (
+      StudioChange(
+        cells: undoCells,
+        clips: undoClips,
+        cellsWere: wroteCells,
+        clipsWere: wroteClips,
+      ),
+      StudioChange(cells: skippedCells, clips: skippedClips),
+    );
+  }
+
+  static void _checkCells(Map<StudioCell, Object?> values) {
+    for (final MapEntry(key: (:key, :setting), :value) in values.entries) {
+      setting.check(key);
+      if (value == null || setting.value.plays(value)) continue;
+      throw FormatException(
+        "$value is no ${setting.value.name} for the ${setting.name} of $key",
+      );
+    }
   }
 
   /// Removes each of [cells], a key with one setting, or with null every

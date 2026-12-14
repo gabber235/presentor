@@ -9,14 +9,19 @@ import "package:presentor_timing/presentor_timing.dart";
 /// by its sha256 ([StudioAudioFile.sha256Hex]).
 extension AudioProbe on File {
   /// The sound of this audio file, measured: its [sha256Hex], its length,
-  /// and where it sounds ([sounding]), called [name] and stored as a file of
-  /// its own extension.
+  /// and where it sounds, called [name] and stored as a file of its own
+  /// extension. A WAV Dart reads is measured in Dart
+  /// ([StudioAudioFile.measuredWav]), as the studio measures a take; any
+  /// other audio through ffprobe and ffmpeg ([sounding]), whose 10 ms
+  /// silence rule the Dart measure follows.
   ///
   /// Throws a [FormatException] when ffprobe cannot read it.
   StudioSound measured({required String name}) {
+    final format = p.extension(path).replaceFirst(".", "").toLowerCase();
+    final wav = format == "wav" ? _wavInDart(name) : null;
+    if (wav != null) return wav;
     final length = audioLength;
     final sounding = this.sounding(length);
-    final format = p.extension(path).replaceFirst(".", "").toLowerCase();
     return StudioSound(
       hash: sha256Hex,
       name: name,
@@ -25,6 +30,16 @@ extension AudioProbe on File {
       start: sounding?.start ?? Duration.zero,
       end: sounding?.end,
     );
+  }
+
+  /// The WAV measured in Dart, or null for an encoding Dart does not read,
+  /// such as ADPCM, which is then measured as any other format.
+  StudioSound? _wavInDart(String name) {
+    try {
+      return measuredWav(name: name);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// How long the audio is, from ffprobe.

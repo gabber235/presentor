@@ -15,8 +15,11 @@ extension StudioAudioFile on File {
   String get sha256Hex => sha256.convert(readAsBytesSync()).toString();
 
   /// The sound of this WAV file, measured in Dart: its [sha256Hex], its
-  /// length, and where it is louder than -50 dB of full scale, in
-  /// whole milliseconds as the studio file keeps them, called [name].
+  /// length, and where it sounds, in whole milliseconds as the studio file
+  /// keeps them, called [name]. It sounds from its first frame louder than
+  /// -50 dB of full scale to its last; silence of less than 10 ms before or
+  /// after counts as sound, the rule ffmpeg's `silencedetect` gives the
+  /// command line for audio of other formats.
   ///
   /// Reads integer PCM of 8, 16, 24 or 32 bits and 32 bit float. Throws a
   /// [FormatException] for anything else, and for bytes that are no WAV.
@@ -35,9 +38,12 @@ extension StudioAudioFile on File {
   }
 }
 
-/// The level below which audio counts as silent: -50 dB of full scale,
-/// as the command line's measure through ffmpeg.
+/// The level below which audio counts as silent: -50 dB of full scale.
 final _silence = pow(10, -50 / 20).toDouble();
+
+/// The shortest stretch below [_silence] that counts as silence: 10 ms,
+/// as ffmpeg's `silencedetect` measures audio that is no WAV.
+final _shortestSilence = 10.ms;
 
 /// Writes the studio's audio into a talk's folder and places it.
 extension StudioClipAdding on StudioStore {
@@ -47,52 +53,17 @@ extension StudioClipAdding on StudioStore {
   /// file is there yet: the same audio is one file. Audio copied for a
   /// clip that could not be written is removed again.
   ///
-  /// Throws what [putClips] throws, such as a [StudioFileException] when
-  /// the studio file is gone, since a write never makes one.
+  /// Throws what [StudioStore.apply] throws, such as a
+  /// [StudioFileException] when the studio file is gone, since a write
+  /// never makes one.
   void addClip(
     StudioClip clip, {
     required File source,
     required String folder,
-  }) {
-    final target = File("$folder/${clip.sound.file}");
-    final copied = !target.existsSync();
-    if (copied) {
-      target.parent.createSync(recursive: true);
-      source.copySync(target.path);
-    }
-    try {
-      putClips([clip], sounds: [clip.sound]);
-    } on Object {
-      if (copied && target.existsSync()) target.deleteSync();
-      rethrow;
-    }
-  }
-}
-
-/// A mono or interleaved 16 bit PCM WAV file of [samples] at [rate].
-Uint8List wavOf(List<int> samples, {required int rate, int channels = 1}) {
-  final data = ByteData(samples.length * 2);
-  for (final (index, sample) in samples.indexed) {
-    data.setInt16(index * 2, sample.clamp(-32768, 32767), Endian.little);
-  }
-  final header = ByteData(44)
-    ..setUint32(0, 0x46464952, Endian.little)
-    ..setUint32(4, 36 + data.lengthInBytes, Endian.little)
-    ..setUint32(8, 0x45564157, Endian.little)
-    ..setUint32(12, 0x20746d66, Endian.little)
-    ..setUint32(16, 16, Endian.little)
-    ..setUint16(20, 1, Endian.little)
-    ..setUint16(22, channels, Endian.little)
-    ..setUint32(24, rate, Endian.little)
-    ..setUint32(28, rate * channels * 2, Endian.little)
-    ..setUint16(32, channels * 2, Endian.little)
-    ..setUint16(34, 16, Endian.little)
-    ..setUint32(36, 0x61746164, Endian.little)
-    ..setUint32(40, data.lengthInBytes, Endian.little);
-  return Uint8List.fromList([
-    ...header.buffer.asUint8List(),
-    ...data.buffer.asUint8List(),
-  ]);
+  }) => apply(
+    StudioChange(clips: {clip.id: clip}, audio: {clip.sound.hash: source.path}),
+    folder: folder,
+  );
 }
 
 class _Wav {
@@ -190,8 +161,11 @@ class _Wav {
       last = frame;
     }
     if (first == null) return null;
-    final start = (first * 1000 ~/ rate).ms;
-    final end = min((last + 1) * 1000 / rate, length.inMilliseconds).ceil().ms;
+    final shortest = rate * _shortestSilence.inMicroseconds ~/ 1000000;
+    final start = first < shortest ? Duration.zero : (first * 1000 ~/ rate).ms;
+    final end = frames - 1 - last < shortest
+        ? length
+        : min((last + 1) * 1000 / rate, length.inMilliseconds).ceil().ms;
     return (start: start, end: end);
   }
 }

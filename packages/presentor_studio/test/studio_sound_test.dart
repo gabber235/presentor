@@ -4,16 +4,15 @@ import "dart:typed_data";
 
 import "package:crypto/crypto.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 /// A mono 16 bit WAV at [rate] of [silent] silence, [loud] of a tone and
 /// [silent] silence again.
-Uint8List _wav({
-  int rate = 48000,
-  Duration silent = const Duration(milliseconds: 200),
-  Duration loud = const Duration(milliseconds: 600),
-}) {
+Uint8List _wav({int rate = 48000, Duration? silent, Duration? loud}) {
+  silent ??= 200.ms;
+  loud ??= 600.ms;
   final quiet = rate * silent.inMicroseconds ~/ 1000000;
   final tone = rate * loud.inMicroseconds ~/ 1000000;
   final samples = [
@@ -53,6 +52,36 @@ void main() {
       (sound.end - 800.ms).inMilliseconds.abs() <= 2,
       isTrue,
       reason: "it sounds until where the tone ends, got ${sound.end}",
+    );
+  });
+
+  test("silence shorter than 10 ms counts as sound, as ffmpeg's rule", () {
+    final short = File("${folder.path}/short.wav")
+      ..writeAsBytesSync(_wav(silent: 5.ms));
+    final long = File("${folder.path}/long.wav")
+      ..writeAsBytesSync(_wav(silent: 20.ms));
+
+    final shortSound = short.measuredWav(name: "short");
+    expect(
+      shortSound.start,
+      Duration.zero,
+      reason: "5 ms of silence before the tone is too short to cut",
+    );
+    expect(
+      shortSound.end,
+      shortSound.length,
+      reason: "5 ms of silence after the tone is too short to cut",
+    );
+    final longSound = long.measuredWav(name: "long");
+    expect(
+      longSound.start,
+      20.ms,
+      reason: "20 ms of silence before the tone is cut",
+    );
+    expect(
+      longSound.end,
+      longSound.length - 20.ms,
+      reason: "20 ms of silence after the tone is cut",
     );
   });
 
