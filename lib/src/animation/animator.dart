@@ -313,8 +313,17 @@ class Animator {
     final key = ScriptKey.scoped(root, name);
     claim(key);
     _record(_reading).key = key;
+    _cue(ref, key);
     return key;
   }
+
+  /// Tells the presentation of [ref] that [key] starts now, at the moment
+  /// the next step starts, on its own clock ([Presentor.cue]).
+  void _cue(AnimationRef? ref, String key) => ref?.presentor.cue(
+    key,
+    animatorTime.steady(animatorTime.elapsed) -
+        animatorTime.steady(animatorTime.nextStart),
+  );
 
   /// Records that the beat [key] starts now, in the stage being played,
   /// lasting [length], with its [marks] at their times in it, by key.
@@ -333,6 +342,7 @@ class Animator {
     stage.beats.add(
       ScriptBeat(key: key, start: start, length: length, marks: marks),
     );
+    _cue(_world, key);
   }
 
   /// How long the [Overrides] in [signals] holds [stage], or `null` without a

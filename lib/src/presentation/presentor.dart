@@ -4,6 +4,11 @@ import "package:clock/clock.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
+/// Told the key of a stage or beat that started while a [Presentor] played
+/// forward, and the moment it started on the clock of [Presentor.elapsed]
+/// ([Presentor.addCueListener]).
+typedef PresentationCueListener = void Function(String key, Duration at);
+
 /// Shows a deck as one script over one world: the [signals] hold the world,
 /// every slide is a chapter of the script, and a position is a chapter, a
 /// stage and a time.
@@ -160,6 +165,42 @@ class Presentor with ChangeNotifier {
 
   final _animators = <int, Animator>{};
 
+  final _cueListeners = <PresentationCueListener>[];
+  int _playingForward = 0;
+
+  /// Calls [listener] with the key of every stage and beat that starts while
+  /// the presentation plays forward, by ticking or by pressing next, and the
+  /// moment it started on the clock of [elapsed], such as for the sounds of
+  /// a film made of it. A loop's beat calls it each round, with its round in
+  /// the key. What a jump or going back plays again to show a position is
+  /// not told.
+  void addCueListener(PresentationCueListener listener) =>
+      _cueListeners.add(listener);
+
+  /// Stops calling [listener] ([addCueListener]).
+  void removeCueListener(PresentationCueListener listener) =>
+      _cueListeners.remove(listener);
+
+  /// Tells every cue listener that [key] started [ago] before the moment
+  /// the presentation is playing to, while it plays forward
+  /// ([addCueListener]). The animator calls it as a stage or beat starts.
+  void cue(String key, Duration ago) {
+    if (_playingForward == 0 || _cueListeners.isEmpty) return;
+    final at = _elapsed - ago;
+    for (final listener in List.of(_cueListeners)) {
+      listener(key, at);
+    }
+  }
+
+  T _forward<T>(T Function() play) {
+    _playingForward++;
+    try {
+      return play();
+    } finally {
+      _playingForward--;
+    }
+  }
+
   /// The random choices of the chapter being played, seeded per chapter so
   /// playing a chapter again makes the choices it made before.
   Random _random = Playthrough.randomFor(0);
@@ -238,8 +279,10 @@ class Presentor with ChangeNotifier {
     _resuming = false;
     _elapsed = elapsed;
     _soughtTime = null;
-    _play(deltaTime);
-    _playOnByItself();
+    _forward(() {
+      _play(deltaTime);
+      _playOnByItself();
+    });
     _awake.value = !_isSettled;
   }
 
@@ -358,7 +401,7 @@ class Presentor with ChangeNotifier {
   /// Moves to the next slide, or to the end of the presentation after the
   /// last slide. Does nothing once the end has been reached.
   void nextSlide() {
-    _nextSlide();
+    _forward(_nextSlide);
     wake();
   }
 
@@ -399,7 +442,7 @@ class Presentor with ChangeNotifier {
     final animator = _activeAnimator;
     if (animator == null) return;
     _soughtTime = null;
-    if (_seeded(() => animator.nextStage(_refFor(animator)))) {
+    if (_forward(() => _seeded(() => animator.nextStage(_refFor(animator))))) {
       _updatePosition();
       wake();
       return;
