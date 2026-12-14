@@ -549,7 +549,8 @@ String _talkOf(String path) {
 /// The one command that takes their side of [conflict] in the studio file
 /// at [path] of [talk], and the one that keeps ours; each resolves it.
 ///
-/// For a setting they are `presentor studio set` with the key and
+/// For a value of a clip they are `presentor studio clip set` or `clip rm`
+/// ([ClipField]). For a setting they are `presentor studio set` with the key and
 /// `setting=value`, or `unset` with `key:setting`, which name the cell, so
 /// they touch no other setting of the key; for anything
 /// else, which needs a person, they say so and give the `sqlite3` command
@@ -560,15 +561,12 @@ String _talkOf(String path) {
   String path,
   StudioConflict conflict,
 ) {
+  if (_clipCommands(talk, path, conflict) case final commands?) {
+    return commands;
+  }
   final setting = StudioSetting.named(conflict.setting);
   if (setting == null) {
-    final clear = shellCommand([
-      "sqlite3",
-      path,
-      "DELETE FROM ${StudioStore.conflictsTable} WHERE key = "
-          "${_literal(conflict.key)} AND setting = ${_literal(conflict.setting)}",
-    ]);
-    final byHand = "change it by hand, then $clear";
+    final byHand = _byHand(conflict, path);
     return (takeTheirs: byHand, keepOurs: byHand);
   }
   String command(Object? stored) => switch (setting.value.load(stored)) {
@@ -592,6 +590,102 @@ String _talkOf(String path) {
     takeTheirs: command(conflict.theirs),
     keepOurs: command(conflict.ours),
   );
+}
+
+/// The commands that resolve [conflict] on a clip of [talk], or null when
+/// it is on no clip, or a side needs a hand.
+///
+/// A conflict on one value of a clip (`clips.<column>`, [ClipField]) is
+/// resolved by `presentor studio clip set` with that side's value. One on
+/// the whole clip, a removal against a change, keeps the file's side: a
+/// side without the clip removes it (`clip rm`), and ours, which the file
+/// holds, is written again by setting its gain. Their clip, which ours
+/// removed, needs a hand.
+({String takeTheirs, String keepOurs})? _clipCommands(
+  String talk,
+  String path,
+  StudioConflict conflict,
+) {
+  final table = StudioStore.clipsTable;
+  if (conflict.setting == table) {
+    String? command(Object? row, {required bool ours}) {
+      if (row == null || row == _absent) {
+        return shellCommand([
+          "presentor",
+          "studio",
+          "clip",
+          "rm",
+          talk,
+          conflict.key,
+        ]);
+      }
+      if (!ours) return null;
+      final gain = RegExp(r"gain_db=(-?[0-9.]+)").firstMatch("$row")?[1];
+      if (gain == null) return null;
+      return shellCommand([
+        "presentor",
+        "studio",
+        "clip",
+        "set",
+        talk,
+        conflict.key,
+        "gain=${ClipField.gain.showStored(num.parse(gain))}",
+      ]);
+    }
+
+    final keepOurs = command(conflict.ours, ours: true);
+    final takeTheirs = command(conflict.theirs, ours: false);
+    if (keepOurs == null) return null;
+    return (
+      takeTheirs: takeTheirs ?? _byHand(conflict, path),
+      keepOurs: keepOurs,
+    );
+  }
+  if (!conflict.setting.startsWith("$table.")) return null;
+  final field = ClipField.ofColumn(
+    conflict.setting.substring(table.length + 1),
+  );
+  if (field == null) return null;
+  String? command(Object? stored) {
+    final shown = field.showStored(_fromLiteral(stored));
+    if (shown == null) return null;
+    return shellCommand([
+      "presentor",
+      "studio",
+      "clip",
+      "set",
+      talk,
+      conflict.key,
+      "${field.word}=$shown",
+    ]);
+  }
+
+  final takeTheirs = command(conflict.theirs);
+  final keepOurs = command(conflict.ours);
+  if (takeTheirs == null || keepOurs == null) return null;
+  return (takeTheirs: takeTheirs, keepOurs: keepOurs);
+}
+
+/// What a person does to resolve [conflict] by hand in the studio file at
+/// [path]: change it, then clear it with `sqlite3`.
+String _byHand(StudioConflict conflict, String path) {
+  final clear = shellCommand([
+    "sqlite3",
+    path,
+    "DELETE FROM ${StudioStore.conflictsTable} WHERE key = "
+        "${_literal(conflict.key)} AND setting = ${_literal(conflict.setting)}",
+  ]);
+  return "change it by hand, then $clear";
+}
+
+/// The value of [text], a value as SQL text ([_literal]), such as a
+/// conflict on a table other than the settings keeps.
+Object? _fromLiteral(Object? text) {
+  if (text is! String || text == "NULL") return null;
+  if (text.startsWith("'") && text.endsWith("'") && text.length >= 2) {
+    return text.substring(1, text.length - 1).replaceAll("''", "'");
+  }
+  return int.tryParse(text) ?? double.tryParse(text);
 }
 
 /// The report of [conflicts] in the studio file at [path] of [talk]: per

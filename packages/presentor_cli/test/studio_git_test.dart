@@ -584,13 +584,13 @@ void main() {
         {spaced: 1100.ms, shell: 1100.ms},
         {spaced: 2500.ms, shell: 2500.ms},
       );
-      sql(at("ours.db"), "CREATE TABLE clips (id TEXT PRIMARY KEY, file TEXT)");
+      sql(at("ours.db"), "CREATE TABLE notes (id TEXT PRIMARY KEY, file TEXT)");
       sql(
         at("theirs.db"),
-        "CREATE TABLE clips (id TEXT PRIMARY KEY, file TEXT); "
-        "INSERT INTO clips VALUES ('c1', '\$(touch $pwned)')",
+        "CREATE TABLE notes (id TEXT PRIMARY KEY, file TEXT); "
+        "INSERT INTO notes VALUES ('c1', '\$(touch $pwned)')",
       );
-      sql(at("ours.db"), "INSERT INTO clips VALUES ('c1', 'ours.mov')");
+      sql(at("ours.db"), "INSERT INTO notes VALUES ('c1', 'ours.mov')");
 
       final conflicts = {
         for (final conflict in merge()) conflict.key: conflict,
