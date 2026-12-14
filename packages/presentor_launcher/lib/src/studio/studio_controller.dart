@@ -246,15 +246,20 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Shows what the file holds with the edits still being written.
+  /// Shows what the file holds with the edits still being written. The
+  /// timeline is built again only when that layer changed, so an own edit
+  /// that is written as it was sent costs one build, not two.
   void _show() {
-    _layer = _pending.fold(
+    final layer = _pending.fold(
       _file,
       (layer, sent) => layer.withChange(sent.change),
     );
-    _build();
-    if (_playhead > _timeline.length) _playhead = _timeline.length;
-    if (_playing) unawaited(_startAudio());
+    if (layer != _layer) {
+      _layer = layer;
+      _build();
+      if (_playhead > _timeline.length) _playhead = _timeline.length;
+      if (_playing) unawaited(_startAudio());
+    }
     _notify();
   }
 
