@@ -807,11 +807,9 @@ class _TimelineViewState extends State<_TimelineView> {
   double _x(Duration time) =>
       time.inMicroseconds / 1000000 * _perSecond - _scroll;
 
-  Duration _time(double x) =>
-      Duration(microseconds: ((x + _scroll) / _perSecond * 1000000).round());
+  Duration _time(double x) => ((x + _scroll) / _perSecond).seconds;
 
-  Duration _span(double dx) =>
-      Duration(microseconds: (dx / _perSecond * 1000000).round());
+  Duration _span(double dx) => (dx / _perSecond).seconds;
 
   void _follow() {
     final x = _x(_studio.playhead);
@@ -845,8 +843,14 @@ class _TimelineViewState extends State<_TimelineView> {
     });
   }
 
-  Future<List<double>?> _peaksOf(StudioSound sound) =>
-      _peaks[sound.hash] ??= _studio.session.audio.peaks(sound, 400);
+  /// The waveform of [sound], read once; one that cannot be read yet, such
+  /// as audio not pulled, is read again on a later build, as playback
+  /// loads it again, so it shows once its file is there.
+  Future<List<double>?> _peaksOf(StudioSound sound) => _peaks[sound.hash] ??=
+      _studio.session.audio.peaks(sound, 400).then((peaks) {
+        if (peaks == null) _peaks.remove(sound.hash);
+        return peaks;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -1422,7 +1426,7 @@ class _RulerPainter extends CustomPainter {
       canvas.drawLine(Offset(x, size.height - 8), Offset(x, size.height), line);
       TextPainter(
           text: TextSpan(
-            text: _clock(Duration(milliseconds: (seconds * 1000).round())),
+            text: _clock(seconds.seconds),
             style: 10.0.chrome(color: ChromeColors.muted),
           ),
           textDirection: TextDirection.ltr,

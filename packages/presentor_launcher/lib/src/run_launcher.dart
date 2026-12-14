@@ -38,7 +38,7 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// `PRESENTOR_STUDIO` define ([studioFromDefine]).
 ///
 /// On a desktop with a talk's folder known, S opens the talk's studio,
-/// which writes its studio file ([openStudioSession]); a built app and a
+/// which writes its studio file ([studioSessionOf]); a built app and a
 /// web page have no studio and never write.
 ///
 /// Throws an [ArgumentError] when `TALK` names no talk of [talks].
@@ -58,7 +58,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
 /// [talks] titled [title], or with [talk] the app of that one talk
 /// ([TalkApp]), titled as the talk. Only the talks it shows follow their
 /// studio file in [folders] with [follow], over the layer a build carries
-/// in [built], and only those get a studio session from [open].
+/// in [built], and only those open a studio session with [open].
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
 ({Widget app, String title}) launcherOf(
@@ -68,13 +68,13 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   String? talksRoot,
   Map<String, StudioLayer> built = const {},
   String title = "Presentor",
-  Map<String, ValueListenable<StudioLayer>> Function(
+  Map<String, ValueListenable<StudioSnapshot>> Function(
         Map<String, String> files, {
         Map<String, StudioLayer> start,
       })
       follow =
       followStudios,
-  StudioSession? Function(String folder) open = openStudioSession,
+  StudioSession Function()? Function(String folder) open = studioSessionOf,
 }) {
   if (talk.isNotEmpty && !talks.containsKey(talk)) {
     throw ArgumentError.value(
@@ -92,8 +92,8 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
     for (final id in ids) id: talks[id]!.withStudio(built[id]),
   }, folders);
   TalkStudio? studioOf(String id) => switch ((live[id], folders[id])) {
-    (final layer?, final folder?) => TalkStudio(layer, session: open(folder)),
-    (final layer?, null) => TalkStudio(layer),
+    (final live?, final folder?) => TalkStudio(live, openSession: open(folder)),
+    (final live?, null) => TalkStudio(live),
     _ => null,
   };
   if (talk.isEmpty) {

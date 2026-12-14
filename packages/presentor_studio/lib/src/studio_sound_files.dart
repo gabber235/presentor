@@ -3,7 +3,6 @@ import "dart:math";
 import "dart:typed_data";
 
 import "package:crypto/crypto.dart";
-import "package:presentor_studio/src/studio_store.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// The sha256 that names an audio file, and what Dart can measure of a WAV
@@ -44,27 +43,6 @@ final _silence = pow(10, -50 / 20).toDouble();
 /// The shortest stretch below [_silence] that counts as silence: 10 ms,
 /// as ffmpeg's `silencedetect` measures audio that is no WAV.
 final _shortestSilence = 10.ms;
-
-/// Writes the studio's audio into a talk's folder and places it.
-extension StudioClipAdding on StudioStore {
-  /// Places [clip], in place of a clip of its id, with its sound, and
-  /// copies [source], the audio of that sound, into [folder], the talk's
-  /// own folder, as [StudioSound.file] (`audio/<sha256>.<format>`) when no
-  /// file is there yet: the same audio is one file. Audio copied for a
-  /// clip that could not be written is removed again.
-  ///
-  /// Throws what [StudioStore.apply] throws, such as a
-  /// [StudioFileException] when the studio file is gone, since a write
-  /// never makes one.
-  void addClip(
-    StudioClip clip, {
-    required File source,
-    required String folder,
-  }) => apply(
-    StudioChange(clips: {clip.id: clip}, audio: {clip.sound.hash: source.path}),
-    folder: folder,
-  );
-}
 
 class _Wav {
   _Wav(this.data, this.rate, this.channels, this.bits, {required this.float});

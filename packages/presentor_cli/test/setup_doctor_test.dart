@@ -221,7 +221,9 @@ void main() {
       makeFolder();
       final talk = TalksFolder.read(root.path).talks.single;
       final store = StudioStore.create(talk.studioFile)
-        ..write({StudioSetting.hold.on("Intro/title"): 6000.ms});
+        ..apply(
+          StudioChange(cells: {StudioSetting.hold.on("Intro/title"): 6000.ms}),
+        );
       addTearDown(store.close);
       DoctorFinding conflicts() => doctorFolder(
         root.path,
@@ -263,7 +265,9 @@ void main() {
         reason: "the fix should point at the command that lists them",
       );
 
-      store.write({StudioSetting.hold.on("Intro/title"): 3.ms});
+      store.apply(
+        StudioChange(cells: {StudioSetting.hold.on("Intro/title"): 3.ms}),
+      );
       expect(
         conflicts().level,
         DoctorLevel.ok,
@@ -281,15 +285,19 @@ void main() {
         length: 1.seconds,
       );
       final store = StudioStore.create(talk.studioFile)
-        ..putClips(
-          [
-            StudioClip(
-              track: ClipTrack.voice,
-              key: "Intro/title",
-              sound: sound,
-            ),
-          ],
-          sounds: [sound],
+        ..apply(
+          StudioChange(
+            clips: {
+              for (final clip in [
+                StudioClip(
+                  track: ClipTrack.voice,
+                  key: "Intro/title",
+                  sound: sound,
+                ),
+              ])
+                clip.id: clip,
+            },
+          ),
         );
       addTearDown(store.close);
       DoctorFinding sounds() => doctorFolder(
@@ -302,7 +310,7 @@ void main() {
         reason: "a played sound needs no prune",
       );
 
-      store.removeClips(["Intro/title"]);
+      store.apply(StudioChange(clips: {"Intro/title": null}));
 
       final found = sounds();
       expect(
@@ -324,7 +332,11 @@ void main() {
       makeFolder();
       final talk = TalksFolder.read(root.path).talks.single;
       StudioStore.create(talk.studioFile)
-        ..write({StudioSetting.hold.on("Intro/title"): 6.seconds})
+        ..apply(
+          StudioChange(
+            cells: {StudioSetting.hold.on("Intro/title"): 6.seconds},
+          ),
+        )
         ..close();
       damageStudioFile(talk.studioFile);
 

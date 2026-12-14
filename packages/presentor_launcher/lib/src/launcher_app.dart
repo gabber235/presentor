@@ -15,7 +15,7 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 /// Escape reaches the launcher as a [DismissIntent]: from the app's default
 /// shortcuts, or from the presentation when its window is not fullscreen.
 ///
-/// S opens the studio of a talk whose studio has a session ([studios]),
+/// S opens the studio of a talk whose studio opens a session ([studios]),
 /// at the stage the presentation shows, and closes it again, presenting
 /// from the stage at the studio's playhead.
 class LauncherApp extends StatefulWidget {
@@ -42,8 +42,9 @@ class LauncherApp extends StatefulWidget {
   /// The studio of each talk whose studio file the launcher follows, such
   /// as from `followStudios`: a started talk plays its layer over its own
   /// overrides, and plays again from where it is when it changes. A talk
-  /// whose studio has a session (only when run from a talks folder on a
-  /// desktop) opens its studio with S. The launcher disposes the sessions.
+  /// whose studio opens a session (only when run from a talks folder on a
+  /// desktop) opens its studio with S, which owns that session until it
+  /// closed.
   final Map<Deck, TalkStudio> studios;
 
   @override
@@ -57,7 +58,6 @@ class _LauncherAppState extends State<LauncherApp> {
   @override
   void dispose() {
     _themeMode.dispose();
-    widget.studios.disposeSessions();
     super.dispose();
   }
 
@@ -95,7 +95,7 @@ class _LauncherAppState extends State<LauncherApp> {
 
 /// The app of one talk, as `presentor run` and `presentor build` open a
 /// talk they name: the talk presented, with no picker to go back to, and
-/// its studio on S when [studio] has a session.
+/// its studio on S when [studio] opens a session.
 class TalkApp extends StatefulWidget {
   /// Creates the app of [deck] with its [studio].
   const TalkApp({
@@ -108,8 +108,8 @@ class TalkApp extends StatefulWidget {
   /// The talk.
   final Deck deck;
 
-  /// The talk's studio file, followed live, and the session that writes
-  /// it, which the app disposes; null for a talk without one.
+  /// The talk's studio file, followed live, and how to open the session
+  /// that writes it; null for a talk without one.
   final TalkStudio? studio;
 
   /// Remembers whether the talk is shown light, dark or following the
@@ -126,7 +126,6 @@ class _TalkAppState extends State<TalkApp> {
   @override
   void dispose() {
     _themeMode.dispose();
-    unawaited(widget.studio?.session?.dispose());
     super.dispose();
   }
 
@@ -139,10 +138,12 @@ class _TalkAppState extends State<TalkApp> {
 }
 
 /// A talk presented from [start], playing its [studio] layer live, whose
-/// studio S opens when the studio has a session, at the stage the
+/// studio S opens when the studio opens a session, at the stage the
 /// presentation shows, and closes again, presenting from the stage at the
-/// studio's playhead. Closing the studio, also by leaving the talk, keeps a
-/// voice take being recorded.
+/// studio's playhead. The studio opens its session on S and disposes it
+/// once it closed. Closing the studio, also by leaving the talk or by the
+/// app going away, keeps a voice take being recorded: the session is
+/// disposed only after that take is kept.
 class TalkView extends StatefulWidget {
   /// Presents [deck] from [start], or where the deck starts.
   const TalkView({required this.deck, this.studio, this.start, super.key});
@@ -150,7 +151,8 @@ class TalkView extends StatefulWidget {
   /// The talk, without its studio layer.
   final Deck deck;
 
-  /// The talk's studio file, followed live, and its session, or null.
+  /// The talk's studio file, followed live, and how to open its session,
+  /// or null.
   final TalkStudio? studio;
 
   /// Where the presentation starts, or null for the deck's own start.
@@ -168,19 +170,19 @@ class _TalkViewState extends State<TalkView> {
   @override
   void dispose() {
     final studio = _studio;
-    if (studio != null) unawaited(studio.close().whenComplete(studio.dispose));
+    if (studio != null) unawaited(studio.end());
     super.dispose();
   }
 
   void _openStudio(PresentationPosition at) {
     final studio = widget.studio;
-    final session = studio?.session;
-    if (studio == null || session == null) return;
+    final open = studio?.openSession;
+    if (studio == null || open == null) return;
     setState(
       () => _studio = StudioController(
         deck: widget.deck,
-        live: studio.layer,
-        session: session,
+        live: studio.live,
+        session: open(),
         start: at,
       ),
     );
@@ -195,8 +197,7 @@ class _TalkViewState extends State<TalkView> {
       _start = at;
       _shown++;
     });
-    await studio.close();
-    studio.dispose();
+    await studio.end();
   }
 
   @override
@@ -208,7 +209,7 @@ class _TalkViewState extends State<TalkView> {
       );
     }
     final presented = KeyedSubtree(key: ValueKey(_shown), child: _presented());
-    if (widget.studio?.session == null) return presented;
+    if (widget.studio?.openSession == null) return presented;
     return Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.keyS): _OpenStudio(),
@@ -227,14 +228,14 @@ class _TalkViewState extends State<TalkView> {
   Widget _presented() {
     final deck = widget.deck;
     final start = _start;
-    final layer = widget.studio?.layer;
-    if (layer == null) {
+    final live = widget.studio?.live;
+    if (live == null) {
       return Builder(builder: (context) => deck.build(context, start: start));
     }
     return ValueListenableBuilder(
-      valueListenable: layer,
+      valueListenable: live,
       builder: (context, studio, _) =>
-          deck.withStudio(studio).build(context, start: start),
+          deck.withStudio(studio.layer).build(context, start: start),
     );
   }
 }
@@ -268,15 +269,6 @@ class _ThemedApp extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Disposing the studio sessions of the talks.
-extension on Map<Deck, TalkStudio> {
-  void disposeSessions() {
-    for (final studio in values) {
-      unawaited(studio.session?.dispose());
-    }
-  }
 }
 
 class _OpenStudio extends Intent {

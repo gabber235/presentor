@@ -68,7 +68,13 @@ void main() {
   StudioStore filled() {
     final store = StudioStore.create(path);
     addTearDown(store.close);
-    store.putClips([_voice, _tick], sounds: [_intro, _tickSound]);
+    store.apply(
+      StudioChange(
+        clips: {
+          for (final clip in [_voice, _tick]) clip.id: clip,
+        },
+      ),
+    );
     return store;
   }
 
@@ -210,14 +216,16 @@ void main() {
       reason: "the store should say the hold comes from the voice",
     );
 
-    store.write({StudioSetting.hold.on("Launch/intro"): 5.seconds});
+    store.apply(
+      StudioChange(cells: {StudioSetting.hold.on("Launch/intro"): 5.seconds}),
+    );
     expect(
       store.overrides.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
       5.seconds,
       reason: "a hold set for the stage should win over its voice clip",
     );
 
-    store.removeClips(["Launch/intro"]);
+    store.apply(StudioChange(clips: {"Launch/intro": null}));
     expect(store.clips, [
       _tick,
     ], reason: "a removed clip should be gone from the file");
@@ -229,12 +237,12 @@ void main() {
   });
 
   test("sounds only grow, and a prune removes those no clip plays", () {
-    final store = filled()..removeClips(["Launch/intro"]);
+    final store = filled()..apply(StudioChange(clips: {"Launch/intro": null}));
 
     expect(store.unplayed, [
       _intro,
     ], reason: "the sound of the removed voice should be named as unplayed");
-    expect(store.pruneSounds(), [
+    expect(store.apply(store.pruning).undo.sounds.values.nonNulls, [
       _intro,
     ], reason: "a prune should remove and name every sound no clip plays");
     expect(
@@ -243,7 +251,7 @@ void main() {
       reason: "after a prune only the played sounds should be left",
     );
     expect(
-      store.pruneSounds(),
+      store.apply(store.pruning).undo.sounds.values.nonNulls,
       isEmpty,
       reason: "a second prune should find nothing to remove",
     );
@@ -252,17 +260,19 @@ void main() {
   test("sounds by content: one audio placed twice is one sound", () {
     final store = filled();
     final tock = _tick.copyWith(id: "tock", key: "Launch/intro");
-    store.putClips([tock], sounds: [_tickSound]);
+    store.apply(StudioChange(clips: {tock.id: tock}));
 
     expect(
       store.sounds.keys,
       unorderedEquals([_intro.hash, _tickSound.hash]),
       reason: "one audio placed twice should be one sound, by its hash",
     );
+    final other = _sound("other", 1.seconds);
+    store.apply(StudioChange(clips: {"tick": _tick.copyWith(sound: other)}));
     expect(
-      () => store.putClips([_tick.copyWith(sound: _sound("gone", 1.seconds))]),
-      throwsFormatException,
-      reason: "a clip of a sound the file does not hold should be refused",
+      store.sounds[other.hash],
+      other,
+      reason: "a clip of a sound the file does not hold should bring it",
     );
   });
 
@@ -270,9 +280,19 @@ void main() {
     final store = filled();
     final take2 = _sound("take2", 2.seconds);
 
-    store.putClips(
-      [StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: take2)],
-      sounds: [take2],
+    store.apply(
+      StudioChange(
+        clips: {
+          for (final clip in [
+            StudioClip(
+              track: ClipTrack.voice,
+              key: "Launch/intro",
+              sound: take2,
+            ),
+          ])
+            clip.id: clip,
+        },
+      ),
     );
 
     expect(
@@ -296,11 +316,14 @@ void main() {
     final changes = other.changes(every: 5.ms);
     final next = changes.first;
 
-    store.putClips([_voice], sounds: [_intro]);
+    store.apply(StudioChange(clips: {_voice.id: _voice}));
 
     final played = await next.timeout(2.seconds);
     expect(
-      played.overrides.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
+      played.layer.overrides.valueOf<Duration>(
+        StudioSetting.hold,
+        "Launch/intro",
+      ),
       3200.ms,
       reason: "another store should see the clip and the hold it gives",
     );
@@ -312,14 +335,20 @@ void main() {
     addTearDown(other.close);
     final next = other.changes(every: 5.ms).first;
 
-    store.putClips([_tick.copyWith(gain: -9)]);
+    store.apply(
+      StudioChange(
+        clips: {
+          for (final clip in [_tick.copyWith(gain: -9)]) clip.id: clip,
+        },
+      ),
+    );
 
     final layer = await next.timeout(
       2.seconds,
       onTimeout: () => fail("a gain change should be a change of the layer"),
     );
     expect(
-      [for (final clip in layer.clips) clip.gain],
+      [for (final clip in layer.layer.clips) clip.gain],
       unorderedEquals([-3.0, -9.0]),
       reason: "the layer should carry the new gain of the sound clip",
     );
@@ -376,11 +405,13 @@ void main() {
     }
     store
       ..refresh()
-      ..putClips(
-        [_tick.copyWith(gain: -6)],
-        fields: {
-          "tick": {ClipField.gain},
-        },
+      ..apply(
+        StudioChange(
+          clips: {"tick": _tick.copyWith(gain: -6)},
+          clipFields: {
+            "tick": {ClipField.gain},
+          },
+        ),
       );
 
     expect(
@@ -388,14 +419,14 @@ void main() {
       [ClipField.offset.columnName],
       reason: "only the conflict on the gain written should be resolved",
     );
-    store.removeClips(["tick"]);
+    store.apply(StudioChange(clips: {"tick": null}));
     expect(
       store.conflicts,
       isEmpty,
       reason: "removing a clip resolves every conflict on it",
     );
     expect(
-      store.removeClips(["tick"]),
+      store.apply(StudioChange(clips: {"tick": null})).rows,
       0,
       reason: "removing a clip that is gone again changes nothing",
     );
@@ -421,7 +452,20 @@ void main() {
       conflict,
     ], reason: "a whole row conflict should read back with its rows");
     expect(
-      store.resolve(conflict),
+      store
+          .apply(
+            StudioChange(
+              keptConflicts: [
+                (
+                  table: conflict.table,
+                  row: conflict.key,
+                  column: conflict.column,
+                ),
+              ],
+            ),
+          )
+          .skipped
+          .isEmpty,
       isTrue,
       reason: "resolving a conflict keeps ours and clears it",
     );

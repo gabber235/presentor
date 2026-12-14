@@ -50,8 +50,8 @@ const _deck = Deck(
   designSize: Size(320, 180),
 );
 
-/// Audio that plays nothing and remembers what it was asked to play; the
-/// sounds of [missing] do not load.
+/// Audio that plays nothing and remembers what it was asked to play and
+/// whose waveforms it was asked for; the sounds of [missing] do not load.
 class _Audio implements StudioAudio {
   final played = <List<ClipMix>>[];
   final missing = <String>{};
@@ -70,17 +70,23 @@ class _Audio implements StudioAudio {
   @override
   Future<void> stop() async => stops++;
 
+  final peaksAsked = <String, int>{};
+
   @override
-  Future<List<double>?> peaks(StudioSound sound, int count) async =>
-      List.filled(count, 0.5);
+  Future<List<double>?> peaks(StudioSound sound, int count) async {
+    peaksAsked.update(sound.hash, (asked) => asked + 1, ifAbsent: () => 1);
+    if (missing.contains(sound.hash)) return null;
+    return List.filled(count, 0.5);
+  }
 
   @override
   Future<void> dispose() async {}
 }
 
-/// A recorder that writes a short tone as its take when stopped. A start
-/// waits for [starting] when it is set, and fails with [failure] when that
-/// is set.
+/// A recorder that writes a short tone as its take when stopped, after a
+/// pause as the system's recorder takes, and lets go of its take when it is
+/// disposed. A start waits for [starting] when it is set, and fails with
+/// [failure] when that is set.
 class _Recorder implements StudioRecorder {
   String? recording;
   int starts = 0;
@@ -100,6 +106,7 @@ class _Recorder implements StudioRecorder {
   @override
   Future<String?> stop() async {
     stops++;
+    await Future<void>.value();
     final path = recording;
     recording = null;
     if (path == null) return null;
@@ -115,7 +122,7 @@ class _Recorder implements StudioRecorder {
   Stream<double> get level => const Stream.empty();
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async => recording = null;
 }
 
 /// A sound named [name] that lasts [length], with a made up hash.
@@ -132,18 +139,26 @@ StudioSound _sound(String name, Duration length) => StudioSound(
 class _Talk {
   _Talk() : folder = Directory.systemTemp.createTempSync("studio_ui").path {
     StudioStore.create(db)
-      ..putClips(
-        [
-          StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: voice),
-          StudioClip(
-            id: "tick",
-            track: ClipTrack.sound,
-            key: _drift,
-            sound: tick,
-            offset: 100.ms,
-          ),
-        ],
-        sounds: [voice, tick],
+      ..apply(
+        StudioChange(
+          clips: {
+            for (final clip in [
+              StudioClip(
+                track: ClipTrack.voice,
+                key: "Launch/intro",
+                sound: voice,
+              ),
+              StudioClip(
+                id: "tick",
+                track: ClipTrack.sound,
+                key: _drift,
+                sound: tick,
+                offset: 100.ms,
+              ),
+            ])
+              clip.id: clip,
+          },
+        ),
       )
       ..close();
     follow();
@@ -152,7 +167,7 @@ class _Talk {
   final String folder;
   final voice = _sound("voice", 1500.ms);
   final tick = _sound("tick", 200.ms);
-  final layer = ValueNotifier(StudioLayer.none);
+  final layer = ValueNotifier(StudioSnapshot.none);
   final audio = _Audio();
   late final recorder = _Recorder();
 
@@ -165,9 +180,12 @@ class _Talk {
   );
 
   /// What `presentor studio show` reads of the file now.
-  StudioLayer read() => StudioStore.read(db, (store) => store.layer);
+  StudioLayer read() => snapshot().layer;
 
-  void follow() => layer.value = read();
+  /// What the launcher's follower reads of the file now, with its version.
+  StudioSnapshot snapshot() => StudioStore.read(db, (store) => store.snapshot);
+
+  void follow() => layer.value = snapshot();
 
   /// The takes left in the talk's build folder.
   List<FileSystemEntity> takes() {
@@ -183,7 +201,7 @@ Future<StudioController> _open(WidgetTester tester, _Talk talk) async {
     TalkApp(
       deck: _deck,
       themeMemory: ThemeModeMemory.none,
-      studio: TalkStudio(talk.layer, session: talk.session),
+      studio: TalkStudio(talk.layer, openSession: () => talk.session),
     ),
   );
   await tester.pump();
@@ -254,12 +272,12 @@ void main() {
       reason: "a built app has no studio session, so no studio opens",
     );
     expect(
-      none.openStudioSession(talk.folder),
+      none.studioSessionOf(talk.folder),
       isNull,
       reason: "the web never opens a session that writes",
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    final phone = openStudioSession(talk.folder);
+    final phone = studioSessionOf(talk.folder);
     debugDefaultTargetPlatformOverride = null;
     expect(
       phone,
@@ -535,7 +553,9 @@ void main() {
     final studio = await _open(tester, talk);
 
     StudioStore.create(talk.db)
-      ..write({StudioSetting.hold.on("Launch/orbit"): 4.seconds})
+      ..apply(
+        StudioChange(cells: {StudioSetting.hold.on("Launch/orbit"): 4.seconds}),
+      )
       ..close();
     talk.follow();
     await tester.pump();
@@ -674,7 +694,7 @@ void main() {
     await tester.pump();
 
     StudioStore.create(talk.db)
-      ..write({StudioSetting.hold.on(_orbit): 5.seconds})
+      ..apply(StudioChange(cells: {StudioSetting.hold.on(_orbit): 5.seconds}))
       ..close();
     talk.follow();
     await tester.pump();
@@ -897,7 +917,9 @@ void main() {
       LauncherApp(
         talks: const [_deck],
         themeMemory: ThemeModeMemory.none,
-        studios: {_deck: TalkStudio(talk.layer, session: talk.session)},
+        studios: {
+          _deck: TalkStudio(talk.layer, openSession: () => talk.session),
+        },
       ),
     );
     await tester.pump();
@@ -987,6 +1009,155 @@ void main() {
       find.byKey(const ValueKey("studio_error")),
       findsOneWidget,
       reason: "the error shows in the top bar",
+    );
+  });
+
+  testWidgets("the late echo of an own nudge is no outside change", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.period);
+    final first = talk.snapshot();
+    await tester.sendKeyEvent(LogicalKeyboardKey.period);
+    await tester.pump();
+    final second = studio.layer;
+
+    talk.layer.value = first;
+    await tester.pump();
+
+    expect(
+      studio.toast,
+      isNull,
+      reason: "a late echo of an own edit should say nothing",
+    );
+    expect(
+      studio.layer,
+      second,
+      reason: "a late echo should not roll the timeline back",
+    );
+    talk.follow();
+    await tester.pump();
+    expect(
+      studio.toast,
+      isNull,
+      reason: "the echo of the last own edit should say nothing either",
+    );
+  });
+
+  testWidgets("a take survives a write that fails", (tester) async {
+    final studio = await recordOrbit(tester);
+    studio.setLength(_drift, 300.ms);
+    File(talk.db).renameSync("${talk.db}.away");
+
+    await tester.runAsync(() async {
+      await studio.stopRecording();
+    });
+    await tester.pump();
+
+    expect(
+      talk.takes(),
+      hasLength(1),
+      reason: "the take should stay in build/studio_takes",
+    );
+    expect(
+      studio.error,
+      allOf(
+        contains(talk.takes().single.path),
+        contains("presentor studio clip add"),
+      ),
+      reason: "the studio should say where the take is and how to add it",
+    );
+  });
+
+  testWidgets("an undo that cannot be written keeps its entry", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.period);
+    await tester.pump();
+    File(talk.db).renameSync("${talk.db}.away");
+
+    await tester.runAsync(() async => studio.undo());
+    expect(
+      studio.canUndo,
+      isTrue,
+      reason: "an undo that failed should keep its entry",
+    );
+    File("${talk.db}.away").renameSync(talk.db);
+    studio.undo();
+    await tester.pump();
+    expect(
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      isNull,
+      reason: "the next undo should undo the nudge the failed one kept",
+    );
+  });
+
+  testWidgets("the app going away while recording keeps the take", (
+    tester,
+  ) async {
+    final studio = await recordOrbit(tester);
+    expect(studio.recording, isTrue, reason: "R records on the stage");
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(10.ms);
+    await tester.runAsync(() => Future<void>.delayed(100.ms));
+    await tester.pump(10.ms);
+
+    expect(
+      talk.read().clips.where(
+        (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+      ),
+      hasLength(1),
+      reason: "the take should be kept when the app goes away",
+    );
+    expect(
+      talk.takes(),
+      isEmpty,
+      reason: "the kept take should leave no file behind",
+    );
+  });
+
+  testWidgets("a waveform is read again once its file arrives", (tester) async {
+    talk.audio.missing.add(talk.voice.hash);
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    await tester.pump();
+    final asked = talk.audio.peaksAsked[talk.voice.hash] ?? 0;
+
+    talk.audio.missing.clear();
+    studio.seek(10.ms, sound: false);
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      talk.audio.peaksAsked[talk.voice.hash],
+      greaterThan(asked),
+      reason: "a waveform that could not be read should be read again",
+    );
+  });
+
+  test("one describer says what changed and what was skipped", () {
+    final hold = StudioSetting.hold.on(_orbit);
+    final before = StudioLayer(Overrides({hold: 2.seconds}), const []);
+    final after = StudioLayer(Overrides({hold: 3500.ms}), const []);
+
+    expect(
+      describeChange(before.changeTo(after)),
+      "hold of $_orbit 2.00s → 3.50s",
+      reason: "a change between two layers says what each cell was and is",
+    );
+    expect(
+      describeChange(StudioChange(cells: {hold: 2.seconds})),
+      "hold of $_orbit",
+      reason: "a change that does not say what was names only the cell",
     );
   });
 }

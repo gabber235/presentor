@@ -323,13 +323,28 @@ void main() {
 
   _Side withTick() {
     final sound = tone("tick", 1000);
-    return side((store) => store.putClips([tick(sound)], sounds: [sound]), [
-      sound,
-    ]);
+    return side(
+      (store) => store.apply(
+        StudioChange(
+          clips: {
+            for (final clip in [tick(sound)]) clip.id: clip,
+          },
+        ),
+      ),
+      [sound],
+    );
   }
 
   /// Removes the clip [id] as `clip rm` does: its sound and audio stay.
-  _Side removing(String id) => side((store) => store.removeClips([id]));
+  _Side removing(String id) => side(
+    (store) => store.apply(
+      StudioChange(
+        clips: {
+          for (final id in [id]) id: null,
+        },
+      ),
+    ),
+  );
 
   /// What `presentor studio` with [words] prints to stderr, and its exit
   /// code.
@@ -349,29 +364,37 @@ void main() {
       _Meet.merge,
       unchanged,
       side((store) {
-        store.putClips(
-          [
-            StudioClip(
-              id: "low",
-              track: ClipTrack.sound,
-              key: "Launch/intro",
-              sound: bed,
-            ),
-          ],
-          sounds: [bed],
+        store.apply(
+          StudioChange(
+            clips: {
+              for (final clip in [
+                StudioClip(
+                  id: "low",
+                  track: ClipTrack.sound,
+                  key: "Launch/intro",
+                  sound: bed,
+                ),
+              ])
+                clip.id: clip,
+            },
+          ),
         );
       }, [bed]),
       side((store) {
-        store.putClips(
-          [
-            StudioClip(
-              id: "high",
-              track: ClipTrack.sound,
-              key: "Launch/fall",
-              sound: bed,
-            ),
-          ],
-          sounds: [bed],
+        store.apply(
+          StudioChange(
+            clips: {
+              for (final clip in [
+                StudioClip(
+                  id: "high",
+                  track: ClipTrack.sound,
+                  key: "Launch/fall",
+                  sound: bed,
+                ),
+              ])
+                clip.id: clip,
+            },
+          ),
         );
       }, [bed]),
       clean: true,
@@ -401,7 +424,9 @@ void main() {
           key: "Launch/intro",
           sound: sound,
         );
-        final adding = side((store) => store.putClips([tock]));
+        final adding = side(
+          (store) => store.apply(StudioChange(clips: {tock.id: tock})),
+        );
         removed == "ours"
             ? meet(how, withTick(), removing("tick"), adding, clean: true)
             : meet(how, withTick(), adding, removing("tick"), clean: true);
@@ -444,12 +469,13 @@ void main() {
         how,
         withTick(),
         side((store) {
-          store.removeClips(["tick"]);
-          for (final pruned in store.pruneSounds()) {
+          store.apply(StudioChange(clips: {"tick": null}));
+          for (final pruned
+              in store.apply(store.pruning).undo.sounds.values.nonNulls) {
             audioOf(pruned).deleteSync();
           }
         }),
-        side((store) => store.putClips([tock])),
+        side((store) => store.apply(StudioChange(clips: {tock.id: tock}))),
         clean: true,
       );
 
@@ -499,17 +525,25 @@ void main() {
           final output = meet(
             how,
             side(
-              (store) => store.write({
-                StudioSetting.hold.on("Launch/intro"): 1.seconds,
-              }),
+              (store) => store.apply(
+                StudioChange(
+                  cells: {StudioSetting.hold.on("Launch/intro"): 1.seconds},
+                ),
+              ),
             ),
             side(
-              (store) => store.write({
-                StudioSetting.hold.on("Launch/intro"): 2.seconds,
-              }),
+              (store) => store.apply(
+                StudioChange(
+                  cells: {StudioSetting.hold.on("Launch/intro"): 2.seconds},
+                ),
+              ),
             ),
             side(
-              (store) => store.unset([("Launch/intro", StudioSetting.hold)]),
+              (store) => store.apply(
+                StudioChange(
+                  cells: {StudioSetting.hold.on("Launch/intro"): null},
+                ),
+              ),
             ),
           );
 
@@ -532,8 +566,24 @@ void main() {
           final output = meet(
             how,
             withTick(),
-            side((store) => store.putClips([tick(sound, gain: -3)])),
-            side((store) => store.putClips([tick(sound, gain: -9)])),
+            side(
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [tick(sound, gain: -3)]) clip.id: clip,
+                  },
+                ),
+              ),
+            ),
+            side(
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [tick(sound, gain: -9)]) clip.id: clip,
+                  },
+                ),
+              ),
+            ),
           );
 
           await resolveAll(how, output, pick);
@@ -550,8 +600,14 @@ void main() {
               "$pick", () async {
             final sound = tone("tick", 1000);
             final change = side(
-              (store) =>
-                  store.putClips([tick(sound, gain: -9, offset: -40.ms)]),
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [tick(sound, gain: -9, offset: -40.ms)])
+                      clip.id: clip,
+                  },
+                ),
+              ),
             );
             final output = removed == "ours"
                 ? meet(how, withTick(), removing("tick"), change)
@@ -583,12 +639,26 @@ void main() {
           final output = meet(
             how,
             unchanged,
-            side((store) => store.putClips([voice(ours)], sounds: [ours]), [
-              ours,
-            ]),
-            side((store) => store.putClips([voice(theirs)], sounds: [theirs]), [
-              theirs,
-            ]),
+            side(
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [voice(ours)]) clip.id: clip,
+                  },
+                ),
+              ),
+              [ours],
+            ),
+            side(
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [voice(theirs)]) clip.id: clip,
+                  },
+                ),
+              ),
+              [theirs],
+            ),
           );
 
           expect(
@@ -620,19 +690,38 @@ void main() {
           );
           final output = meet(
             how,
-            side((store) => store.putClips([tick(long)], sounds: [long]), [
-              long,
-            ]),
             side(
-              (store) => store.putClips(
-                [tick(long).copyWith(sound: short)],
-                sounds: [short],
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [tick(long)]) clip.id: clip,
+                  },
+                ),
+              ),
+              [long],
+            ),
+            side(
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [tick(long).copyWith(sound: short)])
+                      clip.id: clip,
+                  },
+                ),
               ),
               [short],
             ),
             side(
-              (store) =>
-                  store.putClips([tick(long).copyWith(cutOut: () => 1500.ms)]),
+              (store) => store.apply(
+                StudioChange(
+                  clips: {
+                    for (final clip in [
+                      tick(long).copyWith(cutOut: () => 1500.ms),
+                    ])
+                      clip.id: clip,
+                  },
+                ),
+              ),
             ),
           );
 

@@ -63,8 +63,14 @@ final class SelectedClip extends StudioItem {
 /// Every edit writes the studio file through [StudioSession.file] at once,
 /// as one change ([StudioChange]); the timeline follows the file, so a
 /// change by an agent's CLI command shows within a frame, named in
-/// [toast]. Undo and redo write a cell or clip back only where the file
+/// [toast]. What the file gives arrives with the version it was read at
+/// ([StudioSnapshot]): a read no newer than the studio's own last write,
+/// such as the late echo of an edit while a nudge key repeats, is left
+/// alone. Undo and redo write a cell or clip back only where the file
 /// still holds what the edit wrote, and say what they skipped.
+///
+/// It owns its [session]: [end] closes the studio, keeping a take being
+/// recorded, and only then disposes the session.
 class StudioController extends ChangeNotifier {
   /// The studio of [deck], the talk without its studio layer, whose file
   /// gives [live] its layer, written with [session], its playhead at the
@@ -74,7 +80,8 @@ class StudioController extends ChangeNotifier {
     required this.live,
     required this.session,
     PresentationPosition start = PresentationPosition.start,
-  }) : _layer = live.value {
+  }) : _layer = live.value.layer,
+       _version = live.value.version {
     _build();
     _playhead = timeline.stageOf(start.slide, start.stage)?.start ?? .zero;
     live.addListener(_followFile);
@@ -83,10 +90,12 @@ class StudioController extends ChangeNotifier {
   /// The talk, without its studio layer.
   final Deck deck;
 
-  /// The talk's studio layer as its file holds it, live.
-  final ValueListenable<StudioLayer> live;
+  /// The talk's studio layer as its file holds it, live, with the version
+  /// of the file it was read at.
+  final ValueListenable<StudioSnapshot> live;
 
-  /// The talk's studio file, audio and recorder.
+  /// The talk's studio file, audio and recorder, which the studio disposes
+  /// once it ended ([end]).
   final StudioSession session;
 
   /// How long a toast stays.
@@ -96,7 +105,7 @@ class StudioController extends ChangeNotifier {
   static final nudgeStep = 10.ms;
 
   StudioLayer _layer;
-  StudioLayer? _written;
+  StudioVersion? _version;
   bool _starting = false;
   bool _closed = false;
   bool _disposed = false;
@@ -181,11 +190,16 @@ class StudioController extends ChangeNotifier {
 
   void _followFile() {
     final next = live.value;
-    if (next == _layer) return;
-    final own = next == _written;
-    final said = own ? null : describeChange(_layer, next);
-    _show(next);
-    if (said != null) _say(said);
+    final version = next.version;
+    final newer = version == null
+        ? _version == null
+        : version.isAfter(_version);
+    if (!newer) return;
+    _version = version;
+    final change = _layer.changeTo(next.layer);
+    if (change.isEmpty) return;
+    _show(next.layer);
+    _say(describeChange(change));
   }
 
   void _show(StudioLayer next) {
@@ -325,21 +339,24 @@ class StudioController extends ChangeNotifier {
   }
 
   /// Undoes the last edit where the file still holds what it wrote, and
-  /// says what another process changed since and so stays.
+  /// says what another process changed since and so stays. An undo that
+  /// cannot be written keeps its place, so the next one tries it again.
   void undo() {
     if (_undo.isEmpty) return;
-    final applied = _write(_undo.removeLast(), doing: "Undo");
-    if (applied == null || applied.undo.isEmpty) return;
-    _redo.add(applied.undo);
+    final applied = _write(_undo.last, doing: "Undo");
+    if (applied == null) return;
+    _undo.removeLast();
+    if (!applied.undo.isEmpty) _redo.add(applied.undo);
   }
 
   /// Does the last undone edit again where the file still holds what the
-  /// undo wrote.
+  /// undo wrote. A redo that cannot be written keeps its place.
   void redo() {
     if (_redo.isEmpty) return;
-    final applied = _write(_redo.removeLast(), doing: "Redo");
-    if (applied == null || applied.undo.isEmpty) return;
-    _undo.add(applied.undo);
+    final applied = _write(_redo.last, doing: "Redo");
+    if (applied == null) return;
+    _redo.removeLast();
+    if (!applied.undo.isEmpty) _undo.add(applied.undo);
   }
 
   /// The voice clip of the stage of [key], or null.
@@ -392,7 +409,10 @@ class StudioController extends ChangeNotifier {
 
   /// Stops recording, adds the take as a sound by content and places it as
   /// the voice of the stage it was recorded for, in place of its voice;
-  /// returns that clip, or null when nothing was recorded.
+  /// returns that clip, or null when nothing was recorded or it could not
+  /// be written. A take that could not be written stays where it was
+  /// recorded, in the talk's `build/studio_takes`, and [error] says where
+  /// and how to add it.
   Future<StudioClip?> stopRecording() async {
     if (!_recording) return null;
     _recording = false;
@@ -414,23 +434,40 @@ class StudioController extends ChangeNotifier {
       session.file.discardTake(take);
       return null;
     }
+    final StudioClip clip;
     try {
       final sound = session.file.measure(
         path,
         name: "${key.split("/").last} take",
       );
-      final clip = StudioClip(track: ClipTrack.voice, key: key, sound: sound);
-      final applied = _edit(
-        StudioChange(clips: {clip.id: clip}, audio: {sound.hash: path}),
-      );
-      return applied == null ? null : clip;
+      clip = StudioClip(track: ClipTrack.voice, key: key, sound: sound);
     } on FormatException catch (error) {
+      session.file.discardTake(path);
       _error = "The take could not be read: ${error.message}";
       _notify();
       return null;
-    } finally {
-      session.file.discardTake(path);
+    } on Object catch (error) {
+      _keptTake(key, path, error);
+      return null;
     }
+    final applied = _edit(
+      StudioChange(clips: {clip.id: clip}, audio: {clip.sound.hash: path}),
+    );
+    if (applied == null) {
+      _keptTake(key, path, _error);
+      return null;
+    }
+    session.file.discardTake(path);
+    return clip;
+  }
+
+  /// Says that the take at [path] for the stage of [key] could not be
+  /// written, for [why], and that it stays there to add by hand.
+  void _keptTake(String key, String path, Object? why) {
+    _error =
+        "The take could not be written ($why). It is kept at $path; add "
+        "it with presentor studio clip add <talk> $key $path";
+    _notify();
   }
 
   /// Ends the studio: stops playing, keeps a take being recorded as the
@@ -474,12 +511,12 @@ class StudioController extends ChangeNotifier {
       _notify();
       return null;
     }
-    _written = applied.layer;
+    _version = applied.version;
     _error = null;
     _show(applied.layer);
     if (doing != null && !applied.skipped.isEmpty) {
       _say(
-        "$doing skipped ${describeSkipped(applied.skipped)}: "
+        "$doing skipped ${describeChange(applied.skipped)}: "
         "another process changed it since",
       );
       _notify();
@@ -490,58 +527,55 @@ class StudioController extends ChangeNotifier {
   static Duration _rounded(Duration time) =>
       (time.inMicroseconds / 1000).round().ms;
 
-  /// Lets go of the studio; [close] it first to keep a take being
-  /// recorded. A studio disposed while it records closes itself, and keeps
-  /// the take.
+  Future<void>? _ended;
+
+  /// Ends the studio: [close]s it, keeping a take being recorded, lets go
+  /// of the controller, and then disposes its [session], so the recorder
+  /// is never let go of before the take is kept.
+  Future<void> end() => _ended ??= _end();
+
+  Future<void> _end() async {
+    await close();
+    dispose();
+    await session.dispose();
+  }
+
+  /// Lets go of the studio and [end]s it: a studio disposed while it
+  /// records keeps the take, and disposes its session after that.
   @override
   void dispose() {
+    if (_disposed) return;
     live.removeListener(_followFile);
     _toastTimer?.cancel();
     _disposed = true;
-    unawaited(close());
     super.dispose();
+    unawaited(end());
   }
 }
 
-/// What changed from [before] to [after], said in a line for the toast,
-/// such as `hold of Launch/intro 2.29s → 3.79s`, or null when nothing a
-/// deck plays changed.
-String? describeChange(StudioLayer before, StudioLayer after) {
-  final lines = <String>[];
-  final cells = {...before.settings.cells.keys, ...after.settings.cells.keys};
-  for (final cell in cells) {
-    final was = before.settings.cells[cell];
-    final now = after.settings.cells[cell];
-    if (was == now) continue;
-    lines.add(
-      "${cell.setting.name} of ${cell.key} ${_value(was)} → ${_value(now)}",
-    );
-  }
-  final clipsBefore = {for (final clip in before.clips) clip.id: clip};
-  final clipsAfter = {for (final clip in after.clips) clip.id: clip};
-  for (final id in {...clipsBefore.keys, ...clipsAfter.keys}) {
-    final was = clipsBefore[id];
-    final now = clipsAfter[id];
-    if (was == now) continue;
-    lines.add(switch ((was, now)) {
-      (null, final now?) => "${now.track.name} clip $id added",
-      (final _?, null) => "clip $id removed",
-      (final was?, final now?) => _clipChange(id, was, now),
-      _ => "clip $id",
-    });
-  }
-  if (lines.isEmpty) return null;
-  final more = lines.length - 1;
-  return "${lines.first}${more == 0 ? "" : " and $more more"}";
-}
-
-/// What [skipped] holds, said in a line for the toast, such as
-/// `hold of Launch/orbit and 1 more`.
-String describeSkipped(StudioChange skipped) {
+/// What [change] writes, said in a line for a toast, such as
+/// `hold of Launch/intro 2.29s → 3.79s` where it says what a cell or clip
+/// was ([StudioChange.cellsWere], [StudioChange.clipsWere]), or
+/// `hold of Launch/orbit` where it does not: what another process changed
+/// ([StudioLayerDiff.changeTo]), and what an undo skipped.
+String describeChange(StudioChange change) {
   final lines = [
-    for (final cell in skipped.cells.keys)
-      "${cell.setting.name} of ${cell.key}",
-    for (final id in skipped.clips.keys) "clip $id",
+    for (final MapEntry(key: cell, value: now) in change.cells.entries)
+      if (change.cellsWere.containsKey(cell))
+        "${cell.setting.name} of ${cell.key} "
+            "${_value(change.cellsWere[cell])} → ${_value(now)}"
+      else
+        "${cell.setting.name} of ${cell.key}",
+    for (final MapEntry(key: id, value: now) in change.clips.entries)
+      if (!change.clipsWere.containsKey(id))
+        "clip $id"
+      else
+        switch ((change.clipsWere[id], now)) {
+          (null, final now?) => "${now.track.name} clip $id added",
+          (final _?, null) => "clip $id removed",
+          (final was?, final now?) => _clipChange(id, was, now),
+          _ => "clip $id",
+        },
   ];
   if (lines.isEmpty) return "nothing";
   final more = lines.length - 1;

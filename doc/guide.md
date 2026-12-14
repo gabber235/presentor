@@ -607,15 +607,19 @@ stage gives it. Clips are placed by playing the deck: the presentation tells
 the key, kind and moment of every stage and beat as it starts
 (`Presentor.addCueListener`), at the tick it plays from, and tells nothing
 of what a jump plays again to show its stage. One function (`placeClips`)
-places each clip on the cues its key covers, for `presentor deck timeline`
-and `presentor deck film` alike. Music plays on: a music clip, tied to a
+places each clip on the cues its key covers. The film mixes the clips of
+the deck's timeline (`StudioTimeline.filmed`), the ones `presentor deck
+timeline` lists and the launcher's studio plays, on the sample the
+timeline gives them; the cues the film saw only check them, and the film
+fails when the two disagree by more than a frame. Music plays on: a music clip, tied to a
 stage or a beat, starts once, the first time its key starts (never again
 on a later loop round),
 and plays across stages until it ends or the next music clip starts, where
 it fades out over 300 ms (`ClipTrack.handover`). The film mixes every clip
 into its audio with ffmpeg, voices, sounds and music, each on the sample of
 its start, cut, at its gain. The audio lasts as long as the film; a clip that starts before the
-film or runs past its end is cut there, and the report says so.
+film or runs past its end is cut there, and the report says so, as it names
+a clip that lies wholly outside the film as never heard.
 `report.json` lists every sound under `audio`, with its key, loop round,
 the moment its key started (`atMs`), its own start (`startMs`), how long
 it plays (`playsMs`) and, for music a later piece took over, where it
@@ -690,15 +694,23 @@ dragging the end of a stage sets its `hold`, the end of a beat its
 `length` (for every round of a loop), and a clip its `offset`; the
 inspector sets a hold or a length by value or gives it back to the code,
 and a clip's offset, gain and cut (`in` and `out`). Each edit is one
-change written in one transaction (`StudioStore.apply`, which `clip add`
-uses too). Undo and redo write a cell or clip back only where the file
+change written in one transaction (`StudioStore.apply`, the one way
+anything writes the file: every `presentor studio` command writes through
+it too). A command that changes a clip it read, such as `clip set`,
+writes only when the file still holds what it read, so it never writes
+over a studio edit made in between: it then writes nothing and says to run
+it again. Undo and redo write a cell or clip back only where the file
 still holds what the edit wrote; what another process changed since stays,
-and a toast names what was skipped. The studio plays its clips live with
+and a toast names what was skipped. An undo that cannot be written keeps
+its place. What the file gives comes with the write it was read at, so the
+late echo of the studio's own edit, such as while a nudge key repeats, is
+never shown as another process's change. The studio plays its clips live with
 flutter_soloud on the mix plan a film's ffmpeg mix follows (`ClipMix`):
 each clip of a play starts on its own sample, from its cut, at its gain,
-and music fades out as the film fades it. A sound whose audio file is
-missing or not pulled stays silent while the other clips play, is named
-once in a toast, and plays once its file is there.
+and music fades out as the film fades it, from as loud as it is where the
+playhead starts inside a fade. A sound whose audio file is missing or not
+pulled stays silent while the other clips play, is named once in a toast,
+and plays, and shows its waveform, once its file is there.
 
 R records a voice take on the selected stage with the microphone (the
 launcher's macOS runner asks for it with the reason in its `Info.plist`).
@@ -706,9 +718,13 @@ The take is a WAV, measured in Dart, added as a sound by its content into
 the talk's `audio` folder, as `clip add` does, and placed as the stage's
 voice; a stage that has a voice asks before the take replaces it, and
 undo brings the old voice back (its sound stays until a prune). Closing
-the studio while it records (S, its button, or leaving the talk) keeps the
-take as the stage's voice and turns the microphone off; a recorder that
-does not start says why in the top bar.
+the studio while it records (S, its button, leaving the talk, or the app
+going away) keeps the take as the stage's voice and turns the microphone
+off; the studio opens its audio and microphone on S and lets go of them
+only after that. A take that cannot be written, such as while a checkout
+replaces `studio.db`, stays in the talk's `build/studio_takes`, and the
+top bar says where and the `clip add` command that adds it. A recorder
+that does not start says why in the top bar.
 
 Only a launcher run from a talks folder on a desktop (`presentor run`) has
 a studio, and `presentor run <talk>` opens one for that talk alone: a built app and a web page have no studio file to write, so S
