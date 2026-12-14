@@ -308,6 +308,58 @@ void main() {
   setUp(() => talk = _Talk());
   tearDown(() => talk.delete());
 
+  test("a studio opened before the first read shows the talk's start "
+      "layer and takes the read as no outside change", () async {
+    final start = talk.read();
+    final files = StudioFiles(
+      {"launch": talk.db},
+      start: {"launch": start},
+      background: false,
+      every: null,
+    );
+    addTearDown(files.dispose);
+    final studio = StudioController(
+      deck: _deck,
+      session: StudioSession(
+        file: files.writerOf("launch"),
+        audio: _Audio(),
+        recorder: _Recorder(),
+      ),
+    );
+    addTearDown(studio.dispose);
+
+    expect(
+      studio.layer,
+      start,
+      reason: "before the first read the studio should show the start layer",
+    );
+    final tick = start.clips.singleWhere((clip) => clip.id == "tick");
+    studio.setClip(tick.copyWith(gain: -3));
+    await pumpEventQueue();
+
+    expect(
+      studio.toast,
+      isNull,
+      reason: "the first read should be no change by another process",
+    );
+    expect(
+      studio.error,
+      isNull,
+      reason: "the edit sent before the first read should be written",
+    );
+    final written = talk.read();
+    expect(
+      written.clips.singleWhere((clip) => clip.id == "tick").gain,
+      -3,
+      reason: "the gain edit sent before the first read should be written",
+    );
+    expect(
+      studio.layer,
+      written,
+      reason: "the studio should show what the file then holds",
+    );
+  });
+
   testWidgets("S opens and closes studio mode", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));

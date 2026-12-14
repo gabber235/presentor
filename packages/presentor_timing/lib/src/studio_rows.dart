@@ -24,6 +24,11 @@ class StudioRows {
           key: List.unmodifiable(value),
       };
 
+  /// The rows a file that holds [layer] stores, such as the layer a build
+  /// carries: every setting and clip of it, with the sounds the clips play.
+  factory StudioRows.of(StudioLayer layer) =>
+      empty.apply(StudioLayer.none.changeTo(layer)).rows;
+
   /// The rows of a file without rows, such as one that is not there yet.
   static final empty = StudioRows(const {});
 
