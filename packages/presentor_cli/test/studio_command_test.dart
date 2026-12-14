@@ -771,7 +771,7 @@ void main() {
       damageStudioFile(talk.studioFile);
       final cli = p.join(Directory.current.path, "bin", "presentor.dart");
 
-      final result = await Process.run(Platform.resolvedExecutable, [
+      final result = await Process.run(dartExecutable, [
         "run",
         cli,
         "studio",

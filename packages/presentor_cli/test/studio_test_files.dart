@@ -14,3 +14,12 @@ void damageStudioFile(String path) {
     file.closeSync();
   }
 }
+
+/// The `dart` that runs `bin/presentor.dart` from a test: the running one
+/// under `dart test`, and the one on the path under `flutter test`, whose
+/// own executable is the Flutter test runner.
+String get dartExecutable {
+  final running = Platform.resolvedExecutable;
+  final name = running.split(Platform.pathSeparator).last;
+  return name == "dart" || name == "dart.exe" ? running : "dart";
+}
