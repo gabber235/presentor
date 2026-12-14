@@ -28,7 +28,9 @@ import "package:presentor_studio/presentor_studio.dart";
 /// stalls a frame; with [background]
 /// false they live on this isolate instead, for tests, which also [look]
 /// by hand. Until a file's first read arrives, a talk shows its value in
-/// [start], such as the layer its build carries. A talk without a file
+/// [start], such as the layer its build carries, and a studio opened then
+/// shows it too and plays its edits on the rows of it ([StudioRows.of]),
+/// so the first read is no change unless the file holds another layer. A talk without a file
 /// plays its code, and picks the file up once it appears; the first edit
 /// of a session makes it, or brings an older one up to date. A file the
 /// store cannot read, such as one of a newer schema, is told once in the
@@ -41,8 +43,8 @@ Map<String, TalkStudio> followStudios(
 /// The owner of the studio files of the talks the launcher shows, as
 /// [followStudios] describes it.
 class StudioFiles {
-  /// Follows [files], by talk id, each showing its layer in [start] until
-  /// its file is read, looking every [every]; in a background isolate
+  /// Follows [files], by talk id, each showing its layer in [start], and
+  /// writing onto the rows of it ([StudioRows.of]), until its file is read, looking every [every]; in a background isolate
   /// unless [background] is false, and then only when told to ([look])
   /// with no [every].
   StudioFiles(
@@ -51,10 +53,14 @@ class StudioFiles {
     bool background = true,
     Duration? every = const Duration(milliseconds: 16),
   }) : _files = files,
-       _live = {
+       _rows = {
          for (final id in files.keys)
-           id: ValueNotifier(start[id] ?? StudioLayer.none),
+           id: StudioRows.of(start[id] ?? StudioLayer.none),
        } {
+    _live = {
+      for (final MapEntry(key: id, value: rows) in _rows.entries)
+        id: ValueNotifier(rows.layer),
+    };
     if (files.isEmpty) return;
     if (!background) {
       final owner = _Owner(
@@ -79,8 +85,8 @@ class StudioFiles {
   }
 
   final Map<String, String> _files;
-  final Map<String, ValueNotifier<StudioLayer>> _live;
-  final _rows = <String, StudioRows>{};
+  final Map<String, StudioRows> _rows;
+  late final Map<String, ValueNotifier<StudioLayer>> _live;
   final _writers = <int, _Writer>{};
   final _waiting = <_ToOwner>[];
   void Function(_ToOwner message)? _post;
@@ -108,7 +114,7 @@ class StudioFiles {
       talk: id,
       number: number,
       send: _send,
-      rows: () => _rows[id] ?? StudioRows.empty,
+      rows: () => _rows[id]!,
       closed: () => _writers.remove(number),
     );
   }

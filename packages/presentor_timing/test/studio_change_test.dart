@@ -67,6 +67,24 @@ void main() {
     ], reason: "unsetting a key covers every cell of that key");
   });
 
+  test("the rows of a layer are those a file holding it stores", () {
+    final hold = StudioSetting.hold.on("Deck/intro");
+    final layer = StudioLayer(Overrides({hold: 2.seconds}), [_tick]);
+
+    final rows = StudioRows.of(layer);
+
+    expect(
+      rows,
+      _rowsOf(cells: {hold: 2.seconds}, clips: [_tick]),
+      reason: "the rows should hold the setting, the clip and its sound",
+    );
+    expect(
+      rows.layer,
+      layer,
+      reason: "the rows should read back as the layer they were made of",
+    );
+  });
+
   test("outside covers sounds and kept conflicts as well", () {
     const kept = (table: "clips", row: <Object?>["tick"], column: "gain_db");
     const other = (table: "clips", row: <Object?>["bed"], column: null);
