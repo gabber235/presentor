@@ -121,9 +121,12 @@ A talks folder is meant to be looked after by the presenter's coding agent
   driver, clean filter and diff; and the audio of the talks in Git LFS (see
   [Studio clips](#studio-clips)): a `<folder>/**/audio/**` line of
   `.gitattributes` for each top folder that holds talks, such as `talks`,
-  and `git lfs install --local` for the LFS filter and the
-  hooks that push the audio, which go into the folder's hooks folder next to
-  its own.
+  the local git config of the LFS filter, and the pre-push hook that
+  uploads the audio a push needs, in the folder's hooks folder. A pre-push
+  hook of the folder's own is left as it is: setup sync and `presentor
+  doctor` name it and the line `git lfs pre-push "$@"` to add to it, since
+  that line reads the refs git gives the hook on its input, as the own hook
+  may too.
 
 `.presentor/managed.json` records the sha256 of every file Presentor
 manages (the launcher's runner files and the skills). `presentor upgrade`
@@ -477,7 +480,7 @@ list; only the code that plays it reads it, with `valueOf`.
 
 #### Studio timings
 
-A talk's timings can also live outside its code, in `talks/<talk>/studio.db`:
+A talk's timings can also live outside its code, in `studio.db` in the talk's folder:
 a plain SQLite file, committed to git, with one table of settings, a row
 `(key, setting) -> value` each: the cells of the deck's studio layer. The
 key names a stage, a beat or a mark; the setting says what is set: `hold`
@@ -536,25 +539,33 @@ to `.gitattributes` with a merge driver, a clean filter and a diff, ignores
 `studio.db-journal`, and sets the local git config they need (every clone
 runs it once; `presentor doctor` checks it). The driver first brings each
 side, and their base, to the newest schema, so a branch of an older
-Presentor merges with a newer one. A change, an added row or a removed row
-on one branch merges in; both branches changing one cell
-differently, a change against a removal, and a schema change other than an
-added table or column are conflicts. Sounds never conflict: a sound is
-named by its audio, so its row is the same on every branch that has it.
-After the merge every clip must still play a sound the file holds, with a
-cut within that sound's length; a clip the two branches broke together,
-such as one branch adding a clip to a sound whose last clip the other
-removed, is a conflict on that whole clip. The merged file then holds your side,
-every clean change, and each conflict as a row of its `conflicts` table:
+Presentor merges with a newer one, and merges each table as its
+description has it (`StudioTable`); a table, column, index, view or trigger
+no description has, such as one made by hand, stops the merge and leaves
+ours. A change, an added row or a removed row on one branch merges in;
+both branches changing one cell differently and a change against a removal
+are conflicts. Sounds never conflict: a sound is named by its audio, so its
+row is the same on every branch that has it, and sounds only grow on a
+branch (see [Studio clips](#studio-clips)), so a merge never loses a sound
+a clip plays; a sound a prune removed on one branch stays when the other
+branch plays it. A clip whose clean changes from the two branches do not
+read together, such as a cut past the end of the sound the other branch
+chose, is a conflict on that whole clip. The merged file then holds ours,
+every clean change from theirs, and each conflict as a row of its `conflicts` table:
 the table, the key of the row, the column (none for a whole row), and the
 base, our and their values (`StudioConflict`). The merge prints each with
 the one command that takes either side, every word quoted for the shell,
 and each table owns its commands: `presentor studio set` or `unset` for a
 setting (`key setting=value` or `key:setting`), `clip set`, `clip put` or
-`clip rm` for a clip (`clip put` takes the clip's audio back from git
-by its hash, from whichever commit has it), and for anything else, such as a schema, `presentor studio resolve` to keep ours or
-`git checkout --theirs` for their whole file. Run as printed, that command
-resolves the conflict, in a merge, a rebase or a cherry pick alike.
+`clip rm` for a clip, and for a value no command writes, such as a setting
+of a newer Presentor, `presentor studio resolve` to keep ours or `git
+checkout --theirs` for their whole file. Run as printed, that command
+resolves the conflict, in a merge, a rebase or a cherry pick alike. The
+report says what ours and theirs are in the operation under way (in a
+rebase ours is the branch rebased onto and theirs your own commit being
+replayed) and ends with the step that finishes it: `git commit --no-edit`
+after a merge, `GIT_EDITOR=true git rebase --continue` in a rebase and
+`git cherry-pick --continue --no-edit` in a cherry pick.
 `presentor studio show` lists open
 conflicts, `check` fails and `presentor doctor` names the talk while any
 remain, and `git merge --abort` removes them with the merged file. `git
@@ -565,7 +576,9 @@ copy the file under a lock.
 #### Studio clips
 
 The studio file also holds the talk's sounds and clips. A sound is an audio
-file in the talk's own `audio` folder (`talks/<talk>/audio/`), which git
+file in the `audio` folder of the talk's own folder, next to its
+`studio.db` (also for a talk in a course folder, such as
+`talks/networking/routers/audio/`), which git
 keeps in Git LFS, one row of the `sounds` table each (`StudioSound`). A
 sound is named by its content: the sha256 of its audio, which is also the
 Git LFS object id, and its file is `audio/<sha256>.<format>`. The same audio added twice, or on two branches, is
@@ -595,8 +608,9 @@ the key, kind and moment of every stage and beat as it starts
 (`Presentor.addCueListener`), at the tick it plays from, and tells nothing
 of what a jump plays again to show its stage. One function (`placeClips`)
 places each clip on the cues its key covers, for `presentor deck timeline`
-and `presentor deck film` alike. Music plays on: a music clip starts
-once, the first time its key starts (never again on a later loop round),
+and `presentor deck film` alike. Music plays on: a music clip, tied to a
+stage or a beat, starts once, the first time its key starts (never again
+on a later loop round),
 and plays across stages until it ends or the next music clip starts, where
 it fades out over 300 ms (`ClipTrack.handover`). The film mixes every clip
 into its audio with ffmpeg, voices, sounds and music, each on the sample of
@@ -615,6 +629,7 @@ presentor studio clip add starlink BackOnThePlaneSlide/thanks chime.wav track=so
                                           # a sound with a stage, 40 ms early
 presentor studio clip set starlink TcpSlide/drops gain=-3dB chime offset=-20ms
 presentor studio clip rm starlink chime
+presentor studio sound prune starlink     # the sounds no clip plays, and their audio
 ```
 
 `clip add` copies the file into the talk's own `audio` folder, named by its
@@ -626,11 +641,19 @@ refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
 track plays it: a sound where it sounds, a voice or music whole); an `out`
 past the sound's end and a gain that is not a finite number are refused.
 `clip set` takes a clip id, then its `key`, `track`, `sound`, `offset`,
-`gain`, `in` or `out`, then the next clip; `clip put` writes a whole clip,
-as a merge conflict prints it, and takes its audio back from git by its
-hash when the talk does not hold it; `clip rm` removes clips, and the
-sounds and audio no clip plays any more. Each writes all of its rows or
-none. `presentor studio show` and `presentor deck
+`gain`, `in` or `out`, then the next clip; a clip that leaves the voice
+track takes an id made of its sound's name, and one that comes to it may
+not take a stage that has a voice. `clip put` writes a whole clip, as a
+merge conflict prints it, of a sound the talk holds; `clip rm` removes
+clips. Each writes all of its rows or none.
+
+Sounds only grow on a branch: a sound and its audio stay when no clip
+plays them any more, so a merge never loses a sound a clip plays.
+`presentor studio sound prune` removes the sounds no clip plays and their
+audio, on purpose, such as on the main branch; `check` and `presentor
+doctor` name them as a note, never a failure. When a prune on one branch
+removed audio the other branch plays again, the merge keeps the sound and
+`check` prints the `git checkout` that brings its audio back. `presentor studio show` and `presentor deck
 timeline` list the clips of each stage and beat with their start, and a
 hold a voice gives as from `voice`; `check` fails on clips whose key no
 play reaches.
