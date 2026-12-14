@@ -566,8 +566,8 @@ which wins. The hold is worked out where the studio file is read
 and builds all play it; a build has no audio, so it carries the hold.
 
 A sound clip on a beat plays every time the beat plays; one on a beat of a
-loop under the key without its round, such as `Launch/fall/bounce/drop`,
-plays every round, as many as the hold of the stage gives it. Clips are
+loop under the key without its round, such as `Launch/fall/bounce/drop` for
+`Launch/fall/bounce#2/drop`, plays every round, as many as the hold of the stage gives it. Clips are
 placed by playing the deck: `presentor deck film` notes the key and moment
 of every stage and beat as the presentation plays it
 (`Presentor.addCueListener`), places each voice and sound clip on the keys
@@ -582,10 +582,10 @@ clips are kept and listed, and wait for the mix of a later Presentor.
 ```sh
 presentor studio clip add starlink TcpSlide/drops drops.wav
                                           # a voice clip on a stage
-presentor studio clip add starlink TcpSlide/drops/packet/fall tick.wav track=sound offset=-40ms
-                                          # a sound on every round of a loop
-presentor studio clip set starlink drops gain=-3dB tick offset=-20ms
-presentor studio clip rm starlink tick
+presentor studio clip add starlink BackOnThePlaneSlide/thanks chime.wav track=sound offset=-40ms
+                                          # a sound with a stage, 40 ms early
+presentor studio clip set starlink drops gain=-3dB chime offset=-20ms
+presentor studio clip rm starlink chime
 ```
 
 `clip add` copies the file into `talks/<talk>/audio`, measures it with
