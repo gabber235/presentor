@@ -56,9 +56,11 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | Path | What it is |
 | --- | --- |
 | `lib/`, `test/` | The `presentor` package |
-| `packages/presentor_cli/` | The `presentor` command: `create`, `talks`, `run`, `deck`, `rehearsals`, `build`, `generate`, `setup`, `upgrade`, `doctor` |
+| `packages/presentor_cli/` | The `presentor` command: `create`, `talks`, `run`, `deck`, `rehearsals`, `studio`, `build`, `generate`, `setup`, `upgrade`, `doctor` |
 | `packages/presentor_launcher/` | The launcher: a picker with every talk, the presenter stage and handout export; `runLauncher(talks)` |
+| `packages/presentor_studio/` | A talk's studio file (`studio.db`): the SQLite store of its settings that the launcher, the deck tool and the command line read and write |
 | `packages/presentor_test/` | Golden tests, takes, frame inspection, lint, probe and the Flutter side of `presentor deck` |
+| `packages/presentor_timing/` | Pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with in place of its code |
 | `apps/launcher/` | The launcher app of this repository, which runs the example decks |
 | `examples/presentor_tour/` | A short deck that plays by itself |
 | `examples/presentor_banner/` | The README banner: one slide filmed in a seamless loop (`tool/render.sh`) |
