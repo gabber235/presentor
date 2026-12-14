@@ -409,16 +409,30 @@ class StudioController extends ChangeNotifier {
   /// Undoes the last edit where the file still holds what it wrote, and
   /// says what another process changed since and so stays. An undo that
   /// cannot be written keeps its place, so the next one tries it again.
+  ///
+  /// It waits for the edits sent before it to be written first, so the
+  /// last edit is the last one made, also one still being written, such
+  /// as a nudge whose key is still held.
   Future<void> undo() async {
+    await _sent();
     if (_undo.isEmpty) return;
     await _send(_undo.removeLast(), _Kind.undo);
   }
 
   /// Does the last undone edit again where the file still holds what the
-  /// undo wrote. A redo that cannot be written keeps its place.
+  /// undo wrote. A redo that cannot be written keeps its place. Like
+  /// [undo], it waits for what was sent before it.
   Future<void> redo() async {
+    await _sent();
     if (_redo.isEmpty) return;
     await _send(_redo.removeLast(), _Kind.redo);
+  }
+
+  /// Completes once every edit sent so far was written or failed.
+  Future<void> _sent() async {
+    for (final sent in [..._pending]) {
+      await sent.done.future;
+    }
   }
 
   /// The voice clip of the stage of [key], or null.
