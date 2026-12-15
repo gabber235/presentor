@@ -95,7 +95,7 @@ List<DoctorFinding> doctorFolder(
     audioLfsFinding(root),
     studioConflictsFinding(folder),
     studioSoundsFinding(folder),
-    soundKindsFinding(folder, kinds),
+    soundKindsFinding(kinds),
     if (kinds case final KindsPlayed played) kindImportanceFinding(played),
   ];
 }
@@ -622,32 +622,46 @@ final class KindsUnplayed extends KindsPlay {
 }
 
 /// The sound kinds each talk's play hits, a kit's among them, by talk id:
-/// one for each cue that hits a kind, with the importance its beat gives.
+/// one for each cue that hits a kind, with the importance its beat gives;
+/// and the kinds of each that the library has no sounds for.
 final class KindsPlayed extends KindsPlay {
-  /// The kinds of [talks].
-  const KindsPlayed(this.talks);
+  /// The kinds of [talks], and of those the [silent] ones.
+  const KindsPlayed(this.talks, {this.silent = const {}});
 
   /// The kinds in [json], the report of a timeline of every talk
   /// (`presentor deck timeline` without a talk): each talk's timeline
   /// under `talks`, by id, with its kinds under `kinds`
-  /// ([StudioTimeline.kinds]).
-  factory KindsPlayed.ofTimelines(Map<String, Object?> json) => KindsPlayed({
-    for (final MapEntry(key: talk, value: timeline)
-        in (json["talks"]! as Map).cast<String, Map>().entries)
-      talk: [
-        for (final kind
-            in (timeline["kinds"] as Map? ?? const {}).values.cast<Map>())
-          SoundKind(
-            kind["name"]! as String,
-            importance: SoundImportance.values.byName(
-              kind["importance"]! as String,
-            ),
-          ),
-      ],
-  });
+  /// ([StudioTimeline.kinds]) and those the library has no sounds for
+  /// under `silentKinds` ([StudioTimeline.silentKinds]).
+  factory KindsPlayed.ofTimelines(Map<String, Object?> json) {
+    final timelines = (json["talks"]! as Map).cast<String, Map>();
+    return KindsPlayed(
+      {
+        for (final MapEntry(key: talk, value: timeline) in timelines.entries)
+          talk: [
+            for (final kind
+                in (timeline["kinds"] as Map? ?? const {}).values.cast<Map>())
+              SoundKind(
+                kind["name"]! as String,
+                importance: SoundImportance.values.byName(
+                  kind["importance"]! as String,
+                ),
+              ),
+          ],
+      },
+      silent: {
+        for (final MapEntry(key: talk, value: timeline) in timelines.entries)
+          talk: [...?(timeline["silentKinds"] as List?)?.cast<String>()],
+      },
+    );
+  }
 
   /// The kinds each talk's play hits, by talk id.
   final Map<String, List<SoundKind>> talks;
+
+  /// The kinds of each talk's play that the folder's library has no sounds
+  /// for, by talk id, as its timeline found them.
+  final Map<String, List<String>> silent;
 }
 
 /// Whether every sound kind has one importance across the talks of the
@@ -690,12 +704,14 @@ DoctorFinding kindImportanceFinding(KindsPlayed played) {
 
 /// Whether every sound kind a play of a talk hits ([play], by talk id,
 /// from one timeline of every talk, so a kind a kit declares counts too)
-/// has sounds in the folder's library: a kind with no group, or an empty
-/// one, plays nothing. Talks not played yet, since other problems come
-/// first, or that could not be played, are a warning.
-DoctorFinding soundKindsFinding(TalksFolder folder, KindsPlay play) {
+/// has sounds in the folder's library, as each timeline found
+/// ([KindsPlayed.silent]): a kind with no group, or an empty one, plays
+/// nothing. Talks not played yet, since other problems come first, or
+/// that could not be played, such as on a library that cannot be read,
+/// are a warning.
+DoctorFinding soundKindsFinding(KindsPlay play) {
   const check = "Sound kinds";
-  final Map<String, List<SoundKind>> playedKinds;
+  final Map<String, List<String>> silentKinds;
   switch (play) {
     case KindsWaiting():
       return const DoctorFinding(
@@ -713,27 +729,12 @@ DoctorFinding soundKindsFinding(TalksFolder folder, KindsPlay play) {
         "The talks could not be played to find the sound kinds they hit.",
         "Run presentor deck timeline to see why.",
       );
-    case KindsPlayed(:final talks):
-      playedKinds = talks;
-  }
-  final SoundLibrary library;
-  try {
-    library = StudioStore.exists(folder.libraryFile)
-        ? folder.readLibrary((store) => store.library)
-        : SoundLibrary.none;
-  } on StudioFileException catch (error) {
-    return DoctorFinding(
-      check,
-      DoctorLevel.problem,
-      "The sound library cannot be read.",
-      error.message,
-    );
+    case KindsPlayed(:final silent):
+      silentKinds = silent;
   }
   final silent = <String, Set<String>>{};
-  for (final MapEntry(key: talk, value: kinds) in playedKinds.entries) {
-    for (final kind in library.silentKindsOf([
-      for (final kind in kinds) kind.name,
-    ])) {
+  for (final MapEntry(key: talk, value: kinds) in silentKinds.entries) {
+    for (final kind in kinds) {
       (silent[kind] ??= {}).add(talk);
     }
   }
