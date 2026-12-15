@@ -20,11 +20,29 @@ extension StudioConflictCommands on StudioConflict {
   /// (`clip put`) or removes it (`clip rm`, `unset`) for a side without
   /// it.
   ///
+  /// A pick's sound only a pin sets, so a conflict on the sound of a pick
+  /// row, or on a whole pick row, takes their side with `presentor studio
+  /// pin`, or `unpin` where theirs leaves it to the library, after a `clip
+  /// put` of the rest of their row for a whole row; it keeps ours, which
+  /// the file holds, with `presentor studio resolve`.
+  ///
   /// A conflict on a value no command writes, such as a setting of a newer
   /// Presentor, keeps ours with `presentor studio resolve` or takes their
   /// whole file with `git checkout --theirs`. Every word is quoted for a
   /// POSIX shell ([shellCommand]).
   ConflictCommands commandsIn(String talk, String path) {
+    final resolve = _presentor([
+      "resolve",
+      talk,
+      this.table,
+      jsonEncode(key),
+      ?column,
+    ]);
+    if (_isPick(path)) {
+      if (_pickTheirs(talk) case final takeTheirs?) {
+        return (takeTheirs: takeTheirs, keepOurs: resolve);
+      }
+    }
     final table = described;
     List<String>? words(Object? side) => switch (column) {
       _ when table == null => null,
@@ -39,14 +57,62 @@ extension StudioConflictCommands on StudioConflict {
     }
     return (
       takeTheirs: shellCommand(["git", "checkout", "--theirs", "--", path]),
-      keepOurs: _presentor([
-        "resolve",
-        talk,
-        this.table,
-        jsonEncode(key),
-        ?column,
-      ]),
+      keepOurs: resolve,
     );
+  }
+
+  /// Whether this conflict is on the sound of a pick row or on a whole
+  /// pick row: for a whole row its sides say the track, for a value the
+  /// row the studio file at [path] holds does.
+  bool _isPick(String path) {
+    if (table != StudioTable.clips.name) return false;
+    final track = ClipField.track.columnName;
+    if (column == null) {
+      return [
+        ours,
+        theirs,
+      ].any((side) => side is Map<String, Object?> && side[track] == "pick");
+    }
+    if (column != ClipField.sound.columnName) return false;
+    if (!File(path).existsSync()) return false;
+    return StudioStore.read(
+      path,
+      (store) => store.clips.any(
+        (clip) => clip.id == "${key.first}" && clip.track == ClipTrack.pick,
+      ),
+    );
+  }
+
+  /// The command that takes their side of a conflict on a pick, or null
+  /// where none does: their sound pinned or unpinned, after a `clip put` of
+  /// the rest of their row for a whole row, or `clip rm` where theirs has
+  /// no row.
+  String? _pickTheirs(String talk) {
+    final id = "${key.first}";
+    String pin(Object? hash) => _presentor([
+      if (hash == null) ...[
+        "unpin",
+        talk,
+        id,
+      ] else ...[
+        "pin",
+        talk,
+        id,
+        "$hash",
+      ],
+    ]);
+    final side = theirs;
+    if (column != null) return pin(side);
+    if (side == null) return _presentor(["clip", "rm", talk, id]);
+    if (side is! Map<String, Object?>) return null;
+    final sound = ClipField.sound;
+    final put = StudioTable.clips.putWords(talk, key, side);
+    if (put == null) return null;
+    final rest = [
+      for (final word in put)
+        if (!word.startsWith("${sound.word}=")) word,
+    ];
+    return "${_presentor(rest)} && ${pin(side[sound.columnName])}";
   }
 
   /// This conflict and its [commands] as JSON, for `presentor studio show

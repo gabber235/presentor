@@ -5,6 +5,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_clips.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
@@ -32,9 +33,27 @@ const _timeline = <String, Object?>{
       ],
     },
   ],
+  "kinds": {
+    "Launch/fall/bounce#1/drop": {"name": "pop", "importance": "normal"},
+  },
   "unreached": <String, Object?>{},
   "unreachedClips": <Object?>[],
 };
+
+/// A made up sound of the folder's library called [name], whose hash is
+/// made of its name.
+StudioSound _pop(String name) => StudioSound(
+  hash: [
+    for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
+  ].join().padRight(64, "0").substring(0, 64),
+  name: name,
+  format: "wav",
+  length: 300.ms,
+);
+
+final _pops = [
+  for (final name in ["pop_a", "pop_b", "pop_c"]) _pop(name),
+];
 
 /// How the two sides meet: the git operations that run the merge driver.
 enum _Meet {
@@ -344,6 +363,37 @@ void main() {
     );
   }
 
+  /// The pick row of the loop's drop pinned to [sound], or left to the
+  /// library where it is null, at [gain].
+  StudioClip pin(StudioSound? sound, {double gain = 0}) => StudioClip(
+    track: ClipTrack.pick,
+    key: "Launch/fall/bounce/drop",
+    sound: sound == null ? const AutoSound() : PinnedSound(sound.hash),
+    gain: gain,
+  );
+
+  /// The side that writes the folder's sound library, a pop group of
+  /// [_pops], and the pick row [row] when there is one.
+  _Side withPops([StudioClip? row]) => side((store) {
+    final folder = TalksFolder.read(root.path);
+    Directory(folder.libraryFolder).createSync(recursive: true);
+    StudioStore.create(folder.libraryFile, schema: StudioSchema.library)
+      ..apply(
+        StudioChange([
+          for (final sound in _pops) ...[
+            RowEdit.sound(sound.hash, sound),
+            RowEdit.group("pop", sound.hash),
+          ],
+        ]),
+      )
+      ..close();
+    if (row != null) store.apply(StudioChange([RowEdit.clip(row.id, row)]));
+  });
+
+  /// The side that writes the pick row [row].
+  _Side picking(StudioClip row) =>
+      side((store) => store.apply(StudioChange([RowEdit.clip(row.id, row)])));
+
   /// Removes the clip [id] as `clip rm` does: its sound and audio stay.
   _Side removing(String id) => side(
     (store) => store.apply(
@@ -641,6 +691,46 @@ void main() {
               isTrue,
               reason: "the clip's audio should stay on both sides",
             );
+          }, timeout: Timeout(3.minutes));
+        }
+
+        for (final (shape, base, ours, theirs) in [
+          ("both pin a key", null, pin(_pops[0]), pin(_pops[1], gain: -3)),
+          (
+            "one pins another sound, one unpins",
+            pin(_pops[0], gain: -3),
+            pin(_pops[1], gain: -3),
+            pin(null, gain: -3),
+          ),
+        ]) {
+          test("two pins of one pick, $shape: $pick", () async {
+            final output = meet(
+              how,
+              withPops(base),
+              picking(ours),
+              picking(theirs),
+            );
+
+            await resolveAll(how, output, pick);
+
+            final chosen = pick == "take theirs" ? theirs : ours;
+            expect(
+              talk.readStudio(
+                (store) => [
+                  for (final clip in store.clips) (clip.sound, clip.gain),
+                ],
+              ),
+              [(chosen.sound, chosen.gain)],
+              reason: "the pick should hold the side $pick chose",
+            );
+            exitCode = 0;
+            await runSounds(["prune"], folder: TalksFolder.read(root.path));
+            expect(
+              exitCode,
+              0,
+              reason: "prune should run once the pick conflict is resolved",
+            );
+            exitCode = 0;
           }, timeout: Timeout(3.minutes));
         }
 
