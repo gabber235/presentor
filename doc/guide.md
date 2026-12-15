@@ -640,8 +640,10 @@ presentor studio sound prune starlink     # the sounds no clip plays, and their 
 sha256 (audio the talk holds already is reused), measures it with ffprobe
 as a sound, and places it on a key: a voice under the stage's key,
 a sound or music clip under its `id=`, or the file's name. A voice goes on
-a stage, a sound or music clip on a stage or a beat; an unknown key is
-refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
+a stage, a sound or music clip on a stage, a beat or a mark: a beat cues
+each of its marks (`Launch/fall/drop@touch`) and its end, the reserved mark
+`end` (`Launch/fall/drop@end`), so a clip keyed by one plays at that moment
+and moves with it. An unknown key is refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
 track plays it: a sound where it sounds, a voice or music whole); an `out`
 past the sound's end and a gain that is not a finite number are refused.
 `clip set` takes a clip id, then its `key`, `track`, `sound`, `offset`,
@@ -664,10 +666,11 @@ play reaches.
 
 #### Sound kinds
 
-A beat can hit a sound kind in place of a clip: a kind names what a sound
+A beat can hit sound kinds in place of clips: a kind names what a sound
 is for, such as a whoosh, and the folder's sound library picks a sound of
 it. Kinds are constants, one per kind, with an importance that sets how
-loud they play:
+loud they play; a kind is its name, so declare each once (`studio check`
+warns of a name given two importances):
 
 ```dart
 abstract final class Sounds {
@@ -677,14 +680,15 @@ abstract final class Sounds {
 }
 
 yield* ref.beat("rise", 600.ms, (time) => _height(1.0, time),
-    sound: Sounds.whoosh);                       // at the beat's start
-yield* ref.beat("land", 400.ms, body, marks: {"touch": 250.ms},
-    sound: Sounds.pop.at("touch"));              // at a mark
-yield* ref.beat("fall", 500.ms, body, sound: Sounds.impact.atEnd);
+    sounds: [Sounds.whoosh]);                    // at the beat's start
+yield* ref.beat("land", 400.ms, body, marks: {"touch": 0.25},
+    sounds: [Sounds.pop.at("touch"), Sounds.impact.atEnd]); // a mark, the end
 ```
 
-The beat's cue carries its kind. Presenting live plays nothing; the film
-and the launcher's studio play the pick. The library is `sounds/library.db`
+Each sound of `sounds:` is a clip the code declares on the `pick` track,
+keyed by the cue it plays at: the beat's key for its start, a mark's key,
+or the end's (`Launch/intro/land@end`); one kind to a moment. Presenting
+live plays nothing; the film and the launcher's studio play the pick. The library is `sounds/library.db`
 at the root of the talks folder, a studio file of its own (the same row
 merge in git), its audio in `sounds/audio/<sha256>.<format>` in Git LFS,
 and `sounds/CREDITS.md` written from it on every change. Every sound keeps
@@ -713,15 +717,23 @@ loud peak, or an important one, stays a little under. The studio and the
 film also limit their whole mix to -1 dBFS, so sounds that play together
 never clip. A kind with no group, or
 an empty one, stays silent: `presentor studio check` names the kinds a
-play hits that have no sounds, and `presentor doctor` the kinds a talk's
-code names.
+play hits that have no sounds, and `presentor doctor` plays every talk in
+one headless run (`presentor deck kinds`) and names the kinds each play
+hits, those a kit package declares among them. Loudness is measured as
+ITU-R BS.1770 sums channels, a mono sound as both sides, since the studio
+and the film play it whole on each.
 
-The talk's `studio.db` keeps only the presenter's changes to picks: a row
-on the `pick` track per beat, keyed by it, whose sound is `auto` or a
-pinned sound. `presentor studio pin <talk> <key> <sound>` pins the pick of
-a beat to a sound of its group, copying its audio into the talk as `clip
-add` does, and `presentor studio unpin <talk> <key>` leaves it to the
-library again. `clip set` gives a pick an offset or a gain, and every
+The talk's `studio.db` keeps only the presenter's changes to picks, as it
+does for any setting: a row on the `pick` track keyed by the cue of a
+sound, whose sound is `auto` or the hash of a library sound it pins. A pin
+names the library's sound and copies nothing into the talk; `presentor
+sounds prune` keeps every sound a talk pins, and `sounds/CREDITS.md` lists
+every sound of the library, so every sound a film plays is credited.
+`presentor studio pin <talk> <key> <sound>` pins the pick at a key to a
+sound of its kind's group, by name or hash, and `presentor studio unpin
+<talk> <key>` leaves it to the library again. `check` names a pick row no
+sound of a beat hits and a pin of a sound the library lacks; both play
+nothing. `clip set` gives a pick an offset or a gain, and every
 clip, a pick too, can be `muted=yes`. In the launcher's studio a pick shows
 on the sounds track named by its kind; a secondary click on it swaps it
 for another sound of the group, or back to the automatic pick.
