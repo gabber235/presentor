@@ -51,14 +51,21 @@ final _frame = Animator.timeOf(Animator.framesPerSecond ~/ _fps);
 
 /// The tones a test films with, made by ffmpeg into this folder.
 extension on Directory {
-  /// A sine tone of [hertz] that lasts [length], as a wav file [name].
-  File tone(String name, {required int hertz, required Duration length}) {
+  /// A sine tone of [hertz] that lasts [length], at [volume], as a wav
+  /// file [name].
+  File tone(
+    String name, {
+    required int hertz,
+    required Duration length,
+    double? volume,
+  }) {
     final file = File("$path/$name");
     final result = Process.runSync("ffmpeg", [
       ...["-y", "-loglevel", "error", "-f", "lavfi"],
       "-i",
       "sine=frequency=$hertz:sample_rate=48000:"
           "duration=${length.inMicroseconds / 1000000}",
+      if (volume != null) ...["-af", "volume=$volume"],
       file.path,
     ]);
     if (result.exitCode != 0) throw StateError("ffmpeg: ${result.stderr}");
@@ -71,9 +78,15 @@ extension on Directory {
     String name, {
     required int hertz,
     required Duration length,
+    double? volume,
   }) {
     final made = Directory("$path/made")..createSync(recursive: true);
-    final file = made.tone("$name.wav", hertz: hertz, length: length);
+    final file = made.tone(
+      "$name.wav",
+      hertz: hertz,
+      length: length,
+      volume: volume,
+    );
     final sound = StudioSound(
       hash: sha256.convert(file.readAsBytesSync()).toString(),
       name: name,
@@ -318,6 +331,58 @@ void main() {
       audio["cut"],
       isEmpty,
       reason: "no clip runs past the end of this film",
+    );
+  });
+
+  testWidgets("film mixes a wav that ffmpeg would guess as another format", (
+    tester,
+  ) async {
+    final misread = talk.sound(
+      "misread",
+      hertz: 2000,
+      length: 60.ms,
+      volume: 0.5,
+    );
+    final probe = Process.runSync("ffprobe", [
+      ...["-v", "error", "-show_entries", "format=format_name"],
+      ...["-of", "csv=p=0", "${talk.path}/${misread.file}"],
+    ]);
+    expect(
+      "${probe.stdout}".trim(),
+      isNot("wav"),
+      reason:
+          "ffmpeg's own guess should misread this wav, or the test shows "
+          "nothing",
+    );
+    StudioStore.create(studio)
+      ..apply(
+        StudioChange([
+          RowEdit.clip(
+            "misread",
+            StudioClip(
+              id: "misread",
+              track: ClipTrack.sound,
+              key: "Launch/intro",
+              sound: TalkSound(misread),
+              offset: 200.ms,
+            ),
+          ),
+        ]),
+      )
+      ..close();
+
+    await film(tester, "misread.mp4");
+
+    final mp4 = File("${talk.path}/misread.mp4");
+    expect(
+      mp4.streams,
+      containsAll(["video", "audio"]),
+      reason: "the film should mix the wav, read as a wav",
+    );
+    expect(
+      mp4.loudnessNear(2000, from: 200.ms, to: 260.ms),
+      greaterThan(-40),
+      reason: "the tone should be heard where its clip starts",
     );
   });
 

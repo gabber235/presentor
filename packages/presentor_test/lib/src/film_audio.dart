@@ -119,7 +119,9 @@ final _limit =
 /// it is cut there, which the cuts returned say, as they say a sound that
 /// lies wholly outside the film and is never heard. The whole mix is
 /// limited to [StudioSound.peakCeiling], so sounds that play together never
-/// clip. The video stream is copied as it is.
+/// clip. A wav file is read as a wav, never by ffmpeg's guess, which can
+/// take a short tone for another format. The video stream is copied as it
+/// is.
 ///
 /// Throws a [StateError] with what ffmpeg said when it fails, and a
 /// [FileSystemException] for an audio file that is not there.
@@ -198,7 +200,10 @@ Future<List<FilmCut>> mixFilm(
   final mixedFile = File("${film.path}.mix$extension");
   final result = await Process.run("ffmpeg", [
     ...["-y", "-loglevel", "error", "-i", film.path],
-    for (final path in files) ...["-i", path],
+    for (final path in files) ...[
+      if (path.toLowerCase().endsWith(".wav")) ...["-f", "wav"],
+      ...["-i", path],
+    ],
     ...["-filter_complex", graph.join(";")],
     ...["-map", "0:v", "-map", "[a]", "-c:v", "copy"],
     if (lossless) ...["-c:a", "flac"] else ...["-c:a", "aac", "-b:a", "192k"],
