@@ -389,6 +389,15 @@ class DeckRequest {
         throw FormatException("${option.flag} $why: add ${needs.flag}");
       }
     }
+    if (command.playsEveryTalk && deck == null && sketch == null) {
+      for (final option in [DeckOption.slide, DeckOption.hold]) {
+        if (!seen.contains(option)) continue;
+        throw FormatException(
+          "deck ${command.name} without a talk plays every talk, and "
+          "${option.flag} picks within one: give a talk",
+        );
+      }
+    }
     if (seen.contains(DeckOption.at) && seen.contains(DeckOption.every)) {
       throw const FormatException(
         "--at and --every both choose the moments; give one",

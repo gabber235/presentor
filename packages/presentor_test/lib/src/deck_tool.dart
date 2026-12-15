@@ -69,39 +69,39 @@ Future<void> runDeckRequest(
               ? StudioLayer.none
               : StudioStore.read(file, (store) => store.layer))
           .withLibrary(library);
-  if (request.deck == null && request.command.playsEveryTalk) {
-    final out = Directory(request.out!)..createSync(recursive: true);
-    final timelines = {
-      for (final MapEntry(key: id, value: deck) in decks.entries)
-        id: StudioTimeline.filmed(
-          deck.withStudio(studioOf(request.studioFiles?[id])),
-        ),
-    };
-    File("${out.path}/report.txt").writeAsStringSync(
-      "${[for (final MapEntry(key: id, value: timeline) in timelines.entries) "$id\n${timeline.text}"].join("\n\n")}\n",
-    );
-    File("${out.path}/report.json").writeAsStringSync(
-      const JsonEncoder.withIndent("  ").convert({
-        "talks": {
-          for (final MapEntry(key: id, value: timeline) in timelines.entries)
-            id: timeline.json,
-        },
-      }),
-    );
-    return;
-  }
-  final deck =
-      decks[request.deck!] ??
-      (throw ArgumentError(
-        'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
-      ));
   final out = Directory(request.out!)..createSync(recursive: true);
-  final report = await _DeckTool(
+  Future<_Report> reportOf(Deck deck, String? studioFile) => _DeckTool(
     tester,
-    deck.withStudio(studioOf(request.studioFile)),
+    deck.withStudio(studioOf(studioFile)),
     request,
     out,
   ).run();
+  final _Report report;
+  if (request.deck == null && request.command.playsEveryTalk) {
+    final reports = {
+      for (final MapEntry(key: id, value: deck) in decks.entries)
+        id: await reportOf(deck, request.studioFiles?[id]),
+    };
+    report = _Report(
+      [
+        for (final MapEntry(key: id, value: report) in reports.entries)
+          "$id\n${report.text}",
+      ].join("\n\n"),
+      {
+        "talks": {
+          for (final MapEntry(key: id, value: report) in reports.entries)
+            id: report.json,
+        },
+      },
+    );
+  } else {
+    final deck =
+        decks[request.deck!] ??
+        (throw ArgumentError(
+          'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
+        ));
+    report = await reportOf(deck, request.studioFile);
+  }
   File("${out.path}/report.txt").writeAsStringSync("${report.text}\n");
   File(
     "${out.path}/report.json",
