@@ -331,7 +331,9 @@ class _Wav {
 
   /// The short term loudness of [part], in LUFS: the loudest window of
   /// [_shortTerm] in it, stepped by a tenth of that, or the whole of a
-  /// shorter part; null for a part with no power.
+  /// shorter part; null for a part with no power. A mono file plays whole
+  /// on both sides, in the studio and the film alike, so it is summed as
+  /// those two channels (ITU-R BS.1770 dual mono), 3 dB over one.
   double? loudness(({Duration start, Duration end}) part) {
     final first = (part.start.inMicroseconds * rate / 1000000).floor();
     final last = min(frames, (part.end.inMicroseconds * rate / 1000000).ceil());
@@ -361,7 +363,8 @@ class _Wav {
       loudest = max(loudest, sum);
     }
     if (loudest <= 0) return null;
-    return -0.691 + 10 * log(loudest / window) / ln10;
+    final sides = channels == 1 ? 2 : 1;
+    return -0.691 + 10 * log(sides * loudest / window) / ln10;
   }
 
   ({Duration start, Duration end})? sounding() {

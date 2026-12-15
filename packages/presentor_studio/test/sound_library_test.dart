@@ -36,12 +36,14 @@ void main() {
       File("${folder.path}/$name")..writeAsBytesSync(bytes);
 
   group("loudness in Dart", () {
-    test("a 1 kHz sine at -20 dBFS measures about -23 LUFS", () {
+    test("a mono 1 kHz sine at -20 dBFS measures about -20 LUFS", () {
       final sound = write("sine.wav", _sine()).measuredWav(name: "sine");
       expect(
         sound.loudness,
-        closeTo(-23.0, 0.3),
-        reason: "BS.1770 gives a 1 kHz sine of peak 0.1 a loudness of -23 LUFS",
+        closeTo(-20.0, 0.3),
+        reason:
+            "BS.1770 gives one channel of a 1 kHz sine of peak 0.1 -23 LUFS; "
+            "a mono file plays on both sides, so it sums as two, 3 dB more",
       );
     });
 
@@ -202,13 +204,23 @@ void main() {
           StudioChange([
             RowEdit.clip(
               "S/a",
-              StudioClip(track: ClipTrack.pick, key: "S/a", muted: true),
+              StudioClip(
+                track: ClipTrack.pick,
+                key: "S/a",
+                sound: const AutoSound(),
+                muted: true,
+              ),
             ),
           ]),
         );
         expect(
           store.clips.single,
-          StudioClip(track: ClipTrack.pick, key: "S/a", muted: true),
+          StudioClip(
+            track: ClipTrack.pick,
+            key: "S/a",
+            sound: const AutoSound(),
+            muted: true,
+          ),
           reason:
               "a file brought up from schema 3 should hold a pick row whose "
               "sound is left to the library",
