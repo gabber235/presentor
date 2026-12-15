@@ -3,6 +3,8 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
+import "package:presentor_cli/src/deck_command.dart";
+import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
@@ -52,11 +54,13 @@ class DoctorFinding {
 }
 
 /// Checks the talks folder at [root], with [flutterVersion] the version of
-/// the Flutter on the path (`null` when there is none). Reads files only;
-/// changes nothing.
+/// the Flutter on the path (`null` when there is none), and the sound kinds
+/// a play of each talk hits ([playedKinds]), by talk id, or null when the
+/// talks were not played. Reads files only; changes nothing.
 List<DoctorFinding> doctorFolder(
   String root, {
   required String? flutterVersion,
+  Map<String, List<SoundKind>>? playedKinds,
 }) {
   final findings = <DoctorFinding>[_flutter(root, flutterVersion)];
   final TalksFolder folder;
@@ -91,7 +95,7 @@ List<DoctorFinding> doctorFolder(
     audioLfsFinding(root),
     studioConflictsFinding(folder),
     studioSoundsFinding(folder),
-    soundKindsFinding(folder),
+    soundKindsFinding(folder, playedKinds),
   ];
 }
 
@@ -479,10 +483,15 @@ and exits non zero when there is one.
     return;
   }
   final root = TalksFolder.rootOf();
-  final findings = doctorFolder(
-    root,
-    flutterVersion: await flutterVersionOnPath(),
-  );
+  final flutterVersion = await flutterVersionOnPath();
+  final before = doctorFolder(root, flutterVersion: flutterVersion);
+  final findings = before.any((f) => f.level == DoctorLevel.problem)
+      ? before
+      : doctorFolder(
+          root,
+          flutterVersion: flutterVersion,
+          playedKinds: await _playedKinds(),
+        );
   for (final finding in findings) {
     final mark = switch (finding.level) {
       DoctorLevel.ok => "ok     ",
@@ -574,12 +583,54 @@ DoctorFinding studioSoundsFinding(TalksFolder folder) {
   );
 }
 
-/// Whether every sound kind a talk of [folder] names in its code
-/// (`SoundKind("name")` in its `lib`) has sounds in the folder's library:
-/// a kind with no group, or an empty one, plays nothing. It reads the code,
-/// not a play, so `presentor studio check` names exactly what a play hits.
-DoctorFinding soundKindsFinding(TalksFolder folder) {
+/// The sound kinds a play of each talk hits, by talk id, from one headless
+/// run of every talk (`presentor deck kinds`), or null (after saying why)
+/// when the run fails.
+Future<Map<String, List<SoundKind>>?> _playedKinds() async {
+  final out = await IOOverrides.runZoned(
+    () => deckRun(DeckRequest.parse(["kinds"])),
+    stderr: _Quiet.new,
+  );
+  if (out == null) {
+    exitCode = 0;
+    return null;
+  }
+  final json =
+      jsonDecode(File(p.join(out.path, "report.json")).readAsStringSync())
+          as Map<String, Object?>;
+  return {
+    for (final MapEntry(key: talk, value: kinds)
+        in (json["talks"]! as Map<String, Object?>).entries)
+      talk: [
+        for (final kind in (kinds! as List).cast<Map<String, Object?>>())
+          SoundKind(
+            kind["name"]! as String,
+            importance: SoundImportance.values.byName(
+              kind["importance"]! as String,
+            ),
+          ),
+      ],
+  };
+}
+
+/// Whether every sound kind a play of a talk hits ([playedKinds], by talk
+/// id, from `presentor deck kinds`, so a kind a kit declares counts too)
+/// has sounds in the folder's library: a kind with no group, or an empty
+/// one, plays nothing. Null [playedKinds] means the talks could not be
+/// played, which is a warning.
+DoctorFinding soundKindsFinding(
+  TalksFolder folder,
+  Map<String, List<SoundKind>>? playedKinds,
+) {
   const check = "Sound kinds";
+  if (playedKinds == null) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.warning,
+      "The talks could not be played to find the sound kinds they hit.",
+      "Run presentor deck kinds to see why.",
+    );
+  }
   final SoundLibrary library;
   try {
     library = StudioStore.exists(folder.libraryFile)
@@ -594,23 +645,16 @@ DoctorFinding soundKindsFinding(TalksFolder folder) {
     );
   }
   final silent = <String, Set<String>>{};
-  for (final talk in folder.talks) {
-    final code = Directory(p.join(talk.package.path, "lib"));
-    if (!code.existsSync()) continue;
-    for (final file in code.listSync(recursive: true).whereType<File>()) {
-      if (!file.path.endsWith(".dart")) continue;
-      for (final named in _soundKind.allMatches(file.readAsStringSync())) {
-        final kind = named.group(1)!;
-        if (library.groupOf(kind).isNotEmpty) continue;
-        (silent[kind] ??= {}).add(talk.id);
-      }
+  for (final MapEntry(key: talk, value: kinds) in playedKinds.entries) {
+    for (final kind in library.silentKindsOf(kinds)) {
+      (silent[kind] ??= {}).add(talk);
     }
   }
   if (silent.isEmpty) {
     return const DoctorFinding(
       check,
       DoctorLevel.ok,
-      "every sound kind a talk names has sounds in the library",
+      "every sound kind a talk's play hits has sounds in the library",
     );
   }
   final kinds = silent.keys.toList()..sort();
@@ -624,7 +668,12 @@ DoctorFinding soundKindsFinding(TalksFolder folder) {
   );
 }
 
-final _soundKind = RegExp(r'SoundKind\(\s*"([A-Za-z0-9_-]+)"');
+/// A sink that drops what is written to it: the deck run's own messages,
+/// which doctor sums up in its finding.
+class _Quiet implements Stdout {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 /// Whether any talk of [folder] has conflicts a git merge left in its
 /// studio file ([StudioStore.conflicts]).

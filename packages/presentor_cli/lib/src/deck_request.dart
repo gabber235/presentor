@@ -69,9 +69,20 @@ enum DeckCommand {
     "one loop of the talk as its autoplay plays it, every frame piped to "
     "ffmpeg into an mp4 (default 60 fps)",
     {DeckOption.theme, DeckOption.fps, DeckOption.output},
+  ),
+
+  /// Plays every talk of the folder in one run and lists the sound kinds
+  /// each play hits, as `presentor doctor` checks them; it takes no talk.
+  kinds(
+    "the sound kinds every talk's play hits, with their importance, in one "
+    "run for every talk",
+    {},
   );
 
   const DeckCommand(this.summary, this.options);
+
+  /// Whether the command plays every talk at once, so it takes no talk.
+  bool get playsEveryTalk => this == kinds;
 
   /// One line on what the command does, for `deck help`.
   final String summary;
@@ -566,7 +577,7 @@ class DeckRequest {
   /// This request as the run that shows [deck] with the settings of the
   /// [studioFile] and the sounds of [libraryFile], and writes into [out].
   DeckRequest forRun({
-    required String deck,
+    required String? deck,
     required String out,
     String? rehearsals,
     String? sketch,

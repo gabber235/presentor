@@ -27,7 +27,7 @@ final _tickSound = StudioSound(
 final _voice = StudioClip(
   track: ClipTrack.voice,
   key: "Launch/intro",
-  sound: _intro,
+  sound: TalkSound(_intro),
   offset: 200.ms,
   cutOut: 3.seconds,
   gain: -3,
@@ -37,7 +37,7 @@ final _tick = StudioClip(
   id: "tick",
   track: ClipTrack.sound,
   key: "Launch/fall/bounce/drop",
-  sound: _tickSound,
+  sound: TalkSound(_tickSound),
   offset: -40.ms,
 );
 
@@ -280,7 +280,9 @@ void main() {
     );
     final other = _sound("other", 1.seconds);
     store.apply(
-      StudioChange([RowEdit.clip("tick", _tick.copyWith(sound: other))]),
+      StudioChange([
+        RowEdit.clip("tick", _tick.copyWith(sound: TalkSound(other))),
+      ]),
     );
     expect(
       store.sounds[other.hash],
@@ -296,7 +298,11 @@ void main() {
     store.apply(
       StudioChange([
         for (final clip in [
-          StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: take2),
+          StudioClip(
+            track: ClipTrack.voice,
+            key: "Launch/intro",
+            sound: TalkSound(take2),
+          ),
         ])
           RowEdit.clip(clip.id, clip),
       ]),
@@ -307,7 +313,7 @@ void main() {
         for (final clip in store.clips)
           if (clip.track == ClipTrack.voice) clip.sound,
       ],
-      [take2],
+      [TalkSound(take2)],
       reason: "a stage should keep one voice, the one written last",
     );
     expect(store.unplayed, [
@@ -450,7 +456,7 @@ void main() {
       key: const ["Launch/intro"],
       base: null,
       ours: _voice.toRow(),
-      theirs: _voice.copyWith(sound: theirs).toRow(),
+      theirs: _voice.copyWith(sound: TalkSound(theirs)).toRow(),
     );
     StudioStore.putConflict(raw, conflict);
     store.refresh();

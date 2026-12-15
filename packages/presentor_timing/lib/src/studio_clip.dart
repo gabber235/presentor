@@ -13,8 +13,8 @@ import "package:presentor_timing/src/studio_table.dart";
 /// The track a [StudioClip] plays on, and every rule that differs by
 /// track, in one place: which keys it may play with, whether it is one
 /// per key and holds its stage, whether its sound is trimmed to where it
-/// sounds, whether it plays on across stages, and whether it plays with
-/// the cue of a sound kind and leaves its sound to the library.
+/// sounds, and whether it plays on across stages. A [pick] plays a sound
+/// of the folder's library; every other track plays a sound of its talk.
 enum ClipTrack {
   /// The voice: one clip per stage, keyed by the stage, which holds its
   /// stage until it ends ([StudioLayer]) and plays its sound whole.
@@ -26,37 +26,37 @@ enum ClipTrack {
     playsOn: false,
   ),
 
-  /// A sound effect, tied to a stage or a beat; sounds may overlap, each
-  /// plays for every cue its key covers, every round of a loop, and only
-  /// where its sound is not silent ([StudioSound.start]).
+  /// A sound effect, tied to a stage, a beat or a mark (a beat's end
+  /// too, [ScriptKey.end]); sounds may overlap, each plays for every cue
+  /// its key covers, every round of a loop, and only where its sound is
+  /// not silent ([StudioSound.start]).
   sound(
-    kinds: {StudioKind.stage, StudioKind.beat},
+    kinds: {StudioKind.stage, StudioKind.beat, StudioKind.mark},
     onePerKey: false,
     holdsStage: false,
     trimmed: true,
     playsOn: false,
   ),
 
-  /// The pick of a sound kind a beat hits ([SoundKind]): one clip per key,
-  /// keyed by the beat, that plays with the cue of the kind rather than
-  /// the beat's own cue, its sound a pinned one of the kind's group or,
-  /// without one, the one the library picks ([picks]). A beat whose kind
-  /// the presenter did not change has no clip at all; a clip here holds
-  /// only the presenter's changes: a pin, a nudge, a gain or a mute.
+  /// The pick of a sound kind a beat hits ([SoundKind]): one clip per
+  /// key, keyed by the cue of its hit, the beat's, a mark's or its end's
+  /// ([SoundHit.keyIn]). The beat's code declares it, its sound left to
+  /// the library, which picks one of the kind's group per cue
+  /// ([AutoSound]); a clip here is the presenter's change to it: a pin to
+  /// one sound of the group ([PinnedSound]), a nudge, a gain or a mute.
   pick(
-    kinds: {StudioKind.beat},
+    kinds: {StudioKind.beat, StudioKind.mark},
     onePerKey: true,
     holdsStage: false,
     trimmed: true,
     playsOn: false,
-    picks: true,
   ),
 
-  /// A piece of music, tied to a stage or a beat: it starts once, the first
-  /// time its key starts, and plays on across stages until it ends or the
-  /// next piece takes over ([handover]).
+  /// A piece of music, tied to a stage, a beat or a mark: it starts once,
+  /// the first time its key starts, and plays on across stages until it
+  /// ends or the next piece takes over ([handover]).
   music(
-    kinds: {StudioKind.stage, StudioKind.beat},
+    kinds: {StudioKind.stage, StudioKind.beat, StudioKind.mark},
     onePerKey: false,
     holdsStage: false,
     trimmed: false,
@@ -69,7 +69,6 @@ enum ClipTrack {
     required this.holdsStage,
     required this.trimmed,
     required this.playsOn,
-    this.picks = false,
   });
 
   /// The track a clip plays on when none is named.
@@ -101,13 +100,6 @@ enum ClipTrack {
   /// until it ends or the next clip on its track starts, fading out over
   /// [handover] then ([placeClips]).
   final bool playsOn;
-
-  /// Whether a clip on this track plays with the cue of the sound kind its
-  /// key hits ([StudioCue.sound]), never with a plain cue, and may leave
-  /// its sound to the library, which picks one of the kind's group for
-  /// each cue ([placeClips]); every other track plays only plain cues and
-  /// needs its sound.
-  final bool picks;
 
   /// The track called [name], or null for a name no track has.
   static ClipTrack? named(String name) =>
@@ -362,12 +354,86 @@ extension StudioSounds on Map<String, StudioSound> {
   }
 }
 
-/// A [sound] that plays when the deck reaches a key: a stage or a beat,
-/// every round of a loop for a key without its rounds ([ScriptKey.covers]).
+/// The sound a [StudioClip] plays: a sound of its talk ([TalkSound]) on
+/// every track but the pick, and on the pick a sound of the folder's
+/// library, pinned by its hash ([PinnedSound]) or left to the library to
+/// pick for each cue ([AutoSound]).
+@immutable
+sealed class ClipSound {
+  const ClipSound();
+
+  /// The hash of the sound it names, as the clip's sound column holds it,
+  /// or null when the library picks one ([AutoSound]).
+  String? get hash;
+}
+
+/// The sound of its talk a voice, sound or music clip plays.
+final class TalkSound extends ClipSound {
+  /// The talk's [sound].
+  const TalkSound(this.sound);
+
+  /// The sound, as the talk's sounds table holds it.
+  final StudioSound sound;
+
+  @override
+  String get hash => sound.hash;
+
+  @override
+  bool operator ==(Object other) => other is TalkSound && other.sound == sound;
+
+  @override
+  int get hashCode => sound.hashCode;
+
+  @override
+  String toString() => "TalkSound(${sound.name})";
+}
+
+/// The sound of the folder's library a pick is pinned to, by its [hash]:
+/// the library holds its row and audio, so a pin copies nothing into the
+/// talk.
+final class PinnedSound extends ClipSound {
+  /// The library's sound of [hash].
+  const PinnedSound(this.hash);
+
+  @override
+  final String hash;
+
+  @override
+  bool operator ==(Object other) => other is PinnedSound && other.hash == hash;
+
+  @override
+  int get hashCode => hash.hashCode;
+
+  @override
+  String toString() => "PinnedSound(${hash.substring(0, 12)})";
+}
+
+/// A pick's sound left to the library: one of its kind's group, picked
+/// for each cue ([SoundLibrary.pick]).
+final class AutoSound extends ClipSound {
+  /// The library's pick.
+  const AutoSound();
+
+  @override
+  String? get hash => null;
+
+  @override
+  bool operator ==(Object other) => other is AutoSound;
+
+  @override
+  int get hashCode => (AutoSound).hashCode;
+
+  @override
+  String toString() => "AutoSound()";
+}
+
+/// A [sound] that plays when the deck reaches a key: a stage, a beat or a
+/// mark, every round of a loop for a key without its rounds
+/// ([ScriptKey.covers]).
 ///
 /// The clip starts [offset] after its key starts, which may be before it,
-/// at [gain], and plays its sound from [from] to [to]: where it cuts the
-/// sound ([cutIn], [cutOut]), or else where its [track] plays a sound
+/// at [gain], and plays its sound from [fromIn] to [toIn]: where it cuts
+/// the sound ([cutIn], [cutOut]), or else where its [track] plays a sound
 /// ([ClipTrack.trimmed]). A row of the studio file's clips table
 /// ([ClipField]), by its [id].
 @immutable
@@ -375,17 +441,20 @@ class StudioClip {
   /// Creates the clip [id] on [track] of [sound], tied to [key].
   ///
   /// A clip on a track with one clip per key ([ClipTrack.onePerKey]), the
-  /// voice, has its [key] as its id, and [id] is left out. Any other needs
-  /// an [id] of one word without `/`, so it is never the id of a voice.
+  /// voice and the pick, has its [key] as its id, and [id] is left out.
+  /// Any other needs an [id] of one word without `/`, so it is never the
+  /// id of a voice.
   ///
-  /// Throws a [FormatException] when [key] is no key of a stage or a beat
-  /// ([ScriptKey.isKey], not a mark), the id is wrong, [gain] is no finite
-  /// number, [cutOut] lies past the end of the sound, or the clip keeps
-  /// nothing of its sound.
+  /// Throws a [FormatException] when [key] is no key its track plays with
+  /// ([ClipTrack.kinds]: only a sound, a pick or music may take a mark),
+  /// [sound] is not of its track (a pick's is pinned or auto, any other's
+  /// a talk's sound), the id is wrong, [gain] is no finite number, [cutOut]
+  /// lies past the end of the sound, or the clip keeps nothing of its
+  /// sound.
   StudioClip({
     required ClipTrack track,
     required String key,
-    StudioSound? sound,
+    required ClipSound sound,
     String? id,
     Duration offset = Duration.zero,
     double gain = 0,
@@ -407,32 +476,38 @@ class StudioClip {
   /// [sound]; a value it lacks is its field's fallback, and the id of a
   /// clip of a track with one clip per key is its key.
   ///
-  /// Throws a [FormatException] as the default constructor does, when
-  /// [values] name another sound than [sound], and when a clip of a track
-  /// that does not pick ([ClipTrack.picks]) has no sound.
+  /// Throws a [FormatException] as the default constructor does, and when
+  /// [values] name another sound than [sound].
   StudioClip.of(Map<ClipField, Object?> values, this.sound)
     : track = ClipTrack.parse("${values[ClipField.track]}"),
       values = Map.unmodifiable({
         for (final field in ClipField.values)
           field: values[field] ?? field.fallback,
-        ClipField.sound: values[ClipField.sound] ?? sound?.hash,
+        ClipField.sound: values[ClipField.sound] ?? sound.hash,
       }) {
-    if (sound == null && !track.picks) {
+    final picks = track == ClipTrack.pick;
+    if (picks == (sound is TalkSound)) {
       throw FormatException(
-        "The ${track.name} clip ${values[ClipField.id] ?? key} needs a "
-        "sound; only a pick leaves its sound to the library",
+        picks
+            ? "The pick ${values[ClipField.id] ?? key} plays a sound of the "
+                  "library, pinned or auto, not one of its talk"
+            : "The ${track.name} clip ${values[ClipField.id] ?? key} needs a "
+                  "sound of its talk; only a pick plays the library's",
       );
     }
-    if (!ScriptKey.isKey(key) || ScriptKey.isMark(key)) {
+    if (!ScriptKey.isKey(key) ||
+        (ScriptKey.isMark(key) && !track.kinds.contains(StudioKind.mark))) {
       throw FormatException(
-        '"$key" is no key of a stage or a beat, such as Launch/liftoff or '
-        "Launch/liftoff/climb, so no clip can be tied to it",
+        '"$key" is no key a ${track.name} clip can be tied to: a '
+        "${track.keysWord}, such as Launch/liftoff/climb"
+        "${track.kinds.contains(StudioKind.mark) ? " or Launch/liftoff/climb@arrive" : ""}",
       );
     }
-    if (this.values[ClipField.sound] != sound?.hash) {
+    if (this.values[ClipField.sound] != sound.hash) {
       throw FormatException(
         "The clip ${values[ClipField.id]} plays "
-        "${this.values[ClipField.sound]}, not the sound ${sound?.hash ?? StudioTable.auto}",
+        "${this.values[ClipField.sound]}, not the sound "
+        "${sound.hash ?? StudioTable.auto}",
       );
     }
     final given = values[ClipField.id];
@@ -452,48 +527,61 @@ class StudioClip {
     if (!gain.isFinite) {
       throw FormatException("The clip $id has no gain: $gain");
     }
-    if (cutOut case final out? when sound != null && out > sound!.length) {
-      throw FormatException(
-        "The clip $id cuts its sound at ${out.inMilliseconds}ms, past its "
-        "end at ${sound!.length.inMilliseconds}ms",
-      );
-    }
-    if (sound == null) {
-      if (cutIn case final cutIn? when cutOut != null && cutIn >= cutOut!) {
+    final ClipSound(:hash) = sound;
+    if (sound case TalkSound(:final sound)) {
+      if (cutOut case final out? when out > sound.length) {
         throw FormatException(
-          "The clip $id keeps nothing of its sound: it plays from "
-          "${cutIn.inMilliseconds}ms to ${cutOut!.inMilliseconds}ms",
+          "The clip $id cuts its sound at ${out.inMilliseconds}ms, past its "
+          "end at ${sound.length.inMilliseconds}ms",
         );
       }
-      return;
-    }
-    if (from.isNegative || from >= to) {
+      final (from, to) = (fromIn(sound), toIn(sound));
+      if (!from.isNegative && from < to) return;
       throw FormatException(
         "The clip $id keeps nothing of its sound: it plays from "
         "${from.inMilliseconds}ms to ${to.inMilliseconds}ms",
       );
     }
+    if (hash == null && cutIn == null && cutOut == null) return;
+    if (cutIn case final cutIn? when cutOut != null && cutIn >= cutOut!) {
+      throw FormatException(
+        "The clip $id keeps nothing of its sound: it plays from "
+        "${cutIn.inMilliseconds}ms to ${cutOut!.inMilliseconds}ms",
+      );
+    }
   }
 
   /// The clip a row of the clips table holds, by column, with its sound
-  /// from [sounds], by hash.
+  /// from [sounds], the talk's by hash; a pick's sound is the library's,
+  /// named by its hash ([PinnedSound]) or `auto` ([AutoSound]).
   ///
   /// Throws a [FormatException] when the row is no clip, such as one whose
-  /// sound is not there or whose cut lies past its sound's end.
+  /// talk sound is not there or whose cut lies past its sound's end.
   factory StudioClip.ofRow(
     Map<String, Object?> row,
     Map<String, StudioSound> sounds,
   ) {
     final values = StudioTable.clips.valuesOf(row);
     final hash = values[ClipField.sound] as String?;
-    if (hash == null) return StudioClip.of(values, null);
+    if (ClipTrack.named("${values[ClipField.track]}") == ClipTrack.pick) {
+      return StudioClip.of(
+        values,
+        hash == null ? const AutoSound() : PinnedSound(hash),
+      );
+    }
+    if (hash == null) {
+      throw FormatException(
+        "The ${values[ClipField.track]} clip ${values[ClipField.id]} plays "
+        "no sound; only a pick leaves its sound to the library",
+      );
+    }
     final sound =
         sounds[hash] ??
         (throw FormatException(
           "The clip ${values[ClipField.id]} plays the sound $hash, which the "
           "talk does not hold",
         ));
-    return StudioClip.of(values, sound);
+    return StudioClip.of(values, TalkSound(sound));
   }
 
   static final _badId = RegExp(r"[\s/]");
@@ -504,19 +592,19 @@ class StudioClip {
   /// The track it plays on.
   final ClipTrack track;
 
-  /// The sound it plays, or null for a pick that leaves its sound to the
-  /// library ([ClipTrack.picks]); a placed clip always has one
-  /// ([PlacedClip.clip]).
-  final StudioSound? sound;
+  /// The sound it plays: its talk's, or for a pick the library's, pinned
+  /// or picked per cue.
+  final ClipSound sound;
 
-  /// The id of the clip in its talk, such as `tick`, or for a voice its
-  /// stage's key.
+  /// The id of the clip in its talk, such as `tick`, or for a voice or a
+  /// pick its key.
   String get id => switch (values[ClipField.id]) {
     final String id when !track.onePerKey => id,
     _ => key,
   };
 
-  /// The key of the stage or beat it plays with, such as `Launch/liftoff`.
+  /// The key of the stage, beat or mark it plays with, such as
+  /// `Launch/liftoff`.
   String get key => values[ClipField.key]! as String;
 
   /// When it starts from the start of its key; negative to start before
@@ -537,28 +625,20 @@ class StudioClip {
   /// Whether it is muted: it is kept, and plays nothing.
   bool get muted => values[ClipField.muted]! as bool;
 
-  /// The sound it plays; throws a [StateError] for a pick whose sound is
-  /// left to the library, which only a placed clip has.
-  StudioSound get _played =>
-      sound ??
-      (throw StateError(
-        "The pick $id leaves its sound to the library; only its placed "
-        "clip plays one",
-      ));
-
-  /// Where in its sound it starts playing: [cutIn], or where its sound
+  /// Where in [played] it starts playing: [cutIn], or where [played]
   /// starts sounding on a trimmed track, or its start.
-  Duration get from => cutIn ?? (track.trimmed ? _played.start : Duration.zero);
+  Duration fromIn(StudioSound played) =>
+      cutIn ?? (track.trimmed ? played.start : Duration.zero);
 
-  /// Where in its sound it stops playing: [cutOut], or where its sound
-  /// stops sounding on a trimmed track, or its end.
-  Duration get to => cutOut ?? (track.trimmed ? _played.end : _played.length);
+  /// Where in [played] it stops playing: [cutOut], or where [played] stops
+  /// sounding on a trimmed track, or its end; never past its end.
+  Duration toIn(StudioSound played) {
+    final to = cutOut ?? (track.trimmed ? played.end : played.length);
+    return to > played.length ? played.length : to;
+  }
 
-  /// How long it plays: from [from] to [to].
-  Duration get played => to - from;
-
-  /// When it ends from the start of its key.
-  Duration get end => offset + played;
+  /// When it ends from the start of its key, playing [played].
+  Duration endIn(StudioSound played) => offset + toIn(played) - fromIn(played);
 
   /// The row of the clips table that holds it, by column.
   Map<String, Object?> toRow() =>
@@ -567,40 +647,34 @@ class StudioClip {
   /// This clip with [changes] in place of its own values, and [sound] in
   /// place of its sound. A clip that comes to a track with one clip per key
   /// takes its key as its id; one that leaves such a track takes the id
-  /// [changes] give, or else one made of the name of its sound
+  /// [changes] give, or else one made of its key's last name
   /// ([clipIdFor]).
   ///
   /// Throws a [FormatException] when the clip it makes is no clip.
-  StudioClip withValues(Map<ClipField, Object?> changes, {StudioSound? sound}) {
+  StudioClip withValues(Map<ClipField, Object?> changes, {ClipSound? sound}) {
     final played = sound ?? this.sound;
     final next = {
       ...values,
       ClipField.id: id,
       ...changes,
-      ClipField.sound: played?.hash,
+      ClipField.sound: played.hash,
     };
     final track = ClipTrack.parse("${next[ClipField.track]}");
     if (track.onePerKey) {
       next[ClipField.id] = null;
     } else if (this.track.onePerKey && !changes.containsKey(ClipField.id)) {
-      next[ClipField.id] = clipIdFor(played?.name ?? key.split("/").last);
+      next[ClipField.id] = clipIdFor(switch (played) {
+        TalkSound(:final sound) => sound.name,
+        _ => key.split("/").last,
+      });
     }
     return StudioClip.of(next, played);
   }
 
-  /// This clip playing [sound], such as a pick placed with the sound the
-  /// library picked for its cue.
-  StudioClip playing(StudioSound sound) =>
-      StudioClip.of({...values, ClipField.sound: sound.hash}, sound);
-
-  /// This clip with its sound left to the library, as a pick without a pin.
-  StudioClip get unpinned =>
-      StudioClip.of({...values, ClipField.id: id, ClipField.sound: null}, null);
-
   /// Whether it changes nothing of what its track would play without it:
   /// a pick with no pin, nudge, gain, cut or mute.
   bool get isPlain =>
-      sound == null &&
+      sound is AutoSound &&
       offset == Duration.zero &&
       gain == 0 &&
       cutIn == null &&
@@ -608,7 +682,8 @@ class StudioClip {
       !muted;
 
   /// This clip with [field] read from [text], as people write it ([show]);
-  /// a sound is one of [sounds], by its hash or name.
+  /// a sound is one of [sounds], by its hash or name: the talk's, or for a
+  /// pick the library's, where `auto` leaves it to the library.
   ///
   /// Throws a [FormatException] saying how to write it when [text] does not
   /// read as a value of [field], or the clip it makes is no clip.
@@ -617,8 +692,16 @@ class StudioClip {
     String text, {
     required Map<String, StudioSound> sounds,
   }) => switch (field) {
-    ClipField.sound when text == StudioTable.auto && track.picks => unpinned,
-    ClipField.sound => withValues(const {}, sound: sounds.named(text)),
+    ClipField.sound when track == ClipTrack.pick => withValues(
+      const {},
+      sound: text == StudioTable.auto
+          ? const AutoSound()
+          : PinnedSound(sounds.named(text).hash),
+    ),
+    ClipField.sound => withValues(
+      const {},
+      sound: TalkSound(sounds.named(text)),
+    ),
     _ => withValues({field: StudioTable.clips.parse(field, text)}),
   };
 
@@ -630,7 +713,7 @@ class StudioClip {
     String? id,
     ClipTrack? track,
     String? key,
-    StudioSound? sound,
+    ClipSound? sound,
     Duration? offset,
     double? gain,
     Duration? Function()? cutIn,
@@ -657,12 +740,13 @@ class StudioClip {
   int get hashCode => Object.hash(sound, _equality.hash(toRow()));
 
   @override
-  String toString() => sound == null
-      ? "StudioClip($id ${track.name} auto on $key, offset "
-            "${offset.inMilliseconds}ms, ${gain}dB${muted ? ", muted" : ""})"
-      : "StudioClip($id ${track.name} ${sound!.name} on $key, offset "
-            "${offset.inMilliseconds}ms, ${from.inMilliseconds}ms to "
-            "${to.inMilliseconds}ms, ${gain}dB${muted ? ", muted" : ""})";
+  String toString() =>
+      "StudioClip($id ${track.name} ${switch (sound) {
+        TalkSound(:final sound) => sound.name,
+        PinnedSound(:final hash) => "pinned ${hash.substring(0, 12)}",
+        AutoSound() => "auto",
+      }} on $key, offset ${offset.inMilliseconds}ms, ${gain}dB"
+      "${muted ? ", muted" : ""})";
 }
 
 /// Where a value a deck plays with comes from: its code, a setting of the
@@ -740,9 +824,11 @@ class StudioLayer {
   /// Whether the layer changes nothing a deck plays or a film mixes.
   bool get isEmpty => settings.isEmpty && clips.isEmpty;
 
-  /// The sounds its clips play, by hash.
+  /// The talk's sounds its clips play, by hash: a pick's sound is the
+  /// library's, so it is none of them.
   Map<String, StudioSound> get sounds => {
-    for (final clip in clips) ?clip.sound?.hash: ?clip.sound,
+    for (final clip in clips)
+      if (clip.sound case TalkSound(:final sound)) sound.hash: sound,
   };
 
   /// The layer as JSON: its settings ([Overrides.toJson]) and the rows of
@@ -767,11 +853,13 @@ class StudioLayer {
   static Overrides _holds(Overrides settings, List<StudioClip> clips) =>
       Overrides({
         for (final clip in clips)
-          if (clip.track.holdsStage &&
-              settings.valueOf<Duration>(StudioSetting.hold, clip.key) == null)
-            StudioSetting.hold.on(clip.key): clip.end.isNegative
+          if (clip.sound case TalkSound(:final sound)
+              when clip.track.holdsStage &&
+                  settings.valueOf<Duration>(StudioSetting.hold, clip.key) ==
+                      null)
+            StudioSetting.hold.on(clip.key): clip.endIn(sound).isNegative
                 ? Duration.zero
-                : clip.end,
+                : clip.endIn(sound),
       });
 
   @override
@@ -793,35 +881,15 @@ class StudioLayer {
   }
 }
 
-/// The moment a stage or a beat started in a play: its [key], with its
-/// rounds, which of the two it is ([kind]), and when, [at], on the clock of
-/// the play; or, with a [sound], the moment a beat hits that sound kind,
-/// such as at its start, a mark or its end ([SoundHit]). A beat that hits
-/// a kind has both cues: the plain one where it starts, which its own
-/// clips play with, and the kind's, which its pick plays with
-/// ([ClipTrack.picks]).
-typedef StudioCue = ({
-  String key,
-  StudioKind kind,
-  Duration at,
-  SoundKind? sound,
-});
+/// The moment a stage, a beat or a mark started in a play: its [key], with
+/// its rounds, which of the three it is ([kind]), and when, [at], on the
+/// clock of the play. A beat's end is a mark of its own ([ScriptKey.end]).
+typedef StudioCue = ({String key, StudioKind kind, Duration at});
 
-/// Where the audio of a placed clip lives: in the talk's folder, as every
-/// clip of the studio file and a pinned pick, or in the folder's sound
-/// library, as an automatic pick ([PlacedClip.home]).
-enum SoundHome {
-  /// The talk's own folder, next to its studio file.
-  talk,
-
-  /// The sound library of the talks folder.
-  library,
-}
-
-/// The folders a placed clip's audio lives in: the talk's own folder and
-/// the folder's sound library, and the talk's cache of pitch shifts. The
-/// one way the studio, the film and the launcher find a clip's audio
-/// ([pathOf]).
+/// The folders a placed clip's audio lives in: the talk's own folder, the
+/// folder's sound library, whose audio every pick plays, and the talk's
+/// cache of pitch shifts. The one way the studio, the film and the
+/// launcher find a clip's audio ([pathOf]).
 @immutable
 class AudioFolders {
   /// The audio of the talk in [talk] and of the library in [library].
@@ -834,58 +902,51 @@ class AudioFolders {
   /// folder.
   final String library;
 
-  /// The folder of [home].
-  String folderOf(SoundHome home) => switch (home) {
-    SoundHome.talk => talk,
-    SoundHome.library => library,
-  };
-
-  /// The path of the audio of [sound], which lives in [home].
-  String fileOf(StudioSound sound, SoundHome home) =>
-      "${folderOf(home)}/${sound.file}";
-
   /// The folder of the talk's pitch shifts, below its folder: each a
   /// rendering of a sound shifted by some cents, made once, kept out of git
   /// with the rest of `build`.
   static const pitched = "build/pitched";
 
-  /// The path of the audio [placed] is made from: its sound's file in its
-  /// home.
-  String sourceOf(PlacedClip placed) => fileOf(placed.clip.sound!, placed.home);
+  /// The path of the audio [placed] is made from: its sound's file in the
+  /// library for a pick, in the talk for every other clip.
+  String sourceOf(PlacedClip placed) =>
+      "${placed.clip.track == ClipTrack.pick ? library : talk}/"
+      "${placed.sound.file}";
 
   /// The path of the audio [placed] plays: its [sourceOf], or for a pick
   /// shifted by some cents the rendering of that shift in [pitched], by the
   /// sound's hash and the cents, which plays at its own speed.
   String pathOf(PlacedClip placed) => placed.cents == 0
       ? sourceOf(placed)
-      : "$talk/$pitched/${placed.clip.sound!.hash}_${placed.cents}.wav";
+      : "$talk/$pitched/${placed.sound.hash}_${placed.cents}.wav";
 }
 
-/// A [clip] placed in a play: it plays for the cue of [key], which started
-/// [at], from [start], its offset after that, until it ends, or until a
-/// later clip of its track takes over ([until]).
+/// A [clip] placed in a play, playing [sound]: it plays for the cue of
+/// [key], which started [at], from [start], its offset after that, until
+/// it ends, or until a later clip of its track takes over ([until]).
 @immutable
 class PlacedClip {
-  /// Places [clip] for the cue of [key] at [at], playing on until [until]
-  /// when a later clip of its track takes over then, its audio in [home];
-  /// a pick of [kind] plays [level] decibels over its own gain and [cents]
+  /// Places [clip], playing [sound], for the cue of [key] at [at], playing
+  /// on until [until] when a later clip of its track takes over then; a
+  /// pick of [kind] plays [level] decibels over its own gain and [cents]
   /// off its pitch.
   PlacedClip(
     this.clip,
+    this.sound,
     this.key,
     this.at, {
     this.until,
-    this.home = SoundHome.talk,
     this.kind,
     this.level = 0,
     this.cents = 0,
   }) : start = at + clip.offset;
 
-  /// The clip that plays, with the sound it plays.
+  /// The clip that plays.
   final StudioClip clip;
 
-  /// Where its audio lives ([AudioFolders.pathOf]).
-  final SoundHome home;
+  /// The sound it plays: its clip's talk sound, or for a pick the library's
+  /// sound it is pinned to or that the library picked for its cue.
+  final StudioSound sound;
 
   /// The sound kind it is a pick of, or null for a clip of the studio file
   /// that plays as it is.
@@ -910,16 +971,16 @@ class PlacedClip {
 
   /// Where in the file it plays it starts: its clip's cut in, on the clock
   /// of its shift.
-  Duration get from => _shifted(clip.from);
+  Duration get from => _shifted(clip.fromIn(sound));
 
   /// How long it plays, on the clock of its shift.
-  Duration get played => _shifted(clip.played);
+  Duration get played => _shifted(clip.toIn(sound) - clip.fromIn(sound));
 
   Duration _shifted(Duration time) =>
       cents == 0 ? time : (time.inMicroseconds / speed).microseconds;
 
-  /// The key of the stage or beat it plays with, with its rounds, such as
-  /// `Launch/fall/bounce#2/drop`.
+  /// The key of the stage, beat or mark it plays with, with its rounds,
+  /// such as `Launch/fall/bounce#2/drop`.
   final String key;
 
   /// When [key] started.
@@ -956,10 +1017,10 @@ class PlacedClip {
   /// a film's clock that starts later.
   PlacedClip movedBy(Duration by) => PlacedClip(
     clip,
+    sound,
     key,
     at + by,
     until: until == null ? null : until! + by,
-    home: home,
     kind: kind,
     level: level,
     cents: cents,
@@ -969,10 +1030,10 @@ class PlacedClip {
   /// [until].
   PlacedClip handedOver(Duration until) => PlacedClip(
     clip,
+    sound,
     key,
     at,
     until: until,
-    home: home,
     kind: kind,
     level: level,
     cents: cents,
@@ -982,10 +1043,10 @@ class PlacedClip {
   Map<String, Object?> toJson() => {
     "clip": clip.id,
     "track": clip.track.name,
-    "sound": clip.sound!.hash,
-    "name": clip.sound!.name,
+    "sound": sound.hash,
+    "name": sound.name,
     "kind": ?kind?.name,
-    "home": home.name,
+    if (kind != null) "pinned": clip.sound is PinnedSound,
     "key": key,
     "round": ?round,
     "atMs": at.inMilliseconds,
@@ -1002,28 +1063,29 @@ class PlacedClip {
   bool operator ==(Object other) =>
       other is PlacedClip &&
       other.clip == clip &&
+      other.sound == sound &&
       other.key == key &&
       other.at == at &&
       other.until == until &&
-      other.home == home &&
       other.kind == kind &&
       other.level == level &&
       other.cents == cents;
 
   @override
   int get hashCode =>
-      Object.hash(clip, key, at, until, home, kind, level, cents);
+      Object.hash(clip, sound, key, at, until, kind, level, cents);
 
   @override
   String toString() =>
-      "PlacedClip(${clip.id} on $key at ${at.inMilliseconds}ms, starts "
-      "${start.inMilliseconds}ms, ends ${end.inMilliseconds}ms)";
+      "PlacedClip(${clip.id} ${sound.name} on $key at ${at.inMilliseconds}ms, "
+      "starts ${start.inMilliseconds}ms, ends ${end.inMilliseconds}ms)";
 }
 
-/// Where [clips] play for [cues], the stages and beats a play started and
-/// when, and the sound kinds its beats hit, with the picks [library] gives
-/// them, in the order they start: the one placement of clips, for the
-/// timeline and a film.
+/// Where [clips] play for [cues], the stages, beats and marks a play
+/// started and when, with the clips the play's code declares, [kinds]: the
+/// sound kind each hit plays, by the key of its cue ([SoundHit.keyIn]).
+/// In the order they start: the one placement of clips, for the timeline
+/// and a film.
 ///
 /// A clip plays only with a cue of a kind its track plays with
 /// ([ClipTrack.kinds]), so a voice plays only with its stage, and for
@@ -1033,60 +1095,66 @@ class PlacedClip {
 /// covers, and plays on until it ends or the next clip of its track
 /// starts ([PlacedClip.until]). A muted clip plays nothing.
 ///
-/// The cue of a sound kind ([StudioCue.sound]) plays a pick
-/// ([ClipTrack.picks]): the pick clip of its key changes it, the one whose
-/// key is the cue's own over one that covers every round. Its sound is the
-/// clip's pin, from the talk, or else one of the kind's group of
-/// [library] ([SoundLibrary.pick]): seeded by the cue's key, so the studio
-/// and a film agree, and never the sound the kind played last. A kind
-/// played again within [SoundLibrary.closeRepeat] shifts its pitch by up
-/// to [SoundLibrary.mostCents]. Its level is its sound's evened gain and
-/// its kind's importance, capped by the sound's peak
-/// ([StudioSound.levelAt]). A kind with no sounds plays nothing.
+/// Each of [kinds] plays a pick ([ClipTrack.pick]) with its cue, which the
+/// pick row of its key changes, the one whose key is the cue's own over
+/// one that covers every round; a pick row no code declares plays nothing.
+/// Its sound is the row's pin, from [library], or else one of the kind's
+/// group ([SoundLibrary.pick]): seeded by the cue's key, so the studio and
+/// a film agree, and never the sound the kind last played (a muted pick
+/// plays none). A kind played again within [SoundLibrary.closeRepeat]
+/// shifts its pitch by up to [SoundLibrary.mostCents]. Its level is its
+/// sound's evened gain and its kind's importance, capped by the sound's
+/// peak ([StudioSound.levelAt]). A kind with no sounds, and a pin the
+/// library does not hold, play nothing.
 List<PlacedClip> placeClips(
   Iterable<StudioCue> cues,
   Iterable<StudioClip> clips, {
+  Map<String, SoundKind> kinds = const {},
   SoundLibrary library = SoundLibrary.none,
 }) {
   final playing = [
     for (final clip in clips)
-      if (!clip.muted) clip,
+      if (!clip.muted && clip.track != ClipTrack.pick) clip,
   ];
   final picks = [
     for (final clip in clips)
-      if (clip.track.picks) clip,
+      if (clip.track == ClipTrack.pick) clip,
   ];
   final ordered = [...cues]..sort((a, b) => a.at.compareTo(b.at));
   final last = <String, ({String hash, Duration at})>{};
   final all = <PlacedClip>[];
   for (final cue in ordered) {
-    final kind = cue.sound;
-    if (kind == null) {
-      for (final clip in playing) {
-        if (clip.track.picks || !clip.track.kinds.contains(cue.kind)) continue;
-        if (!ScriptKey.covers(clip.key, cue.key)) continue;
-        all.add(PlacedClip(clip, cue.key, cue.at));
+    for (final clip in playing) {
+      if (!clip.track.kinds.contains(cue.kind)) continue;
+      if (!ScriptKey.covers(clip.key, cue.key)) continue;
+      if (clip.sound case TalkSound(:final sound)) {
+        all.add(PlacedClip(clip, sound, cue.key, cue.at));
       }
-      continue;
     }
+    final kind = kinds[cue.key];
+    if (kind == null) continue;
     final row =
         picks.where((clip) => clip.key == cue.key).firstOrNull ??
         picks.where((clip) => ScriptKey.covers(clip.key, cue.key)).firstOrNull;
+    if (row?.muted ?? false) continue;
     final before = last[kind.name];
-    final sound =
-        row?.sound ?? library.pick(kind.name, cue.key, after: before?.hash);
+    final sound = switch (row?.sound) {
+      PinnedSound(:final hash) => library.sounds[hash],
+      _ => library.pick(kind.name, cue.key, after: before?.hash),
+    };
     if (sound == null) continue;
     last[kind.name] = (hash: sound.hash, at: cue.at);
-    if (row?.muted ?? false) continue;
-    final clip =
-        row?.playing(sound) ??
-        StudioClip(track: ClipTrack.pick, key: cue.key, sound: sound);
     all.add(
       PlacedClip(
-        clip,
+        row ??
+            StudioClip(
+              track: ClipTrack.pick,
+              key: cue.key,
+              sound: const AutoSound(),
+            ),
+        sound,
         cue.key,
         cue.at,
-        home: row?.sound == null ? SoundHome.library : SoundHome.talk,
         kind: kind,
         level: sound.levelAt(kind.importance),
         cents: before != null && cue.at - before.at <= SoundLibrary.closeRepeat

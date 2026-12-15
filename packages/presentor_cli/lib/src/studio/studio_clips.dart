@@ -233,13 +233,16 @@ StudioClip clipOf(
     id: id,
     track: addition.track,
     key: addition.key,
-    sound: sound,
+    sound: TalkSound(sound),
   );
   for (final MapEntry(key: field, value: text) in addition.fields.entries) {
     clip = clip.withText(field, text, sounds: {sound.hash: sound});
   }
   return clip;
 }
+
+/// A sound's hash: a sha256 in hex.
+final _hash = RegExp(r"^[0-9a-f]{64}$");
 
 /// The clip `presentor studio clip put` writes: [id] with every value
 /// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track, key
@@ -261,11 +264,21 @@ StudioClip parseClipPut(
         "clip put writes a whole clip: give it ${field.word}=",
       ));
   final track = ClipTrack.parse(needed(ClipField.track));
+  final key = needed(ClipField.key);
+  final named = needed(ClipField.sound);
   var clip = StudioClip(
     id: id,
     track: track,
-    key: needed(ClipField.key),
-    sound: sounds.named(needed(ClipField.sound)),
+    key: key,
+    sound: switch (track) {
+      ClipTrack.pick when named == StudioTable.auto => const AutoSound(),
+      ClipTrack.pick when _hash.hasMatch(named) => PinnedSound(named),
+      ClipTrack.pick => throw FormatException(
+        "A pick's sound is auto or the hash of a sound of the folder's "
+        "library, not $named",
+      ),
+      _ => TalkSound(sounds.named(named)),
+    },
   );
   for (final MapEntry(key: field, value: text) in fields.entries) {
     clip = clip.withText(field, text, sounds: sounds);

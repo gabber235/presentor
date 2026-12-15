@@ -122,10 +122,14 @@ void main() {
         library: library.parent.path,
       );
       final placed = PlacedClip(
-        StudioClip(track: ClipTrack.pick, key: "S/a", sound: sound),
+        StudioClip(
+          track: ClipTrack.pick,
+          key: "S/a",
+          sound: PinnedSound(sound.hash),
+        ),
+        sound,
         "S/a",
         Duration.zero,
-        home: SoundHome.library,
         cents: 24,
       );
 
@@ -150,14 +154,9 @@ void main() {
       );
       expect(
         folders.readyPathOf(
-          PlacedClip(
-            placed.clip,
-            "S/b",
-            Duration.zero,
-            home: SoundHome.library,
-          ),
+          PlacedClip(placed.clip, sound, "S/b", Duration.zero),
         ),
-        folders.fileOf(sound, SoundHome.library),
+        "${library.parent.path}/${sound.file}",
         reason: "a pick that is not shifted should play its own file",
       );
     });

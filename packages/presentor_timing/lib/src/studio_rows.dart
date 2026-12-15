@@ -143,13 +143,13 @@ class StudioRows {
   }
 
   /// Whether a row of another table, one that reads or not, names the row
-  /// of [key] in [table] ([StudioColumn.references]), such as a clip that
-  /// plays a sound.
+  /// of [key] in [table] ([StudioColumn.referencesIn]), such as a clip that
+  /// plays a sound of its talk.
   bool referenced(StudioTable table, List<Object?> key) => [
     for (final other in {...StudioTable.all, ...StudioTable.library})
       for (final column in other.columns)
-        if (column.references == table.name)
-          for (final row in rowsOf(other)) row[column.columnName],
+        for (final row in rowsOf(other))
+          if (column.referencesIn(row) == table.name) row[column.columnName],
   ].contains(key.first);
 
   /// What the rows hold as a deck plays it: every setting and clip that
@@ -370,7 +370,7 @@ class StudioRows {
     Map<String, StudioSound> brings,
   ) {
     for (final column in table.columns) {
-      final target = switch (column.references) {
+      final target = switch (column.referencesIn(row)) {
         final name? => StudioTable.called(name),
         null => null,
       };
@@ -393,7 +393,7 @@ class StudioRows {
     Map<String, StudioSound> brings,
   ) => [
     for (final column in table.columns)
-      if (column.references == StudioTable.sounds.name)
+      if (column.referencesIn(row) == StudioTable.sounds.name)
         if (brings["${row[column.columnName]}"] case final sound?)
           if (!holds(StudioTable.sounds, [sound.hash])) sound,
   ];

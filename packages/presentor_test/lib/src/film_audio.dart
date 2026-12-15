@@ -24,9 +24,9 @@ List<PlacedClip> filmedClips(
 
 /// Checks the clips a film mixes, [mixed] ([filmedClips]), against the
 /// [cues] the film saw its deck play, on the film's clock: each clip of
-/// [clips] a cue places ([placeClips]) must be mixed, and each clip mixed
-/// must be placed by a cue, within [tolerance] of each other, such as a
-/// frame. A cue within [tolerance] of [length], the film's end, is left
+/// [clips] and each sound of [kinds] a cue places ([placeClips]) must be
+/// mixed playing the same sound, and each clip mixed must be placed by a
+/// cue, within [tolerance] of each other, such as a frame. A cue within [tolerance] of [length], the film's end, is left
 /// out on both sides, since a frame decides whether it is in the film.
 ///
 /// Throws a [StateError] naming the first clip where the film and the
@@ -38,6 +38,7 @@ void checkFilmCues(
   List<StudioClip> clips, {
   required Duration length,
   required Duration tolerance,
+  Map<String, SoundKind> kinds = const {},
   SoundLibrary library = SoundLibrary.none,
 }) {
   final edge = length - tolerance;
@@ -47,6 +48,7 @@ void checkFilmCues(
         if (!cue.at.isNegative && cue.at < edge) cue,
     ],
     clips,
+    kinds: kinds,
     library: library,
   );
   final placed = [
@@ -54,7 +56,8 @@ void checkFilmCues(
       if (clip.at < edge) clip,
   ];
   String name(PlacedClip clip) =>
-      "${clip.clip.id} on ${clip.key} at ${clip.start.inMilliseconds}ms";
+      "${clip.clip.id} (${clip.sound.name}) on ${clip.key} at "
+      "${clip.start.inMilliseconds}ms";
   final left = [...placed];
   for (final observed in seen) {
     final match = left
@@ -62,6 +65,7 @@ void checkFilmCues(
           (clip) =>
               clip.clip.id == observed.clip.id &&
               clip.key == observed.key &&
+              clip.sound.hash == observed.sound.hash &&
               (clip.start - observed.start).abs() <= tolerance,
         )
         .firstOrNull;

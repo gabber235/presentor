@@ -43,27 +43,27 @@ class _Hits extends Slide {
         "a",
         150.ms,
         (time) => _height(1.0, time),
-        sound: _Sounds.pop,
+        sounds: [_Sounds.pop],
       );
       yield* ref.beat(
         "b",
         150.ms,
         (time) => _height(0.0, time),
-        sound: _Sounds.pop,
+        sounds: [_Sounds.pop],
       );
       yield* ref.waitFor(500.ms);
       yield* ref.beat(
         "c",
         400.ms,
         (time) => _height(1.0, time),
-        sound: _Sounds.whoosh,
+        sounds: [_Sounds.whoosh],
       );
       yield* ref.waitFor(300.ms);
       yield* ref.beat(
         "d",
         400.ms,
         (time) => _height(0.0, time),
-        sound: _Sounds.impact,
+        sounds: [_Sounds.impact],
       );
       yield* ref.waitFor(600.ms);
     });

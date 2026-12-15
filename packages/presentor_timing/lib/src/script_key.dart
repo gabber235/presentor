@@ -68,6 +68,14 @@ extension type ScriptKey._(String _) {
   /// The mark [name] of the beat [beat]: `beat@name`.
   static String mark(String beat, String name) => "$beat@$name";
 
+  /// The name of the mark every beat has at its end ([end]), which no mark
+  /// of code may take.
+  static const endMark = "end";
+
+  /// The mark at the end of the beat [beat], `beat@end`: a play cues it as
+  /// the beat ends, as it cues each of the beat's marks.
+  static String end(String beat) => mark(beat, endMark);
+
   /// The scope of the behaviour of the actor [name]: `@name`.
   static String actor(String name) => "@$name";
 

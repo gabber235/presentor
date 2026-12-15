@@ -1,4 +1,5 @@
 import "package:meta/meta.dart";
+import "package:presentor_timing/src/script_key.dart";
 
 /// How much a [SoundKind] stands out: only its level, in decibels on top of
 /// the evened loudness of the sound picked for it
@@ -19,9 +20,10 @@ enum SoundImportance {
   final double level;
 }
 
-/// Where a [SoundKind] hits in a beat: its start, a mark of it ([mark]) or
-/// its end ([end]). A kind on its own hits the start; [SoundKind.at] and
-/// [SoundKind.atEnd] make the others.
+/// A [SoundKind] a beat hits, and the cue it hits it on: the beat's own
+/// start, one of its marks ([mark]) or its end ([end]), each a cue of its
+/// own key ([keyIn]). A kind on its own hits the start; [SoundKind.at] and
+/// [SoundKind.atEnd] make the others. One element of a beat's `sounds`.
 abstract interface class SoundHit {
   /// The kind that sounds.
   SoundKind get kind;
@@ -31,6 +33,10 @@ abstract interface class SoundHit {
 
   /// Whether it hits the end of its beat.
   bool get end;
+
+  /// The key of the cue it plays with in the beat of [beat]: the beat's,
+  /// its mark's ([ScriptKey.mark]) or its end's ([ScriptKey.end]).
+  String keyIn(String beat);
 }
 
 /// A kind of sound a talk names in code, such as a whoosh, with how much it
@@ -38,7 +44,9 @@ abstract interface class SoundHit {
 /// sounds of each kind by its [name], and a film and the studio play one
 /// of them for every beat that hits it, picked per cue.
 ///
-/// A talk names its kinds once, as constants:
+/// A kind is its [name]: the same name is the same kind, whose group and
+/// last played sound every declaration shares. A talk names its kinds
+/// once, as constants:
 ///
 /// ```dart
 /// abstract final class Sounds {
@@ -67,6 +75,9 @@ class SoundKind implements SoundHit {
   @override
   bool get end => false;
 
+  @override
+  String keyIn(String beat) => beat;
+
   /// This kind hitting the mark [mark] of its beat.
   SoundHit at(String mark) => _Hit(this, mark: mark);
 
@@ -86,13 +97,10 @@ class SoundKind implements SoundHit {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is SoundKind &&
-      other.name == name &&
-      other.importance == importance;
+  bool operator ==(Object other) => other is SoundKind && other.name == name;
 
   @override
-  int get hashCode => Object.hash(name, importance);
+  int get hashCode => name.hashCode;
 
   @override
   String toString() => "SoundKind($name, ${importance.name})";
@@ -110,6 +118,12 @@ class _Hit implements SoundHit {
 
   @override
   final bool end;
+
+  @override
+  String keyIn(String beat) => switch (mark) {
+    final mark? => ScriptKey.mark(beat, mark),
+    null => ScriptKey.end(beat),
+  };
 
   @override
   bool operator ==(Object other) =>

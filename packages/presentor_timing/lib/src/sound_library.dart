@@ -3,6 +3,7 @@ import "dart:convert";
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/durations.dart";
+import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_rows.dart";
@@ -101,11 +102,11 @@ class SoundLibrary {
     return seed >> 16 & 1 == 0 ? size : -size;
   }
 
-  /// The names of the kinds [cues] hit that have no sounds here, sorted: a
-  /// kind without a group, or with an empty one, plays nothing.
-  List<String> silentKindsOf(Iterable<StudioCue> cues) => {
-    for (final cue in cues)
-      if (cue.sound case final kind? when groupOf(kind.name).isEmpty) kind.name,
+  /// The names of [kinds] that have no sounds here, sorted: a kind without
+  /// a group, or with an empty one, plays nothing.
+  List<String> silentKindsOf(Iterable<SoundKind> kinds) => {
+    for (final kind in kinds)
+      if (groupOf(kind.name).isEmpty) kind.name,
   }.toList()..sort();
 
   /// The change that writes this library into an empty library file: every

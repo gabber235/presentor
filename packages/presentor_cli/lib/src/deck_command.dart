@@ -67,15 +67,15 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     return null;
   }
   final deck = sketch == null ? asked.deck : "sketch";
-  if (deck == null) {
+  if (deck == null && !asked.command.playsEveryTalk) {
     print("Talks:");
     for (final talk in folder.talks) {
       print("  ${talk.id}");
     }
     return null;
   }
-  final talk = folder.talk(deck);
-  if (sketch == null && talk == null) {
+  final talk = deck == null ? null : folder.talk(deck);
+  if (deck != null && sketch == null && talk == null) {
     stderr.writeln(
       'Unknown talk "$deck"; known: '
       "${folder.talks.map((talk) => talk.id).join(", ")}",
@@ -95,7 +95,9 @@ Future<Directory?> deckRun(DeckRequest asked) async {
   final launcher = await generate(folder);
   if (launcher == null) return null;
 
-  final out = Directory("$root/build/deck/$deck/${asked.command.name}");
+  final out = Directory(
+    "$root/build/deck/${deck ?? "every_talk"}/${asked.command.name}",
+  );
   final request = asked.forRun(
     deck: deck,
     out: out.path,

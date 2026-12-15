@@ -398,7 +398,7 @@ class _Inspector extends StatelessWidget {
             : null,
       ),
       const SizedBox(height: 16),
-      _Fact("Voice", voice?.sound?.name ?? "none"),
+      _Fact("Voice", voice?.talkSound?.name ?? "none"),
       const SizedBox(height: 8),
       _ChromeButton(
         key: const ValueKey("inspector_record"),
@@ -436,7 +436,12 @@ class _Inspector extends StatelessWidget {
     if (clip == null) return const [];
     return [
       _Heading("${_title(clip.track.name)} clip", clip.id),
-      _Fact("Sound", clip.sound?.name ?? StudioTable.auto),
+      _Fact("Sound", switch (clip.sound) {
+        TalkSound(:final sound) => sound.name,
+        PinnedSound(:final hash) =>
+          studio.layer.library.sounds[hash]?.name ?? hash,
+        AutoSound() => StudioTable.auto,
+      }),
       _Fact("On", clip.key),
       _ClipField(
         key: const ValueKey("inspector_offset"),
@@ -572,13 +577,17 @@ class _ClipField extends StatelessWidget {
     return _TextEntry(
       label: label,
       text: set ? clip.show(field) : "",
-      hint: switch (field) {
-        ClipField.cutIn => _ms(clip.from),
-        ClipField.cutOut => _ms(clip.to),
+      hint: switch ((field, clip.talkSound)) {
+        (ClipField.cutIn, final sound?) => _ms(clip.fromIn(sound)),
+        (ClipField.cutOut, final sound?) => _ms(clip.toIn(sound)),
         _ => null,
       },
       onSubmit: (text) => onSet(
-        clip.withText(field, text, sounds: {?clip.sound?.hash: ?clip.sound}),
+        clip.withText(
+          field,
+          text,
+          sounds: {?clip.talkSound?.hash: ?clip.talkSound},
+        ),
       ),
       onReset: set && field.fallback == null
           ? () => onSet(clip.withValues({field: null}))
@@ -708,7 +717,7 @@ class _ReplaceDialog extends StatelessWidget {
               Text("Replace the voice?", style: 17.0.chrome(weight: 650)),
               const SizedBox(height: 10),
               Text(
-                "$stage has the voice ${voice.sound!.name}. A new take takes "
+                "$stage has the voice ${voice.talkSound?.name}. A new take takes "
                 "its place; its sound stays in the studio until a prune, "
                 "and undo brings it back.",
                 style: 14.0.chrome(color: ChromeColors.muted),
@@ -850,10 +859,10 @@ class _TimelineViewState extends State<_TimelineView> {
   /// as audio not pulled, is read again on a later build, as playback
   /// loads it again, so it shows once its file is there.
   Future<List<double>?> _peaksOf(PlacedClip placed) =>
-      _peaks[placed.clip.sound!.hash] ??= _studio.session.audio
-          .peaks(placed.clip.sound!, placed.home, 400)
+      _peaks[placed.sound.hash] ??= _studio.session.audio
+          .peaks(placed, 400)
           .then((peaks) {
-            if (peaks == null) _peaks.remove(placed.clip.sound!.hash);
+            if (peaks == null) _peaks.remove(placed.sound.hash);
             return peaks;
           });
 
@@ -1010,7 +1019,7 @@ class _TimelineViewState extends State<_TimelineView> {
   /// group to pin it to, and the automatic pick.
   Future<void> _pickMenu(PlacedClip placed, Offset at) async {
     final kind = placed.kind!;
-    final pinned = placed.home == SoundHome.talk;
+    final pinned = placed.clip.sound is PinnedSound;
     final chosen = await showMenu<({StudioSound? sound})>(
       context: context,
       position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
@@ -1028,7 +1037,7 @@ class _TimelineViewState extends State<_TimelineView> {
             key: ValueKey("pick:${sound.hash}"),
             value: (sound: sound),
             child: Text(
-              sound.hash == placed.clip.sound?.hash && pinned
+              sound.hash == placed.sound.hash && pinned
                   ? "${sound.name} (pinned)"
                   : sound.name,
               style: 13.0.chrome(),
@@ -1040,16 +1049,16 @@ class _TimelineViewState extends State<_TimelineView> {
     _studio.pin(placed.key, chosen.sound);
   }
 
-  /// The row of the studio file [placed] plays: a pick the library chose
-  /// has none yet, so a nudge writes one that leaves its sound to the
-  /// library.
+  /// The row of the studio file [placed] plays: a pick its code declares
+  /// has none until a nudge writes one, which [placed] already is, keyed by
+  /// its cue with its sound left to the library.
   StudioClip _rowOf(PlacedClip placed) {
     final clip = placed.clip;
-    if (!clip.track.picks) return clip;
+    if (clip.track != ClipTrack.pick) return clip;
     return _studio.layer.clips
             .where((row) => row.track == clip.track && row.id == clip.id)
             .firstOrNull ??
-        clip.unpinned;
+        clip;
   }
 
   Widget _clipBlock(PlacedClip placed, _Track track) {
@@ -1073,18 +1082,19 @@ class _TimelineViewState extends State<_TimelineView> {
       builder: (width) => switch (track) {
         _Track.voice => _VoiceBody(
           clip: clip,
+          sound: placed.sound,
           peaks: _peaksOf(placed),
           selected: selected,
         ),
         _Track.sounds => _SoundTick(
           selected: selected,
           name: switch (placed.kind) {
-            final kind? => "${kind.name}: ${clip.sound!.name}",
+            final kind? => "${kind.name}: ${placed.sound.name}",
             null => clip.id,
           },
         ),
         _ => _MusicBar(
-          name: clip.sound!.name,
+          name: placed.sound.name,
           fade: placed.fadeAt == null
               ? null
               : (placed.fadeAt! - placed.start).inMicroseconds /
@@ -1301,17 +1311,19 @@ class _Bar extends StatelessWidget {
 class _VoiceBody extends StatelessWidget {
   const _VoiceBody({
     required this.clip,
+    required this.sound,
     required this.peaks,
     required this.selected,
   });
 
   final StudioClip clip;
+  final StudioSound sound;
   final Future<List<double>?> peaks;
   final bool selected;
 
   @override
   Widget build(BuildContext context) {
-    final length = max(1, clip.sound!.length.inMicroseconds);
+    final length = max(1, sound.length.inMicroseconds);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0xFF1E8C6E).withValues(alpha: 0.35),
@@ -1326,15 +1338,15 @@ class _VoiceBody extends StatelessWidget {
         builder: (context, snapshot) => CustomPaint(
           painter: _WavePainter(
             peaks: snapshot.data ?? const [],
-            from: clip.from.inMicroseconds / length,
-            to: clip.to.inMicroseconds / length,
+            from: clip.fromIn(sound).inMicroseconds / length,
+            to: clip.toIn(sound).inMicroseconds / length,
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             child: Align(
               alignment: Alignment.topLeft,
               child: Text(
-                clip.sound!.name,
+                sound.name,
                 maxLines: 1,
                 overflow: TextOverflow.clip,
                 style: 11.0.chrome(weight: 550),
@@ -1515,4 +1527,12 @@ String _clock(Duration time) {
   final minutes = time.inMinutes;
   final seconds = time.inMilliseconds % 60000 / 1000;
   return "$minutes:${seconds.toStringAsFixed(2).padLeft(5, "0")}";
+}
+
+/// The talk's own sound a clip plays, or null for a pick.
+extension on StudioClip {
+  StudioSound? get talkSound => switch (sound) {
+    TalkSound(:final sound) => sound,
+    _ => null,
+  };
 }

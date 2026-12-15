@@ -4,10 +4,9 @@ import "package:clock/clock.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
-/// Told the cue of a stage or beat that started while a [Presentor] played
-/// forward: its key, which of the two it is, and the moment it started on
-/// the clock of [Presentor.elapsed], or the moment a beat hits a sound
-/// kind with that kind ([StudioCue.sound]) ([Presentor.addCueListener]).
+/// Told the cue of a stage, beat or mark that started while a [Presentor]
+/// played forward: its key, which it is, and the moment it started on the
+/// clock of [Presentor.elapsed] ([Presentor.addCueListener]).
 typedef PresentationCueListener = void Function(StudioCue cue);
 
 /// Shows a deck as one script over one world: the [signals] hold the world,
@@ -177,16 +176,15 @@ class Presentor with ChangeNotifier {
   /// The cues told while the presentation rested, each with how long
   /// before the moment it plays to it started: the tick that wakes it
   /// plays no time, so they started at that tick.
-  final _restingCues = <(String, StudioKind, Duration, SoundKind?)>[];
+  final _restingCues = <(String, StudioKind, Duration)>[];
 
-  /// Calls [listener] with the cue of every stage and beat that starts while
-  /// the presentation plays forward, by ticking or by pressing next: its
-  /// key, which of the two it is, and the moment it started on the clock of
-  /// [elapsed], such as for the sounds of a film made of it. A beat that
-  /// hits a sound kind ([SoundHit]) is told twice: as it starts, and with
-  /// its kind at the moment it hits it, its start, a mark or its end. Live,
-  /// a presentation plays no sound itself. A loop's beat calls it each round, with its round in
-  /// the key. A stage pressed while the presentation rests starts on the
+  /// Calls [listener] with the cue of every stage, beat and mark that
+  /// starts while the presentation plays forward, by ticking or by pressing
+  /// next: its key, which it is, and the moment it started on the clock of
+  /// [elapsed], such as for the sounds of a film made of it. A beat's marks
+  /// and its end ([ScriptKey.end]) are told as the beat starts, with the
+  /// moments still to come. Live, a presentation plays no sound itself. A
+  /// loop's beat calls it each round, with its round in the key. A stage pressed while the presentation rests starts on the
   /// tick that wakes it, and is told then. What a jump or going back plays
   /// again to show a position is not told.
   void addCueListener(PresentationCueListener listener) =>
@@ -198,21 +196,21 @@ class Presentor with ChangeNotifier {
 
   /// Tells every cue listener that [key] started [ago] before the moment
   /// the presentation is playing to, while it plays forward
-  /// ([addCueListener]), with the sound kind it hits then, if any; a
-  /// negative [ago] is a moment still to come, such as the end of a beat.
-  /// Only the animator calls it, as a stage or beat starts.
+  /// ([addCueListener]); a negative [ago] is a moment still to come, such
+  /// as the end of a beat. Only the animator calls it, as a stage or beat
+  /// starts.
   @internal
-  void cue(String key, StudioKind kind, Duration ago, {SoundKind? sound}) {
+  void cue(String key, StudioKind kind, Duration ago) {
     if (_playingForward == 0 || _cueListeners.isEmpty) return;
     if (!_awake.value) {
-      _restingCues.add((key, kind, ago, sound));
+      _restingCues.add((key, kind, ago));
       return;
     }
-    _tell(key, kind, _elapsed - ago, sound);
+    _tell(key, kind, _elapsed - ago);
   }
 
-  void _tell(String key, StudioKind kind, Duration at, SoundKind? sound) {
-    final cue = (key: key, kind: kind, at: at, sound: sound);
+  void _tell(String key, StudioKind kind, Duration at) {
+    final cue = (key: key, kind: kind, at: at);
     for (final listener in List.of(_cueListeners)) {
       listener(cue);
     }
@@ -224,8 +222,8 @@ class Presentor with ChangeNotifier {
     if (_restingCues.isEmpty) return;
     final cues = List.of(_restingCues);
     _restingCues.clear();
-    for (final (key, kind, ago, sound) in cues) {
-      _tell(key, kind, _elapsed - ago, sound);
+    for (final (key, kind, ago) in cues) {
+      _tell(key, kind, _elapsed - ago);
     }
   }
 

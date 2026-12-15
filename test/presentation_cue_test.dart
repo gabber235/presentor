@@ -54,7 +54,9 @@ void main() {
     final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
     addTearDown(presentor.dispose);
     final cues = <(String, Duration)>[];
-    presentor.addCueListener((cue) => cues.add((cue.key, cue.at)));
+    presentor.addCueListener((cue) {
+      if (cue.kind != StudioKind.mark) cues.add((cue.key, cue.at));
+    });
 
     for (var time = Duration.zero; time <= 500.ms; time += 50.ms) {
       presentor.tick(time);

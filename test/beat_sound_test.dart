@@ -27,20 +27,48 @@ class _Launch extends Slide {
         "rise",
         400.ms,
         (time) => _height(1.0, time),
-        sound: _Sounds.whoosh,
+        sounds: const [_Sounds.whoosh],
       );
       yield* ref.beat(
         "land",
         400.ms,
         (time) => _height(0.0, time),
         marks: const {"touch": 0.25},
-        sound: _Sounds.pop.at("touch"),
+        sounds: [_Sounds.pop.at("touch"), _Sounds.impact.atEnd],
       );
       yield* ref.beat(
         "settle",
         200.ms,
         (time) => _height(0.5, time),
-        sound: _Sounds.impact.atEnd,
+        sounds: [_Sounds.impact.atEnd],
+      );
+    });
+  }
+}
+
+class _Clash extends Slide {
+  const _Clash();
+
+  @override
+  String get id => "Clash";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("intro", (ref) sync* {
+      yield* ref.beat(
+        "a",
+        200.ms,
+        (time) => _height(1.0, time),
+        sounds: const [_Sounds.whoosh],
+      );
+      yield* ref.beat(
+        "b",
+        200.ms,
+        (time) => _height(0.0, time),
+        sounds: const [SoundKind("whoosh", importance: SoundImportance.high)],
       );
     });
   }
@@ -59,10 +87,22 @@ StudioSound _sound(String name) => StudioSound(
   peak: -10,
 );
 
+SoundLibrary _library() => SoundLibrary(
+  {
+    for (final name in ["whoosh_a", "pop_a", "impact_a"])
+      _hashOf(name): _sound(name),
+  },
+  {
+    "whoosh": [_hashOf("whoosh_a")],
+    "pop": [_hashOf("pop_a")],
+    "impact": [_hashOf("impact_a")],
+  },
+);
+
 void main() {
   setUp(Playthrough.forgetShared);
 
-  test("a beat's sound cue carries its kind at its start, mark or end", () {
+  test("marks and a beat's end send cues, as stages and beats do", () {
     final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
     addTearDown(presentor.dispose);
     final cues = <StudioCue>[];
@@ -75,74 +115,193 @@ void main() {
     expect(
       [
         for (final cue in cues)
-          if (cue.sound case final sound?) (cue.key, sound.name, cue.at),
+          if (cue.kind == StudioKind.mark) (cue.key, cue.at),
       ],
       [
-        ("Launch/intro/rise", "whoosh", 100.ms),
-        ("Launch/intro/land", "pop", 600.ms),
-        ("Launch/intro/settle", "impact", 1100.ms),
+        ("Launch/intro/rise@end", 500.ms),
+        ("Launch/intro/land@touch", 600.ms),
+        ("Launch/intro/land@end", 900.ms),
+        ("Launch/intro/settle@end", 1100.ms),
       ],
       reason:
-          "whoosh should hit the start of rise, pop the mark a quarter into "
-          "land, and impact the end of settle",
+          "each mark should be cued at its moment, and each beat's end "
+          "under its reserved mark end",
     );
     expect(
       [
         for (final cue in cues)
-          if (cue.sound == null && cue.kind == StudioKind.beat) cue.key,
+          if (cue.kind == StudioKind.beat) cue.key,
       ],
       ["Launch/intro/rise", "Launch/intro/land", "Launch/intro/settle"],
-      reason: "each beat should still be told once without a sound",
+      reason: "each beat should be told once, at its start",
     );
   });
 
-  test("the play records each beat's kind and where it hits", () {
+  test("the play records each beat's sounds by the cue they play at", () {
     final beats = Playthrough(const [_Launch()]).steps(0).first.beats;
     expect(
-      [for (final beat in beats) (beat.sound?.name, beat.soundAt)],
-      [("whoosh", Duration.zero), ("pop", 100.ms), ("impact", 200.ms)],
-      reason: "a beat should record its kind and when in it the kind hits",
+      [for (final beat in beats) beat.sounds],
+      [
+        {"Launch/intro/rise": _Sounds.whoosh},
+        {
+          "Launch/intro/land@touch": _Sounds.pop,
+          "Launch/intro/land@end": _Sounds.impact,
+        },
+        {"Launch/intro/settle@end": _Sounds.impact},
+      ],
+      reason: "a beat should record each kind it hits under its cue's key",
     );
   });
 
-  test("a sound at a mark the beat does not have is refused", () {
+  test("a beat refuses a sound at a missing mark, two at one moment and a "
+      "mark named end", () {
     expect(
       () => Beat(
         "land",
         400.ms,
         (time) => _height(0.0, time),
-        sound: _Sounds.pop.at("touch"),
+        sounds: [_Sounds.pop.at("touch")],
       ),
       throwsArgumentError,
       reason: "a kind can only hit a mark its beat names",
     );
+    expect(
+      () => Beat(
+        "land",
+        400.ms,
+        (time) => _height(0.0, time),
+        sounds: const [_Sounds.pop, _Sounds.whoosh],
+      ),
+      throwsArgumentError,
+      reason: "two sounds should not hit one moment of a beat",
+    );
+    expect(
+      () => Beat(
+        "land",
+        400.ms,
+        (time) => _height(0.0, time),
+        marks: const {"end": 0.5},
+      ),
+      throwsArgumentError,
+      reason: "the mark end is the name of the beat's end",
+    );
   });
 
-  test("the studio timeline plays a pick from the library for each kind", () {
-    final library = SoundLibrary(
-      {
-        for (final name in ["whoosh_a", "pop_a"]) _hashOf(name): _sound(name),
-      },
-      {
-        "whoosh": [_hashOf("whoosh_a")],
-        "pop": [_hashOf("pop_a")],
-      },
-    );
+  test("a beat with several sounds plays each at its hit", () {
     final timeline = StudioTimeline.of(
       Playthrough(const [_Launch()]),
-      studio: StudioLayer.none.withLibrary(library),
+      studio: StudioLayer.none.withLibrary(_library()),
     );
 
     expect(
-      [for (final clip in timeline.clips) (clip.key, clip.clip.sound!.name)],
-      [("Launch/intro/rise", "whoosh_a"), ("Launch/intro/land", "pop_a")],
-      reason: "each kind with sounds should play a pick on its beat",
+      [
+        for (final clip in timeline.clips)
+          (clip.key, clip.sound.name, clip.start),
+      ],
+      [
+        ("Launch/intro/rise", "whoosh_a", 100.ms),
+        ("Launch/intro/land@touch", "pop_a", 600.ms),
+        ("Launch/intro/land@end", "impact_a", 900.ms),
+        ("Launch/intro/settle@end", "impact_a", 1100.ms),
+      ],
+      reason:
+          "each kind should play a pick at its start, mark or end, two on "
+          "the beat land",
     );
+    final land = timeline.stages.single.beats[1];
+    expect(
+      [for (final clip in land.clips) clip.key],
+      ["Launch/intro/land@touch", "Launch/intro/land@end"],
+      reason: "a beat should list the clips at its marks and end",
+    );
+  });
+
+  test("a plain sound clip plays at a mark", () {
+    final tick = _sound("tick");
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Launch()]),
+      studio: StudioLayer(Overrides.none, [
+        StudioClip(
+          id: "tick",
+          track: ClipTrack.sound,
+          key: "Launch/intro/land@touch",
+          sound: TalkSound(tick),
+        ),
+      ]),
+    );
+    expect(
+      [
+        for (final clip in timeline.clips)
+          if (clip.clip.track == ClipTrack.sound) (clip.key, clip.start),
+      ],
+      [("Launch/intro/land@touch", 600.ms)],
+      reason: "a sound clip keyed by a mark should start at that mark",
+    );
+    expect(
+      timeline.unreachedClips,
+      isEmpty,
+      reason: "a sound clip on a mark the play has is reached",
+    );
+  });
+
+  test("a kind without sounds, an orphaned pick row and a missing pin are "
+      "named", () {
+    final library = SoundLibrary(
+      {_hashOf("whoosh_a"): _sound("whoosh_a")},
+      {
+        "whoosh": [_hashOf("whoosh_a")],
+      },
+    );
+    final orphan = StudioClip(
+      track: ClipTrack.pick,
+      key: "Launch/intro/gone",
+      sound: const AutoSound(),
+      gain: -3,
+    );
+    final lost = StudioClip(
+      track: ClipTrack.pick,
+      key: "Launch/intro/rise",
+      sound: PinnedSound(_hashOf("whoosh_z")),
+    );
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Launch()]),
+      studio: StudioLayer(Overrides.none, [orphan, lost], library: library),
+    );
+
     expect(timeline.silentKinds, [
       "impact",
-    ], reason: "the kind with no group should be named and stay silent");
-    expect(timeline.json["silentKinds"], [
-      "impact",
-    ], reason: "studio show and check should read the silent kinds");
+      "pop",
+    ], reason: "the kinds with no group should be named and stay silent");
+    expect(timeline.unreachedClips, [
+      orphan,
+    ], reason: "a pick row no sound of a beat hits should be named");
+    expect(timeline.unknownPins, [
+      lost,
+    ], reason: "a pin of a sound the library lacks should be named");
+    expect(
+      [for (final clip in timeline.clips) clip.key],
+      isNot(contains("Launch/intro/rise")),
+      reason: "a pin the library lacks should play nothing",
+    );
+    expect(timeline.json["unknownPins"], [
+      {"key": "Launch/intro/rise", "sound": _hashOf("whoosh_z")},
+    ], reason: "studio check should read the missing pins");
+  });
+
+  test("a kind given two importances is named", () {
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Clash()]),
+      studio: StudioLayer.none.withLibrary(_library()),
+    );
+    expect(
+      [timeline.kindClashes, timeline.json["kindClashes"]],
+      everyElement(["whoosh"]),
+      reason: "a kind declared low and high should be named in a warning",
+    );
+    expect(
+      [for (final clip in timeline.clips) clip.level],
+      [SoundImportance.low.level, SoundImportance.high.level],
+      reason: "each pick should still play at its own beat's importance",
+    );
   });
 }

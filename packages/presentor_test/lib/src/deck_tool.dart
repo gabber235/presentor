@@ -56,6 +56,22 @@ Future<void> runDeckRequest(
   Map<String, Deck> decks,
   DeckRequest request,
 ) async {
+  if (request.command.playsEveryTalk) {
+    final out = Directory(request.out!)..createSync(recursive: true);
+    final talks = {
+      for (final MapEntry(key: id, value: deck) in decks.entries)
+        id: _kindsOf(deck),
+    };
+    File("${out.path}/report.txt").writeAsStringSync(
+      "${[
+        for (final MapEntry(key: id, value: kinds) in talks.entries) "$id: ${kinds.isEmpty ? "no sound kinds" : [for (final kind in kinds) "${kind["name"]} (${kind["importance"]})"].join(", ")}",
+      ].join("\n")}\n",
+    );
+    File("${out.path}/report.json").writeAsStringSync(
+      const JsonEncoder.withIndent("  ").convert({"talks": talks}),
+    );
+    return;
+  }
   final deck =
       decks[request.deck!] ??
       (throw ArgumentError(
@@ -86,6 +102,20 @@ Future<void> runDeckRequest(
   File(
     "${out.path}/report.json",
   ).writeAsStringSync(const JsonEncoder.withIndent("  ").convert(report.json));
+}
+
+/// The sound kinds a play of [deck] hits ([StudioTimeline.kinds]), by
+/// name with the importance a beat gives each, sorted, once per name and
+/// importance.
+List<Map<String, String>> _kindsOf(Deck deck) {
+  final kinds = {
+    for (final kind in StudioTimeline.filmed(deck).kinds.values)
+      (kind.name, kind.importance.name),
+  }.toList()..sort((a, b) => "${a.$1} ${a.$2}".compareTo("${b.$1} ${b.$2}"));
+  return [
+    for (final (name, importance) in kinds)
+      {"name": name, "importance": importance},
+  ];
 }
 
 /// A deck made of whatever a sketch file declares as its `sketch`: a [Deck],
@@ -158,6 +188,9 @@ class _DeckTool {
       DeckCommand.handout => await _handout(),
       DeckCommand.timeline => _timeline(),
       DeckCommand.film => await _filmLoop(),
+      DeckCommand.kinds => throw StateError(
+        "deck kinds plays every talk at once, in runDeckRequest",
+      ),
     };
     return _withUnreached(report);
   }
@@ -174,7 +207,8 @@ class _DeckTool {
     DeckCommand.script ||
     DeckCommand.handout ||
     DeckCommand.timeline ||
-    DeckCommand.film => false,
+    DeckCommand.film ||
+    DeckCommand.kinds => false,
   };
 
   void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
@@ -778,18 +812,16 @@ class _DeckTool {
     final length = filmFrameTime(count, request.fps);
     final seconds = length.inMicroseconds / 1000000;
     final start = first ?? Duration.zero;
-    final sounds = filmedClips(
-      StudioTimeline.filmed(looping).clips,
-      start: start,
-      length: length,
-    );
+    final timeline = StudioTimeline.filmed(looping);
+    final sounds = filmedClips(timeline.clips, start: start, length: length);
     checkFilmCues(
       sounds,
       [
-        for (final (:key, :kind, :at, :sound) in cues)
-          (key: key, kind: kind, at: at - start, sound: sound),
+        for (final (:key, :kind, :at) in cues)
+          (key: key, kind: kind, at: at - start),
       ],
       studio.clips,
+      kinds: timeline.kinds,
       library: studio.library,
       length: length,
       tolerance: frame,
@@ -822,7 +854,7 @@ class _DeckTool {
         for (final sound in sounds)
           "  ${"${sound.start.inMilliseconds / 1000}s".padLeft(8)}  "
               "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}"
-              "${sound.kind == null ? "" : " (${sound.kind!.name} ${sound.clip.sound!.name}, ${sound.level.toStringAsFixed(1)}dB${sound.cents == 0 ? "" : ", ${sound.cents} cents"})"}"
+              "${sound.kind == null ? "" : " (${sound.kind!.name} ${sound.sound.name}, ${sound.level.toStringAsFixed(1)}dB${sound.cents == 0 ? "" : ", ${sound.cents} cents"})"}"
               "${sound.fadeAt == null ? "" : ", fades out at ${sound.fadeAt!.inMilliseconds / 1000}s"}",
         for (final (:sound, :cut, :where) in audio)
           if (where == "all")

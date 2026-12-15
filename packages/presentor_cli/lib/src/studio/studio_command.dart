@@ -211,13 +211,14 @@ Clips and sounds
   clip rm <talk> <id>...        removes clips, and the conflicts a merge
                                 left on them (also of a clip already gone);
                                 their sounds and audio stay
-  pin <talk> <key> <sound>      pins the pick of the beat of key, which hits
-                                a sound kind, to a sound of its group in the
-                                folder's library (presentor sounds), by name
-                                or hash: its audio is copied into the talk,
-                                as clip add does, and studio.db keeps a pick
-                                row keyed by the beat. clip set changes its
-                                offset, gain or muted
+  pin <talk> <key> <sound>      pins the pick of the sound a beat hits at
+                                key (its start, a mark or its end) to a
+                                sound of its kind's group in the folder's
+                                library (presentor sounds), by name or hash:
+                                studio.db keeps a pick row keyed by key that
+                                names the library's sound, with no copy of
+                                its audio. clip set changes its offset,
+                                gain or muted
   unpin <talk> <key>            leaves the pick to the library again;
                                 removes the row when it changes nothing
                                 else
@@ -454,6 +455,16 @@ class _StudioCommand {
     ];
     final silent = (json["unreachedClips"]! as List).cast<Map>();
     final quiet = [...?(json["silentKinds"] as List?)?.cast<String>()];
+    final lostPins = [...?(json["unknownPins"] as List?)?.cast<Map>()];
+    final clashes = [...?(json["kindClashes"] as List?)?.cast<String>()];
+    if (clashes.isNotEmpty) {
+      stdout
+        ..writeln(
+          "warning: beats of $id give these sound kinds more than one "
+          "importance; a kind is its name, so give each one importance:",
+        )
+        ..writeln([for (final kind in clashes) "  $kind"].join("\n"));
+    }
     if (unplayed.isNotEmpty) {
       stdout
         ..writeln("No clip of $id plays these sounds, kept until a prune:")
@@ -471,6 +482,7 @@ class _StudioCommand {
         conflicts.isEmpty &&
         silent.isEmpty &&
         quiet.isEmpty &&
+        lostPins.isEmpty &&
         broken.isEmpty &&
         gone.isEmpty) {
       stdout.writeln(
@@ -510,7 +522,10 @@ class _StudioCommand {
     }
     if (silent.isNotEmpty) {
       stderr
-        ..writeln("These clips of $id play with a key no play reaches:")
+        ..writeln(
+          "These clips of $id play with a key no play reaches, or for a "
+          "pick, a key no sound of a beat hits:",
+        )
         ..writeln(
           [
             for (final clip in silent)
@@ -533,6 +548,22 @@ class _StudioCommand {
         ..writeln(
           "Give them sounds with presentor sounds add <kind> <file> "
           "source=.. license=.. author=.., or presentor sounds starter.",
+        );
+    }
+    if (lostPins.isNotEmpty) {
+      stderr
+        ..writeln(
+          "These picks of $id pin a sound the folder's library does not "
+          "have, so they play nothing:",
+        )
+        ..writeln(
+          [
+            for (final pin in lostPins) "  ${pin["key"]}: ${pin["sound"]}",
+          ].join("\n"),
+        )
+        ..writeln(
+          "Pin another sound with presentor studio pin $id <key> <sound>, or "
+          "free them with presentor studio unpin $id <key>.",
         );
     }
     if (lost.isNotEmpty) {
@@ -629,13 +660,18 @@ extension on _StudioCommand {
   }
 
   String _describe(StudioClip clip) => switch (clip.sound) {
-    null =>
+    AutoSound() =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: the library's "
           "pick, ${clip.offset.inMilliseconds}ms after its key, "
           "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
-    final sound =>
+    PinnedSound(:final hash) =>
+      "${clip.track.name} clip ${clip.id} on ${clip.key}: the library's "
+          "sound $hash, ${clip.offset.inMilliseconds}ms after its key, "
+          "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
+    TalkSound(:final sound) =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: ${sound.name} "
-          "from ${clip.from.inMilliseconds}ms to ${clip.to.inMilliseconds}ms, "
+          "from ${clip.fromIn(sound).inMilliseconds}ms to "
+          "${clip.toIn(sound).inMilliseconds}ms, "
           "${clip.offset.inMilliseconds}ms after its key, "
           "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
   };
@@ -702,14 +738,19 @@ extension on _StudioCommand {
       said: (applied) => [
         if (applied.wroteClip(clip.id))
           "${replaced == null ? "Added" : "Replaced"} the ${_describe(clip)}"
-              "${replaced?.sound == null ? "" : " (it played ${replaced!.sound!.name})"}, "
+              "${switch (replaced?.sound) {
+                TalkSound(:final sound) => " (it played ${sound.name})",
+                _ => "",
+              }}, "
               "audio ${measured.file}.",
       ],
     );
   }
 
-  /// Pins the pick of the beat of [key] to the sound [named] of its kind's
-  /// group, or unpins it where [named] is null ([StudioLayerPins.pinning]).
+  /// Pins the pick of the sound a beat hits at [key] to the library's sound
+  /// [named] of its kind's group, or unpins it where [named] is null
+  /// ([StudioLayerPins.pinning]). The pin names the library's sound; no
+  /// audio is copied into the talk.
   Future<void> pin(String id, String key, String? named) async {
     final talk = await _talk(id);
     final folder = await _found();
@@ -722,8 +763,8 @@ extension on _StudioCommand {
     if (kind == null) {
       refuseChange(
         FormatException(
-          "$key is no beat that hits a sound kind; presentor studio show "
-          "$id lists the beats with their kinds",
+          "No sound of a beat plays at $key; presentor studio show $id "
+          "lists the beats with the sounds they hit",
         ),
       );
       return;
@@ -747,17 +788,7 @@ extension on _StudioCommand {
     _update(
       talk,
       folder: talk.package.path,
-      (held) => held.layer
-          .withLibrary(library)
-          .pinning(
-            key,
-            kind,
-            sound,
-            folders: AudioFolders(
-              talk: talk.package.path,
-              library: folder.libraryFolder,
-            ),
-          ),
+      (held) => held.layer.withLibrary(library).pinning(key, kind.name, sound),
       said: (applied) => [
         if (applied.count == 0)
           "$key plays ${sound == null ? "the library's pick" : sound.name} "
@@ -765,22 +796,23 @@ extension on _StudioCommand {
         else if (sound == null)
           "$key plays the library's pick of ${kind.name} again."
         else
-          "Pinned $key to ${sound.name} of ${kind.name}, audio "
-              "${sound.file}.",
+          "Pinned $key to ${sound.name} of ${kind.name} in the library.",
       ],
     );
   }
 
-  /// The sound kind the beat of [key] hits in the timeline [json], or null.
+  /// The sound kind a beat hits at [key] in the timeline [json]: at its
+  /// start, a mark or its end, in any round for a key without its round;
+  /// or null.
   static SoundKind? _kindOf(Map<String, Object?> json, String key) {
     for (final slide in (json["slides"]! as List).cast<Map>()) {
       for (final stage in (slide["stages"]! as List).cast<Map>()) {
         for (final beat in (stage["beats"]! as List).cast<Map>()) {
-          if (beat["key"] != key) continue;
-          return switch (beat["sound"]) {
-            final String name => SoundKind(name),
-            _ => null,
-          };
+          final sounds = (beat["sounds"] as Map?)?.cast<String, String>();
+          for (final MapEntry(key: cue, value: name)
+              in sounds?.entries ?? const <MapEntry<String, String>>[]) {
+            if (ScriptKey.covers(key, cue)) return SoundKind(name);
+          }
         }
       }
     }

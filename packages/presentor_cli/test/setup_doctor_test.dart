@@ -295,7 +295,7 @@ void main() {
               StudioClip(
                 track: ClipTrack.voice,
                 key: "Intro/title",
-                sound: sound,
+                sound: TalkSound(sound),
               ),
             ])
               RowEdit.clip(clip.id, clip),

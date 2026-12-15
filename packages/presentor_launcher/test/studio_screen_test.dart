@@ -71,7 +71,7 @@ class _Kinds extends Slide {
         "swoosh",
         600.ms,
         (time) => _height(1.0, time),
-        sound: _whoosh,
+        sounds: const [_whoosh],
       );
     });
   }
@@ -95,8 +95,7 @@ class _Audio implements StudioAudio {
     played.add(plays);
     return [
       for (final play in plays)
-        if (missing.contains(play.placed.clip.sound!.hash))
-          play.placed.clip.sound!,
+        if (missing.contains(play.placed.sound.hash)) play.placed.sound,
     ];
   }
 
@@ -106,11 +105,8 @@ class _Audio implements StudioAudio {
   final peaksAsked = <String, int>{};
 
   @override
-  Future<List<double>?> peaks(
-    StudioSound sound,
-    SoundHome home,
-    int count,
-  ) async {
+  Future<List<double>?> peaks(PlacedClip placed, int count) async {
+    final sound = placed.sound;
     peaksAsked.update(sound.hash, (asked) => asked + 1, ifAbsent: () => 1);
     if (missing.contains(sound.hash)) return null;
     return List.filled(count, 0.5);
@@ -261,13 +257,13 @@ class _Talk {
             StudioClip(
               track: ClipTrack.voice,
               key: "Launch/intro",
-              sound: voice,
+              sound: TalkSound(voice),
             ),
             StudioClip(
               id: "tick",
               track: ClipTrack.sound,
               key: _drift,
-              sound: tick,
+              sound: TalkSound(tick),
               offset: 100.ms,
             ),
           ])
@@ -385,9 +381,16 @@ Future<StudioController> _open(
 
 /// [cues] on a clock that starts at [start].
 List<StudioCue> _from(List<StudioCue> cues, Duration start) => [
-  for (final (:key, :kind, :at, :sound) in cues)
-    (key: key, kind: kind, at: at - start, sound: sound),
+  for (final (:key, :kind, :at) in cues) (key: key, kind: kind, at: at - start),
 ];
+
+/// The talk's own sound a clip plays.
+extension on StudioClip {
+  StudioSound get played => switch (sound) {
+    TalkSound(:final sound) => sound,
+    final other => throw StateError("$id plays no sound of the talk: $other"),
+  };
+}
 
 void main() {
   late _Talk talk;
@@ -461,13 +464,13 @@ void main() {
       (placed) => placed.clip.track == ClipTrack.pick,
     );
     expect(
-      find.byTooltip("whoosh: ${pick.clip.sound!.name}"),
+      find.byTooltip("whoosh: ${pick.sound.name}"),
       findsOneWidget,
       reason: "the tile of an automatic pick should name its kind and sound",
     );
 
     final other = kinds.whooshes.firstWhere(
-      (sound) => sound.hash != pick.clip.sound!.hash,
+      (sound) => sound.hash != pick.sound.hash,
     );
     await tester.tap(
       find.byKey(const ValueKey("clip:$key:$key")),
@@ -483,20 +486,19 @@ void main() {
       (clip) => clip.track == ClipTrack.pick,
     );
     expect(
-      (pinned.track, pinned.id, pinned.sound?.hash),
-      (ClipTrack.pick, key, other.hash),
+      (pinned.track, pinned.id, pinned.sound),
+      (ClipTrack.pick, key, PinnedSound(other.hash)),
       reason: "the menu should pin the other sound of the group in studio.db",
     );
     expect(
       File("${kinds.folder}/${other.file}").existsSync(),
-      isTrue,
-      reason: "a pin should copy the library sound into the talk",
+      isFalse,
+      reason: "a pin should name the library sound, with no copy in the talk",
     );
     expect(
       studio.timeline.clips
           .singleWhere((placed) => placed.clip.track == ClipTrack.pick)
-          .clip
-          .sound!
+          .sound
           .hash,
       other.hash,
       reason: "the timeline should play the pinned sound",
@@ -925,19 +927,19 @@ void main() {
       (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
     );
     expect(voice, hasLength(1), reason: "the take is the orbit's voice");
-    final file = File("${talk.folder}/${voice.single.sound!.file}");
+    final file = File("${talk.folder}/${voice.single.played.file}");
     expect(
       file.existsSync(),
       isTrue,
       reason: "the take is copied into the talk's audio folder",
     );
     expect(
-      voice.single.sound!.hash,
+      voice.single.played.hash,
       file.sha256Hex,
       reason: "the take's sound is named by its content",
     );
     expect(
-      voice.single.sound!.length,
+      voice.single.played.length,
       500.ms,
       reason: "24000 samples at 48 kHz are half a second",
     );
@@ -1230,8 +1232,9 @@ void main() {
         id: sound.name,
         track: ClipTrack.sound,
         key: _drift,
-        sound: sound,
+        sound: TalkSound(sound),
       ),
+      sound,
       _drift,
       Duration.zero,
       cents: cents,
@@ -1930,7 +1933,7 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: _drift,
-      sound: sound,
+      sound: TalkSound(sound),
     );
     expect(
       describeChange(

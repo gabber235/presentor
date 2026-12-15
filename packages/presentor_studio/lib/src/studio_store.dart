@@ -182,7 +182,7 @@ class StudioStore {
 
   /// Makes the clips table of [db] anew when its sound is NOT NULL, with
   /// every row and column it holds, so a pick may leave its sound to the
-  /// library ([ClipTrack.picks]).
+  /// library ([ClipTrack.pick], [AutoSound]).
   static void _optionalSound(Database db) {
     final columns = db.select(
       "SELECT name, \"notnull\" FROM pragma_table_info('clips')",

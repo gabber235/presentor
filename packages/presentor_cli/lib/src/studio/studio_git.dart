@@ -251,7 +251,8 @@ class _Merge {
         if (target == null || sides == null) continue;
         for (final row in db.select(
           "SELECT DISTINCT json_array(${column.columnName}) AS k "
-          "FROM main.${table.name} WHERE ${column.columnName} NOT IN "
+          "FROM main.${table.name} WHERE ${column.referencesHere} AND "
+          "${column.columnName} NOT IN "
           "(SELECT ${target.keys.single.columnName} FROM main.${target.name})",
         )) {
           final key = row["k"] as String;

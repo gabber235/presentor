@@ -39,6 +39,31 @@ abstract mixin class StudioColumn {
   /// The table whose primary key this column holds, such as the sound a
   /// clip plays, or null.
   String? get references;
+
+  /// The rows whose [references] name a row of the folder's sound library
+  /// rather than of their own file: those whose [column] holds [value],
+  /// such as a pick, whose sound is the library's. Null when every row
+  /// names a row of its own file.
+  ({StudioColumn column, String value})? get referencesLibraryWhen => null;
+
+  /// The table of its own file whose row this column names in [row]:
+  /// [references], or null for a row that names a row of the library
+  /// ([referencesLibraryWhen]). The one rule every check of a file's links
+  /// follows, in Dart.
+  String? referencesIn(Map<String, Object?> row) {
+    final library = referencesLibraryWhen;
+    if (library != null && row[library.column.columnName] == library.value) {
+      return null;
+    }
+    return references;
+  }
+
+  /// [referencesIn] as an SQL condition on a row: true where the column
+  /// names a row of its own file.
+  String get referencesHere => switch (referencesLibraryWhen) {
+    final library? => "${library.column.columnName} IS NOT '${library.value}'",
+    null => "1",
+  };
 }
 
 /// The columns of the settings table: one row per key and [StudioSetting],
@@ -87,8 +112,7 @@ enum SettingField with StudioColumn {
 /// The columns of the sounds table: one row per audio file of the talk or
 /// of the folder's sound library, keyed by the sha256 of its bytes, with
 /// what was measured of it and, for a sound of the library, where it is
-/// from. A talk's copy of a library sound, such as one a pin plays, keeps
-/// all of it.
+/// from.
 enum SoundField with StudioColumn {
   /// The sha256 of the audio, in lowercase hex: the sound's id, the same
   /// for the same audio in every branch and every talk.
@@ -170,8 +194,9 @@ enum ClipField with StudioColumn {
   /// The track ([StudioClip.track]), written as `voice`, `sound` or `music`.
   track("track", "track", StudioValue.label),
 
-  /// The sound it plays ([StudioClip.sound]), by its hash, or `auto` on a
-  /// track whose sound the library picks ([ClipTrack.picks]).
+  /// The sound it plays ([StudioClip.sound]), by its hash: a sound of the
+  /// talk, or on the pick track one of the folder's library, or `auto`
+  /// there for the one the library picks ([AutoSound]).
   sound(
     "sound",
     "sound",
@@ -228,6 +253,10 @@ enum ClipField with StudioColumn {
 
   @override
   final String? references;
+
+  @override
+  ({StudioColumn column, String value})? get referencesLibraryWhen =>
+      this == sound ? (column: track, value: "pick") : null;
 }
 
 /// The columns of the groups table of the folder's sound library: one row

@@ -12,7 +12,7 @@ final _tick = StudioClip(
   id: "tick",
   track: ClipTrack.sound,
   key: "Deck/orbit",
-  sound: _sound,
+  sound: TalkSound(_sound),
 );
 
 /// The rows of a file holding [cells], [clips] with the sounds they play,
@@ -28,7 +28,8 @@ StudioRows _rowsOf({
   ],
   StudioTable.sounds.name: [
     for (final sound in {
-      for (final clip in clips) clip.sound!.hash: clip.sound!,
+      for (final clip in clips)
+        if (clip.sound case TalkSound(:final sound)) sound.hash: sound,
       for (final sound in sounds) sound.hash: sound,
     }.values)
       sound.toRow(),
@@ -162,9 +163,10 @@ void main() {
 
     final applied = rows.apply(
       StudioChange([
-        RowEdit.clipFields(_tick.copyWith(sound: long, cutOut: () => 900.ms), {
-          ClipField.cutOut,
-        }),
+        RowEdit.clipFields(
+          _tick.copyWith(sound: TalkSound(long), cutOut: () => 900.ms),
+          {ClipField.cutOut},
+        ),
       ]),
     );
 

@@ -39,9 +39,14 @@ class _Crash extends Slide {
     yield* ref.stage("crash", (ref) sync* {
       yield* ref.waitFor(100.ms);
       yield* ref.all([
-        Beat("a", 300.ms, (time) => _height(1.0, time), sound: _Sounds.pop),
-        Beat("b", 300.ms, (time) => _height(1.0, time), sound: _Sounds.pop),
-        Beat("c", 300.ms, (time) => _height(1.0, time), sound: _Sounds.impact),
+        Beat("a", 300.ms, (time) => _height(1.0, time), sounds: [_Sounds.pop]),
+        Beat("b", 300.ms, (time) => _height(1.0, time), sounds: [_Sounds.pop]),
+        Beat(
+          "c",
+          300.ms,
+          (time) => _height(1.0, time),
+          sounds: [_Sounds.impact],
+        ),
       ]);
       yield* ref.waitFor(500.ms);
     });
