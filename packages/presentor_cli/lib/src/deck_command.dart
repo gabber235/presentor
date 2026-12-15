@@ -104,6 +104,12 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     sketch: sketch?.path,
     rehearsals: talk?.rehearsals,
     studioFile: talk?.studioFile,
+    studioFiles: deck == null
+        ? {
+            for (final talk in folder.talks)
+              if (File(talk.studioFile).existsSync()) talk.id: talk.studioFile,
+          }
+        : null,
     libraryFile: folder.libraryFile,
     output: asked.command == DeckCommand.film
         ? (asked.output == null

@@ -34,6 +34,21 @@ SoundLibrary _library() => SoundLibrary(
   },
 );
 
+StudioRows _rowsOf(List<StudioClip> clips) => StudioRows.empty
+    .apply(
+      StudioChange([for (final clip in clips) RowEdit.clip(clip.id, clip)]),
+    )
+    .rows;
+
+StudioLayer _layerOf(List<StudioClip> clips) =>
+    _rowsOf(clips).layer.withLibrary(_library());
+
+extension on StudioLayer {
+  /// The layer after the change [change] makes of it.
+  StudioLayer applied(StudioChange Function(StudioLayer layer) change) =>
+      _rowsOf(clips).apply(change(this)).rows.layer;
+}
+
 StudioCue _cue(String key, Duration at) => (
   key: key,
   kind: ScriptKey.isMark(key) ? StudioKind.mark : StudioKind.beat,
@@ -211,6 +226,225 @@ void main() {
         () => layer.pinning("S/b", "whoosh", _impactA),
         throwsFormatException,
         reason: "a pin should name a sound of its kind's group",
+      );
+    });
+  });
+
+  group("a looped beat's pick", () {
+    final covering = StudioClip(
+      track: ClipTrack.pick,
+      key: "L/b/drop",
+      sound: PinnedSound(_whooshes.first.hash),
+      offset: 20.ms,
+      gain: -6,
+    );
+    final cues = [_cue("L/b#1/drop", 1.seconds), _cue("L/b#2/drop", 2.seconds)];
+    final kinds = {"L/b#1/drop": _whoosh, "L/b#2/drop": _whoosh};
+
+    test("pinning one round keeps the covering row's gain and offset", () {
+      final after = _layerOf(
+        [covering],
+      ).applied((layer) => layer.pinning("L/b#2/drop", "whoosh", _whooshes[1]));
+      final round = after.clips.where((clip) => clip.id == "L/b#2/drop");
+      expect(
+        round.single.sound,
+        PinnedSound(_whooshes[1].hash),
+        reason: "the round's row should pin the chosen sound",
+      );
+      expect(
+        (round.single.gain, round.single.offset, round.single.muted),
+        (-6.0, 20.ms, false),
+        reason:
+            "the round's row should start from the covering row's gain, "
+            "offset and mute",
+      );
+      final placed = placeClips(
+        cues,
+        after.clips,
+        kinds: kinds,
+        library: _library(),
+      );
+      expect(
+        [for (final clip in placed) (clip.key, clip.sound.name, clip.gain)],
+        [
+          ("L/b#1/drop", "whoosh_a", -6 + _whooshes.first.levelAt(.low)),
+          ("L/b#2/drop", "whoosh_b", -6 + _whooshes[1].levelAt(.low)),
+        ],
+        reason: "only the pinned round should change its sound, not its gain",
+      );
+    });
+
+    test("unpinning one round of a covering pin frees only that round", () {
+      final layer = _layerOf([covering]);
+      final change = layer.pinning("L/b#2/drop", "whoosh", null);
+      expect(
+        change.isEmpty,
+        isFalse,
+        reason:
+            "a round the covering row pins is pinned, so unpinning it "
+            "should write something",
+      );
+      final after = layer.applied((_) => change);
+      final round = after.clips.where((clip) => clip.id == "L/b#2/drop");
+      expect(
+        (round.single.sound, round.single.gain, round.single.offset),
+        (const AutoSound(), -6.0, 20.ms),
+        reason:
+            "the round should be left to the library, keeping the covering "
+            "row's gain and offset",
+      );
+      final placed = placeClips(
+        cues,
+        after.clips,
+        kinds: kinds,
+        library: _library(),
+      );
+      expect(
+        [for (final clip in placed) clip.clip.sound],
+        [PinnedSound(_whooshes.first.hash), const AutoSound()],
+        reason: "the first round should keep its pin and the second not",
+      );
+    });
+
+    test("unpinning a round's own pin under a covering pin keeps it free", () {
+      final own = covering.copyWith(
+        key: "L/b#2/drop",
+        sound: PinnedSound(_whooshes[1].hash),
+        offset: Duration.zero,
+        gain: 0,
+      );
+      final after = _layerOf([
+        covering,
+        own,
+      ]).applied((layer) => layer.pinning("L/b#2/drop", "whoosh", null));
+      expect(
+        after.clips.where((clip) => clip.id == "L/b#2/drop").single.sound,
+        const AutoSound(),
+        reason:
+            "a plain row should stay for the round, or the covering pin "
+            "would play there again",
+      );
+    });
+
+    test("unpinning a round that plays the library's pick changes nothing", () {
+      final free = covering.copyWith(sound: const AutoSound());
+      expect(
+        _layerOf([free]).pinning("L/b#2/drop", "whoosh", null).isEmpty,
+        isTrue,
+        reason: "a round the library picks for has nothing to unpin",
+      );
+    });
+  });
+
+  group("a pinned pick's cut", () {
+    final short = StudioSound(
+      hash: _hashOf("whoosh_short"),
+      name: "whoosh_short",
+      format: "wav",
+      length: 200.ms,
+      loudness: -18,
+      peak: -10,
+    );
+    SoundLibrary withShort() => SoundLibrary(
+      {..._library().sounds, short.hash: short},
+      {
+        "whoosh": [
+          for (final sound in _library().groups["whoosh"]!) sound.hash,
+          short.hash,
+        ],
+        "impact": [_impactA.hash],
+      },
+    );
+    final cut = StudioClip(
+      track: ClipTrack.pick,
+      key: "S/b",
+      sound: PinnedSound(_whooshes.first.hash),
+      cutIn: 300.ms,
+    );
+
+    test("pinning a cut pick to a shorter sound is refused", () {
+      final layer = StudioLayer(Overrides.none, [cut], library: withShort());
+      expect(
+        () => layer.pinning("S/b", "whoosh", short),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            "message",
+            contains("keeps nothing"),
+          ),
+        ),
+        reason: "a pin should keep the cut within the library's sound",
+      );
+    });
+
+    test("a cut past the pinned sound's end is refused", () {
+      final layer = StudioLayer(Overrides.none, [cut], library: _library());
+      expect(
+        () => layer.checkPickCut(cut.copyWith(cutIn: () => 500.ms)),
+        throwsFormatException,
+        reason: "a pick cut past its 400 ms library sound should be refused",
+      );
+      expect(
+        () => layer.checkPickCut(cut),
+        returnsNormally,
+        reason: "a cut within the pinned sound should be taken",
+      );
+    });
+
+    test("a pinned pick cut past its sound plays for no time", () {
+      final placed = placeClips(
+        [_cue("S/b", 1.seconds)],
+        [cut.copyWith(cutIn: () => 500.ms)],
+        kinds: {"S/b": _whoosh},
+        library: _library(),
+      );
+      expect(
+        placed.single.played,
+        Duration.zero,
+        reason: "a cut past the sound's end should keep nothing, never less",
+      );
+    });
+  });
+
+  group("only a pin sets a pick's sound", () {
+    final pick = StudioClip(
+      track: ClipTrack.pick,
+      key: "S/b",
+      sound: const AutoSound(),
+    );
+
+    test("a pick's sound is not set by text", () {
+      for (final text in ["auto", _whooshes.first.hash]) {
+        expect(
+          () => pick.withText(ClipField.sound, text, sounds: const {}),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              "message",
+              contains("presentor studio pin"),
+            ),
+          ),
+          reason: "setting a pick's sound to $text should point to pin",
+        );
+      }
+    });
+
+    test("each track reads its own sound column", () {
+      expect(
+        [
+          ClipTrack.pick.soundOf(null, const {}),
+          ClipTrack.pick.soundOf(_impactA.hash, const {}),
+          ClipTrack.sound.soundOf(_impactA.hash, {_impactA.hash: _impactA}),
+        ],
+        [const AutoSound(), PinnedSound(_impactA.hash), TalkSound(_impactA)],
+        reason:
+            "a pick's column names the library's sound or none, any other "
+            "track's a sound of its talk",
+      );
+      expect(
+        () => ClipTrack.sound.soundOf(null, const {}),
+        throwsFormatException,
+        reason: "a sound clip should need a sound of its talk",
       );
     });
   });

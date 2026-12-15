@@ -17,8 +17,9 @@ import "package:presentor/presentor.dart";
 /// sounds ([Beat.sounds]) are clips declared in code: each lists its pick,
 /// from the library of [StudioLayer.library] or the library sound a pick
 /// row pins. The kinds the library has no sounds for are [silentKinds],
-/// and play nothing; pins of a sound the library lacks are [unknownPins];
-/// the kinds declared with two importances are [kindClashes].
+/// and play nothing; pins of a sound the library lacks are [unknownPins],
+/// pins of a sound of another kind's group are [strayPins], and picks
+/// whose cut keeps nothing of their sound are [emptyPicks].
 ///
 /// Times are on the talk's clock: a slide starts where the one before it
 /// ended, a stage at the press that starts it and lasts its
@@ -36,7 +37,8 @@ class StudioTimeline {
     this.unreachedClips,
     this.silentKinds,
     this.unknownPins,
-    this.kindClashes,
+    this.strayPins,
+    this.emptyPicks,
     this._shown,
   );
 
@@ -72,7 +74,7 @@ class StudioTimeline {
   }) {
     final cues = <StudioCue>[];
     final kinds = <String, SoundKind>{};
-    final importances = <String, Set<SoundImportance>>{};
+    final keys = <StudioKind, Set<String>>{};
     final shapes = <_SlideShape>[];
     for (var chapter = 0; chapter < play.slides.length; chapter++) {
       final steps = play.steps(chapter);
@@ -88,22 +90,15 @@ class StudioTimeline {
         final stageStart = Animator.timeOf(slideFrame + step.startFrame);
         if (step.key case final key?) {
           cues.add((key: key, kind: StudioKind.stage, at: stageStart));
+          (keys[StudioKind.stage] ??= {}).add(key);
         }
         for (final beat in step.beats) {
           final beatStart = stageStart + beat.start;
-          cues.add((key: beat.key, kind: StudioKind.beat, at: beatStart));
-          for (final MapEntry(key: mark, value: at) in beat.marks.entries) {
-            cues.add((key: mark, kind: StudioKind.mark, at: beatStart + at));
+          for (final cue in beat.cues) {
+            cues.add((key: cue.key, kind: cue.kind, at: beatStart + cue.at));
+            (keys[cue.kind] ??= {}).add(cue.key);
           }
-          cues.add((
-            key: ScriptKey.end(beat.key),
-            kind: StudioKind.mark,
-            at: beatStart + beat.length,
-          ));
           kinds.addAll(beat.sounds);
-          for (final kind in beat.sounds.values) {
-            (importances[kind.name] ??= {}).add(kind.importance);
-          }
         }
       }
     }
@@ -157,40 +152,14 @@ class StudioTimeline {
                             atFrom: from(StudioSetting.at, mark),
                           ),
                       ],
-                      clips: [
-                        for (final key in [
-                          beat.key,
-                          ...beat.marks.keys,
-                          ScriptKey.end(beat.key),
-                        ])
-                          ...?byKey[key],
-                      ]..sort((a, b) => a.start.compareTo(b.start)),
+                      clips: [for (final cue in beat.cues) ...?byKey[cue.key]]
+                        ..sort((a, b) => a.start.compareTo(b.start)),
                     ),
                 ],
               ),
           ],
         ),
     ];
-    final keys = {
-      StudioKind.stage: {
-        for (final slide in timelineSlides)
-          for (final stage in slide.stages)
-            if (stage.key.isNotEmpty) stage.key,
-      },
-      StudioKind.beat: {
-        for (final slide in timelineSlides)
-          for (final stage in slide.stages)
-            for (final beat in stage.beats) beat.key,
-      },
-      StudioKind.mark: {
-        for (final slide in timelineSlides)
-          for (final stage in slide.stages)
-            for (final beat in stage.beats) ...[
-              for (final mark in beat.marks) mark.key,
-              ScriptKey.end(beat.key),
-            ],
-      },
-    };
     bool reached(StudioKind kind, String key) =>
         (keys[kind] ?? const {}).any((found) => ScriptKey.covers(key, found));
     bool hit(StudioKind kind, String key) =>
@@ -209,7 +178,11 @@ class StudioTimeline {
           ))
             clip,
       ]),
-      List.unmodifiable(studio.library.silentKindsOf(kinds.values)),
+      List.unmodifiable(
+        studio.library.silentKindsOf([
+          for (final kind in kinds.values) kind.name,
+        ]),
+      ),
       List.unmodifiable([
         for (final clip in studio.clips)
           if (clip.sound case PinnedSound(
@@ -217,12 +190,19 @@ class StudioTimeline {
           ) when !studio.library.sounds.containsKey(hash))
             clip,
       ]),
-      List.unmodifiable(
-        [
-          for (final MapEntry(key: name, value: levels) in importances.entries)
-            if (levels.length > 1) name,
-        ]..sort(),
-      ),
+      List.unmodifiable([
+        for (final clip in placed)
+          if ((clip.kind, clip.clip.sound) case (
+            final kind?,
+            PinnedSound(),
+          ) when studio.library.strays(clip.sound, kind.name))
+            clip,
+      ]),
+      List.unmodifiable([
+        for (final clip in placed)
+          if (clip.kind != null && clip.clip.cutProblemIn(clip.sound) != null)
+            clip,
+      ]),
       slides?.toSet(),
     );
   }
@@ -257,10 +237,17 @@ class StudioTimeline {
   /// have: they play nothing until it has it again.
   final List<StudioClip> unknownPins;
 
-  /// The names of the sound kinds that beats declare with more than one
-  /// importance, sorted: a kind is its name ([SoundKind.==]), so each
-  /// pick plays at the importance its own beat gives.
-  final List<String> kindClashes;
+  /// The picks, as placed, pinned to a sound of the library that is in
+  /// another kind's group and not in the group of the kind their cue hits,
+  /// such as after the code changed the beat's kind: they play the old
+  /// kind's sound. A pinned sound in no group, such as one removed from its
+  /// group and kept until a prune, is no stray.
+  final List<PlacedClip> strayPins;
+
+  /// The picks, as placed, whose cut keeps nothing of the sound they play
+  /// ([StudioClip.cutProblemIn]), such as a cut past the end of the
+  /// library sound they are pinned to: they play nothing.
+  final List<PlacedClip> emptyPicks;
 
   final Set<int>? _shown;
 
@@ -307,12 +294,23 @@ class StudioTimeline {
       for (final clip in unreachedClips)
         {"id": clip.id, "key": clip.key, "track": clip.track.name},
     ],
+    "kinds": {
+      for (final MapEntry(key: cue, value: kind) in kinds.entries)
+        cue: {"name": kind.name, "importance": kind.importance.name},
+    },
     "silentKinds": silentKinds,
     "unknownPins": [
       for (final clip in unknownPins)
         {"key": clip.key, "sound": clip.sound.hash},
     ],
-    "kindClashes": kindClashes,
+    "strayPins": [for (final clip in strayPins) _pickJson(clip)],
+    "emptyPicks": [for (final clip in emptyPicks) _pickJson(clip)],
+  };
+
+  static Map<String, Object?> _pickJson(PlacedClip placed) => {
+    "key": placed.key,
+    "sound": placed.sound.hash,
+    "kind": placed.kind?.name,
   };
 
   /// The timeline as text, one line per slide, stage, beat, mark and clip.
@@ -335,8 +333,12 @@ class StudioTimeline {
     for (final clip in unknownPins)
       "studio: the pick at ${clip.key} pins the sound ${clip.sound.hash}, "
           "which the sound library does not have, so it plays nothing",
-    for (final kind in kindClashes)
-      "studio: beats give the sound kind $kind more than one importance",
+    for (final clip in strayPins)
+      "studio: the pick at ${clip.key} pins ${clip.sound.name}, which is no "
+          "sound of the ${clip.kind?.name} group its beat now hits",
+    for (final clip in emptyPicks)
+      "studio: the cut of the pick at ${clip.key} keeps nothing of "
+          "${clip.sound.name}, so it plays nothing",
   ].join("\n");
 
   Iterable<TimelineSlide> get _shownSlides => switch (_shown) {
@@ -352,7 +354,8 @@ class StudioTimeline {
       listEquals(other.unreachedClips, unreachedClips) &&
       listEquals(other.silentKinds, silentKinds) &&
       listEquals(other.unknownPins, unknownPins) &&
-      listEquals(other.kindClashes, kindClashes);
+      listEquals(other.strayPins, strayPins) &&
+      listEquals(other.emptyPicks, emptyPicks);
 
   @override
   int get hashCode => Object.hash(
@@ -361,7 +364,8 @@ class StudioTimeline {
     Object.hashAll(unreachedClips),
     Object.hashAll(silentKinds),
     Object.hashAll(unknownPins),
-    Object.hashAll(kindClashes),
+    Object.hashAll(strayPins),
+    Object.hashAll(emptyPicks),
   );
 }
 

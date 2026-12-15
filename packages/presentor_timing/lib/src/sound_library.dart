@@ -3,7 +3,6 @@ import "dart:convert";
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/durations.dart";
-import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_rows.dart";
@@ -102,12 +101,21 @@ class SoundLibrary {
     return seed >> 16 & 1 == 0 ? size : -size;
   }
 
-  /// The names of [kinds] that have no sounds here, sorted: a kind without
-  /// a group, or with an empty one, plays nothing.
-  List<String> silentKindsOf(Iterable<SoundKind> kinds) => {
-    for (final kind in kinds)
-      if (groupOf(kind.name).isEmpty) kind.name,
+  /// The names of the kinds of [names], by name, that have no sounds here,
+  /// sorted, once each: a kind without a group, or with an empty one,
+  /// plays nothing.
+  List<String> silentKindsOf(Iterable<String> names) => {
+    for (final name in names)
+      if (groupOf(name).isEmpty) name,
   }.toList()..sort();
+
+  /// Whether [sound] strays from the kind [kind]: it is in the group of
+  /// another kind and not in the group of [kind]. A sound in no group, such
+  /// as one removed from its group and kept until a prune, strays from no
+  /// kind.
+  bool strays(StudioSound sound, String kind) =>
+      !groupOf(kind).contains(sound) &&
+      groups.values.any((group) => group.contains(sound));
 
   /// The change that writes this library into an empty library file: every
   /// sound and every group row.

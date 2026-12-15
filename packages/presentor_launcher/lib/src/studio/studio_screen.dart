@@ -1054,7 +1054,7 @@ class _TimelineViewState extends State<_TimelineView> {
   /// its cue with its sound left to the library.
   StudioClip _rowOf(PlacedClip placed) {
     final clip = placed.clip;
-    if (clip.track != ClipTrack.pick) return clip;
+    if (clip.sound is TalkSound) return clip;
     return _studio.layer.clips
             .where((row) => row.track == clip.track && row.id == clip.id)
             .firstOrNull ??

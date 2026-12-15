@@ -451,7 +451,7 @@ void main() {
         reason: "a kind without sounds should play nothing",
       );
       expect(
-        _library().silentKindsOf([for (final cue in cues) cue.kind]),
+        _library().silentKindsOf([for (final cue in cues) cue.kind.name]),
         ["rise", "tick"],
         reason:
             "the kinds without a group or with an empty one should be named",

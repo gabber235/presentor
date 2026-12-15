@@ -54,13 +54,13 @@ class DoctorFinding {
 }
 
 /// Checks the talks folder at [root], with [flutterVersion] the version of
-/// the Flutter on the path (`null` when there is none), and the sound kinds
-/// a play of each talk hits ([playedKinds]), by talk id, or null when the
-/// talks were not played. Reads files only; changes nothing.
+/// the Flutter on the path (`null` when there is none), and what is known
+/// of the sound kinds a play of each talk hits ([kinds]), which waits
+/// until the talks are played. Reads files only; changes nothing.
 List<DoctorFinding> doctorFolder(
   String root, {
   required String? flutterVersion,
-  Map<String, List<SoundKind>>? playedKinds,
+  KindsPlay kinds = const KindsWaiting(),
 }) {
   final findings = <DoctorFinding>[_flutter(root, flutterVersion)];
   final TalksFolder folder;
@@ -95,7 +95,8 @@ List<DoctorFinding> doctorFolder(
     audioLfsFinding(root),
     studioConflictsFinding(folder),
     studioSoundsFinding(folder),
-    soundKindsFinding(folder, playedKinds),
+    soundKindsFinding(folder, kinds),
+    if (kinds case final KindsPlayed played) kindImportanceFinding(played),
   ];
 }
 
@@ -490,7 +491,7 @@ and exits non zero when there is one.
       : doctorFolder(
           root,
           flutterVersion: flutterVersion,
-          playedKinds: await _playedKinds(),
+          kinds: await _playedKinds(),
         );
   for (final finding in findings) {
     final mark = switch (finding.level) {
@@ -583,26 +584,59 @@ DoctorFinding studioSoundsFinding(TalksFolder folder) {
   );
 }
 
-/// The sound kinds a play of each talk hits, by talk id, from one headless
-/// run of every talk (`presentor deck kinds`), or null (after saying why)
-/// when the run fails.
-Future<Map<String, List<SoundKind>>?> _playedKinds() async {
+/// The sound kinds a play of each talk hits, from one headless run of the
+/// timeline of every talk (`presentor deck timeline` without a talk), or
+/// [KindsUnplayed] when the run fails.
+Future<KindsPlay> _playedKinds() async {
   final out = await IOOverrides.runZoned(
-    () => deckRun(DeckRequest.parse(["kinds"])),
+    () => deckRun(DeckRequest.parse(["timeline"])),
     stderr: _Quiet.new,
   );
   if (out == null) {
     exitCode = 0;
-    return null;
+    return const KindsUnplayed();
   }
-  final json =
-      jsonDecode(File(p.join(out.path, "report.json")).readAsStringSync())
-          as Map<String, Object?>;
-  return {
-    for (final MapEntry(key: talk, value: kinds)
-        in (json["talks"]! as Map<String, Object?>).entries)
+  return KindsPlayed.ofTimelines(
+    jsonDecode(File(p.join(out.path, "report.json")).readAsStringSync())
+        as Map<String, Object?>,
+  );
+}
+
+/// What doctor knows of the sound kinds the talks' plays hit
+/// ([soundKindsFinding]).
+sealed class KindsPlay {
+  const KindsPlay();
+}
+
+/// The talks were not played: doctor plays them only once it finds no
+/// other problem, since a play needs a folder that builds.
+final class KindsWaiting extends KindsPlay {
+  /// The talks not played yet.
+  const KindsWaiting();
+}
+
+/// The play of the talks failed.
+final class KindsUnplayed extends KindsPlay {
+  /// The talks that could not be played.
+  const KindsUnplayed();
+}
+
+/// The sound kinds each talk's play hits, a kit's among them, by talk id:
+/// one for each cue that hits a kind, with the importance its beat gives.
+final class KindsPlayed extends KindsPlay {
+  /// The kinds of [talks].
+  const KindsPlayed(this.talks);
+
+  /// The kinds in [json], the report of a timeline of every talk
+  /// (`presentor deck timeline` without a talk): each talk's timeline
+  /// under `talks`, by id, with its kinds under `kinds`
+  /// ([StudioTimeline.kinds]).
+  factory KindsPlayed.ofTimelines(Map<String, Object?> json) => KindsPlayed({
+    for (final MapEntry(key: talk, value: timeline)
+        in (json["talks"]! as Map).cast<String, Map>().entries)
       talk: [
-        for (final kind in (kinds! as List).cast<Map<String, Object?>>())
+        for (final kind
+            in (timeline["kinds"] as Map? ?? const {}).values.cast<Map>())
           SoundKind(
             kind["name"]! as String,
             importance: SoundImportance.values.byName(
@@ -610,26 +644,77 @@ Future<Map<String, List<SoundKind>>?> _playedKinds() async {
             ),
           ),
       ],
-  };
+  });
+
+  /// The kinds each talk's play hits, by talk id.
+  final Map<String, List<SoundKind>> talks;
 }
 
-/// Whether every sound kind a play of a talk hits ([playedKinds], by talk
-/// id, from `presentor deck kinds`, so a kind a kit declares counts too)
-/// has sounds in the folder's library: a kind with no group, or an empty
-/// one, plays nothing. Null [playedKinds] means the talks could not be
-/// played, which is a warning.
-DoctorFinding soundKindsFinding(
-  TalksFolder folder,
-  Map<String, List<SoundKind>>? playedKinds,
-) {
-  const check = "Sound kinds";
-  if (playedKinds == null) {
+/// Whether every sound kind has one importance across the talks of the
+/// folder ([played]): a kind is its name, with one group and one library
+/// for the whole folder, so two importances of one name are a warning
+/// that names each importance with its talks.
+DoctorFinding kindImportanceFinding(KindsPlayed played) {
+  const check = "Kind importance";
+  final given = <String, Map<SoundImportance, Set<String>>>{};
+  for (final MapEntry(key: talk, value: kinds) in played.talks.entries) {
+    for (final kind in kinds) {
+      ((given[kind.name] ??= {})[kind.importance] ??= {}).add(talk);
+    }
+  }
+  final clashes = [
+    for (final MapEntry(key: name, value: importances) in given.entries)
+      if (importances.length > 1) name,
+  ]..sort();
+  if (clashes.isEmpty) {
     return const DoctorFinding(
       check,
-      DoctorLevel.warning,
-      "The talks could not be played to find the sound kinds they hit.",
-      "Run presentor deck kinds to see why.",
+      DoctorLevel.ok,
+      "every sound kind has one importance across the talks",
     );
+  }
+  String talksOf(Set<String> talks) => (talks.toList()..sort()).join(", ");
+  return DoctorFinding(
+    check,
+    DoctorLevel.warning,
+    "These sound kinds are given more than one importance: "
+        "${[
+          for (final name in clashes) "$name (${[for (final MapEntry(key: importance, value: talks) in given[name]!.entries) "${importance.name} in ${talksOf(talks)}"].join("; ")})",
+        ].join(", ")}. "
+        "A kind is its name, so each pick plays at the importance its own "
+        "beat gives.",
+    "Give each kind one importance, best as one constant that every talk "
+        "and kit shares.",
+  );
+}
+
+/// Whether every sound kind a play of a talk hits ([play], by talk id,
+/// from one timeline of every talk, so a kind a kit declares counts too)
+/// has sounds in the folder's library: a kind with no group, or an empty
+/// one, plays nothing. Talks not played yet, since other problems come
+/// first, or that could not be played, are a warning.
+DoctorFinding soundKindsFinding(TalksFolder folder, KindsPlay play) {
+  const check = "Sound kinds";
+  final Map<String, List<SoundKind>> playedKinds;
+  switch (play) {
+    case KindsWaiting():
+      return const DoctorFinding(
+        check,
+        DoctorLevel.warning,
+        "Not checked: the talks are played to find the sound kinds they hit "
+            "only once no other problem is found, so this waits on the "
+            "problems above.",
+        "Fix the problems above, then run presentor doctor again.",
+      );
+    case KindsUnplayed():
+      return const DoctorFinding(
+        check,
+        DoctorLevel.warning,
+        "The talks could not be played to find the sound kinds they hit.",
+        "Run presentor deck timeline to see why.",
+      );
+    case KindsPlayed(:final talks):
+      playedKinds = talks;
   }
   final SoundLibrary library;
   try {
@@ -646,7 +731,9 @@ DoctorFinding soundKindsFinding(
   }
   final silent = <String, Set<String>>{};
   for (final MapEntry(key: talk, value: kinds) in playedKinds.entries) {
-    for (final kind in library.silentKindsOf(kinds)) {
+    for (final kind in library.silentKindsOf([
+      for (final kind in kinds) kind.name,
+    ])) {
       (silent[kind] ??= {}).add(talk);
     }
   }

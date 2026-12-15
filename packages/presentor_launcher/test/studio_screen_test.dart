@@ -520,6 +520,39 @@ void main() {
     );
   });
 
+  testWidgets("a pinned pick's cut past its library sound is refused", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    final studio = await _open(tester, kinds, deck: _kindDeck);
+    const key = "Kinds/hit/swoosh";
+    studio.pin(key, kinds.whooshes.first);
+    await tester.pumpAndSettle();
+    kinds.follow();
+    await tester.pump();
+    final pinned = kinds.read().clips.singleWhere(
+      (clip) => clip.track == ClipTrack.pick,
+    );
+
+    studio.setClip(pinned.copyWith(cutIn: () => 10.seconds));
+    await tester.pumpAndSettle();
+    kinds.follow();
+    await tester.pump();
+    expect(
+      studio.error,
+      contains("keeps nothing"),
+      reason: "the studio should say the cut keeps nothing of the sound",
+    );
+    expect(
+      kinds.read().clips.singleWhere((clip) => clip.track == ClipTrack.pick),
+      pinned,
+      reason: "a cut past the pinned sound should not be written",
+    );
+  });
+
   testWidgets("S opens and closes studio mode", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));

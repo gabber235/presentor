@@ -56,19 +56,37 @@ Future<void> runDeckRequest(
   Map<String, Deck> decks,
   DeckRequest request,
 ) async {
-  if (request.command.playsEveryTalk) {
+  final library = switch (request.libraryFile) {
+    final path? => StudioStore.read(
+      path,
+      (store) => store.library,
+      schema: StudioSchema.library,
+    ),
+    null => SoundLibrary.none,
+  };
+  StudioLayer studioOf(String? file) =>
+      (file == null
+              ? StudioLayer.none
+              : StudioStore.read(file, (store) => store.layer))
+          .withLibrary(library);
+  if (request.deck == null && request.command.playsEveryTalk) {
     final out = Directory(request.out!)..createSync(recursive: true);
-    final talks = {
+    final timelines = {
       for (final MapEntry(key: id, value: deck) in decks.entries)
-        id: _kindsOf(deck),
+        id: StudioTimeline.filmed(
+          deck.withStudio(studioOf(request.studioFiles?[id])),
+        ),
     };
     File("${out.path}/report.txt").writeAsStringSync(
-      "${[
-        for (final MapEntry(key: id, value: kinds) in talks.entries) "$id: ${kinds.isEmpty ? "no sound kinds" : [for (final kind in kinds) "${kind["name"]} (${kind["importance"]})"].join(", ")}",
-      ].join("\n")}\n",
+      "${[for (final MapEntry(key: id, value: timeline) in timelines.entries) "$id\n${timeline.text}"].join("\n\n")}\n",
     );
     File("${out.path}/report.json").writeAsStringSync(
-      const JsonEncoder.withIndent("  ").convert({"talks": talks}),
+      const JsonEncoder.withIndent("  ").convert({
+        "talks": {
+          for (final MapEntry(key: id, value: timeline) in timelines.entries)
+            id: timeline.json,
+        },
+      }),
     );
     return;
   }
@@ -78,23 +96,9 @@ Future<void> runDeckRequest(
         'No deck "${request.deck}"; known decks: ${decks.keys.join(", ")}',
       ));
   final out = Directory(request.out!)..createSync(recursive: true);
-  final file = request.studioFile;
-  final library = switch (request.libraryFile) {
-    final path? => StudioStore.read(
-      path,
-      (store) => store.library,
-      schema: StudioSchema.library,
-    ),
-    null => SoundLibrary.none,
-  };
-  final studio =
-      (file == null
-              ? StudioLayer.none
-              : StudioStore.read(file, (store) => store.layer))
-          .withLibrary(library);
   final report = await _DeckTool(
     tester,
-    deck.withStudio(studio),
+    deck.withStudio(studioOf(request.studioFile)),
     request,
     out,
   ).run();
@@ -102,20 +106,6 @@ Future<void> runDeckRequest(
   File(
     "${out.path}/report.json",
   ).writeAsStringSync(const JsonEncoder.withIndent("  ").convert(report.json));
-}
-
-/// The sound kinds a play of [deck] hits ([StudioTimeline.kinds]), by
-/// name with the importance a beat gives each, sorted, once per name and
-/// importance.
-List<Map<String, String>> _kindsOf(Deck deck) {
-  final kinds = {
-    for (final kind in StudioTimeline.filmed(deck).kinds.values)
-      (kind.name, kind.importance.name),
-  }.toList()..sort((a, b) => "${a.$1} ${a.$2}".compareTo("${b.$1} ${b.$2}"));
-  return [
-    for (final (name, importance) in kinds)
-      {"name": name, "importance": importance},
-  ];
 }
 
 /// A deck made of whatever a sketch file declares as its `sketch`: a [Deck],
@@ -188,9 +178,6 @@ class _DeckTool {
       DeckCommand.handout => await _handout(),
       DeckCommand.timeline => _timeline(),
       DeckCommand.film => await _filmLoop(),
-      DeckCommand.kinds => throw StateError(
-        "deck kinds plays every talk at once, in runDeckRequest",
-      ),
     };
     return _withUnreached(report);
   }
@@ -207,8 +194,7 @@ class _DeckTool {
     DeckCommand.script ||
     DeckCommand.handout ||
     DeckCommand.timeline ||
-    DeckCommand.film ||
-    DeckCommand.kinds => false,
+    DeckCommand.film => false,
   };
 
   void _noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);

@@ -378,28 +378,55 @@ extension StudioLayerPins on StudioLayer {
   /// sound by its hash ([PinnedSound]), and the talk takes no copy of its
   /// row or audio. Where [sound] is null, it leaves the pick to the
   /// library again ([AutoSound]), removing a pick row that then changes
-  /// nothing ([StudioClip.isPlain]).
+  /// nothing ([StudioClip.isPlain]) and that no other row would stand in
+  /// for.
   ///
-  /// Throws a [FormatException] when [sound] is not in the group of [kind].
+  /// The row it starts from is the one that plays at [key]
+  /// ([PickRows.pickRowOf]): where only a row that covers it does, such as
+  /// the row of a loop's beat for one of its rounds, the round gets a row
+  /// of its own with that row's offset, gain, cut and mute, so pinning or
+  /// unpinning one round changes only its sound.
+  ///
+  /// Throws a [FormatException] when [sound] is not in the group of
+  /// [kind], or when the pick's cut keeps nothing of it
+  /// ([StudioClip.cutProblemIn]).
   StudioChange pinning(String key, String kind, StudioSound? sound) {
-    final row = clips
-        .where((clip) => clip.track == ClipTrack.pick && clip.id == key)
-        .firstOrNull;
+    final row = clips.pickRowOf(key);
     if (sound == null) {
       if (row == null || row.sound is AutoSound) return StudioChange.nothing;
-      final unpinned = row.withValues(const {}, sound: const AutoSound());
-      return StudioChange([
-        RowEdit.clip(key, unpinned.isPlain ? null : unpinned),
-      ]);
+      final unpinned = row.withValues({
+        ClipField.key: key,
+      }, sound: const AutoSound());
+      final removes = unpinned.isPlain && clips.coveringPickRowOf(key) == null;
+      return StudioChange([RowEdit.clip(key, removes ? null : unpinned)]);
     }
     if (!library.groupOf(kind).contains(sound)) {
       throw FormatException("${sound.name} is no sound of the $kind group");
     }
     final pin = PinnedSound(sound.hash);
     final pinned =
-        row?.withValues(const {}, sound: pin) ??
+        row?.withValues({ClipField.key: key}, sound: pin) ??
         StudioClip(track: ClipTrack.pick, key: key, sound: pin);
+    if (pinned.cutProblemIn(sound) case final problem?) {
+      throw FormatException(problem);
+    }
     return StudioChange([RowEdit.clip(key, pinned)]);
+  }
+
+  /// Throws a [FormatException] when [clip], a pick pinned to a sound of
+  /// the library, cuts it past its end or keeps nothing of it
+  /// ([StudioClip.cutProblemIn]): the check of a pick's cut, made where the
+  /// library is known, as a clip of a talk sound is checked when it is
+  /// made.
+  void checkPickCut(StudioClip clip) {
+    final pinned = switch (clip.sound) {
+      PinnedSound(:final hash) => library.sounds[hash],
+      _ => null,
+    };
+    if (pinned == null) return;
+    if (clip.cutProblemIn(pinned) case final problem?) {
+      throw FormatException(problem);
+    }
   }
 }
 
