@@ -34,19 +34,22 @@ SoundLibrary _library() => SoundLibrary(
   },
 );
 
-StudioRows _rowsOf(List<StudioClip> clips) => StudioRows.empty
-    .apply(
-      StudioChange([for (final clip in clips) RowEdit.clip(clip.id, clip)]),
-    )
-    .rows;
+extension on List<StudioClip> {
+  /// The rows of a studio file that holds these clips.
+  StudioRows get rows => StudioRows.empty
+      .apply(
+        StudioChange([for (final clip in this) RowEdit.clip(clip.id, clip)]),
+      )
+      .rows;
 
-StudioLayer _layerOf(List<StudioClip> clips) =>
-    _rowsOf(clips).layer.withLibrary(_library());
+  /// The layer of these clips, with the test library.
+  StudioLayer get layer => rows.layer.withLibrary(_library());
+}
 
 extension on StudioLayer {
   /// The layer after the change [change] makes of it.
   StudioLayer applied(StudioChange Function(StudioLayer layer) change) =>
-      _rowsOf(clips).apply(change(this)).rows.layer;
+      clips.rows.apply(change(this)).rows.layer;
 }
 
 StudioCue _cue(String key, Duration at) => (
@@ -242,9 +245,9 @@ void main() {
     final kinds = {"L/b#1/drop": _whoosh, "L/b#2/drop": _whoosh};
 
     test("pinning one round keeps the covering row's gain and offset", () {
-      final after = _layerOf(
-        [covering],
-      ).applied((layer) => layer.pinning("L/b#2/drop", "whoosh", _whooshes[1]));
+      final after = [covering].layer.applied(
+        (layer) => layer.pinning("L/b#2/drop", "whoosh", _whooshes[1]),
+      );
       final round = after.clips.where((clip) => clip.id == "L/b#2/drop");
       expect(
         round.single.sound,
@@ -275,7 +278,7 @@ void main() {
     });
 
     test("unpinning one round of a covering pin frees only that round", () {
-      final layer = _layerOf([covering]);
+      final layer = [covering].layer;
       final change = layer.pinning("L/b#2/drop", "whoosh", null);
       expect(
         change.isEmpty,
@@ -313,10 +316,10 @@ void main() {
         offset: Duration.zero,
         gain: 0,
       );
-      final after = _layerOf([
+      final after = [
         covering,
         own,
-      ]).applied((layer) => layer.pinning("L/b#2/drop", "whoosh", null));
+      ].layer.applied((layer) => layer.pinning("L/b#2/drop", "whoosh", null));
       expect(
         after.clips.where((clip) => clip.id == "L/b#2/drop").single.sound,
         const AutoSound(),
@@ -329,7 +332,7 @@ void main() {
     test("unpinning a round that plays the library's pick changes nothing", () {
       final free = covering.copyWith(sound: const AutoSound());
       expect(
-        _layerOf([free]).pinning("L/b#2/drop", "whoosh", null).isEmpty,
+        [free].layer.pinning("L/b#2/drop", "whoosh", null).isEmpty,
         isTrue,
         reason: "a round the library picks for has nothing to unpin",
       );

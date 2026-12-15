@@ -1049,18 +1049,6 @@ class _TimelineViewState extends State<_TimelineView> {
     _studio.pin(placed.key, chosen.sound);
   }
 
-  /// The row of the studio file [placed] plays: a pick its code declares
-  /// has none until a nudge writes one, which [placed] already is, keyed by
-  /// its cue with its sound left to the library.
-  StudioClip _rowOf(PlacedClip placed) {
-    final clip = placed.clip;
-    if (clip.sound is TalkSound) return clip;
-    return _studio.layer.clips
-            .where((row) => row.track == clip.track && row.id == clip.id)
-            .firstOrNull ??
-        clip;
-  }
-
   Widget _clipBlock(PlacedClip placed, _Track track) {
     final clip = placed.clip;
     final selected = _studio.selected == SelectedClip(clip.id);
@@ -1076,9 +1064,8 @@ class _TimelineViewState extends State<_TimelineView> {
       onMenu: placed.kind == null
           ? null
           : (at) => unawaited(_pickMenu(placed, at)),
-      onEnd: (dx) => _studio.setClip(
-        _rowOf(placed).copyWith(offset: clip.offset + _span(dx)),
-      ),
+      onEnd: (dx) =>
+          _studio.setClip(clip.copyWith(offset: clip.offset + _span(dx))),
       builder: (width) => switch (track) {
         _Track.voice => _VoiceBody(
           clip: clip,
