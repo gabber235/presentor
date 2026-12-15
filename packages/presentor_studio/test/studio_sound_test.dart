@@ -85,6 +85,38 @@ void main() {
     );
   });
 
+  test("a mono sound measures as loud as its stereo copy, as both sides", () {
+    final tone = [
+      for (var i = 0; i < 48000; i++) (sin(i / 10) * 12000).round(),
+    ];
+    final mono = File("${folder.path}/mono.wav")
+      ..writeAsBytesSync(wavOf(tone, rate: 48000));
+    final stereo = File("${folder.path}/stereo.wav")
+      ..writeAsBytesSync(
+        wavOf(
+          [
+            for (final sample in tone) ...[sample, sample],
+          ],
+          rate: 48000,
+          channels: 2,
+        ),
+      );
+    final monoSound = mono.measuredWav(name: "mono");
+    final stereoSound = stereo.measuredWav(name: "stereo");
+    expect(
+      monoSound.loudness,
+      closeTo(stereoSound.loudness!, 0.01),
+      reason:
+          "a mono sound plays on both sides at unity, so BS.1770 should sum "
+          "it as two channels, as loud as the stereo file of it",
+    );
+    expect(
+      monoSound.peak,
+      closeTo(stereoSound.peak!, 1e-9),
+      reason: "the peak of a side is the same for both",
+    );
+  });
+
   test("a file that is no WAV is refused", () {
     final file = File("${folder.path}/x.wav")..writeAsStringSync("nope");
     expect(

@@ -88,7 +88,7 @@ void main() {
   );
 
   /// A library at `sounds/` in [folder]: a pop of a 1000 Hz tone and an
-  /// impact of a 400 Hz one, each a 5 ms burst near full scale over a quiet
+  /// impact of a 400 Hz one, each a 2.5 ms burst near full scale over a quiet
   /// bed of 400 ms, so each is quiet but peaks near 0 dBFS.
   List<StudioSound> library() {
     final sounds = Directory("${folder.path}/sounds/audio")
@@ -103,7 +103,7 @@ void main() {
           wavOf([
             for (var index = 0; index < 19200; index++)
               (sin(2 * pi * hertz * index / 48000) *
-                      (index < 240 ? 0.9 : 0.01) *
+                      (index < 120 ? 0.9 : 0.01) *
                       32767)
                   .round(),
           ], rate: 48000),
