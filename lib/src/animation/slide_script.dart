@@ -58,6 +58,17 @@ class ScriptBeat {
   /// ([ScriptKey.end]).
   final Map<String, SoundKind> sounds;
 
+  /// The cues the beat sends ([StudioCue]): its start, each of its marks
+  /// and its end ([ScriptKey.end]), each with the time it comes from the
+  /// beat's start, in that order. The one list of what a beat cues, for
+  /// the animator's live cues and the timeline's.
+  List<StudioCue> get cues => [
+    (key: key, kind: StudioKind.beat, at: Duration.zero),
+    for (final MapEntry(key: mark, value: at) in marks.entries)
+      (key: mark, kind: StudioKind.mark, at: at),
+    (key: ScriptKey.end(key), kind: StudioKind.mark, at: length),
+  ];
+
   /// How long after the press that started its stage the beat ended.
   Duration get end => start + length;
 

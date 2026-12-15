@@ -187,6 +187,120 @@ void main() {
     );
   });
 
+  test("one kind twice at a moment is one sound; two importances are "
+      "refused by name", () {
+    final pop = [
+      for (final _ in [1, 2]) SoundKind(["p", "o", "p"].join()),
+    ];
+    final beat = Beat(
+      "land",
+      400.ms,
+      (time) => _height(0.0, time),
+      sounds: pop,
+    );
+    expect(
+      beat.sounds.length,
+      2,
+      reason: "the same kind given twice, built at run time, should be taken",
+    );
+    expect(
+      () => Beat(
+        "land",
+        400.ms,
+        (time) => _height(0.0, time),
+        sounds: const [
+          _Sounds.pop,
+          SoundKind("pop", importance: SoundImportance.high),
+        ],
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) => "${error.message}",
+          "message",
+          allOf(contains("normal"), contains("high")),
+        ),
+      ),
+      reason: "one kind at two importances should be refused naming both",
+    );
+  });
+
+  test("a beat's cues are its start, its marks and its end", () {
+    final beat = Playthrough(const [_Launch()]).steps(0).first.beats[1];
+    expect(
+      [for (final cue in beat.cues) (cue.key, cue.kind, cue.at)],
+      [
+        ("Launch/intro/land", StudioKind.beat, Duration.zero),
+        ("Launch/intro/land@touch", StudioKind.mark, 100.ms),
+        ("Launch/intro/land@end", StudioKind.mark, 400.ms),
+      ],
+      reason:
+          "a beat should cue its start, each mark and its end, from its "
+          "start",
+    );
+  });
+
+  test("the timeline JSON carries each cue's kind with its importance", () {
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Launch()]),
+      studio: StudioLayer.none.withLibrary(_library()),
+    );
+    expect(timeline.json["kinds"], {
+      "Launch/intro/rise": {"name": "whoosh", "importance": "low"},
+      "Launch/intro/land@touch": {"name": "pop", "importance": "normal"},
+      "Launch/intro/land@end": {"name": "impact", "importance": "high"},
+      "Launch/intro/settle@end": {"name": "impact", "importance": "high"},
+    }, reason: "a reader of the timeline should find each cue's kind by key");
+  });
+
+  test("a pin of another kind's sound and a cut that keeps nothing are "
+      "named", () {
+    final stray = StudioClip(
+      track: ClipTrack.pick,
+      key: "Launch/intro/rise",
+      sound: PinnedSound(_hashOf("pop_a")),
+    );
+    final empty = StudioClip(
+      track: ClipTrack.pick,
+      key: "Launch/intro/land@touch",
+      sound: PinnedSound(_hashOf("pop_a")),
+      cutIn: 500.ms,
+    );
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Launch()]),
+      studio: StudioLayer(Overrides.none, [stray, empty], library: _library()),
+    );
+    expect(
+      [for (final clip in timeline.strayPins) clip.key],
+      ["Launch/intro/rise"],
+      reason: "a whoosh beat pinned to a pop should be named",
+    );
+    expect(
+      [for (final clip in timeline.emptyPicks) clip.key],
+      ["Launch/intro/land@touch"],
+      reason: "a pick cut past its 300 ms sound should be named",
+    );
+    expect(
+      [timeline.json["strayPins"], timeline.json["emptyPicks"]],
+      [
+        [
+          {
+            "key": "Launch/intro/rise",
+            "sound": _hashOf("pop_a"),
+            "kind": "whoosh",
+          },
+        ],
+        [
+          {
+            "key": "Launch/intro/land@touch",
+            "sound": _hashOf("pop_a"),
+            "kind": "pop",
+          },
+        ],
+      ],
+      reason: "studio check should read both",
+    );
+  });
+
   test("a beat with several sounds plays each at its hit", () {
     final timeline = StudioTimeline.of(
       Playthrough(const [_Launch()]),
@@ -288,15 +402,20 @@ void main() {
     ], reason: "studio check should read the missing pins");
   });
 
-  test("a kind given two importances is named", () {
+  test("a kind given two importances keeps each in the timeline", () {
     final timeline = StudioTimeline.of(
       Playthrough(const [_Clash()]),
       studio: StudioLayer.none.withLibrary(_library()),
     );
     expect(
-      [timeline.kindClashes, timeline.json["kindClashes"]],
-      everyElement(["whoosh"]),
-      reason: "a kind declared low and high should be named in a warning",
+      timeline.json["kinds"],
+      {
+        "Clash/intro/a": {"name": "whoosh", "importance": "low"},
+        "Clash/intro/b": {"name": "whoosh", "importance": "high"},
+      },
+      reason:
+          "the timeline should carry both importances, which doctor compares "
+          "across the folder",
     );
     expect(
       [for (final clip in timeline.clips) clip.level],

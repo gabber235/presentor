@@ -382,10 +382,19 @@ class StudioController extends ChangeNotifier {
 
   /// Writes [clip] in place of the clip of its id: only the fields it
   /// changes, onto the clip the file holds, so what another process
-  /// changed in the others stays.
+  /// changed in the others stays. A pick whose cut keeps nothing of the
+  /// library sound it is pinned to ([StudioLayerPins.checkPickCut]) is said
+  /// as the error and not written.
   void setClip(StudioClip clip) {
     final before = _clip(clip.id);
     if (before == clip) return;
+    try {
+      _layer.checkPickCut(clip);
+    } on FormatException catch (error) {
+      _error = error.message;
+      _notify();
+      return;
+    }
     if (before == null) {
       _edit(StudioChange([RowEdit.clip(clip.id, clip)]));
       return;

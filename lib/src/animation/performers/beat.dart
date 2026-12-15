@@ -103,13 +103,20 @@ class Beat extends Choreographer {
               "${marks.isEmpty ? "none" : marks.keys.join(", ")}",
         );
       }
-      final other = hits.putIfAbsent(sound.keyIn(name), () => sound.kind);
-      if (identical(other, sound.kind)) continue;
+      final at = sound.keyIn(name);
+      final other = hits.putIfAbsent(at, () => sound.kind);
+      if (other == sound.kind && other.importance == sound.kind.importance) {
+        continue;
+      }
       throw ArgumentError.value(
         sound.kind.name,
         "sounds",
-        'The beat "$name" hits both ${other.name} and ${sound.kind.name} at '
-            "${sound.keyIn(name)}; give each moment one sound",
+        other == sound.kind
+            ? 'The beat "$name" hits ${other.name} at $at as both '
+                  "${other.importance.name} and ${sound.kind.importance.name}; "
+                  "give the kind one importance"
+            : 'The beat "$name" hits both ${other.name} and '
+                  "${sound.kind.name} at $at; give each moment one sound",
       );
     }
     if (length <= Duration.zero) {

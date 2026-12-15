@@ -363,20 +363,17 @@ class Animator {
     final start =
         animatorTime.steady(animatorTime.nextStart) -
         _timeAt(stage.pressFrame ?? 0);
-    stage.beats.add(
-      ScriptBeat(
-        key: key,
-        start: start,
-        length: length,
-        marks: marks,
-        sounds: sounds,
-      ),
+    final beat = ScriptBeat(
+      key: key,
+      start: start,
+      length: length,
+      marks: marks,
+      sounds: sounds,
     );
-    _cue(_world, key, StudioKind.beat);
-    for (final MapEntry(key: mark, value: at) in marks.entries) {
-      _cue(_world, mark, StudioKind.mark, after: at);
+    stage.beats.add(beat);
+    for (final cue in beat.cues) {
+      _cue(_world, cue.key, cue.kind, after: cue.at);
     }
-    _cue(_world, ScriptKey.end(key), StudioKind.mark, after: length);
   }
 
   /// How long the [Overrides] in [signals] holds [stage], or `null` without a

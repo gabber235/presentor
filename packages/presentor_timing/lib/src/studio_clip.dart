@@ -123,6 +123,53 @@ enum ClipTrack {
     bool Function(StudioKind kind, String key) reached,
   ) => kinds.any((kind) => reached(kind, key));
 
+  /// The sound a clip on this track plays when its sound column holds
+  /// [hash], the one parser of that column: on the pick the library's,
+  /// pinned by [hash] ([PinnedSound]) or left to the library where it is
+  /// null ([AutoSound]); on any other track the sound of [talk], the
+  /// talk's sounds, by [hash]. [clip] names the clip in a refusal.
+  ///
+  /// Throws a [FormatException] when a clip off the pick names no sound
+  /// of [talk].
+  ClipSound soundOf(
+    String? hash,
+    Map<String, StudioSound> talk, {
+    String clip = "",
+  }) {
+    if (this == pick) {
+      return hash == null ? const AutoSound() : PinnedSound(hash);
+    }
+    final named = clip.isEmpty ? "A $name clip" : "The $name clip $clip";
+    if (hash == null) {
+      throw FormatException(
+        "$named plays no sound; only a pick leaves its sound to the library",
+      );
+    }
+    return TalkSound(
+      talk[hash] ??
+          (throw FormatException(
+            "$named plays the sound $hash, which the talk does not hold",
+          )),
+    );
+  }
+
+  /// The sound [text] names for a clip on this track, as people write it:
+  /// a sound of [talk], the talk's sounds, by its hash or name
+  /// ([StudioSounds.named]).
+  ///
+  /// Throws a [FormatException] on the pick, whose sound only a pin sets
+  /// ([StudioLayerPins.pinning]), and for a sound [talk] does not have.
+  ClipSound soundNamed(String text, Map<String, StudioSound> talk) {
+    if (this == pick) {
+      throw const FormatException(
+        "A pick's sound is set only by a pin: pin it with presentor studio "
+        "pin <talk> <key> <sound>, or leave it to the library with "
+        "presentor studio unpin <talk> <key>",
+      );
+    }
+    return TalkSound(talk.named(text));
+  }
+
   /// What a clip on this track plays with, as people read it, such as
   /// `stage or beat`.
   String get keysWord => [for (final kind in kinds) kind.name].join(" or ");
@@ -527,22 +574,12 @@ class StudioClip {
     if (!gain.isFinite) {
       throw FormatException("The clip $id has no gain: $gain");
     }
-    final ClipSound(:hash) = sound;
     if (sound case TalkSound(:final sound)) {
-      if (cutOut case final out? when out > sound.length) {
-        throw FormatException(
-          "The clip $id cuts its sound at ${out.inMilliseconds}ms, past its "
-          "end at ${sound.length.inMilliseconds}ms",
-        );
+      if (cutProblemIn(sound) case final problem?) {
+        throw FormatException(problem);
       }
-      final (from, to) = (fromIn(sound), toIn(sound));
-      if (!from.isNegative && from < to) return;
-      throw FormatException(
-        "The clip $id keeps nothing of its sound: it plays from "
-        "${from.inMilliseconds}ms to ${to.inMilliseconds}ms",
-      );
+      return;
     }
-    if (hash == null && cutIn == null && cutOut == null) return;
     if (cutIn case final cutIn? when cutOut != null && cutIn >= cutOut!) {
       throw FormatException(
         "The clip $id keeps nothing of its sound: it plays from "
@@ -562,26 +599,14 @@ class StudioClip {
     Map<String, StudioSound> sounds,
   ) {
     final values = StudioTable.clips.valuesOf(row);
-    final hash = values[ClipField.sound] as String?;
-    if (ClipTrack.named("${values[ClipField.track]}") == ClipTrack.pick) {
-      return StudioClip.of(
-        values,
-        hash == null ? const AutoSound() : PinnedSound(hash),
-      );
-    }
-    if (hash == null) {
-      throw FormatException(
-        "The ${values[ClipField.track]} clip ${values[ClipField.id]} plays "
-        "no sound; only a pick leaves its sound to the library",
-      );
-    }
-    final sound =
-        sounds[hash] ??
-        (throw FormatException(
-          "The clip ${values[ClipField.id]} plays the sound $hash, which the "
-          "talk does not hold",
-        ));
-    return StudioClip.of(values, TalkSound(sound));
+    return StudioClip.of(
+      values,
+      ClipTrack.parse("${values[ClipField.track]}").soundOf(
+        values[ClipField.sound] as String?,
+        sounds,
+        clip: "${values[ClipField.id] ?? values[ClipField.key]}",
+      ),
+    );
   }
 
   static final _badId = RegExp(r"[\s/]");
@@ -626,15 +651,34 @@ class StudioClip {
   bool get muted => values[ClipField.muted]! as bool;
 
   /// Where in [played] it starts playing: [cutIn], or where [played]
-  /// starts sounding on a trimmed track, or its start.
-  Duration fromIn(StudioSound played) =>
-      cutIn ?? (track.trimmed ? played.start : Duration.zero);
+  /// starts sounding on a trimmed track, or its start; never past its end.
+  Duration fromIn(StudioSound played) {
+    final from = cutIn ?? (track.trimmed ? played.start : Duration.zero);
+    return from > played.length ? played.length : from;
+  }
 
   /// Where in [played] it stops playing: [cutOut], or where [played] stops
   /// sounding on a trimmed track, or its end; never past its end.
   Duration toIn(StudioSound played) {
     final to = cutOut ?? (track.trimmed ? played.end : played.length);
     return to > played.length ? played.length : to;
+  }
+
+  /// What is wrong with its cut of [played], or null when it keeps some of
+  /// it: a cut out past its end, or a cut that keeps nothing of it. A
+  /// clip's own sound is checked as it is made; a pick's is the library's,
+  /// checked where the library is known ([StudioLayerPins.checkPickCut],
+  /// [StudioLayerPins.pinning]).
+  String? cutProblemIn(StudioSound played) {
+    if (cutOut case final out? when out > played.length) {
+      return "The clip $id cuts its sound ${played.name} at "
+          "${out.inMilliseconds}ms, past its end at "
+          "${played.length.inMilliseconds}ms";
+    }
+    final (from, to) = (fromIn(played), toIn(played));
+    if (!from.isNegative && from < to) return null;
+    return "The clip $id keeps nothing of its sound ${played.name}: it plays "
+        "from ${(cutIn ?? from).inMilliseconds}ms to ${to.inMilliseconds}ms";
   }
 
   /// When it ends from the start of its key, playing [played].
@@ -682,8 +726,8 @@ class StudioClip {
       !muted;
 
   /// This clip with [field] read from [text], as people write it ([show]);
-  /// a sound is one of [sounds], by its hash or name: the talk's, or for a
-  /// pick the library's, where `auto` leaves it to the library.
+  /// a sound is one of [sounds], the talk's, by its hash or name
+  /// ([ClipTrack.soundNamed]): a pick's sound only a pin sets.
   ///
   /// Throws a [FormatException] saying how to write it when [text] does not
   /// read as a value of [field], or the clip it makes is no clip.
@@ -692,15 +736,9 @@ class StudioClip {
     String text, {
     required Map<String, StudioSound> sounds,
   }) => switch (field) {
-    ClipField.sound when track == ClipTrack.pick => withValues(
-      const {},
-      sound: text == StudioTable.auto
-          ? const AutoSound()
-          : PinnedSound(sounds.named(text).hash),
-    ),
     ClipField.sound => withValues(
       const {},
-      sound: TalkSound(sounds.named(text)),
+      sound: track.soundNamed(text, sounds),
     ),
     _ => withValues({field: StudioTable.clips.parse(field, text)}),
   };
@@ -910,7 +948,7 @@ class AudioFolders {
   /// The path of the audio [placed] is made from: its sound's file in the
   /// library for a pick, in the talk for every other clip.
   String sourceOf(PlacedClip placed) =>
-      "${placed.clip.track == ClipTrack.pick ? library : talk}/"
+      "${placed.clip.sound is TalkSound ? talk : library}/"
       "${placed.sound.file}";
 
   /// The path of the audio [placed] plays: its [sourceOf], or for a pick
@@ -1114,28 +1152,21 @@ List<PlacedClip> placeClips(
 }) {
   final playing = [
     for (final clip in clips)
-      if (!clip.muted && clip.track != ClipTrack.pick) clip,
-  ];
-  final picks = [
-    for (final clip in clips)
-      if (clip.track == ClipTrack.pick) clip,
+      if (clip.sound case TalkSound(:final sound) when !clip.muted)
+        (clip: clip, sound: sound),
   ];
   final ordered = [...cues]..sort((a, b) => a.at.compareTo(b.at));
   final last = <String, ({String hash, Duration at})>{};
   final all = <PlacedClip>[];
   for (final cue in ordered) {
-    for (final clip in playing) {
+    for (final (:clip, :sound) in playing) {
       if (!clip.track.kinds.contains(cue.kind)) continue;
       if (!ScriptKey.covers(clip.key, cue.key)) continue;
-      if (clip.sound case TalkSound(:final sound)) {
-        all.add(PlacedClip(clip, sound, cue.key, cue.at));
-      }
+      all.add(PlacedClip(clip, sound, cue.key, cue.at));
     }
     final kind = kinds[cue.key];
     if (kind == null) continue;
-    final row =
-        picks.where((clip) => clip.key == cue.key).firstOrNull ??
-        picks.where((clip) => ScriptKey.covers(clip.key, cue.key)).firstOrNull;
+    final row = clips.pickRowOf(cue.key);
     if (row?.muted ?? false) continue;
     final before = last[kind.name];
     final sound = switch (row?.sound) {
@@ -1185,6 +1216,30 @@ List<PlacedClip> placeClips(
           null => clip,
         },
   ];
+}
+
+/// Finding the row of the pick track that changes a cue's pick.
+extension PickRows on Iterable<StudioClip> {
+  /// The row of the pick track that changes the pick of the cue of [key]:
+  /// the row of [key] itself, or else one whose key covers it
+  /// ([ScriptKey.covers]), such as the row of a key without its rounds for
+  /// every round of a loop. The one lookup of [placeClips] and a pin
+  /// ([StudioLayerPins.pinning]); null when no row changes it.
+  StudioClip? pickRowOf(String key) =>
+      where(
+        (clip) => clip.track == ClipTrack.pick && clip.key == key,
+      ).firstOrNull ??
+      coveringPickRowOf(key);
+
+  /// The row of the pick track whose key covers [key] without being it:
+  /// what changes the pick of the cue of [key] once a row of [key] itself
+  /// is gone.
+  StudioClip? coveringPickRowOf(String key) => where(
+    (clip) =>
+        clip.track == ClipTrack.pick &&
+        clip.key != key &&
+        ScriptKey.covers(clip.key, key),
+  ).firstOrNull;
 }
 
 /// An id for a clip of the sound called [name] that none of [taken] has:

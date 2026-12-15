@@ -60,7 +60,8 @@ enum DeckCommand {
   /// comes from, as `presentor studio show` prints it.
   timeline(
     "every stage, beat and mark with its start, length and hold, and "
-    "whether each comes from the code or the studio",
+    "whether each comes from the code or the studio; without a talk, the "
+    "timeline of every talk in one run",
     {DeckOption.slide, DeckOption.hold},
   ),
 
@@ -69,20 +70,14 @@ enum DeckCommand {
     "one loop of the talk as its autoplay plays it, every frame piped to "
     "ffmpeg into an mp4 (default 60 fps)",
     {DeckOption.theme, DeckOption.fps, DeckOption.output},
-  ),
-
-  /// Plays every talk of the folder in one run and lists the sound kinds
-  /// each play hits, as `presentor doctor` checks them; it takes no talk.
-  kinds(
-    "the sound kinds every talk's play hits, with their importance, in one "
-    "run for every talk",
-    {},
   );
 
   const DeckCommand(this.summary, this.options);
 
-  /// Whether the command plays every talk at once, so it takes no talk.
-  bool get playsEveryTalk => this == kinds;
+  /// Whether the command, given no talk, plays every talk of the folder
+  /// in one run: the timeline, from which `presentor doctor` reads the
+  /// sound kinds of every talk.
+  bool get playsEveryTalk => this == timeline;
 
   /// One line on what the command does, for `deck help`.
   final String summary;
@@ -186,6 +181,7 @@ enum DeckOption {
 String deckUsage() {
   final buffer = StringBuffer()
     ..writeln("presentor deck <command> <talk> [options]")
+    ..writeln("presentor deck timeline [options]   (every talk)")
     ..writeln("presentor deck <command> --sketch <file.dart> [options]")
     ..writeln()
     ..writeln("Commands");
@@ -250,6 +246,7 @@ class DeckRequest {
     this.output,
     this.rehearsals,
     this.studioFile,
+    this.studioFiles,
     this.libraryFile,
   });
 
@@ -493,6 +490,7 @@ class DeckRequest {
     output: json["output"] as String?,
     rehearsals: json["rehearsals"] as String?,
     studioFile: json["studioFile"] as String?,
+    studioFiles: (json["studioFiles"] as Map?)?.cast<String, String>(),
     libraryFile: json["libraryFile"] as String?,
   );
 
@@ -569,6 +567,11 @@ class DeckRequest {
   /// not part of the [question] a resumed run is checked against.
   final String? studioFile;
 
+  /// The path of each talk's studio file, by talk id, for a run of every
+  /// talk ([DeckCommand.playsEveryTalk]), which has no one [studioFile].
+  /// Set by the command line front.
+  final Map<String, String>? studioFiles;
+
   /// The path of the talks folder's sound library, whose groups the sound
   /// kinds of the deck pick from (`sounds/library.db`), read by the Flutter
   /// side itself when it is there. Set by the command line front.
@@ -583,6 +586,7 @@ class DeckRequest {
     String? sketch,
     String? output,
     String? studioFile,
+    Map<String, String>? studioFiles,
     String? libraryFile,
   }) => DeckRequest(
     command: command,
@@ -606,6 +610,7 @@ class DeckRequest {
     output: output ?? this.output,
     rehearsals: rehearsals,
     studioFile: studioFile,
+    studioFiles: studioFiles,
     libraryFile: libraryFile,
   );
 
@@ -642,6 +647,7 @@ class DeckRequest {
     "out": out,
     "rehearsals": rehearsals,
     "studioFile": studioFile,
+    "studioFiles": studioFiles,
     "libraryFile": libraryFile,
   };
 

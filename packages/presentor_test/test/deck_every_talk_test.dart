@@ -5,6 +5,7 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/presentor_test.dart";
 
 final _height = Signal.constant(0.0, debugLabel: "height");
@@ -47,9 +48,8 @@ void main() {
   setUp(() => folder = Directory.systemTemp.createTempSync("deck_kinds"));
   tearDown(() => folder.deleteSync(recursive: true));
 
-  testWidgets("the kinds request lists the kinds every talk's play hits", (
-    tester,
-  ) async {
+  testWidgets("a timeline without a talk plays every talk, with its studio "
+      "file and kinds", (tester) async {
     final decks = {
       "one": Deck(
         title: "One",
@@ -59,27 +59,51 @@ void main() {
       ),
       "two": Deck(title: "Two", slides: const [_Beats("B", [])]),
     };
+    final studioFile = "${folder.path}/one.db";
+    StudioStore.create(studioFile)
+      ..apply(
+        StudioChange([
+          RowEdit.cell(StudioSetting.length.on("A/intro/move"), 600.ms),
+        ]),
+      )
+      ..close();
     final out = "${folder.path}/out";
     await runDeckRequest(
       tester,
       decks,
-      DeckRequest.parse(["kinds"]).forRun(deck: null, out: out),
+      DeckRequest.parse([
+        "timeline",
+      ]).forRun(deck: null, out: out, studioFiles: {"one": studioFile}),
     );
     final report =
         jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
+    final talks = (report["talks"] as Map).cast<String, Map>();
 
     expect(
-      report["talks"],
       {
-        "one": [
-          {"name": "pop", "importance": "normal"},
-          {"name": "tick", "importance": "low"},
-        ],
-        "two": <Object?>[],
+        for (final MapEntry(key: id, value: timeline) in talks.entries)
+          id: timeline["kinds"],
+      },
+      {
+        "one": {
+          "A/intro/move@half": {"name": "tick", "importance": "low"},
+          "A/intro/move@end": {"name": "pop", "importance": "normal"},
+        },
+        "two": <String, Object?>{},
       },
       reason:
-          "each talk should list the kinds its play hits, a kit's among "
-          "them, by name with its importance",
+          "each talk's timeline should carry the kinds its play hits, a "
+          "kit's among them, by cue with its importance",
+    );
+    final beat =
+        (((talks["one"]!["slides"] as List).single as Map)["stages"] as List)
+                .single["beats"]
+                .single
+            as Map;
+    expect(
+      beat["lengthMs"],
+      600,
+      reason: "each talk should play with its own studio file",
     );
   });
 }

@@ -456,15 +456,8 @@ class _StudioCommand {
     final silent = (json["unreachedClips"]! as List).cast<Map>();
     final quiet = [...?(json["silentKinds"] as List?)?.cast<String>()];
     final lostPins = [...?(json["unknownPins"] as List?)?.cast<Map>()];
-    final clashes = [...?(json["kindClashes"] as List?)?.cast<String>()];
-    if (clashes.isNotEmpty) {
-      stdout
-        ..writeln(
-          "warning: beats of $id give these sound kinds more than one "
-          "importance; a kind is its name, so give each one importance:",
-        )
-        ..writeln([for (final kind in clashes) "  $kind"].join("\n"));
-    }
+    final strays = [...?(json["strayPins"] as List?)?.cast<Map>()];
+    final empty = [...?(json["emptyPicks"] as List?)?.cast<Map>()];
     if (unplayed.isNotEmpty) {
       stdout
         ..writeln("No clip of $id plays these sounds, kept until a prune:")
@@ -483,6 +476,8 @@ class _StudioCommand {
         silent.isEmpty &&
         quiet.isEmpty &&
         lostPins.isEmpty &&
+        strays.isEmpty &&
+        empty.isEmpty &&
         broken.isEmpty &&
         gone.isEmpty) {
       stdout.writeln(
@@ -564,6 +559,39 @@ class _StudioCommand {
         ..writeln(
           "Pin another sound with presentor studio pin $id <key> <sound>, or "
           "free them with presentor studio unpin $id <key>.",
+        );
+    }
+    if (strays.isNotEmpty) {
+      stderr
+        ..writeln(
+          "These picks of $id pin a sound of another kind than the one "
+          "their beat now hits, so they play the wrong kind:",
+        )
+        ..writeln(
+          [
+            for (final pin in strays)
+              "  ${pin["key"]}: ${pin["sound"]}, not of ${pin["kind"]}",
+          ].join("\n"),
+        )
+        ..writeln(
+          "Pin a sound of the kind with presentor studio pin $id <key> "
+          "<sound>, or free them with presentor studio unpin $id <key>.",
+        );
+    }
+    if (empty.isNotEmpty) {
+      stderr
+        ..writeln(
+          "The cut of these picks of $id keeps nothing of the sound they "
+          "play, so they play nothing:",
+        )
+        ..writeln(
+          [
+            for (final pick in empty) "  ${pick["key"]}: ${pick["sound"]}",
+          ].join("\n"),
+        )
+        ..writeln(
+          "Set a cut within the sound with presentor studio clip set $id "
+          "<key> in=.. out=.., or clear it with in= out=.",
         );
     }
     if (lost.isNotEmpty) {
@@ -753,10 +781,7 @@ extension on _StudioCommand {
   /// audio is copied into the talk.
   Future<void> pin(String id, String key, String? named) async {
     final talk = await _talk(id);
-    final folder = await _found();
-    final library = StudioStore.exists(folder.libraryFile)
-        ? folder.readLibrary((store) => store.library)
-        : SoundLibrary.none;
+    final library = await _library();
     final out = await _timeline([id]);
     if (out == null) return;
     final kind = _kindOf(_json(out), key);
@@ -769,7 +794,7 @@ extension on _StudioCommand {
       );
       return;
     }
-    final group = library.groupOf(kind.name);
+    final group = library.groupOf(kind);
     final sound = named == null
         ? null
         : group
@@ -778,7 +803,7 @@ extension on _StudioCommand {
     if (named != null && sound == null) {
       refuseChange(
         FormatException(
-          "The ${kind.name} group has no sound $named; it has "
+          "The $kind group has no sound $named; it has "
           "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
         ),
       );
@@ -788,35 +813,36 @@ extension on _StudioCommand {
     _update(
       talk,
       folder: talk.package.path,
-      (held) => held.layer.withLibrary(library).pinning(key, kind.name, sound),
+      (held) => held.layer.withLibrary(library).pinning(key, kind, sound),
       said: (applied) => [
         if (applied.count == 0)
           "$key plays ${sound == null ? "the library's pick" : sound.name} "
               "already; nothing changed."
         else if (sound == null)
-          "$key plays the library's pick of ${kind.name} again."
+          "$key plays the library's pick of $kind again."
         else
-          "Pinned $key to ${sound.name} of ${kind.name} in the library.",
+          "Pinned $key to ${sound.name} of $kind in the library.",
       ],
     );
   }
 
-  /// The sound kind a beat hits at [key] in the timeline [json]: at its
-  /// start, a mark or its end, in any round for a key without its round;
-  /// or null.
-  static SoundKind? _kindOf(Map<String, Object?> json, String key) {
-    for (final slide in (json["slides"]! as List).cast<Map>()) {
-      for (final stage in (slide["stages"]! as List).cast<Map>()) {
-        for (final beat in (stage["beats"]! as List).cast<Map>()) {
-          final sounds = (beat["sounds"] as Map?)?.cast<String, String>();
-          for (final MapEntry(key: cue, value: name)
-              in sounds?.entries ?? const <MapEntry<String, String>>[]) {
-            if (ScriptKey.covers(key, cue)) return SoundKind(name);
-          }
-        }
-      }
-    }
-    return null;
+  /// The folder's sound library, or an empty one where it has none.
+  Future<SoundLibrary> _library() async {
+    final folder = await _found();
+    return StudioStore.exists(folder.libraryFile)
+        ? folder.readLibrary((store) => store.library)
+        : SoundLibrary.none;
+  }
+
+  /// The name of the sound kind a beat hits at [key] in the timeline
+  /// [json] ([StudioTimeline.kinds], by the key of its cue): at the cue of
+  /// [key] itself, or for a key without its rounds at a round's; or null.
+  static String? _kindOf(Map<String, Object?> json, String key) {
+    final kinds = (json["kinds"] as Map? ?? const {}).cast<String, Map>();
+    final cue = kinds.containsKey(key)
+        ? key
+        : kinds.keys.where((cue) => ScriptKey.covers(key, cue)).firstOrNull;
+    return cue == null ? null : kinds[cue]!["name"] as String?;
   }
 
   Future<void> clipSet(String id, List<String> words) async {
@@ -836,6 +862,7 @@ extension on _StudioCommand {
     );
     final keys = moves ? await _keys(id) : null;
     if (moves && keys == null) return;
+    final library = await _library();
     final changed = <String, StudioClip>{};
     final fields = <String, Set<ClipField>>{};
     _update(
@@ -877,10 +904,9 @@ extension on _StudioCommand {
           changed[clip.id] = clip;
           fields[clip.id] = {...?fields[before.id], ...values.keys};
         }
-        if (keys != null) {
-          for (final clip in changed.values) {
-            checkClipKey(keys, clip);
-          }
+        for (final clip in changed.values) {
+          if (keys != null) checkClipKey(keys, clip);
+          held.layer.withLibrary(library).checkPickCut(clip);
         }
         return StudioChange([
           for (final id in removing) RowEdit.clip(id, null),
@@ -909,11 +935,20 @@ extension on _StudioCommand {
   Future<void> clipPut(String id, String clipId, List<String> words) async {
     final talk = await _talk(id);
     talk.upgradeStudio();
+    final library = await _library();
     late StudioClip clip;
     _update(
       talk,
       (held) {
-        clip = parseClipPut(clipId, words, held.sounds);
+        clip = parseClipPut(
+          clipId,
+          words,
+          held.sounds,
+          before: held.layer.clips
+              .where((clip) => clip.id == clipId)
+              .firstOrNull,
+        );
+        held.layer.withLibrary(library).checkPickCut(clip);
         return StudioChange([RowEdit.clip(clip.id, clip)]);
       },
       said: (applied) => [

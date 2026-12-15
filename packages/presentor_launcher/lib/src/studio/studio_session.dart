@@ -152,9 +152,9 @@ final class StudioFileFailed extends StudioFileEvent {
 }
 
 /// The sounds of a talk, loaded once each by the file a placed clip plays
-/// ([AudioFolders.pathOf]): a sound in the folder of its home, the talk's or
-/// the sound library's, or a pick's pitch shift, which [prepare] renders
-/// first. A sound whose file is not
+/// ([AudioFolders.pathOf]): the talk's audio, or for a pick the library's
+/// ([AudioFolders.sourceOf]), or a pick's pitch shift, which [prepare]
+/// renders first. A sound whose file is not
 /// there ([exists]) or does not load is left out and loaded again the next
 /// time it is asked for, so a missing or unpulled file mutes only its own
 /// clips until it is there.

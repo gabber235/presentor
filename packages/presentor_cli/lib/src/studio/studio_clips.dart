@@ -241,19 +241,20 @@ StudioClip clipOf(
   return clip;
 }
 
-/// A sound's hash: a sha256 in hex.
-final _hash = RegExp(r"^[0-9a-f]{64}$");
-
 /// The clip `presentor studio clip put` writes: [id] with every value
-/// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track, key
-/// and sound must be given; the rest is as `clip add` leaves it.
+/// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track and
+/// key must be given, and the sound of a clip off the pick; a pick's sound
+/// only a pin sets ([ClipTrack.soundNamed]), so a pick keeps the sound of
+/// the clip it replaces, [before], or is left to the library. The rest is
+/// as `clip add` leaves it.
 ///
 /// Throws a [FormatException] saying what is wrong.
 StudioClip parseClipPut(
   String id,
   List<String> words,
-  Map<String, StudioSound> sounds,
-) {
+  Map<String, StudioSound> sounds, {
+  StudioClip? before,
+}) {
   final fields = <ClipField, String>{
     for (final word in words)
       if (_option(word) case (final name, final value)) _field(name): value,
@@ -265,19 +266,16 @@ StudioClip parseClipPut(
       ));
   final track = ClipTrack.parse(needed(ClipField.track));
   final key = needed(ClipField.key);
-  final named = needed(ClipField.sound);
   var clip = StudioClip(
     id: id,
     track: track,
     key: key,
-    sound: switch (track) {
-      ClipTrack.pick when named == StudioTable.auto => const AutoSound(),
-      ClipTrack.pick when _hash.hasMatch(named) => PinnedSound(named),
-      ClipTrack.pick => throw FormatException(
-        "A pick's sound is auto or the hash of a sound of the folder's "
-        "library, not $named",
-      ),
-      _ => TalkSound(sounds.named(named)),
+    sound: switch (fields.remove(ClipField.sound)) {
+      final named? => track.soundNamed(named, sounds),
+      null => switch (before?.sound) {
+        final kept? when before!.track == track && kept is! TalkSound => kept,
+        _ => track.soundOf(null, sounds, clip: id),
+      },
     },
   );
   for (final MapEntry(key: field, value: text) in fields.entries) {

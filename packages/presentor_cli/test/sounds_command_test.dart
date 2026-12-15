@@ -19,7 +19,8 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 /// A deck timeline of one slide whose beats hit sound kinds: whoosh at the
-/// start of rise and pop at the end of land.
+/// start of rise, pop at the end of land, and whoosh at drop in both
+/// rounds of the loop bounce. Its kinds are read from `kinds` alone.
 const _timeline = <String, Object?>{
   "slides": [
     {
@@ -29,22 +30,22 @@ const _timeline = <String, Object?>{
         {
           "key": "Launch/intro",
           "beats": [
-            {
-              "key": "Launch/intro/rise",
-              "sounds": {"Launch/intro/rise": "whoosh"},
-              "marks": <Object?>[],
-            },
-            {
-              "key": "Launch/intro/land",
-              "sounds": {"Launch/intro/land@end": "pop"},
-              "marks": <Object?>[],
-            },
+            {"key": "Launch/intro/rise", "marks": <Object?>[]},
+            {"key": "Launch/intro/land", "marks": <Object?>[]},
+            {"key": "Launch/intro/bounce#1/drop", "marks": <Object?>[]},
+            {"key": "Launch/intro/bounce#2/drop", "marks": <Object?>[]},
             {"key": "Launch/intro/still", "marks": <Object?>[]},
           ],
         },
       ],
     },
   ],
+  "kinds": {
+    "Launch/intro/rise": {"name": "whoosh", "importance": "low"},
+    "Launch/intro/land@end": {"name": "pop", "importance": "normal"},
+    "Launch/intro/bounce#1/drop": {"name": "whoosh", "importance": "low"},
+    "Launch/intro/bounce#2/drop": {"name": "whoosh", "importance": "low"},
+  },
   "unreached": <String, Object?>{},
   "unreachedClips": <Object?>[],
   "silentKinds": ["rise"],
@@ -389,6 +390,119 @@ void main() {
       );
     });
 
+    test("only a pin sets a pick's sound: clip set and clip put refuse "
+        "it", () async {
+      await addWhooshes();
+      await studio(["pin", "intro", "Launch/intro/rise", "whoosh_a"]);
+      final pinned = talk.readStudio((store) => store.clips).single.sound;
+      for (final words in [
+        ["clip", "set", "intro", "Launch/intro/rise", "sound=whoosh_b"],
+        ["clip", "set", "intro", "Launch/intro/rise", "sound=auto"],
+        [
+          ...["clip", "put", "intro", "Launch/intro/rise", "track=pick"],
+          ...["key=Launch/intro/rise", "sound=${"a" * 64}"],
+        ],
+      ]) {
+        exitCode = 0;
+        final said = await outputOf(() => studio(words));
+        expect(exitCode, 64, reason: "${words.join(" ")} should be refused");
+        expect(
+          said,
+          contains("presentor studio pin"),
+          reason: "the refusal of ${words.join(" ")} should point to pin",
+        );
+      }
+      exitCode = 0;
+      await studio([
+        ...["clip", "put", "intro", "Launch/intro/rise", "track=pick"],
+        ...["key=Launch/intro/rise", "gain=-3"],
+      ]);
+      final clip = talk.readStudio((store) => store.clips).single;
+      expect(
+        (exitCode, clip.sound, clip.gain),
+        (0, pinned, -3.0),
+        reason: "a put of a pick without its sound should keep its pin",
+      );
+    });
+
+    test("a pinned pick's cut is checked against its library sound", () async {
+      await addWhooshes();
+      await studio(["pin", "intro", "Launch/intro/rise", "whoosh_a"]);
+      final said = await outputOf(
+        () => studio(["clip", "set", "intro", "Launch/intro/rise", "in=500ms"]),
+      );
+      expect(
+        exitCode,
+        64,
+        reason: "a cut past the 300 ms pinned sound should be refused",
+      );
+      expect(
+        said,
+        contains("keeps nothing"),
+        reason: "the refusal should say the cut keeps nothing",
+      );
+      expect(
+        talk.readStudio((store) => store.clips).single.cutIn,
+        isNull,
+        reason: "nothing should be written",
+      );
+    });
+
+    test("pin and unpin of one round start from the covering row", () async {
+      await addWhooshes();
+      await studio(["pin", "intro", "Launch/intro/bounce/drop", "whoosh_a"]);
+      await studio([
+        "clip",
+        "set",
+        "intro",
+        "Launch/intro/bounce/drop",
+        "gain=-6",
+      ]);
+      final said = await outputOf(
+        () => studio(["unpin", "intro", "Launch/intro/bounce#2/drop"]),
+      );
+      expect(
+        said,
+        contains(
+          "Launch/intro/bounce#2/drop plays the library's pick of "
+          "whoosh again",
+        ),
+        reason: "unpinning a round the covering row pins should free it",
+      );
+      final rows = {
+        for (final clip in talk.readStudio((store) => store.clips))
+          clip.id: clip,
+      };
+      expect(
+        (
+          rows["Launch/intro/bounce#2/drop"]?.sound,
+          rows["Launch/intro/bounce#2/drop"]?.gain,
+          rows["Launch/intro/bounce/drop"]?.sound,
+        ),
+        (
+          const AutoSound(),
+          -6.0,
+          PinnedSound(
+            library()
+                .groupOf("whoosh")
+                .singleWhere((sound) => sound.name == "whoosh_a")
+                .hash,
+          ),
+        ),
+        reason:
+            "the round should keep the covering gain, and the covering "
+            "row its pin",
+      );
+      final again = await outputOf(
+        () => studio(["unpin", "intro", "Launch/intro/bounce#2/drop"]),
+      );
+      expect(
+        again,
+        contains("plays the library's pick already"),
+        reason: "a round already free has nothing to unpin",
+      );
+    });
+
     test("check names a kind with no group, which stays silent", () async {
       final said = await outputOf(() => studio(["check", "intro"]));
       expect(exitCode, 1, reason: "a silent kind should fail the check");
@@ -399,55 +513,61 @@ void main() {
       );
     });
 
-    test(
-      "check names an orphaned pick row, a lost pin and a kind clash",
-      () async {
-        final said = await outputOf(
-          () => studio(
-            ["check", "intro"],
-            timeline: {
-              ..._timeline,
-              "silentKinds": <Object?>[],
-              "unreachedClips": [
-                {
-                  "id": "Launch/intro/gone",
-                  "key": "Launch/intro/gone",
-                  "track": "pick",
-                },
-              ],
-              "unknownPins": [
-                {"key": "Launch/intro/rise", "sound": "f" * 64},
-              ],
-              "kindClashes": ["whoosh"],
-            },
-          ),
-        );
-        expect(
-          exitCode,
-          1,
-          reason: "an orphaned row and a lost pin should fail",
-        );
-        expect(
-          said,
-          allOf(
-            contains("Launch/intro/gone (pick)"),
-            contains("Launch/intro/rise: ${"f" * 64}"),
-            contains(
-              "warning: beats of intro give these sound kinds more than one",
-            ),
-            contains("  whoosh"),
-          ),
-          reason:
-              "check should name the pick row no sound hits, the pin the "
-              "library lacks and the kind given two importances",
-        );
-      },
-    );
+    test("check names an orphaned pick row, a lost pin, a stray pin and an "
+        "empty cut", () async {
+      final said = await outputOf(
+        () => studio(
+          ["check", "intro"],
+          timeline: {
+            ..._timeline,
+            "silentKinds": <Object?>[],
+            "unreachedClips": [
+              {
+                "id": "Launch/intro/gone",
+                "key": "Launch/intro/gone",
+                "track": "pick",
+              },
+            ],
+            "unknownPins": [
+              {"key": "Launch/intro/rise", "sound": "f" * 64},
+            ],
+            "strayPins": [
+              {
+                "key": "Launch/intro/land@end",
+                "sound": "e" * 64,
+                "kind": "pop",
+              },
+            ],
+            "emptyPicks": [
+              {
+                "key": "Launch/intro/bounce#1/drop",
+                "sound": "d" * 64,
+                "kind": "whoosh",
+              },
+            ],
+          },
+        ),
+      );
+      expect(exitCode, 1, reason: "an orphaned row and a lost pin should fail");
+      expect(
+        said,
+        allOf(
+          contains("Launch/intro/gone (pick)"),
+          contains("Launch/intro/rise: ${"f" * 64}"),
+          contains("Launch/intro/land@end: ${"e" * 64}, not of pop"),
+          contains("Launch/intro/bounce#1/drop: ${"d" * 64}"),
+        ),
+        reason:
+            "check should name the pick row no sound hits, the pin the "
+            "library lacks, the pin of another kind and the cut that "
+            "keeps nothing",
+      );
+    });
 
     test("doctor names a kind a talk's play hits that no group has", () async {
-      const played = {
+      const played = KindsPlayed({
         "intro": [SoundKind("whoosh")],
-      };
+      });
       final finding = soundKindsFinding(folder, played);
       expect(
         (finding.check, finding.level),
@@ -470,10 +590,153 @@ void main() {
         DoctorLevel.ok,
         reason: "a kind with sounds is no problem",
       );
+      final failed = soundKindsFinding(folder, const KindsUnplayed());
       expect(
-        soundKindsFinding(folder, null).level,
+        failed.level,
         DoctorLevel.warning,
+        reason: "talks that could not be played should be a warning",
+      );
+      expect(
+        failed.message,
+        contains("could not be played"),
         reason: "a folder whose talks could not be played should say so",
+      );
+      final waits = soundKindsFinding(folder, const KindsWaiting());
+      expect(
+        waits.level,
+        DoctorLevel.warning,
+        reason: "talks not played yet should be a warning",
+      );
+      expect(
+        waits.message,
+        contains("waits on the problems above"),
+        reason: "a play skipped for other problems should say it waits",
+      );
+    });
+
+    test("doctor warns of a kind given two importances across the "
+        "folder", () {
+      const played = KindsPlayed({
+        "intro": [SoundKind("whoosh", importance: SoundImportance.low)],
+        "outro": [SoundKind("whoosh", importance: SoundImportance.high)],
+      });
+      final finding = kindImportanceFinding(played);
+      expect(
+        finding.level,
+        DoctorLevel.warning,
+        reason: "two importances of one kind should be a warning",
+      );
+      expect(
+        finding.message,
+        allOf(
+          contains("whoosh"),
+          contains("low in intro"),
+          contains("high in outro"),
+        ),
+        reason: "two talks giving one kind two importances should be named",
+      );
+      expect(
+        kindImportanceFinding(
+          const KindsPlayed({
+            "intro": [SoundKind("whoosh", importance: SoundImportance.low)],
+          }),
+        ).level,
+        DoctorLevel.ok,
+        reason: "one importance per kind is fine",
+      );
+    });
+
+    test("doctor reads each talk's kinds from the timeline of every "
+        "talk", () {
+      expect(
+        KindsPlayed.ofTimelines({
+          "talks": {
+            "intro": _timeline,
+            "outro": {"kinds": <String, Object?>{}},
+          },
+        }).talks,
+        {
+          "intro": [
+            const SoundKind("whoosh", importance: SoundImportance.low),
+            const SoundKind("pop"),
+            const SoundKind("whoosh", importance: SoundImportance.low),
+            const SoundKind("whoosh", importance: SoundImportance.low),
+          ],
+          "outro": <SoundKind>[],
+        },
+        reason: "each talk's kinds should come from its timeline's kinds",
+      );
+    });
+
+    test("prune refuses while a talk has a pick conflict", () async {
+      await addWhooshes();
+      final whooshes = library().groupOf("whoosh");
+      String file(String name, StudioSound? sound) {
+        final path = p.join(root.path, "$name.db");
+        StudioStore.create(path)
+          ..apply(
+            StudioChange([
+              if (sound != null)
+                RowEdit.clip(
+                  "Launch/intro/rise",
+                  StudioClip(
+                    track: ClipTrack.pick,
+                    key: "Launch/intro/rise",
+                    sound: PinnedSound(sound.hash),
+                  ),
+                ),
+            ]),
+          )
+          ..close();
+        return path;
+      }
+
+      final base = file("base", null);
+      final theirs = file("theirs", whooshes.last);
+      File(file("ours", whooshes.first)).copySync(talk.studioFile);
+      mergeStudio(base: base, ours: talk.studioFile, theirs: theirs);
+      await sounds(["rm", "whoosh", whooshes.last.name]);
+      final said = await outputOf(() => sounds(["prune"]));
+      expect(
+        exitCode,
+        64,
+        reason: "prune should refuse while a conflict stands",
+      );
+      expect(
+        said,
+        allOf(contains("intro"), contains("conflict")),
+        reason: "prune should name the talk with a conflict",
+      );
+      expect(
+        library().sounds.containsKey(whooshes.last.hash),
+        isTrue,
+        reason: "the sound the other side pins should be kept",
+      );
+    });
+
+    test("prune keeps the sound of an orphaned pin", () async {
+      await addWhooshes();
+      final pinned = library().groupOf("whoosh").last;
+      StudioStore.create(talk.studioFile)
+        ..apply(
+          StudioChange([
+            RowEdit.clip(
+              "Launch/intro/gone",
+              StudioClip(
+                track: ClipTrack.pick,
+                key: "Launch/intro/gone",
+                sound: PinnedSound(pinned.hash),
+              ),
+            ),
+          ]),
+        )
+        ..close();
+      await sounds(["rm", "whoosh", pinned.name]);
+      await sounds(["prune"]);
+      expect(
+        library().sounds.containsKey(pinned.hash),
+        isTrue,
+        reason: "a pin no beat hits should keep its sound until it is removed",
       );
     });
   });

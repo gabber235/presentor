@@ -35,7 +35,10 @@ Commands
                                 a merge never loses one a talk pinned
   prune                         removes the sounds in no group that no talk
                                 pins (presentor studio pin), and their
-                                audio
+                                audio. It refuses while a talk's studio
+                                file holds a merge conflict of its clips or
+                                a row it cannot read, either of which may
+                                pin a sound
   starter                       adds about 20 CC0 sounds of Kenney
                                 (kenney.nl), grouped as whoosh, pop, click,
                                 tick, impact and rise
@@ -204,6 +207,21 @@ class _SoundsCommand {
       stdout.writeln("The folder has no sound library, so nothing to prune.");
       return;
     }
+    final unsure = _unsure();
+    if (unsure.isNotEmpty) {
+      stderr
+        ..writeln(
+          "Not pruned: these talks hold clips a pin may be in that cannot be "
+          "read yet, so a sound they pin could be lost:",
+        )
+        ..writeln(unsure.map((line) => "  $line").join("\n"))
+        ..writeln(
+          "Resolve each conflict (presentor studio check <talk> names how) "
+          "or remove the rows that do not read, then prune again.",
+        );
+      exitCode = 64;
+      return;
+    }
     final pinned = _pinned();
     final store = _writable();
     final List<StudioSound> pruned;
@@ -271,6 +289,25 @@ class _SoundsCommand {
       made.deleteSync(recursive: true);
     }
   }
+
+  /// What keeps a prune from knowing every pin: per talk, the merge
+  /// conflicts of its clips and the clip rows its studio file cannot read.
+  List<String> _unsure() => [
+    for (final talk in folder.talks)
+      if (StudioStore.exists(talk.studioFile))
+        for (final line in talk.readStudio(
+          (store) => [
+            for (final conflict in store.conflicts)
+              if (conflict.table == StudioTable.clips.name)
+                "${talk.id}: a merge conflict of the clip "
+                    "${conflict.key.first}",
+            for (final row in store.broken)
+              if (row.table == StudioTable.clips.name)
+                "${talk.id}: a clip row that does not read: $row",
+          ],
+        ))
+          line,
+  ];
 
   /// The hashes of the library sounds the talks of the folder pin, which a
   /// prune keeps.
