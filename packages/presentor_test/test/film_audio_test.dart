@@ -187,14 +187,14 @@ void main() {
             StudioClip(
               track: ClipTrack.voice,
               key: "Launch/intro",
-              sound: intro,
+              sound: TalkSound(intro),
               offset: 200.ms,
             ),
             StudioClip(
               id: "tick",
               track: ClipTrack.sound,
               key: "Launch/fall/bounce/drop",
-              sound: tick,
+              sound: TalkSound(tick),
               offset: 100.ms,
             ),
             ...extra(tick),
@@ -355,7 +355,7 @@ void main() {
           id: "early",
           track: ClipTrack.sound,
           key: "Launch/intro",
-          sound: tick,
+          sound: TalkSound(tick),
           offset: -1.seconds,
         ),
       ],
@@ -386,15 +386,15 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: "Launch/intro",
-      sound: tick,
+      sound: TalkSound(tick),
     );
     StudioCue cue(Duration at) =>
-        (key: "Launch/intro", kind: StudioKind.stage, at: at, sound: null);
+        (key: "Launch/intro", kind: StudioKind.stage, at: at);
 
     test("clips within a frame of the cues pass", () {
       expect(
         () => checkFilmCues(
-          [PlacedClip(clip, "Launch/intro", 1.seconds)],
+          [PlacedClip(clip, tick, "Launch/intro", 1.seconds)],
           [cue(1.seconds + 20.ms)],
           [clip],
           length: 5.seconds,
@@ -408,7 +408,7 @@ void main() {
     test("a clip further than a frame from its cue fails the film", () {
       expect(
         () => checkFilmCues(
-          [PlacedClip(clip, "Launch/intro", 1.seconds)],
+          [PlacedClip(clip, tick, "Launch/intro", 1.seconds)],
           [cue(1.seconds + 100.ms)],
           [clip],
           length: 5.seconds,
@@ -422,7 +422,7 @@ void main() {
     test("a clip the film never cued fails the film", () {
       expect(
         () => checkFilmCues(
-          [PlacedClip(clip, "Launch/intro", 1.seconds)],
+          [PlacedClip(clip, tick, "Launch/intro", 1.seconds)],
           const [],
           [clip],
           length: 5.seconds,
@@ -430,6 +430,64 @@ void main() {
         ),
         throwsStateError,
         reason: "a clip only the timeline places should fail the film",
+      );
+    });
+
+    test("the film check compares the picked sound", () {
+      final pop = StudioSound(
+        hash: "d" * 64,
+        name: "pop_a",
+        format: "wav",
+        length: 50.ms,
+        loudness: -18,
+        peak: -10,
+      );
+      final other = StudioSound(
+        hash: "e" * 64,
+        name: "pop_b",
+        format: "wav",
+        length: 50.ms,
+        loudness: -18,
+        peak: -10,
+      );
+      final library = SoundLibrary(
+        {pop.hash: pop},
+        {
+          "pop": [pop.hash],
+        },
+      );
+      const kinds = {"Launch/intro": SoundKind("pop")};
+      final pick = StudioClip(
+        track: ClipTrack.pick,
+        key: "Launch/intro",
+        sound: const AutoSound(),
+      );
+      void check(StudioSound mixed) => checkFilmCues(
+        [
+          PlacedClip(
+            pick,
+            mixed,
+            "Launch/intro",
+            1.seconds,
+            kind: kinds.values.single,
+          ),
+        ],
+        [cue(1.seconds)],
+        const [],
+        kinds: kinds,
+        library: library,
+        length: 5.seconds,
+        tolerance: _frame,
+      );
+      expect(
+        () => check(pop),
+        returnsNormally,
+        reason: "a film mixing the pick the cue places should pass",
+      );
+      expect(
+        () => check(other),
+        throwsStateError,
+        reason: "a film mixing another sound on the pick's cue should fail",
       );
     });
   });
@@ -441,7 +499,7 @@ void main() {
           id: "late",
           track: ClipTrack.sound,
           key: "Launch/fall/bounce#2/drop",
-          sound: tick,
+          sound: TalkSound(tick),
           offset: -40.ms,
         ),
       ],
@@ -535,13 +593,13 @@ void main() {
               id: "bed",
               track: ClipTrack.music,
               key: "Launch/intro",
-              sound: bed,
+              sound: TalkSound(bed),
             ),
             StudioClip(
               id: "theme",
               track: ClipTrack.music,
               key: "Launch/fall/bounce/drop",
-              sound: theme,
+              sound: TalkSound(theme),
               gain: -6,
             ),
           ])

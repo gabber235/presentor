@@ -49,7 +49,7 @@ void main() {
           id: "bed",
           track: ClipTrack.music,
           key: "Launch/intro",
-          sound: tick,
+          sound: TalkSound(tick),
           gain: -6,
         ),
       ],
@@ -172,7 +172,7 @@ void main() {
       id: "broken",
       track: ClipTrack.sound,
       key: "Launch/intro",
-      sound: lost,
+      sound: TalkSound(lost),
     );
     StudioStore.create(path)
       ..apply(StudioChange([RowEdit.clip(broken.id, broken)]))
@@ -226,7 +226,7 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: "Launch/intro",
-      sound: tick,
+      sound: TalkSound(tick),
     );
     final store = StudioStore.create(path)
       ..apply(StudioChange([RowEdit.clip(clip.id, clip)]));

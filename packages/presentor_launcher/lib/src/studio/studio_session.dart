@@ -226,10 +226,10 @@ abstract interface class StudioAudio {
   /// Stops every clip.
   Future<void> stop();
 
-  /// The peaks of the sound [sound], whose audio lives in [home], in
-  /// [count] parts, each from 0 to 1, to draw its waveform, or null when it
-  /// cannot be read.
-  Future<List<double>?> peaks(StudioSound sound, SoundHome home, int count);
+  /// The peaks of the sound [placed] plays, from the talk's audio or for a
+  /// pick the library's ([AudioFolders.sourceOf]), in [count] parts, each
+  /// from 0 to 1, to draw its waveform, or null when it cannot be read.
+  Future<List<double>?> peaks(PlacedClip placed, int count);
 
   /// Lets go of the audio device and every loaded sound.
   Future<void> dispose();
@@ -264,11 +264,7 @@ class SilentStudioAudio implements StudioAudio {
   Future<void> stop() async {}
 
   @override
-  Future<List<double>?> peaks(
-    StudioSound sound,
-    SoundHome home,
-    int count,
-  ) async => null;
+  Future<List<double>?> peaks(PlacedClip placed, int count) async => null;
 
   @override
   Future<void> dispose() async {}

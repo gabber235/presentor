@@ -331,14 +331,12 @@ class Animator {
     return key;
   }
 
-  /// Tells the presentation of [ref] that [key], of [kind], starts now, at
-  /// the moment the next step starts, on its own clock ([Presentor.cue]),
-  /// or with [sound] that the kind sounds [after] that.
+  /// Tells the presentation of [ref] that [key], of [kind], starts [after]
+  /// the moment the next step starts, on its own clock ([Presentor.cue]).
   void _cue(
     AnimationRef? ref,
     String key,
     StudioKind kind, {
-    SoundKind? sound,
     Duration after = Duration.zero,
   }) => ref?.presentor.cue(
     key,
@@ -346,20 +344,19 @@ class Animator {
     animatorTime.steady(animatorTime.elapsed) -
         animatorTime.steady(animatorTime.nextStart) -
         after,
-    sound: sound,
   );
 
   /// Records that the beat [key] starts now, in the stage being played,
   /// lasting [length], with its [marks] at their times in it, by key, and
-  /// the sound kind it hits [soundAt] into it, if any.
+  /// the sound kinds it hits by the key of the cue each plays at; and cues
+  /// its start, its marks and its end.
   ///
   /// Throws a [StateError] when the key was reached before.
   void beginBeat(
     String key, {
     required Duration length,
     Map<String, Duration> marks = const {},
-    SoundKind? sound,
-    Duration soundAt = Duration.zero,
+    Map<String, SoundKind> sounds = const {},
   }) {
     claim(key);
     final stage = _record(_stage);
@@ -372,13 +369,14 @@ class Animator {
         start: start,
         length: length,
         marks: marks,
-        sound: sound,
-        soundAt: sound == null ? null : soundAt,
+        sounds: sounds,
       ),
     );
     _cue(_world, key, StudioKind.beat);
-    if (sound == null) return;
-    _cue(_world, key, StudioKind.beat, sound: sound, after: soundAt);
+    for (final MapEntry(key: mark, value: at) in marks.entries) {
+      _cue(_world, mark, StudioKind.mark, after: at);
+    }
+    _cue(_world, ScriptKey.end(key), StudioKind.mark, after: length);
   }
 
   /// How long the [Overrides] in [signals] holds [stage], or `null` without a

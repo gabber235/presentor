@@ -8,19 +8,19 @@ typedef BeatBody = Choreographer Function(Duration time);
 /// Beat blocks from an animation script.
 extension BeatExtension on AnimationRef {
   /// The beat [name]: [body], given the beat's length, plays for exactly
-  /// that long, hitting the sound kind [sound], if any. See [Beat].
+  /// that long, hitting the sound kinds of [sounds]. See [Beat].
   ///
   /// ```dart
   /// yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
-  /// yield* ref.beat("swoosh", 600.ms, (time) => card.x(1, time), sound: Sounds.whoosh);
+  /// yield* ref.beat("swoosh", 600.ms, (time) => card.x(1, time), sounds: [Sounds.whoosh]);
   /// ```
   BeatPerformerFactory beat(
     String name,
     Duration length,
     BeatBody body, {
     Map<String, double> marks = const {},
-    SoundHit? sound,
-  }) => Beat(name, length, body, marks: marks, sound: sound).generate(this);
+    List<SoundHit> sounds = const [],
+  }) => Beat(name, length, body, marks: marks, sounds: sounds).generate(this);
 }
 
 /// A named stretch of time: [body], given the beat's length, plays for
@@ -48,12 +48,18 @@ extension BeatExtension on AnimationRef {
 /// share plays at the mark's new time, the speed never jumps, and nothing
 /// in [body] needs to change.
 ///
-/// [sound] names a sound kind the beat hits ([SoundKind]): at its start,
-/// a mark ([SoundKind.at]) or its end ([SoundKind.atEnd]). The beat then
-/// cues its kind at that moment ([Presentor.addCueListener]), which the
-/// studio and a film play as a pick of the kind's group in the folder's
-/// sound library ([placeClips]); presenting live stays silent. A moved
-/// mark moves its sound along.
+/// The beat cues its start, each of its marks and its end
+/// ([Presentor.addCueListener]), its end under the reserved mark `end`
+/// ([ScriptKey.end]), so a clip of the studio may play at any of them.
+///
+/// [sounds] names the sound kinds the beat hits ([SoundKind]), each at its
+/// start, a mark ([SoundKind.at]) or its end ([SoundKind.atEnd]), one kind
+/// to a moment. Each is a clip declared in code on the pick track, keyed
+/// by the cue it plays at ([SoundHit.keyIn]): the studio and a film play
+/// it as a pick of the kind's group in the folder's sound library
+/// ([placeClips]), and a row of the pick track on that key overrides it as
+/// any setting; presenting live stays silent. A moved mark moves its
+/// sounds along.
 ///
 /// A beat works anywhere a [Choreographer] does, such as in a sequence or
 /// a simulation:
@@ -64,24 +70,47 @@ extension BeatExtension on AnimationRef {
 class Beat extends Choreographer {
   /// Creates the beat [name] of [length] that plays [body].
   ///
-  /// Throws an [ArgumentError] for a [sound] at a mark the beat does not
-  /// have, and a [FormatException] for a kind with no name of one word.
-  Beat(this.name, this.length, this.body, {this.marks = const {}, this.sound}) {
+  /// Throws an [ArgumentError] for a sound at a mark the beat does not
+  /// have, two sounds at one moment and a mark named `end`, and a
+  /// [FormatException] for a kind with no name of one word.
+  Beat(
+    this.name,
+    this.length,
+    this.body, {
+    this.marks = const {},
+    this.sounds = const [],
+  }) {
     ScriptKey.check(name, "beat name");
-    if (sound case final sound?) {
+    for (final mark in marks.keys) {
+      ScriptKey.check(mark, "mark name");
+      if (mark != ScriptKey.endMark) continue;
+      throw ArgumentError.value(
+        mark,
+        "marks",
+        'The beat "$name" names a mark "${ScriptKey.endMark}", which is the '
+            "name of its end; give the mark another name",
+      );
+    }
+    final hits = <String, SoundKind>{};
+    for (final sound in sounds) {
       SoundKind.check(sound.kind.name);
       if (sound.mark case final mark? when !marks.containsKey(mark)) {
         throw ArgumentError.value(
           mark,
-          "sound",
+          "sounds",
           'The sound ${sound.kind.name} of the beat "$name" hits the mark '
               '"$mark", which the beat does not have; its marks are '
               "${marks.isEmpty ? "none" : marks.keys.join(", ")}",
         );
       }
-    }
-    for (final mark in marks.keys) {
-      ScriptKey.check(mark, "mark name");
+      final other = hits.putIfAbsent(sound.keyIn(name), () => sound.kind);
+      if (identical(other, sound.kind)) continue;
+      throw ArgumentError.value(
+        sound.kind.name,
+        "sounds",
+        'The beat "$name" hits both ${other.name} and ${sound.kind.name} at '
+            "${sound.keyIn(name)}; give each moment one sound",
+      );
     }
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, "length", "A beat must take time");
@@ -120,8 +149,8 @@ class Beat extends Choreographer {
   /// Named moments of the beat, as a share of its length in code.
   final Map<String, double> marks;
 
-  /// The sound kind the beat hits, and where, or null.
-  final SoundHit? sound;
+  /// The sound kinds the beat hits, each at its start, a mark or its end.
+  final List<SoundHit> sounds;
 
   @override
   BeatPerformerFactory generate(AnimationRef ref) =>
@@ -219,18 +248,11 @@ class _BeatSteps implements TimedPerformer {
         share: share,
       ));
     }
-    final sound = beat.sound;
     ref.animator.beginBeat(
       key,
       length: length,
       marks: marks,
-      sound: sound?.kind,
-      soundAt: switch (sound) {
-        null => Duration.zero,
-        SoundHit(end: true) => length,
-        SoundHit(:final mark?) => marks[ScriptKey.mark(key, mark)]!,
-        _ => Duration.zero,
-      },
+      sounds: {for (final sound in beat.sounds) sound.keyIn(key): sound.kind},
     );
 
     final made = beat.body(length).generate(ref);

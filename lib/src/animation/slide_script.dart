@@ -30,14 +30,13 @@ class ScriptNote {
 class ScriptBeat {
   /// Creates the record of the beat [key], which started [start] into its
   /// stage and lasted [length], with [marks] at their times in it, hitting
-  /// the sound kind [sound] [soundAt] into it.
+  /// the sound kinds of [sounds].
   const ScriptBeat({
     required this.key,
     required this.start,
     required this.length,
     this.marks = const {},
-    this.sound,
-    this.soundAt,
+    this.sounds = const {},
   });
 
   /// The key of the beat, such as `Launch/liftoff/climb`, by which a
@@ -54,12 +53,10 @@ class ScriptBeat {
   /// key, such as `Launch/liftoff/climb@arrive`.
   final Map<String, Duration> marks;
 
-  /// The sound kind the beat hits, or null.
-  final SoundKind? sound;
-
-  /// When in the beat it hits [sound]: at its start, a mark or its end;
-  /// null without a sound.
-  final Duration? soundAt;
+  /// The sound kinds the beat hits ([Beat.sounds]), by the key of the cue
+  /// each plays at: the beat's own key, a mark's or its end's
+  /// ([ScriptKey.end]).
+  final Map<String, SoundKind> sounds;
 
   /// How long after the press that started its stage the beat ended.
   Duration get end => start + length;
@@ -70,8 +67,7 @@ class ScriptBeat {
       other.key == key &&
       other.start == start &&
       other.length == length &&
-      other.sound == sound &&
-      other.soundAt == soundAt &&
+      mapEquals(other.sounds, sounds) &&
       mapEquals(other.marks, marks);
 
   @override
@@ -79,8 +75,7 @@ class ScriptBeat {
     key,
     start,
     length,
-    sound,
-    soundAt,
+    Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
   );
 

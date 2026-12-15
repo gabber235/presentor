@@ -18,8 +18,8 @@ import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
-/// A deck timeline of one slide whose beats hit sound kinds: whoosh on
-/// rise and pop on land.
+/// A deck timeline of one slide whose beats hit sound kinds: whoosh at the
+/// start of rise and pop at the end of land.
 const _timeline = <String, Object?>{
   "slides": [
     {
@@ -31,10 +31,14 @@ const _timeline = <String, Object?>{
           "beats": [
             {
               "key": "Launch/intro/rise",
-              "sound": "whoosh",
+              "sounds": {"Launch/intro/rise": "whoosh"},
               "marks": <Object?>[],
             },
-            {"key": "Launch/intro/land", "sound": "pop", "marks": <Object?>[]},
+            {
+              "key": "Launch/intro/land",
+              "sounds": {"Launch/intro/land@end": "pop"},
+              "marks": <Object?>[],
+            },
             {"key": "Launch/intro/still", "marks": <Object?>[]},
           ],
         },
@@ -94,7 +98,10 @@ void main() {
   Future<void> sounds(List<String> arguments) =>
       runSounds(arguments, folder: folder);
 
-  Future<void> studio(List<String> arguments) => runStudio(
+  Future<void> studio(
+    List<String> arguments, {
+    Map<String, Object?> timeline = _timeline,
+  }) => runStudio(
     arguments,
     folder: folder,
     timeline: (arguments) async {
@@ -102,7 +109,7 @@ void main() {
         ..createSync(recursive: true);
       File(
         p.join(out.path, "report.json"),
-      ).writeAsStringSync(jsonEncode(_timeline));
+      ).writeAsStringSync(jsonEncode(timeline));
       File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
       return out;
     },
@@ -287,22 +294,57 @@ void main() {
       }
     }
 
-    test("pin and unpin a pick from the CLI, stored in studio.db", () async {
+    test("a pin names a library sound by hash with no copy, and prune keeps "
+        "it and credits list it", () async {
       await addWhooshes();
       final pinned = library().groupOf("whoosh").last;
 
+      await studio(["pin", "intro", "Launch/intro/land@end", "whoosh_a"]);
+      expect(
+        exitCode,
+        64,
+        reason: "a whoosh should not be pinned where the beat hits a pop",
+      );
+      exitCode = 0;
       await studio(["pin", "intro", "Launch/intro/rise", pinned.name]);
       expect(exitCode, 0, reason: "the pin should be written");
-      final clip = talk.readStudio((store) => store.clips).single;
+      final (clips, held) = talk.readStudio(
+        (store) => (store.clips, store.sounds),
+      );
       expect(
-        (clip.track, clip.id, clip.sound?.hash),
-        (ClipTrack.pick, "Launch/intro/rise", pinned.hash),
-        reason: "a pin should be a pick row keyed by its key with its sound",
+        (clips.single.track, clips.single.id, clips.single.sound),
+        (ClipTrack.pick, "Launch/intro/rise", PinnedSound(pinned.hash)),
+        reason: "a pin should be a pick row keyed by its key, naming the hash",
+      );
+      expect(
+        held,
+        isEmpty,
+        reason: "a pin should hold no sound row of its own in the talk",
       );
       expect(
         File(p.join(talk.package.path, pinned.file)).existsSync(),
+        isFalse,
+        reason: "a pin should copy no audio into the talk",
+      );
+
+      await sounds(["rm", "whoosh", pinned.name]);
+      await sounds(["prune"]);
+      expect(
+        library().sounds.containsKey(pinned.hash),
         isTrue,
-        reason: "a pin should copy the library sound into the talk",
+        reason: "prune should keep a sound a talk pins, even in no group",
+      );
+      expect(
+        File(p.join(folder.libraryFolder, pinned.file)).existsSync(),
+        isTrue,
+        reason: "prune should keep the audio of a pinned sound",
+      );
+      expect(
+        File(
+          p.join(folder.libraryFolder, SoundLibrary.creditsFile),
+        ).readAsStringSync(),
+        contains(pinned.name),
+        reason: "CREDITS.md should list every sound a film can play",
       );
 
       await studio(["unpin", "intro", "Launch/intro/rise"]);
@@ -310,6 +352,12 @@ void main() {
         talk.readStudio((store) => store.clips),
         isEmpty,
         reason: "unpin of a row that changes nothing else should remove it",
+      );
+      await sounds(["prune"]);
+      expect(
+        library().sounds.containsKey(pinned.hash),
+        isFalse,
+        reason: "prune should remove a sound in no group once no talk pins it",
       );
     });
 
@@ -351,14 +399,56 @@ void main() {
       );
     });
 
-    test("doctor names a kind the talk uses that no group has", () async {
-      File(p.join(talk.package.path, "lib", "sounds.dart")).writeAsStringSync(
-        'import "package:presentor/presentor.dart";\n\n'
-        "abstract final class Sounds {\n"
-        '  static const whoosh = SoundKind("whoosh");\n'
-        "}\n",
-      );
-      final finding = soundKindsFinding(folder);
+    test(
+      "check names an orphaned pick row, a lost pin and a kind clash",
+      () async {
+        final said = await outputOf(
+          () => studio(
+            ["check", "intro"],
+            timeline: {
+              ..._timeline,
+              "silentKinds": <Object?>[],
+              "unreachedClips": [
+                {
+                  "id": "Launch/intro/gone",
+                  "key": "Launch/intro/gone",
+                  "track": "pick",
+                },
+              ],
+              "unknownPins": [
+                {"key": "Launch/intro/rise", "sound": "f" * 64},
+              ],
+              "kindClashes": ["whoosh"],
+            },
+          ),
+        );
+        expect(
+          exitCode,
+          1,
+          reason: "an orphaned row and a lost pin should fail",
+        );
+        expect(
+          said,
+          allOf(
+            contains("Launch/intro/gone (pick)"),
+            contains("Launch/intro/rise: ${"f" * 64}"),
+            contains(
+              "warning: beats of intro give these sound kinds more than one",
+            ),
+            contains("  whoosh"),
+          ),
+          reason:
+              "check should name the pick row no sound hits, the pin the "
+              "library lacks and the kind given two importances",
+        );
+      },
+    );
+
+    test("doctor names a kind a talk's play hits that no group has", () async {
+      const played = {
+        "intro": [SoundKind("whoosh")],
+      };
+      final finding = soundKindsFinding(folder, played);
       expect(
         (finding.check, finding.level),
         ("Sound kinds", DoctorLevel.problem),
@@ -376,9 +466,14 @@ void main() {
       );
       await addWhooshes();
       expect(
-        soundKindsFinding(folder).level,
+        soundKindsFinding(folder, played).level,
         DoctorLevel.ok,
         reason: "a kind with sounds is no problem",
+      );
+      expect(
+        soundKindsFinding(folder, null).level,
+        DoctorLevel.warning,
+        reason: "a folder whose talks could not be played should say so",
       );
     });
   });
@@ -387,27 +482,21 @@ void main() {
     test("pins on two keys merge clean; the same key conflicts", () async {
       String file(String name, List<StudioClip> clips) {
         final path = p.join(root.path, "$name.db");
-        final sounds = {
-          for (final clip in clips) ?clip.sound?.hash: ?clip.sound,
-        };
         StudioStore.create(path)
           ..apply(
             StudioChange([
               for (final clip in clips) RowEdit.clip(clip.id, clip),
-            ], brings: sounds),
+            ]),
           )
           ..close();
         return path;
       }
 
-      StudioSound sound(String name) => StudioSound(
-        hash: sha256Of(name),
-        name: name,
-        format: "wav",
-        length: 300.ms,
+      StudioClip pin(String key, String name) => StudioClip(
+        track: ClipTrack.pick,
+        key: key,
+        sound: PinnedSound(sha256Of(name)),
       );
-      StudioClip pin(String key, String name) =>
-          StudioClip(track: ClipTrack.pick, key: key, sound: sound(name));
 
       final base = file("base", const []);
       final ours = file("ours", [pin("S/a", "x")]);

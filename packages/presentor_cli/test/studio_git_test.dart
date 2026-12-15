@@ -329,7 +329,7 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: "Launch/intro",
-      sound: tick,
+      sound: TalkSound(tick),
     );
     StudioStore.create(at("theirs.db"))
       ..apply(StudioChange([RowEdit.clip(clip.id, clip)]))

@@ -33,7 +33,8 @@ Commands
                                 group of the kind. The sound stays in the
                                 library until a prune: sounds only grow, so
                                 a merge never loses one a talk pinned
-  prune                         removes the sounds in no group, and their
+  prune                         removes the sounds in no group that no talk
+                                pins (presentor studio pin), and their
                                 audio
   starter                       adds about 20 CC0 sounds of Kenney
                                 (kenney.nl), grouped as whoosh, pop, click,
@@ -203,12 +204,17 @@ class _SoundsCommand {
       stdout.writeln("The folder has no sound library, so nothing to prune.");
       return;
     }
+    final pinned = _pinned();
     final store = _writable();
     final List<StudioSound> pruned;
     try {
+      final pruning = StudioChange([
+        for (final edit in store.pruning.edits)
+          if (!pinned.contains(edit.key.first)) edit,
+      ]);
       pruned = [
         for (final row
-            in store.apply(store.pruning).undo.putsInto(StudioTable.sounds))
+            in store.apply(pruning).undo.putsInto(StudioTable.sounds))
           StudioSound.ofRow(row),
       ];
       _credit(store);
@@ -216,7 +222,10 @@ class _SoundsCommand {
       store.close();
     }
     if (pruned.isEmpty) {
-      stdout.writeln("Every sound of the library is in a group; none removed.");
+      stdout.writeln(
+        "Every sound of the library is in a group or pinned by a talk; "
+        "none removed.",
+      );
       return;
     }
     for (final sound in pruned) {
@@ -262,6 +271,15 @@ class _SoundsCommand {
       made.deleteSync(recursive: true);
     }
   }
+
+  /// The hashes of the library sounds the talks of the folder pin, which a
+  /// prune keeps.
+  Set<String> _pinned() => {
+    for (final talk in folder.talks)
+      if (StudioStore.exists(talk.studioFile))
+        for (final clip in talk.readStudio((store) => store.clips))
+          if (clip.sound case PinnedSound(:final hash)) hash,
+  };
 
   SoundLibrary _read() => StudioStore.exists(folder.libraryFile)
       ? folder.readLibrary((store) => store.library)

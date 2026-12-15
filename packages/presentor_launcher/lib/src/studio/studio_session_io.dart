@@ -87,7 +87,7 @@ class SoloudStudioAudio implements StudioAudio {
     ]);
     final missing = {
       for (final (index, play) in plays.indexed)
-        if (sources[index] == null) play.placed.clip.sound!,
+        if (sources[index] == null) play.placed.sound,
     }.toList();
     if (generation != _generation) return missing;
     _stopNow();
@@ -145,12 +145,9 @@ class SoloudStudioAudio implements StudioAudio {
   }
 
   @override
-  Future<List<double>?> peaks(
-    StudioSound sound,
-    SoundHome home,
-    int count,
-  ) async {
-    final path = folders.fileOf(sound, home);
+  Future<List<double>?> peaks(PlacedClip placed, int count) async {
+    final sound = placed.sound;
+    final path = folders.sourceOf(placed);
     if (!File(path).existsSync()) return null;
     try {
       await _init();

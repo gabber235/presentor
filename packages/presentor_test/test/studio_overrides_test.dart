@@ -96,7 +96,7 @@ void main() {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: _sound("intro", 4.seconds),
+      sound: TalkSound(_sound("intro", 4.seconds)),
       offset: 500.ms,
       cutOut: 3.seconds,
     );
@@ -134,7 +134,7 @@ void main() {
             StudioClip(
               track: ClipTrack.voice,
               key: "Launch/intro",
-              sound: sound,
+              sound: TalkSound(sound),
             ),
           ])
             RowEdit.clip(clip.id, clip),

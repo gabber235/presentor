@@ -177,21 +177,21 @@ void main() {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: _sound("intro", 3.seconds),
+      sound: TalkSound(_sound("intro", 3.seconds)),
       offset: 200.ms,
     );
     final whoosh = StudioClip(
       id: "whoosh",
       track: ClipTrack.sound,
       key: "Launch/intro/rise",
-      sound: _sound("whoosh", 400.ms),
+      sound: TalkSound(_sound("whoosh", 400.ms)),
       gain: -6,
     );
     final lost = StudioClip(
       id: "lost",
       track: ClipTrack.sound,
       key: "Launch/outro",
-      sound: _sound("lost", 400.ms),
+      sound: TalkSound(_sound("lost", 400.ms)),
     );
     final misplaced = voice.copyWith(key: "Launch/intro/rise");
     final studio = StudioLayer(Overrides.none, [

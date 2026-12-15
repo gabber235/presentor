@@ -102,12 +102,12 @@ void main() {
     final clip = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: sound,
+      sound: TalkSound(sound),
     );
     store.apply(
       StudioChange(
         [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound!.hash: source.path},
+        audio: {clip.sound.hash!: source.path},
       ),
       folder: folder.path,
     );
@@ -123,7 +123,7 @@ void main() {
     store.apply(
       StudioChange(
         [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound!.hash: source.path},
+        audio: {clip.sound.hash!: source.path},
       ),
       folder: folder.path,
     );
@@ -142,14 +142,14 @@ void main() {
     final clip = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: sound,
+      sound: TalkSound(sound),
     );
     File("${folder.path}/studio.db").deleteSync();
     expect(
       () => store.apply(
         StudioChange(
           [RowEdit.clip(clip.id, clip)],
-          audio: {clip.sound!.hash: source.path},
+          audio: {clip.sound.hash!: source.path},
         ),
         folder: folder.path,
       ),

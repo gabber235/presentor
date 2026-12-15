@@ -1,6 +1,5 @@
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
-import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_rows.dart";
 import "package:presentor_timing/src/studio_setting.dart";
@@ -77,7 +76,7 @@ class RowEdit {
     [id],
     clip?.toRow(),
     were: were,
-    brings: {?clip?.sound?.hash: ?clip?.sound},
+    brings: {if (clip?.sound case TalkSound(:final sound)) sound.hash: sound},
   );
 
   /// The edit of only the [fields] of [clip], onto the clip of its id the
@@ -100,7 +99,10 @@ class RowEdit {
       columnsOf(clip),
       were: were == null ? null : (row: columnsOf(were)),
       brings: {
-        if (fields.contains(ClipField.sound)) ?clip.sound?.hash: ?clip.sound,
+        if (clip.sound case TalkSound(
+          :final sound,
+        ) when fields.contains(ClipField.sound))
+          sound.hash: sound,
       },
     );
   }
@@ -371,41 +373,33 @@ extension StudioLayerDiff on StudioLayer {
 
 /// The pin of a pick: which sound of its kind's group a cue plays.
 extension StudioLayerPins on StudioLayer {
-  /// The change that pins the cue of [key], a hit of [kind], to [sound] of
-  /// its group in [library], copying the sound's audio from the library in
-  /// [folders] into the talk as `clip add` does; or, where [sound] is null,
-  /// leaves its sound to the library again, removing a pick row that then
-  /// changes nothing ([StudioClip.isPlain]).
+  /// The change that pins the pick of [key], a hit of the kind [kind], to
+  /// [sound] of its group in the library: the pick row names the library's
+  /// sound by its hash ([PinnedSound]), and the talk takes no copy of its
+  /// row or audio. Where [sound] is null, it leaves the pick to the
+  /// library again ([AutoSound]), removing a pick row that then changes
+  /// nothing ([StudioClip.isPlain]).
   ///
   /// Throws a [FormatException] when [sound] is not in the group of [kind].
-  StudioChange pinning(
-    String key,
-    SoundKind kind,
-    StudioSound? sound, {
-    required AudioFolders folders,
-  }) {
+  StudioChange pinning(String key, String kind, StudioSound? sound) {
     final row = clips
         .where((clip) => clip.track == ClipTrack.pick && clip.id == key)
         .firstOrNull;
     if (sound == null) {
-      if (row == null || row.sound == null) return StudioChange.nothing;
-      final unpinned = row.unpinned;
+      if (row == null || row.sound is AutoSound) return StudioChange.nothing;
+      final unpinned = row.withValues(const {}, sound: const AutoSound());
       return StudioChange([
         RowEdit.clip(key, unpinned.isPlain ? null : unpinned),
       ]);
     }
-    if (!library.groupOf(kind.name).contains(sound)) {
-      throw FormatException(
-        "${sound.name} is no sound of the ${kind.name} group",
-      );
+    if (!library.groupOf(kind).contains(sound)) {
+      throw FormatException("${sound.name} is no sound of the $kind group");
     }
+    final pin = PinnedSound(sound.hash);
     final pinned =
-        row?.playing(sound) ??
-        StudioClip(track: ClipTrack.pick, key: key, sound: sound);
-    return StudioChange(
-      [RowEdit.clip(key, pinned)],
-      audio: {sound.hash: folders.fileOf(sound, SoundHome.library)},
-    );
+        row?.withValues(const {}, sound: pin) ??
+        StudioClip(track: ClipTrack.pick, key: key, sound: pin);
+    return StudioChange([RowEdit.clip(key, pinned)]);
   }
 }
 

@@ -40,7 +40,7 @@ void main() {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: sound,
+      sound: TalkSound(sound),
     );
 
     final applied = store.apply(
@@ -102,7 +102,7 @@ void main() {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",
-      sound: sound,
+      sound: TalkSound(sound),
     );
 
     expect(
@@ -117,7 +117,7 @@ void main() {
                 id: "gone",
                 track: ClipTrack.sound,
                 key: "Launch/intro/rise",
-                sound: unknown,
+                sound: TalkSound(unknown),
               ),
             ),
           ],
@@ -187,7 +187,7 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: "Launch/intro/rise",
-      sound: sound,
+      sound: TalkSound(sound),
     );
     store.apply(StudioChange([RowEdit.clip(tick.id, tick)]));
     final applied = store.apply(
@@ -245,7 +245,7 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: "Launch/intro/rise",
-      sound: sound,
+      sound: TalkSound(sound),
     );
     store.apply(StudioChange([RowEdit.clip(tick.id, tick)]));
     final agent = StudioStore.open(store.path);
@@ -278,7 +278,7 @@ void main() {
       id: "tick",
       track: ClipTrack.sound,
       key: "Launch/intro/rise",
-      sound: sound,
+      sound: TalkSound(sound),
     );
     store.apply(StudioChange([RowEdit.clip(tick.id, tick)]));
     final agent = StudioStore.open(store.path);
@@ -353,14 +353,16 @@ void main() {
       id: "voice",
       track: ClipTrack.sound,
       key: "Launch/intro/rise",
-      sound: long,
+      sound: TalkSound(long),
     );
     store.apply(StudioChange([RowEdit.clip(voice.id, voice)]));
     final cli = StudioStore.open(store.path);
     addTearDown(cli.close);
     cli.apply(
       StudioChange([
-        RowEdit.clipFields(voice.copyWith(sound: short), {ClipField.sound}),
+        RowEdit.clipFields(voice.copyWith(sound: TalkSound(short)), {
+          ClipField.sound,
+        }),
       ]),
     );
 
@@ -381,7 +383,7 @@ void main() {
     );
     expect(
       (store.clips.single.sound, store.clips.single.cutOut),
-      (short, null),
+      (TalkSound(short), null),
       reason: "the clip should keep the CLI's sound and no cut",
     );
     expect(

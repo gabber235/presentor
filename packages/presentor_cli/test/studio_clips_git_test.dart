@@ -59,6 +59,14 @@ typedef _Side = ({
   List<StudioSound> audio,
 });
 
+/// The talk's own sound a clip plays.
+extension on StudioClip {
+  StudioSound get played => switch (sound) {
+    TalkSound(:final sound) => sound,
+    final other => throw StateError("$id plays no sound of the talk: $other"),
+  };
+}
+
 void main() {
   late Directory scratch;
   late String driver;
@@ -306,13 +314,16 @@ void main() {
         id: "tick",
         track: ClipTrack.sound,
         key: "Launch/fall/bounce/drop",
-        sound: sound,
+        sound: TalkSound(sound),
         gain: gain,
         offset: offset ?? Duration.zero,
       );
 
-  StudioClip voice(StudioSound sound) =>
-      StudioClip(track: ClipTrack.voice, key: "Launch/intro", sound: sound);
+  StudioClip voice(StudioSound sound) => StudioClip(
+    track: ClipTrack.voice,
+    key: "Launch/intro",
+    sound: TalkSound(sound),
+  );
 
   _Side side(
     void Function(StudioStore store) studio, [
@@ -367,7 +378,7 @@ void main() {
                 id: "low",
                 track: ClipTrack.sound,
                 key: "Launch/intro",
-                sound: bed,
+                sound: TalkSound(bed),
               ),
             ])
               RowEdit.clip(clip.id, clip),
@@ -382,7 +393,7 @@ void main() {
                 id: "high",
                 track: ClipTrack.sound,
                 key: "Launch/fall",
-                sound: bed,
+                sound: TalkSound(bed),
               ),
             ])
               RowEdit.clip(clip.id, clip),
@@ -414,7 +425,7 @@ void main() {
           id: "tock",
           track: ClipTrack.sound,
           key: "Launch/intro",
-          sound: sound,
+          sound: TalkSound(sound),
         );
         final adding = side(
           (store) => store.apply(StudioChange([RowEdit.clip(tock.id, tock)])),
@@ -455,7 +466,7 @@ void main() {
         id: "tock",
         track: ClipTrack.sound,
         key: "Launch/intro",
-        sound: sound,
+        sound: TalkSound(sound),
       );
       meet(
         how,
@@ -619,7 +630,7 @@ void main() {
               talk.readStudio(
                 (store) => [
                   for (final clip in store.clips)
-                    (clip.id, clip.gain, clip.offset, clip.sound),
+                    (clip.id, clip.gain, clip.offset, clip.played),
                 ],
               ),
               kept ? [("tick", -9.0, -40.ms, sound)] : isEmpty,
@@ -670,7 +681,7 @@ void main() {
           expect(
             talk.readStudio(
               (store) => [
-                for (final clip in store.clips) (clip.id, clip.sound),
+                for (final clip in store.clips) (clip.id, clip.played),
               ],
             ),
             [("Launch/intro", kept)],
@@ -697,7 +708,9 @@ void main() {
             side(
               (store) => store.apply(
                 StudioChange([
-                  for (final clip in [tick(long).copyWith(sound: short)])
+                  for (final clip in [
+                    tick(long).copyWith(sound: TalkSound(short)),
+                  ])
                     RowEdit.clip(clip.id, clip),
                 ]),
               ),
@@ -725,7 +738,7 @@ void main() {
           expect(
             talk.readStudio(
               (store) => [
-                for (final clip in store.clips) (clip.sound, clip.cutOut),
+                for (final clip in store.clips) (clip.played, clip.cutOut),
               ],
             ),
             [if (pick == "take theirs") (long, 1500.ms) else (short, null)],

@@ -76,7 +76,7 @@ void main() {
         id: "tick",
         track: ClipTrack.sound,
         key: "Launch/fall/bounce/drop",
-        sound: _sound(),
+        sound: TalkSound(_sound()),
         offset: -40.ms,
         gain: -6,
         cutIn: 100.ms,
@@ -109,7 +109,7 @@ void main() {
           ...StudioClip(
             track: ClipTrack.voice,
             key: "Launch/intro",
-            sound: _sound(),
+            sound: TalkSound(_sound()),
           ).toRow(),
           "gain_db": "loud",
         }),

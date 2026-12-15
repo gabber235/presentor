@@ -304,7 +304,7 @@ class StudioController extends ChangeNotifier {
     _unplayable.removeWhere(
       (hash) =>
           !silent.contains(hash) &&
-          mix.any((play) => play.placed.clip.sound?.hash == hash),
+          mix.any((play) => play.placed.sound.hash == hash),
     );
     final fresh = [
       for (final sound in missing)
@@ -525,12 +525,17 @@ class StudioController extends ChangeNotifier {
       return null;
     }
     final StudioClip clip;
+    final StudioSound sound;
     try {
-      final sound = await session.file.measure(
+      sound = await session.file.measure(
         path,
         name: "${key.split("/").last} take",
       );
-      clip = StudioClip(track: ClipTrack.voice, key: key, sound: sound);
+      clip = StudioClip(
+        track: ClipTrack.voice,
+        key: key,
+        sound: TalkSound(sound),
+      );
     } on FormatException catch (error) {
       session.file.discardTake(path);
       _error = "The take could not be read: ${error.message}";
@@ -541,10 +546,7 @@ class StudioController extends ChangeNotifier {
       return null;
     }
     final applied = await _edit(
-      StudioChange(
-        [RowEdit.clip(clip.id, clip)],
-        audio: {clip.sound!.hash: path},
-      ),
+      StudioChange([RowEdit.clip(clip.id, clip)], audio: {sound.hash: path}),
     );
     if (applied == null) {
       _keptTake(key, path, _error);
@@ -586,24 +588,20 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Pins the pick of the cue of [key] to [sound] of its kind's group, or
-  /// leaves it to the library again where [sound] is null
-  /// ([StudioLayerPins.pinning]); a key whose beat hits no kind, or a
+  /// Pins the pick of the cue of [key] to the library's [sound] of its
+  /// kind's group, or leaves it to the library again where [sound] is null
+  /// ([StudioLayerPins.pinning]); a key no sound of a beat plays at, or a
   /// sound of another group, is said as the error and not written.
   void pin(String key, StudioSound? sound) {
-    final kind = _timeline.stages
-        .expand((stage) => stage.beats)
-        .where((beat) => beat.key == key)
-        .firstOrNull
-        ?.sound;
+    final kind = _timeline.kinds[key];
     if (kind == null) {
-      _error = "$key hits no sound kind";
+      _error = "No sound of a beat plays at $key";
       _notify();
       return;
     }
     final StudioChange change;
     try {
-      change = _layer.pinning(key, kind, sound, folders: session.file.folders);
+      change = _layer.pinning(key, kind.name, sound);
     } on FormatException catch (error) {
       _error = error.message;
       _notify();

@@ -28,14 +28,18 @@ StudioClip _voice(
 }) => StudioClip(
   track: ClipTrack.voice,
   key: key,
-  sound: _sound(key.split("/").last),
+  sound: TalkSound(_sound(key.split("/").last)),
   offset: offset,
   cutIn: cutIn,
   cutOut: cutOut,
 );
 
-StudioClip _tick(String id, String key, StudioSound sound) =>
-    StudioClip(id: id, track: ClipTrack.sound, key: key, sound: sound);
+StudioClip _tick(String id, String key, StudioSound sound) => StudioClip(
+  id: id,
+  track: ClipTrack.sound,
+  key: key,
+  sound: TalkSound(sound),
+);
 
 void main() {
   group("sounds apart from clips", () {
@@ -45,13 +49,19 @@ void main() {
       final second = _tick("tock", "Launch/intro/rise", tick);
 
       expect(
-        [first.played, second.played],
+        [
+          first.toIn(tick) - first.fromIn(tick),
+          second.toIn(tick) - second.fromIn(tick),
+        ],
         [300.ms, 300.ms],
         reason: "both clips should play where the one sound sounds",
       );
       expect(
-        first.sound,
-        same(second.sound),
+        [
+          for (final clip in [first, second])
+            if (clip.sound case TalkSound(:final sound)) sound,
+        ],
+        everyElement(same(tick)),
         reason: "both clips should play the one sound of their audio",
       );
     });
@@ -87,7 +97,7 @@ void main() {
       final second = StudioClip(
         track: ClipTrack.voice,
         key: "Launch/intro",
-        sound: _sound("take2"),
+        sound: TalkSound(_sound("take2")),
       );
 
       expect(
@@ -100,7 +110,7 @@ void main() {
           id: "intro_2",
           track: ClipTrack.voice,
           key: "Launch/intro",
-          sound: _sound("take2"),
+          sound: TalkSound(_sound("take2")),
         ),
         throwsFormatException,
         reason: "a voice cannot take an id of its own",
@@ -132,12 +142,12 @@ void main() {
         reason: "only music starts once and plays on across stages",
       );
       expect(
-        [
+        {
           for (final track in ClipTrack.values)
-            if (track.picks) track,
-        ],
-        [ClipTrack.pick],
-        reason: "only the pick track plays with a kind's cue",
+            track.name: track.kinds.contains(StudioKind.mark),
+        },
+        {"voice": false, "sound": true, "pick": true, "music": true},
+        reason: "every track but the voice may play at a mark",
       );
     });
 
@@ -146,21 +156,25 @@ void main() {
       final voice = StudioClip(
         track: ClipTrack.voice,
         key: "Launch/intro",
-        sound: quiet,
+        sound: TalkSound(quiet),
       );
 
       final sound = voice.copyWith(track: ClipTrack.sound);
 
-      expect(voice.played, 4.seconds, reason: "a voice plays its sound whole");
       expect(
-        (sound.id, sound.from, sound.to),
+        voice.toIn(quiet) - voice.fromIn(quiet),
+        4.seconds,
+        reason: "a voice plays its sound whole",
+      );
+      expect(
+        (sound.id, sound.fromIn(quiet), sound.toIn(quiet)),
         ("whoosh", 200.ms, 3.seconds),
         reason:
             "as a sound it should get the sound's name as id and play only "
             "where it sounds",
       );
       expect(
-        sound.copyWith(cutIn: () => 100.ms).from,
+        sound.copyWith(cutIn: () => 100.ms).fromIn(quiet),
         100.ms,
         reason: "a cut of the clip wins over the sound's trim",
       );
@@ -195,7 +209,7 @@ void main() {
           id: "tick",
           track: ClipTrack.sound,
           key: "Launch/intro",
-          sound: _sound("tick"),
+          sound: TalkSound(_sound("tick")),
           gain: double.infinity,
         ),
         throwsFormatException,
@@ -330,19 +344,9 @@ void main() {
 
       final placed = placeClips(
         [
-          (key: "Launch/fall", kind: StudioKind.stage, at: 500.ms, sound: null),
-          (
-            key: "Launch/fall/bounce#1/drop",
-            kind: StudioKind.beat,
-            at: 500.ms,
-            sound: null,
-          ),
-          (
-            key: "Launch/fall/bounce#2/drop",
-            kind: StudioKind.beat,
-            at: 800.ms,
-            sound: null,
-          ),
+          (key: "Launch/fall", kind: StudioKind.stage, at: 500.ms),
+          (key: "Launch/fall/bounce#1/drop", kind: StudioKind.beat, at: 500.ms),
+          (key: "Launch/fall/bounce#2/drop", kind: StudioKind.beat, at: 800.ms),
         ],
         [tick, second, voice, voice.copyWith(key: "Launch/fall/bounce/drop")],
       );
@@ -371,35 +375,15 @@ void main() {
         id: "bed",
         track: ClipTrack.music,
         key: "Breath/in",
-        sound: _sound("bed", length: 30.seconds),
+        sound: TalkSound(_sound("bed", length: 30.seconds)),
       );
 
       final placed = placeClips(
         [
-          (
-            key: "Breath#1/in",
-            kind: StudioKind.stage,
-            at: 1.seconds,
-            sound: null,
-          ),
-          (
-            key: "Breath#1/out",
-            kind: StudioKind.stage,
-            at: 3.seconds,
-            sound: null,
-          ),
-          (
-            key: "Breath#2/in",
-            kind: StudioKind.stage,
-            at: 5.seconds,
-            sound: null,
-          ),
-          (
-            key: "Breath#3/in",
-            kind: StudioKind.stage,
-            at: 9.seconds,
-            sound: null,
-          ),
+          (key: "Breath#1/in", kind: StudioKind.stage, at: 1.seconds),
+          (key: "Breath#1/out", kind: StudioKind.stage, at: 3.seconds),
+          (key: "Breath#2/in", kind: StudioKind.stage, at: 5.seconds),
+          (key: "Breath#3/in", kind: StudioKind.stage, at: 9.seconds),
         ],
         [bed],
       );
@@ -418,29 +402,19 @@ void main() {
         id: "first",
         track: ClipTrack.music,
         key: "Launch/intro",
-        sound: _sound("first", length: 30.seconds),
+        sound: TalkSound(_sound("first", length: 30.seconds)),
       );
       final second = StudioClip(
         id: "second",
         track: ClipTrack.music,
         key: "Launch/fall",
-        sound: _sound("second", length: 2.seconds),
+        sound: TalkSound(_sound("second", length: 2.seconds)),
       );
 
       final placed = placeClips(
         [
-          (
-            key: "Launch/intro",
-            kind: StudioKind.stage,
-            at: 1.seconds,
-            sound: null,
-          ),
-          (
-            key: "Launch/fall",
-            kind: StudioKind.stage,
-            at: 6.seconds,
-            sound: null,
-          ),
+          (key: "Launch/intro", kind: StudioKind.stage, at: 1.seconds),
+          (key: "Launch/fall", kind: StudioKind.stage, at: 6.seconds),
         ],
         [first, second],
       );
