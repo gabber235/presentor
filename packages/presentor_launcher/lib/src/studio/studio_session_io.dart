@@ -78,6 +78,10 @@ class SoloudStudioAudio implements StudioAudio {
     limiter.outputCeiling.value = StudioSound.peakCeiling;
   }
 
+  /// Plays [plays] together. Each voice plays at unity on both sides
+  /// (`setPanAbsolute` 1, 1), as the film mixes a mono sound whole on both
+  /// sides and a stereo one with its own sides: SoLoud's own pan would
+  /// play a voice at the centre 3 dB quieter on each side.
   @override
   Future<List<StudioSound>> play(List<ClipMix> plays) async {
     final generation = ++_generation;
@@ -102,6 +106,7 @@ class SoloudStudioAudio implements StudioAudio {
         volume: play.volume * (fade?.from ?? 1),
       );
       _soloud
+        ..setPanAbsolute(handle, 1, 1)
         ..seek(handle, play.seek)
         ..setDelaySamples(handle, play.delayIn(rate))
         ..scheduleStop(handle, play.delay + play.plays);
