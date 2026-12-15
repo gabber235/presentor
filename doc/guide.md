@@ -589,8 +589,8 @@ added. A
 clip places a sound on a stage or a beat, one row of the `clips` table each
 (`StudioClip`): its track, `voice`, `sound` or `music`, its key, its sound,
 an offset from the start of its key (negative to start before it, such as
-to land an impact on its frame), a cut (`in` and `out`, within the sound)
-and a gain in dB. Many clips can play one sound.
+to land an impact on its frame), a cut (`in` and `out`, within the sound,
+for a pick within the library sound it plays) and a gain in dB. Many clips can play one sound.
 
 A voice is the one clip of its stage, keyed by it: a second voice on a stage
 replaces the first, and two branches that each voice one stage conflict on
@@ -651,7 +651,9 @@ past the sound's end and a gain that is not a finite number are refused.
 track takes an id made of its sound's name, and one that comes to it may
 not take a stage that has a voice. `clip put` writes a whole clip, as a
 merge conflict prints it, of a sound the talk holds; `clip rm` removes
-clips. Each writes all of its rows or none.
+clips. Neither `clip set` nor `clip put` sets the sound of a pick, which
+only a pin does (`presentor studio pin` and `unpin`, below): a `clip put`
+of a pick keeps the sound of the row it replaces. Each writes all of its rows or none.
 
 Sounds only grow on a branch: a sound and its audio stay when no clip
 plays them any more, so a merge never loses a sound a clip plays.
@@ -718,8 +720,13 @@ film also limit their whole mix to -1 dBFS, so sounds that play together
 never clip. A kind with no group, or
 an empty one, stays silent: `presentor studio check` names the kinds a
 play hits that have no sounds, and `presentor doctor` plays every talk in
-one headless run (`presentor deck kinds`) and names the kinds each play
-hits, those a kit package declares among them. Loudness is measured as
+one headless run (`presentor deck timeline` without a talk, the timeline
+of every talk, whose JSON carries each cue's kind under `kinds`) and names
+the kinds each play hits, those a kit package declares among them. A kind
+is its name across the folder, so doctor also warns when talks or beats
+give one kind more than one importance; each pick still plays at its own
+beat's. Doctor plays the talks only once it finds no other problem, and
+says the check waits until then. Loudness is measured as
 ITU-R BS.1770 sums channels, a mono sound as both sides, since the studio
 and the film play it whole on each.
 
@@ -731,9 +738,18 @@ sounds prune` keeps every sound a talk pins, and `sounds/CREDITS.md` lists
 every sound of the library, so every sound a film plays is credited.
 `presentor studio pin <talk> <key> <sound>` pins the pick at a key to a
 sound of its kind's group, by name or hash, and `presentor studio unpin
-<talk> <key>` leaves it to the library again. `check` names a pick row no
-sound of a beat hits and a pin of a sound the library lacks; both play
-nothing. `clip set` gives a pick an offset or a gain, and every
+<talk> <key>` leaves it to the library again. A pin or unpin of one round
+of a loop whose pick a row of the loop's key sets (a key without
+`#round`) gives that round a row of its own, with that row's offset, gain,
+cut and mute, so only the round's sound changes. A pin is refused when the
+pick's cut would keep nothing of the sound, and so is a cut of a pinned
+pick past its library sound's end. `check` names a pick row no sound of a
+beat hits, a pin of a sound the library lacks, a pin of a sound of another
+kind's group (the code changed the beat's kind), and a pick whose cut keeps
+nothing of its sound; each plays nothing or the wrong kind. `presentor
+sounds prune` refuses while a talk's studio file holds a merge conflict of
+its clips or a row it cannot read, since either may pin a sound.
+`clip set` gives a pick an offset or a gain, and every
 clip, a pick too, can be `muted=yes`. In the launcher's studio a pick shows
 on the sounds track named by its kind; a secondary click on it swaps it
 for another sound of the group, or back to the automatic pick.
