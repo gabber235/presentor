@@ -301,6 +301,35 @@ void main() {
     );
   });
 
+  test("a pick cut out past the end of a sound it keeps some of is not "
+      "named empty", () {
+    final long = StudioClip(
+      track: ClipTrack.pick,
+      key: "Launch/intro/land@touch",
+      sound: const AutoSound(),
+      cutOut: 400.ms,
+    );
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Launch()]),
+      studio: StudioLayer(Overrides.none, [long], library: _library()),
+    );
+    expect(
+      timeline.emptyPicks,
+      isEmpty,
+      reason:
+          "a pick cut out at 400 ms of a 300 ms sound plays all of it, so "
+          "check should not name it",
+    );
+    expect(
+      [
+        for (final clip in timeline.clips)
+          if (clip.key == "Launch/intro/land@touch") clip.played,
+      ],
+      [300.ms],
+      reason: "the pick should play its whole 300 ms sound",
+    );
+  });
+
   test("a beat with several sounds plays each at its hit", () {
     final timeline = StudioTimeline.of(
       Playthrough(const [_Launch()]),

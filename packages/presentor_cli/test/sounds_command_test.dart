@@ -425,6 +425,27 @@ void main() {
       );
     });
 
+    test("a put of one round under a covering pin keeps the pin", () async {
+      await addWhooshes();
+      await studio(["pin", "intro", "Launch/intro/bounce/drop", "whoosh_a"]);
+      final pinned = talk.readStudio((store) => store.clips).single.sound;
+      await studio([
+        ...["clip", "put", "intro", "Launch/intro/bounce#2/drop"],
+        ...["track=pick", "key=Launch/intro/bounce#2/drop", "gain=-3"],
+      ]);
+      final round = talk
+          .readStudio((store) => store.clips)
+          .where((clip) => clip.key == "Launch/intro/bounce#2/drop")
+          .single;
+      expect(
+        (exitCode, round.sound, round.gain),
+        (0, pinned, -3.0),
+        reason:
+            "a put of a round without its sound should keep the pin of the "
+            "row that covers it",
+      );
+    });
+
     test("a pinned pick's cut is checked against its library sound", () async {
       await addWhooshes();
       await studio(["pin", "intro", "Launch/intro/rise", "whoosh_a"]);
@@ -564,11 +585,16 @@ void main() {
       );
     });
 
-    test("doctor names a kind a talk's play hits that no group has", () async {
-      const played = KindsPlayed({
-        "intro": [SoundKind("whoosh")],
-      });
-      final finding = soundKindsFinding(folder, played);
+    test("doctor names a kind a talk's play hits that no group has", () {
+      const played = KindsPlayed(
+        {
+          "intro": [SoundKind("whoosh")],
+        },
+        silent: {
+          "intro": ["whoosh"],
+        },
+      );
+      final finding = soundKindsFinding(played);
       expect(
         (finding.check, finding.level),
         ("Sound kinds", DoctorLevel.problem),
@@ -584,13 +610,16 @@ void main() {
         reason:
             "doctor should name the kind, the talk that uses it and the fix",
       );
-      await addWhooshes();
       expect(
-        soundKindsFinding(folder, played).level,
+        soundKindsFinding(
+          const KindsPlayed({
+            "intro": [SoundKind("whoosh")],
+          }),
+        ).level,
         DoctorLevel.ok,
-        reason: "a kind with sounds is no problem",
+        reason: "a kind its timeline does not name silent is no problem",
       );
-      final failed = soundKindsFinding(folder, const KindsUnplayed());
+      final failed = soundKindsFinding(const KindsUnplayed());
       expect(
         failed.level,
         DoctorLevel.warning,
@@ -601,7 +630,7 @@ void main() {
         contains("could not be played"),
         reason: "a folder whose talks could not be played should say so",
       );
-      final waits = soundKindsFinding(folder, const KindsWaiting());
+      final waits = soundKindsFinding(const KindsWaiting());
       expect(
         waits.level,
         DoctorLevel.warning,
@@ -648,24 +677,31 @@ void main() {
 
     test("doctor reads each talk's kinds from the timeline of every "
         "talk", () {
-      expect(
-        KindsPlayed.ofTimelines({
-          "talks": {
-            "intro": _timeline,
-            "outro": {"kinds": <String, Object?>{}},
-          },
-        }).talks,
-        {
-          "intro": [
-            const SoundKind("whoosh", importance: SoundImportance.low),
-            const SoundKind("pop"),
-            const SoundKind("whoosh", importance: SoundImportance.low),
-            const SoundKind("whoosh", importance: SoundImportance.low),
-          ],
-          "outro": <SoundKind>[],
+      final played = KindsPlayed.ofTimelines({
+        "talks": {
+          "intro": _timeline,
+          "outro": {"kinds": <String, Object?>{}},
         },
-        reason: "each talk's kinds should come from its timeline's kinds",
+      });
+      expect(
+        played.silent,
+        {
+          "intro": ["rise"],
+          "outro": <String>[],
+        },
+        reason:
+            "each talk's silent kinds should come from its timeline, which "
+            "played against the library",
       );
+      expect(played.talks, {
+        "intro": [
+          const SoundKind("whoosh", importance: SoundImportance.low),
+          const SoundKind("pop"),
+          const SoundKind("whoosh", importance: SoundImportance.low),
+          const SoundKind("whoosh", importance: SoundImportance.low),
+        ],
+        "outro": <SoundKind>[],
+      }, reason: "each talk's kinds should come from its timeline's kinds");
     });
 
     test("prune refuses while a talk has a pick conflict", () async {
