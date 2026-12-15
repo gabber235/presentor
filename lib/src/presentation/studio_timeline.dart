@@ -200,7 +200,8 @@ class StudioTimeline {
       ]),
       List.unmodifiable([
         for (final clip in placed)
-          if (clip.kind != null && clip.clip.cutProblemIn(clip.sound) != null)
+          if (clip.kind != null &&
+              clip.clip.fromIn(clip.sound) >= clip.clip.toIn(clip.sound))
             clip,
       ]),
       slides?.toSet(),
@@ -244,9 +245,10 @@ class StudioTimeline {
   /// group and kept until a prune, is no stray.
   final List<PlacedClip> strayPins;
 
-  /// The picks, as placed, whose cut keeps nothing of the sound they play
-  /// ([StudioClip.cutProblemIn]), such as a cut past the end of the
-  /// library sound they are pinned to: they play nothing.
+  /// The picks, as placed, whose cut keeps nothing of the sound they play,
+  /// such as a cut in past the end of the library sound they are pinned
+  /// to: they play nothing. A cut out past its end, which writes refuse,
+  /// still plays the sound to its end, so it is no empty pick.
   final List<PlacedClip> emptyPicks;
 
   final Set<int>? _shown;

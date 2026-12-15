@@ -245,15 +245,16 @@ StudioClip clipOf(
 /// [words] give, as `<field>=<value>`, of a sound of [sounds]. Track and
 /// key must be given, and the sound of a clip off the pick; a pick's sound
 /// only a pin sets ([ClipTrack.soundNamed]), so a pick keeps the sound of
-/// the clip it replaces, [before], or is left to the library. The rest is
-/// as `clip add` leaves it.
+/// the row of [clips] that plays for its key ([PickRows.pickRowOf]), such
+/// as a pin that covers every round, or is left to the library. The rest
+/// is as `clip add` leaves it.
 ///
 /// Throws a [FormatException] saying what is wrong.
 StudioClip parseClipPut(
   String id,
   List<String> words,
   Map<String, StudioSound> sounds, {
-  StudioClip? before,
+  Iterable<StudioClip> clips = const [],
 }) {
   final fields = <ClipField, String>{
     for (final word in words)
@@ -266,6 +267,9 @@ StudioClip parseClipPut(
       ));
   final track = ClipTrack.parse(needed(ClipField.track));
   final key = needed(ClipField.key);
+  final before = track == ClipTrack.pick
+      ? clips.pickRowOf(key)
+      : clips.where((clip) => clip.id == id).firstOrNull;
   var clip = StudioClip(
     id: id,
     track: track,

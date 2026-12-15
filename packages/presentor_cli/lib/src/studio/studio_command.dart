@@ -205,9 +205,11 @@ Clips and sounds
                                 in, out;
                                 all are written at once or none. A voice's
                                 id is its stage
-  clip put <talk> <id> track=.. key=.. sound=.. [<field>=<value>]...
+  clip put <talk> <id> track=.. key=.. [sound=..] [<field>=<value>]...
                                 writes a whole clip, in place of the clip
-                                of that id, as a merge conflict prints it
+                                of that id, as a merge conflict prints it;
+                                a clip off the pick track needs its sound,
+                                a pick takes none: only pin sets it
   clip rm <talk> <id>...        removes clips, and the conflicts a merge
                                 left on them (also of a clip already gone);
                                 their sounds and audio stay
@@ -218,7 +220,7 @@ Clips and sounds
                                 studio.db keeps a pick row keyed by key that
                                 names the library's sound, with no copy of
                                 its audio. clip set changes its offset,
-                                gain or muted
+                                gain, cut (in, out) or muted
   unpin <talk> <key>            leaves the pick to the library again;
                                 removes the row when it changes nothing
                                 else
@@ -944,9 +946,7 @@ extension on _StudioCommand {
           clipId,
           words,
           held.sounds,
-          before: held.layer.clips
-              .where((clip) => clip.id == clipId)
-              .firstOrNull,
+          clips: held.layer.clips,
         );
         held.layer.withLibrary(library).checkPickCut(clip);
         return StudioChange([RowEdit.clip(clip.id, clip)]);

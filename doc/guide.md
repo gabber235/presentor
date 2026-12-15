@@ -749,8 +749,9 @@ kind's group (the code changed the beat's kind), and a pick whose cut keeps
 nothing of its sound; each plays nothing or the wrong kind. `presentor
 sounds prune` refuses while a talk's studio file holds a merge conflict of
 its clips or a row it cannot read, since either may pin a sound.
-`clip set` gives a pick an offset or a gain, and every
-clip, a pick too, can be `muted=yes`. In the launcher's studio a pick shows
+`clip set` gives a pick an offset, a gain or a cut (`in`, `out`, checked
+against its library sound), and every clip, a pick too, can be
+`muted=yes`. In the launcher's studio a pick shows
 on the sounds track named by its kind; a secondary click on it swaps it
 for another sound of the group, or back to the automatic pick.
 
