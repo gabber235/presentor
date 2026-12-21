@@ -835,6 +835,25 @@ The original file remains available. Marks belong to the recording for this
 Studio session. The reset arrow clears them without changing earlier clips.
 Each inserted clip saves its own cut in the talk.
 
+Open **Media** with the grid beside Talk and Library. Each recording appears
+once, including a file shared by both tabs. Search by name, track, sound kind,
+tag or collection. Tags lists the available words and their counts. Select
+several rows to add tags or collections together. Editing tags replaces the
+filename suggestions until you reset them. These edits never change which
+sounds a cue can pick.
+
+While Media is open, local FFmpeg analysis indexes recordings up to 60 seconds
+long. Find similar ranks whole recordings by acoustic features. Suggested
+takes mark sounds separated by quiet gaps. Voice, narration and music tracks
+keep their continuous recordings. A suggested take sets the source marks.
+Refine the edges, save a named selection or choose Show in sidebar to drag
+it onto the timeline. Longer recordings still support manual marks and saved
+ranges. All these operations work offline.
+
+Tags, collections and named selections live in the workspace under
+`sounds/media/<sha256>.json`. Copies of the same recording share these edits.
+The disposable analysis cache lives under `sounds/build/media`.
+
 In the inspector, the waveform opens the clip editor
 and the times below it jump to the clip edges. The headphones in
 the inspector play the edited clip from the playhead, or from the clip's

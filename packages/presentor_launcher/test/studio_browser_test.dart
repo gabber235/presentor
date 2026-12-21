@@ -323,6 +323,55 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets(
+    "Media filters and returns a marked library source without placing it",
+    (tester) async {
+      await open(tester);
+      final sound = talk.whooshes.first;
+      studio.markSource(sound, 20.ms, 120.ms);
+      await tester.tap(_key("browser:media"));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(TextField),
+            )
+            .first,
+        "whoosh",
+      );
+      await tester.pump();
+      expect(
+        _key("media:row:${talk.jingle.hash}"),
+        findsNothing,
+        reason: "Unrelated files should be filtered out",
+      );
+      await tester.tap(_key("media:row:${sound.hash}"));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Automatic cues   whoosh"),
+        findsOneWidget,
+        reason: "Cue membership should remain visible independently of tags",
+      );
+      await tester.tap(find.text("Show in sidebar"));
+      await tester.pumpAndSettle();
+      expect(
+        _key("browser:wave:${sound.hash}"),
+        findsOneWidget,
+        reason: "The library tab should reveal the chosen source",
+      );
+      expect(studio.sourceRange(sound), (
+        start: 20.ms,
+        end: 120.ms,
+      ), reason: "The sidebar should reuse the selected interval");
+      expect(
+        studio.placedAtTime(sound),
+        isEmpty,
+        reason: "Browsing must not place a clip",
+      );
+    },
+  );
+
   test("a length reads in its shortest unit", () {
     expect(
       [200.ms, 1.seconds, 1500.ms, 65.seconds].map((d) => d.browserLabel),
