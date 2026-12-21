@@ -1097,10 +1097,27 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    await tester.drag(
-      find.byKey(const ValueKey("inspector_gain")),
-      const Offset(-60, 0),
+    final gain = find.byKey(const ValueKey("inspector_gain"));
+    final drag = await tester.startGesture(tester.getCenter(gain));
+    await drag.moveBy(const Offset(-60, 0));
+    await tester.pump();
+    final preview = tester.widget<Slider>(gain).value;
+    expect(preview, lessThan(0), reason: "the thumb should follow the drag");
+    expect(
+      find.text("Gain ${preview.toStringAsFixed(1)} dB"),
+      findsOneWidget,
+      reason: "the readout should match the thumb before release",
     );
+    expect(
+      talk
+          .read()
+          .clips
+          .firstWhere((clip) => clip.track == ClipTrack.voice)
+          .gain,
+      0,
+      reason: "dragging should leave the saved gain alone until release",
+    );
+    await drag.up();
     await tester.pump();
 
     final voice = talk.read().clips.firstWhere(
@@ -1108,7 +1125,7 @@ void main() {
     );
     expect(voice.cutIn, 200.ms, reason: "the cut in should be written");
     expect(voice.cutOut, 1200.ms, reason: "the cut out should be written");
-    expect(voice.gain, lessThan(0), reason: "the gain slider should lower it");
+    expect(voice.gain, preview, reason: "release should save the preview");
     expect(
       (studio.timeline.stageOf(0, 0)!.length - 1000.ms).abs(),
       lessThan(17.ms),
