@@ -119,6 +119,7 @@ class StudioController extends ChangeNotifier {
   /// The talk's studio file, audio and recorder, which the studio disposes
   /// once it ended ([end]).
   final StudioSession session;
+  final _sourceRanges = <String, ({Duration start, Duration end})>{};
   final _peaks = <String, Future<List<double>?>>{};
 
   /// The waveform of the source recording, read once; one that cannot be read yet, such

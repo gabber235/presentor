@@ -3,7 +3,7 @@ import "dart:io";
 import "dart:math";
 
 import "package:crypto/crypto.dart";
-import "package:flutter/gestures.dart" show kSecondaryButton;
+import "package:flutter/gestures.dart" show PointerDeviceKind, kSecondaryButton;
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -419,6 +419,113 @@ void main() {
       reason: "A second waveform click should stop playback",
     );
   });
+
+  testWidgets(
+    "a library variation previews and inserts just the marked samples",
+    (tester) async {
+      await open(tester);
+      await tester.tap(_key("browser:tab:library"));
+      await tester.pump();
+      final sound = talk.whooshes.first;
+      await tester.tap(_row(sound));
+      await tester.pumpAndSettle();
+      final wave = _key("browser:wave:${sound.hash}");
+      final rect = tester.getRect(wave);
+      final drag = await tester.startGesture(
+        rect.centerRight - Offset(rect.width * .25, 0),
+      );
+      await tester.pump(900.ms);
+      await drag.moveBy(Offset(-rect.width * .5, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(studio.sourceRange(sound), (
+        start: 50.ms,
+        end: 150.ms,
+      ), reason: "A reverse drag should select the middle half of the source");
+      final adjust = await tester.startGesture(
+        rect.centerLeft + Offset(rect.width * .25, 0),
+      );
+      await adjust.moveBy(Offset(rect.width * .2, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await adjust.up();
+      await tester.pumpAndSettle();
+      expect(
+        studio.sourceRange(sound)?.start,
+        50.ms,
+        reason: "Escape should discard a source edge drag",
+      );
+      await tester.tap(wave);
+      await tester.pump();
+      final preview = talk.audio.played.single.single;
+      expect(
+        preview.seek,
+        50.ms,
+        reason: "Listen starts at the marked source sample",
+      );
+      expect(preview.plays, 100.ms, reason: "The preview stops at Out");
+      await tester.pump(200.ms);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final clip = studio.placedAtTime(sound).single;
+      expect(
+        (clip.cutIn, clip.cutOut),
+        (50.ms, 150.ms),
+        reason: "A copied library sound should keep the selected variation",
+      );
+      await tester.tap(find.byTooltip("Clear source marks (Alt I)"));
+      await tester.pumpAndSettle();
+      expect(
+        studio.sourceRange(sound),
+        isNull,
+        reason: "Clearing marks should restore normal insertion",
+      );
+      expect(
+        studio.placedAtTime(sound).single.cutIn,
+        50.ms,
+        reason: "Clearing source marks cannot modify the earlier placement",
+      );
+    },
+  );
+
+  testWidgets(
+    "source shortcuts and precise fields leave the talk range alone",
+    (tester) async {
+      await open(tester);
+      await tester.tap(_row(talk.story));
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(_key("browser:wave:${talk.story.hash}"));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: rect.center);
+      await mouse.moveTo(rect.centerLeft + Offset(rect.width * .2, 0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+      await tester.pump();
+      await mouse.moveTo(rect.centerLeft + Offset(rect.width * .8, 0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump();
+      await mouse.removePointer();
+      expect(studio.sourceRange(talk.story), (
+        start: 13.seconds,
+        end: 52.seconds,
+      ), reason: "I and O use the source clock under the mouse");
+      expect(
+        leaked,
+        isEmpty,
+        reason: "Source marks must consume timeline shortcuts",
+      );
+      await tester.tap(find.byTooltip("Edit source In"));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), "00:14.123");
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        studio.sourceRange(talk.story)?.start,
+        14123.ms,
+        reason: "Long takes should accept millisecond precision",
+      );
+    },
+  );
 
   testWidgets("the library tab shows the folder's groups", (tester) async {
     await open(tester);

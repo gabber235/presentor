@@ -940,6 +940,19 @@ void main() {
     final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final wave = find.byKey(ValueKey("browser:wave:${talk.tick.hash}"));
+    await tester.ensureVisible(wave);
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(wave);
+    await tester.dragFrom(
+      rect.centerLeft + Offset(rect.width * .25, 0),
+      Offset(rect.width * .5, 0),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
     final start = tester.getCenter(row);
     final gesture = await tester.startGesture(start);
     await gesture.moveBy(const Offset(26, 0));
@@ -962,6 +975,24 @@ void main() {
       studio.placement?.sound,
       talk.tick,
       reason: "A browser drag reuses its source",
+    );
+    expect(
+      studio.placement!.from,
+      50.ms,
+      reason: "The dragged clip should start at the marked sample",
+    );
+    expect(
+      studio.placement!.played,
+      100.ms,
+      reason: "A drop on Music should retain just the selected part",
+    );
+    final saved = talk.read().clips.singleWhere(
+      (c) => c.id == studio.placement!.clip.id,
+    );
+    expect(
+      (saved.cutIn, saved.cutOut),
+      (50.ms, 150.ms),
+      reason: "The source cut should survive reopening the talk",
     );
     await tester.tap(find.byTooltip("Show inspector"));
     await tester.pumpAndSettle();

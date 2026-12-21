@@ -1,10 +1,14 @@
 import "package:flutter/foundation.dart";
+import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
+
+part "studio_source_editor.dart";
 
 const _panel = Color(0xFF191C23);
 const _line = Color(0xFF32353F);
@@ -173,6 +177,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   final _query = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: "studio browser search");
   final _listFocus = FocusNode(debugLabel: "studio browser list");
+  final _sourceEditor = GlobalKey<_SourceEditorState>();
   final _chosenRow = GlobalKey(debugLabel: "studio browser chosen");
   final _folded = <String>{};
   _Source _source = _Source.talk;
@@ -343,7 +348,10 @@ class _StudioBrowserState extends State<StudioBrowser> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _chosenRow.currentContext;
       if (row == null) return;
-      Scrollable.ensureVisible(row, alignmentPolicy: .keepVisibleAtEnd);
+      Scrollable.ensureVisible(
+        _sourceEditor.currentContext ?? row,
+        alignmentPolicy: .keepVisibleAtEnd,
+      );
       Scrollable.ensureVisible(row, alignmentPolicy: .keepVisibleAtStart);
     });
   }
@@ -413,7 +421,28 @@ class _StudioBrowserState extends State<StudioBrowser> {
   }
 
   KeyEventResult _onListKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent || !node.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    final editor = _sourceEditor.currentState;
+    final keys = HardwareKeyboard.instance;
+    if (editor != null && !keys.isMetaPressed && !keys.isControlPressed) {
+      switch (event.logicalKey) {
+        case LogicalKeyboardKey.keyI || LogicalKeyboardKey.keyO:
+          if (keys.isAltPressed) {
+            editor.clear();
+          } else {
+            editor.mark(start: event.logicalKey == LogicalKeyboardKey.keyI);
+          }
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.escape:
+          if (editor.cancelDrag()) return KeyEventResult.handled;
+          _toStudio();
+          return KeyEventResult.handled;
+        default:
+          break;
+      }
+    }
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowUp:
         _step(-1);
@@ -528,7 +557,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
                   message: "Import audio into the talk",
                   child: _IconAction(
                     key: const ValueKey("browser:import"),
-                    icon: Icons.file_upload_outlined,
+                    icon: Icons.folder_open_rounded,
                     color: _iris,
                     size: 19,
                     onTap: () => widget.onImport(),
@@ -599,9 +628,10 @@ class _StudioBrowserState extends State<StudioBrowser> {
                         message: searching
                             ? "No matches"
                             : switch (_source) {
-                                _Source.talk => "This talk has no audio yet",
+                                _Source.talk =>
+                                  "Drop audio here or import files from your computer.",
                                 _Source.library =>
-                                  "This folder has no sound library",
+                                  "Shared sounds live in this workspace. Run presentor sounds starter to add the free CC0 pack.",
                               },
                         onImport: searching || _source == _Source.library
                             ? null
@@ -677,12 +707,11 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final chosen = _editingSource
         ? entry.sound.hash == _studio.waveform?.sound.hash
         : entry.id == _chosenId;
-    return _SoundRow(
+    final marks = _studio.sourceRange(sound);
+    final row = _SoundRow(
       key: ValueKey("browser:sound:${sound.hash}"),
       rowKey: chosen && !_editingSource ? _chosenRow : null,
-      peaks: chosen && !_editingSource && entry.group.source == _Source.library
-          ? _studio.sourcePeaks(sound)
-          : null,
+      markedLength: marks == null ? null : marks.end - marks.start,
       sound: sound,
       chosen: chosen,
       focused: _listFocus.hasFocus,
@@ -693,6 +722,20 @@ class _StudioBrowserState extends State<StudioBrowser> {
       onDropped: _toStudio,
       onAudition: () => _studio.audition(sound),
       onMenu: (at) => _menu(entry, at),
+    );
+    return Column(
+      key: ValueKey(entry.id),
+      children: [
+        row,
+        if (chosen && !_editingSource && sound.length >= 1.ms)
+          _SourceEditor(
+            key: _sourceEditor,
+            studio: _studio,
+            sound: sound,
+            onChanged: _redraw,
+            onFocus: _listFocus.requestFocus,
+          ),
+      ],
     );
   }
 }
@@ -717,23 +760,28 @@ class _Tab extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(5),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(5),
-          canRequestFocus: false,
-          onTap: onTap,
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: on ? _iris : _line, width: 2),
+        child: Tooltip(
+          message: label == "Talk"
+              ? "Files imported or recorded for this talk"
+              : "Shared sounds in this workspace’s sounds folder",
+          child: InkWell(
+            borderRadius: BorderRadius.circular(5),
+            canRequestFocus: false,
+            onTap: onTap,
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: on ? _iris : _line, width: 2),
+                ),
               ),
-            ),
-            padding: const EdgeInsets.only(bottom: 8, top: 4),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: 14.0.chrome(
-                weight: 600,
-                color: on ? ChromeColors.text : _soft,
+              padding: const EdgeInsets.only(bottom: 8, top: 4),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: 14.0.chrome(
+                  weight: 600,
+                  color: on ? ChromeColors.text : _soft,
+                ),
               ),
             ),
           ),
@@ -872,7 +920,7 @@ class _SoundRow extends StatelessWidget {
     required this.onAudition,
     required this.onMenu,
     required this.rowKey,
-    required this.peaks,
+    required this.markedLength,
     super.key,
   });
 
@@ -887,7 +935,7 @@ class _SoundRow extends StatelessWidget {
   final VoidCallback onAudition;
   final ValueChanged<Offset> onMenu;
   final GlobalKey? rowKey;
-  final Future<List<double>?>? peaks;
+  final Duration? markedLength;
 
   @override
   Widget build(BuildContext context) {
@@ -897,7 +945,11 @@ class _SoundRow extends StatelessWidget {
       dragAnchorStrategy: pointerDragAnchorStrategy,
       onDragStarted: onDragStarted,
       onDragCompleted: onDropped,
-      feedback: _DragChip(sound: sound, track: track ?? ClipTrack.sound),
+      feedback: _DragChip(
+        sound: sound,
+        track: track ?? ClipTrack.sound,
+        length: markedLength ?? sound.length,
+      ),
       child: Semantics(
         key: rowKey,
         button: true,
@@ -957,8 +1009,12 @@ class _SoundRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          sound.length.browserLabel,
-                          style: 11.0.chrome(color: _soft),
+                          markedLength == null
+                              ? sound.length.browserLabel
+                              : studioTime(markedLength!),
+                          style: 11.0.chrome(
+                            color: markedLength == null ? _soft : _iris,
+                          ),
                         ),
                         const SizedBox(width: 5),
                         if (track == null)
@@ -975,41 +1031,6 @@ class _SoundRow extends StatelessWidget {
                           ),
                       ],
                     ),
-                    if (peaks != null)
-                      FutureBuilder(
-                        future: peaks,
-                        builder: (context, snapshot) {
-                          final data = snapshot.data;
-                          if (data == null || data.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          return Tooltip(
-                            message: auditioning
-                                ? "Stop preview"
-                                : "Play preview",
-                            child: InkWell(
-                              key: ValueKey("browser:wave:${sound.hash}"),
-                              canRequestFocus: false,
-                              onTap: onAudition,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-                                child: SizedBox(
-                                  height: 32,
-                                  width: double.infinity,
-                                  child: CustomPaint(
-                                    painter: StudioWavePainter(
-                                      color: _iris,
-                                      peaks: data,
-                                      from: 0,
-                                      to: 1,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
                   ],
                 ),
               ),
@@ -1022,7 +1043,12 @@ class _SoundRow extends StatelessWidget {
 }
 
 class _DragChip extends StatelessWidget {
-  const _DragChip({required this.sound, required this.track});
+  const _DragChip({
+    required this.sound,
+    required this.track,
+    required this.length,
+  });
+  final Duration length;
 
   final StudioSound sound;
   final ClipTrack track;
@@ -1055,7 +1081,7 @@ class _DragChip extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(sound.length.browserLabel, style: 11.0.chrome(color: _soft)),
+              Text(length.browserLabel, style: 11.0.chrome(color: _soft)),
             ],
           ),
         ),
