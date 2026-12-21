@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 import "dart:math";
 
@@ -146,9 +147,24 @@ Future<List<FilmCut>> mixFilm(
   final files = <String>[];
   final uses = <String, List<String>>{};
   final placed = <String>[];
-  final mixes = sounds.mixFrom(Duration.zero, until: length);
+  final mixes = sounds.mixFrom(Duration.zero, until: length)
+    ..sort((a, b) => a.delay.compareTo(b.delay));
+  final heard = Set<PlacedClip>.identity()
+    ..addAll(mixes.map((mix) => mix.placed));
+  final rows = <List<int>>[];
+  int start(int i) => mixes[i].delayIn(rate);
+  int end(int i) =>
+      start(i) + (mixes[i].plays.inMicroseconds * rate / 1000000).round();
+  for (final index in Iterable<int>.generate(mixes.length)) {
+    final row = rows.where((row) => end(row.last) <= start(index)).firstOrNull;
+    if (row == null) {
+      rows.add([index]);
+    } else {
+      row.add(index);
+    }
+  }
   for (final sound in sounds) {
-    if (mixes.any((mix) => identical(mix.placed, sound))) continue;
+    if (heard.contains(sound)) continue;
     cuts.add((sound: sound, cut: sound.end - sound.start, where: "all"));
   }
   for (final (index, mix) in mixes.indexed) {
@@ -178,11 +194,10 @@ Future<List<FilmCut>> mixFilm(
       null => "",
     };
     placed.add(
-      "[$label]atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
+      "[$label]asetpts=N/SR/TB,atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
       "asetpts=PTS-STARTPTS,aresample=$rate,"
       "$_toStereo,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-      "volume=${mix.gain}dB,$fade"
-      "adelay=delays=${mix.delayIn(rate)}S:all=1[p$index]",
+      "volume=${mix.gain}dB,$fade",
     );
   }
   final split = [
@@ -194,38 +209,94 @@ Future<List<FilmCut>> mixFilm(
               "${labels.map((label) => "[$label]").join()}",
       },
   ];
-  final mixed = [
-    for (final line in placed) RegExp(r"\[(p[0-9]+)\]$").firstMatch(line)![1]!,
-  ];
-  final graph = [
-    ...split,
-    ...placed,
+  final graph = [...split];
+  final mixed = StringBuffer();
+  for (final (row, clips) in rows.indexed) {
+    final inputs = StringBuffer();
+    for (final (position, index) in clips.indexed) {
+      final last = position == clips.length - 1;
+      final samples = max(
+        1,
+        (last ? end(index) : start(clips[position + 1])) - start(index),
+      );
+      graph.add(
+        "${placed[index]}apad=whole_len=$samples,atrim=end_sample=$samples[p$index]",
+      );
+      inputs.write("[p$index]");
+    }
+    final join = clips.length == 1 ? "" : "concat=n=${clips.length}:v=0:a=1,";
+    graph.add(
+      "$inputs${join}adelay=delays=${start(clips.first)}S:all=1[row$row]",
+    );
+    mixed.write("[row$row]");
+  }
+  graph.addAll([
     "anullsrc=r=$rate:cl=stereo,atrim=end=${_seconds(length)}[silence]",
-    "[silence]${mixed.map((label) => "[$label]").join()}"
-        "amix=inputs=${mixed.length + 1}:normalize=0:duration=first,"
+    "[silence]${mixed}amix=inputs=${rows.length + 1}:normalize=0:duration=first,"
         "$_limit,atrim=end=${_seconds(length)}[a]",
-  ];
+  ]);
   final lossless = film.path.toLowerCase().endsWith(".mkv");
   final extension = film.path.substring(film.path.lastIndexOf("."));
   final mixedFile = File("${film.path}.mix$extension");
-  final result = await Process.run("ffmpeg", [
-    ...["-y", "-loglevel", "error", "-i", film.path],
-    for (final path in files) ...[
-      if (path.toLowerCase().endsWith(".wav")) ...["-f", "wav"],
-      ...["-i", path],
+  final result = await _renderMix(
+    graph.join(";"),
+    [
+      ...["-y", "-nostdin", "-loglevel", "error", "-i", film.path],
+      for (final path in files) ...[
+        if (path.toLowerCase().endsWith(".wav")) ...["-f", "wav"],
+        ...["-i", path],
+      ],
     ],
-    ...["-filter_complex", graph.join(";")],
-    ...["-map", "0:v", "-map", "[a]", "-c:v", "copy"],
-    if (lossless) ...["-c:a", "flac"] else ...["-c:a", "aac", "-b:a", "192k"],
-    if (!lossless) ...["-movflags", "+faststart"],
-    mixedFile.path,
-  ]);
-  if (result.exitCode != 0) {
+    [
+      ...["-map", "0:v", "-map", "[a]", "-c:v", "copy"],
+      if (lossless) ...["-c:a", "flac"] else ...["-c:a", "aac", "-b:a", "192k"],
+      if (!lossless) ...["-movflags", "+faststart"],
+      mixedFile.path,
+    ],
+  );
+  if (result != null) {
     if (mixedFile.existsSync()) mixedFile.deleteSync();
-    throw StateError("ffmpeg could not mix the film: ${result.stderr}");
+    throw StateError("ffmpeg could not mix the film: $result");
   }
   mixedFile.renameSync(film.path);
   return cuts;
+}
+
+Future<String?> _renderMix(
+  String graph,
+  List<String> inputs,
+  List<String> outputs,
+) async {
+  Future<String?> render(String option) async {
+    final process = await Process.start("ffmpeg", [
+      ...inputs,
+      option,
+      "pipe:0",
+      ...outputs,
+    ]);
+    final errors = process.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .join();
+    final drained = process.stdout.drain<void>();
+    try {
+      process.stdin.write(graph);
+      await process.stdin.close();
+    } on IOException {
+      if (await process.exitCode == 0) rethrow;
+    }
+    await drained;
+    final code = await process.exitCode;
+    final message = await errors;
+    return code == 0 ? null : message;
+  }
+
+  final error = await render("-/filter_complex");
+  if (error != null &&
+      error.contains("Unrecognized option") &&
+      error.contains("/filter_complex")) {
+    return render("-filter_complex_script");
+  }
+  return error;
 }
 
 String _seconds(Duration time) => "${time.inMicroseconds / 1000000}";
