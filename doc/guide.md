@@ -18,6 +18,8 @@ presentations while keeping your UI widgets simple.
 - Declarative animation utilities (tweens, loops, staggering, waiting for input)
 - An optional fixed design canvas that scales to any screen
 - `Deck` and `Deck.run()` to run a presentation in one call
+- Quizzes: players, questions, scores kept across restarts and a `Scoreboard`
+- Video on slides with the `presentor_video` package
 - Example application under [`examples/simple_presentation`](../examples/simple_presentation)
 - A full demo talk under [`examples/starlink`](../examples/starlink)
 
@@ -238,6 +240,10 @@ reaches is a stage.
 | --- | --- |
 | Right, Space, Page Down | Next stage |
 | Left, Page Up | Previous stage |
+| Shift + Right, Shift + Page Down | First stage of the next slide, skipping the stages left on this one |
+| Shift + Left, Shift + Page Up | First stage of the slide before |
+| 1 to 9, on a slide with a question | Mark or unmark that player as right (see "Quizzes: players and scores") |
+| Shift + Backspace, twice | Clear every score of the deck |
 | B or `.` | Black screen |
 | W or `,` | White screen |
 | Any key or a tap while blank | Back to the slides |
@@ -950,6 +956,122 @@ the remembered position, the first slide. Pass
 `positionMemory: PositionMemory.none` to turn remembering off, or
 `PositionMemory.debugFile("my_talk")` to give each presentation in one app
 its own memory.
+
+### Quizzes: players and scores
+
+A deck can keep score of who answers its questions right, such as in a
+quiz run from a laptop with a clicker. The deck names its players, at most
+nine, one per digit key; each has a colour and, if you like, pictures of
+their face:
+
+```dart
+Deck(
+  title: "Family quiz",
+  players: [
+    Player("red", color: const Color(0xFFE5484D), faces: [
+      const AssetImage("assets/red_1.jpg"),
+      const AssetImage("assets/red_2.jpg"),
+    ]),
+    const Player("blue", color: Color(0xFF3E63DD)),
+  ],
+  slides: [...],
+);
+```
+
+A slide that takes answers asks a `Question`, worth one point unless it
+says otherwise. A slide class asks it in a getter, and any slide, such as
+a template, asks one with `withQuestion`:
+
+```dart
+class Capital extends Slide {
+  @override
+  Question get question => const Question(points: 2);
+  ...
+}
+
+BigTextSlide(id: "riddle", text: "...").withQuestion(const Question());
+```
+
+While such a slide is shown, digit 1 marks the first player as having
+answered it right, 2 the second, and so on; pressing the digit again
+unmarks them. 0 and digits past the last player do nothing, and typing a
+slide number to jump there is off on these slides (it stays on every
+other slide). Marks belong to their slide, so going back and forth keeps
+them, and every player's total adds the points of the questions they got
+right. Marking a player plays a short celebration over the slide (about
+1.5 s): one of their faces at random pops in on a card with their name and
+the points, in the slide theme. `Deck(celebration: (context, celebration,
+progress) => ...)` builds your own in its place; `progress` runs from 0 to
+1, and `PlayerCelebration` is the default to wrap or reuse. Unmarking
+shows nothing. The presenter view shows every player's face on a slide
+that takes answers, lit when marked; a click there marks or unmarks them
+too.
+
+Slides read the scores with `Scores.of(context)`, which rebuilds them when
+a mark changes: `totalOf(player)`, `markedOn(slide.id)`, `isMarked`, and
+`ranking`, every player with their total and rank, highest first, ties
+sharing a rank. `Scoreboard()` is a ready made ranking: each player on a
+card with their face, name, a bar of their total and the total, gliding
+to their new place and counting to their new total when a mark changes.
+A still of a slide, such as a thumbnail or `presentor deck shoot`, shows
+the deck's players with nobody marked.
+
+The marks are written to a file on every change, so a crash or a restart
+in the middle of the show keeps them: `scores/<deck title>.json` in
+Presentor's settings folder (on macOS `~/Library/Application
+Support/Presentor`), in debug and release builds. Shift + Backspace clears
+every score, after asking: the dock asks to press it again, and only a
+second press within three seconds clears them. A `Presentation` takes its
+own `scoreMemory`, such as `ScoreMemory.file(path)` or `ScoreMemory.none`.
+
+### Video
+
+The `presentor_video` package shows video files on slides: a `.mov` or
+`.mp4` on disk or an asset, on macOS also HEVC such as the clip of an
+iPhone Live Photo, with sound. It needs the `video_player` plugin, so it
+is a package of its own and `presentor` stays free of plugins. Declare a
+`VideoClip` once, like a signal, show it with a `VideoView` and play it
+from the script:
+
+```dart
+import "package:presentor_video/presentor_video.dart";
+
+final party = VideoClip.file(
+  "/Users/presenter/Movies/party.mov",
+  name: "party",
+  poster: FileImage(File("/Users/presenter/Movies/party.jpg")),
+);
+
+class Party extends Slide {
+  @override
+  String get id => "Party";
+
+  @override
+  Widget build(BuildContext context) => VideoView(party);
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("still", (ref) sync* {});
+    yield* ref.stage("play", (ref) sync* {
+      yield* ref(party.play());
+      yield* party.untilEnded(ref, atMost: 4.seconds);
+      ref.say("And that was the party.");
+    });
+  }
+}
+```
+
+The clip waits frozen on its first frame until `play()` sets its `playing`
+signal, then plays from the start; `stop()` freezes it on its first frame
+again, and so does going back to a stage before it played. `loop: true`
+starts it over at its end; `volume` runs from 0 to 1. A clip that does
+not loop sets its `ended` signal once it played to its end, or at once
+when it cannot play, and `untilEnded(ref, atMost: ...)` waits for that.
+Give `atMost` the clip's length or a little more: the clip only plays in
+the live presentation, so the deck's play through, jumps and stills wait
+the whole `atMost`. Stills of the slide (thumbnails, the presenter view,
+golden tests and `presentor deck shoot`) never open the video: they show
+the clip's `poster`, or a plain stand-in without one.
 
 ### Actors that stay between slides
 
