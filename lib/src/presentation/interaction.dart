@@ -16,6 +16,20 @@ class NextStage extends Intent {
   const NextStage();
 }
 
+/// Goes on to the first stage of the next slide, skipping the stages left
+/// on this one ([Presentor.skipToNextSlide]).
+class SkipToNextSlide extends Intent {
+  /// Creates the intent.
+  const SkipToNextSlide();
+}
+
+/// Goes back to the first stage of the slide before, skipping the stages of
+/// this one ([Presentor.skipToPreviousSlide]).
+class SkipToPreviousSlide extends Intent {
+  /// Creates the intent.
+  const SkipToPreviousSlide();
+}
+
 /// Covers the presentation with [color] until any key is pressed.
 class BlankScreen extends Intent {
   /// Creates the intent to cover the slides with [color].
@@ -136,6 +150,8 @@ class ClearInk extends Intent {
 /// | --- | --- |
 /// | Right, Space, Page Down | Next stage |
 /// | Left, Page Up | Previous stage |
+/// | Shift + Right, Shift + Page Down | First stage of the next slide, skipping the stages left |
+/// | Shift + Left, Shift + Page Up | First stage of the slide before |
 /// | B or `.` | Black screen |
 /// | W or `,` | White screen |
 /// | Any key while blank | Back to the slides |
@@ -210,6 +226,14 @@ class Interaction extends HookWidget {
     SingleActivator(LogicalKeyboardKey.arrowRight): NextStage(),
     SingleActivator(LogicalKeyboardKey.space): NextStage(),
     SingleActivator(LogicalKeyboardKey.pageDown): NextStage(),
+    SingleActivator(LogicalKeyboardKey.arrowRight, shift: true):
+        SkipToNextSlide(),
+    SingleActivator(LogicalKeyboardKey.pageDown, shift: true):
+        SkipToNextSlide(),
+    SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true):
+        SkipToPreviousSlide(),
+    SingleActivator(LogicalKeyboardKey.pageUp, shift: true):
+        SkipToPreviousSlide(),
     SingleActivator(LogicalKeyboardKey.keyB): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.period): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.keyW): BlankScreen(Colors.white),
@@ -317,6 +341,18 @@ class Interaction extends HookWidget {
           NextStage: CallbackAction<NextStage>(
             onInvoke: (intent) {
               if (!unblank()) presentor.nextStage();
+              return null;
+            },
+          ),
+          SkipToNextSlide: CallbackAction<SkipToNextSlide>(
+            onInvoke: (intent) {
+              if (!unblank()) presentor.skipToNextSlide();
+              return null;
+            },
+          ),
+          SkipToPreviousSlide: CallbackAction<SkipToPreviousSlide>(
+            onInvoke: (intent) {
+              if (!unblank()) presentor.skipToPreviousSlide();
               return null;
             },
           ),
