@@ -902,8 +902,8 @@ Press Enter to apply a typed time or gain, or Escape to discard it.
 
 Export renders locally with ffmpeg. Wide windows show a still using the
 chosen theme, at the playhead for the full talk or the opening frame for a
-selection. Choose an MP4 for playback or a
-lossless MKV master. Advanced options include the slide theme and the
+selection. Select 60 or 30 fps directly, or open More for lower frame rates.
+Choose an MP4 for playback or a lossless MKV master. Advanced options include the slide theme and the
 Voice, Sounds and Music tracks. Turn all three off for silent video.
 If a recording continues beyond the talk, use Extend final stage in the
 inspector to include it. Export reports the frame count as it renders.

@@ -636,7 +636,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           Text(summary, style: 12.0.chrome(color: ChromeColors.muted)),
           const SizedBox(height: 6),
           Text(
-            "${_format.label}   /   ${_format.summary}   /   $_fps fps",
+            "${_format.label} · ${_format.summary} · $_fps fps",
             style: 12.0.chrome(color: ChromeColors.muted),
           ),
         ],
@@ -761,23 +761,62 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
         const SizedBox(height: 16),
         Row(
           children: [
-            Text(
-              "Frame rate (fps)",
-              style: 12.0.chrome(color: ChromeColors.muted),
-            ),
+            Text("Frame rate", style: 13.0.chrome(color: ChromeColors.muted)),
             Expanded(
               child: Wrap(
                 alignment: WrapAlignment.end,
                 runSpacing: 4,
                 spacing: 5,
                 children: [
-                  for (final rate in studioExportFrameRates)
+                  for (final rate in studioExportPrimaryFrameRates)
                     _OptionChip(
                       key: ValueKey("export_fps_$rate"),
-                      label: "$rate",
+                      label: "$rate fps",
                       selected: _fps == rate,
                       onTap: () => setState(() => _fps = rate),
                     ),
+                  PopupMenuButton<int>(
+                    tooltip: "More frame rates",
+                    color: const Color(0xFF1B1E26),
+                    initialValue: _fps,
+                    onSelected: (rate) => setState(() => _fps = rate),
+                    itemBuilder: (_) => [
+                      for (final rate in studioExportFrameRates)
+                        if (!studioExportPrimaryFrameRates.contains(rate))
+                          PopupMenuItem(
+                            key: ValueKey("export_fps_$rate"),
+                            value: rate,
+                            child: Text("$rate fps", style: 13.0.chrome()),
+                          ),
+                    ],
+                    child: Container(
+                      height: 31,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: studioExportPrimaryFrameRates.contains(_fps)
+                            ? const Color(0xFF13161C)
+                            : const Color(0xFF393552),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            studioExportPrimaryFrameRates.contains(_fps)
+                                ? "More"
+                                : "$_fps fps",
+                            style: 13.0.chrome(),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.expand_more_rounded,
+                            color: ChromeColors.muted,
+                            size: 15,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -790,7 +829,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
             crossAxisAlignment: WrapCrossAlignment.center,
             runSpacing: 6,
             children: [
-              Text("Range", style: 12.0.chrome(color: ChromeColors.muted)),
+              Text("Range", style: 13.0.chrome(color: ChromeColors.muted)),
 
               Wrap(
                 spacing: 8,
@@ -805,7 +844,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                   _OptionChip(
                     key: const ValueKey("export_range_selection"),
                     label:
-                        "Selection · ${studioTime(selectedRange.start)} to ${studioTime(selectedRange.end)}",
+                        "Selection  ${studioTime(selectedRange.end - selectedRange.start)}",
                     selected: _useSelectionRange,
                     onTap: () => setState(() => _useSelectionRange = true),
                   ),
@@ -813,6 +852,13 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          if (_useSelectionRange)
+            Text(
+              "${studioTime(selectedRange.start)}  →  ${studioTime(selectedRange.end)}",
+              textAlign: TextAlign.end,
+              style: 12.0.chrome(color: const Color(0xFFC4B8FF)),
+            ),
           const SizedBox(height: 12),
         ],
         if (preview.length < StudioAudioLane.all.length) ...[
@@ -894,7 +940,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                 : settings,
           ),
         ),
-        const Divider(height: 36, color: ChromeColors.line),
+        const Divider(height: 32, color: ChromeColors.line, thickness: 1),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -974,7 +1020,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Divider(height: 16, color: ChromeColors.line),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Text(

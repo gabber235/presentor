@@ -669,12 +669,14 @@ class _ChromeButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.on = false,
+    this.dense = false,
     super.key,
   });
 
   final String label;
   final IconData? icon;
   final bool on;
+  final bool dense;
   final VoidCallback? onPressed;
 
   @override
@@ -693,9 +695,13 @@ class _ChromeButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          padding: EdgeInsets.symmetric(
+            horizontal: dense ? 6 : 12,
+            vertical: 7,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
                 Icon(icon, size: 17, color: ink),
