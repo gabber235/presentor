@@ -6,12 +6,14 @@ class _SourceEditor extends StatefulWidget {
     required this.sound,
     required this.onChanged,
     required this.onFocus,
+    this.waveHeight = 42,
     super.key,
   });
   final StudioController studio;
   final StudioSound sound;
   final VoidCallback onChanged;
   final VoidCallback onFocus;
+  final double waveHeight;
   @override
   State<_SourceEditor> createState() => _SourceEditorState();
 }
@@ -165,7 +167,7 @@ class _SourceEditorState extends State<_SourceEditor> {
                           widget.studio.audition(sound);
                         },
                         child: SizedBox(
-                          height: 42,
+                          height: widget.waveHeight,
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -194,8 +196,10 @@ class _SourceEditorState extends State<_SourceEditor> {
                                   width: left,
                                   top: 0,
                                   bottom: 0,
-                                  child: const ColoredBox(
-                                    color: Color(0xAA101318),
+                                  child: ColoredBox(
+                                    color: widget.waveHeight > 42
+                                        ? const Color(0x62101318)
+                                        : const Color(0xAA101318),
                                   ),
                                 ),
                                 Positioned(
@@ -203,8 +207,10 @@ class _SourceEditorState extends State<_SourceEditor> {
                                   right: 0,
                                   top: 0,
                                   bottom: 0,
-                                  child: const ColoredBox(
-                                    color: Color(0xAA101318),
+                                  child: ColoredBox(
+                                    color: widget.waveHeight > 42
+                                        ? const Color(0x62101318)
+                                        : const Color(0xAA101318),
                                   ),
                                 ),
                                 Positioned(
@@ -248,10 +254,16 @@ class _SourceEditorState extends State<_SourceEditor> {
               ),
               Row(
                 children: [
-                  for (final start in [true, false])
+                  for (final start in [true, false]) ...[
+                    if (!start && widget.waveHeight > 42)
+                      Text(
+                        (b.end - b.start).ms.browserLabel,
+                        style: 13.0.chrome(color: _iris, weight: 600),
+                      ),
                     Expanded(
                       child: _SourceTime(
                         key: ValueKey("${sound.hash}:$start"),
+                        wide: widget.waveHeight > 42,
                         start: start,
                         value: start ? b.start : b.end,
                         onSet: (ms) {
@@ -266,15 +278,37 @@ class _SourceEditorState extends State<_SourceEditor> {
                         onExit: widget.onFocus,
                       ),
                     ),
-                  Tooltip(
-                    message: "Clear source marks (Alt I)",
-                    child: _IconAction(
-                      icon: Icons.restart_alt_rounded,
-                      color: marked ? _iris : _line,
-                      size: 16,
-                      onTap: marked ? clear : null,
+                  ],
+                  if (widget.waveHeight > 42 && marked)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: Tooltip(
+                        message: "Clear source marks (Alt I)",
+                        child: InkWell(
+                          onTap: clear,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 5,
+                            ),
+                            child: Text(
+                              "Reset",
+                              style: 12.0.chrome(color: _iris),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (widget.waveHeight == 42)
+                    Tooltip(
+                      message: "Clear source marks (Alt I)",
+                      child: _IconAction(
+                        icon: Icons.restart_alt_rounded,
+                        color: marked ? _iris : _line,
+                        size: 16,
+                        onTap: marked ? clear : null,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ],
@@ -287,12 +321,14 @@ class _SourceEditorState extends State<_SourceEditor> {
 
 class _SourceTime extends StatefulWidget {
   const _SourceTime({
+    required this.wide,
     required this.start,
     required this.value,
     required this.onSet,
     required this.onExit,
     super.key,
   });
+  final bool wide;
   final bool start;
   final int value;
   final bool Function(int ms) onSet;
@@ -365,12 +401,14 @@ class _SourceTimeState extends State<_SourceTime> {
                 canRequestFocus: false,
                 onTap: () => setState(() => _edit = true),
                 child: Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: widget.wide && !widget.start
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       "$label  $value",
-                      style: 11.0.chrome(color: _soft),
+                      style: (widget.wide ? 14.0 : 11.0).chrome(color: _soft),
                     ),
                   ),
                 ),
