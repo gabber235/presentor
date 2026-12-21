@@ -346,6 +346,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   Future<void> _media() async {
     final hash = await showDialog<String>(
       context: context,
+      barrierColor: const Color(0xED090B10),
       builder: (_) =>
           _Media(studio: _studio, initial: _chosenOf(_groups)?.sound.hash),
     );

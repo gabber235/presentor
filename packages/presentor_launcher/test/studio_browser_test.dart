@@ -349,10 +349,12 @@ void main() {
       await tester.tap(_key("media:row:${sound.hash}"));
       await tester.pumpAndSettle();
       expect(
-        find.text("Automatic cues   whoosh"),
+        find.text("Auto sound   /   whoosh"),
         findsOneWidget,
         reason: "Cue membership should remain visible independently of tags",
       );
+      await tester.tap(find.byTooltip("Recording options"));
+      await tester.pumpAndSettle();
       await tester.tap(find.text("Show in sidebar"));
       await tester.pumpAndSettle();
       expect(
@@ -371,6 +373,75 @@ void main() {
       );
     },
   );
+
+  testWidgets("Media inserts only the marked interval on the chosen track", (
+    tester,
+  ) async {
+    await open(tester);
+    final sound = talk.jingle;
+    studio.markSource(sound, 100.ms, 800.ms);
+    await tester.tap(_key("browser:media"));
+    await tester.pumpAndSettle();
+    await tester.tap(_key("media:row:${sound.hash}"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Choose destination track"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Music").last);
+    await tester.pumpAndSettle();
+    await tester.tap(_key("media:insert"));
+    await tester.pumpAndSettle();
+    final clip = studio.placedAtTime(sound).single;
+    expect(
+      clip.track,
+      ClipTrack.music,
+      reason: "The destination menu should override the default",
+    );
+    expect(
+      (clip.cutIn, clip.cutOut),
+      (100.ms, 800.ms),
+      reason: "Direct insertion should respect both source marks",
+    );
+    expect(
+      clip.offset,
+      studio.playhead,
+      reason: "The clip should start at the playhead",
+    );
+  });
+
+  testWidgets("Media sorts by duration and auditions the keyboard selection", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:media"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Length"));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(_key("media:row:${talk.tick.hash}")).dy,
+      lessThan(tester.getTopLeft(_key("media:row:${talk.jingle.hash}")).dy),
+      reason: "Short effects should come before the four second jingle",
+    );
+    await tester.tap(_key("media:row:${talk.voice.hash}"));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(
+      studio.auditioning?.hash,
+      talk.jingle.hash,
+      reason: "The next longer source should play without placing it",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "Space should stop the audition",
+    );
+    await tester.tap(find.byTooltip("Close Media"));
+    await tester.pumpAndSettle();
+  });
 
   test("a length reads in its shortest unit", () {
     expect(

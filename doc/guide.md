@@ -837,18 +837,23 @@ Each inserted clip saves its own cut in the talk.
 
 Open **Media** with the grid beside Talk and Library. Each recording appears
 once, including a file shared by both tabs. Search by name, track, sound kind,
-tag or collection. Tags lists the available words and their counts. Select
-several rows to add tags or collections together. Editing tags replaces the
-filename suggestions until you reset them. These edits never change which
+tag or collection. The sidebar shows counts for tags shared by several recordings. In a narrow
+window the menu beside search holds these filters. Click Recording, Track
+or Length to sort. Choose Select to add tags or collections to several rows
+together. Editing tags replaces the filename suggestions until you reset
+them. These edits never change which
 sounds a cue can pick.
 
 While Media is open, local FFmpeg analysis indexes recordings up to 60 seconds
 long. Find similar ranks whole recordings by acoustic features. Suggested
 takes mark sounds separated by quiet gaps. Voice, narration and music tracks
 keep their continuous recordings. A suggested take sets the source marks.
-Refine the edges, save a named selection or choose Show in sidebar to drag
-it onto the timeline. Longer recordings still support manual marks and saved
-ranges. All these operations work offline.
+Refine the edges and save a named selection with Save range. The arrow
+beside Add chooses a track. Add inserts the selection at the playhead.
+The recording menu offers Show in sidebar for dragging to another time,
+Find similar and collection editing. With the list focused, Up and Down
+choose a recording and Space starts or stops its preview. Longer recordings
+still support manual marks and saved ranges. All these operations work offline.
 
 Tags, collections and named selections live in the workspace under
 `sounds/media/<sha256>.json`. Copies of the same recording share these edits.
