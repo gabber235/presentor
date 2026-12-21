@@ -1402,6 +1402,33 @@ Future<void> main(List<String> args) async {
       );
     });
 
+    testWidgets("lower frame rates stay available through More", (
+      tester,
+    ) async {
+      await _openExportDialog(
+        tester,
+        studio: fixture.controller,
+        runner: _FakeRunner(),
+      );
+      await tester.tap(find.byTooltip("More frame rates"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey("export_fps_15")));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("15 fps"),
+        findsOneWidget,
+        reason:
+            "The chosen lower rate should remain visible when the menu closes",
+      );
+      await tester.tap(find.byKey(const ValueKey("export_fps_60")));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("More"),
+        findsOneWidget,
+        reason: "Returning to a common rate should collapse the extra choices",
+      );
+    });
+
     testWidgets("export keeps its actions in reach on short windows", (
       tester,
     ) async {

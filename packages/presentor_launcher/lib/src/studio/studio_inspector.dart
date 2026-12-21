@@ -294,7 +294,7 @@ class _Inspector extends StatelessWidget {
           _ClipPreview(studio: studio, placed: placed)
         else
           _TimingSpan(studio, placed.start, placed.end),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
       ],
       if (studio.waveform == null) ...[
         if (placed != null && !clip.track.onePerKey)
@@ -457,18 +457,25 @@ class _ClipActions extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       if (!compact || studio.waveform != null) ...[
-        _ChromeButton(
-          label: "Split",
-          icon: Icons.content_cut_rounded,
-          onPressed: studio.canSplit ? studio.split : null,
+        Expanded(
+          child: _ChromeButton(
+            label: "Split",
+            icon: Icons.content_cut_rounded,
+            onPressed: studio.canSplit ? studio.split : null,
+          ),
         ),
         const SizedBox(width: 8),
-        _ChromeButton(
-          label: clip.muted ? "Unmute clip" : "Mute clip",
-          icon: clip.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          onPressed: studio.recording
-              ? null
-              : () => studio.setClip(clip.copyWith(muted: !clip.muted)),
+        Expanded(
+          child: _ChromeButton(
+            dense: true,
+            label: clip.muted ? "Unmute clip" : "Mute clip",
+            icon: clip.muted
+                ? Icons.volume_off_rounded
+                : Icons.volume_up_rounded,
+            onPressed: studio.recording
+                ? null
+                : () => studio.setClip(clip.copyWith(muted: !clip.muted)),
+          ),
         ),
       ] else ...[
         Flexible(
@@ -635,8 +642,13 @@ class _Placement extends StatelessWidget {
     const key = ValueKey("placement");
     return Row(
       children: [
-        Text("Placement", style: 12.0.chrome(color: ChromeColors.muted)),
-        const SizedBox(width: 8),
+        SizedBox(
+          width: 66,
+          child: Text(
+            "Placement",
+            style: 12.0.chrome(color: ChromeColors.muted),
+          ),
+        ),
         Expanded(
           child: targets.length <= 12
               ? PopupMenuButton<StudioTarget>(
@@ -859,7 +871,10 @@ class _GainState extends State<_Gain> {
     final gain = _drag ?? widget.value;
     return Row(
       children: [
-        Text("Gain", style: 12.0.chrome(color: ChromeColors.muted)),
+        SizedBox(
+          width: 59,
+          child: Text("Gain", style: 12.0.chrome(color: ChromeColors.muted)),
+        ),
         Expanded(
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -869,6 +884,7 @@ class _GainState extends State<_Gain> {
             ),
             child: Slider(
               key: const ValueKey("inspector_gain"),
+              padding: const EdgeInsets.only(left: 7, right: 12),
               value: gain.clamp(-30, 12).toDouble(),
               min: -30,
               max: 12,
@@ -885,7 +901,7 @@ class _GainState extends State<_Gain> {
         ),
         if (_typing)
           SizedBox(
-            width: 96,
+            width: 80,
             child: CallbackShortcuts(
               bindings: {
                 const SingleActivator(LogicalKeyboardKey.escape): _finish,
