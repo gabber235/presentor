@@ -47,6 +47,19 @@ class ClipMix {
   /// How much of it lies after the mix ends and is not heard.
   final Duration cutAfter;
 
+  /// Resumes [late] into the audible part of this clip, preserving its
+  /// original end and any music handover already in progress.
+  ClipMix resumeAfter(Duration late) {
+    if (late.isNegative || late >= plays) {
+      throw RangeError.range(late.inMicroseconds, 0, plays.inMicroseconds - 1);
+    }
+    return ClipMixing._mixOf(
+      placed,
+      placed.start + cutBefore + late,
+      placed.end - cutAfter,
+    )!;
+  }
+
   /// Where in its sound it stops.
   Duration get seekEnd => seek + plays;
 
@@ -121,6 +134,7 @@ extension ClipMixing on Iterable<PlacedClip> {
   ];
 
   static ClipMix? _mixOf(PlacedClip placed, Duration from, Duration? until) {
+    if (placed.clip.muted) return null;
     final starts = placed.start > from ? placed.start : from;
     final ends = until != null && until < placed.end ? until : placed.end;
     if (ends <= starts) return null;

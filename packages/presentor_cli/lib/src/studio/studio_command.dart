@@ -183,7 +183,7 @@ For people and agents
                                 clip plays too, which is no failure
 
 Clips and sounds
-  clip add <talk> <key> <file> [track=voice|sound|music] [id=..]
+  clip add <talk> <key> <file> [track=voice|narration|sound|music] [id=..]
            [offset=..] [gain=..] [in=..] [out=..]
                                 copies the audio into the talk's audio
                                 folder, named by its sha256, measures it as
@@ -191,7 +191,9 @@ Clips and sounds
                                 and places it on a key. A
                                 voice (the default track) goes on a stage,
                                 keyed by it: a second voice on a stage
-                                replaces the first. A sound or music goes
+                                replaces the first. Narration spans stages
+                                without changing their holds. Narration,
+                                sound or music goes
                                 on a stage, beat, mark, /time or /clip/<id>,
                                 by its id= (default the
                                 file's name); a loop key without #round
@@ -252,6 +254,7 @@ Examples (the starlink example talk)
   presentor studio set starlink TcpSlide/drops hold=6s
   presentor studio set starlink TcpSlide/drops hold=6s BackOnThePlaneSlide/thanks hold=4s
   presentor studio unset starlink TcpSlide/drops:hold
+  presentor studio clip add starlink /time take.mp3 track=narration
   presentor studio clip add starlink TcpSlide/drops drops.wav
   presentor studio clip set starlink TcpSlide/drops offset=-0.2s gain=-3dB
 """;
@@ -732,8 +735,8 @@ extension on _StudioCommand {
     final StudioSound measured;
     final String hash;
     try {
-      hash = source.sha256Hex;
       measured = source.measured(name: p.basenameWithoutExtension(source.path));
+      hash = measured.hash;
     } on FormatException catch (error) {
       refuseChange(error);
       return;
@@ -876,6 +879,7 @@ extension on _StudioCommand {
         fields.clear();
         final clips = {for (final clip in held.layer.clips) clip.id: clip};
         final removing = <String>{};
+        final renamed = <String, String>{};
         final taken = {...clips.keys};
         for (final (clipId, values) in changes) {
           final before = changed[clipId] ?? clips[clipId];
@@ -904,6 +908,7 @@ extension on _StudioCommand {
               clip = clip.copyWith(id: clipIdFor(clip.id, taken));
             }
             taken.add(clip.id);
+            renamed[before.id] = clip.id;
           }
           changed[clip.id] = clip;
           fields[clip.id] = {...?fields[before.id], ...values.keys};
@@ -911,6 +916,15 @@ extension on _StudioCommand {
         final result = {...clips}
           ..removeWhere((id, _) => removing.contains(id))
           ..addAll(changed);
+        for (final child in result.values.toList()) {
+          if (fields[child.id]?.contains(ClipField.key) ?? false) continue;
+          final id = renamed[child.parentId];
+          if (id == null) continue;
+          final moved = child.copyWith(key: StudioClip.attachedTo(id));
+          result[child.id] = moved;
+          changed[child.id] = moved;
+          (fields[child.id] ??= {}).add(ClipField.key);
+        }
         for (final clip in changed.values) {
           clip.checkAttachment(result);
           if (keys != null) checkClipKey(keys, clip);
@@ -993,8 +1007,8 @@ extension on _StudioCommand {
     }
     final store = _writable(talk);
     try {
-      store.apply(
-        StudioChange([for (final clipId in ids) RowEdit.clip(clipId, null)]),
+      store.update(
+        (held) => StudioChange.removeClips(held.layer.clips, ids.toSet()),
       );
     } finally {
       store.close();

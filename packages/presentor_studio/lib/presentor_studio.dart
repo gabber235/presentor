@@ -9,6 +9,7 @@
 /// that also runs on the web imports instead.
 library;
 
+export "src/audio_probe.dart";
 export "src/studio_conflict.dart";
 export "src/studio_file_exception.dart";
 export "src/studio_schema.dart";
