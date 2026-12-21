@@ -626,17 +626,10 @@ class _Inspector extends StatelessWidget {
         onSet: studio.setClip,
       ),
       const SizedBox(height: 12),
-      Text("Gain ${clip.gain.toStringAsFixed(1)} dB", style: 13.0.chrome()),
-      Slider(
-        key: const ValueKey("inspector_gain"),
-        value: clip.gain.clamp(-30, 12).toDouble(),
-        min: -30,
-        max: 12,
-        divisions: 84,
-        activeColor: ChromeColors.accentLight,
-        inactiveColor: ChromeColors.line,
-        onChanged: (_) {},
-        onChangeEnd: (gain) => studio.setClip(clip.copyWith(gain: gain)),
+      _Gain(
+        key: ValueKey(clip.id),
+        value: clip.gain,
+        onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
       ),
       _ClipField(
         key: const ValueKey("inspector_in"),
@@ -653,6 +646,45 @@ class _Inspector extends StatelessWidget {
         onSet: studio.setClip,
       ),
     ];
+  }
+}
+
+class _Gain extends StatefulWidget {
+  const _Gain({required this.value, required this.onSet, super.key});
+
+  final double value;
+  final ValueChanged<double> onSet;
+
+  @override
+  State<_Gain> createState() => _GainState();
+}
+
+class _GainState extends State<_Gain> {
+  double? _drag;
+
+  @override
+  Widget build(BuildContext context) {
+    final gain = _drag ?? widget.value;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text("Gain ${gain.toStringAsFixed(1)} dB", style: 13.0.chrome()),
+        Slider(
+          key: const ValueKey("inspector_gain"),
+          value: gain.clamp(-30, 12).toDouble(),
+          min: -30,
+          max: 12,
+          divisions: 84,
+          activeColor: ChromeColors.accentLight,
+          inactiveColor: ChromeColors.line,
+          onChanged: (value) => setState(() => _drag = value),
+          onChangeEnd: (value) {
+            setState(() => _drag = null);
+            widget.onSet(value);
+          },
+        ),
+      ],
+    );
   }
 }
 
