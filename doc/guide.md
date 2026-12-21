@@ -770,6 +770,11 @@ music (with the fade where the next piece takes over). The timeline is a
 and a film follows: stages without a hold are paced as the deck's
 `Autoplay` paces them, so every stage and clip is where the film puts it
 and where `show` says it is.
+Drag the divider beside the inspector or above the timeline to resize that
+panel. Double-click a divider to restore its default size. The two buttons
+at the right of the top bar hide and show the timeline and inspector.
+Reopening a panel keeps its size and selection until you leave Studio.
+
 Clicking or dragging the ruler moves the playhead and the slide with it,
 and plays the sound under it for a moment.
 
