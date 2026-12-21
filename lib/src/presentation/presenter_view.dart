@@ -248,8 +248,105 @@ class _TopBar extends StatelessWidget {
             child: _Progress(slide: slide, slideCount: slideCount),
           ),
           const SizedBox(width: 20),
+          if (slide < slideCount) _Answers(slideId: presentor.slides[slide].id),
           _ClockPill(presentor: presentor),
         ],
+      ),
+    );
+  }
+}
+
+/// Who is marked as right on a slide that takes answers: every player with
+/// their digit key, lit when marked. A click marks or unmarks them, as
+/// their digit does. Nothing on a slide that asks nothing.
+class _Answers extends StatelessWidget {
+  const _Answers({required this.slideId});
+
+  final String slideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final scores = Scores.of(context);
+    if (scores.questionOf(slideId) == null) return const SizedBox.shrink();
+    final marked = scores.markedOn(slideId);
+    return Padding(
+      padding: const EdgeInsets.only(right: 20),
+      child: Semantics(
+        label: marked.isEmpty
+            ? "Nobody marked right"
+            : "Marked right: ${marked.map((player) => player.name).join(", ")}",
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, player) in scores.players.indexed)
+              _AnswerButton(
+                player: player,
+                digit: index + 1,
+                marked: scores.isMarked(slideId, player),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AnswerButton extends StatelessWidget {
+  const _AnswerButton({
+    required this.player,
+    required this.digit,
+    required this.marked,
+  });
+
+  final Player player;
+  final int digit;
+  final bool marked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: "${player.name}: press $digit",
+      textStyle: 13.0.chrome(),
+      decoration: BoxDecoration(
+        color: ChromeColors.raised,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey(("answer", player.name)),
+          onTap: () => Actions.maybeInvoke(context, ToggleAnswer(player)),
+          customBorder: const CircleBorder(),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: AnimatedOpacity(
+              duration: 150.ms,
+              opacity: marked ? 1 : 0.35,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  PlayerFace(player: player, size: 40),
+                  Positioned(
+                    right: -4,
+                    bottom: -4,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: marked ? _live : ChromeColors.navy,
+                        shape: BoxShape.circle,
+                      ),
+                      child: marked
+                          ? const Icon(Icons.check_rounded, size: 14)
+                          : Text("$digit", style: 12.0.chrome(weight: 700)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
