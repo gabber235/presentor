@@ -459,30 +459,43 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           autofocus: true,
           child: Dialog(
             key: const ValueKey("studio_export_dialog"),
-            backgroundColor: ChromeColors.navy,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 20,
             ),
-            child: ChromeSurface(
+            backgroundColor: const Color(0xFF1B1E26),
+            surfaceTintColor: Colors.transparent,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              side: const BorderSide(color: ChromeColors.line),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Padding(
               padding: const EdgeInsets.all(22),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: 520,
+                constraints: BoxConstraints(
+                  maxWidth: _wide ? 784 : 520,
                   maxHeight: 680,
                 ),
-                child: SingleChildScrollView(
-                  child: switch (_unavailableReason) {
-                    final reason? => _buildUnavailable(reason),
-                    null => switch (_view) {
-                      final _ConfigureView state => _buildConfigure(state),
-                      final _ConfirmOverwriteView state =>
-                        _buildConfirmOverwrite(state),
-                      final _RunningView state => _buildRunning(state),
-                      final _SucceededView state => _buildSucceeded(state),
-                      final _FailedView state => _buildFailed(state),
-                    },
-                  },
-                ),
+                child: _view is _ConfigureView && _unavailableReason == null
+                    ? _buildConfigure(_view as _ConfigureView)
+                    : SingleChildScrollView(
+                        child: switch (_unavailableReason) {
+                          final reason? => _buildUnavailable(reason),
+                          null => switch (_view) {
+                            final _ConfigureView state => _buildConfigure(
+                              state,
+                            ),
+                            final _ConfirmOverwriteView state =>
+                              _buildConfirmOverwrite(state),
+                            final _RunningView state => _buildRunning(state),
+                            final _SucceededView state => _buildSucceeded(
+                              state,
+                            ),
+                            final _FailedView state => _buildFailed(state),
+                          },
+                        },
+                      ),
               ),
             ),
           ),
@@ -504,7 +517,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: 18.0.chrome(weight: 650)),
+              Text(title, style: 21.0.chrome(weight: 650)),
               if (subtitle != null) ...[
                 const SizedBox(height: 4),
                 Text(subtitle, style: 13.0.chrome(color: ChromeColors.muted)),
@@ -575,6 +588,62 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     ].join("\n");
   }
 
+  bool get _wide =>
+      MediaQuery.sizeOf(context).width >= 900 &&
+      _view is _ConfigureView &&
+      _unavailableReason == null;
+
+  Widget _poster(String summary, Duration at) {
+    final deck = _studio.deck.withStudio(_studio.layer);
+    final frame = _studio.timeline.at(at);
+    return SizedBox(
+      width: 254,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (frame != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: AspectRatio(
+                aspectRatio: deck.canvasSize.aspectRatio,
+                child: IgnorePointer(
+                  key: const ValueKey("export_poster"),
+                  child: FittedBox(
+                    child: deck.buildSlide(
+                      context,
+                      frame.stage.slide,
+                      stage: frame.stage.index,
+                      time: Animator.onFrame(frame.within),
+                      playthrough: _studio.play,
+                      brightness: _theme == StudioExportTheme.dark
+                          ? Brightness.dark
+                          : Brightness.light,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          Text(
+            deck.title,
+            style: 17.0.chrome(weight: 650),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 5),
+          Text(summary, style: 12.0.chrome(color: ChromeColors.muted)),
+          const SizedBox(height: 6),
+          Text(
+            "${_format.label}   /   ${_format.summary}   /   $_fps fps",
+            style: 12.0.chrome(color: ChromeColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildConfigure(_ConfigureView state) {
     final size = _studio.deck.canvasSize;
     final selectedRange = _studio.range;
@@ -594,15 +663,10 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     final exists = validationError == null && _targetExists;
     final canStart = !_studioBusy && validationError == null;
 
-    return Column(
+    final settings = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(
-          title: "Export video",
-          showClose: false,
-          subtitle: "${_studio.deck.title} · $summary",
-        ),
         if (state.notice case final notice?) ...[
           const SizedBox(height: 12),
           _StatusBanner(
@@ -634,8 +698,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
             text: "Wait for audio import to finish before exporting.",
           ),
         ],
-        const SizedBox(height: 16),
-        Text("Save to", style: 12.0.chrome(color: ChromeColors.muted)),
+        Text("Save to", style: 13.0.chrome(weight: 600)),
         const SizedBox(height: 6),
         Row(
           children: [
@@ -651,7 +714,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
-                  fillColor: const Color(0xFF2C303A),
+                  fillColor: const Color(0xFF101318),
                   hintText: "~/Downloads/${_studio.talkId}.mp4",
                   hintStyle: 13.0.chrome(color: ChromeColors.muted),
                   contentPadding: const EdgeInsets.symmetric(
@@ -690,7 +753,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
             key: const ValueKey("export_exists_hint"),
             style: 12.0.chrome(color: const Color(0xFFFFBF78)),
           )
-        else
+        else if (!_wide)
           Text(
             "${_format.label} · ${_format.summary} · $_fps fps",
             style: 12.0.chrome(color: ChromeColors.muted),
@@ -802,7 +865,36 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           const SizedBox(height: 12),
         ],
         _buildAdvancedDisclosure(),
+      ],
+    );
+    final at = _useSelectionRange && selectedRange != null
+        ? Animator.timeOf(skip * (Animator.framesPerSecond ~/ _fps))
+        : _studio.playhead;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(
+          title: "Export video",
+          subtitle: _wide ? null : "${_studio.deck.title} · $summary",
+          showClose: false,
+        ),
         const SizedBox(height: 20),
+        Flexible(
+          child: SingleChildScrollView(
+            child: _wide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _poster(summary, at),
+                      const SizedBox(width: 26),
+                      Expanded(child: settings),
+                    ],
+                  )
+                : settings,
+          ),
+        ),
+        const Divider(height: 36, color: ChromeColors.line),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -834,14 +926,13 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           for (final lane in StudioAudioLane.values)
             if (_audioLanes.contains(lane)) lane.label,
         ].join(", "),
+      if (_audioLanes.length == StudioAudioLane.all.length) "All tracks",
       "${_theme.label} theme",
-      _format.label,
+      if (!_wide) _format.label,
     ];
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFF14171D),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: ChromeColors.line.withValues(alpha: 0.6)),
+        border: const Border(top: BorderSide(color: ChromeColors.line)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -851,7 +942,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
             borderRadius: BorderRadius.circular(10),
             onTap: () => setState(() => _showAdvanced = !_showAdvanced),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 children: [
                   Icon(
@@ -863,11 +954,11 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                   ),
                   const SizedBox(width: 6),
                   Text("Advanced options", style: 13.0.chrome(weight: 600)),
-                  const Spacer(),
                   if (!_showAdvanced)
-                    Flexible(
+                    Expanded(
                       child: Text(
                         summaryParts.join(" · "),
+                        textAlign: TextAlign.end,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: 12.0.chrome(color: ChromeColors.muted),
@@ -879,7 +970,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           ),
           if (_showAdvanced)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
+              padding: const EdgeInsets.only(bottom: 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1282,7 +1373,7 @@ class _OptionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? const Color(0xFF464260) : const Color(0xFF2C303A),
+      color: selected ? const Color(0xFF393552) : const Color(0xFF13161C),
       borderRadius: BorderRadius.circular(7),
       child: InkWell(
         borderRadius: BorderRadius.circular(7),
@@ -1292,14 +1383,14 @@ class _OptionChip extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(7),
             border: Border.all(
-              color: selected ? const Color(0xFFC4B8FF) : Colors.transparent,
+              color: selected ? const Color(0xFF746AAB) : Colors.transparent,
             ),
           ),
           child: Text(
             label,
             style: 13.0.chrome(
               weight: selected ? 600 : 500,
-              color: selected ? ChromeColors.text : ChromeColors.muted,
+              color: selected ? const Color(0xFFE0DBFF) : ChromeColors.muted,
             ),
           ),
         ),
@@ -1332,9 +1423,13 @@ class _ExportButton extends StatelessWidget {
         : destructive
         ? ChromeColors.ink.withValues(alpha: 0.85)
         : primary
-        ? const Color(0xFF464260)
+        ? const Color(0xFFB9AFFF)
         : const Color(0xFF2C303A);
-    final foreground = disabled ? ChromeColors.muted : ChromeColors.text;
+    final foreground = disabled
+        ? ChromeColors.muted
+        : primary && !destructive
+        ? const Color(0xFF14171D)
+        : ChromeColors.text;
     return Material(
       color: background,
       borderRadius: BorderRadius.circular(8),
