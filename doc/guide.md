@@ -820,9 +820,22 @@ from Talk or Library onto a track, or use its menu to insert at the
 playhead. An explicit insert copies a library source into the talk.
 Automatic picks still follow the library. Reusing the same file costs one
 copy. Removing a clip leaves its source available. Click a source's play
-button to hear up to eight seconds without inserting it. Select a library
-sound to reveal its waveform when samples are available. Click that waveform
-to audition the sound. In the inspector, the waveform opens the clip editor
+button to hear up to eight seconds without inserting it.
+
+Talk lists local files imported or recorded for this talk. Library lists
+shared sounds from the workspace's `sounds` folder. Neither requires an
+upload. Use `presentor sounds starter` to install the bundled CC0 library.
+
+Select a source in either tab. Drag across its waveform to choose a passage,
+then drag an edge to refine it. With the list focused, I and O mark the
+pointer position. Click In or Out to enter exact times. Click the waveform
+to audition up to eight seconds of the passage. Drag the name onto a track,
+press Enter or use the insert menu to place it. Only the marked passage plays.
+The original file remains available. Marks belong to the recording for this
+Studio session. The reset arrow clears them without changing earlier clips.
+Each inserted clip saves its own cut in the talk.
+
+In the inspector, the waveform opens the clip editor
 and the times below it jump to the clip edges. The headphones in
 the inspector play the edited clip from the playhead, or from the clip's
 start if the playhead is outside it. Press Space to stop either preview.

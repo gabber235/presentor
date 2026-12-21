@@ -14,6 +14,31 @@ extension StudioEditing on StudioController {
   String _newId() =>
       "clip-${DateTime.now().microsecondsSinceEpoch}-${_serial++}";
 
+  /// Session marks for this recording, shared across browser tabs.
+  ({Duration start, Duration end})? sourceRange(StudioSound sound) =>
+      _sourceRanges[sound.hash];
+
+  /// Stores a nonempty source interval without changing any placed clip.
+  void markSource(StudioSound sound, Duration start, Duration end) {
+    final a = StudioController._rounded(start);
+    final b = StudioController._rounded(end);
+    if (a.isNegative || b > sound.length || b <= a) return;
+    if (auditioning?.hash == sound.hash) stopPreview();
+    _sourceRanges[sound.hash] = (start: a, end: b);
+  }
+
+  /// Restores the destination track's default trim for future insertions.
+  void clearSourceRange(StudioSound sound) {
+    if (auditioning?.hash == sound.hash) stopPreview();
+    _sourceRanges.remove(sound.hash);
+  }
+
+  StudioClip _marked(StudioClip clip, StudioSound sound) {
+    final trim = sourceRange(sound);
+    if (trim == null) return clip;
+    return clip.copyWith(cutIn: () => trim.start, cutOut: () => trim.end);
+  }
+
   /// Sound currently previewing in the browser.
   StudioSound? get auditioning => _previewId == null ? _audition : null;
 
@@ -51,7 +76,7 @@ extension StudioEditing on StudioController {
             key: "Audio/preview/hit",
             sound: PinnedSound(sound.hash),
           );
-    return PlacedClip(clip, sound, clip.key, Duration.zero);
+    return PlacedClip(_marked(clip, sound), sound, clip.key, Duration.zero);
   }
 
   StudioClip _placedSource(StudioSound sound, ClipTrack track, Duration time) =>
@@ -68,7 +93,7 @@ extension StudioEditing on StudioController {
   void insert(StudioSound sound, ClipTrack track, Duration time) {
     if (track.onePerKey || recording || _closed) return;
     final local = _shown.sounds[sound.hash];
-    final clip = _placedSource(local ?? sound, track, time);
+    final clip = _marked(_placedSource(local ?? sound, track, time), sound);
     final change = StudioChange(
       [RowEdit.clip(clip.id, clip)],
       audio: {

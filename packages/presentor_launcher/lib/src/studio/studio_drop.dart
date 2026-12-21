@@ -38,6 +38,7 @@ extension _StudioDrop on _TimelineViewState {
       final start = dx.abs() < 5 ? moving.start : moving.at + _move(moving, dx);
       return (lane: lane, start: start, length: moving.played);
     }
+    final marks = source == null ? null : _studio.sourceRange(source);
     final snapped = _snap(_time(point.dx - _TimelineViewState._labels));
     final start = snapped.isNegative ? Duration.zero : snapped;
     return (
@@ -45,6 +46,8 @@ extension _StudioDrop on _TimelineViewState {
       start: start,
       length: source == null
           ? null
+          : marks != null
+          ? marks.end - marks.start
           : lane.destination.trimmed
           ? source.end - source.start
           : source.length,
