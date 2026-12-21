@@ -14,13 +14,15 @@ sealed class FrameworkSource {
     "presentor_test": "packages/presentor_test",
   };
 
-  /// Every package of the Presentor repository by its folder: [packages]
-  /// and what they depend on themselves.
+  /// Every package of the Presentor repository by its folder: [packages],
+  /// what they depend on themselves, and the packages a talk may add, such
+  /// as `presentor_video`.
   static const allPackages = {
     ...packages,
     "presentor_cli": "packages/presentor_cli",
     "presentor_studio": "packages/presentor_studio",
     "presentor_timing": "packages/presentor_timing",
+    "presentor_video": "packages/presentor_video",
   };
 
   /// The YAML lines under the key [package] of a `dependencies` section,
