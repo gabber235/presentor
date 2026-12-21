@@ -3,11 +3,15 @@ import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/media_index.dart";
+import "package:presentor_launcher/src/studio/media_store_none.dart"
+    if (dart.library.io) "package:presentor_launcher/src/studio/media_store_io.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
+part "studio_media.dart";
 part "studio_source_editor.dart";
 
 const _panel = Color(0xFF191C23);
@@ -339,6 +343,39 @@ class _StudioBrowserState extends State<StudioBrowser> {
       (_playedOn[entry.sound.hash] ?? entry.group.track ?? ClipTrack.sound)
           .orNarration;
 
+  Future<void> _media() async {
+    final hash = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _Media(studio: _studio, initial: _chosenOf(_groups)?.sound.hash),
+    );
+    if (!mounted) return;
+    if (_studio.auditioning != null) _studio.stopPreview();
+    _redraw();
+    if (hash == null) return;
+    _query.clear();
+    for (final source in _Source.values) {
+      for (final entry in _listedAll(_all[source]!)) {
+        if (entry.sound.hash != hash) continue;
+        _redraw(() {
+          _source = source;
+          _folded.remove(entry.group.id);
+          _chosenId = null;
+        });
+        _choose(entry);
+        return;
+      }
+    }
+  }
+
+  Iterable<_Entry> _listedAll(List<_Group> groups) sync* {
+    for (final group in groups) {
+      for (final sound in group.sounds) {
+        yield (group: group, sound: sound);
+      }
+    }
+  }
+
   void _mark(_Entry entry) {
     if (_chosenId == entry.id) return;
     _redraw(() {
@@ -553,6 +590,16 @@ class _StudioBrowserState extends State<StudioBrowser> {
                     ),
                   ),
                 const SizedBox(width: 4),
+                Tooltip(
+                  message: "Open Media",
+                  child: _IconAction(
+                    key: const ValueKey("browser:media"),
+                    icon: Icons.grid_view_rounded,
+                    color: _soft,
+                    size: 18,
+                    onTap: _media,
+                  ),
+                ),
                 Tooltip(
                   message: "Import audio into the talk",
                   child: _IconAction(
