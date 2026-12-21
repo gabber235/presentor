@@ -522,6 +522,26 @@ class Presentor with ChangeNotifier {
     previousSlide();
   }
 
+  /// Moves on to the first stage of the next slide, skipping the stages
+  /// this slide has left: the next slide's page turns in from the world
+  /// this slide leaves at its end, as it does when next is pressed past its
+  /// last stage. On the last slide it shows that slide's last stage.
+  void skipToNextSlide() {
+    final slide = min(_currentSlideIndex, slides.length - 1);
+    if (slide == slides.length - 1) {
+      jumpTo(PresentationPosition(slide, playthrough.stageCount(slide) - 1));
+      return;
+    }
+    jumpTo(PresentationPosition(slide + 1), time: Duration.zero);
+  }
+
+  /// Moves back to the first stage of the slide before, skipping the
+  /// stages of this one, at once as going back does. On the first slide it
+  /// shows that slide's first stage.
+  void skipToPreviousSlide() {
+    jumpTo(PresentationPosition(max(0, _currentSlideIndex - 1)));
+  }
+
   @override
   void dispose() {
     talkClock.dispose();
