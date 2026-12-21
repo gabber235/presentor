@@ -6,7 +6,6 @@ import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
-import "package:presentor_cli/src/studio/studio_clips.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";

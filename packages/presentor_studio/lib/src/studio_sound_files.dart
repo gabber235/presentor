@@ -5,13 +5,37 @@ import "dart:typed_data";
 import "package:crypto/crypto.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
+class _FileDigest implements Sink<Digest> {
+  late final Digest value;
+  @override
+  void add(Digest data) => value = data;
+  @override
+  void close() {}
+}
+
 /// The sha256 that names an audio file, and what Dart can measure of a WAV
 /// file without any tool, as the launcher's studio does for a recorded
 /// take.
 extension StudioAudioFile on File {
   /// The sha256 of its bytes, in lowercase hex: the id of its sound
   /// ([StudioSound.hash]), and the id Git LFS keeps it by.
-  String get sha256Hex => sha256.convert(readAsBytesSync()).toString();
+  String get sha256Hex {
+    final result = _FileDigest();
+    final sink = sha256.startChunkedConversion(result);
+    final file = openSync();
+    try {
+      final bytes = Uint8List(256 * 1024);
+      while (true) {
+        final count = file.readIntoSync(bytes);
+        if (count == 0) break;
+        sink.addSlice(bytes, 0, count, false);
+      }
+      sink.close();
+      return result.value.toString();
+    } finally {
+      file.closeSync();
+    }
+  }
 
   /// The sound of this WAV file, measured in Dart: its [sha256Hex], its
   /// length, where it sounds, in whole milliseconds as the studio file

@@ -645,6 +645,67 @@ void main() {
       },
     );
 
+    test(
+      "a chain follows a renamed take and survives removing two parents",
+      () async {
+        final take = tone("voice.wav", 300.ms);
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "Launch/intro",
+          take,
+          "offset=100ms",
+        ]);
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "/clip/Launch/intro",
+          take,
+          "track=sound",
+          "id=bell",
+          "offset=200ms",
+        ]);
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "/clip/bell",
+          take,
+          "track=sound",
+          "id=echo",
+          "offset=300ms",
+        ]);
+        await studio([
+          "clip",
+          "set",
+          "intro",
+          "Launch/intro",
+          "track=narration",
+        ]);
+        final parent = clips().singleWhere(
+          (c) => c.track == ClipTrack.narration,
+        );
+        expect(
+          clips().singleWhere((c) => c.id == "bell").parentId,
+          parent.id,
+          reason: "The effect follows the newly named recording",
+        );
+        await studio(["clip", "rm", "intro", parent.id, "bell"]);
+        expect(
+          clips().single.key,
+          "Launch/intro",
+          reason: "The survivor keeps the original cue",
+        );
+        expect(
+          clips().single.offset,
+          600.ms,
+          reason: "Every removed parent contributes its offset exactly once",
+        );
+      },
+    );
+
     test("clip set changing a track never loses or replaces a clip", () async {
       final take = tone("my take.wav", 300.ms);
       await studio(["clip", "add", "intro", "Launch/intro", take]);

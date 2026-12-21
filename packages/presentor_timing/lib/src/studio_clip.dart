@@ -26,6 +26,16 @@ enum ClipTrack {
     playsOn: false,
   ),
 
+  /// A voice recording placed freely across stage boundaries. Unlike a
+  /// stage take it never changes the length of a stage.
+  narration(
+    kinds: {StudioKind.stage, StudioKind.beat, StudioKind.mark},
+    onePerKey: false,
+    holdsStage: false,
+    trimmed: false,
+    playsOn: false,
+  ),
+
   /// A sound effect, tied to a stage, a beat or a mark (a beat's end
   /// too, [ScriptKey.end]); sounds may overlap, each plays for every cue
   /// its key covers, every round of a loop, and only where its sound is
@@ -1189,12 +1199,14 @@ class PlacedClip {
 /// shifts its pitch by up to [SoundLibrary.mostCents]. Its level is its
 /// sound's evened gain and its kind's importance, capped by the sound's
 /// peak ([StudioSound.levelAt]). A kind with no sounds, and a pin the
-/// library does not hold, play nothing.
+/// library does not hold, play nothing. [includeMuted] keeps muted talk
+/// clips editable without letting them take over from audible music.
 List<PlacedClip> placeClips(
   Iterable<StudioCue> cues,
   Iterable<StudioClip> clips, {
   Map<String, SoundKind> kinds = const {},
   SoundLibrary library = SoundLibrary.none,
+  bool includeMuted = false,
 }) {
   final children = <String, List<StudioClip>>{};
   for (final clip in clips) {
@@ -1260,7 +1272,7 @@ List<PlacedClip> placeClips(
   for (var index = 0; index < roots.length; index++) {
     final parent = roots[index];
     if (parent.clip.track.playsOn && !once.add(parent.clip.id)) continue;
-    if (!parent.clip.muted) all.add(parent);
+    if (includeMuted || !parent.clip.muted) all.add(parent);
     for (final child in children[parent.clip.id] ?? const <StudioClip>[]) {
       roots.add(
         PlacedClip(
@@ -1283,7 +1295,9 @@ List<PlacedClip> placeClips(
             .skip(index + 1)
             .where(
               (next) =>
-                  next.clip.track == clip.clip.track && next.start > clip.start,
+                  !next.clip.muted &&
+                  next.clip.track == clip.clip.track &&
+                  next.start > clip.start,
             )
             .firstOrNull) {
           final next? => clip.handedOver(next.start),

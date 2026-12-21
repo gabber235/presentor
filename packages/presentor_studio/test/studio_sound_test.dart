@@ -29,6 +29,55 @@ void main() {
   setUp(() => folder = Directory.systemTemp.createTempSync("studio_sound"));
   tearDown(() => folder.deleteSync(recursive: true));
 
+  test("the audio id covers every chunk including a partial last one", () {
+    final bytes = Uint8List.fromList(List.generate(800017, (i) => i % 251));
+    final file = File("${folder.path}/long.wav")..writeAsBytesSync(bytes);
+    expect(
+      file.sha256Hex,
+      sha256.convert(bytes).toString(),
+      reason: "A streamed recording must keep its Git LFS id",
+    );
+  });
+
+  test("a compressed take uses decoded duration and preserves pauses", () {
+    final wav = File("${folder.path}/take.wav")..writeAsBytesSync(_wav());
+    final mp3 = File("${folder.path}/-take.mp3");
+    final encoded = Process.runSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      wav.path,
+      mp3.path,
+    ]);
+    expect(
+      encoded.exitCode,
+      0,
+      reason: "The fixture must encode before the probe runs",
+    );
+    final sound = mp3.measured(name: "Take");
+    expect(
+      sound.length,
+      1.seconds,
+      reason: "MP3 encoder padding is not part of the recording",
+    );
+    expect(
+      sound.start.inMilliseconds,
+      closeTo(200, 5),
+      reason: "The measured start is on the decoded clock",
+    );
+    expect(
+      sound.end.inMilliseconds,
+      closeTo(800, 5),
+      reason: "Silence at the end can be trimmed for effects",
+    );
+    final mislabeled = mp3.copySync("${folder.path}/wrong.wav");
+    expect(
+      () => mislabeled.measured(name: "Wrong"),
+      throwsFormatException,
+      reason: "An invalid WAV must fail on import before film export",
+    );
+  });
+
   test("a WAV is measured in Dart: its length and where it sounds", () {
     final file = File("${folder.path}/take.wav")..writeAsBytesSync(_wav());
     final sound = file.measuredWav(name: "take");

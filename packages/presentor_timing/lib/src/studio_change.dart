@@ -259,6 +259,42 @@ class StudioChange {
     Map<String, StudioSound> brings = const {},
   }) : _brings = brings;
 
+  /// Removes [ids] together. Surviving followers keep their timing on the
+  /// nearest remaining parent or on the original timeline cue.
+  factory StudioChange.removeClips(
+    Iterable<StudioClip> clips,
+    Set<String> ids,
+  ) {
+    final parents = {
+      for (final p in clips)
+        if (ids.contains(p.id)) p.id: p,
+    };
+    final edits = <RowEdit>[];
+    for (final child in clips) {
+      if (ids.contains(child.id) || !parents.containsKey(child.parentId)) {
+        continue;
+      }
+      var moved = child;
+      final seen = <String>{};
+      while (true) {
+        final parent = parents[moved.parentId];
+        if (parent == null) break;
+        if (!seen.add(parent.id)) {
+          throw const FormatException("Circular audio attachment");
+        }
+        moved = moved.copyWith(
+          key: parent.key,
+          offset: moved.offset + parent.offset,
+        );
+      }
+      edits.add(RowEdit.clipFields(moved, {ClipField.key, ClipField.offset}));
+    }
+    return StudioChange([
+      ...edits,
+      for (final id in ids) RowEdit.clip(id, null),
+    ]);
+  }
+
   /// The change that changes nothing.
   static const nothing = StudioChange([]);
 

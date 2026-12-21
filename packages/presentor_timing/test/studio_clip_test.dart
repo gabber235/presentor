@@ -192,7 +192,13 @@ void main() {
       );
       expect(
         {for (final track in ClipTrack.values) track.name: track.playsOn},
-        {"voice": false, "sound": false, "pick": false, "music": true},
+        {
+          "voice": false,
+          "narration": false,
+          "sound": false,
+          "pick": false,
+          "music": true,
+        },
         reason: "only music starts once and plays on across stages",
       );
       expect(
@@ -200,7 +206,13 @@ void main() {
           for (final track in ClipTrack.values)
             track.name: track.kinds.contains(StudioKind.mark),
         },
-        {"voice": false, "sound": true, "pick": true, "music": true},
+        {
+          "voice": false,
+          "narration": true,
+          "sound": true,
+          "pick": true,
+          "music": true,
+        },
         reason: "every track but the voice may play at a mark",
       );
     });

@@ -119,6 +119,24 @@ void main() {
       _placed(at: Duration.zero, until: 1.seconds, track: ClipTrack.music),
     ].mixFrom(1.seconds + into).single;
     final fade = clip.fade!;
+    final resumed = [
+      clip.placed,
+    ].mixFrom(Duration.zero).single.resumeAfter(1.seconds + into);
+    expect(
+      resumed.fade,
+      fade,
+      reason: "A late voice resumes partway through its handover",
+    );
+    expect(
+      resumed.seek,
+      clip.seek,
+      reason: "Resuming uses the source time at the new playhead",
+    );
+    expect(
+      resumed.plays,
+      clip.plays,
+      reason: "Resuming never extends the original sound",
+    );
 
     expect(
       fade.after,
