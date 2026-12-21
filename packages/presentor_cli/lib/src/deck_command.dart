@@ -13,6 +13,7 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -95,9 +96,23 @@ Future<Directory?> deckRun(DeckRequest asked) async {
   final launcher = await generate(folder);
   if (launcher == null) return null;
 
+  final job = Platform.environment["PRESENTOR_STUDIO_JOB"];
+  final isolated =
+      asked.command == DeckCommand.film &&
+      job != null &&
+      RegExp(r"^\.presentor-export-[0-9]+-[0-9]+-[0-9]+$").hasMatch(job) &&
+      asked.output != null &&
+      p.basenameWithoutExtension(asked.output!) == job;
   final out = Directory(
-    "$root/build/deck/${deck ?? "every_talk"}/${asked.command.name}",
+    isolated
+        ? p.join(root, "build", "studio_exports", job)
+        : "$root/build/deck/${deck ?? "every_talk"}/${asked.command.name}",
   );
+  if (isolated && out.existsSync()) {
+    stderr.writeln("The Studio export folder is already in use.");
+    exitCode = 1;
+    return null;
+  }
   final request = asked.forRun(
     deck: deck,
     out: out.path,
@@ -136,7 +151,7 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     for (final entity in out.listSync()) {
       if (!entity.path.endsWith(".frames")) entity.deleteSync(recursive: true);
     }
-  } else if (out.existsSync()) {
+  } else if (!isolated && out.existsSync()) {
     out.deleteSync(recursive: true);
   }
   out.createSync(recursive: true);
@@ -203,16 +218,73 @@ $sketchDeck});
 """);
 }
 
+/// Resolves the `flutter test` invocation for [entry] and [request] inside
+/// [launcherPath].
+///
+/// On Windows, prefers a native `flutter.exe` when present and passes paths
+/// relative to [launcherPath] so `cmd.exe` never sees workspace path characters
+/// when falling back to `flutter.bat` with `runInShell: true`.
+({String executable, List<String> arguments, bool runInShell})
+flutterTestInvocation({
+  required String launcherPath,
+  required String entryPath,
+  required String requestPath,
+  bool? isWindows,
+  Map<String, String>? environment,
+}) {
+  final windows = isWindows ?? Platform.isWindows;
+  var executable = "flutter";
+  var runInShell = false;
+  if (windows) {
+    final env = environment ?? Platform.environment;
+    final pathEnv = env["PATH"] ?? env["Path"] ?? "";
+    final native = pathEnv
+        .split(";")
+        .where((dir) => dir.isNotEmpty)
+        .map((dir) => File(p.join(dir, "flutter.exe")))
+        .where((file) => file.existsSync())
+        .firstOrNull;
+    if (native != null) {
+      executable = native.path;
+    } else {
+      runInShell = true;
+    }
+  }
+  final targetEntry = runInShell
+      ? p.relative(entryPath, from: launcherPath)
+      : entryPath;
+  final targetRequest = runInShell
+      ? p.relative(requestPath, from: launcherPath)
+      : requestPath;
+  return (
+    executable: executable,
+    arguments: [
+      "test",
+      targetEntry,
+      "--dart-define=DECK_TOOL_REQUEST=$targetRequest",
+      "--reporter=expanded",
+    ],
+    runInShell: runInShell,
+  );
+}
+
 Future<ProcessResult> _runFlutter(
   WorkspacePackage launcher,
   File entry,
   File request,
-) => Process.run("flutter", [
-  "test",
-  entry.path,
-  "--dart-define=DECK_TOOL_REQUEST=${request.path}",
-  "--reporter=expanded",
-], workingDirectory: launcher.path);
+) {
+  final invocation = flutterTestInvocation(
+    launcherPath: launcher.path,
+    entryPath: entry.path,
+    requestPath: request.path,
+  );
+  return Process.run(
+    invocation.executable,
+    invocation.arguments,
+    workingDirectory: launcher.path,
+    runInShell: invocation.runInShell,
+  );
+}
 
 Iterable<Directory> _frameFolders(Directory out) => out.existsSync()
     ? out.listSync().whereType<Directory>().where(

@@ -28,12 +28,18 @@ Future<WorkspacePackage?> generate(TalksFolder folder) async {
       if (!launcher.dependencies.contains(talk.id)) talk,
   ];
   if (missing.isNotEmpty) {
-    final result = await Process.run("dart", [
-      "pub",
-      "add",
-      for (final talk in missing)
-        "${talk.id}:{path: ${p.relative(talk.package.path, from: launcher.path)}}",
-    ], workingDirectory: launcher.path);
+    final dart = resolveDartExecutable();
+    final result = await Process.run(
+      dart.executable,
+      [
+        "pub",
+        "add",
+        for (final talk in missing)
+          "${talk.id}:{path: ${p.relative(talk.package.path, from: launcher.path)}}",
+      ],
+      workingDirectory: launcher.path,
+      runInShell: dart.runInShell,
+    );
     if (result.exitCode != 0) {
       stderr.writeln("Adding talks to the launcher failed:\n${result.stderr}");
       exitCode = 1;
@@ -83,7 +89,11 @@ Future<void> _write(File file, String text) async {
   if (file.existsSync() && file.readAsStringSync() == text) return;
   file.writeAsStringSync(text);
   // Formatted like the rest of the code, so format checks pass.
-  await Process.run("dart", ["format", file.path]);
+  final dart = resolveDartExecutable();
+  await Process.run(dart.executable, [
+    "format",
+    file.path,
+  ], runInShell: dart.runInShell);
 }
 
 /// The Dart source of [talksFile] for [talks].

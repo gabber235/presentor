@@ -69,7 +69,13 @@ enum DeckCommand {
   film(
     "one loop of the talk as its autoplay plays it, every frame piped to "
     "ffmpeg into an mp4 (default 60 fps)",
-    {DeckOption.theme, DeckOption.fps, DeckOption.output},
+    {
+      DeckOption.theme,
+      DeckOption.fps,
+      DeckOption.output,
+      DeckOption.audio,
+      DeckOption.range,
+    },
   );
 
   const DeckCommand(this.summary, this.options);
@@ -130,6 +136,12 @@ enum DeckOption {
     "30",
     "frames per second of a film, a divisor of 60 (default 30; deck film 60)",
   ),
+
+  /// Which audio lanes to mix.
+  audio("voice,sounds,music", "mix selected lanes, all (default) or none"),
+
+  /// The part of the presentation to encode.
+  range("2s..12s", "encode the frames within a time range, end excluded"),
 
   /// Sets where `deck film` writes its mp4, or a lossless mkv.
   output(
@@ -238,6 +250,8 @@ class DeckRequest {
     this.vary,
     this.film = false,
     this.fps = 30,
+    this.audio = allAudio,
+    this.range,
     this.resume = false,
     this.scale = 0.5,
     this.during = false,
@@ -274,6 +288,8 @@ class DeckRequest {
     final knobs = <String, Object?>{};
     ({String knob, List<Object?> values})? vary;
     var film = false;
+    var audio = allAudio;
+    ({Duration start, Duration end})? range;
     var fps = command == DeckCommand.film ? 60 : 30;
     var resume = false;
     // A handout is for reading, so its pages are full size.
@@ -373,6 +389,32 @@ class DeckRequest {
           sketch = text;
         case DeckOption.json:
           json = true;
+        case DeckOption.audio:
+          audio = switch (text) {
+            "all" => allAudio,
+            "none" => <String>{},
+            _ => text.split(",").toSet(),
+          };
+          if (!allAudio.containsAll(audio)) {
+            throw const FormatException(
+              "--audio takes all, none or a list of voice,sounds,music",
+            );
+          }
+        case DeckOption.range:
+          final bounds = text.split("..");
+          if (bounds.length != 2) {
+            throw const FormatException(
+              "Give --range a start and end like 2s..12s",
+            );
+          }
+          final start = parseMoment(bounds.first);
+          final end = parseMoment(bounds.last);
+          if (start >= end) {
+            throw const FormatException(
+              "The end of --range must be after its start",
+            );
+          }
+          range = (start: start, end: end);
         case DeckOption.output:
           output = text;
       }
@@ -459,6 +501,8 @@ class DeckRequest {
       vary: vary,
       film: film,
       fps: fps,
+      audio: audio,
+      range: range,
       resume: resume,
       scale: scale,
       during: during,
@@ -491,6 +535,14 @@ class DeckRequest {
     },
     film: json["film"]! as bool,
     fps: json["fps"]! as int,
+    audio: (json["audio"] as List?)?.cast<String>().toSet() ?? allAudio,
+    range: switch (json["range"]) {
+      [final int start, final int end] => (
+        start: Duration(microseconds: start),
+        end: Duration(microseconds: end),
+      ),
+      _ => null,
+    },
     resume: json["resume"]! as bool,
     scale: (json["scale"]! as num).toDouble(),
     during: json["during"]! as bool,
@@ -545,6 +597,15 @@ class DeckRequest {
 
   /// Frames per second of a [film].
   final int fps;
+
+  /// Audio choices match the three visible Studio lanes.
+  static const allAudio = {"voice", "sounds", "music"};
+
+  /// Lanes included in this film. An empty set makes a silent video.
+  final Set<String> audio;
+
+  /// The interval to render, or null for a full loop.
+  final ({Duration start, Duration end})? range;
 
   /// Keep the frames an interrupted film with the same request rendered.
   final bool resume;
@@ -611,6 +672,8 @@ class DeckRequest {
     vary: vary,
     film: film,
     fps: fps,
+    audio: audio,
+    range: range,
     resume: resume,
     scale: scale,
     during: during,
@@ -643,6 +706,9 @@ class DeckRequest {
     },
     "film": film,
     "fps": fps,
+    if (audio.length != allAudio.length) "audio": audio.toList(),
+    if (range case final r?)
+      "range": [r.start.inMicroseconds, r.end.inMicroseconds],
     "scale": scale,
     "during": during,
     "output": output,
