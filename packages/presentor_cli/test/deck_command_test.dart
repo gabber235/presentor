@@ -1,4 +1,9 @@
+import "dart:io";
+
+import "package:path/path.dart" as p;
 import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_cli/src/deck_command.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -86,6 +91,49 @@ void main() {
       reason: "Only a shoot shows values side by side",
     );
   });
+
+  test(
+    "film keeps a time selection and the chosen lanes across the Flutter boundary",
+    () {
+      final request = DeckRequest.parse([
+        "film",
+        "intro",
+        "--audio",
+        "voice,music",
+        "--range",
+        "750ms..2s",
+      ]);
+      final sent = DeckRequest.fromJson(
+        request.forRun(deck: "intro", out: "out").toJson(),
+      );
+      expect(sent.audio, {
+        "voice",
+        "music",
+      }, reason: "The export omits the Sounds lane");
+      expect(
+        sent.range?.start.inMilliseconds,
+        750,
+        reason: "The selection starts after the opening",
+      );
+      expect(sent.range?.end.inSeconds, 2, reason: "The end stays exclusive");
+      expect(
+        DeckRequest.parse(["film", "intro", "--audio", "none"]).audio,
+        isEmpty,
+        reason: "Silent films have no lanes",
+      );
+      for (final args in [
+        ["--audio", "speakers"],
+        ["--range", "2s..1s"],
+        ["--range", "1"],
+      ]) {
+        expect(
+          () => DeckRequest.parse(["film", "intro", ...args]),
+          throwsFormatException,
+          reason: "Invalid options must fail before rendering",
+        );
+      }
+    },
+  );
 
   test("films one theme at 60 fps into the mp4 it is given", () {
     final film = DeckRequest.parse(["film", "presentor_tour"]);
@@ -268,6 +316,152 @@ void main() {
       expect(usage, contains(option.flag));
     }
   });
+
+  test("resolveDartExecutable avoids Windows shell when dart.exe exists", () {
+    final temp = Directory.systemTemp.createTempSync("dart_exec_test");
+    addTearDown(() => temp.deleteSync(recursive: true));
+
+    final posix = resolveDartExecutable(isWindows: false);
+    expect(posix, (
+      executable: "dart",
+      runInShell: false,
+    ), reason: "POSIX should run dart directly without a shell");
+
+    final currentDart = File(p.join(temp.path, "sdk", "dart.exe"))
+      ..createSync(recursive: true);
+    final fromResolved = resolveDartExecutable(
+      isWindows: true,
+      resolvedExecutable: currentDart.path,
+      environment: const {"PATH": ""},
+    );
+    expect(
+      fromResolved,
+      (executable: currentDart.path, runInShell: false),
+      reason:
+          "Windows should reuse native dart.exe from resolvedExecutable without shell",
+    );
+
+    final flutterBin = Directory(p.join(temp.path, "flutter", "bin"))
+      ..createSync(recursive: true);
+    final bundledDart = File(
+      p.join(flutterBin.path, "cache", "dart-sdk", "bin", "dart.exe"),
+    )..createSync(recursive: true);
+    final fromFlutterPath = resolveDartExecutable(
+      isWindows: true,
+      resolvedExecutable: p.join(temp.path, "presentor.exe"),
+      environment: {"PATH": flutterBin.path},
+    );
+    expect(
+      fromFlutterPath,
+      (executable: bundledDart.path, runInShell: false),
+      reason:
+          "Windows should find Flutter's bundled dart.exe to avoid cmd.exe interpolation",
+    );
+
+    final fallback = resolveDartExecutable(
+      isWindows: true,
+      resolvedExecutable: p.join(temp.path, "presentor.exe"),
+      environment: const {"PATH": ""},
+    );
+    expect(
+      fallback,
+      (executable: "dart", runInShell: true),
+      reason: "Windows should fall back to shell dart when no dart.exe exists",
+    );
+  });
+
+  test(
+    "flutterTestInvocation uses relative paths under Windows shell fallback",
+    () {
+      final temp = Directory.systemTemp.createTempSync("flutter_exec_test");
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final root = p.join(temp.path, "Alice & Bob");
+      final launcherPath = p.join(root, "launcher");
+      final entryPath = p.join(
+        launcherPath,
+        "build",
+        "deck_tool",
+        "deck_tool_1_test.dart",
+      );
+      final requestPath = p.join(
+        root,
+        "build",
+        "deck",
+        "intro",
+        "film",
+        "request.json",
+      );
+
+      final posix = flutterTestInvocation(
+        launcherPath: launcherPath,
+        entryPath: entryPath,
+        requestPath: requestPath,
+        isWindows: false,
+      );
+      expect(
+        posix.runInShell,
+        isFalse,
+        reason: "POSIX must run flutter without a shell",
+      );
+      expect(posix.arguments, [
+        "test",
+        entryPath,
+        "--dart-define=DECK_TOOL_REQUEST=$requestPath",
+        "--reporter=expanded",
+      ], reason: "POSIX should pass exact entry and request paths");
+
+      final winBat = flutterTestInvocation(
+        launcherPath: launcherPath,
+        entryPath: entryPath,
+        requestPath: requestPath,
+        isWindows: true,
+        environment: const {"PATH": ""},
+      );
+      expect(
+        winBat.runInShell,
+        isTrue,
+        reason: "Windows flutter.bat fallback requires runInShell",
+      );
+      expect(
+        winBat.arguments.join(" "),
+        isNot(contains("Alice & Bob")),
+        reason:
+            "relative paths prevent workspace characters from reaching cmd.exe",
+      );
+      expect(
+        winBat.arguments[1],
+        p.relative(entryPath, from: launcherPath),
+        reason:
+            "entry test file should be relative to launcherPath under shell",
+      );
+      expect(
+        winBat.arguments[2],
+        "--dart-define=DECK_TOOL_REQUEST=${p.relative(requestPath, from: launcherPath)}",
+        reason: "request path should be relative to launcherPath under shell",
+      );
+
+      final nativeBin = Directory(p.join(temp.path, "bin"))..createSync();
+      final flutterExe = File(p.join(nativeBin.path, "flutter.exe"))
+        ..createSync();
+      final winExe = flutterTestInvocation(
+        launcherPath: launcherPath,
+        entryPath: entryPath,
+        requestPath: requestPath,
+        isWindows: true,
+        environment: {"PATH": nativeBin.path},
+      );
+      expect(
+        winExe.executable,
+        flutterExe.path,
+        reason: "should prefer native flutter.exe when present on Windows",
+      );
+      expect(
+        winExe.runInShell,
+        isFalse,
+        reason: "native flutter.exe must run without a shell",
+      );
+    },
+  );
 }
 
 extension on int {

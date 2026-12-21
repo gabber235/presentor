@@ -677,6 +677,9 @@ class _DeckTool {
     final size = deck.canvasSize;
     final width = size.width.round();
     final height = size.height.round();
+    final range = request.range;
+    final timeline = StudioTimeline.filmed(looping);
+    final (:skip, :stop) = timeline.filmFrames(request.fps, range: range);
     final output = File(request.output!)..parent.createSync(recursive: true);
     tester.view
       ..physicalSize = size
@@ -708,100 +711,138 @@ class _DeckTool {
     const key = ValueKey("film");
     final cues = <StudioCue>[];
     void cue(StudioCue cue) => cues.add(cue);
-    late Presentor presentor;
-    await withClock(Clock.fixed(Take.now), () async {
-      await tester.pumpWidget(
-        MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: looping.themeFor(theme),
-          home: RepaintBoundary(
-            key: key,
-            child: Builder(builder: looping.build),
-          ),
-        ),
-      );
-      presentor =
-          tester
-              .widget<PresentationData>(find.byType(PresentationData))
-              .presentor
-            ..addCueListener(cue);
-      // The presentation starts ticking after its first frame, so that
-      // frame is still empty; the film starts on the one after it, at the
-      // same moment of the deck.
-      await tester.pump();
-    });
-    final filmed = tester
-        .widget<PresentationData>(find.byType(PresentationData))
-        .presentor;
-    if (!identical(filmed, presentor)) {
-      throw StateError("The presentation was made anew while it was filmed");
-    }
+    Presentor? listening;
     Duration? first;
-
-    // Long enough for any deck that loops; a film past it never started over.
-    const limit = Duration(minutes: 30);
     final frame = filmFrameTime(1, request.fps);
     final steps = <Map<String, Object?>>[];
-    var left = false;
-    PresentationPosition? last;
     var count = 0;
-    for (; ; count++) {
-      final at = filmFrameTime(count, request.fps);
-      final position = presentor.position.value;
-      final atStart = position.slide == 0 && position.stage == 0;
-      if (!atStart) left = true;
-      if (left && atStart) break;
-      first ??= presentor.elapsed;
-      if (at > limit) {
-        throw StateError("${deck.title} did not start over within $limit");
-      }
-      if (position != last) {
-        steps.add({
-          "slide": position.slide + 1,
-          "stage": position.stage + 1,
-          "frame": count,
-          "seconds": at.inMilliseconds / 1000,
-        });
-        last = position;
-      }
-      await tester.loadImages();
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(key),
-      );
-      final written = await tester.runAsync(() async {
-        final image = await boundary.toImage();
-        try {
-          final data = await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          );
-          ffmpeg.stdin.add(data!.buffer.asUint8List());
-          await ffmpeg.stdin.flush();
-          return true;
-        } on SocketException {
-          return false;
-        } finally {
-          image.dispose();
-        }
+    var stopped = false;
+    try {
+      await withClock(Clock.fixed(Take.now), () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: looping.themeFor(theme),
+            home: RepaintBoundary(
+              key: key,
+              child: Builder(builder: looping.build),
+            ),
+          ),
+        );
+        listening =
+            tester
+                .widget<PresentationData>(find.byType(PresentationData))
+                .presentor
+              ..addCueListener(cue);
+        // The presentation starts ticking after its first frame, so that
+        // frame is still empty; the film starts on the one after it, at the
+        // same moment of the deck.
+        await tester.pump();
       });
-      if (written != true) break;
-      final next = filmFrameTime(count + 1, request.fps);
-      await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
+      final presentor = listening!;
+      final filmed = tester
+          .widget<PresentationData>(find.byType(PresentationData))
+          .presentor;
+      if (!identical(filmed, presentor)) {
+        throw StateError("The presentation was made anew while it was filmed");
+      }
+      final progress = File("${out.path}/progress.json");
+      final since = Stopwatch()..start();
+      void report(int current) {
+        if (current != 0 &&
+            current != skip &&
+            current != stop &&
+            since.elapsed < 250.ms) {
+          return;
+        }
+        since.reset();
+        try {
+          progress.writeAsStringSync(
+            jsonEncode({
+              "output": output.path,
+              "frame": max(0, current - skip),
+              "total": stop - skip,
+              "warmup": current < skip,
+            }),
+          );
+        } on FileSystemException {
+          return;
+        }
+      }
+
+      var left = false;
+      PresentationPosition? last;
+      for (; count < stop; count++) {
+        report(count);
+        final at = filmFrameTime(count, request.fps);
+        final next = filmFrameTime(count + 1, request.fps);
+        final position = presentor.position.value;
+        final atStart = position.slide == 0 && position.stage == 0;
+        if (!atStart) left = true;
+        if (left && atStart) break;
+        first ??= presentor.elapsed;
+        if (count < skip) {
+          await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
+          continue;
+        }
+        if (position != last) {
+          steps.add({
+            "slide": position.slide + 1,
+            "stage": position.stage + 1,
+            "frame": count - skip,
+            "seconds":
+                filmFrameTime(count - skip, request.fps).inMilliseconds / 1000,
+          });
+          last = position;
+        }
+        await tester.loadImages();
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(key),
+        );
+        final written = await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final data = await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            ffmpeg.stdin.add(data!.buffer.asUint8List());
+            await ffmpeg.stdin.flush();
+            return true;
+          } on SocketException {
+            return false;
+          } finally {
+            image.dispose();
+          }
+        });
+        if (written != true) break;
+        await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
+      }
+      report(count);
+      if (count <= skip) throw StateError("No frames in the selected range");
+      final code = await tester.runAsync(() async {
+        await ffmpeg.stdin.close();
+        return ffmpeg.exitCode;
+      });
+      stopped = true;
+      if (code != 0) {
+        throw StateError("ffmpeg exited with $code: $errors");
+      }
+    } finally {
+      listening?.removeCueListener(cue);
+      if (!stopped) {
+        ffmpeg.kill();
+        await tester.runAsync(() => ffmpeg.exitCode);
+      }
     }
-    presentor.removeCueListener(cue);
-    final code = await tester.runAsync(() async {
-      await ffmpeg.stdin.close();
-      return ffmpeg.exitCode;
-    });
-    if (code != 0) {
-      throw StateError("ffmpeg exited with $code: $errors");
-    }
+    final elapsed = filmFrameTime(count, request.fps);
+    final offset = filmFrameTime(skip, request.fps);
+    count -= skip;
     final length = filmFrameTime(count, request.fps);
     final seconds = length.inMicroseconds / 1000000;
     final start = first ?? Duration.zero;
-    final timeline = StudioTimeline.filmed(looping);
-    final sounds = filmedClips(timeline.clips, start: start, length: length);
+    final observed = filmedClips(timeline.clips, start: start, length: elapsed);
     checkFilmCues(
-      sounds,
+      observed,
       [
         for (final (:key, :kind, :at) in cues)
           (key: key, kind: kind, at: at - start),
@@ -810,9 +851,22 @@ class _DeckTool {
       start: start,
       kinds: timeline.kinds,
       library: studio.library,
-      length: length,
+      length: elapsed,
       tolerance: frame,
     );
+    final candidates = range == null
+        ? observed
+        : timeline.clips.map((clip) => clip.movedBy(-start));
+    final sounds = [
+      for (final placed in candidates)
+        if (request.audio.contains(switch (placed.clip.track) {
+              ClipTrack.voice || ClipTrack.narration => "voice",
+              ClipTrack.sound || ClipTrack.pick => "sounds",
+              ClipTrack.music => "music",
+            }) &&
+            (range == null || (placed.end > offset && placed.start < elapsed)))
+          placed.movedBy(-offset),
+    ];
     final audio = sounds.isEmpty
         ? null
         : await tester.runAsync(
@@ -831,7 +885,7 @@ class _DeckTool {
             ),
           );
     final lines = [
-      "${deck.title}: one loop, ${theme.name}, $count frames at "
+      "${deck.title}: ${range == null ? "one loop" : "selection"}, ${theme.name}, $count frames at "
           "${request.fps} fps (${seconds.toStringAsFixed(2)}s)",
       for (final step in steps)
         "  ${"${step["seconds"]}s".padLeft(8)}  slide ${step["slide"]} "

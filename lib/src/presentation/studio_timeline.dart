@@ -47,11 +47,13 @@ class StudioTimeline {
   /// ([Deck.studio]) and [knobs] over its own overrides, and each stage
   /// without a hold paced as the deck's [Autoplay] paces it, or the
   /// default [Autoplay] for a deck without one. [json] and [text] show the
-  /// [slides] given (by index from 0), or every slide.
+  /// [slides] given (by index from 0), or every slide. [includeMuted]
+  /// keeps muted clips visible for editing.
   factory StudioTimeline.filmed(
     Deck deck, {
     Overrides knobs = Overrides.none,
     Iterable<int>? slides,
+    bool includeMuted = false,
   }) => StudioTimeline.of(
     Playthrough(
       deck.slides,
@@ -60,6 +62,7 @@ class StudioTimeline {
     ),
     studio: deck.studio ?? StudioLayer.none,
     slides: slides,
+    includeMuted: includeMuted,
   );
 
   /// The timeline of [play], a play of the deck with its studio layer
@@ -71,6 +74,7 @@ class StudioTimeline {
     Playthrough play, {
     required StudioLayer studio,
     Iterable<int>? slides,
+    bool includeMuted = false,
   }) {
     final cues = <StudioCue>[];
     final kinds = <String, SoundKind>{};
@@ -107,6 +111,7 @@ class StudioTimeline {
       studio.clips,
       kinds: kinds,
       library: studio.library,
+      includeMuted: includeMuted,
     );
     final byKey = <String, List<PlacedClip>>{};
     for (final clip in placed) {
@@ -262,6 +267,40 @@ class StudioTimeline {
 
   /// How long the play lasts: where its last slide ends.
   Duration get length => slides.isEmpty ? Duration.zero : slides.last.end;
+
+  /// The output frames to encode, including [skip] and excluding [stop].
+  /// A selection rounds to the nearest output frames, with at least one
+  /// frame for a short excerpt. The last frame covers any remaining time.
+  ({int skip, int stop}) filmFrames(
+    int fps, {
+    ({Duration start, Duration end})? range,
+  }) {
+    if (fps <= 0 || Animator.framesPerSecond % fps != 0) {
+      throw ArgumentError.value(
+        fps,
+        "fps",
+        "Choose a divisor of ${Animator.framesPerSecond}",
+      );
+    }
+    final stride = Animator.framesPerSecond ~/ fps;
+    final frames = Animator.frameOf(length);
+    final last = frames == 0 ? 1 : (frames + stride - 1) ~/ stride;
+    if (range == null) return (skip: 0, stop: last);
+    if (range.start.isNegative ||
+        range.start >= length ||
+        range.start >= range.end) {
+      throw const FormatException(
+        "Choose a range containing at least one frame of the talk",
+      );
+    }
+    int frameAt(Duration time) =>
+        (time.inMicroseconds * fps / Duration.microsecondsPerSecond).round();
+    final skip = frameAt(range.start).clamp(0, last - 1);
+    final stop = range.end >= length
+        ? last
+        : frameAt(range.end).clamp(skip + 1, last);
+    return (skip: skip, stop: stop);
+  }
 
   /// Every stage of the play, in order.
   Iterable<TimelineStage> get stages => slides.expand((slide) => slide.stages);

@@ -105,12 +105,13 @@ class TalksFolder {
   /// and else from the current folder.
   static Future<TalksFolder> find([Directory? start]) async {
     final root = rootOf(start);
-    final result = await Process.run("dart", [
-      "pub",
-      "workspace",
-      "list",
-      "--json",
-    ], workingDirectory: root);
+    final dart = resolveDartExecutable();
+    final result = await Process.run(
+      dart.executable,
+      ["pub", "workspace", "list", "--json"],
+      workingDirectory: root,
+      runInShell: dart.runInShell,
+    );
     if (result.exitCode != 0) {
       throw TalksFolderException(
         "dart pub workspace list failed in $root:\n${result.stderr}",
@@ -222,4 +223,38 @@ class TalksFolderException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Resolves the `dart` executable and whether Windows needs a shell for it.
+///
+/// On Windows, prefers a native `dart.exe` (including Flutter's bundled
+/// `cache/dart-sdk/bin/dart.exe`) so [Process.run] avoids `cmd.exe` shell
+/// interpolation, falling back to `dart` with `runInShell: true` only when no
+/// native binary is found.
+({String executable, bool runInShell}) resolveDartExecutable({
+  bool? isWindows,
+  String? resolvedExecutable,
+  Map<String, String>? environment,
+}) {
+  final windows = isWindows ?? Platform.isWindows;
+  if (!windows) return (executable: "dart", runInShell: false);
+  final current = resolvedExecutable ?? Platform.resolvedExecutable;
+  if (p.basename(current).toLowerCase() == "dart.exe" &&
+      File(current).existsSync()) {
+    return (executable: current, runInShell: false);
+  }
+  final env = environment ?? Platform.environment;
+  final pathEnv = env["PATH"] ?? env["Path"] ?? "";
+  for (final dir in pathEnv.split(";")) {
+    if (dir.isEmpty) continue;
+    final direct = File(p.join(dir, "dart.exe"));
+    if (direct.existsSync()) {
+      return (executable: direct.path, runInShell: false);
+    }
+    final bundled = File(p.join(dir, "cache", "dart-sdk", "bin", "dart.exe"));
+    if (bundled.existsSync()) {
+      return (executable: bundled.path, runInShell: false);
+    }
+  }
+  return (executable: "dart", runInShell: true);
 }

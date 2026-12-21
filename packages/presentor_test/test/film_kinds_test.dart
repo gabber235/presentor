@@ -19,6 +19,18 @@ abstract final class _Sounds {
   static const impact = SoundKind("impact", importance: SoundImportance.high);
 }
 
+class _Short extends _Hits {
+  const _Short();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("only", (ref) sync* {
+      ref.plan(Animator.timeOf(62));
+      yield* ref.waitFor(100.ms);
+    });
+  }
+}
+
 class _Hits extends Slide {
   const _Hits();
 
@@ -165,6 +177,133 @@ void main() {
       ..apply(StudioChange(edits, audio: audio), folder: sounds.parent.path)
       ..close();
     return path;
+  }
+
+  for (final selection in [false, true]) {
+    testWidgets(
+      "a single stage retains its partial last frame (selection $selection)",
+      (tester) async {
+        final out = "${folder.path}/out";
+        final film = File("${folder.path}/one.mp4");
+        final request = DeckRequest.parse([
+          "film",
+          "one",
+          "--fps",
+          "10",
+          "--output",
+          film.path,
+          if (selection) ...["--range", "1016.667ms..1033.333ms"],
+        ]).forRun(deck: "one", out: out);
+        final one = Deck(
+          title: "One",
+          slides: const [_Short()],
+          designSize: const Size(160, 90),
+        );
+        await runDeckRequest(tester, {"one": one}, request);
+        final report =
+            jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
+        expect(
+          report["frames"],
+          selection ? 1 : 11,
+          reason:
+              "The last two talk frames occupy one more output frame at 10 fps",
+        );
+      },
+    );
+  }
+
+  for (final lane in ["voice", "none", "music"]) {
+    testWidgets("rendering a range with $lane excludes the other tracks", (
+      tester,
+    ) async {
+      final talk = Directory("${folder.path}/talk")..createSync();
+      final file = File("${folder.path}/recording.wav");
+      final result = Process.runSync("ffmpeg", [
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=700:sample_rate=48000:duration=1",
+        file.path,
+      ]);
+      if (result.exitCode != 0) throw StateError("${result.stderr}");
+      final sound = file.measured(name: "Recording");
+      final db = "${talk.path}/studio.db";
+      final voice = StudioClip(
+        id: "take",
+        key: StudioClip.fixed,
+        track: ClipTrack.narration,
+        sound: TalkSound(sound),
+      );
+      final music = voice.copyWith(
+        id: "bed",
+        track: ClipTrack.music,
+        key: "Hits/hits/c",
+        offset: -700.ms,
+      );
+      StudioStore.create(db)
+        ..apply(
+          StudioChange(
+            [RowEdit.clip(voice.id, voice), RowEdit.clip(music.id, music)],
+            audio: {sound.hash: file.path},
+          ),
+          folder: talk.path,
+        )
+        ..close();
+      final out = "${folder.path}/out";
+      final film = File("${folder.path}/part.mp4");
+      final request = DeckRequest.parse([
+        "film",
+        "hits",
+        "--fps",
+        "30",
+        "--output",
+        film.path,
+        "--audio",
+        lane,
+        "--range",
+        "100ms..600ms",
+      ]).forRun(deck: "hits", out: out, studioFile: db, libraryFile: library());
+      await runDeckRequest(tester, {"hits": deck}, request);
+      final report =
+          jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
+      expect(
+        report["frames"],
+        15,
+        reason: "The requested half second contains fifteen frames",
+      );
+      final probe = Process.runSync("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type",
+        "-of",
+        "csv=p=0",
+        film.path,
+      ]);
+      expect(probe.exitCode, 0, reason: "The output must be a readable movie");
+      expect("${probe.stdout}".trim().split("\n"), [
+        "video",
+        if (lane != "none") "audio",
+      ], reason: "Silent export should omit the audio stream entirely");
+      if (lane == "none") return;
+      final events = ((report["audio"] as Map)["events"] as List).cast<Map>();
+      expect(
+        events.single["clip"],
+        lane == "voice" ? "take" : "bed",
+        reason: "The requested lane includes audio that leads a later cue",
+      );
+      final samples = await tester.runAsync(
+        () async => _samples(film, 50.ms, 350.ms),
+      );
+      expect(
+        _frequency(samples!),
+        closeTo(700, 5),
+        reason:
+            "The selected track is audible even if its cue follows the range",
+      );
+    });
   }
 
   testWidgets("the film mixes each kind's pick with its pitch and level", (
