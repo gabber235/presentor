@@ -73,28 +73,40 @@ class BackOnThePlaneSlide extends Slide {
       // question is answered, so they leave and the stage moves up into
       // their room. The plane rises back in under the card, its name shows,
       // and the link fans out to every seat again.
-      yield* ref(
-        [
-          bbrSender.leave(duration: 1200.ms),
-          tcpLesson.leave(duration: 1200.ms),
-          closingRaised(1400.ms),
-          questionRow.leave(duration: 1400.ms),
-          reconfigTap.owner(1, 700.ms, curve: Curves.easeInOut).delayed(900.ms),
+      yield* ref.beat(
+        "return_to_plane",
+        3200.ms,
+        (time) => [
+          bbrSender.leave(duration: time * (12 / 32)),
+          tcpLesson.leave(duration: time * (12 / 32)),
+          closingRaised(time * (14 / 32)),
+          questionRow.leave(duration: time * (14 / 32)),
+          reconfigTap
+              .owner(1, time * (7 / 32), curve: Curves.easeInOut)
+              .delayed(time * (9 / 32)),
           [
             sharedPlane.to(
               closingPlaneAt.shift(sharedPlaneRise),
               Duration.zero,
             ),
             [
-              sharedPlane.fadeIn(duration: 1800.ms, curve: Curves.linear),
-              sharedPlane.to(closingPlaneAt, 1800.ms),
+              sharedPlane.fadeIn(
+                duration: time * (18 / 32),
+                curve: Curves.linear,
+              ),
+              sharedPlane.to(closingPlaneAt, time * (18 / 32)),
             ].all(),
-          ].sequence().delayed(800.ms),
-          sharedPlaneName(1, 800.ms, curve: Curves.easeOut).delayed(2400.ms),
+          ].sequence().delayed(time * .25),
+          sharedPlaneName(
+            1,
+            time * .25,
+            curve: Curves.easeOut,
+          ).delayed(time * .75),
           sharedSeatStreams
-              .fadeIn(duration: 900.ms, curve: Curves.easeOut)
-              .delayed(2300.ms),
+              .fadeIn(duration: time * (9 / 32), curve: Curves.easeOut)
+              .delayed(time * (23 / 32)),
         ].all(),
+        marks: {"plane": .25, "seats": 23 / 32},
       );
     });
 
@@ -108,21 +120,20 @@ class BackOnThePlaneSlide extends Slide {
       // clock starts to run; at every tick the tap snaps shut, the streams
       // stall and the call freezes until the tap has earned its bandwidth
       // back.
-      yield SequencePerformerFactory(
-        performers: ref(
-          [
-            sharedPlane.to(closingPlaneAside, 900.ms, curve: Curves.easeInOut),
-            closingCall.slideIn(
-              const Place.rect(ClosingAt.call),
-              700.ms,
-              offset: const Offset(0, 24),
-              curve: Curves.easeOut,
-            ),
-            reconfigFlashSpan(0.25, 1000.ms, curve: Curves.easeInOut),
-          ].all(),
-        ),
+      yield* ref.beat(
+        "call",
+        900.ms,
+        (time) => [
+          sharedPlane.to(closingPlaneAside, time, curve: Curves.easeInOut),
+          closingCall.slideIn(
+            const Place.rect(ClosingAt.call),
+            time * (7 / 9),
+            offset: const Offset(0, 24),
+            curve: Curves.easeOut,
+          ),
+          reconfigFlashSpan(0.25, time * (10 / 9), curve: Curves.easeInOut),
+        ].all(),
       );
-      yield* ref.waitFor(900.ms);
       // From rest the clock picks up to its pace in 1200 ms.
       final pace = _lingering.paceAt(now());
       yield* reconfigClockTo(
@@ -157,9 +168,13 @@ class BackOnThePlaneSlide extends Slide {
         ..set(closingRelinkAt, time + _firstRelink.inMicroseconds / 1e6);
       yield* ref(
         [
-          closingPullBack(3200.ms),
+          Beat("pullback", 3200.ms, closingPullBack),
           closingConstellationIn(1800.ms).delayed(1600.ms),
-          closingBeam(1, 600.ms, curve: Curves.easeOut).delayed(3300.ms),
+          Beat(
+            "beam",
+            600.ms,
+            (duration) => closingBeam(1, duration, curve: Curves.easeOut),
+          ).delayed(3300.ms),
           closingThanks
               .slideIn(
                 const Place.rect(ClosingAt.thanks),

@@ -333,7 +333,7 @@ class HeadDropSlide extends Slide {
           farDownTap
               .shown(1, 1000.ms, curve: Curves.easeInOut)
               .delayed(1200.ms),
-          _farCloseUp(2200.ms).delayed(500.ms),
+          Beat("close_up", 2200.ms, _farCloseUp.call).delayed(500.ms),
         ].all(),
       );
       yield* ref.waitUntil(() => farDownQueue.isClear(ref));
@@ -366,7 +366,11 @@ class HeadDropSlide extends Slide {
         "Why would you do that? Well, the packet at the front has already waited the longest. Throw that one out, and everyone behind it waits a little less.",
       );
 
-      yield* ref(queue.stage.waitLabels(1, 500.ms));
+      yield* ref.beat(
+        "packet_waits",
+        500.ms,
+        (time) => queue.stage.waitLabels(1, time),
+      );
     });
 
     yield* ref.stage("sooner_notice", (ref) sync* {
@@ -381,7 +385,7 @@ class HeadDropSlide extends Slide {
       yield* ref(
         [
           queue.stage.waitLabels(0, 400.ms),
-          _raised(1000.ms),
+          Beat("raise_queue", 1.seconds, _raised.call),
           headDropLanes
               .fadeIn(duration: 600.ms, curve: Curves.easeInOut)
               .delayed(500.ms),
@@ -397,17 +401,26 @@ class HeadDropSlide extends Slide {
       );
 
       // The stage takes the room again as the lanes leave.
-      yield* ref(
-        [
-          headDropLanes.leave(duration: 500.ms, curve: Curves.easeInOut),
-          stageLow(1000.ms).delayed(300.ms),
+      yield* ref.beat(
+        "lower_queue",
+        1300.ms,
+        (time) => [
+          headDropLanes.leave(
+            duration: time * (5 / 13),
+            curve: Curves.easeInOut,
+          ),
+          stageLow(time * (10 / 13)).delayed(time * (3 / 13)),
         ].all(),
       );
       // The queue empties quickly while it zooms out to the burst's scale;
       // empty, the longer burst queue takes over and its rail opens up to
       // the left as the row comes in.
       ref.set(queue.traffic, _emptied);
-      yield* ref(queue.to(_burstWideShort, 1300.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "zoom_out",
+        1300.ms,
+        (time) => queue.to(_burstWideShort, time, curve: Curves.easeInOut),
+      );
       yield* ref.waitUntil(() => queue.isClear(ref));
       yield* ref(
         [
@@ -416,10 +429,12 @@ class HeadDropSlide extends Slide {
           burst.to(_burstWideShort, Duration.zero),
         ].all(),
       );
-      yield* ref(
-        [
-          _burstAcross(500.ms, curve: Curves.easeOut),
-          headDropBurstRow.fadeIn(duration: 400.ms, curve: Curves.easeOut),
+      yield* ref.beat(
+        "open_rail",
+        500.ms,
+        (time) => [
+          _burstAcross(time, curve: Curves.easeOut),
+          headDropBurstRow.fadeIn(duration: time * .8, curve: Curves.easeOut),
         ].all(),
       );
 
@@ -451,13 +466,19 @@ class HeadDropSlide extends Slide {
           // The outline fits the survivors and shows the downlink's size;
           // then the burst shrinks to make room, and the uplink comes in
           // once the card has grown enough to hold it.
-          headDropBurstRow
-              .fit(1, 900.ms, curve: Curves.easeInOutCubic)
-              .delayed(1200.ms),
-          headDropBurstRow
-              .size(1, 400.ms, curve: Curves.easeOutCubic)
-              .delayed(3600.ms),
-          _burstBesideUp(1000.ms).delayed(4400.ms),
+          Beat(
+            "survivors",
+            900.ms,
+            (time) =>
+                headDropBurstRow.fit(1, time, curve: Curves.easeInOutCubic),
+          ).delayed(1200.ms),
+          Beat(
+            "downlink_size",
+            400.ms,
+            (time) =>
+                headDropBurstRow.size(1, time, curve: Curves.easeOutCubic),
+          ).delayed(3600.ms),
+          Beat("make_room", 1.seconds, _burstBesideUp.call).delayed(4400.ms),
           // The card's edge clips the uplink, so it comes in only once the
           // card holds it.
           [
@@ -467,13 +488,19 @@ class HeadDropSlide extends Slide {
               headDropUpName.fadeIn(duration: Duration.zero),
               _upIn(540.ms, curve: Curves.easeOut),
             ].all(),
-            headDropUpSize
-                .fadeIn(duration: 500.ms, curve: Curves.easeOut)
-                .delayed(200.ms),
+            Beat(
+              "uplink_size",
+              500.ms,
+              (time) =>
+                  headDropUpSize.fadeIn(duration: time, curve: Curves.easeOut),
+            ).delayed(200.ms),
           ].sequence().delayed(5600.ms),
-          headDropEighth
-              .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-              .delayed(10500.ms),
+          Beat(
+            "one_eighth",
+            600.ms,
+            (time) =>
+                headDropEighth.fadeIn(duration: time, curve: Curves.easeOut),
+          ).delayed(10500.ms),
         ].all(),
       );
     });
@@ -493,7 +520,11 @@ class HeadDropSlide extends Slide {
             actor.leave(duration: 480.ms, curve: Curves.easeIn),
           _upOut(480.ms, curve: Curves.easeIn),
           headDropBurstRow.leave(duration: 600.ms, curve: Curves.easeInOut),
-          _burstAsNumbered(1400.ms).delayed(300.ms),
+          Beat(
+            "number_packets",
+            1400.ms,
+            _burstAsNumbered.call,
+          ).delayed(300.ms),
         ].all(),
       );
       // The numbered queue left at the burst's scale; it takes over where
@@ -505,7 +536,11 @@ class HeadDropSlide extends Slide {
           queue.to(_numbered, Duration.zero),
         ].all(),
       );
-      yield* ref(queue.stage.waitLabels(1, 400.ms));
+      yield* ref.beat(
+        "packet_waits",
+        400.ms,
+        (time) => queue.stage.waitLabels(1, time),
+      );
       // One last push drops the front, then the sender stops. The chart
       // below plots how long each packet that leaves had waited.
       final pushed = dropped();
@@ -515,10 +550,18 @@ class HeadDropSlide extends Slide {
       ref
         ..set(headDropDrainFrom, ref.read(queue.stage.pickedUp).length)
         ..set(queue.traffic, _stopped);
-      yield* ref(headDropWaits.fadeIn(duration: 500.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "wait_chart",
+        500.ms,
+        (time) => headDropWaits.fadeIn(duration: time, curve: Curves.easeOut),
+      );
       yield* ref.waitUntil(() => queue.isClear(ref));
       // Marker 3 of the one second chart is the ending this scene explains.
-      yield* ref(cornerChartChecks[2](1, 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "check_line",
+        600.ms,
+        (time) => cornerChartChecks[2](1, time, curve: Curves.easeOut),
+      );
     });
   }
 }

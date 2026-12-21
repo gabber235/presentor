@@ -106,7 +106,11 @@ class TcpSlide extends Slide {
       );
       yield* ref.waitFor(2100.ms);
       ref.set(queue.traffic, _pushing(cubicFlow));
-      yield* ref(cubicSender.fadeIn(duration: 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "show_sender",
+        600.ms,
+        (time) => cubicSender.fadeIn(duration: time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("full_queue", (ref) sync* {
@@ -117,14 +121,21 @@ class TcpSlide extends Slide {
 
       // The tap glows as it is named, then the full rail swells and glows
       // as the sender keeps it full.
-      yield* ref(
-        tcpTapGlow
-            .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-            .delayed(700.ms),
+      yield* ref.beat(
+        "highlight_tap",
+        1300.ms,
+        (time) => tcpTapGlow
+            .fadeIn(duration: time * (6 / 13), curve: Curves.easeOut)
+            .delayed(time * (7 / 13)),
+        marks: {"glow": 7 / 13},
       );
       yield* ref.waitFor(1000.ms);
       ref.set(queue.traffic, _pushing(cubicFlow, pressure: 1));
-      yield* ref(tcpRailGlow.fadeIn(duration: 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "highlight_rail",
+        600.ms,
+        (time) => tcpRailGlow.fadeIn(duration: time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("drops", (ref) sync* {
@@ -134,10 +145,12 @@ class TcpSlide extends Slide {
       // The AQM drops the front packet every round; the sender does not
       // react yet, so the story takes one thing at a time.
       ref.set(queue.traffic, _pushing(cubicFlow, pressure: 1, dropEvery: 1));
-      yield* ref(
-        [
+      yield* ref.beat(
+        "clear_highlights",
+        700.ms,
+        (time) => [
           for (final glow in [tcpTapGlow, tcpRailGlow])
-            glow.leave(duration: 700.ms, curve: Curves.easeInOut),
+            glow.leave(duration: time, curve: Curves.easeInOut),
         ].all(),
       );
     });
@@ -161,7 +174,12 @@ class TcpSlide extends Slide {
             queue.isDownTo(ref, queue.stage.capacity - 1),
       );
       ref.set(queue.traffic, const Resting());
-      yield* ref(cubicSender.backOff(cubicLow));
+      yield* ref.beat(
+        "backoff",
+        1050.ms,
+        (time) => cubicSender.backOff(cubicLow, time),
+        marks: {"flash": 1 / 7},
+      );
     });
 
     yield* ref.stage("over_and_over", (ref) sync* {
@@ -174,8 +192,14 @@ class TcpSlide extends Slide {
       // steps join into a loop under the card that the sender keeps going
       // round. The stage rises to make room for the loop.
       ref.set(queue.traffic, _loop);
-      yield* ref(
-        [tcpGrown(1200.ms), tcpLoopIn(2400.ms).delayed(1500.ms)].all(),
+      yield* ref.beat(
+        "show_cycle",
+        3900.ms,
+        (time) => [
+          tcpGrown(time * (12 / 39)),
+          tcpLoopIn(time * (24 / 39)).delayed(time * (15 / 39)),
+        ].all(),
+        marks: {"loop": 15 / 39},
       );
     });
 
@@ -194,8 +218,10 @@ class TcpSlide extends Slide {
           rest - ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(rest));
       // The latest mark stays as it is now, however long ago it lit up.
       ref.set(reconfigFlashSpan, since.clamp(0.25, 2.0));
-      yield* ref(
-        reconfigClock.fadeIn(duration: 900.ms, curve: Curves.easeInOut),
+      yield* ref.beat(
+        "show_clock",
+        900.ms,
+        (time) => reconfigClock.fadeIn(duration: time, curve: Curves.easeInOut),
       );
       // From rest the clock picks up to its crawl in 600 ms.
       yield* reconfigClockTo(
@@ -235,8 +261,13 @@ class TcpSlide extends Slide {
       // queue full; its dial only breathes as it probes, and when the AQM
       // drops a packet it sends on as before.
       ref.set(queue.traffic, _pushing(bbrFlow, dropEvery: 3));
-      yield* ref(
-        [tcpLoopOut(700.ms), tcpHandOver(1400.ms).delayed(300.ms)].all(),
+      yield* ref.beat(
+        "handover",
+        1700.ms,
+        (time) => [
+          tcpLoopOut(time * (7 / 17)),
+          tcpHandOver(time * (14 / 17)).delayed(time * (3 / 17)),
+        ].all(),
       );
     });
 
@@ -258,12 +289,18 @@ class TcpSlide extends Slide {
             curve: const Hermite(2, 0),
           ),
         );
-      yield* ref(
-        tcpChart
-            .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-            .delayed(400.ms),
+      yield* ref.beat(
+        "show_chart",
+        1.seconds,
+        (time) => tcpChart
+            .fadeIn(duration: time * .6, curve: Curves.easeOut)
+            .delayed(time * .4),
       );
-      yield* ref(tcpDraw(1, 2600.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "draw_rates",
+        2600.ms,
+        (time) => tcpDraw(1, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("careful_designs", (ref) sync* {
@@ -272,7 +309,11 @@ class TcpSlide extends Slide {
         "Even the more careful designs struggle. HyStart stops growing too early, so it never gets the wide tap. And SatPipe pauses at the reset, and then takes too long to recover.",
       );
 
-      yield* ref(tcpFlags(1, 2200.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "flags",
+        2200.ms,
+        (time) => tcpFlags(1, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("lesson", (ref) sync* {
@@ -284,23 +325,26 @@ class TcpSlide extends Slide {
       // The chart makes way for the lesson, whose letters come in in reading
       // order with its key words in a drifting blue highlight, and the last
       // question is ticked. Then the highlight turns back to ink.
-      yield* ref(
-        [
-          tcpChart.leave(duration: 700.ms, curve: Curves.easeIn),
+      yield* ref.beat(
+        "reveal_lesson",
+        2500.ms,
+        (time) => [
+          tcpChart.leave(duration: time * .28, curve: Curves.easeIn),
           [
             tcpLesson.fadeIn(duration: Duration.zero),
             tcpLessonDrift.start(fade: Duration.zero),
-            tcpLessonReveal.play(1500.ms),
-          ].all().delayed(500.ms),
+            tcpLessonReveal.play(time * .6),
+          ].all().delayed(time * .2),
           questionTcpAnswered(
             1,
-            900.ms,
+            time * .36,
             curve: Curves.easeInOut,
-          ).delayed(1600.ms),
+          ).delayed(time * .64),
         ].all(),
+        marks: {"lesson": .2, "check": .64},
       );
       yield* ref.waitFor(2200.ms);
-      yield* ref(tcpLessonInk.play(1100.ms));
+      yield* ref.beat("ink", 1100.ms, tcpLessonInk.play);
       yield* ref(tcpLessonDrift.stop(fade: Duration.zero));
     });
   }

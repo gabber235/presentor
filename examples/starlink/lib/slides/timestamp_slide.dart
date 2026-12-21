@@ -87,23 +87,41 @@ class TimestampSlide extends Slide {
 
       // Scene 4's second gives way to the black box that hides it, and the
       // two ends come in on "both ends".
-      yield* ref(probeIntro(1, 1400.ms, curve: Curves.linear));
+      yield* ref.beat(
+        "introduce_probe",
+        1400.ms,
+        (time) => probeIntro(1, time, curve: Curves.linear),
+      );
       yield* ref.waitFor(2600.ms);
-      yield* ref(probeEnds(1, 1000.ms, curve: Curves.linear));
-      yield* ref(probeStream(0.35, 1200.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "endpoints",
+        1.seconds,
+        (time) => probeEnds(1, time, curve: Curves.linear),
+      );
+      yield* ref.beat(
+        "start_stream",
+        1200.ms,
+        (time) => probeStream(0.35, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("leaves", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say("So every packet gets a timestamp when it leaves,");
 
-      yield* ref(
-        [
-          probeStream(0, 600.ms, curve: Curves.easeInOut),
-          probeHero(1, 400.ms, curve: Curves.easeOut),
+      yield* ref.beat(
+        "isolate_packet",
+        600.ms,
+        (time) => [
+          probeStream(0, time, curve: Curves.easeInOut),
+          probeHero(1, time * (2 / 3), curve: Curves.easeOut),
         ].all(),
       );
-      yield* ref(probeSent(1, 700.ms, curve: Curves.linear));
+      yield* ref.beat(
+        "sent_time",
+        700.ms,
+        (time) => probeSent(1, time, curve: Curves.linear),
+      );
       // The stamped packet drifts on towards Starlink until the next click.
       drift = ref.loopScript(
         "drift",
@@ -120,11 +138,27 @@ class TimestampSlide extends Slide {
       );
 
       ref.cancel(drift);
-      yield* ref(probeHeroOut(1, 400.ms, curve: Curves.easeIn));
+      yield* ref.beat(
+        "departure",
+        400.ms,
+        (time) => probeHeroOut(1, time, curve: Curves.easeIn),
+      );
       yield* ref.waitFor(300.ms);
-      yield* ref(probeHeroIn(1, 900.ms, curve: Curves.easeOut));
-      yield* ref(probeReceived(1, 700.ms, curve: Curves.linear));
-      yield* ref(probeBracket(1, 800.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "arrival",
+        900.ms,
+        (time) => probeHeroIn(1, time, curve: Curves.easeOut),
+      );
+      yield* ref.beat(
+        "received_time",
+        700.ms,
+        (time) => probeReceived(1, time, curve: Curves.linear),
+      );
+      yield* ref.beat(
+        "delay",
+        800.ms,
+        (time) => probeBracket(1, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("arrivals", (ref) sync* {
@@ -135,15 +169,21 @@ class TimestampSlide extends Slide {
 
       // The path shrinks out of the way to the top as the arrivals row comes
       // in big under it; it is the point of this step.
-      yield* ref(
-        [
-          probeHero(0, 400.ms, curve: Curves.easeIn),
-          probeSent(0, 400.ms, curve: Curves.easeIn),
-          probeReceived(0, 400.ms, curve: Curves.easeIn),
-          probeBracket(0, 400.ms, curve: Curves.easeIn),
-          probeStream(1, 800.ms, curve: Curves.easeInOut),
-          probeRoom(1, 1100.ms, curve: Curves.linear),
-          probeLine(1, 800.ms, curve: Curves.easeInOut).delayed(500.ms),
+      yield* ref.beat(
+        "packet_stream",
+        1300.ms,
+        (time) => [
+          probeHero(0, time * (4 / 13), curve: Curves.easeIn),
+          probeSent(0, time * (4 / 13), curve: Curves.easeIn),
+          probeReceived(0, time * (4 / 13), curve: Curves.easeIn),
+          probeBracket(0, time * (4 / 13), curve: Curves.easeIn),
+          probeStream(1, time * (8 / 13), curve: Curves.easeInOut),
+          probeRoom(1, time * (11 / 13), curve: Curves.linear),
+          probeLine(
+            1,
+            time * (8 / 13),
+            curve: Curves.easeInOut,
+          ).delayed(time * (5 / 13)),
         ].all(),
       );
     });
@@ -156,7 +196,11 @@ class TimestampSlide extends Slide {
 
       // The box opens and grows big enough to read its queue; the row of
       // arrivals stays under it as the packets going out.
-      yield* ref(probeOpen(1, 1.seconds, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "open_queue",
+        1.seconds,
+        (time) => probeOpen(1, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("chart", (ref) sync* {
@@ -167,7 +211,11 @@ class TimestampSlide extends Slide {
 
       // The row of arrivals steps down a little to make room for the chart
       // between it and the box.
-      yield* ref(probeChart(1, 1200.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "draw_chart",
+        1200.ms,
+        (time) => probeChart(1, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("three_dishes", (ref) sync* {
@@ -176,14 +224,17 @@ class TimestampSlide extends Slide {
         "They did this from three dishes, one in Munich and one on each U.S. coast, and ended up with about 400 gigabytes of packet traces.",
       );
 
-      yield* ref(
-        [
+      yield* ref.beat(
+        "pin_dishes",
+        1100.ms,
+        (time) => [
           for (final (index, pin) in probePins.indexed)
             [
-              Choreographer.wait((250 * index).ms),
-              pin(1, 600.ms, curve: Curves.linear),
+              Choreographer.wait(time * (250 * index / 1100)),
+              pin(1, time * (6 / 11), curve: Curves.linear),
             ].sequence(),
         ].all(),
+        marks: {"second": 250 / 1100, "third": 500 / 1100},
       );
     });
   }

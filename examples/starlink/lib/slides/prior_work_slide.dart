@@ -60,15 +60,18 @@ class PriorWorkSlide extends Slide {
       );
       // Scene 3's world keeps moving while it sinks.
 
-      yield* ref(
-        [
-          priorSink(1, 1400.ms, curve: Curves.linear),
+      yield* ref.beat(
+        "show_studies",
+        3900.ms,
+        (time) => [
+          priorSink(1, time * (14 / 39), curve: Curves.linear),
           [
-            Choreographer.wait(900.ms),
-            priorDraw(1, 2400.ms, curve: Curves.easeInOut),
-            priorTitle(1, 600.ms, curve: Curves.easeOut),
+            Choreographer.wait(time * (9 / 39)),
+            priorDraw(1, time * (24 / 39), curve: Curves.easeInOut),
+            priorTitle(1, time * (6 / 39), curve: Curves.easeOut),
           ].sequence(),
         ].all(),
+        marks: {"draw": 9 / 39, "title": 33 / 39},
       );
     });
 
@@ -78,14 +81,22 @@ class PriorWorkSlide extends Slide {
         "But they looked at whole seconds and minutes. Nobody looked at what happens within a single second.",
       );
 
-      yield* ref(priorBox(1, 400.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "box",
+        400.ms,
+        (time) => priorBox(1, time, curve: Curves.easeOut),
+      );
       yield ref.loopScript("breath", (ref) sync* {
         yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
         yield* ref(priorBreath(0, 1.seconds, curve: Curves.easeInOut));
       });
       // The zoom lands on "within a single second".
       yield* ref.waitFor(2200.ms);
-      yield* ref(priorZoom(1, 1700.ms, curve: Curves.linear));
+      yield* ref.beat(
+        "zoom",
+        1700.ms,
+        (time) => priorZoom(1, time, curve: Curves.linear),
+      );
     });
 
     yield* ref.stage("three_questions", (ref) sync* {
@@ -97,17 +108,29 @@ class PriorWorkSlide extends Slide {
       // Each question drops in, in the middle, as it is asked, pushing the
       // ones before it to the left; once all three are asked they move up
       // into the question row.
-      yield* ref(
-        [
-          priorAsk(1, 900.ms, curve: Curves.easeInOut),
+      yield* ref.beat(
+        "ask",
+        11700.ms,
+        (time) => [
+          priorAsk(1, time * (9 / 117), curve: Curves.easeInOut),
           for (final (index, drop) in questionDrops.indexed)
             drop(
               1,
-              700.ms,
+              time * (7 / 117),
               curve: Curves.linear,
-            ).delayed((4800 + 2100 * index).ms),
-          questionSettle(1, 1100.ms, curve: Curves.linear).delayed(10600.ms),
+            ).delayed(time * ((48 + 21 * index) / 117)),
+          questionSettle(
+            1,
+            time * (11 / 117),
+            curve: Curves.linear,
+          ).delayed(time * (106 / 117)),
         ].all(),
+        marks: {
+          "first": 48 / 117,
+          "second": 69 / 117,
+          "third": 90 / 117,
+          "settle": 106 / 117,
+        },
       );
     });
     // Scene 3's world is gone after this scene, so its clocks stop.

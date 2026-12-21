@@ -32,6 +32,14 @@ finds it.
 - **Scripted steps with narration**: every step says its words with
   `ref.say` and plans its time with `ref.plan`, for the presenter view and
   rehearsals.
+- **Timing in Studio**. Press S and select a beat to change how long an
+  action takes. In the satellite stage, stretching
+  `FlightSlide/satellite/reveal` moves the start of
+  `FlightSlide/satellite/uplink`. Attach a sound to the uplink to keep it
+  with that moment. Marks inside a beat give finer cues, such as
+  `FlightSlide/free_wifi/approach_plane@plane`. The title, the shared
+  buffer and the two stages that wait solely for the queue simulation
+  have no timed actions to stretch. Use the stage hold to change pacing.
 - **Clocks and loops**: `ClockSignal`s drive the satellites, the plane and
   the packet streams, slowing and fading when a new part takes focus.
 - **Charts drawn on a canvas**: rate, delay, loss and queue charts with

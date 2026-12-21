@@ -166,18 +166,24 @@ class BandwidthSlide extends Slide {
       );
       ref.set(bandwidthTime.speed, 1.0);
       yield* ref(down.fadeIn(duration: Duration.zero));
-      yield* ref(
-        [
-          _open(1600.ms),
+      yield* ref.beat(
+        "open_queue",
+        2200.ms,
+        (time) => [
+          _open(time * (16 / 22)),
           bandwidthDownTap
-              .shown(1, 900.ms, curve: Curves.easeInOut)
-              .delayed(1300.ms),
+              .shown(1, time * (9 / 22), curve: Curves.easeInOut)
+              .delayed(time * (13 / 22)),
         ].all(),
+        marks: {"tap": 13 / 22},
       );
 
       ref.set(down.traffic, _gentle);
-      yield* ref(
-        bandwidthRateChart.fadeIn(duration: 800.ms, curve: Curves.easeInOut),
+      yield* ref.beat(
+        "rate_chart",
+        800.ms,
+        (time) =>
+            bandwidthRateChart.fadeIn(duration: time, curve: Curves.easeInOut),
       );
     });
 
@@ -189,7 +195,11 @@ class BandwidthSlide extends Slide {
 
       ref.set(down.traffic, _hard);
       glide(bandwidthDownReceived, 100, seconds: 1.2);
-      yield* ref(bandwidthDownTap.label(1, 500.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "label_rate",
+        500.ms,
+        (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
+      );
       yield* ref.waitUntil(() => down.isFull(ref));
     });
 
@@ -209,7 +219,7 @@ class BandwidthSlide extends Slide {
           _focusWhileChanging(bandwidthDownTap, _ramp),
           [
             bandwidthDownTap.noted.set(1),
-            bandwidthDownTap.noteReveal.play(1000.ms),
+            Beat("rate_change", 1.seconds, bandwidthDownTap.noteReveal.play),
           ].all().delayed((_ramp * 1000 + 300).round().ms),
         ].all(),
       );
@@ -221,14 +231,20 @@ class BandwidthSlide extends Slide {
         "The uplink does the same thing. It climbs from about 30 megabits per second to about 60.",
       );
 
-      yield* ref(
-        [
-          bandwidthDownTap.noted(0, 400.ms),
-          stagePairOfTwo(900.ms),
-          up.fadeIn(duration: 900.ms),
-          uploadLabel.fadeIn(duration: 900.ms),
-          uploadTap.shown(1, 700.ms, curve: Curves.easeInOut).delayed(500.ms),
-          uploadTap.label(1, 500.ms, curve: Curves.easeOut).delayed(700.ms),
+      yield* ref.beat(
+        "show_uplink",
+        1200.ms,
+        (time) => [
+          bandwidthDownTap.noted(0, time * (4 / 12)),
+          stagePairOfTwo(time * .75),
+          up.fadeIn(duration: time * .75),
+          uploadLabel.fadeIn(duration: time * .75),
+          uploadTap
+              .shown(1, time * (7 / 12), curve: Curves.easeInOut)
+              .delayed(time * (5 / 12)),
+          uploadTap
+              .label(1, time * (5 / 12), curve: Curves.easeOut)
+              .delayed(time * (7 / 12)),
         ].all(),
       );
       glide(bandwidthUpReceived, 30);
@@ -283,7 +299,11 @@ class BandwidthSlide extends Slide {
       // Marker 1 of the one second chart is the climb this scene explains; it
       // ticks off once the upload tap has closed again.
       yield* ref.waitFor(((_upHold + _decay) * 1000).round().ms);
-      yield* ref(cornerChartChecks[0](1, 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "check_climb",
+        600.ms,
+        (time) => cornerChartChecks[0](1, time, curve: Curves.easeOut),
+      );
     });
   }
 }

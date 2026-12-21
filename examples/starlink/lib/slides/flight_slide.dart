@@ -59,15 +59,18 @@ class FlightSlide extends Slide {
       ref.set(flightTime.speed, 1.0);
 
       ref.set(flightDive, 0.0);
-      yield* ref(
-        [
-          flightDive(1, 2400.ms, curve: Curves.linear),
+      yield* ref.beat(
+        "approach_plane",
+        3400.ms,
+        (time) => [
+          flightDive(1, time * (24 / 34), curve: Curves.linear),
           flightPlane(
             1,
-            2400.ms,
+            time * (24 / 34),
             curve: Curves.easeInOutCubic,
-          ).delayed(1000.ms),
+          ).delayed(time * (10 / 34)),
         ].all(),
+        marks: {"plane": 10 / 34},
       );
       // The title's planet kept turning while the camera dived into it.
       ref.set(skyTime.speed, 0.0);
@@ -77,13 +80,19 @@ class FlightSlide extends Slide {
       ref.plan(const Duration(seconds: 8));
       ref.say("That Wi-Fi comes from a satellite about 500 kilometres up.");
 
-      yield* ref(
-        [
-          flightSatellite(1, 1800.ms, curve: Curves.easeOutCubic),
-          flightGlow(1, 500.ms, curve: Curves.easeOut),
+      yield* ref.beat(
+        "reveal",
+        1800.ms,
+        (time) => [
+          flightSatellite(1, time, curve: Curves.easeOutCubic),
+          flightGlow(1, time * (5 / 18), curve: Curves.easeOut),
         ].all(),
       );
-      yield* ref(flightUplink(1, 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "uplink",
+        600.ms,
+        (time) => flightUplink(1, time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("ground_station", (ref) sync* {
@@ -92,8 +101,16 @@ class FlightSlide extends Slide {
         "The satellite relays your traffic down to a ground station, and from there out to the Internet.",
       );
 
-      yield* ref(flightDownlink(1, 700.ms, curve: Curves.easeOut));
-      yield* ref(flightInternet(1, 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "downlink",
+        700.ms,
+        (time) => flightDownlink(1, time, curve: Curves.easeOut),
+      );
+      yield* ref.beat(
+        "internet",
+        600.ms,
+        (time) => flightInternet(1, time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("subscribers", (ref) sync* {
@@ -102,14 +119,24 @@ class FlightSlide extends Slide {
         "That same network serves over 13 million subscribers: homes, ships, and, starting this year, emergency links for Kepco, Korea's power company.",
       );
 
-      yield* ref(
-        [
-          flightZoom(1, 1600.ms, curve: Curves.easeInOutCubic),
-          flightFleet(1, 2000.ms, curve: Curves.easeOutCubic),
+      yield* ref.beat(
+        "fleet",
+        2.seconds,
+        (time) => [
+          flightZoom(1, time * .8, curve: Curves.easeInOutCubic),
+          flightFleet(1, time, curve: Curves.easeOutCubic),
         ].all(),
       );
-      for (final part in [flightHouse, flightShip, flightOffice]) {
-        yield* ref(part(1, 600.ms, curve: Curves.easeOut));
+      for (final (name, part) in [
+        ("house", flightHouse),
+        ("ship", flightShip),
+        ("office", flightOffice),
+      ]) {
+        yield* ref.beat(
+          name,
+          600.ms,
+          (time) => part(1, time, curve: Curves.easeOut),
+        );
       }
     });
 
@@ -119,7 +146,11 @@ class FlightSlide extends Slide {
         "The paper measured dishes at people's homes. It's the same network, just a different dish.",
       );
 
-      yield* ref(flightFocus(1, 800.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "focus",
+        800.ms,
+        (time) => flightFocus(1, time, curve: Curves.easeInOut),
+      );
       // The house's whole path to the Internet stays lit while the rest
       // fades. The view keeps drifting towards the house, so the click lands right
       // in the next scene.
