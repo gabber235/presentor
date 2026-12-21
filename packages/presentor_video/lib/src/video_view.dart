@@ -15,9 +15,21 @@ import "package:video_player/video_player.dart";
 /// it. Wherever live content is off ([LiveMode]), such as in a thumbnail,
 /// the presenter view, a golden test or `presentor deck shoot`, it shows
 /// the clip's poster or a plain stand-in and opens no video.
+///
+/// A [secret] clip is a [Secret]: while the secrets of a deck with
+/// [Deck.secrets] are hidden, it plays on behind a heavy blur, so the
+/// presenter feels its length without seeing it.
 class VideoView extends StatelessWidget {
   /// Shows [clip], fitted by [fit].
-  const VideoView(this.clip, {this.fit = BoxFit.cover, super.key});
+  const VideoView(
+    this.clip, {
+    this.fit = BoxFit.cover,
+    this.secret = false,
+    super.key,
+  });
+
+  /// Whether the clip is blurred while secrets are hidden ([Secret.blurred]).
+  final bool secret;
 
   /// The clip to show.
   final VideoClip clip;
@@ -27,8 +39,11 @@ class VideoView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (LiveMode.of(context)) return _LiveVideo(clip: clip, fit: fit);
-    return _Still(clip: clip, fit: fit);
+    final video = LiveMode.of(context)
+        ? _LiveVideo(clip: clip, fit: fit)
+        : _Still(clip: clip, fit: fit);
+    if (!secret) return video;
+    return Secret.blurred(child: video);
   }
 }
 

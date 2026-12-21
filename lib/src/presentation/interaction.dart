@@ -51,6 +51,15 @@ class ClearScores extends Intent {
   const ClearScores();
 }
 
+/// Hides the secrets of the deck ([Secret]) when they show, and reveals
+/// them when invoked twice within a few seconds while they are hidden; the
+/// first time, the dock asks to press again. Does nothing in a deck
+/// without [Deck.secrets].
+class ToggleSecrets extends Intent {
+  /// Creates the intent.
+  const ToggleSecrets();
+}
+
 /// Covers the presentation with [color] until any key is pressed.
 class BlankScreen extends Intent {
   /// Creates the intent to cover the slides with [color].
@@ -158,6 +167,7 @@ class ClearInk extends Intent {
 /// | Shift + Left, Shift + Page Up | First stage of the slide before |
 /// | 1 to 9, on a slide with a question | Mark or unmark that player as right |
 /// | Shift + Backspace, twice | Clear every score of the deck |
+/// | Shift + H, twice | Reveal the secrets of a deck with secrets; once more hides them |
 /// | B or `.` | Black screen |
 /// | W or `,` | White screen |
 /// | Any key while blank | Back to the slides |
@@ -187,6 +197,11 @@ class ClearInk extends Intent {
 ///
 /// Clearing the scores asks first: the dock asks to press Shift + Backspace
 /// again, and only a second press within a few seconds clears them.
+///
+/// In a deck with [Deck.secrets], the secrets start hidden ([SecretMode])
+/// and the dock shows a lock while they are. Revealing them asks first,
+/// the same way: only a second press of Shift + H within a few seconds
+/// shows them. Hiding them again takes one press.
 ///
 /// The presenter view takes the same keys while its window is focused, so a
 /// clicker drives the presentation from either window.
@@ -253,6 +268,7 @@ class Interaction extends HookWidget {
     SingleActivator(LogicalKeyboardKey.pageUp, shift: true):
         SkipToPreviousSlide(),
     SingleActivator(LogicalKeyboardKey.backspace, shift: true): ClearScores(),
+    SingleActivator(LogicalKeyboardKey.keyH, shift: true): ToggleSecrets(),
     SingleActivator(LogicalKeyboardKey.keyB): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.period): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.keyW): BlankScreen(Colors.white),
@@ -295,6 +311,14 @@ class Interaction extends HookWidget {
       final timer = Timer(_confirmTime, () => confirmClear.value = false);
       return timer.cancel;
     }, [confirmClear.value]);
+    final secrets = SecretMode.switchOf(context);
+    useListenable(secrets);
+    final confirmReveal = useState(false);
+    useEffect(() {
+      if (!confirmReveal.value) return null;
+      final timer = Timer(_confirmTime, () => confirmReveal.value = false);
+      return timer.cancel;
+    }, [confirmReveal.value]);
 
     ImageProvider? faceFor(Player player) {
       final faces = player.faces;
@@ -440,6 +464,24 @@ class Interaction extends HookWidget {
               return null;
             },
           ),
+          ToggleSecrets: CallbackAction<ToggleSecrets>(
+            onInvoke: (intent) {
+              if (secrets == null) return null;
+              if (!secrets.hidden) {
+                secrets.hide();
+                dockFlash.value++;
+                return null;
+              }
+              if (!confirmReveal.value) {
+                confirmReveal.value = true;
+                return null;
+              }
+              confirmReveal.value = false;
+              secrets.reveal();
+              dockFlash.value++;
+              return null;
+            },
+          ),
           BlankScreen: CallbackAction<BlankScreen>(
             onInvoke: (intent) => blank.value = intent.color,
           ),
@@ -547,6 +589,11 @@ class Interaction extends HookWidget {
                           tool: tool.value,
                           overview: showOverview.value,
                           onOtherScreen: fullscreen.onTwoScreens,
+                          asking: confirmClear.value
+                              ? "Press Shift + Backspace again to clear every score"
+                              : confirmReveal.value
+                              ? "Press Shift + H again to reveal every secret"
+                              : null,
                         ),
                         ink: ink,
                       ),
@@ -560,11 +607,26 @@ class Interaction extends HookWidget {
                   fit: StackFit.expand,
                   children: [
                     PresenterDock(
-                      pinned: typed.value.isNotEmpty || confirmClear.value,
+                      pinned:
+                          typed.value.isNotEmpty ||
+                          confirmClear.value ||
+                          confirmReveal.value,
                       flash: dockFlash.value,
                       dock: ChromeSurface(
                         child: confirmClear.value
-                            ? const _ClearScoresPrompt()
+                            ? const _ConfirmPrompt(
+                                key: ValueKey("clear_scores"),
+                                question: "Clear every score?",
+                                keys: ["Shift", "Backspace"],
+                                label: "again to clear",
+                              )
+                            : confirmReveal.value
+                            ? const _ConfirmPrompt(
+                                key: ValueKey("reveal_secrets"),
+                                question: "Reveal every secret?",
+                                keys: ["Shift", "H"],
+                                label: "again to reveal",
+                              )
                             : typed.value.isEmpty
                             ? _DockControls(
                                 presentor: presentor,
@@ -573,6 +635,7 @@ class Interaction extends HookWidget {
                                 presenterView: showPresenter.value,
                                 tool: tool.value,
                                 ink: ink,
+                                secrets: secrets,
                               )
                             : _SlideNumberField(
                                 number: typed.value,
@@ -649,25 +712,30 @@ const _maxDigits = 4;
 /// How long the second press that clears the scores may take.
 final _confirmTime = 3.seconds;
 
-/// Asks to press Shift + Backspace again to clear the scores, in place of
-/// the dock buttons.
-class _ClearScoresPrompt extends StatelessWidget {
-  const _ClearScoresPrompt();
+/// Asks [question] and to press [keys] again to do it, in place of the
+/// dock buttons, for what cannot be undone.
+class _ConfirmPrompt extends StatelessWidget {
+  const _ConfirmPrompt({
+    required this.question,
+    required this.keys,
+    required this.label,
+    super.key,
+  });
+
+  final String question;
+  final List<String> keys;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      key: const ValueKey("clear_scores"),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text("Clear every score?", style: 17.0.chrome(weight: 650)),
+          Text(question, style: 17.0.chrome(weight: 650)),
           const SizedBox(width: 14),
-          const ChromeKeyHint(
-            keys: ["Shift", "Backspace"],
-            label: "again to clear",
-          ),
+          ChromeKeyHint(keys: keys, label: label),
         ],
       ),
     );
@@ -684,9 +752,14 @@ class _DockControls extends StatelessWidget {
     required this.timer,
     required this.tool,
     required this.ink,
+    required this.secrets,
   });
 
   final Presentor presentor;
+
+  /// The switch of the deck's secrets, to show whether they are hidden, or
+  /// `null` in a deck without secrets.
+  final SecretSwitch? secrets;
   final bool overview;
   final bool timer;
   final bool presenterView;
@@ -794,6 +867,17 @@ class _DockControls extends StatelessWidget {
             },
             keyLabel: "M",
             onPressed: () => invoke(const CycleThemeMode()),
+          ),
+        if (secrets case final secrets?)
+          DockButton(
+            key: const ValueKey("secrets"),
+            icon: secrets.hidden ? Icons.lock_rounded : Icons.lock_open_rounded,
+            label: secrets.hidden
+                ? "Secrets hidden, reveal them"
+                : "Secrets shown, hide them",
+            keyLabel: "⇧H",
+            active: secrets.hidden,
+            onPressed: () => invoke(const ToggleSecrets()),
           ),
         DockButton(
           icon: Icons.fullscreen_rounded,

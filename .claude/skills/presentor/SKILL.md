@@ -31,6 +31,7 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 
 - **Read every lint finding** of every slide you changed, at rest and with `--during`, and give each a verdict: fixed, intended and why, or lint is wrong. Overlap, fades and cuts mid motion are expected. "No new findings" against a baseline is not a check.
 - **Read the pictures yourself**, light and dark when colours changed. Two blank pictures are pixel identical.
+- **Keep secrets secret.** In a deck with `secrets: true`, content in a `Secret` (photos, answers) is hidden in every picture unless you pass `--reveal`. Use `--reveal` only to check such content yourself, and never show those pictures, or describe what they reveal, to the presenter.
 
 | To check | Run |
 | --- | --- |

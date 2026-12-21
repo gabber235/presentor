@@ -1,0 +1,330 @@
+import "dart:math" as math;
+import "dart:ui" as ui;
+
+import "package:flutter/rendering.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+/// Whether the secrets ([Secret]) below [child] show their stand-in.
+///
+/// A [Presentation] of a deck with [Deck.secrets] puts one above its slides
+/// that follows its [SecretSwitch], hidden every time the app starts. A
+/// deck without secrets puts one that shows them. Without any mode above
+/// it, such as in a still or a golden test, a secret is hidden.
+class SecretMode extends InheritedWidget {
+  /// Hides or shows the secrets below [child], with the [control] the
+  /// presenter flips them with, if any.
+  const SecretMode({
+    required this.hidden,
+    required super.child,
+    this.control,
+    super.key,
+  });
+
+  /// Whether the secrets below show their stand-in.
+  final bool hidden;
+
+  /// The switch the presenter hides and reveals the secrets with, held by
+  /// the [Presentation] of a deck with [Deck.secrets]; `null` elsewhere.
+  final SecretSwitch? control;
+
+  /// Whether secrets at [context] are hidden; `true` without a [SecretMode]
+  /// above it. The caller rebuilds when it changes, so a slide can show a
+  /// text of its own in place of an answer:
+  ///
+  /// ```dart
+  /// Text(SecretMode.hiddenOf(context) ? "The answer" : "Paris")
+  /// ```
+  static bool hiddenOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SecretMode>()?.hidden ?? true;
+
+  /// The [control] of the closest mode around [context], without depending
+  /// on it, or `null` when the secrets there cannot be flipped.
+  static SecretSwitch? switchOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<SecretMode>()?.control;
+
+  @override
+  bool updateShouldNotify(SecretMode oldWidget) =>
+      hidden != oldWidget.hidden || control != oldWidget.control;
+}
+
+/// Whether the secrets of a running deck are hidden: `true` from the start,
+/// so a presenter who must not see them yet can run the deck to feel its
+/// flow. The presenter reveals them with Shift + H, pressed twice.
+class SecretSwitch extends ValueNotifier<bool> {
+  /// Creates a switch with the secrets hidden.
+  SecretSwitch() : super(true);
+
+  /// Whether the secrets are hidden.
+  bool get hidden => value;
+
+  /// Shows every secret.
+  void reveal() => value = false;
+
+  /// Hides every secret again.
+  void hide() => value = true;
+}
+
+/// How a [Secret] looks while it is hidden.
+enum SecretLook {
+  /// A neutral block the size of the content, for text such as an answer.
+  block,
+
+  /// The content blurred so heavily that only its colours and shape are
+  /// left, for pictures, faces and videos.
+  blur,
+}
+
+/// Content the presenter must not see yet, such as a photo or the answer to
+/// a question: while secrets are hidden ([SecretMode]), a stand-in with a
+/// small lock mark takes its place.
+///
+/// The stand-in keeps the size of [child], so the slide keeps its layout,
+/// and [child] stays built underneath, so a video plays on and the content
+/// shows at once when the secrets are revealed.
+///
+/// ```dart
+/// Secret(child: Text("Paris", style: theme.display))
+/// Secret.image(AssetImage("photos/team.jpg"))
+/// ```
+class Secret extends StatelessWidget {
+  /// Hides [child] behind a neutral block, as for the text of an answer.
+  const Secret({required this.child, super.key}) : look = SecretLook.block;
+
+  /// Hides [child] behind a heavy blur of itself, as for a picture.
+  const Secret.blurred({required this.child, super.key})
+    : look = SecretLook.blur;
+
+  /// Shows [image] as an [Image] of [width] by [height] with [fit], blurred
+  /// while hidden.
+  Secret.image(
+    ImageProvider image, {
+    double? width,
+    double? height,
+    BoxFit fit = BoxFit.cover,
+    Alignment alignment = Alignment.center,
+    super.key,
+  }) : look = SecretLook.blur,
+       child = Image(
+         image: image,
+         width: width,
+         height: height,
+         fit: fit,
+         alignment: alignment,
+         gaplessPlayback: true,
+       );
+
+  /// The content kept secret.
+  final Widget child;
+
+  /// How the content looks while hidden.
+  final SecretLook look;
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = SecretMode.hiddenOf(context);
+    final content = switch (look) {
+      SecretLook.block => Opacity(opacity: hidden ? 0 : 1, child: child),
+      SecretLook.blur => _Blurred(blurred: hidden, child: child),
+    };
+    return Semantics(
+      label: hidden ? "Hidden" : null,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          IgnorePointer(
+            ignoring: hidden,
+            child: ExcludeSemantics(excluding: hidden, child: content),
+          ),
+          if (hidden)
+            Positioned.fill(
+              child: switch (look) {
+                SecretLook.block => const _Block(),
+                SecretLook.blur => const _LockBadge(),
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Blurred extends StatelessWidget {
+  const _Blurred({required this.blurred, required this.child});
+
+  final bool blurred;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      clipBehavior: blurred ? Clip.hardEdge : Clip.none,
+      child: _Blur(enabled: blurred, child: child),
+    );
+  }
+}
+
+/// Blurs its child by a share of its own size, so a small face and a large
+/// photo both lose every detail.
+class _Blur extends SingleChildRenderObjectWidget {
+  const _Blur({required this.enabled, super.child});
+
+  final bool enabled;
+
+  @override
+  _RenderBlur createRenderObject(BuildContext context) => _RenderBlur(enabled);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBlur renderObject) {
+    renderObject.enabled = enabled;
+  }
+}
+
+class _RenderBlur extends RenderProxyBox {
+  _RenderBlur(this._enabled);
+
+  bool get enabled => _enabled;
+  bool _enabled;
+  set enabled(bool value) {
+    if (value == _enabled) return;
+    final wasBoundary = isRepaintBoundary;
+    _enabled = value;
+    if (isRepaintBoundary != wasBoundary) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null && _enabled;
+
+  @override
+  bool get isRepaintBoundary => alwaysNeedsCompositing;
+
+  @override
+  void performLayout() {
+    final before = hasSize ? size : null;
+    super.performLayout();
+    if (size != before && isRepaintBoundary) markNeedsCompositedLayerUpdate();
+  }
+
+  @override
+  OffsetLayer updateCompositedLayer({
+    required covariant ImageFilterLayer? oldLayer,
+  }) {
+    final sigma = math.max(size.shortestSide / 10, 6.0);
+    return (oldLayer ?? ImageFilterLayer())
+      ..imageFilter = ui.ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.clamp,
+      );
+  }
+}
+
+class _Block extends StatelessWidget {
+  const _Block();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = math.min(constraints.maxWidth, constraints.maxHeight);
+        return DecoratedBox(
+          key: const ValueKey("secret_block"),
+          decoration: BoxDecoration(
+            color: colors.onSurface.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(math.min(side / 4, 12)),
+          ),
+          child: Center(
+            child: _Lock(
+              size: (side * 0.55).clamp(10, 40),
+              color: colors.onSurface.withValues(alpha: 0.4),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _LockBadge extends StatelessWidget {
+  const _LockBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = math.min(constraints.maxWidth, constraints.maxHeight);
+        final badge = (side * 0.22).clamp(16.0, 64.0);
+        return Center(
+          child: Container(
+            key: const ValueKey("secret_blur"),
+            width: badge,
+            height: badge,
+            decoration: BoxDecoration(
+              color: colors.surface.withValues(alpha: 0.85),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: _Lock(size: badge * 0.55, color: colors.onSurfaceVariant),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The lock mark of a hidden [Secret], drawn rather than taken from an icon
+/// font, so it shows in stills too.
+class _Lock extends StatelessWidget {
+  const _Lock({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(size: Size.square(size), painter: _LockPainter(color));
+  }
+}
+
+class _LockPainter extends CustomPainter {
+  const _LockPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final width = size.width;
+    final height = size.height;
+    final body = RRect.fromRectAndRadius(
+      Rect.fromLTRB(width * 0.14, height * 0.44, width * 0.86, height * 0.96),
+      Radius.circular(width * 0.12),
+    );
+    final arc = Rect.fromLTWH(
+      width * 0.28,
+      height * 0.08,
+      width * 0.44,
+      width * 0.44,
+    );
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width * 0.12
+      ..strokeCap = StrokeCap.round;
+    canvas
+      ..drawPath(
+        Path()
+          ..moveTo(arc.left, height * 0.46)
+          ..lineTo(arc.left, arc.center.dy)
+          ..arcTo(arc, math.pi, math.pi, false)
+          ..lineTo(arc.right, height * 0.46),
+        stroke,
+      )
+      ..drawRRect(body, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_LockPainter oldDelegate) => color != oldDelegate.color;
+}

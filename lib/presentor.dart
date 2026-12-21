@@ -128,6 +128,7 @@ export "src/widgets/primitives/number.dart";
 export "src/widgets/primitives/opacity.dart";
 export "src/widgets/primitives/positioned.dart";
 export "src/widgets/primitives/presentor_credit.dart";
+export "src/widgets/primitives/secret.dart";
 export "src/widgets/primitives/text.dart";
 export "src/widgets/primitives/transform.dart";
 export "src/widgets/text/letter_effect.dart";

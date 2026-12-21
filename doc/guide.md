@@ -20,6 +20,7 @@ presentations while keeping your UI widgets simple.
 - `Deck` and `Deck.run()` to run a presentation in one call
 - Quizzes: players, questions, scores kept across restarts and a `Scoreboard`
 - Video on slides with the `presentor_video` package
+- Secrets: photos and answers the presenter runs the deck with, hidden until revealed
 - Example application under [`examples/simple_presentation`](../examples/simple_presentation)
 - A full demo talk under [`examples/starlink`](../examples/starlink)
 
@@ -244,6 +245,7 @@ reaches is a stage.
 | Shift + Left, Shift + Page Up | First stage of the slide before |
 | 1 to 9, on a slide with a question | Mark or unmark that player as right (see "Quizzes: players and scores") |
 | Shift + Backspace, twice | Clear every score of the deck |
+| Shift + H, twice | Reveal the secrets of a deck with secrets; once more hides them again (see "Secrets") |
 | B or `.` | Black screen |
 | W or `,` | White screen |
 | Any key or a tap while blank | Back to the slides |
@@ -1071,7 +1073,49 @@ Give `atMost` the clip's length or a little more: the clip only plays in
 the live presentation, so the deck's play through, jumps and stills wait
 the whole `atMost`. Stills of the slide (thumbnails, the presenter view,
 golden tests and `presentor deck shoot`) never open the video: they show
-the clip's `poster`, or a plain stand-in without one.
+the clip's `poster`, or a plain stand-in without one. `VideoView(clip,
+secret: true)` makes the clip a secret: it plays on behind a blur while
+the secrets are hidden (see "Secrets").
+
+### Secrets
+
+A presenter who must not see some content yet, such as the photos of a
+show or the answers of a quiz, can still run the deck to feel its flow.
+Mark that content as a `Secret` and give the deck `secrets: true`:
+
+```dart
+const Deck(title: "Quiz night", slides: [...], secrets: true);
+
+Secret(child: Text("Paris", style: theme.display))   // the answer
+Secret.image(const AssetImage("photos/team.jpg"))     // a photo
+Secret.blurred(child: myPicture)                       // any picture
+```
+
+Every time the app starts, the secrets are hidden. `Secret` shows a
+neutral block the size of its content with a small lock mark, which suits
+text; `Secret.blurred` and `Secret.image` blur the picture so heavily that
+only its colours and shape are left, with a lock mark in the middle. The
+slide keeps its layout, and the content stays built underneath: a video
+plays on, and it shows at once when revealed. A slide that wants a text
+of its own in place of an answer reads `SecretMode.hiddenOf(context)`,
+which rebuilds it when the secrets are revealed. The faces of players
+([Quizzes](#quizzes-players-and-scores)) are secrets too, and so is a
+`VideoView(clip, secret: true)`.
+
+While the secrets are hidden, the dock shows a lit lock, and the
+presenter view a "Hidden" pill. Shift + H reveals them after asking: the
+dock and the presenter view ask to press it again, and only a second
+press within three seconds shows them, since what is seen cannot be
+unseen. One more press hides them again. Nothing remembers a reveal, so
+the next start hides them again.
+
+Stills draw the secrets hidden: thumbnails, the launcher, golden tests,
+`tester.take` and `presentor deck`. `presentor deck shoot <talk> --reveal`
+(any `deck` command takes it) draws them as they are, as does
+`deck.copyWith(secrets: false)` in a test. A deck without `secrets`
+shows every `Secret` as it is, and Shift + H does nothing there. Only the
+widgets are secret: the script, its timings and the speaker notes are the
+same hidden or not.
 
 ### Actors that stay between slides
 
@@ -1593,7 +1637,8 @@ deck shoot --sketch burst.dart             # a draft scene outside any talk
 
 Results go to `build/deck/<talk>/<command>/`. Slides and stages count from
 1. Each command rejects options it would ignore, and `deck help` lists what
-each takes. Name parts for the layout checks with `Inspect` and
+each takes. The secrets of a deck with secrets stay hidden unless
+`--reveal` is given. Name parts for the layout checks with `Inspect` and
 `canvas.inspectAs`, and tune values with `Knob`s, which `--knob name=value`
 sets per run; a knob no slide reads is reported. Tests get the same tools
 from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.

@@ -213,6 +213,30 @@ void main() {
     expect(back.vary?.values, [4, 8]);
   });
 
+  test("draws secrets hidden unless --reveal asks for them", () {
+    final hidden = DeckRequest.parse(["shoot", "quiz"]);
+    final revealed = DeckRequest.parse(["lint", "quiz", "--reveal"]);
+
+    expect(hidden.reveal, isFalse, reason: "secrets should stay hidden");
+    expect(
+      revealed.reveal,
+      isTrue,
+      reason: "--reveal should draw secrets as they are, for any command",
+    );
+    expect(
+      DeckRequest.fromJson(
+        revealed.forRun(deck: "quiz", out: "/tmp/out").toJson(),
+      ).reveal,
+      isTrue,
+      reason: "the Flutter side should hear --reveal",
+    );
+    expect(
+      DeckRequest.parse(["shoot", "quiz", "--reveal"]).question,
+      isNot(hidden.question),
+      reason: "a revealed run draws other pictures than a hidden one",
+    );
+  });
+
   test("the question leaves out how a run reports and resumes", () {
     DeckRequest parse(List<String> extra) => DeckRequest.parse([
       "shoot",

@@ -105,7 +105,12 @@ final _pixel = Uint8List.fromList(const [
 ]);
 
 extension on WidgetTester {
-  Future<Signals> showVideo(VideoClip clip, {bool live = true}) async {
+  Future<Signals> showVideo(
+    VideoClip clip, {
+    bool live = true,
+    bool secret = false,
+    bool hidden = false,
+  }) async {
     final signals = Signals();
     await pumpWidget(
       PresentationData(
@@ -113,7 +118,13 @@ extension on WidgetTester {
         signals: signals,
         child: Directionality(
           textDirection: TextDirection.ltr,
-          child: LiveMode(enabled: live, child: VideoView(clip)),
+          child: SecretMode(
+            hidden: hidden,
+            child: LiveMode(
+              enabled: live,
+              child: VideoView(clip, secret: secret),
+            ),
+          ),
         ),
       ),
     );
@@ -205,6 +216,30 @@ void main() {
       isFalse,
       reason: "a replay should not end before the video does",
     );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a secret clip plays on behind a blur while hidden", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip, secret: true, hidden: true);
+    bool blurred() => tester.any(find.byKey(const ValueKey("secret_blur")));
+
+    expect(blurred(), isTrue, reason: "a hidden secret clip should be blurred");
+
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    videos.end(0);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a blurred clip should still tell the script when it ended",
+    );
+
+    await tester.showVideo(_clip, secret: true);
+    expect(blurred(), isFalse, reason: "a shown secret clip should be sharp");
 
     await tester.pumpWidget(const SizedBox());
   });

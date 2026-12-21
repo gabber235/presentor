@@ -158,6 +158,12 @@ enum DeckOption {
   /// Shows a sketch file in place of a talk.
   sketch("file.dart", "a sketch file in place of a talk"),
 
+  /// Draws the secrets of a deck with secrets as they are.
+  reveal(
+    null,
+    "draw the secrets (Secret) of a deck with secrets; hidden by default",
+  ),
+
   /// Prints the report as JSON instead of text.
   json(null, "print report.json instead of report.txt");
 
@@ -170,7 +176,7 @@ enum DeckOption {
   final String help;
 
   /// The options every command takes.
-  static const everywhere = {sketch, json};
+  static const everywhere = {sketch, reveal, json};
 
   /// The option as typed on the command line, such as `--slide`.
   String get flag => "--$name";
@@ -241,6 +247,7 @@ class DeckRequest {
     this.resume = false,
     this.scale = 0.5,
     this.during = false,
+    this.reveal = false,
     this.json = false,
     this.out,
     this.output,
@@ -279,6 +286,7 @@ class DeckRequest {
     // A handout is for reading, so its pages are full size.
     var scale = command == DeckCommand.handout ? 1.0 : 0.5;
     var during = false;
+    var reveal = false;
     var json = false;
     String? output;
 
@@ -371,6 +379,8 @@ class DeckRequest {
           during = true;
         case DeckOption.sketch:
           sketch = text;
+        case DeckOption.reveal:
+          reveal = true;
         case DeckOption.json:
           json = true;
         case DeckOption.output:
@@ -462,6 +472,7 @@ class DeckRequest {
       resume: resume,
       scale: scale,
       during: during,
+      reveal: reveal,
       json: json,
       output: output,
     );
@@ -494,6 +505,7 @@ class DeckRequest {
     resume: json["resume"]! as bool,
     scale: (json["scale"]! as num).toDouble(),
     during: json["during"]! as bool,
+    reveal: json["reveal"] as bool? ?? false,
     json: json["json"]! as bool,
     out: json["out"] as String?,
     output: json["output"] as String?,
@@ -555,6 +567,10 @@ class DeckRequest {
   /// For [DeckCommand.lint]: also look for overflow while stages animate.
   final bool during;
 
+  /// Draw the secrets of a deck with `Deck.secrets` as they are, in place
+  /// of their stand-ins.
+  final bool reveal;
+
   /// Print report.json instead of report.txt.
   final bool json;
 
@@ -614,6 +630,7 @@ class DeckRequest {
     resume: resume,
     scale: scale,
     during: during,
+    reveal: reveal,
     json: json,
     out: out,
     output: output ?? this.output,
@@ -645,6 +662,7 @@ class DeckRequest {
     "fps": fps,
     "scale": scale,
     "during": during,
+    "reveal": reveal,
     "output": output,
   };
 
