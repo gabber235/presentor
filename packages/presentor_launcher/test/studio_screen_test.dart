@@ -450,6 +450,94 @@ void main() {
     );
   });
 
+  testWidgets(
+    "studio panels reopen at the chosen size with the same selection",
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final studio = await _open(tester, talk);
+      studio.select(const SelectedClip("tick"));
+      await tester.pump();
+      final inspector = find.byKey(const ValueKey("studio_inspector"));
+      final ruler = find.byKey(const ValueKey("studio_ruler"));
+      final grip = find.byKey(const ValueKey("resize_inspector"));
+      final width = tester.getSize(inspector).width;
+      final y = tester.getTopLeft(ruler).dy;
+      final voice = find.byKey(const ValueKey("track:Voice"));
+      final height = tester.getSize(voice).height;
+      await tester.drag(grip, const Offset(-60, 0));
+      await tester.pump();
+      await tester.drag(
+        find.byKey(const ValueKey("resize_timeline")),
+        const Offset(0, -70),
+      );
+      await tester.pump();
+      expect(
+        tester.getSize(voice).height,
+        greaterThan(height),
+        reason: "the waveform should grow with the timeline",
+      );
+      for (final panel in ["inspector", "timeline"]) {
+        await tester.tap(find.byTooltip("Hide $panel"));
+        await tester.pump();
+      }
+      expect(
+        inspector,
+        findsNothing,
+        reason: "the collapsed inspector should be hidden",
+      );
+      expect(
+        ruler,
+        findsNothing,
+        reason: "the collapsed timeline should be hidden",
+      );
+      for (final panel in ["timeline", "inspector"]) {
+        await tester.tap(find.byTooltip("Show $panel"));
+        await tester.pump();
+      }
+      expect(
+        tester.getSize(inspector).width,
+        closeTo(width + 60, 1),
+        reason: "reopening the inspector should keep its new width",
+      );
+      expect(
+        tester.getTopLeft(ruler).dy,
+        closeTo(y - 70, 1),
+        reason: "reopening the timeline should keep its new height",
+      );
+      expect(
+        find.byKey(const ValueKey("inspector_offset")),
+        findsOneWidget,
+        reason: "the same clip should still be selected",
+      );
+      await tester.tap(grip);
+      await tester.pump(80.ms);
+      await tester.tap(grip);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(inspector).width,
+        width,
+        reason: "a double click should restore the default width",
+      );
+    },
+  );
+
+  testWidgets("the record shortcut stays visible in a narrow studio", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _open(tester, talk);
+
+    final record = tester.getRect(find.text("record"));
+    final studio = tester.getRect(find.byKey(const ValueKey("studio")));
+    expect(
+      studio.contains(record.bottomRight),
+      isTrue,
+      reason: "the last shortcut should fit inside the studio after wrapping",
+    );
+  });
+
   testWidgets("a tile from a kind shows its kind and a menu swaps it", (
     tester,
   ) async {

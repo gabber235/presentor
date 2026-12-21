@@ -44,6 +44,10 @@ class _StudioScreenState extends State<StudioScreen>
   late final Ticker _ticker = createTicker(_tick);
   Duration _last = Duration.zero;
   final _focus = FocusNode(debugLabel: "studio");
+  bool _showInspector = true;
+  bool _showTimeline = true;
+  double? _inspectorWidth;
+  double? _timelineHeight;
 
   StudioController get _studio => widget.controller;
 
@@ -147,22 +151,185 @@ class _StudioScreenState extends State<StudioScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _TopBar(studio: _studio, onClose: widget.onClose),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              _TopBar(
+                studio: _studio,
+                onClose: widget.onClose,
+                panels: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(child: _SlideView(studio: _studio)),
-                    SizedBox(
-                      width: 320,
-                      child: _Inspector(studio: _studio, onRecord: _record),
+                    _PanelToggle(
+                      name: "timeline",
+                      visible: _showTimeline,
+                      onToggle: () =>
+                          setState(() => _showTimeline = !_showTimeline),
+                    ),
+                    _PanelToggle(
+                      name: "inspector",
+                      visible: _showInspector,
+                      onToggle: () {
+                        _focus.requestFocus();
+                        setState(() => _showInspector = !_showInspector);
+                      },
                     ),
                   ],
                 ),
               ),
-              SizedBox(height: 280, child: _TimelineView(studio: _studio)),
+              Expanded(child: LayoutBuilder(builder: _workspace)),
               const _KeyHints(),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _workspace(BuildContext context, BoxConstraints size) {
+    final maxWidth = size.maxWidth * .46;
+    final maxHeight = size.maxHeight * .65;
+    double fitWidth(double width) =>
+        width.clamp(min(260.0, maxWidth), maxWidth).toDouble();
+    double fitHeight(double height) =>
+        height.clamp(min(210.0, maxHeight), maxHeight).toDouble();
+    double width() =>
+        fitWidth(_inspectorWidth ?? min(340.0, size.maxWidth * .24));
+    double height() =>
+        fitHeight(_timelineHeight ?? min(320.0, size.maxHeight * .36));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _SlideView(studio: _studio)),
+              if (_showInspector) ...[
+                _PanelDivider(
+                  key: const ValueKey("resize_inspector"),
+                  axis: Axis.horizontal,
+                  onResize: (delta) => setState(
+                    () => _inspectorWidth = fitWidth(width() - delta),
+                  ),
+                  onReset: () => setState(() => _inspectorWidth = null),
+                ),
+                SizedBox(
+                  width: width(),
+                  child: _Inspector(studio: _studio, onRecord: _record),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_showTimeline)
+          _PanelDivider(
+            key: const ValueKey("resize_timeline"),
+            axis: Axis.vertical,
+            onResize: (delta) =>
+                setState(() => _timelineHeight = fitHeight(height() - delta)),
+            onReset: () => setState(() => _timelineHeight = null),
+          ),
+        Visibility(
+          visible: _showTimeline,
+          maintainState: true,
+          child: SizedBox(
+            height: height(),
+            child: _TimelineView(studio: _studio),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PanelToggle extends StatelessWidget {
+  const _PanelToggle({
+    required this.name,
+    required this.visible,
+    required this.onToggle,
+  });
+  final String name;
+  final bool visible;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final timeline = name == "timeline";
+    final color = visible ? ChromeColors.accentLight : ChromeColors.muted;
+    return Tooltip(
+      message: "${visible ? "Hide" : "Show"} $name",
+      child: Semantics(
+        button: true,
+        toggled: visible,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onToggle,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.all(9),
+              child: Container(
+                width: 19,
+                height: 16,
+                alignment: timeline
+                    ? Alignment.bottomCenter
+                    : Alignment.centerRight,
+                decoration: BoxDecoration(
+                  border: Border.all(color: color, width: 1.5),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                padding: const EdgeInsets.all(1.5),
+                child: ColoredBox(
+                  color: color,
+                  child: SizedBox(
+                    width: timeline ? double.infinity : 5,
+                    height: timeline ? 4 : double.infinity,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PanelDivider extends StatelessWidget {
+  const _PanelDivider({
+    required this.axis,
+    required this.onResize,
+    required this.onReset,
+    super.key,
+  });
+  final Axis axis;
+  final ValueChanged<double> onResize;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final horizontal = axis == Axis.horizontal;
+    void resize(DragUpdateDetails details) => onResize(details.primaryDelta!);
+    return MouseRegion(
+      cursor: horizontal
+          ? SystemMouseCursors.resizeLeftRight
+          : SystemMouseCursors.resizeUpDown,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragUpdate: horizontal ? resize : null,
+        onVerticalDragUpdate: horizontal ? null : resize,
+        onDoubleTap: onReset,
+        child: SizedBox(
+          width: horizontal ? 10 : null,
+          height: horizontal ? null : 10,
+          child: Center(
+            child: Container(
+              width: horizontal ? 3 : 38,
+              height: horizontal ? 38 : 3,
+              decoration: BoxDecoration(
+                color: ChromeColors.muted,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
           ),
         ),
       ),
@@ -171,7 +338,13 @@ class _StudioScreenState extends State<StudioScreen>
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.studio, required this.onClose});
+  const _TopBar({
+    required this.studio,
+    required this.onClose,
+    required this.panels,
+  });
+
+  final Widget panels;
 
   final StudioController studio;
   final VoidCallback onClose;
@@ -188,7 +361,17 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(studio.deck.title, style: 16.0.chrome(weight: 650)),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .22,
+            ),
+            child: Text(
+              studio.deck.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: 16.0.chrome(weight: 650),
+            ),
+          ),
           const SizedBox(width: 16),
           _ChromeButton(
             key: const ValueKey("studio_toggle"),
@@ -236,6 +419,8 @@ class _TopBar extends StatelessWidget {
             key: const ValueKey("studio_time"),
             style: 15.0.chrome(weight: 600),
           ),
+          const SizedBox(width: 12),
+          panels,
         ],
       ),
     );
@@ -754,25 +939,21 @@ class _KeyHints extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: ChromeColors.line)),
       ),
-      child: const Row(
+      child: const Wrap(
+        spacing: 18,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           ChromeKeyHint(keys: ["S"], label: "studio"),
-          SizedBox(width: 18),
-          ChromeKeyHint(keys: ["Space"], label: "play from the playhead"),
-          SizedBox(width: 18),
-          Text("drag edges for hold and length, clips for offset"),
-          SizedBox(width: 18),
+          ChromeKeyHint(keys: ["Space"], label: "play / stop"),
+          Text("Drag edges or clips"),
           ChromeKeyHint(keys: [",", "."], label: "nudge 10 ms"),
-          SizedBox(width: 18),
           ChromeKeyHint(keys: ["Z"], label: "undo"),
-          SizedBox(width: 18),
           ChromeKeyHint(keys: ["⇧", "Z"], label: "redo"),
-          SizedBox(width: 18),
           ChromeKeyHint(keys: ["R"], label: "record"),
         ],
       ),
@@ -878,14 +1059,22 @@ class _TimelineViewState extends State<_TimelineView> {
           final to = _time(_width);
           bool seen(Duration start, Duration end) => end >= from && start <= to;
           final rows = <Widget>[];
+          final available = max(
+            0.0,
+            constraints.maxHeight - _ruler - 4 * _Track.values.length,
+          );
+          final scale =
+              available /
+              _Track.values.fold<double>(0, (sum, track) => sum + track.height);
           var top = _ruler;
           for (final track in _Track.values) {
+            final height = track.height * scale;
             rows.add(
               Positioned(
                 left: 0,
                 top: top,
                 width: _labels,
-                height: track.height,
+                height: height,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 12),
                   child: Align(
@@ -920,13 +1109,14 @@ class _TimelineViewState extends State<_TimelineView> {
                 left: _labels,
                 right: 0,
                 top: top,
-                height: track.height,
+                height: height,
                 child: ClipRect(
+                  key: ValueKey("track:${track.label}"),
                   child: Stack(clipBehavior: Clip.none, children: items),
                 ),
               ),
             );
-            top += track.height + 4;
+            top += height + 4;
           }
           final playhead = _x(_studio.playhead);
           return ColoredBox(
