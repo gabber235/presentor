@@ -275,6 +275,57 @@ void main() {
     },
   );
 
+  test("a dense mix keeps every onset at its absolute sample", () async {
+    final tick = talk.sound("tick", hertz: 880, length: 50.ms);
+    final target = File("${talk.path}/sequence.mkv");
+    final video = await Process.run("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=s=16x16:r=1:d=40",
+      "-c:v",
+      "ffv1",
+      target.path,
+    ]);
+    expect(
+      video.exitCode,
+      0,
+      reason: "A silent master should be available for the test",
+    );
+    final clip = StudioClip(
+      id: "hit",
+      track: ClipTrack.sound,
+      key: StudioClip.fixed,
+      sound: TalkSound(tick),
+    );
+    final starts = [for (var i = 0; i < 300; i++) (37 + i * 131).ms];
+    final cuts = await mixFilm(
+      target,
+      [
+        for (final at in starts.reversed)
+          PlacedClip(clip, tick, StudioClip.fixed, at),
+      ],
+      folders: AudioFolders(talk: talk.path, library: talk.path),
+      length: 40.seconds,
+    );
+    expect(cuts, isEmpty, reason: "All 300 hits fit in the master");
+    final found = target.onsets.where((at) => at < 39900.ms).toList();
+    expect(
+      found,
+      hasLength(starts.length),
+      reason: "Every separated hit should be audible",
+    );
+    for (final (i, start) in starts.indexed) {
+      expect(
+        (found[i] - start).abs(),
+        lessThanOrEqualTo(1.ms),
+        reason: "The attack of hit $i should stay on its original clock",
+      );
+    }
+  });
+
   testWidgets("deck film collects sound events with key time and loop round", (
     tester,
   ) async {
