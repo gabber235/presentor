@@ -820,7 +820,10 @@ from Talk or Library onto a track, or use its menu to insert at the
 playhead. An explicit insert copies a library source into the talk.
 Automatic picks still follow the library. Reusing the same file costs one
 copy. Removing a clip leaves its source available. Click a source's play
-button to hear up to eight seconds without inserting it. The headphones in
+button to hear up to eight seconds without inserting it. Select a library
+sound to reveal its waveform when samples are available. Click that waveform
+to audition the sound. In the inspector, the waveform opens the clip editor
+and the times below it jump to the clip edges. The headphones in
 the inspector play the edited clip from the playhead, or from the clip's
 start if the playhead is outside it. Press Space to stop either preview.
 

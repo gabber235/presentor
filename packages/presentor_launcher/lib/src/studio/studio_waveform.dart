@@ -286,7 +286,7 @@ class _SourceViewState extends State<_SourceView> {
                             child: FutureBuilder(
                               future: widget.peaks,
                               builder: (context, snapshot) => CustomPaint(
-                                painter: _WavePainter(
+                                painter: StudioWavePainter(
                                   color: color,
                                   peaks: snapshot.data ?? const [],
                                   from: 0,

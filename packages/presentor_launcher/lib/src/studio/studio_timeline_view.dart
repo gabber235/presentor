@@ -11,6 +11,7 @@ import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
+import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
 part "studio_drop.dart";
 part "studio_timeline_blocks.dart";
@@ -235,8 +236,6 @@ class _TimelineViewState extends State<StudioTimelineView> {
       factor: factor,
     );
   }
-
-  final _peaks = <String, Future<List<double>?>>{};
 
   StudioController get _studio => widget.studio;
 
@@ -505,20 +504,6 @@ class _TimelineViewState extends State<StudioTimelineView> {
     _gestureScale = event.scale;
   }
 
-  /// The waveform of [sound], read once; one that cannot be read yet, such
-  /// as audio not pulled, is read again on a later build, as playback
-  /// loads it again, so it shows once its file is there.
-  Future<List<double>?> _peaksOf(PlacedClip placed) =>
-      _peaks[placed.sound.hash] ??= _studio.session.audio
-          .peaks(
-            placed,
-            (placed.sound.length.inMilliseconds ~/ 10).clamp(400, 120000),
-          )
-          .then((peaks) {
-            if (peaks == null) _peaks.remove(placed.sound.hash);
-            return peaks;
-          });
-
   @override
   Widget build(BuildContext context) {
     if (_studio.range == null) _zoomed = false;
@@ -545,7 +530,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
                 key: _source,
                 studio: _studio,
                 placed: p,
-                peaks: _peaksOf(p),
+                peaks: _studio.waveformPeaks(p),
               ),
               null => _acceptAudio(_tracks()),
             },
@@ -1173,13 +1158,13 @@ class _TimelineViewState extends State<StudioTimelineView> {
           inset: max(0, -left),
           clip: clip,
           sound: placed.sound,
-          peaks: _peaksOf(placed),
+          peaks: _studio.waveformPeaks(placed),
           selected: selected,
         ),
         _Track.sounds => _Waveform(
           clip: clip,
           sound: placed.sound,
-          peaks: _peaksOf(placed),
+          peaks: _studio.waveformPeaks(placed),
           color: const Color(0x77FFBF78),
           child: _SoundTick(
             showName: width >= 44,
@@ -1193,7 +1178,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
         _ => _MusicBar(
           inset: max(0, -left),
           name: placed.sound.name,
-          peaks: _peaksOf(placed),
+          peaks: _studio.waveformPeaks(placed),
           clip: clip,
           sound: placed.sound,
           fade: placed.fadeAt == null

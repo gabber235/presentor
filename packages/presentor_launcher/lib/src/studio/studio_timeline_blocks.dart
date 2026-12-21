@@ -517,7 +517,7 @@ class _Waveform extends StatelessWidget {
     return FutureBuilder(
       future: peaks,
       builder: (context, snapshot) => CustomPaint(
-        painter: _WavePainter(
+        painter: StudioWavePainter(
           peaks: snapshot.data ?? const [],
           color: color,
           from: clip.fromIn(sound).inMicroseconds / length,
@@ -527,55 +527,6 @@ class _Waveform extends StatelessWidget {
       ),
     );
   }
-}
-
-class _WavePainter extends CustomPainter {
-  const _WavePainter({
-    required this.color,
-    required this.peaks,
-    required this.from,
-    required this.to,
-  });
-
-  final Color color;
-  final List<double> peaks;
-  final double from;
-  final double to;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (peaks.isEmpty || to <= from) return;
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    final middle = size.height / 2;
-    final visible = canvas.getLocalClipBounds().intersect(Offset.zero & size);
-    for (var x = (visible.left / 2).floor() * 2.0; x < visible.right; x += 2) {
-      final at = from + (to - from) * x / size.width;
-      final first = (at * peaks.length).floor().clamp(0, peaks.length - 1);
-      final end = min(
-        peaks.length,
-        ((at + (to - from) * 2 / size.width) * peaks.length).ceil(),
-      );
-      var peak = peaks[first];
-      for (var i = first + 1; i < end; i++) {
-        peak = max(peak, peaks[i]);
-      }
-      final half = peak * (size.height / 2 - 2);
-      canvas.drawLine(
-        Offset(x, middle - half),
-        Offset(x, middle + half),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WavePainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.peaks != peaks ||
-      oldDelegate.from != from ||
-      oldDelegate.to != to;
 }
 
 class _SoundTick extends StatelessWidget {
