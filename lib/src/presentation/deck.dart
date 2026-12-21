@@ -29,6 +29,8 @@ class Deck {
     this.autoplay,
     this.overrides = Overrides.none,
     this.studio,
+    this.players = const [],
+    this.celebration,
   });
 
   /// The name of the deck, used as the app title.
@@ -91,6 +93,20 @@ class Deck {
   /// tell what comes from the code and what from the studio.
   final StudioLayer? studio;
 
+  /// Who answers the deck's questions ([Slide.question]), in the order of
+  /// the digit keys that mark them, 1 for the first; at most [maxPlayers].
+  ///
+  /// While a slide with a question is shown, pressing a player's digit
+  /// marks them as having answered it right, and pressing it again unmarks
+  /// them. Slides read the [Scores] that follow, such as with a
+  /// [Scoreboard]. The marks are remembered in a [ScoreMemory.userFile]
+  /// named after [title], so they survive a restart of the app.
+  final List<Player> players;
+
+  /// Builds what shows over the slide when a player is marked, or `null`
+  /// for Presentor's [PlayerCelebration].
+  final CelebrationBuilder? celebration;
+
   /// What the deck plays with: [overrides] with the overrides of [studio]
   /// ([StudioLayer.overrides]) merged over them.
   Overrides get playedOverrides => switch (studio) {
@@ -143,6 +159,8 @@ class Deck {
     autoplay: autoplay,
     overrides: overrides,
     studio: studio,
+    players: players,
+    celebration: celebration,
   );
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
@@ -192,6 +210,9 @@ class Deck {
       rehearsals: rehearsals,
       autoplay: autoplay,
       overrides: playedOverrides,
+      players: players,
+      scoreMemory: ScoreMemory.userFile(title),
+      celebration: celebration,
     );
     final builder = this.builder;
     return PresentorCreditScope(
@@ -209,7 +230,8 @@ class Deck {
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
   /// the brightness of the theme around [context], and wrapped by [builder]
-  /// when set, so it looks the same as in the presentation. Scale the result
+  /// when set, so it looks the same as in the presentation. Its [Scores]
+  /// are the deck's [players] with nobody marked. Scale the result
   /// to show it smaller, for example with a [FittedBox]. Like [build], it
   /// needs a [MaterialApp] above it.
   Widget buildSlide(
@@ -245,9 +267,12 @@ class Deck {
           data: themeFor(brightness ?? Theme.of(context).brightness),
           child: PresentorCreditScope(
             enabled: credit,
-            child: builder == null
-                ? still
-                : Builder(builder: (context) => builder(context, still)),
+            child: ScoresScope(
+              scores: Scores.forDeck(players: players, slides: slides),
+              child: builder == null
+                  ? still
+                  : Builder(builder: (context) => builder(context, still)),
+            ),
           ),
         ),
       ),

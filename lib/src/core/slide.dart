@@ -72,6 +72,17 @@ abstract class Slide {
   /// that.
   bool get movesWhileWaiting => false;
 
+  /// The question this slide asks the players of the deck ([Deck.players]),
+  /// or `null` for a slide that takes no answers.
+  ///
+  /// While a slide with a question is shown, the digit keys mark which
+  /// players answered it right, and the deck's scores count its
+  /// [Question.points] for each of them ([Scores]). Typing a slide number
+  /// to jump to it is off on such a slide. A slide class asks one in a
+  /// getter, `@override Question get question => const Question();`, and
+  /// any slide, such as a template, asks one with [withQuestion].
+  Question? get question => null;
+
   /// This slide under [id]: it draws, turns and plays as this slide does,
   /// but the keys of its stages, beats and marks start with [id].
   ///
@@ -83,16 +94,33 @@ abstract class Slide {
   /// ([ScriptKey.check]).
   Slide withId(String id) =>
       _SlideWithId(this, ScriptKey.check(id, "slide id"));
+
+  /// This slide asking [question]: it draws, turns and plays as this slide
+  /// does, under the same [id], and takes the players' answers ([question]).
+  Slide withQuestion(Question question) => _SlideWithQuestion(this, question);
 }
 
-/// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
-class _SlideWithId extends Slide {
-  _SlideWithId(this._slide, this.id);
+/// A question a slide asks the players of a deck, worth [points] to each
+/// player who answers it right. See [Slide.question].
+@immutable
+class Question {
+  /// Creates a question worth [points], one by default.
+  const Question({this.points = 1})
+    : assert(points > 0, "a question must be worth at least one point");
+
+  /// What a right answer adds to a player's total.
+  final int points;
+}
+
+/// A slide that draws, turns and plays as [_slide] does, for slides made
+/// from another one, such as by [Slide.withId].
+abstract class _SlideOf extends Slide {
+  _SlideOf(this._slide);
 
   final Slide _slide;
 
   @override
-  final String id;
+  String get id => _slide.id;
 
   @override
   Widget? build(BuildContext context) => _slide.build(context);
@@ -116,5 +144,25 @@ class _SlideWithId extends Slide {
   bool get movesWhileWaiting => _slide.movesWhileWaiting;
 
   @override
+  Question? get question => _slide.question;
+}
+
+/// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
+class _SlideWithId extends _SlideOf {
+  _SlideWithId(super._slide, this.id);
+
+  @override
+  final String id;
+
+  @override
   Slide withId(String id) => _slide.withId(id);
+}
+
+/// A slide that plays [_slide] asking [question]. Made by
+/// [Slide.withQuestion].
+class _SlideWithQuestion extends _SlideOf {
+  _SlideWithQuestion(super._slide, this.question);
+
+  @override
+  final Question question;
 }

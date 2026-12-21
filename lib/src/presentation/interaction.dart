@@ -1,3 +1,6 @@
+import "dart:async";
+import "dart:math" as math;
+
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
@@ -28,6 +31,24 @@ class SkipToNextSlide extends Intent {
 class SkipToPreviousSlide extends Intent {
   /// Creates the intent.
   const SkipToPreviousSlide();
+}
+
+/// Marks [player] as having answered the question of the current slide
+/// right, or unmarks them when they were marked ([ScoreKeeper.toggle]).
+/// Does nothing on a slide that takes no answers ([Slide.question]).
+class ToggleAnswer extends Intent {
+  /// Creates the intent to toggle [player].
+  const ToggleAnswer(this.player);
+
+  /// The player to mark or unmark.
+  final Player player;
+}
+
+/// Forgets every score of the deck ([ScoreKeeper.clear]) when invoked twice
+/// within a few seconds; the first time, the dock asks to press again.
+class ClearScores extends Intent {
+  /// Creates the intent.
+  const ClearScores();
 }
 
 /// Covers the presentation with [color] until any key is pressed.
@@ -135,6 +156,8 @@ class ClearInk extends Intent {
 /// | Left, Page Up | Previous stage |
 /// | Shift + Right, Shift + Page Down | First stage of the next slide, skipping the stages left |
 /// | Shift + Left, Shift + Page Up | First stage of the slide before |
+/// | 1 to 9, on a slide with a question | Mark or unmark that player as right |
+/// | Shift + Backspace, twice | Clear every score of the deck |
 /// | B or `.` | Black screen |
 /// | W or `,` | White screen |
 /// | Any key while blank | Back to the slides |
@@ -155,6 +178,15 @@ class ClearInk extends Intent {
 /// Slide numbers count from 1. While a number is typed, Backspace removes
 /// its last digit, Escape forgets it, and any other key forgets it and
 /// does what it always does.
+///
+/// On a slide that takes answers (a [Slide.question] in a deck with
+/// [Deck.players]), the digits mark players instead of typing a slide
+/// number: 1 marks the first player, and pressing it again unmarks them.
+/// 0 and digits past the last player do nothing there. Marking a player
+/// plays a [Celebration] over the slide; unmarking shows nothing.
+///
+/// Clearing the scores asks first: the dock asks to press Shift + Backspace
+/// again, and only a second press within a few seconds clears them.
 ///
 /// The presenter view takes the same keys while its window is focused, so a
 /// clicker drives the presentation from either window.
@@ -182,11 +214,16 @@ class Interaction extends HookWidget {
     this.fullscreen = const WindowFullscreenController(),
     this.designSize,
     this.title,
+    this.celebration,
     super.key,
   });
 
   /// The presentation the input drives.
   final Presentor presentor;
+
+  /// Builds what shows when a player is marked, or `null` for a
+  /// [PlayerCelebration]. See [Deck.celebration].
+  final CelebrationBuilder? celebration;
 
   /// Enters and leaves fullscreen; the window itself by default.
   final FullscreenController fullscreen;
@@ -215,6 +252,7 @@ class Interaction extends HookWidget {
         SkipToPreviousSlide(),
     SingleActivator(LogicalKeyboardKey.pageUp, shift: true):
         SkipToPreviousSlide(),
+    SingleActivator(LogicalKeyboardKey.backspace, shift: true): ClearScores(),
     SingleActivator(LogicalKeyboardKey.keyB): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.period): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.keyW): BlankScreen(Colors.white),
@@ -247,6 +285,65 @@ class Interaction extends HookWidget {
     final ink = useMemoized(SlideInk.new);
     useEffect(() => ink.dispose, [ink]);
     final dockFlash = useState(0);
+    final cheer = useState<Celebration?>(null);
+    final cheers = useState(0);
+    final random = useMemoized(math.Random.new);
+    final lastFaces = useMemoized(() => <String, int>{});
+    final confirmClear = useState(false);
+    useEffect(() {
+      if (!confirmClear.value) return null;
+      final timer = Timer(_confirmTime, () => confirmClear.value = false);
+      return timer.cancel;
+    }, [confirmClear.value]);
+
+    ImageProvider? faceFor(Player player) {
+      final faces = player.faces;
+      if (faces.isEmpty) return null;
+      final last = lastFaces[player.name];
+      var index = random.nextInt(faces.length);
+      if (faces.length > 1 && index == last) {
+        index = (index + 1 + random.nextInt(faces.length - 1)) % faces.length;
+      }
+      lastFaces[player.name] = index;
+      return faces[index];
+    }
+
+    /// The question of the slide shown, with the keeper of the scores, when
+    /// it takes answers.
+    ({ScoreKeeper keeper, Slide slide, Question question})? answering() {
+      final keeper = ScoreKeeper.maybeOf(context);
+      final slide = presentor.currentSlide;
+      if (keeper == null || slide == null) return null;
+      final question = keeper.value.questionOf(slide.id);
+      if (question == null) return null;
+      return (keeper: keeper, slide: slide, question: question);
+    }
+
+    void toggleAnswer(Player player) {
+      final answer = answering();
+      if (answer == null) return;
+      final (:keeper, :slide, :question) = answer;
+      if (!keeper.toggle(slide.id, player)) return;
+      cheer.value = Celebration(
+        player: player,
+        points: question.points,
+        face: faceFor(player),
+      );
+      cheers.value++;
+    }
+
+    /// Marks the player of a digit key on a slide that takes answers.
+    /// Returns whether the key was used for that.
+    bool markAnswer(KeyEvent event) {
+      final digit = event.digit;
+      if (digit == null || showOverview.value) return false;
+      final answer = answering();
+      if (answer == null) return false;
+      if (answer.keeper.value.playerOfDigit(digit) case final player?) {
+        toggleAnswer(player);
+      }
+      return true;
+    }
 
     bool unblank() {
       if (blank.value == null) return false;
@@ -293,7 +390,9 @@ class Interaction extends HookWidget {
 
     KeyEventResult onKey(FocusNode node, KeyEvent event) {
       if (event is! KeyDownEvent) return KeyEventResult.ignored;
-      if (unblank() || typeSlideNumber(event)) return KeyEventResult.handled;
+      if (unblank() || markAnswer(event) || typeSlideNumber(event)) {
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
     }
 
@@ -322,6 +421,22 @@ class Interaction extends HookWidget {
           SkipToPreviousSlide: CallbackAction<SkipToPreviousSlide>(
             onInvoke: (intent) {
               if (!unblank()) presentor.skipToPreviousSlide();
+              return null;
+            },
+          ),
+          ToggleAnswer: CallbackAction<ToggleAnswer>(
+            onInvoke: (intent) => toggleAnswer(intent.player),
+          ),
+          ClearScores: CallbackAction<ClearScores>(
+            onInvoke: (intent) {
+              final keeper = ScoreKeeper.maybeOf(context);
+              if (keeper == null || keeper.value.players.isEmpty) return null;
+              if (!confirmClear.value) {
+                confirmClear.value = true;
+                return null;
+              }
+              confirmClear.value = false;
+              keeper.clear();
               return null;
             },
           ),
@@ -445,10 +560,12 @@ class Interaction extends HookWidget {
                   fit: StackFit.expand,
                   children: [
                     PresenterDock(
-                      pinned: typed.value.isNotEmpty,
+                      pinned: typed.value.isNotEmpty || confirmClear.value,
                       flash: dockFlash.value,
                       dock: ChromeSurface(
-                        child: typed.value.isEmpty
+                        child: confirmClear.value
+                            ? const _ClearScoresPrompt()
+                            : typed.value.isEmpty
                             ? _DockControls(
                                 presentor: presentor,
                                 overview: showOverview.value,
@@ -489,6 +606,17 @@ class Interaction extends HookWidget {
                                 ),
                               ),
                             ),
+                            IgnorePointer(
+                              child: DesignCanvas(
+                                designSize: designSize,
+                                letterboxColor: Colors.transparent,
+                                child: CelebrationLayer(
+                                  celebration: cheer.value,
+                                  serial: cheers.value,
+                                  builder: celebration,
+                                ),
+                              ),
+                            ),
                             if (showHud.value) DebugHud(presentor: presentor),
                           ],
                           if (showTimer.value)
@@ -517,6 +645,34 @@ class Interaction extends HookWidget {
 
 /// The most digits a typed slide number can have.
 const _maxDigits = 4;
+
+/// How long the second press that clears the scores may take.
+final _confirmTime = 3.seconds;
+
+/// Asks to press Shift + Backspace again to clear the scores, in place of
+/// the dock buttons.
+class _ClearScoresPrompt extends StatelessWidget {
+  const _ClearScoresPrompt();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey("clear_scores"),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text("Clear every score?", style: 17.0.chrome(weight: 650)),
+          const SizedBox(width: 14),
+          const ChromeKeyHint(
+            keys: ["Shift", "Backspace"],
+            label: "again to clear",
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// The buttons of the [PresenterDock]: where the presentation is, and the
 /// presenter tools with their keys.
