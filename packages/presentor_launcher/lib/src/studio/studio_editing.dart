@@ -25,22 +25,33 @@ extension StudioEditing on StudioController {
       stopPreview();
       return;
     }
+    unawaited(
+      _sound(
+        [_previewSource(sound)].mixFrom(Duration.zero, until: 8.seconds),
+        preview: sound,
+      ),
+    );
+  }
+
+  /// Reads the selected file without inserting a clip or starting playback.
+  Future<List<double>?> sourcePeaks(StudioSound sound) =>
+      waveformPeaks(_previewSource(sound));
+
+  PlacedClip _previewSource(StudioSound sound) {
     final local = _shown.sounds.containsKey(sound.hash);
     final clip = local
-        ? _placedSource(sound, ClipTrack.narration, Duration.zero)
+        ? StudioClip(
+            id: "preview",
+            sound: TalkSound(sound),
+            track: ClipTrack.narration,
+            key: StudioClip.fixed,
+          )
         : StudioClip(
             track: ClipTrack.pick,
             key: "Audio/preview/hit",
             sound: PinnedSound(sound.hash),
           );
-    unawaited(
-      _sound(
-        [
-          PlacedClip(clip, sound, clip.key, Duration.zero),
-        ].mixFrom(Duration.zero, until: 8.seconds),
-        preview: sound,
-      ),
-    );
+    return PlacedClip(clip, sound, clip.key, Duration.zero);
   }
 
   StudioClip _placedSource(StudioSound sound, ClipTrack track, Duration time) =>

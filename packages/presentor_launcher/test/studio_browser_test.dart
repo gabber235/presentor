@@ -60,7 +60,8 @@ class _Audio implements StudioAudio {
   Future<void> stop() async {}
 
   @override
-  Future<List<double>?> peaks(PlacedClip placed, int count) async => null;
+  Future<List<double>?> peaks(PlacedClip placed, int count) async =>
+      List.filled(count, 0.6);
 
   @override
   Future<void> dispose() async {}
@@ -365,12 +366,12 @@ void main() {
     expect(
       _key("browser:used:${talk.tick.hash}"),
       findsOneWidget,
-      reason: "a sound on the timeline should carry the used dot",
+      reason: "a sound on the timeline should carry the usage check",
     );
     expect(
       _key("browser:used:${talk.jingle.hash}"),
       findsNothing,
-      reason: "a sound no clip plays should carry no used dot",
+      reason: "a sound no clip plays should carry no usage check",
     );
     expect(
       find.text("1:05"),
@@ -381,6 +382,41 @@ void main() {
       find.text("Online"),
       findsNothing,
       reason: "the browser should offer only sources that exist",
+    );
+  });
+
+  testWidgets("the selected library waveform auditions without inserting", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    final sound = talk.whooshes.first;
+    await tester.tap(_row(sound));
+    await tester.pumpAndSettle();
+    expect(
+      talk.audio.played,
+      isEmpty,
+      reason: "Selecting a source should stay silent",
+    );
+    await tester.tap(_key("browser:wave:${sound.hash}"));
+    await tester.pump();
+    expect(
+      talk.audio.played.single.single.placed.sound.hash,
+      sound.hash,
+      reason: "The waveform should preview just the chosen file",
+    );
+    expect(
+      studio.placedAtTime(sound),
+      isEmpty,
+      reason: "Listening should leave the talk intact",
+    );
+    await tester.tap(_key("browser:wave:${sound.hash}"));
+    await tester.pump();
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "A second waveform click should stop playback",
     );
   });
 
@@ -431,6 +467,13 @@ void main() {
       reason: "a sound whose name lacks the search should be left out",
     );
 
+    await tester.tap(find.byTooltip("Clear search"));
+    await tester.pumpAndSettle();
+    expect(
+      _row(talk.tick),
+      findsOneWidget,
+      reason: "Clearing a cross library search should return to the active tab",
+    );
     await tester.enterText(_key("browser:search"), "nothing like it");
     await tester.pump();
     expect(

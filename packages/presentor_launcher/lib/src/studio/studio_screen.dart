@@ -15,6 +15,7 @@ import "package:presentor_launcher/src/studio/studio_export.dart"
     show showStudioExport;
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_timeline_view.dart";
+import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
 part "studio_inspector.dart";
 

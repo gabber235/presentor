@@ -213,19 +213,43 @@ class _Inspector extends StatelessWidget {
       Row(
         children: [
           Expanded(
-            child: _Heading(
-              [
-                if (clip.track == ClipTrack.voice)
-                  "Stage take"
-                else
-                  clip.track.label,
-                if (clip.muted)
-                  "Muted"
-                else if (placed != null)
-                  placed.played.browserLabel,
-              ].join("  ·  "),
-              name,
-              color: clip.track.tint,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(clip.track.icon, size: 15, color: clip.track.tint),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        clip.track == ClipTrack.voice
+                            ? "Stage take"
+                            : clip.track.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: 12.0.chrome(color: clip.track.tint, weight: 600),
+                      ),
+                    ),
+                    if (clip.muted || placed != null) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        clip.muted ? "Muted" : placed!.played.browserLabel,
+                        style: 12.0.chrome(color: ChromeColors.muted),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Tooltip(
+                  message: name,
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: 19.0.chrome(weight: 650),
+                  ),
+                ),
+              ],
             ),
           ),
           if (placed != null && placed.kind == null && studio.waveform == null)
@@ -265,8 +289,12 @@ class _Inspector extends StatelessWidget {
         ],
       ),
       if (placed != null && studio.waveform == null) ...[
-        _TimingSpan(studio, placed.start, placed.end),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
+        if (placed.kind == null)
+          _ClipPreview(studio: studio, placed: placed)
+        else
+          _TimingSpan(studio, placed.start, placed.end),
+        const SizedBox(height: 12),
       ],
       if (studio.waveform == null) ...[
         if (placed != null && !clip.track.onePerKey)
@@ -285,6 +313,7 @@ class _Inspector extends StatelessWidget {
               ),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: clip.key == StudioClip.fixed
                   ? "Move start to playhead"
                   : "Reset offset",
@@ -345,7 +374,7 @@ class _Inspector extends StatelessWidget {
         ),
       if (placed != null && placed.kind == null) ...[
         const SizedBox(height: 4),
-        _ClipActions(studio: studio, clip: clip),
+        _ClipActions(studio: studio, clip: clip, compact: false),
       ],
       if (placed != null && placed.end > studio.timeline.length && !clip.muted)
         _Overhang(studio: studio),
@@ -353,15 +382,81 @@ class _Inspector extends StatelessWidget {
   }
 }
 
+class _ClipPreview extends StatelessWidget {
+  const _ClipPreview({required this.studio, required this.placed});
+  final StudioController studio;
+  final PlacedClip placed;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = placed.clip.track.tint;
+    final length = max(1, placed.sound.length.inMicroseconds);
+    final cursor =
+        (studio.playhead - placed.start).inMicroseconds /
+        max(1, placed.played.inMicroseconds);
+    return Material(
+      color: const Color(0xFF101318),
+      borderRadius: BorderRadius.circular(7),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: studio.openWaveform,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(7, 5, 7, 0),
+          child: Column(
+            children: [
+              SizedBox(
+                height: MediaQuery.sizeOf(context).height < 680 ? 22 : 36,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FutureBuilder(
+                      key: ValueKey(placed.sound.hash),
+                      future: studio.waveformPeaks(placed),
+                      builder: (context, snapshot) => CustomPaint(
+                        painter: StudioWavePainter(
+                          color: color,
+                          peaks: snapshot.data ?? const [],
+                          from: placed.from.inMicroseconds / length,
+                          to:
+                              (placed.from + placed.played).inMicroseconds /
+                              length,
+                        ),
+                      ),
+                    ),
+                    if (cursor >= 0 && cursor <= 1)
+                      Align(
+                        alignment: Alignment(cursor * 2 - 1, 0),
+                        child: const ColoredBox(
+                          color: ChromeColors.text,
+                          child: SizedBox(width: 1, height: 34),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              _TimingSpan(studio, placed.start, placed.end, editColor: color),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ClipActions extends StatelessWidget {
-  const _ClipActions({required this.studio, required this.clip});
+  const _ClipActions({
+    required this.studio,
+    required this.clip,
+    this.compact = true,
+  });
+  final bool compact;
   final StudioController studio;
   final StudioClip clip;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      if (studio.waveform != null) ...[
+      if (!compact || studio.waveform != null) ...[
         _ChromeButton(
           label: "Split",
           icon: Icons.content_cut_rounded,
@@ -369,7 +464,7 @@ class _ClipActions extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         _ChromeButton(
-          label: clip.muted ? "Unmute" : "Mute",
+          label: clip.muted ? "Unmute clip" : "Mute clip",
           icon: clip.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
           onPressed: studio.recording
               ? null
@@ -848,6 +943,7 @@ class _GainState extends State<_Gain> {
             ),
           ),
         IconButton(
+          visualDensity: VisualDensity.compact,
           tooltip: "Reset gain to 0 dB",
           icon: const Icon(Icons.restart_alt_rounded, size: 17),
           color: const Color(0xFFC4B8FF),
@@ -892,7 +988,8 @@ class _Heading extends StatelessWidget {
 }
 
 class _TimingSpan extends StatelessWidget {
-  const _TimingSpan(this.studio, this.start, this.end);
+  const _TimingSpan(this.studio, this.start, this.end, {this.editColor});
+  final Color? editColor;
 
   final StudioController studio;
   final Duration start;
@@ -909,7 +1006,7 @@ class _TimingSpan extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Text(
             studioTime(time),
-            style: 13.0
+            style: (editColor == null ? 13.0 : 11.0)
                 .chrome(color: ChromeColors.muted)
                 .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
@@ -919,14 +1016,23 @@ class _TimingSpan extends StatelessWidget {
     return Row(
       children: [
         jump("start", start),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8),
-          child: Icon(
-            Icons.arrow_forward_rounded,
-            size: 14,
-            color: ChromeColors.muted,
+        if (editColor != null)
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                "Edit waveform",
+                style: 12.0.chrome(color: editColor!, weight: 600),
+              ),
+            ),
+          )
+        else
+          const Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: Divider(color: ChromeColors.line),
+            ),
           ),
-        ),
         jump("end", end),
       ],
     );

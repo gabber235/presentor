@@ -119,6 +119,21 @@ class StudioController extends ChangeNotifier {
   /// The talk's studio file, audio and recorder, which the studio disposes
   /// once it ended ([end]).
   final StudioSession session;
+  final _peaks = <String, Future<List<double>?>>{};
+
+  /// The waveform of the source recording, read once; one that cannot be read yet, such
+  /// as audio not pulled, is read again on a later build, as playback
+  /// loads it again, so it shows once its file is there.
+  Future<List<double>?> waveformPeaks(PlacedClip placed) =>
+      _peaks[placed.sound.hash] ??= session.audio
+          .peaks(
+            placed,
+            (placed.sound.length.inMilliseconds ~/ 10).clamp(400, 120000),
+          )
+          .then((peaks) {
+            if (peaks == null) _peaks.remove(placed.sound.hash);
+            return peaks;
+          });
 
   /// How long a toast stays.
   static final toastTime = 4.seconds;
