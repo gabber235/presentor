@@ -87,12 +87,14 @@ const _kindDeck = Deck(
 /// whose waveforms it was asked for; the sounds of [missing] do not load.
 class _Audio implements StudioAudio {
   final played = <List<ClipMix>>[];
+  Completer<void>? loading;
   final missing = <String>{};
   int stops = 0;
 
   @override
   Future<List<StudioSound>> play(List<ClipMix> plays) async {
     played.add(plays);
+    if (loading case final gate?) await gate.future;
     return [
       for (final play in plays)
         if (missing.contains(play.placed.sound.hash)) play.placed.sound,
@@ -334,6 +336,7 @@ class _Talk {
     sessions++;
     final writer = files.writerOf("launch");
     return StudioSession(
+      readAudio: (path) async => File(path).measured(name: "new"),
       file: held = _HeldFile(writer),
       audio: audio,
       recorder: recorder,
@@ -397,6 +400,1023 @@ void main() {
 
   setUp(() => talk = _Talk());
   tearDown(() => talk.delete());
+
+  Finder clipBlock(String id) => find.byWidgetPredicate(
+    (w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith("clip:$id:"),
+  );
+
+  testWidgets("go to time and mark a range from the keyboard", (tester) async {
+    final studio = await _open(tester, talk);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey("seek_time"));
+    await tester.enterText(field, "00:00.450");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(studio.playhead, 450.ms, reason: "The clock accepts a precise time");
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("studio_time")));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, "1.2");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    await tester.pumpAndSettle();
+    expect(
+      studio.range,
+      (start: 450.ms, end: 1200.ms),
+      reason: "I and O mark a range without pulling the head back to its start",
+    );
+    expect(
+      studio.playhead,
+      1200.ms,
+      reason: "Typing seconds uses the same clock",
+    );
+    await tester.tap(find.text("voice").first);
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.track,
+      ClipTrack.voice,
+      reason: "At playhead selects the audible take",
+    );
+  });
+
+  testWidgets(
+    "source view protects the clip and uses source time for seeking",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      studio.select(const SelectedClip("Launch/intro"));
+      studio.setClip(
+        studio.selectedClip!.copyWith(
+          cutIn: () => 400.ms,
+          cutOut: () => 900.ms,
+        ),
+      );
+      studio.openWaveform(at: 100.ms);
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Source  00:00.500"),
+        findsOneWidget,
+        reason: "The clock matches the source ruler, including the cut",
+      );
+      expect(
+        find.byKey(const ValueKey("inspector_offset")),
+        findsNothing,
+        reason: "The waveform edits samples and keeps placement fixed",
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(
+        studio.waveform,
+        isNotNull,
+        reason: "Backspace or Delete must not silently remove a recording",
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey("seek_time"));
+      await tester.enterText(field, "0.65");
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        studio.playhead,
+        250.ms,
+        reason: "650 ms in the source is 250 ms on the talk clock",
+      );
+      final p = studio.placement!;
+      studio.preview(studio.sourceEdit(p, -300.ms, ClipField.cutIn));
+      expect(
+        studio.placement!.start,
+        Duration.zero,
+        reason: "Revealing previous samples cannot push the start before zero",
+      );
+      studio.preview(null);
+      await tester.sendKeyEvent(LogicalKeyboardKey.period);
+      await tester.pump();
+      expect(
+        studio.selectedClip!.cutIn,
+        390.ms,
+        reason: "Nudging in source view slips the waveform",
+      );
+      expect(
+        studio.placement!.start,
+        Duration.zero,
+        reason: "Slipping leaves placement untouched",
+      );
+    },
+  );
+
+  testWidgets("manual split in the source keeps the editor and return time", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio
+      ..select(const SelectedClip("Launch/intro"))
+      ..seek(200.ms, sound: false)
+      ..openWaveform(at: 600.ms)
+      ..split();
+    await tester.pumpAndSettle();
+    expect(
+      studio.waveform?.start,
+      600.ms,
+      reason: "The editor follows the right piece at the cut",
+    );
+    expect(studio.playhead, 600.ms, reason: "The source head stays on the cut");
+    studio.closeWaveform();
+    expect(
+      studio.playhead,
+      200.ms,
+      reason: "Back restores the previous talk time",
+    );
+  });
+
+  testWidgets("audio edits reuse the play unless a hold changes", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final play = studio.play;
+    studio
+      ..select(const SelectedClip("tick"))
+      ..nudge(1);
+    await tester.pumpAndSettle();
+    expect(
+      studio.play,
+      same(play),
+      reason: "An audio offset does not recompile the deck",
+    );
+    studio.setHold("Launch/intro", 3.seconds);
+    await tester.pumpAndSettle();
+    expect(
+      studio.play,
+      isNot(same(play)),
+      reason: "Changing the timing must rebuild the play",
+    );
+  });
+
+  testWidgets("credit imports keep selection and reject missing files", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedClip("tick"));
+    final wav = File("${talk.folder}/save.wav")
+      ..writeAsBytesSync(
+        wavOf([
+          for (var i = 0; i < 9600; i++)
+            if (i.isEven) 4000 else -4000,
+        ], rate: 48000),
+      );
+    final sound = wav
+        .measuredWav(name: "Space")
+        .withCredits(source: "own", license: "CC0-1.0", author: "author");
+    expect(
+      await studio.addSource(sound, "${wav.path}.missing"),
+      isFalse,
+      reason: "The missing input must fail the write",
+    );
+    expect(
+      studio.assets,
+      hasLength(2),
+      reason: "A failed copy leaves no asset",
+    );
+    expect(
+      await studio.addSource(sound, wav.path),
+      isTrue,
+      reason: "The complete source is accepted",
+    );
+    await studio.importAudio([wav.path]);
+    await tester.pumpAndSettle();
+    expect(
+      studio.assets.where((s) => s.hash == sound.hash).single,
+      sound,
+      reason: "The original name and credits survive reuse",
+    );
+    expect(
+      studio.selected,
+      const SelectedClip("tick"),
+      reason: "A source import does not take selection away from the editor",
+    );
+  });
+
+  testWidgets("placement search accepts a time and the fixed clock", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    for (var i = 0; i < 9; i++) {
+      studio.insert(talk.tick, ClipTrack.sound, (100 * i).ms);
+    }
+    await tester.pumpAndSettle();
+    studio.select(const SelectedClip("tick"));
+    await tester.pumpAndSettle();
+    final position = studio.placement!.start;
+    await tester.tap(find.byKey(const ValueKey("placement")));
+    await tester.pumpAndSettle();
+    final search = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(search, "00:00.500");
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining("tick · 00:00.500"),
+      findsOneWidget,
+      reason: "The time separates uses of the same recording",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.parentId,
+      isNotNull,
+      reason: "Enter attaches the selected effect to the result",
+    );
+    expect(
+      studio.placement!.start,
+      position,
+      reason: "Choosing a target must not move the clip",
+    );
+  });
+
+  testWidgets("gain accepts a precise value and returns focus to shortcuts", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedClip("tick"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Enter gain in dB"));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), "-7.3");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.gain,
+      -7.3,
+      reason: "Numeric entry supports steps smaller than the slider",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(
+      studio.playing,
+      isTrue,
+      reason: "Space resumes playback after submitting",
+    );
+    studio.togglePlay();
+  });
+
+  testWidgets("a sideways preview followed by a lane change moves only once", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio
+      ..toggleSnap()
+      ..insert(talk.voice, ClipTrack.narration, 200.ms);
+    await tester.pumpAndSettle();
+    final block = clipBlock(studio.placement!.clip.id);
+    final start = tester.getCenter(block);
+    final drag = await tester.startGesture(start);
+    await drag.moveBy(const Offset(80, 0));
+    await tester.pump();
+    await tester.pump();
+    final preview = studio.placement!.start;
+    expect(
+      preview,
+      1200.ms,
+      reason: "The initial horizontal drag previews one second of motion",
+    );
+    final target = tester.getCenter(find.byKey(const ValueKey("track:Music")));
+    await drag.moveTo(Offset(start.dx + 80, target.dy));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.start,
+      preview,
+      reason: "Changing lanes must not apply the horizontal distance twice",
+    );
+    expect(
+      studio.placement!.clip.track,
+      ClipTrack.music,
+      reason: "The lane change commits on release",
+    );
+  });
+
+  testWidgets(
+    "lifting the visible tail of a music handover leaves no extra piece",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      studio.insert(talk.voice, ClipTrack.music, Duration.zero);
+      final first = studio.placement!;
+      studio.insert(talk.voice, ClipTrack.music, 500.ms);
+      await tester.pumpAndSettle();
+      studio.selectPlacement(first);
+      final end = studio.placement!.end;
+      expect(
+        end,
+        800.ms,
+        reason: "The earlier piece ends after the handover fade",
+      );
+      studio
+        ..selectRange(400.ms, end)
+        ..lift();
+      await tester.pumpAndSettle();
+      expect(
+        studio.placement!.end,
+        400.ms,
+        reason: "The selected visible end is trimmed",
+      );
+      expect(
+        studio.layer.clips.where((c) => c.track == ClipTrack.music),
+        hasLength(2),
+        reason: "The hidden part must not take over again",
+      );
+    },
+  );
+
+  testWidgets("a vertical drag changes tracks and leaves the timing alone", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final before = studio.timeline.clips.firstWhere((p) => p.clip.id == "tick");
+    final tick = clipBlock("tick");
+    final dy =
+        tester.getCenter(find.byKey(const ValueKey("track:Voice"))).dy -
+        tester.getCenter(tick).dy;
+    await tester.drag(tick, Offset(0, dy));
+    await tester.pumpAndSettle();
+    final moved = studio.placement!;
+    expect(
+      moved.clip.track,
+      ClipTrack.narration,
+      reason: "Voice accepts continuous narration",
+    );
+    expect(
+      moved.start,
+      before.start,
+      reason: "A vertical move never snaps sideways",
+    );
+    expect(moved.key, before.key, reason: "The cue stays attached");
+    expect(moved.sound, before.sound, reason: "Moving reuses the source");
+    expect(
+      talk.read().clips.firstWhere((c) => c.id == "tick").track,
+      ClipTrack.narration,
+      reason: "The new track must persist in the studio file",
+    );
+    await studio.undo();
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip,
+      before.clip,
+      reason: "One undo restores all fields",
+    );
+  });
+
+  testWidgets(
+    "a manual narration cut follows its source and keeps children in sync",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      final length = studio.timeline.length;
+      studio.insert(talk.voice, ClipTrack.narration, 100.ms);
+      final id = studio.selectedClip!.id;
+      studio.setClip(
+        studio.layer.clips
+            .firstWhere((c) => c.id == "tick")
+            .copyWith(key: StudioClip.attachedTo(id), offset: 910.ms),
+      );
+      studio.seek(600.ms, sound: false);
+      await tester.pumpAndSettle();
+      expect(
+        studio.timeline.length,
+        length,
+        reason: "Inserting narration leaves stage holds alone",
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      final right = studio.placement!;
+      final left = studio.timeline.clips.firstWhere((p) => p.clip.id == id);
+      final child = studio.timeline.clips.firstWhere(
+        (p) => p.clip.id == "tick",
+      );
+      expect(
+        right.start,
+        600.ms,
+        reason: "The right half begins exactly at the cursor",
+      );
+      expect(
+        left.end,
+        right.start,
+        reason: "Playback is continuous across the cut",
+      );
+      expect(
+        right.from,
+        500.ms,
+        reason: "The right half starts within the same recording",
+      );
+      expect(
+        child.clip.parentId,
+        right.clip.id,
+        reason: "A later sound follows the right half",
+      );
+      expect(
+        child.start,
+        1010.ms,
+        reason: "A split never shifts attached sounds",
+      );
+      expect(
+        studio.assets,
+        hasLength(2),
+        reason: "The cut does not duplicate any source",
+      );
+      expect(
+        tester
+            .getRect(clipBlock(id))
+            .overlaps(tester.getRect(clipBlock("Launch/intro"))),
+        isFalse,
+        reason: "Both overlapping recordings must be reachable",
+      );
+      studio.removePlacement();
+      await tester.pumpAndSettle();
+      expect(
+        studio.timeline.clips.firstWhere((p) => p.clip.id == "tick").start,
+        child.start,
+        reason: "Removing the parent keeps the child audible at the same time",
+      );
+      await studio.undo();
+      await studio.undo();
+      await tester.pumpAndSettle();
+      expect(
+        studio.layer.clips.firstWhere((c) => c.id == "tick").parentId,
+        id,
+        reason: "Undoing the cut also restores the original attachment",
+      );
+      expect(
+        studio.layer.clips,
+        hasLength(3),
+        reason: "The right piece is removed on undo",
+      );
+    },
+  );
+
+  testWidgets("importing and reusing a recording keeps one local copy", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final wav = File("${talk.folder}/new.wav")
+      ..writeAsBytesSync(
+        wavOf([
+          for (var i = 0; i < 48000; i++)
+            if (i.isEven) 4000 else -4000,
+        ], rate: 48000),
+      );
+    final importing = studio.importAudio([wav.path, wav.path]);
+    expect(
+      studio.importStatus,
+      contains("1 of 2"),
+      reason: "A batch reports progress before its first file finishes",
+    );
+    await importing;
+    expect(
+      studio.importStatus,
+      isNull,
+      reason: "The batch indicator clears when the write completes",
+    );
+    await tester.pumpAndSettle();
+    final source = studio.assets.singleWhere((s) => s.name == "new");
+    final saved = File("${talk.folder}/${source.file}");
+    expect(
+      saved.readAsBytesSync(),
+      wav.readAsBytesSync(),
+      reason: "A source without a placement is stored in the talk",
+    );
+    await studio.importAudio([wav.path], track: ClipTrack.music, at: 400.ms);
+    await tester.pumpAndSettle();
+    expect(
+      studio.assets,
+      hasLength(3),
+      reason: "Repeated imports reuse the same hash",
+    );
+    expect(
+      studio.placement!.start,
+      400.ms,
+      reason: "An external drop starts where the pointer landed",
+    );
+    wav.deleteSync();
+    await studio.undo();
+    await tester.pumpAndSettle();
+    expect(
+      saved.existsSync(),
+      isTrue,
+      reason: "The source is independent of the original path",
+    );
+    expect(
+      studio.assets,
+      contains(source),
+      reason: "Undoing a placement keeps the imported recording",
+    );
+  });
+
+  testWidgets("dragging from the browser places the file at the drop point", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    await tester.tap(find.byTooltip("Show audio"));
+    await tester.pumpAndSettle();
+    final row = find.byKey(ValueKey("browser:sound:${talk.tick.hash}"));
+    final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    final start = tester.getCenter(row);
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(26, 0));
+    await tester.pump();
+    await gesture.moveTo(Offset(band.left + 40, band.center.dy));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement?.start,
+      500.ms,
+      reason: "The drop uses the timeline scale",
+    );
+    expect(
+      studio.placement?.clip.track,
+      ClipTrack.music,
+      reason: "The target lane sets the role",
+    );
+    expect(
+      studio.placement?.sound,
+      talk.tick,
+      reason: "A browser drag reuses its source",
+    );
+    await tester.tap(find.byTooltip("Show inspector"));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey("studio_inspector")),
+      findsOneWidget,
+      reason: "The inspector stays accessible on small screens",
+    );
+  });
+
+  testWidgets("a library drag can reach later audio without zooming out", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.setHold(_orbit, 60.seconds);
+    await tester.pump();
+    await tester.tap(find.byTooltip("Show audio"));
+    await tester.pumpAndSettle();
+    final row = find.byKey(ValueKey("browser:sound:${talk.tick.hash}"));
+    await tester.ensureVisible(row);
+    final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
+    final gesture = await tester.startGesture(tester.getCenter(row));
+    await gesture.moveBy(const Offset(26, 0));
+    await tester.pump();
+    await gesture.moveTo(band.centerRight - const Offset(4, 0));
+    await tester.pump();
+    await tester.pump(500.ms);
+    await tester.pump(500.ms);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.start,
+      greaterThan((band.width / 80 + 3).seconds),
+      reason:
+          "Holding the source near an edge should reach past the visible timeline",
+    );
+    expect(
+      studio.placement!.clip.track,
+      ClipTrack.music,
+      reason: "A scrolled drop keeps the chosen lane",
+    );
+  });
+
+  testWidgets("the desktop drop channel imports directly onto Voice", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final wav = File("${talk.folder}/voice.wav")
+      ..writeAsBytesSync(
+        wavOf([
+          for (var i = 0; i < 48000; i++)
+            if (i.isEven) 4000 else -4000,
+        ], rate: 48000),
+      );
+    final band = tester.getRect(find.byKey(const ValueKey("track:Voice")));
+    Future<void> send(String event, List<Object> values) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        "desktop_drop",
+        const StandardMethodCodec().encodeMethodCall(MethodCall(event, values)),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await send("entered", [band.left + 40, band.center.dy]);
+    await send("performOperation", [wav.path, "${talk.folder}/unreadable.wav"]);
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement?.start,
+      500.ms,
+      reason:
+          "The desktop pointer uses the same timeline scale as a browser drag",
+    );
+    expect(
+      studio.placement?.clip.track,
+      ClipTrack.narration,
+      reason: "The Voice lane never infers stages from silence",
+    );
+    expect(
+      studio.toast,
+      contains("unreadable.wav"),
+      reason: "One damaged file should not discard its valid neighbours",
+    );
+    expect(
+      studio.assets.map((s) => s.name),
+      contains("new"),
+      reason: "The file is available in the browser too",
+    );
+  });
+
+  testWidgets("monitor mix changes live and solo restores prior mutes", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final before = talk.read();
+    final sounds = find.byKey(const ValueKey("monitor:Sounds"));
+    final voice = find.byKey(const ValueKey("monitor:Voice"));
+    studio.togglePlay();
+    await tester.pump();
+    await tester.tap(sounds);
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.placed.clip.track,
+      ClipTrack.voice,
+      reason: "Muting Sounds restarts only the audible mix",
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(sounds);
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.placed.clip.track,
+      ClipTrack.sound,
+      reason: "Solo should temporarily bypass the lane mute",
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.tap(sounds);
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.placed.clip.track,
+      ClipTrack.voice,
+      reason: "Leaving solo restores exactly the previous lanes",
+    );
+    studio.togglePlay();
+    await tester.pump();
+    await tester.tap(voice, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Hear all tracks"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.monitorMix,
+      hasLength(3),
+      reason: "The lane menu restores the mix",
+    );
+    expect(
+      talk.read(),
+      before,
+      reason: "Preview controls leave the saved talk untouched",
+    );
+    expect(
+      studio.canUndo,
+      isFalse,
+      reason: "Listening does not displace a real edit from undo",
+    );
+  });
+
+  testWidgets("solo preview starts under the head and Space stops it", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio
+      ..select(const SelectedClip("Launch/intro"))
+      ..seek(500.ms, sound: false);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Listen"));
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.seek,
+      500.ms,
+      reason: "Listen starts at the selected point in the take",
+    );
+    expect(
+      studio.listening,
+      isTrue,
+      reason: "The transport should show a stop button during audition",
+    );
+    final calls = talk.audio.played.length;
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(studio.listening, isFalse, reason: "Space ends the audition");
+    expect(
+      talk.audio.played,
+      hasLength(calls),
+      reason: "Stopping must not play the full mix",
+    );
+    expect(
+      studio.playhead,
+      500.ms,
+      reason: "Auditioning does not disturb the edit point",
+    );
+  });
+
+  testWidgets("Delete with a disjoint range leaves the selected clip intact", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.insert(talk.tick, ClipTrack.sound, Duration.zero);
+    final original = studio.placement!.clip;
+    studio.selectRange(400.ms, 800.ms);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    await tester.pumpAndSettle();
+    expect(
+      studio.layer.clips,
+      contains(original),
+      reason: "A range outside a clip never deletes the whole clip",
+    );
+  });
+
+  testWidgets("muting keeps an editable placement out of playback", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    await tester.tap(clipBlock("tick"), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Mute"));
+    await tester.pumpAndSettle();
+    expect(
+      clipBlock("tick"),
+      findsOneWidget,
+      reason: "A muted clip stays visible",
+    );
+    final p = studio.placement!;
+    expect(p.clip.muted, isTrue, reason: "The mute survives a database write");
+    expect([p].mixFrom(p.start), isEmpty, reason: "Muting silences playback");
+    studio.listen();
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.placed.clip.id,
+      "tick",
+      reason: "Solo preview remains available when muted",
+    );
+    await tester.tap(clipBlock("tick"), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Unmute"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.muted,
+      isFalse,
+      reason: "A muted clip can be unmuted without undo",
+    );
+  });
+
+  testWidgets("trim keeps children synced and moving still carries them", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.insert(talk.voice, ClipTrack.narration, Duration.zero);
+    final p = studio.placement!;
+    studio.setClip(
+      studio.layer.clips
+          .firstWhere((c) => c.id == "tick")
+          .copyWith(key: StudioClip.attachedTo(p.clip.id), offset: 800.ms),
+    );
+    await tester.pumpAndSettle();
+    Duration child() =>
+        studio.timeline.clips.singleWhere((c) => c.clip.id == "tick").start;
+    studio.preview(studio.sourceEdit(p, 50.ms, ClipField.cutIn));
+    studio.preview(studio.sourceEdit(p, 150.ms, ClipField.cutIn));
+    expect(
+      child(),
+      800.ms,
+      reason: "A live trim must not move existing followers",
+    );
+    studio.commitPreview();
+    await tester.pumpAndSettle();
+    expect(
+      child(),
+      800.ms,
+      reason: "Trimming does not shift audio that should line up with speech",
+    );
+    studio.nudge(1);
+    await tester.pumpAndSettle();
+    expect(
+      child(),
+      810.ms,
+      reason: "Moving the entire recording carries its followers",
+    );
+    await studio.undo();
+    await studio.undo();
+    expect(
+      studio.placement!.from,
+      Duration.zero,
+      reason: "The first edit restores the source cut",
+    );
+    expect(
+      child(),
+      800.ms,
+      reason: "The first edit restores the attachment too",
+    );
+    studio
+      ..seek(400.microseconds, sound: false)
+      ..split();
+    expect(
+      studio.layer.clips,
+      hasLength(3),
+      reason:
+          "A cut shorter than storage precision cannot duplicate a recording",
+    );
+  });
+
+  testWidgets("Escape abandons a drag and system shortcuts do not edit", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final before = studio.layer;
+    final gesture = await tester.startGesture(
+      tester.getCenter(clipBlock("tick")),
+    );
+    await gesture.moveBy(const Offset(35, 0));
+    await tester.pump();
+    expect(studio.previewing, isTrue, reason: "A drag is in progress");
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await gesture.moveBy(const Offset(15, 0));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      studio.layer,
+      before,
+      reason: "Pointer release after Escape must not write an edit",
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(StudioScreen),
+      findsOneWidget,
+      reason: "The system save command must not close Studio",
+    );
+    expect(
+      studio.snapping,
+      isTrue,
+      reason: "Modified N does not toggle the magnet",
+    );
+  });
+
+  testWidgets("trackpad movement over the waveform cannot edit a take", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedClip("Launch/intro"));
+    final original = studio.selectedClip!;
+    studio.openWaveform();
+    await tester.pumpAndSettle();
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    final at = tester.getCenter(find.byKey(const ValueKey("source_view")));
+    await pad.panZoomStart(at);
+    await pad.panZoomUpdate(at, pan: const Offset(50, 0));
+    await pad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(
+      studio.selectedClip,
+      original,
+      reason: "Navigating the waveform cannot change the recording",
+    );
+    expect(
+      studio.canUndo,
+      isFalse,
+      reason: "A scroll must not create even a no-op source edit",
+    );
+  });
+
+  testWidgets(
+    "lifting a range edits one take and preserves every other clock",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      studio.insert(talk.voice, ClipTrack.narration, 100.ms);
+      final original = studio.placement!;
+      studio.selectRange(400.ms, 800.ms);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      final takes = studio.timeline.clips.where(
+        (p) => p.clip.track == ClipTrack.narration,
+      );
+      expect(takes.map((p) => (p.start, p.end)), [
+        (100.ms, 400.ms),
+        (800.ms, 1600.ms),
+      ], reason: "Lifting leaves a gap exactly the length of the range");
+      expect(
+        takes.last.from,
+        700.ms,
+        reason: "The tail keeps its sync with the original source",
+      );
+      expect(
+        studio.voiceOf("Launch/intro"),
+        isNotNull,
+        reason: "Other audio under the range remains unchanged",
+      );
+      await studio.undo();
+      await tester.pumpAndSettle();
+      expect(
+        studio.layer.clips,
+        contains(original.clip),
+        reason: "One undo restores the entire recording",
+      );
+    },
+  );
+
+  testWidgets("the last stage grows only when requested", (tester) async {
+    final studio = await _open(tester, talk);
+    final before = studio.timeline.length;
+    final starts = studio.timeline.stages.map((s) => s.start).toList();
+    studio.insert(talk.voice, ClipTrack.narration, before - 400.ms);
+    await tester.pumpAndSettle();
+    expect(
+      studio.timeline.length,
+      before,
+      reason: "Adding a recording never changes the talk",
+    );
+    await tester.ensureVisible(find.text("Extend final stage"));
+    await tester.tap(find.text("Extend final stage"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.timeline.length,
+      greaterThanOrEqualTo(studio.audioEnd),
+      reason: "The video can include the entire take",
+    );
+    expect(
+      studio.timeline.stages.map((s) => s.start),
+      starts,
+      reason: "Extending the end cannot move earlier stages",
+    );
+    await studio.undo();
+    expect(
+      studio.timeline.length,
+      before,
+      reason: "The last hold is one undoable edit",
+    );
+  });
+
+  testWidgets("explicit stage takes convert without losing attachments", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final start = studio.timeline.stages.last.start;
+    studio.insert(talk.voice, ClipTrack.narration, start);
+    final id = studio.placement!.clip.id;
+    studio.setClip(
+      studio.layer.clips
+          .firstWhere((c) => c.id == "tick")
+          .copyWith(key: StudioClip.attachedTo(id), offset: 230.ms),
+    );
+    await tester.pumpAndSettle();
+    studio.useAsTake();
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.id,
+      _orbit,
+      reason: "Only an explicit conversion gives this recording a stage",
+    );
+    final length = studio.timeline.length;
+    studio.moveTo(studio.placement!, ClipTrack.music);
+    await tester.pumpAndSettle();
+    final child = studio.timeline.clips.singleWhere((c) => c.clip.id == "tick");
+    expect(
+      child.clip.parentId,
+      studio.placement!.clip.id,
+      reason: "Followers transfer even if the primary key changes",
+    );
+    expect(
+      child.start,
+      start + 230.ms,
+      reason: "Role changes do not move a follower",
+    );
+    expect(
+      studio.timeline.length,
+      length,
+      reason: "A stage previously held by voice keeps its timing",
+    );
+    await studio.undo();
+    await tester.pumpAndSettle();
+    expect(
+      studio.voiceOf(_orbit),
+      isNotNull,
+      reason: "Undo brings back the original stage take",
+    );
+  });
 
   test("a studio opened before the first read shows the talk's start "
       "layer and takes the read as no outside change", () async {
@@ -712,8 +1732,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await _open(tester, talk);
-
+    final controller = await _open(tester, talk);
+    controller.select(const SelectedStage(_orbit));
+    await tester.pump();
     final record = tester.getRect(find.text("record"));
     final studio = tester.getRect(find.byKey(const ValueKey("studio")));
     expect(
@@ -1073,7 +2094,7 @@ void main() {
   });
 
   testWidgets(
-    "dragging a sound onto voice links it and fixed time releases it",
+    "Shift dragging a sound onto voice links it and fixed time releases it",
     (tester) async {
       final studio = await _open(tester, talk);
       Finder block(String id) => find.byWidgetPredicate(
@@ -1084,11 +2105,13 @@ void main() {
       final before = studio.timeline.clips
           .firstWhere((p) => p.clip.id == "tick")
           .start;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.drag(
         block("tick"),
         tester.getCenter(block("Launch/intro")) -
             tester.getCenter(block("tick")),
       );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
       expect(
         studio.selectedClip?.parentId,
@@ -1229,6 +2252,125 @@ void main() {
     },
   );
 
+  testWidgets("the zoomed waveform follows a seek beyond its window", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio
+      ..select(const SelectedClip("Launch/intro"))
+      ..openWaveform(at: 200.ms);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip("Zoom into source"));
+      await tester.pumpAndSettle();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    final cursor = tester.getCenter(
+      find.byKey(const ValueKey("source_cursor")),
+    );
+    expect(
+      tester
+          .getRect(find.byKey(const ValueKey("source_view")))
+          .contains(cursor),
+      isTrue,
+      reason:
+          "Going to the end should reveal the edit point without resetting zoom",
+    );
+  });
+
+  testWidgets("slipping a zoomed clip keeps both trim handles anchored", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedClip("Launch/intro"));
+    studio.setClip(
+      studio.selectedClip!.copyWith(cutIn: () => 400.ms, cutOut: () => 900.ms),
+    );
+    studio.openWaveform();
+    await tester.pumpAndSettle();
+    final ruler = find.byKey(const ValueKey("source_ruler"));
+    final left = find.byKey(const ValueKey("source_in"));
+    final right = find.byKey(const ValueKey("source_out"));
+    await tester.tap(ruler);
+    await tester.pump();
+    expect(
+      (studio.playhead - studio.placement!.start - 250.ms).abs(),
+      lessThan(1.ms),
+      reason: "A short cut should open centered with a little context",
+    );
+    await tester.tap(find.byTooltip("Zoom into source"));
+    await tester.pumpAndSettle();
+    final a = tester.getCenter(left).dx;
+    final b = tester.getCenter(right).dx;
+    await tester.drag(
+      find.byKey(const ValueKey("source_view")),
+      const Offset(45, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      studio.selectedClip!.cutIn,
+      lessThan(400.ms),
+      reason: "A rightward slip should bring earlier samples into view",
+    );
+    expect(
+      tester.getCenter(left).dx,
+      closeTo(a, .01),
+      reason: "The in point stays fixed on screen during slip",
+    );
+    expect(
+      tester.getCenter(right).dx,
+      closeTo(b, .01),
+      reason: "The out point stays fixed on screen during slip",
+    );
+    await tester.tap(find.byTooltip("Fit source"));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(right).dx - tester.getCenter(left).dx,
+      lessThan(tester.getSize(ruler).width / 3),
+      reason: "Fit source reveals the rest of the original recording",
+    );
+  });
+
+  testWidgets("leaving a trim field restores the actual edit", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio
+      ..select(const SelectedClip("Launch/intro"))
+      ..openWaveform();
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byKey(const ValueKey("inspector_in")),
+      matching: find.byType(TextField),
+    );
+    String displayed() => tester.widget<TextField>(field).controller!.text;
+    final original = displayed();
+    await tester.enterText(field, "320ms");
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      displayed(),
+      original,
+      reason: "Escape discards the draft without leaving the source view",
+    );
+    await tester.enterText(field, "oops");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      displayed(),
+      "oops",
+      reason: "An invalid entry stays available for correction",
+    );
+    await tester.tapAt(const Offset(400, 200));
+    await tester.pumpAndSettle();
+    expect(
+      displayed(),
+      original,
+      reason: "A discarded time cannot appear to have been saved",
+    );
+  });
+
   testWidgets("the side panel changes gain and cut", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1236,6 +2378,13 @@ void main() {
     studio.select(const SelectedClip("Launch/intro"));
     await tester.pump();
 
+    expect(
+      find.byKey(const ValueKey("inspector_in")),
+      findsNothing,
+      reason: "The basic inspector hides source trim fields",
+    );
+    await tester.tap(find.text("Edit waveform"));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.descendant(
         of: find.byKey(const ValueKey("inspector_in")),
@@ -1292,6 +2441,143 @@ void main() {
       (studio.timeline.stageOf(0, 0)!.length - 1200.ms).abs(),
       lessThan(17.ms),
       reason: "the stage lasts through the offset and retained audio",
+    );
+  });
+
+  testWidgets(
+    "a failed start stops the transport instead of looping silently",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      final first = talk.audio.loading = Completer<void>();
+      studio.togglePlay();
+      first.completeError(StateError("Audio device disconnected"));
+      await tester.pump();
+      await tester.pump(500.ms);
+      expect(
+        studio.playing,
+        isFalse,
+        reason: "An unavailable device must stop playback",
+      );
+      expect(
+        studio.playhead,
+        Duration.zero,
+        reason: "A retry should start at the same time",
+      );
+      expect(
+        studio.error,
+        contains("device disconnected"),
+        reason: "The presenter should see why playback stopped",
+      );
+    },
+  );
+
+  testWidgets("the clock waits for the current mix after a seek", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final first = talk.audio.loading = Completer<void>();
+    studio.togglePlay();
+    await tester.pump(500.ms);
+    expect(
+      studio.playhead,
+      Duration.zero,
+      reason: "A cold decode must not put the slide ahead of narration",
+    );
+    final next = talk.audio.loading = Completer<void>();
+    studio.seek(400.ms);
+    first.complete();
+    await tester.pump(500.ms);
+    studio.advance(100.ms);
+    expect(
+      studio.playhead,
+      400.ms,
+      reason: "An older load cannot release the new playback clock",
+    );
+    next.complete();
+    await tester.pump();
+    await tester.pump(100.ms);
+    expect(
+      studio.playhead,
+      500.ms,
+      reason: "Time advances only after the new mix starts",
+    );
+    studio.togglePlay();
+    await tester.pump();
+  });
+
+  testWidgets("a stage can end on narration without splitting the audio", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    final start = studio.timeline.stageOf(0, 1)!.start;
+    studio
+      ..select(const SelectedStage(_orbit))
+      ..seek(start + 1103.ms, sound: false);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey("stage_end_here")));
+    await tester.pump();
+    expect(
+      studio.selectedStage!.hold,
+      1103.ms,
+      reason:
+          "The hold should preserve the exact distance from the stage start",
+    );
+    await tester.tap(find.byTooltip("Go to start"));
+    await tester.pump();
+    expect(
+      studio.playhead,
+      start,
+      reason: "The start time should seek to the selected stage",
+    );
+    expect(
+      find.byKey(const ValueKey("stage_end_here")),
+      findsNothing,
+      reason: "The action should hide when it would erase the stage",
+    );
+    await tester.tap(find.byTooltip("Go to end"));
+    await tester.pump();
+    expect(
+      studio.playhead,
+      studio.selectedStage!.end,
+      reason: "The end time should seek to the frame boundary",
+    );
+  });
+
+  testWidgets("export waits for an edit and can retry after a failed save", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    talk.held!.holding = true;
+    studio.setHold(_orbit, 3210.ms);
+    await tester.pump();
+    final failed = expectLater(
+      studio.flush(),
+      throwsStateError,
+      reason: "A rejected pending edit must stop the film",
+    );
+    expect(
+      talk.held!._held,
+      hasLength(1),
+      reason: "One save should still be waiting for acknowledgement",
+    );
+    talk.held!._held[0] = const StudioFileFailed("Disk full");
+    talk.held!.release();
+    await tester.pump();
+    await failed;
+    studio.setHold(_orbit, 3220.ms);
+    await tester.pump();
+    await studio.flush();
+    expect(
+      studio.selectedStage,
+      isNull,
+      reason: "Saving should leave the selection alone",
+    );
+    expect(
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      3220.ms,
+      reason: "A retry should read the latest saved timing",
     );
   });
 
@@ -1692,6 +2978,114 @@ void main() {
     );
     studio.togglePlay();
     await tester.pump(StudioController.toastTime);
+  });
+
+  test("a long effect sequence uses voices only near the playhead", () {
+    final clip = StudioClip(
+      id: "hit",
+      track: ClipTrack.sound,
+      key: StudioClip.fixed,
+      sound: TalkSound(talk.tick),
+    );
+    final mix = [
+      for (var i = 999; i >= 0; i--)
+        PlacedClip(clip, talk.tick, clip.key, (i * 100).ms),
+    ].mixFrom(Duration.zero);
+    final queue = StudioPlaybackQueue(mix);
+    expect(
+      queue.capacity,
+      lessThan(24),
+      reason: "A thousand cues need only a short window of voices",
+    );
+    final played = <ClipMix>[];
+    var elapsed = Duration.zero;
+    for (var i = 0; i < 1000; i++) {
+      played.addAll(queue.take(elapsed));
+      final active = played.where((p) => p.delay + p.plays > elapsed);
+      expect(
+        active.length,
+        lessThanOrEqualTo(queue.capacity),
+        reason: "No queued voice may evict another at $elapsed",
+      );
+      final wait = queue.refillAfter(elapsed);
+      if (wait == null) break;
+      elapsed += wait;
+    }
+    expect(
+      played,
+      orderedEquals(mix.reversed),
+      reason: "Every cue must be scheduled once, in chronological order",
+    );
+  });
+
+  test("the audio clock remains active across gaps and skips expired cues", () {
+    final clip = StudioClip(
+      id: "hit",
+      track: ClipTrack.sound,
+      key: StudioClip.fixed,
+      sound: TalkSound(talk.tick),
+    );
+    final mix = [
+      for (final second in [1, 45, 80, 81, 82])
+        PlacedClip(clip, talk.tick, clip.key, second.seconds),
+    ].mixFrom(Duration.zero);
+    final queue = StudioPlaybackQueue(mix);
+    final first = queue.take(Duration.zero).toList();
+    for (var wake = 0; wake < 5; wake++) {
+      expect(
+        queue.take(50.ms),
+        isEmpty,
+        reason: "A stalled device cannot consume another future voice",
+      );
+    }
+    expect(
+      first,
+      orderedEquals(mix.take(2)),
+      reason: "A pending voice should bridge a long gap",
+    );
+    expect(
+      queue.refillAfter(Duration.zero),
+      lessThan(45.seconds),
+      reason: "The following cue must be queued before the engine goes idle",
+    );
+    expect(
+      queue.take(80500.ms),
+      orderedEquals(mix.skip(3)),
+      reason: "An expired effect must not play late after a stall",
+    );
+    expect(
+      queue.refillAfter(80500.ms),
+      isNull,
+      reason: "No timer is needed after the last group",
+    );
+  });
+
+  test("a closing audio cache drains loads already in progress", () async {
+    final clip = StudioClip(
+      id: "hit",
+      track: ClipTrack.sound,
+      key: StudioClip.fixed,
+      sound: TalkSound(talk.tick),
+    );
+    final gate = Completer<String>();
+    final cache = SoundLoads<String>(
+      const AudioFolders(talk: "/talk", library: "/library"),
+      prepare: (_) async => "sound.wav",
+      load: (_) => gate.future,
+      exists: (_) => true,
+    );
+    final source = cache.of(
+      PlacedClip(clip, talk.tick, clip.key, Duration.zero),
+    );
+    final pending = cache.drain();
+    gate.complete("loaded");
+    await pending;
+    expect(
+      cache.loaded,
+      ["loaded"],
+      reason: "A source that arrives during close must be included in disposal",
+    );
+    await source;
   });
 
   test("a sound that does not load is loaded again once it is there", () async {
@@ -2395,6 +3789,154 @@ void main() {
       talk.audio.peaksAsked[talk.voice.hash],
       greaterThan(asked),
       reason: "a waveform that could not be read should be read again",
+    );
+  });
+
+  testWidgets("a ruler drag held at the edge scrolls a long talk and stops on "
+      "release", (tester) async {
+    final studio = await _open(tester, talk);
+    studio.setHold(_orbit, 60.seconds);
+    await tester.pump();
+    final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+    final gesture = await tester.startGesture(
+      ruler.centerLeft + const Offset(120, 0),
+    );
+    await gesture.moveTo(ruler.centerRight - const Offset(4, 0));
+    await tester.pump();
+    final reached = studio.range!.end;
+    await tester.pump(500.ms);
+    await tester.pump(500.ms);
+    expect(
+      studio.range!.end,
+      greaterThan(reached + 2.seconds),
+      reason: "holding the pointer at the right edge should keep selecting",
+    );
+    expect(
+      studio.range!.start,
+      lessThan(reached),
+      reason: "the anchor of the range should stay where the drag began",
+    );
+    await gesture.up();
+    await tester.pump();
+    final released = studio.range;
+    await tester.pump(1.seconds);
+    expect(
+      studio.range,
+      released,
+      reason: "nothing should scroll or select after the release",
+    );
+    expect(
+      tester.binding.hasScheduledFrame,
+      isFalse,
+      reason: "the edge scroll should leave no ticker running",
+    );
+  });
+
+  testWidgets("Escape abandons a ruler drag and keeps the old range", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.setHold(_orbit, 60.seconds);
+    await tester.pump();
+    studio
+      ..selectRange(1.seconds, 2.seconds)
+      ..seek(1500.ms, sound: false);
+    await tester.pump();
+    final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+    final gesture = await tester.startGesture(
+      ruler.centerLeft + const Offset(300, 0),
+    );
+    await gesture.moveBy(const Offset(120, 0));
+    await tester.pump();
+    expect(
+      studio.range!.start,
+      greaterThan(2.seconds),
+      reason: "the drag should select a new range before it is abandoned",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(studio.range, (
+      start: 1.seconds,
+      end: 2.seconds,
+    ), reason: "Escape should bring back the range from before the drag");
+    expect(
+      studio.playhead,
+      1500.ms,
+      reason: "Escape should bring back the playhead from before the drag",
+    );
+    await gesture.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(studio.range, (
+      start: 1.seconds,
+      end: 2.seconds,
+    ), reason: "an abandoned drag should select nothing more");
+    await gesture.up();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(
+      studio.range,
+      isNull,
+      reason: "after the drag Escape should clear the range as before",
+    );
+  });
+
+  testWidgets("a clip held at the edge keeps moving along a long talk, and "
+      "only inside the tracks", (tester) async {
+    final studio = await _open(tester, talk);
+    studio.setHold(_orbit, 60.seconds);
+    await tester.pump();
+    Duration start() =>
+        studio.timeline.clips.firstWhere((p) => p.clip.id == "tick").start;
+    final before = start();
+    final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+    final from = tester.getCenter(clipBlock("tick"));
+
+    final outside = await tester.startGesture(from);
+    await outside.moveTo(Offset(ruler.right - 4, ruler.top - 60));
+    await tester.pump();
+    final above = start();
+    await tester.pump(500.ms);
+    await tester.pump(500.ms);
+    expect(
+      start(),
+      above,
+      reason: "a pointer that left the timeline upward should not scroll it",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await outside.up();
+    await tester.pump();
+    expect(start(), before, reason: "Escape should put the clip back");
+
+    final gesture = await tester.startGesture(from);
+    await gesture.moveTo(Offset(ruler.right - 4, from.dy));
+    await tester.pump();
+    final reached = start();
+    await tester.pump(500.ms);
+    await tester.pump(500.ms);
+    expect(
+      start(),
+      greaterThan(reached + 2.seconds),
+      reason: "holding the clip at the right edge should carry it on",
+    );
+    await gesture.up();
+    await tester.pump();
+    final dropped = start();
+    await tester.pump(1.seconds);
+    expect(
+      start(),
+      dropped,
+      reason: "the clip should stay where it was released",
+    );
+    expect(
+      studio.canUndo,
+      isTrue,
+      reason: "the whole scrolled move should be one undoable edit",
+    );
+    expect(
+      tester.binding.hasScheduledFrame,
+      isFalse,
+      reason: "the edge scroll should leave no ticker running",
     );
   });
 

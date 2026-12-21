@@ -3,7 +3,11 @@ import "dart:collection";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
+
+part "studio_editing.dart";
 
 /// What is selected on the studio's timeline.
 sealed class StudioItem {
@@ -89,6 +93,26 @@ class StudioController extends ChangeNotifier {
     _events = session.file.events.listen(_onFile);
   }
 
+  /// The CLI talk identifier when running from source.
+  String? get talkId => session.talkId;
+
+  /// The talks folder containing this session.
+  String? get workspacePath => session.workspacePath;
+
+  /// Waits for the edits the film will read from disk.
+  Future<void> flush() async {
+    if (recording || importing || previewing) {
+      throw StateError("Finish the current edit before exporting.");
+    }
+    final failures = _writeFailures;
+    while (_pending.isNotEmpty) {
+      await _pending.last.done.future;
+    }
+    if (failures != _writeFailures) {
+      throw StateError(_saveError ?? "A Studio edit could not be saved.");
+    }
+  }
+
   /// The talk, without its studio layer.
   final Deck deck;
 
@@ -103,6 +127,28 @@ class StudioController extends ChangeNotifier {
   static final nudgeStep = 10.ms;
 
   StudioRows _file;
+  late StudioRows _shown = _file;
+  StudioSound? _audition;
+  String? _previewId;
+
+  /// Whether a source or a clip is playing on its own.
+  bool get listening => _audition != null;
+
+  /// True for the clip whose headphone button started this preview.
+  bool listeningTo(StudioClip clip) => _previewId == clip.id;
+  Timer? _auditionTimer;
+
+  void _clearAudition() {
+    _auditionTimer?.cancel();
+    _audition = null;
+    _previewId = null;
+  }
+
+  Completer<void>? _importDone;
+  String? _importStatus;
+  int _serial = 0;
+  int _writeFailures = 0;
+  String? _saveError;
   StudioLayer _layer;
   late final StreamSubscription<StudioFileEvent> _events;
   final _pending = Queue<_Pending>();
@@ -114,9 +160,59 @@ class StudioController extends ChangeNotifier {
   late StudioTimeline _timeline;
   Duration _playhead = Duration.zero;
   bool _playing = false;
+  int _playRequest = 0;
+  bool _preparingAudio = false;
+
+  /// Whether the transport is waiting for its current mix to start.
+  bool get preparingAudio => _playing && _preparingAudio;
   ({Duration start, Duration end})? _range;
   bool _looping = false;
   StudioChange? _preview;
+
+  final _mutedLanes = <StudioAudioLane>{};
+  StudioAudioLane? _soloLane;
+
+  /// A temporary solo overrides the monitor mix until released.
+  StudioAudioLane? get soloLane => _soloLane;
+
+  /// Whether this lane plays in the current Studio session.
+  bool monitors(StudioAudioLane lane) =>
+      _soloLane == null ? !_mutedLanes.contains(lane) : _soloLane == lane;
+
+  /// The lanes currently heard, independent of the saved clip mutes.
+  Set<StudioAudioLane> get monitorMix =>
+      StudioAudioLane.values.where(monitors).toSet();
+
+  /// Changes only what the presenter hears while editing.
+  void toggleMonitor(StudioAudioLane lane, {bool solo = false}) {
+    if (solo || lane == _soloLane) {
+      _soloLane = _soloLane == lane ? null : lane;
+    } else {
+      if (_soloLane != null) {
+        _mutedLanes
+          ..clear()
+          ..addAll(StudioAudioLane.values.where((item) => item != _soloLane));
+        _soloLane = null;
+      }
+      if (!_mutedLanes.remove(lane)) _mutedLanes.add(lane);
+    }
+    _refreshMonitor();
+  }
+
+  /// Restores every lane without changing any clip.
+  void resetMonitor() {
+    _mutedLanes.clear();
+    _soloLane = null;
+    _refreshMonitor();
+  }
+
+  void _refreshMonitor() {
+    if (playing && waveform == null) unawaited(_startAudio());
+    _notify();
+  }
+
+  Iterable<PlacedClip> get _monitored =>
+      _timeline.clips.where((p) => monitors(StudioAudioLane.of(p.clip.track)));
 
   /// The selected interval on the talk clock, with an exclusive end.
   ({Duration start, Duration end})? get range => _range;
@@ -134,6 +230,45 @@ class StudioController extends ChangeNotifier {
         ? (start: start, end: end)
         : null;
     seek(start, sound: false);
+  }
+
+  /// Sets a boundary at the playhead without interrupting playback.
+  void markRange({required bool start}) {
+    if (waveform != null || recording) return;
+    final at = _bounded(playhead);
+    final frame = Animator.timeOf(1);
+    final old = _range;
+    final left = start
+        ? at
+        : old != null && at - old.start >= frame
+        ? old.start
+        : Duration.zero;
+    final right = !start
+        ? at
+        : old != null && old.end - at >= frame
+        ? old.end
+        : timeline.length;
+    if (right - left < frame) return;
+    _range = (start: left, end: right);
+    final loop = _looping;
+    _looping = false;
+    if (loop && playing) unawaited(_startAudio());
+    _notify();
+  }
+
+  /// Restores the selection and transport after an abandoned ruler drag.
+  void restoreRange(
+    ({Duration start, Duration end})? range,
+    Duration time, {
+    required bool loop,
+    required bool play,
+  }) {
+    _range = range;
+    _playhead = _bounded(time);
+    _looping = loop && range != null;
+    _playing = play;
+    if (play) unawaited(_startAudio());
+    _notify();
   }
 
   /// Releases the range without interrupting playback.
@@ -184,12 +319,42 @@ class StudioController extends ChangeNotifier {
   /// Whether a drag is being previewed before its write.
   bool get previewing => _preview != null;
 
+  /// Restores an in progress gesture without committing on pointer release.
+  VoidCallback? cancelGesture;
+
   /// Shows the latest drag against the file and pending writes without saving.
   void preview(RowEdit? edit) {
-    if (edit == null && _preview == null) return;
+    if (_disposed || (edit == null && _preview == null)) return;
     if (_playing) togglePlay();
-    _preview = edit == null ? null : StudioChange([edit]);
+    _preview = edit == null ? null : _withFollowers(edit);
     _show();
+  }
+
+  StudioChange _withFollowers(RowEdit edit) {
+    final row = edit.row;
+    if (edit.table != StudioTable.clips ||
+        !edit.patch ||
+        row == null ||
+        row.containsKey(ClipField.track.columnName) ||
+        !row.containsKey(ClipField.cutIn.columnName) ||
+        !row.containsKey(ClipField.offset.columnName)) {
+      return StudioChange([edit]);
+    }
+    final clips = _pending.fold(_file, _written).layer.clips;
+    final original = clips
+        .where((clip) => clip.id == edit.key.single)
+        .firstOrNull;
+    if (original == null) return StudioChange([edit]);
+    final delta =
+        (row[ClipField.offset.columnName]! as int).ms - original.offset;
+    return StudioChange([
+      edit,
+      for (final child in clips)
+        if (child.parentId == original.id)
+          RowEdit.clipFields(child.copyWith(offset: child.offset - delta), {
+            ClipField.offset,
+          }),
+    ]);
   }
 
   /// Saves only the last position as one undoable edit.
@@ -247,12 +412,12 @@ class StudioController extends ChangeNotifier {
   PlacedClip? get waveform => _returnTime == null ? null : placement;
 
   /// Edits the source in place without moving the talk viewport.
-  void openWaveform() {
+  void openWaveform({Duration? at}) {
     final p = placement;
     if (p == null || p.kind != null || _returnTime != null) return;
     if (_playing) togglePlay();
     _returnTime = _playhead;
-    _playhead = p.start;
+    _playhead = at == null || at < p.start || at > p.end ? p.start : at;
     notifyListeners();
   }
 
@@ -266,12 +431,44 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Auditions only the selected sound.
+  PlacedClip _solo(PlacedClip p) => !p.clip.muted
+      ? p
+      : PlacedClip(
+          p.clip.copyWith(muted: false),
+          p.sound,
+          p.key,
+          p.at,
+          kind: p.kind,
+          level: p.level,
+          cents: p.cents,
+          until: p.until,
+          rootAt: p.rootAt,
+        );
+
+  /// Previews the selected clip at the playhead or, outside it, at its start.
   void listen() {
-    if (placement case final p?) {
-      if (_playing) togglePlay();
-      unawaited(_sound([p].mixFrom(p.start)));
+    final p = placement;
+    if (p == null || recording) return;
+    if (listeningTo(p.clip)) {
+      stopPreview();
+      return;
     }
+    if (_playing) togglePlay();
+    final at = playhead >= p.start && playhead < p.end ? playhead : p.start;
+    unawaited(
+      _sound(
+        [_solo(p)].mixFrom(at, until: at + 8.seconds),
+        preview: p.sound,
+        previewId: p.clip.id,
+      ),
+    );
+  }
+
+  /// Stops a solo preview without starting timeline playback.
+  void stopPreview() {
+    if (!listening) return;
+    unawaited(_stopAudio());
+    _notify();
   }
 
   List<StudioTarget>? _targets;
@@ -321,7 +518,7 @@ class StudioController extends ChangeNotifier {
       yield StudioTarget(
         StudioClip.attachedTo(p.clip.id),
         p.start,
-        "${p.clip.track.name} · ${p.sound.name} · ${(p.start.inMilliseconds / 1000).toStringAsFixed(3)}s",
+        "${p.sound.name} · ${studioTime(p.start)}",
         end: p.end,
         audio: p.clip.track,
         occurrence: p.key,
@@ -337,6 +534,24 @@ class StudioController extends ChangeNotifier {
     setClip(
       p.clip.copyWith(key: target.key, offset: _rounded(p.start - target.at)),
     );
+  }
+
+  /// Preserves the audible position when changing the source start. A
+  /// timeline at zero has no earlier space for previously trimmed samples.
+  StudioClip trimmedStart(PlacedClip placed, StudioClip updated) {
+    final clip = placed.clip;
+    final from = clip.fromIn(placed.sound);
+    final delta = updated.fromIn(placed.sound) - from;
+    final earliest = placed.start.isNegative ? Duration.zero : -placed.start;
+    if (delta < earliest) {
+      final room = (earliest.inMicroseconds ~/ 1000).ms;
+      if (room == Duration.zero) return clip;
+      return updated.copyWith(
+        cutIn: () => from + room,
+        offset: clip.offset + room,
+      );
+    }
+    return updated.copyWith(offset: clip.offset + delta);
   }
 
   /// Trimming preserves sync. Slipping moves both source boundaries together.
@@ -358,7 +573,7 @@ class StudioController extends ChangeNotifier {
     if (edge == ClipField.cutIn) {
       final d = bound(-a, b - a - minLength);
       return RowEdit.clipFields(
-        clip.copyWith(cutIn: () => a + d, offset: clip.offset + d),
+        trimmedStart(p, clip.copyWith(cutIn: () => a + d)),
         {ClipField.cutIn, ClipField.offset},
       );
     }
@@ -444,9 +659,16 @@ class StudioController extends ChangeNotifier {
     _ => null,
   };
 
-  void _build() {
+  void _build({StudioLayer? previous}) {
     _targets = null;
-    _timeline = StudioTimeline.filmed(deck.withStudio(_layer));
+    if (previous?.overrides == _layer.overrides) {
+      _timeline = StudioTimeline.of(_play, studio: _layer, includeMuted: true);
+      return;
+    }
+    _timeline = StudioTimeline.filmed(
+      deck.withStudio(_layer),
+      includeMuted: true,
+    );
     _play = _timeline.play;
   }
 
@@ -489,6 +711,8 @@ class StudioController extends ChangeNotifier {
         }
         sent.done.complete(applied);
       case StudioFileFailed(:final reason):
+        _writeFailures++;
+        _saveError = reason;
         if (_pending.isEmpty) return;
         final sent = _pending.removeFirst();
         _error = reason;
@@ -513,11 +737,13 @@ class StudioController extends ChangeNotifier {
   void _show() {
     var rows = _pending.fold(_file, _written);
     if (_preview case final change?) rows = _apply(rows, change);
+    _shown = rows;
     final layer = rows.layer.withLibrary(session.file.library);
     final changed = layer != _layer;
     if (changed) {
+      final previous = _layer;
       _layer = layer;
-      _build();
+      _build(previous: previous);
     }
     if (_returnTime != null && placement == null) {
       _playhead = _returnTime!;
@@ -544,7 +770,7 @@ class StudioController extends ChangeNotifier {
   /// none of a change it refuses, such as a value a setting cannot hold,
   /// and says why ([StudioFileFailed]).
   static StudioRows _written(StudioRows rows, _Pending sent) =>
-      _apply(rows, sent.change);
+      sent.change.audio.isEmpty ? _apply(rows, sent.change) : rows;
 
   static StudioRows _apply(StudioRows rows, StudioChange change) {
     try {
@@ -571,14 +797,44 @@ class StudioController extends ChangeNotifier {
 
   /// Plays [mix], and says once which sound could not be loaded, until it
   /// plays again.
-  Future<void> _sound(List<ClipMix> mix) async {
+  Future<void> _sound(
+    List<ClipMix> mix, {
+    StudioSound? preview,
+    String? previewId,
+  }) async {
+    final request = ++_playRequest;
+    _clearAudition();
+    _audition = preview;
+    _previewId = previewId;
+    if (preview != null) _notify();
+    _preparingAudio = _playing && mix.isNotEmpty;
     final List<StudioSound> missing;
     try {
       missing = await session.audio.play(mix);
     } on Object catch (error) {
+      if (request != _playRequest) return;
+      _clearAudition();
+      _playing = false;
       _error = "The studio cannot play: $error";
       _notify();
       return;
+    } finally {
+      if (request == _playRequest && _preparingAudio) {
+        _preparingAudio = false;
+        _notify();
+      }
+    }
+    if (request != _playRequest) return;
+    if (preview != null) {
+      if (mix.isEmpty || missing.contains(preview)) {
+        _clearAudition();
+        _notify();
+      } else {
+        _auditionTimer = Timer(mix.first.plays, () {
+          _clearAudition();
+          _notify();
+        });
+      }
     }
     final silent = {for (final sound in missing) sound.hash};
     _unplayable.removeWhere(
@@ -593,8 +849,7 @@ class StudioController extends ChangeNotifier {
     if (fresh.isEmpty) return;
     final names = fresh.map((sound) => sound.name).join(", ");
     _say(
-      "Cannot play $names: ${fresh.first.file} is missing or not pulled; "
-      "the other clips play",
+      "Cannot play $names. Check that the audio files are available and readable.",
     );
     _notify();
   }
@@ -620,7 +875,7 @@ class StudioController extends ChangeNotifier {
     if (_playing) {
       unawaited(_startAudio());
     } else if (sound) {
-      unawaited(_sound(_timeline.clips.scrubAt(_playhead)));
+      unawaited(_sound(_monitored.scrubAt(_playhead)));
     }
     notifyListeners();
   }
@@ -635,23 +890,27 @@ class StudioController extends ChangeNotifier {
     } else if (_playing && _playhead >= timeline.length) {
       _playhead = Duration.zero;
     }
-    unawaited(_playing ? _startAudio() : session.audio.stop());
+    unawaited(_playing ? _startAudio() : _stopAudio());
     notifyListeners();
+  }
+
+  Future<void> _stopAudio() {
+    _playRequest++;
+    _preparingAudio = false;
+    _clearAudition();
+    return session.audio.stop();
   }
 
   Future<void> _startAudio() => _sound(
     waveform != null
-        ? [waveform!].mixFrom(_playhead, until: waveform!.end)
-        : _timeline.clips.mixFrom(
-            _playhead,
-            until: _looping ? _range?.end : null,
-          ),
+        ? [_solo(waveform!)].mixFrom(_playhead, until: waveform!.end)
+        : _monitored.mixFrom(_playhead, until: _looping ? _range?.end : null),
   );
 
   /// Moves the playhead on by [elapsed] while playing, and stops at the
   /// end of the talk.
   void advance(Duration elapsed) {
-    if (!_playing) return;
+    if (!_playing || _preparingAudio) return;
     _playhead += elapsed;
     if (waveform case final p?) {
       if (_playhead >= p.end) {
@@ -671,7 +930,7 @@ class StudioController extends ChangeNotifier {
     } else if (_playhead >= _timeline.length) {
       _playhead = _timeline.length;
       _playing = false;
-      unawaited(session.audio.stop());
+      unawaited(_stopAudio());
     }
     notifyListeners();
   }
@@ -736,12 +995,12 @@ class StudioController extends ChangeNotifier {
     final was = before.toRow();
     final now = clip.toRow();
     _edit(
-      StudioChange([
+      _withFollowers(
         RowEdit.clipFields(clip, {
           for (final field in ClipField.values)
             if (was[field.columnName] != now[field.columnName]) field,
         }),
-      ]),
+      ),
     );
   }
 
@@ -754,6 +1013,10 @@ class StudioController extends ChangeNotifier {
     }
     if (selectedBeat case final beat?) {
       return setLength(beat.key, beat.length + by);
+    }
+    if (waveform case final p?) {
+      unawaited(_edit(StudioChange([sourceEdit(p, -by, null)])));
+      return;
     }
     if (selectedClip case final clip?) {
       return setClip(clip.copyWith(offset: clip.offset + by));
@@ -803,6 +1066,7 @@ class StudioController extends ChangeNotifier {
   Future<bool> startRecording(String key) {
     if (_recording || _starting != null || _closed) return Future.value(false);
     if (_playing) togglePlay();
+    stopPreview();
     return _starting = _startRecording(
       key,
     ).whenComplete(() => _starting = null);
@@ -918,13 +1182,15 @@ class StudioController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closed = true;
+    _clearAudition();
     _playing = false;
     try {
-      await session.audio.stop();
+      await _stopAudio();
     } on Object catch (error) {
       debugPrint("studio: cannot stop playing: $error");
     }
     await _starting;
+    await _importDone?.future;
     if (_recording) await stopRecording();
     while (_pending.isNotEmpty) {
       await _pending.last.done.future;
@@ -971,7 +1237,7 @@ class StudioController extends ChangeNotifier {
   Future<AppliedChange?> _send(StudioChange change, _Kind kind) {
     final sent = _Pending(change, kind);
     _pending.add(sent);
-    _show();
+    if (change.audio.isEmpty) _show();
     session.file.apply(change);
     return sent.done.future;
   }

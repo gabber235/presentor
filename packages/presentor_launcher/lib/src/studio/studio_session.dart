@@ -37,7 +37,23 @@ class StudioSession {
     required this.file,
     required this.audio,
     required this.recorder,
+    this.talkId,
+    this.workspacePath,
+    this.readAudio,
+    this.previewFile,
   });
+
+  /// Identifier used by the local film command.
+  final String? talkId;
+
+  /// Root of the talks folder when opened from source.
+  final String? workspacePath;
+
+  /// Measures a local file off the UI thread.
+  final Future<StudioSound> Function(String path)? readAudio;
+
+  /// Plays a temporary file until [StudioAudio.stop] or its preview limit.
+  final Future<void> Function(String path, Duration length)? previewFile;
 
   /// The talk's studio file.
   final StudioFile file;
@@ -207,10 +223,63 @@ class SoundLoads<T extends Object> {
     }
   }
 
+  /// Waits for outstanding loads so a closing session can release them.
+  Future<void> drain() async {
+    await Future.wait(_loading.values.toList());
+  }
+
   /// Forgets every loaded sound.
   void clear() {
     _loaded.clear();
     _loading.clear();
+  }
+}
+
+/// A short queue of upcoming starts. A delayed voice counts against the
+/// native voice limit even while it is silent. Schedule the next start
+/// across a gap so that the engine clock continues to run.
+class StudioPlaybackQueue {
+  /// Orders the mix once without changing the caller's timeline.
+  StudioPlaybackQueue(Iterable<ClipMix> mix)
+    : _mix = mix.toList()..sort((a, b) => a.delay.compareTo(b.delay));
+
+  static final _ahead = 1500.ms;
+  final List<ClipMix> _mix;
+  int _next = 0;
+
+  /// Number of voices needed for overlapping clips and pending starts.
+  int get capacity {
+    final ends = [for (final play in _mix) play.delay + play.plays]..sort();
+    var finished = 0;
+    var peak = 0;
+    for (final (index, play) in _mix.indexed) {
+      final time = play.delay - _ahead;
+      while (finished < index && ends[finished] < time) {
+        finished++;
+      }
+      final active = index + 1 - finished;
+      if (active > peak) peak = active;
+    }
+    return peak + 2;
+  }
+
+  /// Takes the starts due in the current scheduling window, once each.
+  Iterable<ClipMix> take(Duration elapsed) sync* {
+    if (_next > 0 && _mix[_next - 1].delay > elapsed + _ahead) return;
+    while (_next < _mix.length) {
+      final play = _mix[_next++];
+      if (play.delay + play.plays <= elapsed) continue;
+      yield play;
+      if (play.delay > elapsed + _ahead) break;
+    }
+  }
+
+  /// When to fill the queue again, or null once the last clip was queued.
+  Duration? refillAfter(Duration elapsed) {
+    if (_next == _mix.length) return null;
+    final last = _mix[_next == 0 ? 0 : _next - 1];
+    final wait = last.delay - elapsed - _ahead;
+    return wait < 250.ms ? 250.ms : wait;
   }
 }
 

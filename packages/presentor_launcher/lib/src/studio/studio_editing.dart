@@ -1,0 +1,388 @@
+part of "studio_controller.dart";
+
+/// Source files and timeline edits shared by drag, menu and keyboard actions.
+extension StudioEditing on StudioController {
+  /// All imported sources, including recordings with no placements.
+  List<StudioSound> get assets => _shown.sounds.values.toList(growable: false);
+
+  /// Whether a batch of files is being read.
+  bool get importing => _importDone != null;
+
+  /// The current file and position in a batch, also shown with the browser closed.
+  String? get importStatus => _importStatus;
+
+  String _newId() =>
+      "clip-${DateTime.now().microsecondsSinceEpoch}-${_serial++}";
+
+  /// Sound currently previewing in the browser.
+  StudioSound? get auditioning => _previewId == null ? _audition : null;
+
+  /// Previews up to eight seconds of a source without placing it.
+  void audition(StudioSound sound) {
+    if (recording) return;
+    if (playing) togglePlay();
+    if (auditioning?.hash == sound.hash) {
+      stopPreview();
+      return;
+    }
+    final local = _shown.sounds.containsKey(sound.hash);
+    final clip = local
+        ? _placedSource(sound, ClipTrack.narration, Duration.zero)
+        : StudioClip(
+            track: ClipTrack.pick,
+            key: "Audio/preview/hit",
+            sound: PinnedSound(sound.hash),
+          );
+    unawaited(
+      _sound(
+        [
+          PlacedClip(clip, sound, clip.key, Duration.zero),
+        ].mixFrom(Duration.zero, until: 8.seconds),
+        preview: sound,
+      ),
+    );
+  }
+
+  StudioClip _placedSource(StudioSound sound, ClipTrack track, Duration time) =>
+      StudioClip(
+        key: StudioClip.fixed,
+        id: _newId(),
+        sound: TalkSound(sound),
+        track: track,
+        offset: StudioController._rounded(time),
+      );
+
+  /// Places a reusable source. An explicitly chosen library file becomes
+  /// local so the edit survives a later change to the shared library.
+  void insert(StudioSound sound, ClipTrack track, Duration time) {
+    if (track.onePerKey || recording || _closed) return;
+    final local = _shown.sounds[sound.hash];
+    final clip = _placedSource(local ?? sound, track, time);
+    final change = StudioChange(
+      [RowEdit.clip(clip.id, clip)],
+      audio: {
+        if (local == null)
+          sound.hash: "${session.file.folders.library}/${sound.file}",
+      },
+    );
+    if (local != null) {
+      select(SelectedClip(clip.id));
+      unawaited(_edit(change));
+      return;
+    }
+    final before = selected;
+    unawaited(
+      _edit(change).then((result) {
+        if (!_closed && result != null && selected == before) {
+          select(SelectedClip(clip.id));
+        }
+      }),
+    );
+  }
+
+  /// Stores a measured source with its credits without placing a clip.
+  Future<bool> addSource(StudioSound sound, String path) async {
+    if (_closed || recording || importing) return false;
+    final local = _shown.sounds[sound.hash] ?? sound;
+    final result = await _edit(
+      StudioChange(
+        [RowEdit.sound(local.hash, local)],
+        audio: {local.hash: path},
+      ),
+    );
+    return result != null;
+  }
+
+  /// Imports files in one transaction. Files dropped onto a lane play in
+  /// sequence, with the original recordings available for further edits.
+  Future<void> importAudio(
+    Iterable<String> paths, {
+    ClipTrack? track,
+    Duration? at,
+  }) async {
+    final read = session.readAudio;
+    if (read == null ||
+        _closed ||
+        importing ||
+        recording ||
+        paths.isEmpty ||
+        (track?.onePerKey ?? false)) {
+      return;
+    }
+    _importDone = Completer<void>();
+    _error = null;
+    try {
+      final audio = <String, String>{};
+      final edits = <RowEdit>[];
+      var cursor = at ?? playhead;
+      String? first;
+      final skipped = <String>[];
+      String? failure;
+      final files = paths.toList();
+      for (final (index, path) in files.indexed) {
+        final name = path.split(RegExp(r"[/\\]")).last;
+        final position = files.length > 1
+            ? " ${index + 1} of ${files.length}"
+            : "";
+        _importStatus = "Importing$position · $name";
+        _notify();
+        final StudioSound measured;
+        try {
+          measured = await read(path);
+        } on Object catch (error) {
+          if (error is FormatException &&
+              error.message.startsWith("Cannot run ")) {
+            failure = error.message;
+          }
+          skipped.add(name);
+          debugPrint("studio: cannot import $path: $error");
+          continue;
+        }
+        if (track == null && audio.containsKey(measured.hash)) continue;
+        final sound = _shown.sounds[measured.hash] ?? measured;
+        audio[sound.hash] = path;
+        if (track == null) {
+          edits.add(RowEdit.sound(sound.hash, sound));
+          continue;
+        }
+        final clip = _placedSource(sound, track, cursor);
+        first ??= clip.id;
+        edits.add(RowEdit.clip(clip.id, clip));
+        cursor += clip.toIn(sound) - clip.fromIn(sound);
+      }
+      if (edits.isEmpty) {
+        _error =
+            failure ??
+            "Cannot read ${skipped.join(", ")}. Choose an audio file.";
+        return;
+      }
+      _importStatus = "Saving audio…";
+      _notify();
+      final result = await _edit(StudioChange(edits, audio: audio));
+      if (result != null) {
+        if (first != null && !_closed) select(SelectedClip(first));
+        final message = audio.length == 1
+            ? "Audio ready"
+            : "${audio.length} files ready";
+        _say(
+          skipped.isEmpty ? message : "$message. Skipped ${skipped.join(", ")}",
+        );
+      }
+    } on Object catch (e) {
+      _error = "Could not import audio. $e";
+    } finally {
+      _importDone!.complete();
+      _importDone = null;
+      _importStatus = null;
+      _notify();
+    }
+  }
+
+  Iterable<RowEdit> _keepTiming(StudioClip clip) sync* {
+    if (!clip.track.holdsStage) return;
+    for (final stage in timeline.stages) {
+      if (stage.key == clip.key && stage.holdFrom == StudioSource.voice) {
+        yield holdEdit(stage.key, stage.hold ?? stage.length);
+        return;
+      }
+    }
+  }
+
+  /// Moves a clip without changing its audible bounds or its followers.
+  void moveTo(PlacedClip p, ClipTrack track, {Duration? offset}) {
+    final clip = p.clip;
+    if (clip.track == ClipTrack.pick || track.onePerKey) return;
+    if (track == clip.track && offset == null) return;
+    final moved = clip.copyWith(
+      track: track,
+      id: clip.track.onePerKey ? _newId() : clip.id,
+      offset: offset == null ? null : StudioController._rounded(offset),
+      cutIn: () => clip.track.trimmed == track.trimmed
+          ? clip.cutIn
+          : clip.fromIn(p.sound),
+      cutOut: () => clip.track.trimmed == track.trimmed
+          ? clip.cutOut
+          : clip.toIn(p.sound),
+    );
+    if (moved.id == clip.id) {
+      setClip(moved);
+      return;
+    }
+    _replaceRole(clip, moved);
+  }
+
+  /// The free stage under the beginning of a continuous recording.
+  TimelineStage? get takeStage {
+    final p = placement;
+    if (p == null ||
+        p.clip.track != ClipTrack.narration ||
+        p.start.isNegative ||
+        p.start >= timeline.length) {
+      return null;
+    }
+    final stage = timeline.at(p.start)?.stage;
+    if (stage == null || stage.key.isEmpty || voiceOf(stage.key) != null) {
+      return null;
+    }
+    return stage;
+  }
+
+  /// Converts a recording only on request, leaving an existing take intact.
+  void useAsTake() {
+    final stage = takeStage;
+    if (stage == null || recording) return;
+    final p = placement!;
+    _replaceRole(
+      p.clip,
+      p.clip.copyWith(
+        track: ClipTrack.voice,
+        key: stage.key,
+        offset: StudioController._rounded(p.start - stage.start),
+      ),
+    );
+  }
+
+  void _replaceRole(StudioClip clip, StudioClip moved) {
+    select(SelectedClip(moved.id));
+    unawaited(
+      _edit(
+        StudioChange([
+          ..._keepTiming(clip),
+          RowEdit.clip(clip.id, null),
+          RowEdit.clip(moved.id, moved),
+          for (final child in layer.clips)
+            if (child.parentId == clip.id)
+              RowEdit.clipFields(
+                child.copyWith(key: StudioClip.attachedTo(moved.id)),
+                {ClipField.key},
+              ),
+        ]),
+      ),
+    );
+  }
+
+  /// Extends only the last stage, leaving every existing cue in place.
+  void extendToAudio() {
+    final last = timeline.stages.lastOrNull;
+    if (last == null || last.key.isEmpty) return;
+    final end = audioEnd;
+    if (end <= timeline.length) return;
+    final frames = (end.inMicroseconds * Animator.framesPerSecond / 1000000)
+        .ceil();
+    setHold(last.key, Animator.timeOf(frames) - last.start);
+  }
+
+  /// Last audible placement, including recordings past the final stage.
+  Duration get audioEnd => timeline.clips.fold(
+    Duration.zero,
+    (end, p) => !p.clip.muted && p.end > end ? p.end : end,
+  );
+
+  /// Whether a cut leaves audio on both sides of the playhead.
+  bool get canSplit {
+    final p = placement;
+    if (p == null || p.kind != null || recording) return false;
+    final delta = StudioController._rounded(playhead - p.start);
+    return delta >= 1.ms && delta < p.end - p.start;
+  }
+
+  /// Cuts only on request, keeping both pieces on their original source.
+  void split() {
+    if (!canSplit) return;
+    final p = placement!;
+    final delta = StudioController._rounded(playhead - p.start);
+    _divide(p, delta, delta);
+  }
+
+  /// True when a time selection cuts into this clip.
+  bool get canLift {
+    final p = placement;
+    final r = range;
+    return p != null &&
+        p.kind == null &&
+        r != null &&
+        waveform == null &&
+        !recording &&
+        r.end > p.start &&
+        r.start < p.end;
+  }
+
+  /// Removes only the selected audio from this clip. The other tracks,
+  /// the presentation and the source recording stay where they were.
+  void lift() {
+    if (!canLift) return;
+    final p = placement!;
+    final r = range!;
+    final from = StudioController._rounded(r.start - p.start);
+    final to = StudioController._rounded(r.end - p.start);
+    final visible = p.end - p.start;
+    if (to <= Duration.zero || from >= visible || from == to) return;
+    clearRange();
+    if (from <= Duration.zero && to >= visible) {
+      removePlacement();
+    } else if (from <= Duration.zero || to >= visible) {
+      final trim = from <= Duration.zero
+          ? sourceEdit(p, to, ClipField.cutIn)
+          : sourceEdit(p, from - p.played, ClipField.cutOut);
+      unawaited(
+        _edit(
+          StudioChange([..._keepTiming(p.clip), ..._withFollowers(trim).edits]),
+        ),
+      );
+    } else {
+      _divide(p, from, to);
+    }
+  }
+
+  void _divide(PlacedClip p, Duration leftEnd, Duration rightStart) {
+    final clip = p.clip;
+    final right = clip.copyWith(
+      id: _newId(),
+      track: clip.track == ClipTrack.voice ? ClipTrack.narration : clip.track,
+      offset: clip.offset + rightStart,
+      cutIn: () => p.from + rightStart,
+    );
+    final left = clip.copyWith(cutOut: () => p.from + leftEnd);
+    final edits = [
+      ..._keepTiming(clip),
+      RowEdit.clipFields(left, {ClipField.cutOut}),
+      RowEdit.clip(right.id, right),
+      for (final child in layer.clips)
+        if (child.parentId == clip.id && child.offset >= rightStart)
+          RowEdit.clipFields(
+            child.copyWith(
+              key: StudioClip.attachedTo(right.id),
+              offset: child.offset - rightStart,
+            ),
+            {ClipField.key, ClipField.offset},
+          ),
+    ];
+    _selected = SelectedClip(right.id);
+    _occurrence = p.key;
+    unawaited(_edit(StudioChange(edits)));
+  }
+
+  /// Duplicates just the selected clip, immediately after its audible end.
+  void duplicate() {
+    final p = placement;
+    if (p == null || p.kind != null || recording) return;
+    final copy = p.clip.copyWith(
+      id: _newId(),
+      track: p.clip.track == ClipTrack.voice
+          ? ClipTrack.narration
+          : p.clip.track,
+      offset: StudioController._rounded(p.end - p.at),
+    );
+    select(SelectedClip(copy.id));
+    _occurrence = p.key;
+    unawaited(_edit(StudioChange([RowEdit.clip(copy.id, copy)])));
+  }
+
+  /// Removes a placement. Children keep their timing relative to its anchor.
+  void removePlacement() {
+    final clip = placement?.clip;
+    if (clip == null || clip.track == ClipTrack.pick || recording) return;
+    select(null);
+    unawaited(_edit(StudioChange.removeClips(layer.clips, {clip.id})));
+  }
+}

@@ -1,0 +1,1114 @@
+import "package:flutter/foundation.dart";
+import "package:flutter/services.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_freesound.dart";
+
+const _panel = Color(0xFF191C23);
+const _line = Color(0xFF32353F);
+const _soft = Color(0xFFAAB1C1);
+const _iris = Color(0xFFC4B8FF);
+const _field = Color(0xFF262A33);
+const _button = Color(0xFF2C303A);
+const _on = Color(0xFF37324D);
+const _chosen = Color(0xFF323047);
+const _used = Color(0xFF67D6B7);
+const _menuShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(6)),
+  side: BorderSide(color: _line),
+);
+
+/// The tracks the browser groups the talk's audio by, in the order of the
+/// timeline. A pick is left out: it plays a sound of the library.
+const browserTracks = [
+  ClipTrack.narration,
+  ClipTrack.voice,
+  ClipTrack.sound,
+  ClipTrack.music,
+];
+
+/// The tracks a sound of the browser can be added to at the playhead. A
+/// track with one clip per key, such as a stage's voice take, is left out:
+/// its clip belongs to its stage, not to a time.
+final insertTracks = [
+  for (final track in browserTracks)
+    if (!track.onePerKey) track,
+];
+
+/// How the browser names and draws a track.
+extension BrowserTrack on ClipTrack {
+  /// The track's name in the browser.
+  String get label => switch (this) {
+    ClipTrack.narration => "Narration",
+    ClipTrack.voice => "Voice",
+    ClipTrack.sound => "Sounds",
+    ClipTrack.pick => "Picks",
+    ClipTrack.music => "Music",
+  };
+
+  /// The track's color, as its lane on the timeline has it.
+  Color get tint => switch (this) {
+    ClipTrack.narration || ClipTrack.voice => const Color(0xFF75DFCA),
+    ClipTrack.sound || ClipTrack.pick => const Color(0xFFF5BE83),
+    ClipTrack.music => const Color(0xFF98B8FF),
+  };
+
+  /// The track's icon.
+  IconData get icon => switch (this) {
+    ClipTrack.narration => Icons.record_voice_over_rounded,
+    ClipTrack.voice => Icons.mic_rounded,
+    ClipTrack.sound || ClipTrack.pick => Icons.graphic_eq_rounded,
+    ClipTrack.music => Icons.music_note_rounded,
+  };
+}
+
+/// How the browser writes the length of a sound.
+extension BrowserLength on Duration {
+  /// This length in the shortest unit that reads: `200ms`, `1.5s`, `1:05`.
+  String get browserLabel {
+    if (this < 1.seconds) return "${inMilliseconds}ms";
+    if (this < 1.minutes) {
+      final tenths = (inMilliseconds / 100).round();
+      return tenths % 10 == 0 ? "${tenths ~/ 10}s" : "${tenths / 10}s";
+    }
+    final seconds = inSeconds % 60;
+    return "$inMinutes:${seconds.toString().padLeft(2, "0")}";
+  }
+}
+
+enum _Source {
+  talk("Talk"),
+  library("Library");
+
+  const _Source(this.label);
+
+  final String label;
+}
+
+class _Group {
+  const _Group(this.source, this.title, this.track, this.sounds);
+
+  final _Source source;
+  final String title;
+
+  /// The track its sounds play on, or null for sounds that play nowhere.
+  final ClipTrack? track;
+  final List<StudioSound> sounds;
+
+  String get id => "${source.name}:$title";
+}
+
+/// One row of the list: a sound in a group. The same sound in another
+/// group, such as a talk's sound the library holds too, is another row.
+typedef _Entry = ({_Group group, StudioSound sound});
+
+extension on _Entry {
+  String get id => "${group.id}:${sound.hash}";
+}
+
+extension on ClipTrack {
+  ClipTrack get orNarration => onePerKey ? ClipTrack.narration : this;
+}
+
+extension on Iterable<StudioSound> {
+  List<StudioSound> get byName => [...this]
+    ..sort((a, b) {
+      final names = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return names != 0 ? names : a.hash.compareTo(b.hash);
+    });
+}
+
+/// The studio's audio browser: the talk's audio and the folder's sound
+/// library in groups that fold, with a search over both. It is made for a
+/// panel 240 to 320 wide and fills the size it is given.
+///
+/// A click chooses a sound, which says nothing to the inspector: what is
+/// chosen here is the browser's own. The play button of a sound auditions
+/// it, or stops it ([StudioEditing.audition]). A sound goes to the
+/// timeline by a drag, as a [Draggable] whose data is its [StudioSound]
+/// for the timeline to accept, or at the playhead
+/// ([StudioEditing.insert]): on the track of the button below the list,
+/// which its menu changes, or on a track of the menu a secondary click
+/// opens. The Library tab can also search Freesound for CC0 sounds, only
+/// when asked to ([showFreesound]). Once a sound is placed the keys are the studio's again: the
+/// focus goes to the [Focus] around the browser.
+///
+/// It draws again only when the studio's audio, clips or audition change,
+/// not while the playhead moves.
+///
+/// | Key | Action |
+/// | --- | --- |
+/// | Up, Down | Choose the sound above or below |
+/// | Enter | Add the chosen sound at the playhead |
+/// | Down, Enter in the search | Move to the list |
+/// | Escape in the search | Clear the search, then leave it |
+class StudioBrowser extends StatefulWidget {
+  /// Creates the browser of [studio]; [onImport] asks for audio files to
+  /// add to the talk.
+  const StudioBrowser({
+    required this.studio,
+    required this.onImport,
+    this.freesound = platformFreesound,
+    super.key,
+  });
+
+  /// The studio whose audio it shows.
+  final StudioController studio;
+
+  /// Asks for audio files to add to the talk.
+  final VoidCallback onImport;
+
+  /// What the Library tab's Freesound search runs over, or null to offer
+  /// none, as on the web. Nothing is asked of it until the presenter opens
+  /// the search.
+  final FreesoundTransport? freesound;
+
+  @override
+  State<StudioBrowser> createState() => _StudioBrowserState();
+}
+
+class _StudioBrowserState extends State<StudioBrowser> {
+  final _query = TextEditingController();
+  final _searchFocus = FocusNode(debugLabel: "studio browser search");
+  final _listFocus = FocusNode(debugLabel: "studio browser list");
+  final _chosenRow = GlobalKey(debugLabel: "studio browser chosen");
+  final _folded = <String>{};
+  _Source _source = _Source.talk;
+  String? _chosenId;
+  ClipTrack? _track;
+
+  late StudioLayer _layer;
+  late List<StudioSound> _assets;
+  String? _auditioning;
+  late Map<String, ClipTrack> _playedOn;
+  late Map<_Source, List<_Group>> _all;
+  Widget? _tree;
+
+  StudioController get _studio => widget.studio;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+    _studio.addListener(_onStudio);
+    _query.addListener(_redraw);
+    _listFocus.addListener(_redraw);
+  }
+
+  @override
+  void didUpdateWidget(StudioBrowser old) {
+    super.didUpdateWidget(old);
+    if (old.studio == widget.studio) return;
+    old.studio.removeListener(_onStudio);
+    widget.studio.addListener(_onStudio);
+    _read();
+    _tree = null;
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _tree = null;
+  }
+
+  @override
+  void dispose() {
+    _studio.removeListener(_onStudio);
+    _query.dispose();
+    _searchFocus.dispose();
+    _listFocus.dispose();
+    super.dispose();
+  }
+
+  void _redraw([VoidCallback? change]) => setState(() {
+    change?.call();
+    _tree = null;
+  });
+
+  void _onStudio() {
+    final auditioning = _studio.auditioning?.hash;
+    final same =
+        identical(_studio.layer, _layer) && listEquals(_studio.assets, _assets);
+    if (same && auditioning == _auditioning) return;
+    _redraw(same ? () => _auditioning = auditioning : _read);
+  }
+
+  void _read() {
+    _layer = _studio.layer;
+    _assets = _studio.assets;
+    _auditioning = _studio.auditioning?.hash;
+    _playedOn = {};
+    for (final track in browserTracks) {
+      for (final clip in _layer.clips) {
+        final hash = clip.sound.hash;
+        if (clip.track != track || hash == null) continue;
+        _playedOn.putIfAbsent(hash, () => track);
+      }
+    }
+    final library = _layer.library;
+    final grouped = {
+      for (final group in library.groups.values)
+        for (final sound in group) sound.hash,
+    };
+    final groups = [
+      for (final track in browserTracks)
+        _Group(
+          _Source.talk,
+          track.label,
+          track,
+          _assets.where((sound) => _playedOn[sound.hash] == track).byName,
+        ),
+      _Group(
+        _Source.talk,
+        "Unused",
+        null,
+        _assets.where((sound) => !_playedOn.containsKey(sound.hash)).byName,
+      ),
+      for (final name in library.groups.keys.toList()..sort())
+        _Group(
+          _Source.library,
+          name,
+          ClipTrack.sound,
+          library.groupOf(name).byName,
+        ),
+      _Group(
+        _Source.library,
+        "Ungrouped",
+        ClipTrack.sound,
+        library.sounds.values
+            .where((sound) => !grouped.contains(sound.hash))
+            .byName,
+      ),
+    ];
+    _all = {
+      for (final source in _Source.values)
+        source: [
+          for (final group in groups)
+            if (group.source == source && group.sounds.isNotEmpty) group,
+        ],
+    };
+  }
+
+  String get _search => _query.text.trim().toLowerCase();
+
+  /// The groups the list shows: those of the tab, or with a search those
+  /// of every source that hold a match.
+  List<_Group> get _groups {
+    final search = _search;
+    if (search.isEmpty) return _all[_source]!;
+    return [
+      for (final group in _all.values.expand((groups) => groups))
+        if (group.sounds
+                .where((sound) => sound.name.toLowerCase().contains(search))
+                .toList()
+            case final found when found.isNotEmpty)
+          _Group(group.source, group.title, group.track, found),
+    ];
+  }
+
+  bool _open(_Group group) => _search.isNotEmpty || !_folded.contains(group.id);
+
+  List<_Entry> _listed(List<_Group> groups) => [
+    for (final group in groups)
+      if (_open(group))
+        for (final sound in group.sounds) (group: group, sound: sound),
+  ];
+
+  _Entry? _chosenOf(List<_Group> groups) {
+    for (final entry in _listed(groups)) {
+      if (entry.id == _chosenId) return entry;
+    }
+    return null;
+  }
+
+  ClipTrack _trackOf(_Entry entry) =>
+      _track ??
+      (_playedOn[entry.sound.hash] ?? entry.group.track ?? ClipTrack.sound)
+          .orNarration;
+
+  void _mark(_Entry entry) {
+    if (_chosenId == entry.id) return;
+    _redraw(() {
+      _chosenId = entry.id;
+      _track = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _chosenRow.currentContext;
+      if (row == null) return;
+      Scrollable.ensureVisible(row, alignmentPolicy: .keepVisibleAtEnd);
+      Scrollable.ensureVisible(row, alignmentPolicy: .keepVisibleAtStart);
+    });
+  }
+
+  void _choose(_Entry entry) {
+    _listFocus.requestFocus();
+    _mark(entry);
+  }
+
+  /// Opens the Freesound search and shows what it saved in the talk's
+  /// audio, chosen and placed nowhere.
+  Future<void> _find(Freesound freesound) async {
+    final saved = await showFreesound(
+      context,
+      freesound: freesound,
+      onSave: _studio.addSource,
+      player: switch (_studio.session.previewFile) {
+        null => null,
+        final preview => (
+          play: (path, length) {
+            if (_studio.playing) _studio.togglePlay();
+            _studio.stopPreview();
+            return preview(path, length);
+          },
+          stop: _studio.session.audio.stop,
+        ),
+      },
+    );
+    if (!mounted || saved == null) return;
+    _query.clear();
+    _read();
+    final group = _all[_Source.talk]!
+        .where((group) => group.sounds.any((s) => s.hash == saved.hash))
+        .firstOrNull;
+    _redraw(() {
+      _source = _Source.talk;
+      _folded.remove(group?.id);
+    });
+    if (group != null) _choose((group: group, sound: saved));
+  }
+
+  void _step(int by) {
+    final listed = _listed(_groups);
+    if (listed.isEmpty) return;
+    final at = listed.indexWhere((entry) => entry.id == _chosenId);
+    final next = at < 0 ? (by > 0 ? 0 : listed.length - 1) : at + by;
+    _choose(listed[next.clamp(0, listed.length - 1)]);
+  }
+
+  void _toList() {
+    final groups = _groups;
+    final entry = _chosenOf(groups) ?? _listed(groups).firstOrNull;
+    if (entry != null) _choose(entry);
+  }
+
+  /// Gives the keys back to what is around the browser, the studio.
+  void _toStudio() {
+    final around = Focus.maybeOf(context, createDependency: false);
+    if (around != null) return around.requestFocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  void _insert(_Entry entry, ClipTrack track) {
+    _studio.insert(entry.sound, track, _studio.playhead);
+    _toStudio();
+  }
+
+  KeyEventResult _onListKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowUp:
+        _step(-1);
+      case LogicalKeyboardKey.arrowDown:
+        _step(1);
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        final entry = _chosenOf(_groups);
+        if (entry != null && event is KeyDownEvent) {
+          _insert(entry, _trackOf(entry));
+        }
+      case LogicalKeyboardKey.backspace || LogicalKeyboardKey.delete:
+        break;
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  KeyEventResult _onSearchKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.escape:
+        _query.text.isEmpty ? _toStudio() : _query.clear();
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowDown:
+        _toList();
+        return KeyEventResult.handled;
+    }
+    final keys = HardwareKeyboard.instance;
+    final shortcut = keys.isControlPressed || keys.isMetaPressed;
+    final edits =
+        event.character != null ||
+        event.logicalKey == LogicalKeyboardKey.backspace ||
+        event.logicalKey == LogicalKeyboardKey.delete;
+    return edits && !shortcut
+        ? KeyEventResult.skipRemainingHandlers
+        : KeyEventResult.ignored;
+  }
+
+  Future<void> _menu(_Entry entry, Offset at) async {
+    _choose(entry);
+    final picked = await showMenu<({ClipTrack? track})>(
+      context: context,
+      color: _field,
+      shape: _menuShape,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        PopupMenuItem(
+          key: const ValueKey("browser:menu:audition"),
+          value: (track: null),
+          child: _MenuLine(
+            icon: _auditioning == entry.sound.hash
+                ? Icons.stop_rounded
+                : Icons.play_arrow_rounded,
+            color: _iris,
+            label: _auditioning == entry.sound.hash ? "Stop" : "Audition",
+          ),
+        ),
+        const PopupMenuDivider(color: _line),
+        for (final track in insertTracks)
+          PopupMenuItem(
+            key: ValueKey("browser:menu:${track.name}"),
+            value: (track: track),
+            child: _MenuLine(
+              icon: track.icon,
+              color: track.tint,
+              label: "Add to ${track.label} at playhead",
+            ),
+          ),
+      ],
+    );
+    if (!mounted || picked == null) return;
+    final track = picked.track;
+    if (track == null) return _studio.audition(entry.sound);
+    _insert(entry, track);
+  }
+
+  @override
+  Widget build(BuildContext context) => _tree ??= _draw();
+
+  Widget _draw() {
+    final groups = _groups;
+    final chosen = _chosenOf(groups);
+    final searching = _search.isNotEmpty;
+    final transport = widget.freesound;
+    final read = _studio.session.readAudio;
+    return Material(
+      key: const ValueKey("browser"),
+      color: _panel,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                for (final source in _Source.values)
+                  Expanded(
+                    child: _Tab(
+                      key: ValueKey("browser:tab:${source.name}"),
+                      label: source.label,
+                      on: !searching && source == _source,
+                      onTap: () {
+                        _query.clear();
+                        _redraw(() => _source = source);
+                      },
+                    ),
+                  ),
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: "Import audio into the talk",
+                  child: _IconAction(
+                    key: const ValueKey("browser:import"),
+                    icon: Icons.add_rounded,
+                    color: _soft,
+                    size: 16,
+                    onTap: () => widget.onImport(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _onSearchKey,
+              child: TextField(
+                key: const ValueKey("browser:search"),
+                controller: _query,
+                focusNode: _searchFocus,
+                style: 12.0.chrome(),
+                cursorColor: _iris,
+                onSubmitted: (_) => _toList(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: _field,
+                  hintText: "Search audio",
+                  hintStyle: 12.0.chrome(color: _soft),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 16,
+                    color: _soft,
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 30,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(5),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Focus(
+                focusNode: _listFocus,
+                onKeyEvent: _onListKey,
+                child: groups.isEmpty
+                    ? _Empty(
+                        message: searching
+                            ? "No matches"
+                            : switch (_source) {
+                                _Source.talk => "This talk has no audio yet",
+                                _Source.library =>
+                                  "This folder has no sound library",
+                              },
+                        onImport: searching || _source == _Source.library
+                            ? null
+                            : () => widget.onImport(),
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (index, group) in groups.indexed)
+                              _GroupView(
+                                key: ValueKey("browser:group:${group.id}"),
+                                title: searching
+                                    ? "${group.source.label} · ${group.title}"
+                                    : group.title,
+                                count: group.sounds.length,
+                                open: _open(group),
+                                first: index == 0,
+                                onToggle: searching
+                                    ? null
+                                    : () => _redraw(() {
+                                        if (!_folded.remove(group.id)) {
+                                          _folded.add(group.id);
+                                        }
+                                      }),
+                                children: [
+                                  for (final sound in group.sounds)
+                                    _row((group: group, sound: sound)),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+            ),
+            if (!searching &&
+                _source == _Source.library &&
+                transport != null &&
+                read != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: InkWell(
+                  key: const ValueKey("browser:freesound"),
+                  borderRadius: BorderRadius.circular(4),
+                  canRequestFocus: false,
+                  onTap: () => _find(Freesound(transport, read)),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(3, 8, 3, 2),
+                    child: Text(
+                      "Find sounds on Freesound…",
+                      style: 12.0.chrome(color: _soft),
+                    ),
+                  ),
+                ),
+              ),
+            if (chosen != null) ...[
+              const SizedBox(height: 10),
+              _InsertBar(
+                track: _trackOf(chosen),
+                onInsert: () => _insert(chosen, _trackOf(chosen)),
+                onTrack: (track) => _redraw(() => _track = track),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(_Entry entry) {
+    final sound = entry.sound;
+    final chosen = entry.id == _chosenId;
+    return _SoundRow(
+      key: ValueKey("browser:sound:${sound.hash}"),
+      rowKey: chosen ? _chosenRow : null,
+      sound: sound,
+      chosen: chosen,
+      focused: _listFocus.hasFocus,
+      playedOn: _playedOn[sound.hash],
+      auditioning: _auditioning == sound.hash,
+      onChoose: () => _choose(entry),
+      onDragStarted: () => _mark(entry),
+      onDropped: _toStudio,
+      onAudition: () => _studio.audition(sound),
+      onMenu: (at) => _menu(entry, at),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({
+    required this.label,
+    required this.on,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: on,
+      child: Material(
+        color: on ? _on : Colors.transparent,
+        borderRadius: BorderRadius.circular(5),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(5),
+          canRequestFocus: false,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: 12.0.chrome(color: on ? _iris : _soft),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IconAction extends StatelessWidget {
+  const _IconAction({
+    required this.icon,
+    required this.color,
+    required this.onTap,
+    required this.size,
+    super.key,
+  });
+
+  final IconData icon;
+  final Color color;
+  final double size;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(5),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(5),
+        canRequestFocus: false,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: Icon(icon, size: size, color: color),
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupView extends StatelessWidget {
+  const _GroupView({
+    required this.title,
+    required this.count,
+    required this.open,
+    required this.first,
+    required this.onToggle,
+    required this.children,
+    super.key,
+  });
+
+  final String title;
+  final int count;
+  final bool open;
+  final bool first;
+  final VoidCallback? onToggle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: first ? null : const Border(top: BorderSide(color: _line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: open,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              canRequestFocus: false,
+              onTap: onToggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+                child: Row(
+                  children: [
+                    AnimatedRotation(
+                      turns: open ? 0.25 : 0,
+                      duration: 120.ms,
+                      child: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 14,
+                        color: _soft,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: 12.0.chrome(
+                          weight: 550,
+                          color: open ? const Color(0xFFD2D7E3) : _soft,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      "$count",
+                      style: 11.0.chrome(color: const Color(0xFF969EB0)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (open) ...children,
+          if (open) const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _SoundRow extends StatelessWidget {
+  const _SoundRow({
+    required this.sound,
+    required this.chosen,
+    required this.focused,
+    required this.playedOn,
+    required this.auditioning,
+    required this.onChoose,
+    required this.onDragStarted,
+    required this.onDropped,
+    required this.onAudition,
+    required this.onMenu,
+    required this.rowKey,
+    super.key,
+  });
+
+  final StudioSound sound;
+  final bool chosen;
+  final bool focused;
+  final ClipTrack? playedOn;
+  final bool auditioning;
+  final VoidCallback onChoose;
+  final VoidCallback onDragStarted;
+  final VoidCallback onDropped;
+  final VoidCallback onAudition;
+  final ValueChanged<Offset> onMenu;
+  final GlobalKey? rowKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = playedOn;
+    return Draggable<StudioSound>(
+      data: sound,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      onDragStarted: onDragStarted,
+      onDragCompleted: onDropped,
+      feedback: _DragChip(sound: sound, track: track ?? ClipTrack.sound),
+      child: Semantics(
+        key: rowKey,
+        button: true,
+        selected: chosen,
+        label: "${sound.name}, ${sound.length.browserLabel}",
+        child: GestureDetector(
+          onSecondaryTapUp: (details) => onMenu(details.globalPosition),
+          child: Material(
+            color: chosen ? _chosen : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+              side: chosen && focused
+                  ? const BorderSide(color: _iris)
+                  : BorderSide.none,
+            ),
+            child: InkWell(
+              customBorder: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(4),
+              ),
+              canRequestFocus: false,
+              mouseCursor: SystemMouseCursors.grab,
+              onTap: onChoose,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: auditioning
+                          ? "Stop ${sound.name}"
+                          : "Audition ${sound.name}",
+                      waitDuration: 600.ms,
+                      child: _IconAction(
+                        key: ValueKey("browser:audition:${sound.hash}"),
+                        icon: auditioning
+                            ? Icons.stop_rounded
+                            : Icons.play_arrow_rounded,
+                        color: _iris,
+                        size: 14,
+                        onTap: onAudition,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        sound.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: 12.0.chrome(),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      sound.length.browserLabel,
+                      style: 11.0.chrome(color: _soft),
+                    ),
+                    const SizedBox(width: 5),
+                    if (track == null)
+                      const SizedBox(width: 4)
+                    else
+                      Tooltip(
+                        key: ValueKey("browser:used:${sound.hash}"),
+                        message: "On the ${track.label} track",
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _used,
+                          ),
+                          child: SizedBox.square(dimension: 4),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DragChip extends StatelessWidget {
+  const _DragChip({required this.sound, required this.track});
+
+  final StudioSound sound;
+  final ClipTrack track;
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.translate(
+      offset: const Offset(8, 8),
+      child: Material(
+        color: _chosen,
+        elevation: 6,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: const BorderSide(color: _iris),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(track.icon, size: 14, color: track.tint),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  sound.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: 12.0.chrome(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(sound.length.browserLabel, style: 11.0.chrome(color: _soft)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuLine extends StatelessWidget {
+  const _MenuLine({
+    required this.icon,
+    required this.color,
+    required this.label,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Text(label, style: 13.0.chrome()),
+      ],
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.message, required this.onImport});
+
+  final String message;
+  final VoidCallback? onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: const ValueKey("browser:empty"),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(message, style: 12.0.chrome(color: _soft)),
+        if (onImport != null) ...[
+          const SizedBox(height: 8),
+          Material(
+            color: _button,
+            borderRadius: BorderRadius.circular(5),
+            child: InkWell(
+              key: const ValueKey("browser:empty:import"),
+              borderRadius: BorderRadius.circular(5),
+              canRequestFocus: false,
+              onTap: onImport,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                child: Text("Import audio", style: 12.0.chrome(color: _iris)),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _InsertBar extends StatelessWidget {
+  const _InsertBar({
+    required this.track,
+    required this.onInsert,
+    required this.onTrack,
+  });
+
+  final ClipTrack track;
+  final VoidCallback onInsert;
+  final ValueChanged<ClipTrack> onTrack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: _button,
+      borderRadius: BorderRadius.circular(5),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              key: const ValueKey("browser:insert"),
+              canRequestFocus: false,
+              onTap: onInsert,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(track.icon, size: 14, color: track.tint),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        "Add to ${track.label} at playhead",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: 12.0.chrome(color: const Color(0xFFDCD7FF)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 1, height: 18, child: ColoredBox(color: _line)),
+          PopupMenuButton<ClipTrack>(
+            key: const ValueKey("browser:track"),
+            tooltip: "Choose the track",
+            padding: EdgeInsets.zero,
+            color: _field,
+            shape: _menuShape,
+            onSelected: onTrack,
+            itemBuilder: (_) => [
+              for (final option in insertTracks)
+                PopupMenuItem(
+                  key: ValueKey("browser:track:${option.name}"),
+                  value: option,
+                  child: _MenuLine(
+                    icon: option.icon,
+                    color: option.tint,
+                    label: option == track
+                        ? "${option.label} (now)"
+                        : option.label,
+                  ),
+                ),
+            ],
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 7, vertical: 8),
+              child: Icon(Icons.expand_more, size: 16, color: _soft),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

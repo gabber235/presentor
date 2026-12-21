@@ -585,14 +585,16 @@ Git LFS object id, and its file is `audio/<sha256>.<format>`. The same audio add
 one sound and one file, so audio never conflicts in git. Its row keeps a
 readable name (the name of the file it came from), its format, its length
 and where it sounds, without the silence at its edges, measured when it was
-added. A
-clip places a sound on a stage or a beat, one row of the `clips` table each
-(`StudioClip`): its track, `voice`, `sound` or `music`, its key, its sound,
+added. A clip places a sound on the timeline. Each row of the `clips` table
+(`StudioClip`) records its track (`voice`, `narration`, `sound`, `pick` or `music`), its key, its sound,
 an offset from the start of its key (negative to start before it, such as
 to land an impact on its frame), a cut (`in` and `out`, within the sound,
 for a pick within the library sound it plays) and a gain in dB. Many clips can play one sound.
 
-A voice is the one clip of its stage, keyed by it: a second voice on a stage
+A continuous recording uses `narration`. Its length leaves the stage holds
+alone. The Voice lane shows both continuous recordings and stage takes.
+
+A stage take (`voice`) is the one voice of its stage, keyed by it: a second voice on a stage
 replaces the first, and two branches that each voice one stage conflict on
 that voice. The voice leads: a stage holds until its voice ends (its offset
 and its cut length), unless the studio gives the stage a hold of its own,
@@ -627,6 +629,9 @@ fades out (`fadeAtMs`). A talk without clips films as before, without
 audio.
 
 ```sh
+presentor studio clip add starlink /time narration.mp3 track=narration id=main
+presentor studio clip add starlink /clip/main chime.wav track=sound id=ding offset=12s
+presentor studio clip add starlink /time score.mp3 track=music gain=-15dB
 presentor studio clip add starlink TcpSlide/drops drops.wav
                                           # the voice of a stage
 presentor studio clip add starlink BackOnThePlaneSlide/thanks chime.wav track=sound offset=-40ms
@@ -637,10 +642,12 @@ presentor studio sound prune starlink     # the sounds no clip plays, and their 
 ```
 
 `clip add` copies the file into the talk's own `audio` folder, named by its
-sha256 (audio the talk holds already is reused), measures it with ffprobe
-as a sound, and places it on a key: a voice under the stage's key,
-a sound or music clip under its `id=`, or the file's name. A voice goes on
-a stage, a sound or music clip on a stage, a beat or a mark: a beat cues
+sha256 (audio the talk holds already is reused), and measures its length
+and audible bounds. Short PCM WAV files use a local meter. Other inputs
+use ffmpeg and the decoded sample clock so encoder padding does not shift
+a cut. A stage take uses the stage key as its id. Other recordings use
+`id=` or a name made from the file name. Narration, effects and music can
+start on a stage, beat or mark. A beat cues
 each of its marks (`Launch/fall/drop@touch`) and its end, the reserved mark
 `end` (`Launch/fall/drop@end`), so a clip keyed by one plays at that moment
 and moves with it. An unknown key is refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
@@ -655,7 +662,7 @@ clips. Neither `clip set` nor `clip put` sets the sound of a pick, which
 only a pin does (`presentor studio pin` and `unpin`, below): a `clip put`
 of a pick keeps the sound of the row it replaces. Each writes all of its rows or none.
 
-For sound effects and music, `key=/time` makes the offset an absolute time
+For narration, sound effects and music, `key=/time` makes the offset an absolute time
 in the talk. Use `key=/clip/<id>` to follow the start of a voice, sound
 effect or music clip. For instance, `key=/clip/Launch/intro offset=200ms`
 plays 200 ms after the voice on Launch/intro starts. A negative offset
@@ -663,7 +670,7 @@ plays earlier. The CLI uses the offset you specify or keeps the existing
 offset. The inspector calculates an offset that keeps the current start.
 
 An effect follows every occurrence of its parent. Music starts only once.
-Chains can extend through a muted clip. A missing parent silences its
+Chains can extend through a muted clip. Removing a parent in Studio or the CLI moves children to its own anchor and preserves their start times. A missing parent after a merge silences its
 descendants until you restore it or choose another placement. The editor
 and CLI refuse circular links. If a merge creates one, `studio check`
 lists the unreachable clips. Voice takes stay on their stages. Automatic
@@ -775,55 +782,122 @@ The launcher has a studio for the video of a talk: press S while a talk is
 up in `presentor run` on a desktop, and again to leave it, presenting on
 from the stage at its playhead. The top bar holds the talk's name, panel
 buttons and a toast that names what another process changed, such as an
-agent's `presentor studio set`. The slide at the playhead sits on the left
-with an inspector of what is selected on the right, and the timeline runs
-below: a ruler and the tracks of the stages (the part a hold adds after the
+agent's `presentor studio set`. The slide at the playhead sits between the audio browser
+and the inspector. The timeline runs below it with a ruler and the tracks of the stages (the part a hold adds after the
 stage came to rest hatched), beats, voice (with its waveform), sounds and
 music (with its waveform and the fade where the next piece takes over). The timeline is a
 `StudioTimeline.filmed`, the one timeline `presentor studio show` prints
 and a film follows: stages without a hold are paced as the deck's
 `Autoplay` paces them, so every stage and clip is where the film puts it
 and where `show` says it is.
-Drag the divider beside the inspector or above the timeline to resize that
-panel. Double-click a divider to restore its default size. The two buttons
-at the right of the top bar hide and show the timeline and inspector.
+Drag a divider to resize a panel. Double click it to restore its default
+size. The top bar toggles the audio browser, timeline and inspector.
 Reopening a panel keeps its size and selection until you leave Studio.
 
 The playback controls above the tracks stay available when the timeline
 is collapsed. The clock runs continuously across every slide. Use the
 outer arrows to jump between stages and the inner arrows to step by frame.
 Click the ruler to seek or drag the red playhead to scrub with sound.
+Click the clock or press G to enter a time such as `02:13.480`, `4s` or
+`250ms`. With nothing selected, the inspector lists the stage, beat and
+audio at the playhead. Click a row to edit it. Select a stage to jump to
+either boundary or set its end at the playhead while listening to narration.
 
 Drag along the ruler in either direction to select an interval. Loop starts
 playing at its beginning and repeats it until you switch looping off.
 Range fits the selection to the window. Fit shows the entire talk.
 Scroll to pan, pinch to zoom, or hold Command or Control while scrolling
-to zoom around the pointer. The selection and zoom belong to this session
-and have no effect on a film.
+to zoom around the pointer. The selection and zoom belong to this session.
+Export uses the whole talk unless you choose Selection.
+
+Drop files on the audio browser to keep them in the talk, or on Voice,
+Sounds or Music to place them immediately. Several files dropped together
+play in sequence. A single take stays whole, including pauses. Drag a sound
+from Talk or Library onto a track, or use its menu to insert at the
+playhead. An explicit insert copies a library source into the talk.
+Automatic picks still follow the library. Reusing the same file costs one
+copy. Removing a clip leaves its source available. Click a source's play
+button to hear up to eight seconds without inserting it. The headphones in
+the inspector play the edited clip from the playhead, or from the clip's
+start if the playhead is outside it. Press Space to stop either preview.
+
+Library also offers an optional Freesound search. Set `FREESOUND_API_KEY`
+in the environment that starts the launcher. Only an explicit search sends
+the query to Freesound. Results are limited to CC0 sounds. Listen downloads
+an MP3 preview and Save adds that preview, its source, license and author to
+the talk. Freesound's API terms apply separately from the sound license.
+Check those terms for commercial use. Local editing and export need no key.
+
+Click a Voice, Sounds or Music label to mute that lane in the preview.
+Option or Alt click to solo it. Repeat to restore the previous mix, or
+right click and choose Hear all tracks. These changes last for this session.
+Export starts with all tracks and offers the preview mix as a choice.
+Muting an individual clip in its menu is a saved edit and affects the film.
+
+Drag a clip up or down to change tracks. Moving a stage take to another
+track preserves the stage timing. To let a recording set the timing of a
+stage, select it on Voice and use the stage take action when that stage
+has no take. Use a clip's context menu to split, duplicate or mute it.
+A split keeps both pieces on the same source. Select a range on the ruler
+and press Delete to lift only that part of the selected clip. The gap stays
+in place and the other tracks keep their timing.
 
 | Key | Action |
 | --- | --- |
 | S | Open or close the studio |
 | Space | Play from the playhead, every clip at its placed time, or stop |
 | Left, Right | Pause and step back or forward one animation frame |
+| G | Go to a time |
+| I, O | Mark the start or end of a selection, including during playback |
+| Command or Control + I | Import audio into the talk |
+| Command or Control + B | Split the selected clip at the playhead |
+| Command or Control + D | Duplicate the selected clip |
+| Delete or Backspace | Lift a selected interval or remove the selected clip |
+| Home, End | Seek to the start or end |
 | N | Toggle snapping. Hold Option or Alt while dragging to bypass it |
 | Escape | Return from the waveform, clear the range, or deselect an item when there is no range |
 | Comma, Period | Nudge the selected stage's end, beat's end or clip by 10 ms |
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
 
-Drag an effect or music vertically to a stage start, beat boundary,
-mark or audio clip to change what it follows. Hold Shift to link within
-the same track. Placement in the inspector offers the same choices and
-Fixed time. Align sets the offset to zero. A horizontal drag changes
-only the offset. The magnet catches nearby cue times, clip edges and
+Hold Shift and drag a clip onto a stage start, beat boundary, mark or
+another audio clip to change what it follows. A chain of clips moves
+together. Placement in the inspector offers the same choices and Fixed
+time. Search longer lists by name or time. Changing the attachment keeps
+the current start time. Reset offset aligns the clip with its attachment.
+A horizontal drag changes only the offset. The magnet catches nearby cue times, clip edges and
 the playhead.
 
 Double click a voice, sound or music clip to replace the tracks with its
 waveform. Drag an edge to trim while keeping the remaining samples in
 sync, or drag inside to slip the audio under fixed edges. Space plays
 the selected clip. Escape returns to the previous talk position. The
-inspector and waveform share one undo history.
+inspector and waveform share one undo history. Use the zoom buttons to
+inspect a short passage at the playhead. The waveform ruler uses time
+within the original file, as do the clock and G. Comma and Period slip by
+10 ms in this view. Fit source reveals audio outside the cut.
+Click the gain value in the inspector to enter an exact number of dB.
+Press Enter to apply a typed time or gain, or Escape to discard it.
+
+Export renders locally with ffmpeg. Choose an MP4 for playback or a
+lossless MKV master. Advanced options include the slide theme and the
+Voice, Sounds and Music tracks. Turn all three off for silent video.
+If a recording continues beyond the talk, use Extend final stage in the
+inspector to include it. Export reports the frame count as it renders.
+A failed or cancelled Studio render leaves an existing movie in place.
+
+```sh
+presentor deck film launch --output launch.mp4
+presentor deck film launch --range 2s..12s --audio voice,sounds --output excerpt.mp4
+presentor deck film launch --audio none --output silent.mp4
+```
+
+The range uses the talk clock. A clip already playing at the start of the
+range continues from the corresponding point in its recording. The end
+is exclusive. Studio and the renderer use `StudioTimeline.filmFrames` to
+round the selection to output frames. A short selection always gets at
+least one frame. A full export keeps the last partial frame. Voice includes
+stage takes and continuous narration, and Sounds includes automatic picks.
 
 Dragging a stage edge, beat edge or clip previews the timing of the
 whole talk. Release to save it as one undoable change. Cancelling the

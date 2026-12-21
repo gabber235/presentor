@@ -5,6 +5,7 @@ import "dart:math";
 
 import "package:flutter/foundation.dart";
 import "package:flutter_soloud/flutter_soloud.dart";
+import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -15,7 +16,11 @@ import "package:record/record.dart";
 /// microphone. Only a launcher on a desktop, run from a talks folder, opens
 /// one; on any other platform, or without a writer, this gives null, so
 /// nothing writes.
-StudioSession Function()? studioSessionOf(StudioFile Function()? writer) {
+StudioSession Function()? studioSessionOf(
+  StudioFile Function()? writer, {
+  String? talkId,
+  String? workspacePath,
+}) {
   final desktop = switch (defaultTargetPlatform) {
     TargetPlatform.macOS ||
     TargetPlatform.linux ||
@@ -25,17 +30,59 @@ StudioSession Function()? studioSessionOf(StudioFile Function()? writer) {
   if (!desktop || writer == null) return null;
   return () {
     final file = writer();
+    final audio = SoloudStudioAudio(file.folders);
     return StudioSession(
+      talkId: talkId,
+      workspacePath: workspacePath,
+      readAudio: _readAudio,
       file: file,
-      audio: SoloudStudioAudio(file.folders),
+      audio: audio,
+      previewFile: audio.previewFile,
       recorder: MicrophoneRecorder(),
     );
   };
 }
 
-/// Plays the studio's clips with SoLoud: every clip of one play is
-/// started paused, delayed by its own number of samples and unpaused with
-/// the others as one group, so each starts on its exact sample.
+Future<StudioSound> _readAudio(String path) => Isolate.run(
+  () => File(path).measured(name: p.basenameWithoutExtension(path)),
+);
+
+Future<String> _pitched(AudioFolders folders, PlacedClip placed) =>
+    Isolate.run(() => folders.readyPathOf(placed));
+
+Future<String> _previewWav(String source, String destination) async {
+  final output = File(destination);
+  if (output.existsSync()) return destination;
+  await output.parent.create(recursive: true);
+  final folder = await output.parent.createTemp("decode_");
+  final wav = File(p.join(folder.path, "audio.wav"));
+  try {
+    final result = await Process.run("ffmpeg", [
+      "-nostdin",
+      "-loglevel",
+      "error",
+      "-i",
+      source,
+      "-map",
+      "0:a:0",
+      "-ar",
+      "48000",
+      "-c:a",
+      "pcm_s16le",
+      wav.path,
+    ]);
+    if (result.exitCode != 0) {
+      throw FormatException("Cannot decode ${p.basename(source)}");
+    }
+    if (!output.existsSync()) await wav.rename(destination);
+    return destination;
+  } finally {
+    await folder.delete(recursive: true);
+  }
+}
+
+/// Plays the first voices as a group and schedules later starts against
+/// the same SoLoud clock, keeping distant effects out of the voice pool.
 class SoloudStudioAudio implements StudioAudio {
   /// Plays the audio files in [folders], the talk's and the library's.
   SoloudStudioAudio(this.folders);
@@ -43,20 +90,53 @@ class SoloudStudioAudio implements StudioAudio {
   /// The folders of the talk and of the sound library.
   final AudioFolders folders;
 
+  final _decoding = <String, Future<String>>{};
+  final _streamed = <String>{};
+
+  Future<String> _source(PlacedClip placed) async {
+    final source = folders.sourceOf(placed);
+    final sound = placed.sound;
+    if (const {"wav", "mp3", "flac", "ogg"}.contains(sound.format)) {
+      return source;
+    }
+    final destination = p.join(
+      folders.talk,
+      "build",
+      "studio_preview",
+      "${sound.hash}.wav",
+    );
+    final pending = _decoding[source];
+    if (pending != null) return pending;
+    try {
+      return await (_decoding[source] = _previewWav(source, destination));
+    } finally {
+      unawaited(_decoding.remove(source));
+    }
+  }
+
+  Future<String> _prepare(PlacedClip placed) async {
+    final path = placed.cents == 0
+        ? await _source(placed)
+        : await _pitched(folders, placed);
+    if (placed.sound.length >= 1.minutes) _streamed.add(path);
+    return path;
+  }
+
   late final _sources = SoundLoads<AudioSource>(
     folders,
-    prepare: (placed) {
-      final folders = this.folders;
-      return Isolate.run(() => folders.readyPathOf(placed));
-    },
+    prepare: _prepare,
     load: (path) async {
       await _init();
-      return _soloud.loadFile(path);
+      return _soloud.loadFile(
+        path,
+        mode: _streamed.contains(path) ? LoadMode.disk : LoadMode.memory,
+      );
     },
     exists: (path) => File(path).existsSync(),
   );
   final _playing = <SoundHandle>[];
-  final _fades = <Timer>[];
+  Timer? _refill;
+  bool _disposed = false;
   Future<void>? _ready;
   int _generation = 0;
 
@@ -78,63 +158,158 @@ class SoloudStudioAudio implements StudioAudio {
     limiter.outputCeiling.value = StudioSound.peakCeiling;
   }
 
+  /// Auditions a temporary download without adding it to the source cache.
+  Future<void> previewFile(String path, Duration length) async {
+    final generation = ++_generation;
+    await _init();
+    if (generation != _generation) return;
+    _stopNow();
+    final source = await _soloud.loadFile(path, autoDispose: true);
+    if (generation != _generation) {
+      await _soloud.disposeSource(source);
+      return;
+    }
+    final handle = _soloud.play(source);
+    _playing.add(handle);
+    _soloud.scheduleStop(handle, length > 8.seconds ? 8.seconds : length);
+  }
+
   /// Plays [plays] together. Each voice plays at unity on both sides
   /// (`setPanAbsolute` 1, 1), as the film mixes a mono sound whole on both
   /// sides and a stereo one with its own sides: SoLoud's own pan would
   /// play a voice at the centre 3 dB quieter on each side.
   @override
   Future<List<StudioSound>> play(List<ClipMix> plays) async {
+    if (_disposed) return const [];
     final generation = ++_generation;
+    if (_soloud.isInitialized) _stopNow();
+    if (plays.isEmpty) return const [];
     await _init();
-    final sources = await Future.wait([
+    if (generation != _generation) return const [];
+    final loaded = await Future.wait([
       for (final play in plays) _sources.of(play.placed),
     ]);
-    final missing = {
-      for (final (index, play) in plays.indexed)
-        if (sources[index] == null) play.placed.sound,
-    }.toList();
-    if (generation != _generation) return missing;
-    _stopNow();
-    final rate = _soloud.sampleRate;
+    if (generation != _generation) return const [];
+    final missing = <StudioSound>{};
+    final sources = <ClipMix, AudioSource>{};
     for (final (index, play) in plays.indexed) {
-      final source = sources[index];
-      if (source == null) continue;
-      final fade = play.fade;
+      final source = loaded[index];
+      if (source == null) {
+        missing.add(play.placed.sound);
+      } else {
+        sources[play] = source;
+      }
+    }
+    final queue = StudioPlaybackQueue(sources.keys);
+    final capacity = queue.capacity;
+    if (capacity > 1023) {
+      throw StateError("Too many overlapping audio clips to preview.");
+    }
+    if (_soloud.getMaxActiveVoiceCount() < capacity) {
+      _soloud.setMaxActiveVoiceCount(capacity);
+    }
+    final rate = _soloud.sampleRate;
+    final first = <ClipMix, SoundHandle>{};
+    for (final play in queue.take(Duration.zero)) {
       final handle = _soloud.play(
-        source,
+        sources[play]!,
         paused: true,
-        volume: play.volume * (fade?.from ?? 1),
+        volume: play.volume * (play.fade?.from ?? 1),
       );
+      if (handle.id <= 0) {
+        missing.add(play.placed.sound);
+        continue;
+      }
+      _playing.add(handle);
       _soloud
         ..setPanAbsolute(handle, 1, 1)
         ..seek(handle, play.seek)
-        ..setDelaySamples(handle, play.delayIn(rate))
-        ..scheduleStop(handle, play.delay + play.plays);
-      _playing.add(handle);
-      if (fade != null) {
-        _fades.add(
-          Timer(play.delay + fade.after, () {
-            if (_soloud.getIsValidVoiceHandle(handle)) {
-              _soloud.fadeVolume(handle, 0, fade.length);
-            }
-          }),
-        );
-      }
+        ..setDelaySamples(handle, play.delayIn(rate));
+      first[play] = handle;
     }
-    if (_playing.isEmpty) return missing;
+    if (_playing.isEmpty) return missing.toList();
     final group = _soloud.createVoiceGroup();
+    _soloud.addVoicesToGroup(group, _playing);
+    final origin = _soloud.getEngineTime();
     _soloud
-      ..addVoicesToGroup(group, _playing)
       ..setPause(group, false)
       ..destroyVoiceGroup(group);
-    return missing;
+    for (final entry in first.entries) {
+      final start = origin + entry.key.delay;
+      _soloud.stopScheduled(entry.value, start + entry.key.plays);
+      _fade(entry.value, entry.key, start);
+    }
+
+    void refill() {
+      if (_disposed || generation != _generation || !_soloud.isInitialized) {
+        return;
+      }
+      final elapsed = _soloud.getEngineTime() - origin;
+      _playing.removeWhere((handle) => !_soloud.getIsValidVoiceHandle(handle));
+      for (final play in queue.take(elapsed)) {
+        try {
+          _schedule(sources[play]!, play, origin, elapsed);
+        } on Object catch (error) {
+          debugPrint(
+            "studio: cannot schedule ${play.placed.sound.name}: $error",
+          );
+        }
+      }
+      if (queue.refillAfter(elapsed) case final wait?) {
+        _refill = Timer(wait, refill);
+      }
+    }
+
+    if (queue.refillAfter(Duration.zero) case final wait?) {
+      _refill = Timer(wait, refill);
+    }
+    return missing.toList();
+  }
+
+  void _schedule(
+    AudioSource source,
+    ClipMix play,
+    Duration origin,
+    Duration elapsed,
+  ) {
+    final late = elapsed >= play.delay;
+    final start = origin + (late ? elapsed : play.delay);
+    final remaining = late ? play.resumeAfter(elapsed - play.delay) : play;
+    final volume = remaining.volume * (remaining.fade?.from ?? 1);
+    final handle = late
+        ? _soloud.play(source, paused: true, volume: volume)
+        : _soloud.playScheduled(
+            source,
+            start,
+            duration: remaining.plays,
+            volume: volume,
+          );
+    if (handle.id <= 0) throw StateError("No audio voice available");
+    try {
+      _soloud.setPanAbsolute(handle, 1, 1);
+      if (remaining.seek > Duration.zero) _soloud.seek(handle, remaining.seek);
+      _fade(handle, remaining, start);
+      if (late) {
+        _soloud
+          ..stopScheduled(handle, start + remaining.plays)
+          ..setPause(handle, false);
+      }
+      _playing.add(handle);
+    } on Object {
+      unawaited(_soloud.stop(handle));
+      rethrow;
+    }
+  }
+
+  void _fade(SoundHandle handle, ClipMix play, Duration start) {
+    if (play.fade case final fade?) {
+      _soloud.fadeScheduled(handle, start + fade.after, 0, fade.length);
+    }
   }
 
   void _stopNow() {
-    for (final timer in _fades) {
-      timer.cancel();
-    }
-    _fades.clear();
+    _refill?.cancel();
+    _refill = null;
     for (final handle in _playing) {
       if (!_soloud.getIsValidVoiceHandle(handle)) continue;
       unawaited(_soloud.stop(handle));
@@ -152,9 +327,9 @@ class SoloudStudioAudio implements StudioAudio {
   @override
   Future<List<double>?> peaks(PlacedClip placed, int count) async {
     final sound = placed.sound;
-    final path = folders.sourceOf(placed);
-    if (!File(path).existsSync()) return null;
+    if (!File(folders.sourceOf(placed)).existsSync()) return null;
     try {
+      final path = await _source(placed);
       await _init();
       final samples = await _soloud.readSamplesFromFile(
         path,
@@ -175,10 +350,12 @@ class SoloudStudioAudio implements StudioAudio {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
     await stop();
-    for (final source in _sources.loaded) {
-      unawaited(_soloud.disposeSource(source));
-    }
+    await _sources.drain();
+    await Future.wait([
+      for (final source in _sources.loaded) _soloud.disposeSource(source),
+    ]);
     _sources.clear();
   }
 }
