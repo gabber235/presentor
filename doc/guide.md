@@ -884,7 +884,9 @@ Click the gain value to enter an exact number of dB. The reset button
 beside it restores 0 dB. Use the scissors to split at the playhead.
 Press Enter to apply a typed time or gain, or Escape to discard it.
 
-Export renders locally with ffmpeg. Choose an MP4 for playback or a
+Export renders locally with ffmpeg. Wide windows show a still using the
+chosen theme, at the playhead for the full talk or the opening frame for a
+selection. Choose an MP4 for playback or a
 lossless MKV master. Advanced options include the slide theme and the
 Voice, Sounds and Music tracks. Turn all three off for silent video.
 If a recording continues beyond the talk, use Extend final stage in the

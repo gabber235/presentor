@@ -1402,6 +1402,45 @@ Future<void> main(List<String> args) async {
       );
     });
 
+    testWidgets("export keeps its actions in reach on short windows", (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final studio = fixture.controller;
+      await _openExportDialog(tester, studio: studio, runner: _FakeRunner());
+      final poster = find.byKey(const ValueKey("export_poster"));
+      expect(
+        poster,
+        findsOneWidget,
+        reason: "Wide windows should show the slide beside the settings",
+      );
+      await tester.tap(find.byKey(const ValueKey("export_advanced_toggle")));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(720, 440);
+      await tester.binding.setSurfaceSize(const Size(720, 440));
+      await tester.pumpAndSettle();
+      expect(
+        poster,
+        findsNothing,
+        reason: "Compact windows should reserve the space for controls",
+      );
+      expect(
+        find.byKey(const ValueKey("export_start")).hitTestable(),
+        findsOneWidget,
+        reason: "Expanding options should never scroll Export away",
+      );
+      await tester.tap(find.byKey(const ValueKey("export_cancel")));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey("studio_export_dialog")),
+        findsNothing,
+        reason: "Cancel should remain reachable without scrolling",
+      );
+    });
+
     testWidgets("warns only when included audio exceeds the full talk", (
       tester,
     ) async {
