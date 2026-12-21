@@ -164,6 +164,17 @@ class StudioTimeline {
         (keys[kind] ?? const {}).any((found) => ScriptKey.covers(key, found));
     bool hit(StudioKind kind, String key) =>
         kinds.keys.any((found) => ScriptKey.covers(key, found));
+    final rows = {for (final clip in studio.clips) clip.id: clip};
+    bool reachedClip(StudioClip clip) {
+      final root = clip.rootIn(rows);
+      return root != null &&
+          (root.key == StudioClip.fixed ||
+              root.track.reaches(
+                root.key,
+                root.track == ClipTrack.pick ? hit : reached,
+              ));
+    }
+
     return StudioTimeline._(
       play,
       List.unmodifiable(timelineSlides),
@@ -172,11 +183,7 @@ class StudioTimeline {
       studio.settings.unreachedIn(play),
       List.unmodifiable([
         for (final clip in studio.clips)
-          if (!clip.track.reaches(
-            clip.key,
-            clip.track == ClipTrack.pick ? hit : reached,
-          ))
-            clip,
+          if (!reachedClip(clip)) clip,
       ]),
       List.unmodifiable(
         studio.library.silentKindsOf([
@@ -291,6 +298,11 @@ class StudioTimeline {
           "stages": [for (final stage in slide.stages) stage._json],
         },
     ],
+    if (clips.any((c) => c.key == StudioClip.fixed))
+      "fixedClips": [
+        for (final c in clips)
+          if (c.key == StudioClip.fixed) _clipJson(c),
+      ],
     "unreached": unreached.toJson(),
     "unreachedClips": [
       for (final clip in unreachedClips)
@@ -321,6 +333,8 @@ class StudioTimeline {
       "${slide.index + 1}  ${slide.id}  at ${_seconds(slide.start)}",
       for (final stage in slide.stages) ...stage._lines,
     ],
+    for (final c in clips)
+      if (c.key == StudioClip.fixed) _clipLine(c),
     for (final line in unreached.describe()) "studio: $line",
     for (final clip in unreachedClips)
       if (clip.track == ClipTrack.pick)

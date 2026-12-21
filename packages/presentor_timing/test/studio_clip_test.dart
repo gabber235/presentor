@@ -42,6 +42,60 @@ StudioClip _tick(String id, String key, StudioSound sound) => StudioClip(
 );
 
 void main() {
+  test(
+    "attachments follow every occurrence through muted parents in any row order",
+    () {
+      final tone = _sound("hit");
+      final root = _voice("Talk/intro", offset: 100.ms);
+      final hit = _tick(
+        "hit",
+        StudioClip.attachedTo(root.id),
+        tone,
+      ).copyWith(offset: 200.ms, muted: true);
+      final echo = _tick(
+        "echo",
+        StudioClip.attachedTo(hit.id),
+        tone,
+      ).copyWith(offset: -50.ms);
+      final fixed = _tick(
+        "bed",
+        StudioClip.fixed,
+        tone,
+      ).copyWith(offset: 800.ms);
+      final clips = placeClips(
+        [(key: root.key, kind: StudioKind.stage, at: 1.seconds)],
+        [echo, hit, root, fixed],
+      );
+      expect(
+        clips.map((c) => c.start),
+        [800.ms, 1100.ms, 1250.ms],
+        reason:
+            "only the muted parent should be silent and its child should keep the signed offset",
+      );
+      expect(
+        clips.last.rootAt,
+        1.seconds,
+        reason: "partial films need the original stage clock",
+      );
+      final cycle = hit.copyWith(key: StudioClip.attachedTo(echo.id));
+      expect(
+        () => cycle.checkAttachment({hit.id: cycle, echo.id: echo}),
+        throwsFormatException,
+        reason: "an edit cannot make a cycle",
+      );
+      expect(
+        placeClips([], [echo, cycle, fixed]).single.clip,
+        fixed,
+        reason: "a cycle in merged rows must leave unrelated audio playable",
+      );
+      expect(
+        echo.rootIn({echo.id: echo}),
+        isNull,
+        reason: "a deleted parent leaves a detectable orphan",
+      );
+    },
+  );
+
   group("sounds apart from clips", () {
     test("one sound placed by two clips, measured once for both", () {
       final tick = _sound("tick", length: 600.ms, start: 100.ms, end: 400.ms);

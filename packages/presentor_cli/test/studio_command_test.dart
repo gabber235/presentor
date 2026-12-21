@@ -600,6 +600,51 @@ void main() {
       );
     });
 
+    test(
+      "fixed and attached sounds round trip and a circular edit is refused",
+      () async {
+        final take = tone("hit.wav", 300.ms);
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "/time",
+          take,
+          "track=sound",
+          "id=bell",
+          "offset=1s",
+        ]);
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "/clip/bell",
+          take,
+          "track=sound",
+          "id=echo",
+        ]);
+        expect(
+          clips().map((c) => c.key),
+          unorderedEquals(["/time", "/clip/bell"]),
+          reason: "the file should preserve both placements",
+        );
+        final before = clips();
+        final errors = await errorsOf([
+          "clip",
+          "set",
+          "intro",
+          "bell",
+          "key=/clip/echo",
+        ]);
+        expect(
+          errors,
+          contains("Cannot attach"),
+          reason: "a circular attachment should explain the refusal",
+        );
+        expect(clips(), before, reason: "a cycle should write nothing");
+      },
+    );
+
     test("clip set changing a track never loses or replaces a clip", () async {
       final take = tone("my take.wav", 300.ms);
       await studio(["clip", "add", "intro", "Launch/intro", take]);

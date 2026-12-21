@@ -213,6 +213,168 @@ class StudioController extends ChangeNotifier {
   }
 
   bool _recording = false;
+  bool _snapping = true;
+  Duration? _returnTime;
+  String? _occurrence;
+
+  /// Whether a drag can catch nearby cues and audio edges.
+  bool get snapping => _snapping;
+
+  /// Toggles magnetic placement for this session.
+  void toggleSnap() {
+    _snapping = !_snapping;
+    notifyListeners();
+  }
+
+  /// The instance being edited, including a particular round of a loop.
+  PlacedClip? get placement {
+    if (_selected case SelectedClip(:final id)) {
+      final matches = timeline.clips.where((p) => p.clip.id == id);
+      return matches.where((p) => p.key == _occurrence).firstOrNull ??
+          matches.firstOrNull;
+    }
+    return null;
+  }
+
+  /// Selects the visible occurrence before a move or a source edit.
+  void selectPlacement(PlacedClip placed) {
+    _occurrence = placed.key;
+    _selected = SelectedClip(placed.clip.id);
+    notifyListeners();
+  }
+
+  /// The clip filling the timeline panel.
+  PlacedClip? get waveform => _returnTime == null ? null : placement;
+
+  /// Edits the source in place without moving the talk viewport.
+  void openWaveform() {
+    final p = placement;
+    if (p == null || p.kind != null || _returnTime != null) return;
+    if (_playing) togglePlay();
+    _returnTime = _playhead;
+    _playhead = p.start;
+    notifyListeners();
+  }
+
+  /// Restores the talk position without discarding edits.
+  void closeWaveform() {
+    if (_returnTime case final saved?) {
+      if (_playing) togglePlay();
+      _returnTime = null;
+      _playhead = _bounded(saved);
+      notifyListeners();
+    }
+  }
+
+  /// Auditions only the selected sound.
+  void listen() {
+    if (placement case final p?) {
+      if (_playing) togglePlay();
+      unawaited(_sound([p].mixFrom(p.start)));
+    }
+  }
+
+  List<StudioTarget>? _targets;
+  String? _targetsFor;
+
+  /// Destinations shared by the inspector and drag feedback for one selection.
+  List<StudioTarget> targets(StudioClip clip) {
+    if (_targetsFor != clip.id) {
+      _targetsFor = clip.id;
+      _targets = null;
+    }
+    return _targets ??= List.unmodifiable(_destinations(clip));
+  }
+
+  Iterable<StudioTarget> _destinations(StudioClip clip) sync* {
+    yield const StudioTarget(StudioClip.fixed, Duration.zero, "Fixed time");
+    for (final stage in timeline.stages) {
+      if (stage.key.isNotEmpty) {
+        yield StudioTarget(
+          stage.key,
+          stage.start,
+          "Stage · ${studioName(stage.key)}",
+          stage: true,
+          end: stage.end,
+        );
+      }
+      for (final beat in stage.beats) {
+        final name = studioName(beat.key);
+        yield StudioTarget(beat.key, beat.start, "Beat · $name", end: beat.end);
+        for (final mark in beat.marks) {
+          yield StudioTarget(
+            mark.key,
+            beat.start + mark.at,
+            "$name · ${mark.key.split("@").last}",
+          );
+        }
+        yield StudioTarget(ScriptKey.end(beat.key), beat.end, "$name · end");
+      }
+    }
+    final rows = {for (final row in layer.clips) row.id: row}..remove(clip.id);
+    for (final p in timeline.clips) {
+      if (p.kind != null ||
+          p.clip.id == clip.id ||
+          p.clip.rootIn(rows) == null) {
+        continue;
+      }
+      yield StudioTarget(
+        StudioClip.attachedTo(p.clip.id),
+        p.start,
+        "${p.clip.track.name} · ${p.sound.name} · ${(p.start.inMilliseconds / 1000).toStringAsFixed(3)}s",
+        end: p.end,
+        audio: p.clip.track,
+        occurrence: p.key,
+      );
+    }
+  }
+
+  /// Changes the timing reference, preserving the audible position.
+  void attach(StudioTarget target) {
+    final p = placement;
+    if (p == null || p.clip.track.onePerKey) return;
+    _occurrence = target.occurrence ?? target.key;
+    setClip(
+      p.clip.copyWith(key: target.key, offset: _rounded(p.start - target.at)),
+    );
+  }
+
+  /// Trimming preserves sync. Slipping moves both source boundaries together.
+  RowEdit sourceEdit(PlacedClip p, Duration delta, ClipField? edge) {
+    final clip = p.clip;
+    final a = clip.fromIn(p.sound);
+    final b = clip.toIn(p.sound);
+    final limit = p.sound.length;
+    final minLength = b - a < 1.ms ? b - a : 1.ms;
+    Duration bound(Duration low, Duration high) {
+      final d = _rounded(delta);
+      return d < low
+          ? low
+          : d > high
+          ? high
+          : d;
+    }
+
+    if (edge == ClipField.cutIn) {
+      final d = bound(-a, b - a - minLength);
+      return RowEdit.clipFields(
+        clip.copyWith(cutIn: () => a + d, offset: clip.offset + d),
+        {ClipField.cutIn, ClipField.offset},
+      );
+    }
+    if (edge == ClipField.cutOut) {
+      final d = bound(a + minLength - b, limit - b);
+      return RowEdit.clipFields(clip.copyWith(cutOut: () => b + d), {
+        ClipField.cutOut,
+      });
+    }
+    final d = bound(-a, limit - b);
+    return RowEdit.clipFields(
+      clip.copyWith(cutIn: () => a + d, cutOut: () => b + d),
+      {ClipField.cutIn, ClipField.cutOut},
+    );
+  }
+
   StudioItem? _selected;
   String? _toast;
   String? _error;
@@ -283,6 +445,7 @@ class StudioController extends ChangeNotifier {
   };
 
   void _build() {
+    _targets = null;
     _timeline = StudioTimeline.filmed(deck.withStudio(_layer));
     _play = _timeline.play;
   }
@@ -356,8 +519,16 @@ class StudioController extends ChangeNotifier {
       _layer = layer;
       _build();
     }
+    if (_returnTime != null && placement == null) {
+      _playhead = _returnTime!;
+      _returnTime = null;
+    }
+    if (waveform case final p?) {
+      if (_playhead < p.start) _playhead = p.start;
+      if (_playhead > p.end) _playhead = p.end;
+    }
     if (_preview == null) {
-      _playhead = _bounded(_playhead);
+      if (waveform == null) _playhead = _bounded(_playhead);
       if (_range case final r? when r.end > timeline.length) {
         _range = r.start < timeline.length
             ? (start: r.start, end: timeline.length)
@@ -432,6 +603,16 @@ class StudioController extends ChangeNotifier {
   /// under it for a moment when [sound] is set and the studio is not
   /// playing.
   void seek(Duration time, {bool sound = true}) {
+    if (waveform case final p?) {
+      _playhead = time < p.start
+          ? p.start
+          : time > p.end
+          ? p.end
+          : time;
+      if (_playing) unawaited(_startAudio());
+      notifyListeners();
+      return;
+    }
     _playhead = _bounded(time);
     if (_range case final r? when _playhead < r.start || _playhead >= r.end) {
       _looping = false;
@@ -447,13 +628,24 @@ class StudioController extends ChangeNotifier {
   /// Plays from the playhead, or stops playing.
   void togglePlay() {
     _playing = !_playing;
-    if (_playing && _playhead >= timeline.length) _playhead = Duration.zero;
+    if (waveform case final p?) {
+      if (_playing && (_playhead < p.start || _playhead >= p.end)) {
+        _playhead = p.start;
+      }
+    } else if (_playing && _playhead >= timeline.length) {
+      _playhead = Duration.zero;
+    }
     unawaited(_playing ? _startAudio() : session.audio.stop());
     notifyListeners();
   }
 
   Future<void> _startAudio() => _sound(
-    _timeline.clips.mixFrom(_playhead, until: _looping ? _range?.end : null),
+    waveform != null
+        ? [waveform!].mixFrom(_playhead, until: waveform!.end)
+        : _timeline.clips.mixFrom(
+            _playhead,
+            until: _looping ? _range?.end : null,
+          ),
   );
 
   /// Moves the playhead on by [elapsed] while playing, and stops at the
@@ -461,6 +653,15 @@ class StudioController extends ChangeNotifier {
   void advance(Duration elapsed) {
     if (!_playing) return;
     _playhead += elapsed;
+    if (waveform case final p?) {
+      if (_playhead >= p.end) {
+        _playhead = p.end;
+        togglePlay();
+      } else {
+        notifyListeners();
+      }
+      return;
+    }
     if (_range case final r? when _looping && _playhead >= r.end) {
       final extra =
           (_playhead - r.start).inMicroseconds %
@@ -478,6 +679,8 @@ class StudioController extends ChangeNotifier {
   /// Selects [item], or nothing.
   void select(StudioItem? item) {
     if (item == _selected) return;
+    closeWaveform();
+    _occurrence = null;
     _selected = item;
     notifyListeners();
   }
@@ -519,6 +722,7 @@ class StudioController extends ChangeNotifier {
     final before = _clip(clip.id);
     if (before == clip) return;
     try {
+      clip.checkAttachment({for (final row in _layer.clips) row.id: row});
       _layer.checkPickCut(clip);
     } on FormatException catch (error) {
       _error = error.message;
@@ -873,3 +1077,42 @@ String _describe(RowEdit edit) {
   }
   return "$named changed";
 }
+
+/// A timing reference shown by both the inspector and timeline.
+@immutable
+class StudioTarget {
+  /// A stage, beat, mark, audio occurrence or the absolute clock.
+  const StudioTarget(
+    this.key,
+    this.at,
+    this.label, {
+    this.end,
+    this.audio,
+    this.occurrence,
+    this.stage = false,
+  });
+
+  /// The key persisted in the clip row.
+  final String key;
+
+  /// Start time on the talk clock.
+  final Duration at;
+
+  /// Name shown when choosing a target.
+  final String label;
+
+  /// Right boundary of a draggable target.
+  final Duration? end;
+
+  /// Audio lane of a parent clip.
+  final ClipTrack? audio;
+
+  /// The root cue for a repeated parent.
+  final String? occurrence;
+
+  /// Whether this belongs on the stage lane.
+  final bool stage;
+}
+
+/// The short name of a stage or beat in the editor.
+String studioName(String key) => key.split("/").last.replaceAll("_", " ");

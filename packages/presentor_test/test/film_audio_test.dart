@@ -223,6 +223,58 @@ void main() {
       ..close();
   }
 
+  testWidgets(
+    "a film sounds a fixed chain and an echo for each repeated tick",
+    (tester) async {
+      voiceAndTicks(
+        extra: (tick) => [
+          for (final (id, key, offset) in [
+            ("start", StudioClip.fixed, 20.ms),
+            ("reply", StudioClip.attachedTo("start"), 100.ms),
+            ("echo", StudioClip.attachedTo("tick"), 120.ms),
+          ])
+            StudioClip(
+              id: id,
+              key: key,
+              track: ClipTrack.sound,
+              sound: TalkSound(tick),
+              offset: offset,
+            ),
+        ],
+      );
+      final report = await film(tester, "chain.mp4");
+      final events = ((report["audio"]! as Map)["events"]! as List).cast<Map>();
+      final hits = events.where((e) => e["clip"] == "tick").toList();
+      final echoes = events.where((e) => e["clip"] == "echo").toList();
+      expect(
+        echoes.map((e) => e["startMs"]),
+        hits.map((e) => (e["startMs"]! as int) + 120),
+        reason: "every occurrence should have one echo",
+      );
+      expect(events.take(2).map((e) => e["startMs"]), [
+        20,
+        120,
+      ], reason: "fixed clips and their children should sound once");
+      final end = ((report["seconds"]! as num) * 1000).ms;
+      final heard = File(
+        "${talk.path}/chain.mp4",
+      ).onsets.where((at) => end - at > _frame).toList();
+      expect(
+        heard,
+        hasLength(events.length),
+        reason: "the encoded soundtrack should contain every linked hit",
+      );
+      for (final (index, at) in heard.indexed) {
+        expect(
+          (at - (events[index]["startMs"]! as int).ms).abs(),
+          lessThanOrEqualTo(_frame),
+          reason:
+              "onset $index should agree with Studio within one video frame",
+        );
+      }
+    },
+  );
+
   testWidgets("deck film collects sound events with key time and loop round", (
     tester,
   ) async {
@@ -446,6 +498,40 @@ void main() {
     );
     StudioCue cue(Duration at) =>
         (key: "Launch/intro", kind: StudioKind.stage, at: at);
+
+    test(
+      "a partial film keeps fixed audio and descendants crossing its start",
+      () {
+        final absolute = clip.copyWith(key: StudioClip.fixed, offset: 980.ms);
+        final echo = clip.copyWith(
+          id: "echo",
+          key: StudioClip.attachedTo("tick"),
+          offset: 200.ms,
+        );
+        final rows = [absolute, echo];
+        final mixed = filmedClips(
+          placeClips([], rows),
+          start: 1.seconds,
+          length: 1.seconds,
+        );
+        expect(mixed.map((p) => p.start), [
+          -20.ms,
+          180.ms,
+        ], reason: "only the film origin shifts the chain");
+        expect(
+          () => checkFilmCues(
+            mixed,
+            [],
+            rows,
+            start: 1.seconds,
+            length: 1.seconds,
+            tolerance: _frame,
+          ),
+          returnsNormally,
+          reason: "the independent cue check uses the same absolute origin",
+        );
+      },
+    );
 
     test("clips within a frame of the cues pass", () {
       expect(

@@ -807,6 +807,7 @@ class _DeckTool {
           (key: key, kind: kind, at: at - start),
       ],
       studio.clips,
+      start: start,
       kinds: timeline.kinds,
       library: studio.library,
       length: length,

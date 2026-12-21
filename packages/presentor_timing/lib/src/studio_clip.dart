@@ -542,8 +542,12 @@ class StudioClip {
                   "sound of its talk; only a pick plays the library's",
       );
     }
-    if (!ScriptKey.isKey(key) ||
-        (ScriptKey.isMark(key) && !track.kinds.contains(StudioKind.mark))) {
+    final audioAnchor =
+        !track.onePerKey && (key == fixed || (parentId?.isNotEmpty ?? false));
+    if (!audioAnchor &&
+        (!ScriptKey.isKey(key) ||
+            (ScriptKey.isMark(key) &&
+                !track.kinds.contains(StudioKind.mark)))) {
       throw FormatException(
         '"$key" is no key a ${track.name} clip can be tied to: a '
         "${track.keysWord}, such as Launch/liftoff/climb"
@@ -631,6 +635,39 @@ class StudioClip {
   /// The key of the stage, beat or mark it plays with, such as
   /// `Launch/liftoff`.
   String get key => values[ClipField.key]! as String;
+
+  /// An absolute offset on the talk clock. Script keys never start with a slash.
+  static const fixed = "/time";
+
+  /// A position relative to the start of the named audio clip.
+  static String attachedTo(String id) => "/clip/$id";
+
+  /// The parent clip, if this sound follows audio.
+  String? get parentId => key.startsWith("/clip/") ? key.substring(6) : null;
+
+  /// Resolves an attachment to its root. Invalid links in merged files stay silent.
+  StudioClip? rootIn(Map<String, StudioClip> clips) {
+    var current = this;
+    final path = {id};
+    while (current.parentId != null) {
+      final parent = current.parentId!;
+      final next = clips[parent];
+      if (!path.add(parent) || next == null || next.track == ClipTrack.pick) {
+        return null;
+      }
+      current = next;
+    }
+    return current;
+  }
+
+  /// Refuses new broken links before a write.
+  void checkAttachment(Map<String, StudioClip> clips) {
+    if (rootIn(clips) == null) {
+      throw FormatException(
+        "Cannot attach $id to $parentId. Choose an existing audio clip outside this chain.",
+      );
+    }
+  }
 
   /// When it starts from the start of its key; negative to start before
   /// it, such as to land an impact on its frame.
@@ -977,7 +1014,12 @@ class PlacedClip {
     this.kind,
     this.level = 0,
     this.cents = 0,
-  }) : start = at + clip.offset;
+    Duration? rootAt,
+  }) : rootAt = rootAt ?? at,
+       start = at + clip.offset;
+
+  /// The original presentation cue, used when exporting a selection.
+  final Duration rootAt;
 
   /// The clip that plays.
   final StudioClip clip;
@@ -1058,6 +1100,7 @@ class PlacedClip {
     sound,
     key,
     at + by,
+    rootAt: rootAt + by,
     until: until == null ? null : until! + by,
     kind: kind,
     level: level,
@@ -1071,6 +1114,7 @@ class PlacedClip {
     sound,
     key,
     at,
+    rootAt: rootAt,
     until: until,
     kind: kind,
     level: level,
@@ -1087,6 +1131,7 @@ class PlacedClip {
     if (kind != null) "pinned": clip.sound is PinnedSound,
     "key": key,
     "round": ?round,
+    "parent": ?clip.parentId,
     "atMs": at.inMilliseconds,
     "startMs": start.inMilliseconds,
     "fromMs": from.inMilliseconds,
@@ -1101,6 +1146,7 @@ class PlacedClip {
   bool operator ==(Object other) =>
       other is PlacedClip &&
       other.clip == clip &&
+      other.rootAt == rootAt &&
       other.sound == sound &&
       other.key == key &&
       other.at == at &&
@@ -1111,7 +1157,7 @@ class PlacedClip {
 
   @override
   int get hashCode =>
-      Object.hash(clip, sound, key, at, until, kind, level, cents);
+      Object.hash(clip, sound, key, at, rootAt, until, kind, level, cents);
 
   @override
   String toString() =>
@@ -1150,19 +1196,35 @@ List<PlacedClip> placeClips(
   Map<String, SoundKind> kinds = const {},
   SoundLibrary library = SoundLibrary.none,
 }) {
+  final children = <String, List<StudioClip>>{};
+  for (final clip in clips) {
+    if (clip.parentId case final parent?) (children[parent] ??= []).add(clip);
+  }
   final playing = [
     for (final clip in clips)
-      if (clip.sound case TalkSound(:final sound) when !clip.muted)
+      if (clip.sound case TalkSound(
+        :final sound,
+      ) when clip.parentId == null && clip.key != StudioClip.fixed)
         (clip: clip, sound: sound),
   ];
   final ordered = [...cues]..sort((a, b) => a.at.compareTo(b.at));
   final last = <String, ({String hash, Duration at})>{};
   final all = <PlacedClip>[];
+  final roots = <PlacedClip>[
+    for (final clip in clips)
+      if (clip.key == StudioClip.fixed)
+        PlacedClip(
+          clip,
+          (clip.sound as TalkSound).sound,
+          clip.key,
+          Duration.zero,
+        ),
+  ];
   for (final cue in ordered) {
     for (final (:clip, :sound) in playing) {
       if (!clip.track.kinds.contains(cue.kind)) continue;
       if (!ScriptKey.covers(clip.key, cue.key)) continue;
-      all.add(PlacedClip(clip, sound, cue.key, cue.at));
+      roots.add(PlacedClip(clip, sound, cue.key, cue.at));
     }
     final kind = kinds[cue.key];
     if (kind == null) continue;
@@ -1194,18 +1256,30 @@ List<PlacedClip> placeClips(
       ),
     );
   }
+  final once = <String>{};
+  for (var index = 0; index < roots.length; index++) {
+    final parent = roots[index];
+    if (parent.clip.track.playsOn && !once.add(parent.clip.id)) continue;
+    if (!parent.clip.muted) all.add(parent);
+    for (final child in children[parent.clip.id] ?? const <StudioClip>[]) {
+      roots.add(
+        PlacedClip(
+          child,
+          (child.sound as TalkSound).sound,
+          parent.key,
+          parent.start,
+          rootAt: parent.rootAt,
+        ),
+      );
+    }
+  }
   all.sort((a, b) => a.start.compareTo(b.start));
-  final started = <String>{};
-  final placed = [
-    for (final clip in all)
-      if (!clip.clip.track.playsOn || started.add(clip.clip.id)) clip,
-  ];
   return [
-    for (final (index, clip) in placed.indexed)
+    for (final (index, clip) in all.indexed)
       if (!clip.clip.track.playsOn)
         clip
       else
-        switch (placed
+        switch (all
             .skip(index + 1)
             .where(
               (next) =>

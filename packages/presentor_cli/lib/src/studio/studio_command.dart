@@ -192,7 +192,8 @@ Clips and sounds
                                 voice (the default track) goes on a stage,
                                 keyed by it: a second voice on a stage
                                 replaces the first. A sound or music goes
-                                on a stage or beat, by its id= (default the
+                                on a stage, beat, mark, /time or /clip/<id>,
+                                by its id= (default the
                                 file's name); a loop key without #round
                                 plays every round. A sound plays only where
                                 it sounds; in and out cut it (auto: as its
@@ -757,7 +758,8 @@ extension on _StudioCommand {
             'The talk has a clip "$clipId" already; give this one its own id=',
           );
         }
-        clip = clipOf(addition, sound: sound, id: clipId);
+        clip = clipOf(addition, sound: sound, id: clipId)
+          ..checkAttachment(clips);
         checkClipKey(keys, clip);
         replaced = clips[clip.id];
         return StudioChange(
@@ -906,7 +908,11 @@ extension on _StudioCommand {
           changed[clip.id] = clip;
           fields[clip.id] = {...?fields[before.id], ...values.keys};
         }
+        final result = {...clips}
+          ..removeWhere((id, _) => removing.contains(id))
+          ..addAll(changed);
         for (final clip in changed.values) {
+          clip.checkAttachment(result);
           if (keys != null) checkClipKey(keys, clip);
           held.layer.withLibrary(library).checkPickCut(clip);
         }
@@ -942,12 +948,8 @@ extension on _StudioCommand {
     _update(
       talk,
       (held) {
-        clip = parseClipPut(
-          clipId,
-          words,
-          held.sounds,
-          clips: held.layer.clips,
-        );
+        clip = parseClipPut(clipId, words, held.sounds, clips: held.layer.clips)
+          ..checkAttachment({for (final row in held.layer.clips) row.id: row});
         held.layer.withLibrary(library).checkPickCut(clip);
         return StudioChange([RowEdit.clip(clip.id, clip)]);
       },
