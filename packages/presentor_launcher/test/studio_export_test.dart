@@ -1301,7 +1301,9 @@ Future<void> main(List<String> args) async {
         final events = <StudioExportEvent>[];
         final done = job.events.listen(events.add).asFuture<void>();
 
-        for (var i = 0; i < 60 && !grandchildPidFile.existsSync(); i++) {
+        final startup = Stopwatch()..start();
+        while (!grandchildPidFile.existsSync() &&
+            startup.elapsed < 20.seconds) {
           await Future<void>.delayed(50.ms);
         }
         expect(

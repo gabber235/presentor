@@ -442,16 +442,29 @@ class _AudioLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(left: inset + 5, right: 5, top: 1),
+    padding: EdgeInsets.only(
+      left: inset + 8,
+      right: 6,
+      top: alignment == Alignment.topLeft ? 4 : 0,
+    ),
     child: Align(
       alignment: alignment,
-      child: Text(
-        name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: 11.0
-            .chrome(weight: 550)
-            .copyWith(backgroundColor: const Color(0xB8141921)),
+      child: Tooltip(
+        message: name,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 280),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: const Color(0xDB131C29),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            audioTitle(name),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: 12.0.chrome(weight: 500, height: 1.15),
+          ),
+        ),
       ),
     ),
   );
@@ -558,16 +571,12 @@ class _SoundTick extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
               ),
               alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.only(left: 7),
               child: !showName
                   ? null
-                  : Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: 11.0
-                          .chrome(color: color)
-                          .copyWith(backgroundColor: const Color(0xDB2E2927)),
+                  : _AudioLabel(
+                      name: name,
+                      inset: 0,
+                      alignment: Alignment.centerLeft,
                     ),
             ),
           ),

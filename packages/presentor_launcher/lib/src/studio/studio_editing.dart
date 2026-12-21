@@ -8,8 +8,11 @@ extension StudioEditing on StudioController {
   /// Whether a batch of files is being read.
   bool get importing => _importDone != null;
 
-  /// The current file and position in a batch, also shown with the browser closed.
+  /// The current step and position in a batch, also shown with the browser closed.
   String? get importStatus => _importStatus;
+
+  /// Original filename for the active import.
+  String? get importFile => _importFile;
 
   String _newId() =>
       "clip-${DateTime.now().microsecondsSinceEpoch}-${_serial++}";
@@ -129,6 +132,13 @@ extension StudioEditing on StudioController {
     return result != null;
   }
 
+  /// Reports a failed system dialog without starting a file import.
+  void pickerFailed() {
+    _error =
+        "Could not open the file picker. Drop audio into Talk or onto a track.";
+    _notify();
+  }
+
   /// Imports files in one transaction. Files dropped onto a lane play in
   /// sequence, with the original recordings available for further edits.
   Future<void> importAudio(
@@ -160,7 +170,8 @@ extension StudioEditing on StudioController {
         final position = files.length > 1
             ? " ${index + 1} of ${files.length}"
             : "";
-        _importStatus = "Importing$position · $name";
+        _importFile = name;
+        _importStatus = "Importing$position";
         _notify();
         final StudioSound measured;
         try {
@@ -192,7 +203,8 @@ extension StudioEditing on StudioController {
             "Cannot read ${skipped.join(", ")}. Choose an audio file.";
         return;
       }
-      _importStatus = "Saving audio…";
+      _importFile = null;
+      _importStatus = "Saving audio";
       _notify();
       final result = await _edit(StudioChange(edits, audio: audio));
       if (result != null) {
@@ -210,6 +222,7 @@ extension StudioEditing on StudioController {
       _importDone!.complete();
       _importDone = null;
       _importStatus = null;
+      _importFile = null;
       _notify();
     }
   }

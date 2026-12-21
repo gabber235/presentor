@@ -109,29 +109,42 @@ class _StudioScreenState extends State<StudioScreen>
     _studio.advance(step);
   }
 
+  bool _choosing = false;
+
   Future<void> _import() async {
-    if (_studio.importing ||
+    if (_choosing ||
+        _studio.importing ||
         _studio.recording ||
         _studio.session.readAudio == null) {
       return;
     }
-    final files = await openFiles(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: "Audio",
-          extensions: [
-            "wav",
-            "mp3",
-            "ogg",
-            "flac",
-            "m4a",
-            "aac",
-            "opus",
-            "aiff",
-          ],
-        ),
-      ],
-    );
+    _choosing = true;
+    final List<XFile> files;
+    try {
+      files = await openFiles(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: "Audio",
+            extensions: [
+              "wav",
+              "mp3",
+              "ogg",
+              "flac",
+              "m4a",
+              "aac",
+              "opus",
+              "aiff",
+            ],
+          ),
+        ],
+      );
+    } on Object {
+      if (mounted) _studio.pickerFailed();
+      return;
+    } finally {
+      _choosing = false;
+      if (mounted) _focus.requestFocus();
+    }
     if (!mounted || files.isEmpty) return;
     setState(() => _browser = true);
     await _studio.importAudio(files.map((file) => file.path));
@@ -534,7 +547,7 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final toast = studio.importStatus ?? studio.toast;
+    final toast = studio.toast;
     final error = studio.error;
     return Container(
       height: 52,
@@ -566,19 +579,24 @@ class _TopBar extends StatelessWidget {
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: switch ((error, toast)) {
-                (final error?, _) => _Toast(
-                  key: const ValueKey("studio_error"),
-                  text: error,
-                  color: ChromeColors.ink,
-                ),
-                (_, final toast?) => _Toast(
-                  key: const ValueKey("studio_toast"),
-                  text: toast,
-                  color: const Color(0xFF464260),
-                ),
-                _ => const SizedBox(),
-              },
+              child: studio.importStatus != null
+                  ? _ImportProgress(
+                      status: studio.importStatus!,
+                      file: studio.importFile,
+                    )
+                  : switch ((error, toast)) {
+                      (final error?, _) => _Toast(
+                        key: const ValueKey("studio_error"),
+                        text: error,
+                        color: ChromeColors.ink,
+                      ),
+                      (_, final toast?) => _Toast(
+                        key: const ValueKey("studio_toast"),
+                        text: toast,
+                        color: const Color(0xFF464260),
+                      ),
+                      _ => const SizedBox(),
+                    },
             ),
           ),
           if (studio.recording) ...[
@@ -629,6 +647,61 @@ class _TopBar extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _ImportProgress extends StatelessWidget {
+  const _ImportProgress({required this.status, required this.file});
+  final String status;
+  final String? file;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = file;
+    final dot = name?.lastIndexOf(".") ?? -1;
+    final title = name == null
+        ? null
+        : audioTitle(dot > 0 ? name.substring(0, dot) : name);
+    return Tooltip(
+      message: name ?? status,
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (box.maxWidth >= 18)
+              const SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFFC4B8FF),
+                ),
+              ),
+            if (box.maxWidth >= 64) ...[
+              const SizedBox(width: 9),
+              Flexible(
+                child: Text(
+                  status,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: 13.0.chrome(weight: 550),
+                ),
+              ),
+              if (title != null && box.maxWidth >= 260) ...[
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: 13.0.chrome(color: ChromeColors.muted),
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
       ),
     );
   }

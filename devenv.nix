@@ -50,6 +50,7 @@ in
     pkgs.ninja
     pkgs.pkg-config
     pkgs.gtk3
+    pkgs.libsecret
   ];
 
   # On macOS, Xcode builds everything native: its SDK, compiler and linker.
