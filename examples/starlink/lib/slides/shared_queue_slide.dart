@@ -127,16 +127,22 @@ class SharedQueueSlide extends Slide {
       ref
         ..set(down.colours, sharedDownColours)
         ..set(down.traffic, _turns);
-      yield* ref(questionSharing(1, 700.ms, curve: Curves.linear));
-      yield* ref(
-        [
+      yield* ref.beat(
+        "question",
+        700.ms,
+        (time) => questionSharing(1, time, curve: Curves.linear),
+      );
+      yield* ref.beat(
+        "zoom_queue",
+        1700.ms,
+        (time) => [
           for (final actor in [reconfigChart, reconfigClock, cornerChart])
-            actor.leave(duration: 900.ms, curve: Curves.easeInOut),
-          sharedZoomed(1400.ms).delayed(300.ms),
-          reconfigTap.rate(_wide, 1200.ms, curve: Curves.easeInOut),
+            actor.leave(duration: time * (9 / 17), curve: Curves.easeInOut),
+          sharedZoomed(time * (14 / 17)).delayed(time * (3 / 17)),
+          reconfigTap.rate(_wide, time * (12 / 17), curve: Curves.easeInOut),
           sharedTurnNames
-              .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-              .delayed(1100.ms),
+              .fadeIn(duration: time * (6 / 17), curve: Curves.easeOut)
+              .delayed(time * (11 / 17)),
         ].all(),
       );
     });
@@ -147,8 +153,13 @@ class SharedQueueSlide extends Slide {
         "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
       );
 
-      yield* ref(
-        reconfigTap.owner(1, 700.ms, curve: Curves.easeOut).delayed(2500.ms),
+      yield* ref.beat(
+        "owner",
+        3200.ms,
+        (time) => reconfigTap
+            .owner(1, time * (7 / 32), curve: Curves.easeOut)
+            .delayed(time * (25 / 32)),
+        marks: {"dish": 25 / 32},
       );
     });
 
@@ -161,12 +172,14 @@ class SharedQueueSlide extends Slide {
       // The turns stop and the line drains quickly; once it is short, every
       // packet leaves soon, whichever flow owns it.
       ref.set(down.traffic, _drain);
-      yield* ref(
-        [
-          sharedTurnNames.leave(duration: 400.ms, curve: Curves.easeIn),
+      yield* ref.beat(
+        "flow_names",
+        1.seconds,
+        (time) => [
+          sharedTurnNames.leave(duration: time * .4, curve: Curves.easeIn),
           sharedFlowNames
-              .fadeIn(duration: 600.ms, curve: Curves.easeOut)
-              .delayed(400.ms),
+              .fadeIn(duration: time * .6, curve: Curves.easeOut)
+              .delayed(time * .4),
         ].all(),
       );
       yield* ref.waitUntil(() => down.isDownTo(ref, 1));
@@ -180,8 +193,15 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _hopping);
-      yield* ref(
-        sharedDelays(1, 600.ms, curve: Curves.easeOut).delayed(800.ms),
+      yield* ref.beat(
+        "show_delays",
+        1400.ms,
+        (time) => sharedDelays(
+          1,
+          time * (6 / 14),
+          curve: Curves.easeOut,
+        ).delayed(time * (8 / 14)),
+        marks: {"labels": 8 / 14},
       );
     });
 
@@ -206,12 +226,14 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 2)
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
-      yield* ref(
-        [
-          sharedLowOfTwo(900.ms),
-          sharedFlowNames.leave(duration: 900.ms).delayed(300.ms),
-          sharedUploadIn(900.ms).delayed(300.ms),
-          down.presence(_dimmed, 900.ms, curve: Curves.easeInOut),
+      yield* ref.beat(
+        "show_upload",
+        1200.ms,
+        (time) => [
+          sharedLowOfTwo(time * .75),
+          sharedFlowNames.leave(duration: time * .75).delayed(time * .25),
+          sharedUploadIn(time * .75).delayed(time * .25),
+          down.presence(_dimmed, time * .75, curve: Curves.easeInOut),
         ].all(),
       );
     });
@@ -234,9 +256,15 @@ class SharedQueueSlide extends Slide {
           down.presence(1, 900.ms, curve: Curves.easeInOut),
           // The stage makes way for the plane as it rises in below.
           sharedRaised(1500.ms),
-          sharedPlane
-              .slideIn(sharedPlaneAt, 1800.ms, offset: sharedPlaneRise)
-              .delayed(300.ms),
+          Beat(
+            "plane",
+            1800.ms,
+            (time) => sharedPlane.slideIn(
+              sharedPlaneAt,
+              time,
+              offset: sharedPlaneRise,
+            ),
+          ).delayed(300.ms),
           sharedSeatStreams
               .fadeIn(duration: 900.ms, curve: Curves.easeOut)
               .delayed(1500.ms),
@@ -244,12 +272,15 @@ class SharedQueueSlide extends Slide {
         ].all(),
       );
       yield* ref.waitUntil(() => down.isFull(ref));
-      yield* ref(
-        questionSharingAnswered(
+      yield* ref.beat(
+        "check_answer",
+        2400.ms,
+        (time) => questionSharingAnswered(
           1,
-          900.ms,
+          time * .375,
           curve: Curves.easeInOut,
-        ).delayed(1500.ms),
+        ).delayed(time * .625),
+        marks: {"check": .625},
       );
     });
   }

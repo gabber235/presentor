@@ -60,7 +60,11 @@ class PacketPathSlide extends Slide {
         ..set(pathTime.speed, 1.0)
         ..set(pathFlow.speed, 1.0);
 
-      yield* ref(pathOpen(1, 2400.ms, curve: Curves.easeInOutCubic));
+      yield* ref.beat(
+        "open_path",
+        2400.ms,
+        (time) => pathOpen(1, time, curve: Curves.easeInOutCubic),
+      );
     });
 
     yield* ref.stage("upload", (ref) sync* {
@@ -69,7 +73,11 @@ class PacketPathSlide extends Slide {
         "When you upload something, your packet leaves the laptop and first waits in a queue inside the dish. Only then does it go up.",
       );
 
-      yield* ref(pathUpload(1, 900.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "trace_upload",
+        900.ms,
+        (time) => pathUpload(1, time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("download", (ref) sync* {
@@ -78,7 +86,11 @@ class PacketPathSlide extends Slide {
         "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
       );
 
-      yield* ref(pathDownload(1, 900.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "trace_download",
+        900.ms,
+        (time) => pathDownload(1, time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("two_queues", (ref) sync* {
@@ -87,14 +99,17 @@ class PacketPathSlide extends Slide {
         "So there are two places where your packets wait. And that's where this whole talk happens.",
       );
 
-      yield* ref(
-        [
-          pathFocus(1, 800.ms, curve: Curves.easeInOut),
+      yield* ref.beat(
+        "highlight_queues",
+        800.ms,
+        (time) => [
+          pathFocus(1, time, curve: Curves.easeInOut),
           [
-            pathPulse(1, 300.ms, curve: Curves.easeOut),
-            pathPulse(0, 500.ms, curve: Curves.easeIn),
+            pathPulse(1, time * .375, curve: Curves.easeOut),
+            pathPulse(0, time * .625, curve: Curves.easeIn),
           ].sequence(),
         ].all(),
+        marks: {"pulse": .375},
       );
     });
   }

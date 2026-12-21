@@ -28,6 +28,57 @@ void main() {
     }
   });
 
+  test("every animated scene exposes distinct actions to Studio", () {
+    final keys = <String>{};
+    for (final (index, steps) in scripts.indexed) {
+      final beats = steps.expand((step) => step.beats);
+      if (steps.every((step) => step.duration == Duration.zero)) continue;
+      expect(
+        beats,
+        isNotEmpty,
+        reason: "${slides[index].id} needs retimable actions",
+      );
+      for (final beat in beats) {
+        expect(
+          keys.add(beat.key),
+          isTrue,
+          reason: "${beat.key} must identify one action",
+        );
+        expect(
+          beat.length,
+          greaterThan(Duration.zero),
+          reason: "${beat.key} must have a visible span",
+        );
+      }
+    }
+  });
+
+  test("the uplink follows a retimed satellite reveal", () {
+    const stage = "FlightSlide/satellite";
+    final flight = slides.indexWhere((slide) => slide.id == "FlightSlide");
+    final original = scripts[flight].singleWhere((step) => step.key == stage);
+    final retimed = Playthrough(
+      slides,
+      overrides: Overrides({
+        StudioSetting.length.on("$stage/reveal"): 3.seconds,
+      }),
+    ).steps(flight).singleWhere((step) => step.key == stage);
+    expect(original.beats.map((b) => (b.key, b.start, b.length)), [
+      ("$stage/reveal", Duration.zero, 1800.ms),
+      ("$stage/uplink", 1800.ms, 600.ms),
+    ], reason: "The original satellite timings should survive the migration");
+    expect(
+      retimed.beats.last.start,
+      3.seconds,
+      reason: "The uplink must follow the reveal's new end",
+    );
+    expect(
+      retimed.duration,
+      3600.ms,
+      reason: "Stretching the reveal should leave the uplink's duration alone",
+    );
+  });
+
   test("the plans fit the talk's planned duration", () {
     final planned = [
       for (final steps in scripts)

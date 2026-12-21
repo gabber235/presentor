@@ -190,7 +190,7 @@ class AqmSlide extends Slide {
               nearUpQueue.leave(duration: Duration.zero),
               up.fadeIn(duration: Duration.zero),
             ].all(),
-            _whole(1800.ms),
+            Beat("whole_queue", 1800.ms, _whole.call),
           ].sequence().delayed(500.ms),
         ].all(),
       );
@@ -217,7 +217,11 @@ class AqmSlide extends Slide {
       ref.set(aqmThousand, 1.0);
       final now = ref.read(aqmTime);
       ref.set(aqmGhostFrom, Offset(now, ref.read(aqmUpTrace).valueAt(now)));
-      yield* ref(aqmGhost(1, 2600.ms, curve: Curves.easeInOut));
+      yield* ref.beat(
+        "project_growth",
+        2600.ms,
+        (time) => aqmGhost(1, time, curve: Curves.easeInOut),
+      );
     });
 
     yield* ref.stage("shrinks", (ref) sync* {
@@ -227,7 +231,16 @@ class AqmSlide extends Slide {
       );
 
       ref.set(up.traffic, _managedUp);
-      yield* ref(aqmHalf(1, 800.ms, curve: Curves.easeOut).delayed(1800.ms));
+      yield* ref.beat(
+        "half_full",
+        2600.ms,
+        (time) => aqmHalf(
+          1,
+          time * (8 / 26),
+          curve: Curves.easeOut,
+        ).delayed(time * (18 / 26)),
+        marks: {"label": 18 / 26},
+      );
     });
 
     yield* ref.stage("drops_on_purpose", (ref) sync* {
@@ -238,16 +251,26 @@ class AqmSlide extends Slide {
 
       // The view zooms in on the front of the queue, where the drops are,
       // while the chart makes room for the drop chart.
-      yield* ref(
-        [
-          _front(1500.ms),
-          _twoCharts(900.ms),
-          aqmChartZoom(1, 900.ms, curve: Curves.easeInOutCubic),
-          aqmDropChart.fadeIn(duration: 900.ms),
+      yield* ref.beat(
+        "zoom_front",
+        1500.ms,
+        (time) => [
+          _front(time),
+          _twoCharts(time * .6),
+          aqmChartZoom(1, time * .6, curve: Curves.easeInOutCubic),
+          aqmDropChart.fadeIn(duration: time * .6),
         ].all(),
       );
-      yield* ref(aqmUpCurve(1, 1100.ms, curve: Curves.easeInOut));
-      yield* ref(aqmUpDot(1, 400.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "upload_curve",
+        1100.ms,
+        (time) => aqmUpCurve(1, time, curve: Curves.easeInOut),
+      );
+      yield* ref.beat(
+        "upload_dot",
+        400.ms,
+        (time) => aqmUpDot(1, time, curve: Curves.easeOut),
+      );
     });
 
     yield* ref.stage("aqm", (ref) sync* {
@@ -256,10 +279,12 @@ class AqmSlide extends Slide {
         "That's called active queue management, or A.Q.M. Think of RED, or CoDel. And Starlink has confirmed they run their own version of it.",
       );
 
-      yield* ref(
-        [
-          aqmLabel.fadeIn(duration: 600.ms, curve: Curves.easeOut),
-          aqmLabel.to(Place.rect(_aqmLabelAt), 600.ms, curve: Curves.easeOut),
+      yield* ref.beat(
+        "label",
+        600.ms,
+        (time) => [
+          aqmLabel.fadeIn(duration: time, curve: Curves.easeOut),
+          aqmLabel.to(Place.rect(_aqmLabelAt), time, curve: Curves.easeOut),
         ].all(),
       );
     });
@@ -276,7 +301,7 @@ class AqmSlide extends Slide {
       yield* ref(_downBelow(Duration.zero));
       yield* ref(
         [
-          _twoQueues(1100.ms),
+          Beat("two_queues", 1100.ms, _twoQueues.call),
           up.presence(dimmedOpacity, 900.ms, curve: Curves.easeInOut),
           aqmUpGraphs(
             ref.read(_upGraphsAfter),
@@ -294,8 +319,16 @@ class AqmSlide extends Slide {
       ref.set(down.traffic, _managedDown);
       // The downlink's curve draws while its queue fills, and its dot rides
       // up it with the queue.
-      yield* ref(aqmDownCurve(1, 1100.ms, curve: Curves.easeInOut));
-      yield* ref(aqmDownDot(1, 400.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "download_curve",
+        1100.ms,
+        (time) => aqmDownCurve(1, time, curve: Curves.easeInOut),
+      );
+      yield* ref.beat(
+        "download_dot",
+        400.ms,
+        (time) => aqmDownDot(1, time, curve: Curves.easeOut),
+      );
       // It breathes from here on without a rest, so the step waits for its
       // packets only.
       yield* ref.waitUntil(
@@ -315,16 +348,22 @@ class AqmSlide extends Slide {
       ref
         ..set(up.traffic, _carried)
         ..set(down.traffic, _carried);
-      yield* ref(
-        [
-          aqmUpRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
-          aqmDownRate.fadeIn(duration: 400.ms, curve: Curves.easeOut),
-          uploadTap.rate(60, 2400.ms, curve: Curves.easeInOut),
-          farDownTap.rate(340, 2400.ms, curve: Curves.easeInOut),
+      yield* ref.beat(
+        "open_taps",
+        2400.ms,
+        (time) => [
+          aqmUpRate.fadeIn(duration: time * (1 / 6), curve: Curves.easeOut),
+          aqmDownRate.fadeIn(duration: time * (1 / 6), curve: Curves.easeOut),
+          uploadTap.rate(60, time, curve: Curves.easeInOut),
+          farDownTap.rate(340, time, curve: Curves.easeInOut),
         ].all(),
       );
       // Marker 2 of the one second chart is the spike this scene explains.
-      yield* ref(cornerChartChecks[1](1, 600.ms, curve: Curves.easeOut));
+      yield* ref.beat(
+        "check_spike",
+        600.ms,
+        (time) => cornerChartChecks[1](1, time, curve: Curves.easeOut),
+      );
     });
   }
 }

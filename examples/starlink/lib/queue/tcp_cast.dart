@@ -212,10 +212,14 @@ abstract class TcpSender extends BoxActor {
 
   /// A drop reaching the sender: a flash, and the dial snapping down to
   /// [low].
-  Choreographer backOff(double low) => [
-    flash(1, 150.ms, curve: Curves.easeOut),
-    flash(0, 900.ms, curve: Curves.easeIn).delayed(150.ms),
-    dial(low, 450.ms, curve: Curves.easeOutCubic).delayed(150.ms),
+  Choreographer backOff(double low, Duration time) => [
+    flash(1, time * (1 / 7), curve: Curves.easeOut),
+    flash(0, time * (6 / 7), curve: Curves.easeIn).delayed(time * (1 / 7)),
+    dial(
+      low,
+      time * (3 / 7),
+      curve: Curves.easeOutCubic,
+    ).delayed(time * (1 / 7)),
   ].all();
 
   @override
@@ -289,7 +293,7 @@ class CubicSender extends TcpSender {
         () => changed() || ref.read(stage.queue).dropped > dropped,
       );
       if (changed()) continue;
-      yield* ref([_toStep(ref, 2), backOff(cubicLow)].all());
+      yield* ref([_toStep(ref, 2), backOff(cubicLow, 1050.ms)].all());
       yield* ref(_toStep(ref, 3));
     }
   }
