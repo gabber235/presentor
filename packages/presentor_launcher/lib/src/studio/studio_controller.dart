@@ -114,6 +114,104 @@ class StudioController extends ChangeNotifier {
   late StudioTimeline _timeline;
   Duration _playhead = Duration.zero;
   bool _playing = false;
+  ({Duration start, Duration end})? _range;
+  bool _looping = false;
+  StudioChange? _preview;
+
+  /// The selected interval on the talk clock, with an exclusive end.
+  ({Duration start, Duration end})? get range => _range;
+
+  /// Whether playback wraps at the selected end.
+  bool get looping => _looping;
+
+  /// Selects the interval between two ruler positions in either order.
+  void selectRange(Duration a, Duration b) {
+    if (_playing) togglePlay();
+    final start = _bounded(a < b ? a : b);
+    final end = _bounded(a < b ? b : a);
+    _looping = false;
+    _range = end - start >= Animator.timeOf(1)
+        ? (start: start, end: end)
+        : null;
+    seek(start, sound: false);
+  }
+
+  /// Releases the range without interrupting playback.
+  void clearRange() {
+    _range = null;
+    _looping = false;
+    if (_playing) unawaited(_startAudio());
+    notifyListeners();
+  }
+
+  /// Starts a loop at its left edge or lets the current pass play on.
+  void toggleLoop() {
+    final range = _range;
+    if (range == null) return;
+    _looping = !_looping;
+    if (_looping) {
+      _playhead = range.start;
+      _playing = true;
+    }
+    if (_playing) unawaited(_startAudio());
+    notifyListeners();
+  }
+
+  /// Pauses and moves by whole frames on the animation clock.
+  void stepFrame(int count) {
+    if (_playing) togglePlay();
+    seek(Animator.timeOf(Animator.frameOf(_playhead) + count), sound: false);
+  }
+
+  /// Jumps to the adjacent stage, keeping one clock across slides.
+  void jumpStage({required bool forward}) {
+    final stages = timeline.stages;
+    final currentStart = shown?.stage.start ?? _playhead;
+    final target = forward
+        ? stages.where((s) => s.start > _playhead).firstOrNull?.start ??
+              timeline.length
+        : stages.where((s) => s.start < currentStart).lastOrNull?.start ??
+              Duration.zero;
+    seek(target, sound: false);
+  }
+
+  Duration _bounded(Duration time) => time.isNegative
+      ? Duration.zero
+      : time > timeline.length
+      ? timeline.length
+      : time;
+
+  /// Whether a drag is being previewed before its write.
+  bool get previewing => _preview != null;
+
+  /// Shows the latest drag against the file and pending writes without saving.
+  void preview(RowEdit? edit) {
+    if (edit == null && _preview == null) return;
+    if (_playing) togglePlay();
+    _preview = edit == null ? null : StudioChange([edit]);
+    _show();
+  }
+
+  /// Saves only the last position as one undoable edit.
+  void commitPreview() {
+    final change = _preview;
+    if (change == null) return;
+    _preview = null;
+    unawaited(_edit(change));
+  }
+
+  /// Only the offset changes, including when a pick needs its first row.
+  RowEdit movedClip(StudioClip clip, Duration offset) {
+    final moved = clip.copyWith(offset: _rounded(offset));
+    return _pending
+            .fold(_file, _written)
+            .layer
+            .clips
+            .any((row) => row.id == clip.id)
+        ? RowEdit.clipFields(moved, {ClipField.offset})
+        : RowEdit.clip(clip.id, moved);
+  }
+
   bool _recording = false;
   StudioItem? _selected;
   String? _toast;
@@ -250,25 +348,36 @@ class StudioController extends ChangeNotifier {
   /// timeline is built again only when that layer changed, so an own edit
   /// that is written as it was sent costs one build, not two.
   void _show() {
-    final layer = _pending
-        .fold(_file, _written)
-        .layer
-        .withLibrary(session.file.library);
-    if (layer != _layer) {
+    var rows = _pending.fold(_file, _written);
+    if (_preview case final change?) rows = _apply(rows, change);
+    final layer = rows.layer.withLibrary(session.file.library);
+    final changed = layer != _layer;
+    if (changed) {
       _layer = layer;
       _build();
-      if (_playhead > _timeline.length) _playhead = _timeline.length;
-      if (_playing) unawaited(_startAudio());
     }
+    if (_preview == null) {
+      _playhead = _bounded(_playhead);
+      if (_range case final r? when r.end > timeline.length) {
+        _range = r.start < timeline.length
+            ? (start: r.start, end: timeline.length)
+            : null;
+        if (_range == null) _looping = false;
+      }
+    }
+    if (changed && _playing) unawaited(_startAudio());
     _notify();
   }
 
   /// [rows] with [sent] written, as the file writes it: the file writes
   /// none of a change it refuses, such as a value a setting cannot hold,
   /// and says why ([StudioFileFailed]).
-  static StudioRows _written(StudioRows rows, _Pending sent) {
+  static StudioRows _written(StudioRows rows, _Pending sent) =>
+      _apply(rows, sent.change);
+
+  static StudioRows _apply(StudioRows rows, StudioChange change) {
     try {
-      return rows.apply(sent.change).rows;
+      return rows.apply(change).rows;
     } on FormatException {
       return rows;
     }
@@ -323,10 +432,10 @@ class StudioController extends ChangeNotifier {
   /// under it for a moment when [sound] is set and the studio is not
   /// playing.
   void seek(Duration time, {bool sound = true}) {
-    final length = _timeline.length;
-    _playhead = time.isNegative
-        ? Duration.zero
-        : (time > length ? length : time);
+    _playhead = _bounded(time);
+    if (_range case final r? when _playhead < r.start || _playhead >= r.end) {
+      _looping = false;
+    }
     if (_playing) {
       unawaited(_startAudio());
     } else if (sound) {
@@ -338,18 +447,27 @@ class StudioController extends ChangeNotifier {
   /// Plays from the playhead, or stops playing.
   void togglePlay() {
     _playing = !_playing;
+    if (_playing && _playhead >= timeline.length) _playhead = Duration.zero;
     unawaited(_playing ? _startAudio() : session.audio.stop());
     notifyListeners();
   }
 
-  Future<void> _startAudio() => _sound(_timeline.clips.mixFrom(_playhead));
+  Future<void> _startAudio() => _sound(
+    _timeline.clips.mixFrom(_playhead, until: _looping ? _range?.end : null),
+  );
 
   /// Moves the playhead on by [elapsed] while playing, and stops at the
   /// end of the talk.
   void advance(Duration elapsed) {
     if (!_playing) return;
     _playhead += elapsed;
-    if (_playhead >= _timeline.length) {
+    if (_range case final r? when _looping && _playhead >= r.end) {
+      final extra =
+          (_playhead - r.start).inMicroseconds %
+          (r.end - r.start).inMicroseconds;
+      _playhead = r.start + Duration(microseconds: extra);
+      unawaited(_startAudio());
+    } else if (_playhead >= _timeline.length) {
       _playhead = _timeline.length;
       _playing = false;
       unawaited(session.audio.stop());
@@ -365,16 +483,28 @@ class StudioController extends ChangeNotifier {
   }
 
   /// Sets the hold of the stage of [key] to [hold].
-  void setHold(String key, Duration hold) => _cell(
-    StudioSetting.hold.on(key),
-    _rounded(hold < Duration.zero ? Duration.zero : hold),
-  );
+  void setHold(String key, Duration hold) =>
+      _cell(StudioSetting.hold.on(key), _hold(hold));
 
-  /// Sets the length of the beat of [key], and of every round of its loop,
-  /// to [length].
+  Duration _hold(Duration hold) =>
+      _rounded(hold.isNegative ? Duration.zero : hold);
+
+  /// The same hold for a drag preview and a saved edit.
+  RowEdit holdEdit(String key, Duration hold) =>
+      RowEdit.cell(StudioSetting.hold.on(key), _hold(hold));
+
+  /// Sets the length of the beat of [key], and of every round of its loop.
   void setLength(String key, Duration length) => _cell(
     StudioSetting.length.on(ScriptKey.withoutRounds(key)),
-    _rounded(length < 1.ms ? 1.ms : length),
+    _length(length),
+  );
+
+  Duration _length(Duration length) => _rounded(length < 1.ms ? 1.ms : length);
+
+  /// The same length for a drag preview and a saved edit.
+  RowEdit lengthEdit(String key, Duration length) => RowEdit.cell(
+    StudioSetting.length.on(ScriptKey.withoutRounds(key)),
+    _length(length),
   );
 
   /// Puts back the value the code gives for [cell].
