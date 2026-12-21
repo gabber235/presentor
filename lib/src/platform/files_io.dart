@@ -21,11 +21,15 @@ String? readTextSync(String path) {
 
 /// Writes [text] to the file at [path], creating its folder; does nothing
 /// when that fails.
+///
+/// The text is written next to the file first and then moved over it, so
+/// the app stopping halfway leaves the file as it was, never half written.
 void writeTextSync(String path, String text) {
   try {
-    File(path)
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(text);
+    final file = File(path)..parent.createSync(recursive: true);
+    File("$path.part")
+      ..writeAsStringSync(text, flush: true)
+      ..renameSync(file.path);
   } on FileSystemException {
     return;
   }
