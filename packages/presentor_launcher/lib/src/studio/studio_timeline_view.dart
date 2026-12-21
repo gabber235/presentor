@@ -1,12 +1,21 @@
 import "dart:async";
 import "dart:math";
 
+import "package:desktop_drop/desktop_drop.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
+import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
+
+part "studio_drop.dart";
+part "studio_timeline_blocks.dart";
+part "studio_transport.dart";
+part "studio_waveform.dart";
 
 const _dragDevices = {
   PointerDeviceKind.mouse,
@@ -19,7 +28,7 @@ const _dragDevices = {
 enum _Track {
   stages("Stages", 40),
   beats("Beats", 26),
-  voice("Voice", 44, {ClipTrack.voice}),
+  voice("Voice", 44, {ClipTrack.voice, ClipTrack.narration}),
   sounds("Sounds", 26, {ClipTrack.sound, ClipTrack.pick}),
   music("Music", 26, {ClipTrack.music});
 
@@ -32,6 +41,102 @@ enum _Track {
   final Set<ClipTrack> clips;
 }
 
+class _LaneLabel extends StatelessWidget {
+  const _LaneLabel(this.studio, this.track);
+
+  final StudioController studio;
+  final _Track track;
+
+  Future<void> _menu(
+    BuildContext context,
+    Offset point,
+    StudioAudioLane lane,
+  ) async {
+    final box = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final action = await showMenu<VoidCallback>(
+      context: context,
+      color: const Color(0xFF22262F),
+      position: RelativeRect.fromRect(
+        box.globalToLocal(point) & Size.zero,
+        Offset.zero & box.size,
+      ),
+      items: [
+        for (final (label, run) in <(String, VoidCallback)>[
+          (
+            studio.soloLane == lane ? "Stop solo" : "Solo ${track.label}",
+            () => studio.toggleMonitor(lane, solo: true),
+          ),
+          if (studio.soloLane != lane)
+            (
+              studio.monitors(lane)
+                  ? "Mute ${track.label}"
+                  : "Unmute ${track.label}",
+              () => studio.toggleMonitor(lane),
+            ),
+          ("Hear all tracks", studio.resetMonitor),
+        ])
+          PopupMenuItem(
+            value: run,
+            height: 34,
+            child: Text(label, style: 13.0.chrome()),
+          ),
+      ],
+    );
+    if (context.mounted) action?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(track.label, style: 12.0.chrome(color: track.tint));
+    if (track.clips.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 12),
+        child: Align(alignment: Alignment.centerLeft, child: label),
+      );
+    }
+    final lane = StudioAudioLane.of(track.clips.first);
+    final heard = studio.monitors(lane);
+    final solo = studio.soloLane == lane;
+    final modifier = Theme.of(context).platform == TargetPlatform.macOS
+        ? "Option"
+        : "Alt";
+    return Tooltip(
+      message: solo
+          ? "Stop solo"
+          : "${heard ? "Mute" : "Unmute"} ${track.label} in preview · $modifier + click to solo",
+      child: InkWell(
+        key: ValueKey("monitor:${track.label}"),
+        onSecondaryTapDown: (details) =>
+            unawaited(_menu(context, details.globalPosition, lane)),
+        onTap: () => studio.toggleMonitor(
+          lane,
+          solo: HardwareKeyboard.instance.isAltPressed,
+        ),
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 7),
+          child: Row(
+            children: [
+              Expanded(child: label),
+              Icon(
+                solo
+                    ? Icons.headphones_rounded
+                    : heard
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
+                size: 14,
+                color: solo || !heard
+                    ? track.tint
+                    : ChromeColors.muted.withValues(alpha: .65),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _LinkLine extends CustomPainter {
   const _LinkLine(this.from, this.to);
   final Offset from;
@@ -42,7 +147,8 @@ class _LinkLine extends CustomPainter {
       ..color = const Color(0xB0FFBF78)
       ..strokeWidth = 1;
     canvas
-      ..drawLine(from, to, line)
+      ..drawLine(Offset(from.dx, to.dy), to, line)
+      ..drawLine(Offset(from.dx, to.dy - 4), Offset(from.dx, to.dy + 4), line)
       ..drawPath(
         Path()
           ..moveTo(from.dx - 4, from.dy)
@@ -59,233 +165,6 @@ class _LinkLine extends CustomPainter {
       from != oldDelegate.from || to != oldDelegate.to;
 }
 
-class _Magnet extends CustomPainter {
-  const _Magnet(this.active);
-  final bool active;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = active ? const Color(0xFFC4B8FF) : ChromeColors.text
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(3, 3)
-        ..lineTo(7, 3)
-        ..lineTo(7, 10)
-        ..arcToPoint(
-          const Offset(11, 10),
-          radius: const Radius.circular(2),
-          clockwise: false,
-        )
-        ..lineTo(11, 3)
-        ..lineTo(15, 3)
-        ..lineTo(15, 10)
-        ..arcToPoint(const Offset(3, 10), radius: const Radius.circular(6))
-        ..close()
-        ..moveTo(3, 6)
-        ..lineTo(7, 6)
-        ..moveTo(11, 6)
-        ..lineTo(15, 6),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Magnet oldDelegate) => oldDelegate.active != active;
-}
-
-class _Transport extends StatelessWidget {
-  const _Transport({
-    required this.studio,
-    required this.onFit,
-    required this.onRange,
-    required this.zoomed,
-    required this.visible,
-  });
-  final StudioController studio;
-  final VoidCallback onFit;
-  final VoidCallback onRange;
-  final bool zoomed;
-  final bool visible;
-
-  @override
-  Widget build(BuildContext context) {
-    final range = studio.waveform == null ? studio.range : null;
-    return Material(
-      color: const Color(0xFF191C23),
-      child: SizedBox(
-        height: 46,
-        child: LayoutBuilder(
-          builder: (context, size) {
-            final compact = size.maxWidth < 760;
-            Widget action(
-              String label,
-              IconData? icon,
-              VoidCallback? run, {
-              bool on = false,
-            }) {
-              return Tooltip(
-                message: label,
-                child: InkWell(
-                  onTap: run,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: on ? const Color(0xFF464260) : null,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (icon == null)
-                          CustomPaint(
-                            size: const Size.square(18),
-                            painter: _Magnet(on),
-                          )
-                        else
-                          Icon(
-                            icon,
-                            size: 18,
-                            color: run == null
-                                ? ChromeColors.line
-                                : ChromeColors.text,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
-
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "${_clock(studio.playhead)}${compact ? "" : " / ${_clock(studio.timeline.length)}"}",
-                          key: const ValueKey("studio_time"),
-                          style: 14.0
-                              .chrome(weight: 600)
-                              .copyWith(
-                                letterSpacing: .45,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (range != null && !compact)
-                          Text(
-                            "${_clock(range.start)} – ${_clock(range.end)}",
-                            style: 11.0.chrome(color: const Color(0xFFCBC4FF)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (studio.waveform == null)
-                    action(
-                      "Previous stage",
-                      Icons.skip_previous_rounded,
-                      () => studio.jumpStage(forward: false),
-                    ),
-                  action(
-                    "Previous frame",
-                    Icons.chevron_left_rounded,
-                    () => studio.stepFrame(-1),
-                  ),
-                  Tooltip(
-                    message: studio.playing ? "Pause" : "Play",
-                    child: Material(
-                      color: const Color(0xFFB9AFFF),
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        key: const ValueKey("studio_play"),
-                        customBorder: const CircleBorder(),
-                        onTap: studio.togglePlay,
-                        child: SizedBox.square(
-                          dimension: 34,
-                          child: Icon(
-                            studio.playing
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: const Color(0xFF14171D),
-                            size: 22,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  action(
-                    "Next frame",
-                    Icons.chevron_right_rounded,
-                    () => studio.stepFrame(1),
-                  ),
-                  if (studio.waveform == null)
-                    action(
-                      "Next stage",
-                      Icons.skip_next_rounded,
-                      () => studio.jumpStage(forward: true),
-                    ),
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (range != null)
-                          action(
-                            "Clear range",
-                            Icons.close_rounded,
-                            studio.clearRange,
-                          ),
-                        if (studio.waveform == null)
-                          action(
-                            range == null
-                                ? "Drag on the ruler to select a loop"
-                                : "Loop range",
-                            Icons.repeat_rounded,
-                            range == null ? null : studio.toggleLoop,
-                            on: studio.looping && studio.waveform == null,
-                          ),
-                        if (visible && studio.waveform == null)
-                          action(
-                            "Snap (N)",
-                            null,
-                            studio.toggleSnap,
-                            on: studio.snapping,
-                          ),
-                        if (visible && studio.waveform == null) ...[
-                          if (range != null && !zoomed)
-                            action(
-                              "Zoom to range",
-                              Icons.zoom_in_rounded,
-                              onRange,
-                            ),
-                          action("Fit talk", Icons.fit_screen_rounded, onFit),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
 /// The continuous talk timeline with playback controls above the tracks.
 class StudioTimelineView extends StatefulWidget {
   /// Keeps playback available even when the tracks are hidden.
@@ -293,8 +172,12 @@ class StudioTimelineView extends StatefulWidget {
     super.key,
     required this.studio,
     required this.height,
+    required this.clockFocus,
     required this.visible,
   });
+
+  /// Requests precise time entry from the keyboard.
+  final FocusNode clockFocus;
 
   /// Height of the track area when expanded.
   final double height;
@@ -316,6 +199,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
   Duration? _lastPlayhead;
   bool _fitted = false;
   bool _zoomed = false;
+  bool _manualPan = false;
 
   void _fit({bool range = false}) {
     setState(() {
@@ -354,18 +238,174 @@ class _TimelineViewState extends State<StudioTimelineView> {
     _scroll = max(0, _scroll + x - _width * 0.2);
   }
 
+  static const _edgeZone = 32.0;
+  static const _edgeSlop = 8.0;
+  static const _edgeSpeed = 600.0;
+  Ticker? _edgeTicker;
+  Duration _edgeLast = Duration.zero;
+  double _edgeRate = 0;
+  double? _edgeLimit;
+  VoidCallback? _edgeReplay;
+
+  /// Scrolls while a horizontal drag rests near a side of the tracks.
+  /// [global] is the pointer and [by] how far it moved since the drag
+  /// began; [replay] applies the drag again after each scroll step. A null
+  /// [global] ends the scrolling.
+  void _edge(Offset? global, [Offset? by, VoidCallback? replay]) {
+    final box = global == null
+        ? null
+        : _surface.currentContext?.findRenderObject() as RenderBox?;
+    var depth = 0.0;
+    if (global != null &&
+        box != null &&
+        (by == null ||
+            (by.dx.abs() >= _edgeSlop && by.dx.abs() > by.dy.abs()))) {
+      final point = box.globalToLocal(global);
+      final x = point.dx - _labels;
+      final inside = point.dy >= 0 && point.dy <= box.size.height;
+      if (inside && (by == null || by.dx < 0) && x < _edgeZone) {
+        depth = x - _edgeZone;
+      }
+      if (inside && (by == null || by.dx > 0) && x > _width - _edgeZone) {
+        depth = x - (_width - _edgeZone);
+      }
+    }
+    if (global == null) _edgeLimit = null;
+    _edgeRate =
+        depth.clamp(-3 * _edgeZone, 3 * _edgeZone) / _edgeZone * _edgeSpeed;
+    _edgeReplay = _edgeRate == 0 ? null : replay;
+    final ticker = _edgeTicker;
+    if (_edgeRate == 0 || !mounted) {
+      ticker?.stop();
+      return;
+    }
+    if (ticker != null && ticker.isActive) return;
+    _edgeLimit ??=
+        max(
+          _studio.timeline.length.inMicroseconds,
+          _studio.audioEnd.inMicroseconds,
+        ) *
+        _perSecond /
+        1000000;
+    _edgeLast = Duration.zero;
+    unawaited((_edgeTicker ??= Ticker(_edgeTick)).start());
+  }
+
+  void _edgeTick(Duration elapsed) {
+    final seconds = (elapsed - _edgeLast).inMicroseconds / 1000000;
+    _edgeLast = elapsed;
+    final end = _edgeLimit ?? _width;
+    final next = (_scroll + _edgeRate * seconds)
+        .clamp(0.0, max(_scroll, end - _width / 2))
+        .toDouble();
+    if (_surface.currentContext == null || next == _scroll) {
+      if (seconds > 0) _edgeTicker?.stop();
+      return;
+    }
+    setState(() {
+      _fitted = false;
+      _zoomed = false;
+      _scroll = next;
+    });
+    _edgeReplay?.call();
+  }
+
+  ({Duration start, Duration end})? _rangeBefore;
+  bool _rangeLoop = false;
+  bool _rangePlaying = false;
+  Duration _rangePlayhead = Duration.zero;
+  ({bool fitted, bool zoomed, double scroll}) _rangeView = (
+    fitted: false,
+    zoomed: false,
+    scroll: 0,
+  );
+  Offset _rangeFrom = Offset.zero;
+  Offset _rangeAt = Offset.zero;
+  bool _rangeMoved = false;
+
+  void _rangeStart(DragStartDetails details) {
+    _rangeBefore = _studio.range;
+    _rangeLoop = _studio.looping;
+    _rangePlaying = _studio.playing;
+    _rangePlayhead = _studio.playhead;
+    _rangeView = (fitted: _fitted, zoomed: _zoomed, scroll: _scroll);
+    _rangeFrom = details.globalPosition;
+    _rangeMoved = false;
+    _anchor = _time(details.localPosition.dx);
+    _fitted = false;
+    _zoomed = false;
+    _studio.cancelGesture = _rangeCancel;
+  }
+
+  void _rangeUpdate(DragUpdateDetails details) {
+    if (_anchor == null) return;
+    _rangeAt = details.globalPosition;
+    _rangeSelect();
+    _edge(_rangeAt, _rangeAt - _rangeFrom, _rangeSelect);
+  }
+
+  void _rangeSelect() {
+    final anchor = _anchor;
+    final box = _surface.currentContext?.findRenderObject() as RenderBox?;
+    if (anchor == null || box == null) return;
+    _rangeMoved = true;
+    _studio.selectRange(
+      anchor,
+      _time(box.globalToLocal(_rangeAt).dx - _labels),
+    );
+  }
+
+  void _rangeEnd() {
+    _anchor = null;
+    _edge(null);
+    if (_studio.cancelGesture == _rangeCancel) _studio.cancelGesture = null;
+  }
+
+  void _rangeCancel() {
+    if (_anchor == null) return;
+    _rangeEnd();
+    if (!_rangeMoved) return;
+    _studio.restoreRange(
+      _rangeBefore,
+      _rangePlayhead,
+      loop: _rangeLoop,
+      play: _rangePlaying,
+    );
+    if (!mounted) return;
+    setState(() {
+      _fitted = _rangeView.fitted;
+      _zoomed = _rangeView.zoomed && _rangeBefore != null;
+      _scroll = _rangeView.scroll;
+    });
+  }
+
+  @override
+  void dispose() {
+    if (_studio.cancelGesture == _rangeCancel) _studio.cancelGesture = null;
+    _edgeTicker?.dispose();
+    _edgeTicker = null;
+    super.dispose();
+  }
+
   double _gestureScale = 1;
 
   void _navigate(double x, {double factor = 1, double pan = 0}) {
     setState(() {
       _fitted = false;
       _zoomed = false;
+      _manualPan = _studio.playing;
       final pivot = max(0.0, x - _labels);
       final at = (pivot + _scroll) / _perSecond;
       _perSecond = (_perSecond * factor)
           .clamp(min(4.0, _perSecond), max(2000.0, _perSecond))
           .toDouble();
-      final end = _studio.timeline.length.inMicroseconds * _perSecond / 1000000;
+      final end =
+          max(
+            _studio.timeline.length.inMicroseconds,
+            _studio.audioEnd.inMicroseconds,
+          ) *
+          _perSecond /
+          1000000;
       _scroll = (at * _perSecond - pivot + pan)
           .clamp(0.0, max(0.0, end - _width / 2))
           .toDouble();
@@ -403,7 +443,10 @@ class _TimelineViewState extends State<StudioTimelineView> {
   /// loads it again, so it shows once its file is there.
   Future<List<double>?> _peaksOf(PlacedClip placed) =>
       _peaks[placed.sound.hash] ??= _studio.session.audio
-          .peaks(placed, 400)
+          .peaks(
+            placed,
+            (placed.sound.length.inMilliseconds ~/ 10).clamp(400, 120000),
+          )
           .then((peaks) {
             if (peaks == null) _peaks.remove(placed.sound.hash);
             return peaks;
@@ -417,6 +460,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Transport(
+          clockFocus: widget.clockFocus,
           studio: _studio,
           zoomed: _zoomed,
           visible: widget.visible,
@@ -428,15 +472,22 @@ class _TimelineViewState extends State<StudioTimelineView> {
             height: widget.height,
             child: switch (_studio.waveform) {
               final p? => _SourceView(
+                key: ValueKey(p.clip.id),
                 studio: _studio,
                 placed: p,
                 peaks: _peaksOf(p),
               ),
-              null => _tracks(),
+              null => _acceptAudio(_tracks()),
             },
           ),
       ],
     );
+  }
+
+  _Landing? _ghost;
+
+  void _indicate(_Landing? next) {
+    if (_ghost != next && mounted) setState(() => _ghost = next);
   }
 
   final _surface = GlobalKey();
@@ -530,11 +581,20 @@ class _TimelineViewState extends State<StudioTimelineView> {
   }
 
   Duration _move(PlacedClip p, double dx) {
-    final by = _span(dx);
+    final start = _snap(p.start + _span(dx), except: p.clip.id);
+    return (start.isNegative ? Duration.zero : start) - p.at;
+  }
+
+  Duration _snap(Duration desired, {String? except}) {
     if (!_studio.snapping || HardwareKeyboard.instance.isAltPressed) {
-      return p.clip.offset + by;
+      return desired;
     }
-    final desired = p.start + by;
+    final independent = except == null
+        ? null
+        : {
+            for (final clip in _studio.layer.clips)
+              if (clip.id != except) clip.id: clip,
+          };
     final times = [
       _studio.playhead,
       for (final stage in _studio.timeline.stages) ...[
@@ -547,7 +607,12 @@ class _TimelineViewState extends State<StudioTimelineView> {
         ],
       ],
       for (final other in _studio.timeline.clips)
-        if (other.clip.id != p.clip.id) ...[other.start, other.end],
+        if (other.clip.id != except &&
+            (independent == null ||
+                other.clip.rootIn(independent) != null)) ...[
+          other.start,
+          other.end,
+        ],
     ];
     var best = 7.0;
     var result = desired;
@@ -558,7 +623,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
         result = at;
       }
     }
-    return result - p.at;
+    return result;
   }
 
   Widget _tracks() {
@@ -577,7 +642,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
               _zoomed = false;
               _fitted = false;
             }
-            _follow();
+            if (!_studio.playing ||
+                (_x(_studio.playhead) >= 0 && _x(_studio.playhead) <= _width)) {
+              _manualPan = false;
+            }
+            if (!_manualPan) _follow();
           }
           _lastPlayhead = _studio.playhead;
           final from = _time(0);
@@ -601,23 +670,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
                 top: top,
                 width: _labels,
                 height: height,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 12),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      track.label,
-                      style: 12.0.chrome(
-                        color: switch (track) {
-                          _Track.voice => const Color(0xFF75DFCA),
-                          _Track.sounds => const Color(0xFFF5BE83),
-                          _Track.music => const Color(0xFF98B8FF),
-                          _ => ChromeColors.muted,
-                        },
-                      ),
-                    ),
-                  ),
-                ),
+                child: _LaneLabel(_studio, track),
               ),
             );
             final items = switch (track) {
@@ -634,13 +687,9 @@ class _TimelineViewState extends State<StudioTimelineView> {
                         _studio.selected == SelectedBeat(beat.key))
                       _beatBlock(beat),
               ],
-              _Track.voice || _Track.sounds || _Track.music => [
-                for (final placed in _studio.timeline.clips)
-                  if (track.clips.contains(placed.clip.track) &&
-                      (seen(placed.start, placed.end) ||
-                          _studio.selected == SelectedClip(placed.clip.id)))
-                    _clipBlock(placed, track),
-              ],
+              _Track.voice ||
+              _Track.sounds ||
+              _Track.music => _audioBlocks(track, height, seen),
             };
             rows.add(
               Positioned(
@@ -650,7 +699,23 @@ class _TimelineViewState extends State<StudioTimelineView> {
                 height: height,
                 child: ClipRect(
                   key: ValueKey("track:${track.label}"),
-                  child: Stack(clipBehavior: Clip.none, children: items),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) {
+                      _studio.select(null);
+                      _studio.seek(_time(details.localPosition.dx));
+                    },
+                    child: Opacity(
+                      opacity:
+                          track.clips.isEmpty ||
+                              _studio.monitors(
+                                StudioAudioLane.of(track.clips.first),
+                              )
+                          ? 1
+                          : .45,
+                      child: Stack(clipBehavior: Clip.none, children: items),
+                    ),
+                  ),
                 ),
               ),
             );
@@ -720,17 +785,10 @@ class _TimelineViewState extends State<StudioTimelineView> {
                     dragStartBehavior: DragStartBehavior.down,
                     onTapUp: (details) =>
                         _studio.seek(_time(details.localPosition.dx)),
-                    onHorizontalDragStart: (details) {
-                      _anchor = _time(details.localPosition.dx);
-                      _fitted = false;
-                      _zoomed = false;
-                    },
-                    onHorizontalDragUpdate: (details) => _studio.selectRange(
-                      _anchor!,
-                      _time(details.localPosition.dx),
-                    ),
-                    onHorizontalDragEnd: (_) => _anchor = null,
-                    onHorizontalDragCancel: () => _anchor = null,
+                    onHorizontalDragStart: _rangeStart,
+                    onHorizontalDragUpdate: _rangeUpdate,
+                    onHorizontalDragEnd: (_) => _rangeEnd(),
+                    onHorizontalDragCancel: _rangeCancel,
                     child: CustomPaint(
                       painter: _RulerPainter(
                         perSecond: _perSecond,
@@ -809,6 +867,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
                       ],
                     ),
                   ),
+                if (_ghost case final ghost?) ..._feedback(ghost),
                 if (_pointer case final point?)
                   Positioned(
                     left: point.dx
@@ -848,6 +907,8 @@ class _TimelineViewState extends State<StudioTimelineView> {
       left: _x(stage.start),
       width: _x(stage.end) - _x(stage.start),
       item: SelectedStage(stage.key),
+      onEdge: _edge,
+      scroll: () => _scroll,
       onTap: () => _studio.seek(stage.start, sound: false),
       studio: _studio,
       edit: (dx) =>
@@ -868,6 +929,8 @@ class _TimelineViewState extends State<StudioTimelineView> {
       left: _x(beat.start),
       width: max(2, _x(beat.end) - _x(beat.start)),
       item: SelectedBeat(beat.key),
+      onEdge: _edge,
+      scroll: () => _scroll,
       studio: _studio,
       edit: (dx) => _studio.lengthEdit(beat.key, beat.length + _span(dx)),
       builder: (width) => Stack(
@@ -934,7 +997,60 @@ class _TimelineViewState extends State<StudioTimelineView> {
     _studio.pin(placed.key, chosen.sound);
   }
 
-  Widget _clipBlock(PlacedClip placed, _Track track) {
+  List<Widget> _audioBlocks(
+    _Track track,
+    double height,
+    bool Function(Duration, Duration) seen,
+  ) {
+    if (!identical(_packedTimeline, _studio.timeline)) {
+      _packedTimeline = _studio.timeline;
+      _packed.clear();
+    }
+    final layout = _packed.putIfAbsent(track, () => _pack(track));
+    final band = height / max(1, layout.count);
+    return [
+      for (final (p, row) in layout.items)
+        if (seen(p.start, p.end) || _studio.selected == SelectedClip(p.clip.id))
+          _clipBlock(p, track, row * band, (layout.count - 1 - row) * band),
+    ];
+  }
+
+  StudioTimeline? _packedTimeline;
+  final _packed = <_Track, ({int count, List<(PlacedClip, int)> items})>{};
+
+  ({int count, List<(PlacedClip, int)> items}) _pack(_Track track) {
+    final clips =
+        [
+          for (final p in _studio.timeline.clips)
+            if (track.clips.contains(p.clip.track)) p,
+        ]..sort((a, b) {
+          final order = a.start.compareTo(b.start);
+          return order == 0 ? a.clip.id.compareTo(b.clip.id) : order;
+        });
+    final ends = <Duration>[];
+    final rows = <int>[];
+    for (final p in clips) {
+      final free = ends.indexWhere((end) => end <= p.start);
+      if (free < 0) {
+        rows.add(ends.length);
+        ends.add(p.end);
+      } else {
+        rows.add(free);
+        ends[free] = p.end;
+      }
+    }
+    return (
+      count: ends.length,
+      items: [for (final (i, p) in clips.indexed) (p, rows[i])],
+    );
+  }
+
+  Widget _clipBlock(
+    PlacedClip placed,
+    _Track track,
+    double top,
+    double bottom,
+  ) {
     final clip = placed.clip;
     final selected = _studio.selected == SelectedClip(clip.id);
     final left = _x(placed.start);
@@ -944,21 +1060,41 @@ class _TimelineViewState extends State<StudioTimelineView> {
       left: left,
       width: width,
       moves: true,
+      top: top,
+      bottom: bottom,
       placed: placed,
+      scroll: () => _scroll,
+      onEdge: _edge,
+      onCross: placed.kind == null
+          ? (pos, dx, commit) => _cross(placed, pos, dx, commit)
+          : null,
       onDrop: clip.track.onePerKey
           ? null
           : (pos, end) => _drop(placed, pos, end),
       trim: placed.kind == null
-          ? (edge, dx) => _studio.sourceEdit(placed, _span(dx), edge)
+          ? (edge, dx) {
+              final original = edge == ClipField.cutIn
+                  ? placed.start
+                  : placed.end;
+              final snapped = _snap(
+                original + _span(dx),
+                except: placed.clip.id,
+              );
+              final bound = edge == ClipField.cutOut
+                  ? placed.start + placed.played
+                  : original;
+              return _studio.sourceEdit(placed, snapped - bound, edge);
+            }
           : null,
       item: SelectedClip(clip.id),
       onMenu: placed.kind == null
-          ? null
+          ? (at) => unawaited(showClipMenu(context, _studio, placed, at))
           : (at) => unawaited(_pickMenu(placed, at)),
       studio: _studio,
       edit: (dx) => _studio.movedClip(clip, _move(placed, dx)),
       builder: (width) => switch (track) {
         _Track.voice => _VoiceBody(
+          inset: max(0, -left),
           clip: clip,
           sound: placed.sound,
           peaks: _peaksOf(placed),
@@ -970,6 +1106,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
           peaks: _peaksOf(placed),
           color: const Color(0x77FFBF78),
           child: _SoundTick(
+            showName: width >= 44,
             selected: selected,
             name: switch (placed.kind) {
               final kind? => "${kind.name}: ${placed.sound.name}",
@@ -978,6 +1115,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
           ),
         ),
         _ => _MusicBar(
+          inset: max(0, -left),
           name: placed.sound.name,
           peaks: _peaksOf(placed),
           clip: clip,
@@ -993,568 +1131,14 @@ class _TimelineViewState extends State<StudioTimelineView> {
   }
 }
 
-/// A block on a track at [left], [width] wide, that drags: by its right
-/// edge, or when it [moves] by its body, previewing [edit] until release; a
-/// secondary tap opens its menu ([onMenu]) where it has one.
-class _TimedBlock extends StatefulWidget {
-  const _TimedBlock({
-    required this.left,
-    required this.width,
-    required this.item,
-    required this.studio,
-    required this.edit,
-    required this.builder,
-    this.onTap,
-    this.onMenu,
-    this.moves = false,
-    this.placed,
-    this.onDrop,
-    this.trim,
-    super.key,
-  });
-
-  final double left;
-  final double width;
-  final bool moves;
-  final PlacedClip? placed;
-  final void Function(Offset?, bool)? onDrop;
-  final RowEdit Function(ClipField, double)? trim;
-  final StudioItem item;
-  final VoidCallback? onTap;
-  final ValueChanged<Offset>? onMenu;
-  final StudioController studio;
-  final RowEdit Function(double dx) edit;
-  final Widget Function(double width) builder;
-
-  @override
-  State<_TimedBlock> createState() => _TimedBlockState();
-}
-
-class _TimedBlockState extends State<_TimedBlock> {
-  double _drag = 0;
-  RowEdit Function(double)? _edit;
-
-  Duration? _lastTap;
-  late Offset _tapPosition;
-  Duration _down = Duration.zero;
-  Offset? _startAt;
-  bool _linking = false;
-  bool _trimming = false;
-  void _start(DragStartDetails details, [ClipField? edge]) {
-    _lastTap = null;
-    _startAt = details.globalPosition;
-    _trimming = edge != null;
-    final trim = widget.trim;
-    _edit = edge == null ? widget.edit : (dx) => trim!(edge, dx);
-    _drag = 0;
-    if (widget.placed case final p?) {
-      widget.studio.selectPlacement(p);
-    } else {
-      widget.studio.select(widget.item);
-    }
-  }
-
-  int? _frame;
-
-  void _update(DragUpdateDetails details) {
-    if (_startAt == null) return;
-    final by = details.globalPosition - _startAt!;
-    if (!_trimming &&
-        widget.onDrop != null &&
-        (_linking ||
-            by.dy.abs() > 16 ||
-            HardwareKeyboard.instance.isShiftPressed)) {
-      _linking = true;
-      _unschedule();
-      widget.studio.preview(null);
-      widget.onDrop!(details.globalPosition, false);
-      return;
-    }
-    _drag = by.dx;
-    _frame ??= SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _frame = null;
-      _preview();
-    });
-  }
-
-  void _preview() => widget.studio.preview(_drag == 0 ? null : _edit!(_drag));
-
-  void _end(DragEndDetails details) {
-    if (_edit == null) return;
-    if (_linking) {
-      _linking = false;
-      _edit = null;
-      widget.onDrop!(null, true);
-      return;
-    }
-    if (_frame != null) {
-      _unschedule();
-      _preview();
-    }
-    _edit = null;
-    widget.studio.commitPreview();
-  }
-
-  void _unschedule() {
-    if (_frame case final id?) {
-      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
-    }
-    _frame = null;
-  }
-
-  void _cancel() {
-    if (_linking) {
-      _linking = false;
-      widget.onDrop?.call(null, false);
-    }
-    if (_edit == null) return;
-    _edit = null;
-    _unschedule();
-    widget.studio.preview(null);
-  }
-
-  @override
-  void dispose() {
-    _unschedule();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Positioned(
-      left: widget.left,
-      width: widget.width,
-      top: 0,
-      bottom: 0,
-      child: Listener(
-        onPointerDown: (event) => _down = event.timeStamp,
-        onPointerCancel: (_) => _cancel(),
-        child: GestureDetector(
-          supportedDevices: _dragDevices,
-          dragStartBehavior: DragStartBehavior.down,
-          onTapUp: (details) {
-            if (widget.placed case final p?) {
-              widget.studio.selectPlacement(p);
-              final now = _down;
-              if (widget.trim != null &&
-                  _lastTap != null &&
-                  now - _lastTap! <= kDoubleTapTimeout &&
-                  (details.globalPosition - _tapPosition).distance <
-                      kDoubleTapSlop) {
-                _lastTap = null;
-                widget.studio.openWaveform();
-              } else {
-                _lastTap = now;
-                _tapPosition = details.globalPosition;
-              }
-            } else {
-              widget.studio.select(widget.item);
-            }
-            widget.onTap?.call();
-          },
-          onSecondaryTapUp: widget.onMenu == null
-              ? null
-              : (details) => widget.onMenu!(details.globalPosition),
-          onPanStart: widget.moves ? _start : null,
-          onPanCancel: widget.moves ? _cancel : null,
-          onPanUpdate: widget.moves ? _update : null,
-          onPanEnd: widget.moves ? _end : null,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(child: widget.builder(widget.width)),
-              if (widget.trim != null &&
-                  widget.width >= 38 &&
-                  widget.studio.selected == widget.item)
-                for (final edge in [ClipField.cutIn, ClipField.cutOut])
-                  Positioned(
-                    left: edge == ClipField.cutIn ? 0 : null,
-                    right: edge == ClipField.cutOut ? 0 : null,
-                    top: 0,
-                    bottom: 0,
-                    width: 9,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.resizeLeftRight,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        dragStartBehavior: DragStartBehavior.down,
-                        onHorizontalDragStart: (d) => _start(d, edge),
-                        onHorizontalDragUpdate: _update,
-                        onHorizontalDragEnd: _end,
-                        onHorizontalDragCancel: _cancel,
-                        child: const Center(
-                          child: ColoredBox(
-                            color: Color(0xCCFFFFFF),
-                            child: SizedBox(width: 2, height: 14),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              if (!widget.moves)
-                Positioned(
-                  key: const ValueKey("edge"),
-                  right: -4,
-                  top: 0,
-                  bottom: 0,
-                  width: 10,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeLeftRight,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      supportedDevices: _dragDevices,
-                      dragStartBehavior: DragStartBehavior.down,
-                      onHorizontalDragStart: _start,
-                      onHorizontalDragCancel: _cancel,
-                      onHorizontalDragUpdate: _update,
-                      onHorizontalDragEnd: _end,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StageBody extends StatelessWidget {
-  const _StageBody({
-    required this.name,
-    required this.solid,
-    required this.fromStudio,
-    required this.selected,
-  });
-
-  final String name;
-  final double solid;
-  final bool fromStudio;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    const color = Color(0xFF9488DE);
-    return Container(
-      margin: const EdgeInsets.only(right: 1),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: selected ? ChromeColors.text : color,
-          width: selected ? 2 : 1,
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: CustomPaint(
-          painter: _HatchPainter(solid: solid, color: color),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: 12.0.chrome(weight: fromStudio ? 700 : 550),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HatchPainter extends CustomPainter {
-  const _HatchPainter({required this.solid, required this.color});
-
-  final double solid;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, solid, size.height),
-      Paint()..color = color.withValues(alpha: 0.45),
-    );
-    final hold = Rect.fromLTWH(solid, 0, size.width - solid, size.height);
-    canvas
-      ..drawRect(hold, Paint()..color = color.withValues(alpha: 0.25))
-      ..save()
-      ..clipRect(hold);
-    final line = Paint()
-      ..color = color.withValues(alpha: 0.28)
-      ..strokeWidth = 1.5;
-    final visible = canvas.getLocalClipBounds().intersect(hold);
-    final first =
-        solid - size.height + ((visible.left - solid) / 8).floor() * 8;
-    for (var x = first; x < visible.right; x += 8) {
-      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), line);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_HatchPainter oldDelegate) =>
-      oldDelegate.solid != solid || oldDelegate.color != color;
-}
-
-class _Bar extends StatelessWidget {
-  const _Bar({
-    required this.label,
-    required this.color,
-    required this.selected,
-  });
-
-  final String label;
-  final Color color;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 1),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(3),
-        border: selected
-            ? Border.all(color: ChromeColors.text, width: 2)
-            : null,
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.clip,
-        style: 11.0.chrome(weight: 550),
-      ),
-    );
-  }
-}
-
-class _VoiceBody extends StatelessWidget {
-  const _VoiceBody({
-    required this.clip,
-    required this.sound,
-    required this.peaks,
-    required this.selected,
-  });
-
-  final StudioClip clip;
-  final StudioSound sound;
-  final Future<List<double>?> peaks;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E8C6E).withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: selected ? ChromeColors.text : const Color(0xFF2FBF95),
-          width: selected ? 2 : 1,
-        ),
-      ),
-      child: _Waveform(
-        clip: clip,
-        sound: sound,
-        peaks: peaks,
-        color: const Color(0xFF61D8BE),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Text(
-              sound.name,
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: 11.0.chrome(weight: 550),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Waveform extends StatelessWidget {
-  const _Waveform({
-    required this.clip,
-    required this.sound,
-    required this.peaks,
-    required this.color,
-    required this.child,
-  });
-  final StudioClip clip;
-  final StudioSound sound;
-  final Future<List<double>?> peaks;
-  final Color color;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) {
-    final length = max(1, sound.length.inMicroseconds);
-    return FutureBuilder(
-      future: peaks,
-      builder: (context, snapshot) => CustomPaint(
-        painter: _WavePainter(
-          peaks: snapshot.data ?? const [],
-          color: color,
-          from: clip.fromIn(sound).inMicroseconds / length,
-          to: clip.toIn(sound).inMicroseconds / length,
-        ),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _WavePainter extends CustomPainter {
-  const _WavePainter({
-    required this.color,
-    required this.peaks,
-    required this.from,
-    required this.to,
-  });
-
-  final Color color;
-  final List<double> peaks;
-  final double from;
-  final double to;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (peaks.isEmpty || to <= from) return;
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    final middle = size.height / 2;
-    final visible = canvas.getLocalClipBounds().intersect(Offset.zero & size);
-    for (var x = (visible.left / 2).floor() * 2.0; x < visible.right; x += 2) {
-      final at = from + (to - from) * x / size.width;
-      final peak =
-          peaks[(at * peaks.length).floor().clamp(0, peaks.length - 1)];
-      final half = peak * (size.height / 2 - 2);
-      canvas.drawLine(
-        Offset(x, middle - half),
-        Offset(x, middle + half),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WavePainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.peaks != peaks ||
-      oldDelegate.from != from ||
-      oldDelegate.to != to;
-}
-
-class _SoundTick extends StatelessWidget {
-  const _SoundTick({required this.selected, required this.name});
-
-  final bool selected;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    const color = Color(0xFFF5BE83);
-    return Tooltip(
-      message: name,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: selected ? .35 : .18),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.only(left: 7),
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: 11.0.chrome(color: color),
-              ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: selected ? 4 : 3,
-            child: ColoredBox(color: selected ? ChromeColors.text : color),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MusicBar extends StatelessWidget {
-  const _MusicBar({
-    required this.name,
-    required this.fade,
-    required this.peaks,
-    required this.clip,
-    required this.sound,
-    required this.selected,
-  });
-
-  final String name;
-  final double? fade;
-  final Future<List<double>?> peaks;
-  final StudioClip clip;
-  final StudioSound sound;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    const color = Color(0xFF6386CF);
-    final fade = this.fade;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(3),
-        border: selected
-            ? Border.all(color: ChromeColors.text, width: 2)
-            : null,
-        gradient: LinearGradient(
-          colors: [
-            color.withValues(alpha: 0.7),
-            color.withValues(alpha: 0.7),
-            color.withValues(alpha: fade == null ? 0.7 : 0.05),
-          ],
-          stops: [0, fade ?? 1, 1],
-        ),
-      ),
-      child: _Waveform(
-        clip: clip,
-        sound: sound,
-        peaks: peaks,
-        color: const Color(0x8898B8FF),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: 11.0.chrome(weight: 550),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _RulerPainter extends CustomPainter {
-  const _RulerPainter({required this.perSecond, required this.scroll});
+  const _RulerPainter({
+    required this.perSecond,
+    required this.scroll,
+    this.end,
+  });
+
+  final double? end;
 
   final double perSecond;
   final double scroll;
@@ -1581,12 +1165,13 @@ class _RulerPainter extends CustomPainter {
       Offset(size.width, size.height - 1),
       line,
     );
-    final first = (scroll / perSecond / step).floor();
+    final first = max(0, (scroll / perSecond / step).floor());
     for (var index = first; ; index++) {
       final seconds = index * step;
       final x = seconds * perSecond - scroll;
-      if (x > size.width) break;
+      if (x > size.width || (end != null && seconds > end!)) break;
       for (var tick = 1; tick < 5; tick++) {
+        if (end != null && seconds + step * tick / 5 > end!) break;
         final minor = x + step * perSecond * tick / 5;
         canvas.drawLine(
           Offset(minor, size.height - 4),
@@ -1595,11 +1180,12 @@ class _RulerPainter extends CustomPainter {
         );
       }
       canvas.drawLine(Offset(x, size.height - 8), Offset(x, size.height), line);
+      if (x < 0 || x + (step >= 1 ? 34 : 56) > size.width) continue;
       TextPainter(
           text: TextSpan(
             text: step >= 1
-                ? _clock(seconds.seconds).split(".").first
-                : _clock(seconds.seconds),
+                ? studioTime(seconds.seconds).split(".").first
+                : studioTime(seconds.seconds),
             style: 10.0.chrome(color: ChromeColors.muted),
           ),
           textDirection: TextDirection.ltr,
@@ -1612,223 +1198,7 @@ class _RulerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RulerPainter oldDelegate) =>
-      oldDelegate.perSecond != perSecond || oldDelegate.scroll != scroll;
-}
-
-String _clock(Duration time) {
-  final minutes = time.inMinutes.toString().padLeft(2, "0");
-  final seconds = (time.inSeconds % 60).toString().padLeft(2, "0");
-  final ms = (time.inMilliseconds % 1000).toString().padLeft(3, "0");
-  return "$minutes:$seconds.$ms";
-}
-
-class _SourceView extends StatefulWidget {
-  const _SourceView({
-    required this.studio,
-    required this.placed,
-    required this.peaks,
-  });
-  final StudioController studio;
-  final PlacedClip placed;
-  final Future<List<double>?> peaks;
-  @override
-  State<_SourceView> createState() => _SourceViewState();
-}
-
-class _SourceViewState extends State<_SourceView> {
-  PlacedClip? _base;
-  ClipField? _edge;
-  double _origin = 0;
-  void _cancel() {
-    _base = null;
-    widget.studio.preview(null);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.placed;
-    final studio = widget.studio;
-    const color = Color(0xFFFFBF78);
-    final length = max(1, p.sound.length.inMicroseconds);
-    return ColoredBox(
-      key: const ValueKey("source_view"),
-      color: const Color(0xFF14171D),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFC4B8FF),
-                  ),
-                  onPressed: studio.closeWaveform,
-                  icon: const Icon(Icons.chevron_left_rounded),
-                  label: const Text("Timeline"),
-                ),
-                Expanded(
-                  child: Text(
-                    p.sound.name,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: 14.0.chrome(weight: 650),
-                  ),
-                ),
-                Text("Esc", style: 12.0.chrome(color: ChromeColors.muted)),
-              ],
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, size) {
-                  final width = size.maxWidth;
-                  final center = (_edge == null ? null : _base) ?? p;
-                  final from =
-                      center.from.inMicroseconds +
-                      center.played.inMicroseconds / 2 -
-                      length * .6;
-                  final span = length * 1.2;
-                  double x(Duration t) =>
-                      (t.inMicroseconds - from) / span * width;
-                  final left = x(p.from);
-                  final right = x(p.from + p.played);
-                  final cursor = x(p.from + studio.playhead - p.start);
-                  return Listener(
-                    onPointerCancel: (_) => _cancel(),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: (d) => studio.seek(
-                        p.start +
-                            (from + d.localPosition.dx / width * span)
-                                .microseconds -
-                            p.from,
-                        sound: false,
-                      ),
-                      dragStartBehavior: DragStartBehavior.down,
-                      onHorizontalDragStart: (d) {
-                        _base = p;
-                        _origin = d.globalPosition.dx;
-                        final pos = d.localPosition.dx;
-                        _edge = (pos - left).abs() <= 10
-                            ? ClipField.cutIn
-                            : (pos - right).abs() <= 10
-                            ? ClipField.cutOut
-                            : null;
-                      },
-                      onHorizontalDragUpdate: (d) {
-                        final original = _base;
-                        if (original == null) return;
-                        final delta =
-                            ((d.globalPosition.dx - _origin) / width * span)
-                                .microseconds;
-                        studio.preview(
-                          delta == Duration.zero
-                              ? null
-                              : studio.sourceEdit(
-                                  original,
-                                  _edge == null ? -delta : delta,
-                                  _edge,
-                                ),
-                        );
-                      },
-                      onHorizontalDragEnd: (_) {
-                        _base = null;
-                        studio.commitPreview();
-                      },
-                      onHorizontalDragCancel: _cancel,
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: x(Duration.zero),
-                            width: width / 1.2,
-                            top: 0,
-                            bottom: 0,
-                            child: FutureBuilder(
-                              future: widget.peaks,
-                              builder: (context, snapshot) => CustomPaint(
-                                painter: _WavePainter(
-                                  color: color,
-                                  peaks: snapshot.data ?? const [],
-                                  from: 0,
-                                  to: 1,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 0,
-                            width: max(0, left),
-                            top: 0,
-                            bottom: 0,
-                            child: const ColoredBox(color: Color(0xAE121622)),
-                          ),
-                          Positioned(
-                            left: right,
-                            right: 0,
-                            top: 0,
-                            bottom: 0,
-                            child: const ColoredBox(color: Color(0xAE121622)),
-                          ),
-                          Positioned(
-                            left: left,
-                            width: max(0, right - left),
-                            top: 0,
-                            bottom: 0,
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.grab,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: color),
-                                ),
-                              ),
-                            ),
-                          ),
-                          for (final at in [left, right])
-                            Positioned(
-                              left: at - 6,
-                              width: 12,
-                              top: 0,
-                              bottom: 0,
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.resizeLeftRight,
-                                child: ColoredBox(
-                                  color: color.withValues(alpha: .28),
-                                  child: Center(
-                                    child: ColoredBox(
-                                      color: color,
-                                      child: const SizedBox(
-                                        width: 2,
-                                        height: 22,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          if (cursor >= left && cursor <= right)
-                            Positioned(
-                              left: cursor,
-                              width: 1,
-                              top: 0,
-                              bottom: 0,
-                              child: const ColoredBox(color: Color(0xFFFA8177)),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Drag edges to trim   ·   Drag inside to slip   ·   ${p.played.inMilliseconds} ms",
-              style: 12.0.chrome(color: ChromeColors.muted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+      oldDelegate.perSecond != perSecond ||
+      oldDelegate.scroll != scroll ||
+      oldDelegate.end != end;
 }

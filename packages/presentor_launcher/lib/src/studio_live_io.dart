@@ -109,7 +109,16 @@ class StudioFiles {
   /// where the launcher may write ([studioSessionOf]).
   Map<String, TalkStudio> get followed => {
     for (final MapEntry(key: id, value: live) in _live.entries)
-      id: TalkStudio(live, openSession: studioSessionOf(() => writerOf(id))),
+      id: TalkStudio(
+        live,
+        openSession: studioSessionOf(
+          () => writerOf(id),
+          talkId: id,
+          workspacePath: _libraryFolder == null
+              ? null
+              : Directory(_libraryFolder).parent.path,
+        ),
+      ),
   };
 
   /// Opens a writer of the file of [id] for one studio session.

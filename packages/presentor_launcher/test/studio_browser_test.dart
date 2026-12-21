@@ -1,0 +1,983 @@
+import "dart:convert";
+import "dart:io";
+import "dart:math";
+
+import "package:crypto/crypto.dart";
+import "package:flutter/gestures.dart" show kSecondaryButton;
+import "package:flutter/services.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_browser.dart";
+import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio_live_io.dart";
+import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_studio/testing.dart";
+
+final _height = Signal.constant(0.0, debugLabel: "height");
+
+class _Launch extends Slide {
+  const _Launch();
+
+  @override
+  String get id => "Launch";
+
+  @override
+  Widget build(BuildContext context) => const Center(child: Text("launch"));
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("intro", (ref) sync* {
+      yield* ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
+    });
+    yield* ref.stage("orbit", (ref) sync* {
+      yield* ref.beat("drift", 500.ms, (time) => _height(2.0, time));
+    });
+  }
+}
+
+const _driftBeat = "Launch/orbit/drift";
+
+const _deck = Deck(
+  title: "Launch",
+  slides: [_Launch()],
+  designSize: Size(320, 180),
+);
+
+/// Audio that plays nothing and remembers what it was asked to play.
+class _Audio implements StudioAudio {
+  final played = <List<ClipMix>>[];
+
+  @override
+  Future<List<StudioSound>> play(List<ClipMix> plays) async {
+    played.add(plays);
+    return const [];
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<List<double>?> peaks(PlacedClip placed, int count) async => null;
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _Recorder implements StudioRecorder {
+  @override
+  Future<bool> start(String path) async => false;
+
+  @override
+  Future<String?> stop() async => null;
+
+  @override
+  Stream<double> get level => const Stream.empty();
+
+  @override
+  Future<void> dispose() async {}
+}
+
+/// A sound named [name] that lasts [length], with a made up hash.
+StudioSound _sound(String name, Duration length) => StudioSound(
+  hash: sha256.convert(utf8.encode(name)).toString(),
+  name: name,
+  format: "wav",
+  length: length,
+);
+
+/// The clips of the studio that play [sound] at a fixed time, as an insert
+/// at the playhead places them.
+extension on StudioController {
+  List<StudioClip> placedAtTime(StudioSound sound) => [
+    for (final clip in layer.clips)
+      if (clip.key == StudioClip.fixed && clip.sound.hash == sound.hash) clip,
+  ];
+}
+
+/// A talk folder whose studio file plays a narration, a voice take and a
+/// tick, with a jingle imported and placed nowhere, beside a library of a
+/// whoosh group of two tones.
+class _Talk {
+  _Talk({this.shared = false})
+    : folder = Directory.systemTemp.createTempSync("studio_browser").path {
+    _writeLibrary();
+    StudioStore.create(db)
+      ..apply(
+        StudioChange([
+          for (final clip in [
+            StudioClip(
+              track: ClipTrack.voice,
+              key: "Launch/intro",
+              sound: TalkSound(voice),
+            ),
+            StudioClip(
+              id: "story",
+              track: ClipTrack.narration,
+              key: "Launch/intro",
+              sound: TalkSound(story),
+            ),
+            StudioClip(
+              id: "tick",
+              track: ClipTrack.sound,
+              key: _driftBeat,
+              sound: TalkSound(tick),
+            ),
+          ])
+            RowEdit.clip(clip.id, clip),
+          RowEdit.sound(jingle.hash, jingle),
+          if (shared) RowEdit.sound(whooshes.first.hash, whooshes.first),
+        ]),
+      )
+      ..close();
+    files = StudioFiles(
+      {"launch": db},
+      library: libraryFile,
+      background: false,
+      every: null,
+    );
+  }
+
+  /// Whether the talk holds the library's first whoosh too, and the
+  /// library lists that whoosh in a second group, swish.
+  final bool shared;
+
+  final String folder;
+  late final StudioFiles files;
+  final voice = _sound("voice", 1500.ms);
+  final story = _sound("story", 65.seconds);
+  final tick = _sound("tick", 200.ms);
+  final jingle = _sound("jingle", 4.seconds);
+  final whooshes = <StudioSound>[];
+
+  String get db => "$folder/studio.db";
+
+  String get libraryFile => "$folder/sounds/${SoundLibrary.file}";
+
+  void _writeLibrary() {
+    final sounds = Directory("$folder/sounds")..createSync(recursive: true);
+    final edits = <RowEdit>[];
+    final audio = <String, String>{};
+    for (final (name, hertz) in [("whoosh_a", 300), ("whoosh_b", 500)]) {
+      final made = File("$folder/$name.wav")
+        ..writeAsBytesSync(
+          wavOf([
+            for (var i = 0; i < 9600; i++)
+              (sin(2 * pi * hertz * i / 48000) * 8000).round(),
+          ], rate: 48000),
+        );
+      final sound = made
+          .measuredWav(name: name)
+          .withCredits(source: "own", license: "CC0-1.0", author: "test");
+      whooshes.add(sound);
+      edits.addAll([
+        RowEdit.sound(sound.hash, sound),
+        RowEdit.group("whoosh", sound.hash),
+        if (shared && whooshes.length == 1) RowEdit.group("swish", sound.hash),
+      ]);
+      audio[sound.hash] = made.path;
+    }
+    StudioStore.create(libraryFile, schema: StudioSchema.library)
+      ..apply(StudioChange(edits, audio: audio), folder: sounds.path)
+      ..close();
+  }
+
+  final audio = _Audio();
+
+  /// The files the studio was asked to play as a preview.
+  final previews = <String>[];
+
+  StudioController studio() => StudioController(
+    deck: _deck,
+    session: StudioSession(
+      readAudio: (path) async => File(path).measuredWav(name: "download"),
+      previewFile: (path, length) async => previews.add(path),
+      file: files.writerOf("launch"),
+      audio: audio,
+      recorder: _Recorder(),
+    ),
+  );
+
+  void delete() {
+    files.dispose();
+    Directory(folder).deleteSync(recursive: true);
+  }
+}
+
+/// A Freesound that reaches no network: its search finds one CC0 chime,
+/// whose preview is a short tone, and it remembers what it was asked.
+class _Freesound implements FreesoundTransport {
+  _Freesound(this._folder);
+
+  final String _folder;
+  final asked = <Uri>[];
+
+  @override
+  String? get apiKey => "made-up-key";
+
+  @override
+  Future<Uint8List> get(
+    Uri uri, {
+    required int maxBytes,
+    Map<String, String> headers = const {},
+  }) async {
+    asked.add(uri);
+    if (!uri.path.startsWith("/apiv2/")) {
+      return wavOf([
+        for (var i = 0; i < 4800; i++) (sin(i / 5) * 7000).round(),
+      ], rate: 48000);
+    }
+    return utf8.encode(
+      jsonEncode({
+        "results": [
+          {
+            "id": 7,
+            "name": "Chime",
+            "username": "maker",
+            "license": "http://creativecommons.org/publicdomain/zero/1.0/",
+            "duration": 0.1,
+            "previews": {
+              "preview-hq-mp3": "https://cdn.freesound.org/previews/7-hq.mp3",
+            },
+          },
+        ],
+      }),
+    );
+  }
+
+  @override
+  Future<String> writeTemp(String name, List<int> bytes) async =>
+      (File("$_folder/$name")..writeAsBytesSync(bytes)).path;
+
+  @override
+  Future<void> discard(String path) async => File(path).deleteSync();
+}
+
+Finder _row(StudioSound sound) =>
+    find.byKey(ValueKey("browser:sound:${sound.hash}"));
+
+Finder _key(String key) => find.byKey(ValueKey(key));
+
+void main() {
+  late _Talk talk;
+  late StudioController studio;
+  late int imports;
+  late List<StudioSound> dropped;
+  late List<LogicalKeyboardKey> leaked;
+  late FocusNode around;
+
+  setUp(() {
+    talk = _Talk();
+    studio = talk.studio();
+    imports = 0;
+    dropped = [];
+    leaked = [];
+    around = FocusNode(debugLabel: "studio");
+  });
+  tearDown(() {
+    around.dispose();
+    studio.dispose();
+    talk.delete();
+  });
+
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = const Size(280, 480),
+    FreesoundTransport? freesound,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Focus(
+          focusNode: around,
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent) leaked.add(event.logicalKey);
+            return KeyEventResult.handled;
+          },
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: size.width,
+                height: size.height,
+                child: StudioBrowser(
+                  studio: studio,
+                  onImport: () => imports++,
+                  freesound: freesound,
+                ),
+              ),
+              Expanded(
+                child: DragTarget<StudioSound>(
+                  onAcceptWithDetails: (details) => dropped.add(details.data),
+                  builder: (context, candidates, rejected) =>
+                      const SizedBox.expand(key: ValueKey("timeline")),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  test("a length reads in its shortest unit", () {
+    expect(
+      [200.ms, 1.seconds, 1500.ms, 65.seconds].map((d) => d.browserLabel),
+      ["200ms", "1s", "1.5s", "1:05"],
+      reason: "lengths should read as milliseconds, seconds, then minutes",
+    );
+  });
+
+  testWidgets("the talk's audio is grouped by the track that plays it, with "
+      "an import no clip plays under Unused", (tester) async {
+    await open(tester);
+
+    for (final title in ["Narration", "Voice", "Sounds", "Unused"]) {
+      expect(
+        _key("browser:group:talk:$title"),
+        findsOneWidget,
+        reason: "the talk should show its $title group",
+      );
+    }
+    expect(
+      _key("browser:group:talk:Music"),
+      findsNothing,
+      reason: "a track that plays nothing should show no group",
+    );
+    expect(
+      find.descendant(
+        of: _key("browser:group:talk:Unused"),
+        matching: _row(talk.jingle),
+      ),
+      findsOneWidget,
+      reason: "the import no clip plays should be listed under Unused",
+    );
+    expect(
+      find.descendant(
+        of: _key("browser:group:talk:Narration"),
+        matching: _row(talk.story),
+      ),
+      findsOneWidget,
+      reason: "the narration should be listed under its track",
+    );
+    expect(
+      _key("browser:used:${talk.tick.hash}"),
+      findsOneWidget,
+      reason: "a sound on the timeline should carry the used dot",
+    );
+    expect(
+      _key("browser:used:${talk.jingle.hash}"),
+      findsNothing,
+      reason: "a sound no clip plays should carry no used dot",
+    );
+    expect(
+      find.text("1:05"),
+      findsOneWidget,
+      reason: "each sound should show its length",
+    );
+    expect(
+      find.text("Online"),
+      findsNothing,
+      reason: "the browser should offer only sources that exist",
+    );
+  });
+
+  testWidgets("the library tab shows the folder's groups", (tester) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+
+    expect(
+      _key("browser:group:library:whoosh"),
+      findsOneWidget,
+      reason: "the library should show its whoosh group",
+    );
+    for (final whoosh in talk.whooshes) {
+      expect(
+        _row(whoosh),
+        findsOneWidget,
+        reason: "${whoosh.name} should be listed in its group",
+      );
+    }
+    expect(
+      _row(talk.tick),
+      findsNothing,
+      reason: "the library tab should not list the talk's audio",
+    );
+  });
+
+  testWidgets("a search looks through the talk and the library at once", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.enterText(_key("browser:search"), "WHO");
+    await tester.pump();
+
+    expect(
+      _row(talk.whooshes.first),
+      findsOneWidget,
+      reason: "a search from the talk tab should find a library sound",
+    );
+    expect(
+      find.text("Library · whoosh"),
+      findsOneWidget,
+      reason: "a found group should say which source it is of",
+    );
+    expect(
+      _row(talk.tick),
+      findsNothing,
+      reason: "a sound whose name lacks the search should be left out",
+    );
+
+    await tester.enterText(_key("browser:search"), "nothing like it");
+    await tester.pump();
+    expect(
+      find.text("No matches"),
+      findsOneWidget,
+      reason: "a search that finds nothing should say so",
+    );
+  });
+
+  testWidgets("typing in the search reaches no shortcut around the browser", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:search"));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS, character: "s");
+    await tester.sendKeyEvent(LogicalKeyboardKey.space, character: " ");
+
+    expect(
+      leaked,
+      isEmpty,
+      reason: "a typed letter or space should not close or play the studio",
+    );
+  });
+
+  testWidgets("a click chooses a sound without touching the inspector, and "
+      "the button adds it at the playhead on its own track", (tester) async {
+    await open(tester);
+    expect(
+      _key("browser:insert"),
+      findsNothing,
+      reason: "Placement controls appear only after choosing a source",
+    );
+    await tester.tap(_row(talk.tick));
+    await tester.pump();
+    expect(
+      studio.selected,
+      isNull,
+      reason: "choosing in the browser should leave the inspector alone",
+    );
+    expect(
+      find.text("Add to Sounds at playhead"),
+      findsOneWidget,
+      reason: "the button should name the track the sound already plays on",
+    );
+
+    await tester.tap(_key("browser:insert"));
+    await tester.pump();
+    final placed = studio.placedAtTime(talk.tick);
+    expect(placed.map((clip) => clip.track), [
+      ClipTrack.sound,
+    ], reason: "the button should add the chosen sound to its own track");
+    expect(
+      placed.single.offset,
+      studio.playhead,
+      reason: "the button should add the chosen sound at the playhead",
+    );
+  });
+
+  testWidgets("the track menu sends the chosen sound to another track", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_row(talk.jingle));
+    await tester.pump();
+    await tester.tap(_key("browser:track"));
+    await tester.pumpAndSettle();
+    expect(
+      _key("browser:track:voice"),
+      findsNothing,
+      reason: "a stage's voice take is no track to add at a time to",
+    );
+    await tester.tap(_key("browser:track:music"));
+    await tester.pumpAndSettle();
+
+    expect(
+      studio.placedAtTime(talk.jingle),
+      isEmpty,
+      reason: "choosing a track should add nothing yet",
+    );
+    await tester.tap(_key("browser:insert"));
+    await tester.pump();
+    expect(studio.placedAtTime(talk.jingle).map((clip) => clip.track), [
+      ClipTrack.music,
+    ], reason: "the button should add to the track its menu chose");
+
+    await tester.tap(_row(talk.tick));
+    await tester.pump();
+    expect(
+      find.text("Add to Sounds at playhead"),
+      findsOneWidget,
+      reason: "another sound should go back to its own track",
+    );
+  });
+
+  testWidgets("the play button of a sound auditions it", (tester) async {
+    await open(tester);
+    await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
+    await tester.pump();
+
+    expect(
+      [
+        for (final plays in talk.audio.played)
+          [for (final play in plays) play.placed.sound.hash],
+      ],
+      [
+        [talk.jingle.hash],
+      ],
+      reason: "the play button should play its sound alone",
+    );
+    expect(
+      studio.placedAtTime(talk.jingle),
+      isEmpty,
+      reason: "an audition should add nothing to the timeline",
+    );
+    await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
+    await tester.pump();
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "A second click stops the preview",
+    );
+  });
+
+  testWidgets("a secondary click offers an audition and every track a sound "
+      "can be added to", (tester) async {
+    await open(tester);
+    await tester.tap(_row(talk.jingle), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    for (final track in insertTracks) {
+      expect(
+        _key("browser:menu:${track.name}"),
+        findsOneWidget,
+        reason: "the menu should offer the ${track.label} track",
+      );
+    }
+    await tester.tap(_key("browser:menu:narration"));
+    await tester.pumpAndSettle();
+    expect(studio.placedAtTime(talk.jingle).map((clip) => clip.track), [
+      ClipTrack.narration,
+    ], reason: "a track of the menu should add the sound there");
+
+    await tester.tap(_row(talk.jingle), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(_key("browser:menu:audition"));
+    await tester.pumpAndSettle();
+    expect(
+      talk.audio.played.last.single.placed.sound.hash,
+      talk.jingle.hash,
+      reason: "the menu's audition should play the sound",
+    );
+    await tester.pump(8.seconds);
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "The preview stops when playback ends",
+    );
+  });
+
+  testWidgets("the arrows choose and Enter adds at the playhead, a voice "
+      "take as narration", (tester) async {
+    await open(tester);
+    await tester.tap(_row(talk.story));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(
+      find.text("Add to Narration at playhead"),
+      findsOneWidget,
+      reason: "a stage's voice take should be offered as narration",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+
+    expect(studio.placedAtTime(talk.voice).map((clip) => clip.track), [
+      ClipTrack.narration,
+    ], reason: "Down should choose the next sound and Enter should add it");
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(leaked, [
+      LogicalKeyboardKey.space,
+    ], reason: "Space on the list should still reach the studio's playback");
+  });
+
+  testWidgets("a sound drags out of the browser as its StudioSound", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.drag(
+      _row(talk.jingle),
+      tester.getCenter(_key("timeline")) - tester.getCenter(_row(talk.jingle)),
+    );
+    await tester.pump();
+
+    expect(dropped.map((sound) => sound.hash), [
+      talk.jingle.hash,
+    ], reason: "a drop target should be handed the dragged sound");
+    expect(
+      studio.placedAtTime(talk.jingle),
+      isEmpty,
+      reason: "the browser should leave the drop to its target",
+    );
+  });
+
+  testWidgets("a group folds away and opens again", (tester) async {
+    await open(tester);
+    final header = find.descendant(
+      of: _key("browser:group:talk:Sounds"),
+      matching: find.text("Sounds"),
+    );
+    await tester.tap(header);
+    await tester.pump();
+    expect(
+      _row(talk.tick),
+      findsNothing,
+      reason: "a folded group should hide its sounds",
+    );
+    await tester.tap(header);
+    await tester.pump();
+    expect(
+      _row(talk.tick),
+      findsOneWidget,
+      reason: "an opened group should show its sounds again",
+    );
+  });
+
+  testWidgets("the import button asks for audio files", (tester) async {
+    await open(tester);
+    await tester.tap(_key("browser:import"));
+
+    expect(imports, 1, reason: "the import button should call onImport");
+  });
+
+  Finder chosenRows() => find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        (widget.properties.selected ?? false) &&
+        widget.properties.label != null,
+  );
+
+  testWidgets("Backspace and Delete on the list reach no shortcut around the "
+      "browser", (tester) async {
+    await open(tester);
+    await tester.tap(_row(talk.tick));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+
+    expect(
+      leaked,
+      isEmpty,
+      reason: "a delete key on a browser row should not delete a clip",
+    );
+    expect(
+      _row(talk.tick),
+      findsOneWidget,
+      reason: "a delete key should leave the chosen sound in the browser",
+    );
+  });
+
+  group("with a sound the talk and two library groups share", () {
+    setUp(() {
+      studio.dispose();
+      talk.delete();
+      talk = _Talk(shared: true);
+      studio = talk.studio();
+    });
+
+    testWidgets("a sound listed in several groups is chosen one row at a time "
+        "and the arrows walk past it", (tester) async {
+      await open(tester);
+      await tester.enterText(_key("browser:search"), "whoosh");
+      await tester.pump();
+      final shared = _row(talk.whooshes.first);
+      expect(
+        shared,
+        findsNWidgets(3),
+        reason:
+            "the shared whoosh should be listed for the talk and for both "
+            "library groups",
+      );
+
+      await tester.tap(shared.first);
+      await tester.pump();
+      expect(
+        chosenRows(),
+        findsOneWidget,
+        reason: "choosing one row should not highlight its sound elsewhere",
+      );
+
+      for (var step = 0; step < 3; step++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      expect(
+        tester.widget<Semantics>(chosenRows()).properties.label,
+        startsWith(talk.whooshes.last.name),
+        reason: "Down should walk past every row of the shared sound",
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: _key("browser:group:library:whoosh"),
+          matching: chosenRows(),
+        ),
+        findsOneWidget,
+        reason: "Up should choose the row above, in the same group",
+      );
+    });
+  });
+
+  testWidgets("the keys are the studio's again after a drop, an insert and "
+      "leaving the search", (tester) async {
+    await open(tester);
+    await tester.tap(_row(talk.jingle));
+    await tester.pump();
+    expect(
+      around.hasPrimaryFocus,
+      isFalse,
+      reason: "a chosen row should hold the keys for the arrows",
+    );
+
+    await tester.drag(
+      _row(talk.jingle),
+      tester.getCenter(_key("timeline")) - tester.getCenter(_row(talk.jingle)),
+    );
+    await tester.pump();
+    expect(
+      around.hasPrimaryFocus,
+      isTrue,
+      reason: "after a drop the keys should act on the timeline",
+    );
+
+    await tester.tap(_row(talk.jingle));
+    await tester.pump();
+    await tester.tap(_key("browser:insert"));
+    await tester.pump();
+    expect(
+      around.hasPrimaryFocus,
+      isTrue,
+      reason: "after an insert the keys should act on the placed clip",
+    );
+
+    await tester.tap(_key("browser:search"));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(
+      around.hasPrimaryFocus,
+      isTrue,
+      reason: "Escape in an empty search should leave the search",
+    );
+    expect(
+      leaked,
+      isEmpty,
+      reason: "leaving the search should not clear the studio's selection",
+    );
+  });
+
+  testWidgets("Enter in the search moves to the first match", (tester) async {
+    await open(tester);
+    await tester.enterText(_key("browser:search"), "jing");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+
+    expect(
+      studio.placedAtTime(talk.jingle),
+      hasLength(1),
+      reason: "Enter twice should choose the first match and then add it",
+    );
+  });
+
+  testWidgets("the list is not drawn again while the playhead moves", (
+    tester,
+  ) async {
+    await open(tester);
+    final before = tester.widget(_row(talk.tick));
+    studio.seek(400.ms, sound: false);
+    await tester.pump();
+
+    expect(
+      tester.widget(_row(talk.tick)),
+      same(before),
+      reason: "a playhead move should leave the rows as they were built",
+    );
+  });
+
+  testWidgets("a narrow, low panel keeps the chosen row in view above the "
+      "insert button", (tester) async {
+    await open(tester, size: const Size(240, 220));
+    await tester.tap(_row(talk.story));
+    await tester.pump();
+    for (var step = 0; step < 3; step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "the browser should fit 240 by 220 without overflowing",
+    );
+    final row = tester.getRect(_row(talk.jingle));
+    final bar = tester.getRect(_key("browser:insert"));
+    final search = tester.getRect(_key("browser:search"));
+    expect(
+      row.top >= search.bottom && row.bottom <= bar.top,
+      isTrue,
+      reason: "the last sound, chosen by the arrows, should scroll into view",
+    );
+    expect(
+      bar.bottom <= 220 && bar.right <= 240,
+      isTrue,
+      reason: "the insert button should stay inside the panel",
+    );
+  });
+
+  testWidgets("the Freesound search is offered in the Library tab only, and "
+      "asks nothing by itself", (tester) async {
+    final freesound = _Freesound(talk.folder);
+    await open(tester, freesound: freesound);
+    expect(
+      _key("browser:freesound"),
+      findsNothing,
+      reason: "the talk's own audio should show no online search",
+    );
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    expect(
+      _key("browser:freesound"),
+      findsOneWidget,
+      reason: "the Library tab should offer the Freesound search",
+    );
+    await tester.tap(_key("browser:freesound"));
+    await tester.pumpAndSettle();
+    expect(
+      freesound.asked,
+      isEmpty,
+      reason: "opening the search should ask nothing of Freesound",
+    );
+  });
+
+  testWidgets("a browser without a Freesound transport offers no search", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+
+    expect(
+      _key("browser:freesound"),
+      findsNothing,
+      reason: "without a transport, as on the web, no search should show",
+    );
+  });
+
+  testWidgets("a sound saved from Freesound is kept as talk audio, chosen in "
+      "the Talk tab and placed nowhere", (tester) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    await tester.tap(_key("browser:freesound"));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key("freesound:query"), "chime");
+    await tester.runAsync(() async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(_key("freesound:save:7"));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+
+    final chime = studio.assets.singleWhere((sound) => sound.name == "Chime");
+    expect(
+      [chime.source, chime.license, chime.author],
+      ["https://freesound.org/s/7/", "CC0-1.0", "maker"],
+      reason: "the saved sound should keep its source, license and author",
+    );
+    expect(
+      _key("freesound:query"),
+      findsNothing,
+      reason: "the search should close once the sound is saved",
+    );
+    expect(
+      find.descendant(
+        of: _key("browser:group:talk:Unused"),
+        matching: chosenRows(),
+      ),
+      findsOneWidget,
+      reason: "the Talk tab should show the saved sound, chosen",
+    );
+    expect(
+      tester.widget<Semantics>(chosenRows()).properties.label,
+      startsWith("Chime"),
+      reason: "the chosen row should be the saved sound",
+    );
+    expect(
+      studio.placedAtTime(chime),
+      isEmpty,
+      reason: "a saved sound should not be placed on the timeline",
+    );
+  });
+
+  testWidgets("listening to a Freesound result stops the audition of a talk "
+      "sound first", (tester) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
+    await tester.pump();
+    expect(
+      studio.auditioning?.hash,
+      talk.jingle.hash,
+      reason: "the talk's sound should be auditioning before the search",
+    );
+
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    await tester.tap(_key("browser:freesound"));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key("freesound:query"), "chime");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      talk.previews,
+      isEmpty,
+      reason: "a search should play nothing by itself",
+    );
+    await tester.tap(_key("freesound:play:7"));
+    await tester.pumpAndSettle();
+
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "the talk's audition should stop for the Freesound preview",
+    );
+    expect(
+      talk.previews,
+      hasLength(1),
+      reason: "the pressed result should play through the studio's audio",
+    );
+    await tester.tap(_key("freesound:close"));
+    await tester.pumpAndSettle();
+  });
+}
