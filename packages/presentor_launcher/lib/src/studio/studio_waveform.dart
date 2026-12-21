@@ -35,6 +35,10 @@ class _SourceViewState extends State<_SourceView> {
   @override
   void initState() {
     super.initState();
+    _resetView();
+  }
+
+  void _resetView() {
     _lastHead = widget.studio.playhead;
     final clip = widget.placed;
     _span = min(_full, max(100000.0, clip.played.inMicroseconds * 1.2));
@@ -45,6 +49,7 @@ class _SourceViewState extends State<_SourceView> {
   @override
   void didUpdateWidget(_SourceView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.placed.clip.id != oldWidget.placed.clip.id) _resetView();
     final head = widget.studio.playhead;
     if (head == _lastHead) return;
     _lastHead = head;
@@ -70,6 +75,11 @@ class _SourceViewState extends State<_SourceView> {
       _viewStart = _boundedStart(start, span);
     });
   }
+
+  void _fit() => setState(() {
+    _span = _full;
+    _viewStart = -_span / 12;
+  });
 
   void _zoom(double factor) {
     final clip = widget.placed;
@@ -127,41 +137,15 @@ class _SourceViewState extends State<_SourceView> {
                 Expanded(
                   child: Text(
                     p.sound.name,
-                    textAlign: TextAlign.center,
+                    textAlign: TextAlign.left,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: 14.0.chrome(weight: 650),
                   ),
                 ),
-                IconButton(
-                  tooltip: "Zoom out of source",
-                  icon: const Icon(
-                    Icons.remove_rounded,
-                    size: 17,
-                    color: ChromeColors.text,
-                  ),
-                  onPressed: () => _zoom(.5),
-                ),
-                IconButton(
-                  tooltip: "Fit source",
-                  icon: const Icon(
-                    Icons.fit_screen_rounded,
-                    size: 17,
-                    color: ChromeColors.text,
-                  ),
-                  onPressed: () => setState(() {
-                    _span = _full;
-                    _viewStart = -_span / 12;
-                  }),
-                ),
-                IconButton(
-                  tooltip: "Zoom into source",
-                  icon: const Icon(
-                    Icons.add_rounded,
-                    size: 17,
-                    color: ChromeColors.text,
-                  ),
-                  onPressed: () => _zoom(2),
+                Text(
+                  "Clip  ${studioTime(p.played)}    /    Source  ${studioTime(p.sound.length)}",
+                  style: 12.0.chrome(color: ChromeColors.muted),
                 ),
               ],
             ),
@@ -356,8 +340,8 @@ class _SourceViewState extends State<_SourceView> {
                                     child: ColoredBox(
                                       color: color,
                                       child: const SizedBox(
-                                        width: 2,
-                                        height: 22,
+                                        width: 4,
+                                        height: 30,
                                       ),
                                     ),
                                   ),
@@ -386,7 +370,7 @@ class _SourceViewState extends State<_SourceView> {
                 Text(studioTime(p.from), style: 12.0.chrome(color: color)),
                 Expanded(
                   child: Text(
-                    "Drag edges to trim   ·   Drag inside to slip   ·   ${studioTime(p.played)}",
+                    "Drag edges to trim   ·   Drag inside to slip   ·   Esc to return",
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

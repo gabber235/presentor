@@ -327,7 +327,10 @@ class _StudioScreenState extends State<StudioScreen>
                 ),
               ),
               Expanded(child: LayoutBuilder(builder: _workspace)),
-              _KeyHints(studio: _studio),
+              if (!_inspectorVisible && _studio.placement != null)
+                _ClipStrip(studio: _studio, placed: _studio.placement!)
+              else
+                _KeyHints(studio: _studio),
             ],
           ),
         ),
@@ -462,7 +465,7 @@ class _PanelToggle extends StatelessWidget {
   }
 }
 
-class _PanelDivider extends StatelessWidget {
+class _PanelDivider extends StatefulWidget {
   const _PanelDivider({
     required this.axis,
     required this.onResize,
@@ -474,10 +477,19 @@ class _PanelDivider extends StatelessWidget {
   final VoidCallback onReset;
 
   @override
+  State<_PanelDivider> createState() => _PanelDividerState();
+}
+
+class _PanelDividerState extends State<_PanelDivider> {
+  bool _hover = false;
+  @override
   Widget build(BuildContext context) {
-    final horizontal = axis == Axis.horizontal;
-    void resize(DragUpdateDetails details) => onResize(details.primaryDelta!);
+    final horizontal = widget.axis == Axis.horizontal;
+    void resize(DragUpdateDetails details) =>
+        widget.onResize(details.primaryDelta!);
     return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
       cursor: horizontal
           ? SystemMouseCursors.resizeLeftRight
           : SystemMouseCursors.resizeUpDown,
@@ -486,16 +498,17 @@ class _PanelDivider extends StatelessWidget {
         dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragUpdate: horizontal ? resize : null,
         onVerticalDragUpdate: horizontal ? null : resize,
-        onDoubleTap: onReset,
+        onDoubleTap: widget.onReset,
         child: SizedBox(
           width: horizontal ? 10 : null,
           height: horizontal ? null : 10,
           child: Center(
-            child: Container(
-              width: horizontal ? 3 : 38,
-              height: horizontal ? 38 : 3,
+            child: AnimatedContainer(
+              duration: 120.ms,
+              width: horizontal ? (_hover ? 3 : 1) : 38,
+              height: horizontal ? 38 : (_hover ? 3 : 1),
               decoration: BoxDecoration(
-                color: ChromeColors.muted,
+                color: _hover ? const Color(0xFFB9AFFF) : ChromeColors.line,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -545,7 +558,7 @@ class _TopBar extends StatelessWidget {
           _ChromeButton(
             key: const ValueKey("studio_toggle"),
             label: "Studio",
-            on: true,
+            icon: Icons.chevron_left_rounded,
             onPressed: onClose,
           ),
           const SizedBox(width: 16),
@@ -573,12 +586,37 @@ class _TopBar extends StatelessWidget {
             Text("Recording", style: 14.0.chrome(color: ChromeColors.ink)),
             const SizedBox(width: 16),
           ],
+          if (MediaQuery.sizeOf(context).width >= 760) ...[
+            IconButton(
+              tooltip: "Undo (Z)",
+              icon: const Icon(Icons.undo_rounded, size: 18),
+              color: ChromeColors.text,
+              disabledColor: ChromeColors.line,
+              onPressed: studio.canUndo && !studio.recording
+                  ? studio.undo
+                  : null,
+            ),
+            IconButton(
+              tooltip: "Redo (Shift Z)",
+              icon: const Icon(Icons.redo_rounded, size: 18),
+              color: ChromeColors.text,
+              disabledColor: ChromeColors.line,
+              onPressed: studio.canRedo && !studio.recording
+                  ? studio.redo
+                  : null,
+            ),
+            const SizedBox(
+              height: 18,
+              child: VerticalDivider(width: 20, color: ChromeColors.line),
+            ),
+          ],
           panels,
           if (studio.talkId != null && studio.workspacePath != null) ...[
             const SizedBox(width: 14),
             _ChromeButton(
               key: const ValueKey("studio_export"),
               label: "Export",
+              on: true,
               icon: Icons.ios_share_rounded,
               onPressed: studio.recording || studio.importing
                   ? null
@@ -640,8 +678,15 @@ class _ChromeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = onPressed == null
+        ? ChromeColors.muted
+        : on
+        ? const Color(0xFF14171D)
+        : ChromeColors.text;
     return Material(
-      color: on ? const Color(0xFF464260) : const Color(0xFF2C303A),
+      color: on && onPressed != null
+          ? const Color(0xFFB9AFFF)
+          : const Color(0xFF2C303A),
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -652,10 +697,10 @@ class _ChromeButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 18, color: ChromeColors.text),
+                Icon(icon, size: 17, color: ink),
                 const SizedBox(width: 4),
               ],
-              Text(label, style: 13.0.chrome(weight: 600)),
+              Text(label, style: 13.0.chrome(weight: 600, color: ink)),
             ],
           ),
         ),
@@ -810,9 +855,6 @@ class _KeyHints extends StatelessWidget {
     );
   }
 }
-
-String _seconds(Duration time) =>
-    "${(time.inMilliseconds / 1000).toStringAsFixed(time.inMilliseconds % 10 == 0 ? 2 : 3)}s";
 
 /// The talk's own sound a clip plays, or null for a pick.
 extension on StudioClip {
