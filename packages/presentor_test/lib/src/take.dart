@@ -154,7 +154,8 @@ const stillKey = ValueKey("presentor still");
 extension DeckStills on Deck {
   /// Slide [slide] as an app of its own, at [stage] and [time] as
   /// [buildSlide] shows it, drawn [brightness], with live content
-  /// ([LiveOnly]) replaced by its placeholder, inside a [RepaintBoundary]
+  /// ([LiveOnly]) replaced by its placeholder and the secrets of a deck
+  /// with [Deck.secrets] hidden ([Secret]), inside a [RepaintBoundary]
   /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view.
   Widget still(
     int slide, {

@@ -22,8 +22,13 @@ class Presentation extends StatefulWidget {
     this.players = const [],
     this.scoreMemory,
     this.celebration,
+    this.secrets = false,
     super.key,
   }) : assert(initialStage >= 0, "initialStage must not be negative");
+
+  /// Whether the slides keep secrets, hidden every time the presentation
+  /// starts until the presenter reveals them. See [Deck.secrets].
+  final bool secrets;
 
   /// Who answers the questions of the slides. See [Deck.players].
   final List<Player> players;
@@ -165,6 +170,7 @@ class _PresentationState extends State<Presentation> {
         widget.scoreMemory ??
         ScoreMemory.userFile(widget.title ?? "presentation"),
   );
+  final _secrets = SecretSwitch();
   bool _reassembled = false;
 
   @override
@@ -259,13 +265,14 @@ class _PresentationState extends State<Presentation> {
     _talkTiming.dispose();
     _presentor.dispose();
     _scores.dispose();
+    _secrets.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     _reloadAfterReassemble(widget.slides);
-    return ValueListenableBuilder(
+    final presentation = ValueListenableBuilder(
       valueListenable: _scores,
       builder: (context, scores, child) =>
           ScoresScope(scores: scores, keeper: _scores, child: child!),
@@ -282,6 +289,15 @@ class _PresentationState extends State<Presentation> {
           celebration: widget.celebration,
         ),
       ),
+    );
+    return ValueListenableBuilder(
+      valueListenable: _secrets,
+      builder: (context, hidden, child) => SecretMode(
+        hidden: widget.secrets && hidden,
+        control: widget.secrets ? _secrets : null,
+        child: child!,
+      ),
+      child: presentation,
     );
   }
 }

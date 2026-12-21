@@ -72,7 +72,9 @@ Future<void> runDeckRequest(
   final out = Directory(request.out!)..createSync(recursive: true);
   Future<_Report> reportOf(Deck deck, String? studioFile) => _DeckTool(
     tester,
-    deck.withStudio(studioOf(studioFile)),
+    deck
+        .withStudio(studioOf(studioFile))
+        .copyWith(secrets: request.reveal ? false : null),
     request,
     out,
   ).run();

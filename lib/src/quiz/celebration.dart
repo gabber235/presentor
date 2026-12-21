@@ -182,7 +182,8 @@ class _BurstTile extends StatelessWidget {
 }
 
 /// A round picture of [player]: [face], or a circle in their colour with
-/// the first letter of their name when there is no picture.
+/// the first letter of their name when there is no picture. The picture is
+/// a [Secret], blurred while secrets are hidden.
 class PlayerFace extends StatelessWidget {
   /// Shows [face] of [player], or their first face when [face] is `null`.
   const PlayerFace({
@@ -233,14 +234,16 @@ class PlayerFace extends StatelessWidget {
                   ),
                 ),
               )
-            : Image(
-                image: picture,
-                fit: BoxFit.cover,
-                width: size,
-                height: size,
-                gaplessPlayback: true,
-                errorBuilder: (context, _, _) =>
-                    ColoredBox(color: player.color),
+            : Secret.blurred(
+                child: Image(
+                  image: picture,
+                  fit: BoxFit.cover,
+                  width: size,
+                  height: size,
+                  gaplessPlayback: true,
+                  errorBuilder: (context, _, _) =>
+                      ColoredBox(color: player.color),
+                ),
               ),
       ),
     );
