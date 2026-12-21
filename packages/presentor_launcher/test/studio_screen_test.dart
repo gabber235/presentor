@@ -654,6 +654,20 @@ void main() {
       -7.3,
       reason: "Numeric entry supports steps smaller than the slider",
     );
+    await tester.tap(find.byTooltip("Reset gain to 0 dB"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.gain,
+      0,
+      reason: "Reset should restore unity gain",
+    );
+    await studio.undo();
+    await tester.pumpAndSettle();
+    expect(
+      studio.placement!.clip.gain,
+      -7.3,
+      reason: "Undo should restore the precise gain",
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
     expect(
@@ -1542,6 +1556,83 @@ void main() {
     );
   });
 
+  testWidgets("range handles keep the opposite edge and cancel cleanly", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.selectRange(500.ms, 2.seconds);
+    await tester.pump();
+    final left = find.byKey(const ValueKey("range_start"));
+    final right = find.byKey(const ValueKey("range_end"));
+    await tester.drag(left, const Offset(40, 0));
+    await tester.pump();
+    expect(
+      studio.range,
+      (start: 1.seconds, end: 2.seconds),
+      reason:
+          "Dragging the left grip should preserve the end and the grab offset",
+    );
+    final gesture = await tester.startGesture(tester.getCenter(right));
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    expect(
+      studio.range!.end,
+      1.seconds + Animator.timeOf(1),
+      reason: "Crossing the other edge should keep one frame selected",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await gesture.up();
+    await tester.pump();
+    expect(studio.range, (
+      start: 1.seconds,
+      end: 2.seconds,
+    ), reason: "Escape should restore the range before the second drag");
+    await tester.drag(right, const Offset(-40, 0));
+    await tester.pump();
+    expect(studio.range, (
+      start: 1.seconds,
+      end: 1500.ms,
+    ), reason: "Dragging the right grip should preserve the start");
+  });
+
+  testWidgets("the compact clip controls share history with the inspector", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedClip("Launch/intro"));
+    await tester.pump();
+    await tester.tap(find.byTooltip("Hide inspector"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Mute clip"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.selectedClip!.muted,
+      isTrue,
+      reason: "The compact mute action should edit the selected clip",
+    );
+    await tester.tap(find.byTooltip("Undo (Z)"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.selectedClip!.muted,
+      isFalse,
+      reason: "The toolbar should undo the same saved mute",
+    );
+    await tester.tap(find.text("Edit waveform"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.waveform,
+      isNotNull,
+      reason: "The waveform should open directly from the strip",
+    );
+    await tester.tap(find.byTooltip("Go to clip end"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.playhead,
+      studio.waveform!.end,
+      reason: "Skip should reach the selected clip edge in the source view",
+    );
+  });
+
   testWidgets("selecting a loop clips audio and preserves overshoot", (
     tester,
   ) async {
@@ -2410,7 +2501,7 @@ void main() {
     final preview = tester.widget<Slider>(gain).value;
     expect(preview, lessThan(0), reason: "the thumb should follow the drag");
     expect(
-      find.text("Gain ${preview.toStringAsFixed(1)} dB"),
+      find.text("${preview.toStringAsFixed(1)} dB"),
       findsOneWidget,
       reason: "the readout should match the thumb before release",
     );
@@ -2599,7 +2690,7 @@ void main() {
     );
     expect(
       field.controller!.text,
-      "4.01s",
+      "00:04.010",
       reason:
           "a hold of 4.01s should read as set, not as the whole frames it "
           "presses next on",

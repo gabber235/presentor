@@ -264,6 +264,10 @@ class _Inspector extends StatelessWidget {
             ),
         ],
       ),
+      if (placed != null && studio.waveform == null) ...[
+        _TimingSpan(studio, placed.start, placed.end),
+        const SizedBox(height: 8),
+      ],
       if (studio.waveform == null) ...[
         if (placed != null && !clip.track.onePerKey)
           _Placement(studio: studio, placed: placed)
@@ -307,16 +311,6 @@ class _Inspector extends StatelessWidget {
         value: clip.gain,
         onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
       ),
-      const SizedBox(height: 8),
-      if (placed != null && placed.kind == null)
-        _ChromeButton(
-          label: studio.waveform == null ? "Edit waveform" : "Back to timeline",
-          icon: Icons.graphic_eq_rounded,
-          on: studio.waveform != null,
-          onPressed: studio.waveform == null
-              ? studio.openWaveform
-              : studio.closeWaveform,
-        ),
       const SizedBox(height: 4),
       if (studio.waveform != null || placed?.kind != null)
         Row(
@@ -349,9 +343,136 @@ class _Inspector extends StatelessWidget {
               ),
           ],
         ),
+      if (placed != null && placed.kind == null) ...[
+        const SizedBox(height: 4),
+        _ClipActions(studio: studio, clip: clip),
+      ],
       if (placed != null && placed.end > studio.timeline.length && !clip.muted)
         _Overhang(studio: studio),
     ];
+  }
+}
+
+class _ClipActions extends StatelessWidget {
+  const _ClipActions({required this.studio, required this.clip});
+  final StudioController studio;
+  final StudioClip clip;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      if (studio.waveform != null) ...[
+        _ChromeButton(
+          label: "Split",
+          icon: Icons.content_cut_rounded,
+          onPressed: studio.canSplit ? studio.split : null,
+        ),
+        const SizedBox(width: 8),
+        _ChromeButton(
+          label: clip.muted ? "Unmute" : "Mute",
+          icon: clip.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          onPressed: studio.recording
+              ? null
+              : () => studio.setClip(clip.copyWith(muted: !clip.muted)),
+        ),
+      ] else ...[
+        Flexible(
+          child: _ChromeButton(
+            label: "Edit waveform",
+            icon: Icons.graphic_eq_rounded,
+            onPressed: studio.openWaveform,
+          ),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: studio.canSplit
+              ? "Split at playhead"
+              : "Move the playhead inside this clip to split",
+          icon: const Icon(Icons.content_cut_rounded, size: 17),
+          color: ChromeColors.text,
+          disabledColor: ChromeColors.muted,
+          onPressed: studio.canSplit ? studio.split : null,
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: clip.muted ? "Unmute clip" : "Mute clip",
+          icon: Icon(
+            clip.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+            size: 18,
+          ),
+          color: clip.muted ? const Color(0xFFFFBF78) : ChromeColors.text,
+          onPressed: studio.recording
+              ? null
+              : () => studio.setClip(clip.copyWith(muted: !clip.muted)),
+        ),
+      ],
+    ],
+  );
+}
+
+class _ClipStrip extends StatelessWidget {
+  const _ClipStrip({required this.studio, required this.placed});
+  final StudioController studio;
+  final PlacedClip placed;
+  @override
+  Widget build(BuildContext context) {
+    final clip = placed.clip;
+    return SizedBox(
+      height: 42,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 132),
+                child: Text(
+                  placed.sound.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: 13.0.chrome(color: clip.track.tint, weight: 650),
+                ),
+              ),
+              const SizedBox(width: 14),
+              if (!clip.track.onePerKey && studio.waveform == null)
+                SizedBox(
+                  width: 220,
+                  child: _Placement(studio: studio, placed: placed),
+                ),
+              if (studio.waveform == null &&
+                  MediaQuery.sizeOf(context).width >= 1000)
+                Padding(
+                  padding: const EdgeInsets.only(left: 14),
+                  child: SizedBox(
+                    width: 168,
+                    child: _ClipField(
+                      key: const ValueKey("inspector_offset"),
+                      label: clip.key == StudioClip.fixed ? "Start" : "Offset",
+                      clip: clip,
+                      field: ClipField.offset,
+                      onSet: studio.setClip,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 260,
+                child: _Gain(
+                  key: ValueKey(clip.id),
+                  value: clip.gain,
+                  onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
+                ),
+              ),
+              if (placed.kind == null)
+                SizedBox(
+                  width: 230,
+                  child: _ClipActions(studio: studio, clip: clip),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -643,6 +764,30 @@ class _GainState extends State<_Gain> {
     final gain = _drag ?? widget.value;
     return Row(
       children: [
+        Text("Gain", style: 12.0.chrome(color: ChromeColors.muted)),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            ),
+            child: Slider(
+              key: const ValueKey("inspector_gain"),
+              value: gain.clamp(-30, 12).toDouble(),
+              min: -30,
+              max: 12,
+              divisions: 84,
+              activeColor: const Color(0xFFC4B8FF),
+              inactiveColor: ChromeColors.line,
+              onChanged: (value) => setState(() => _drag = value),
+              onChangeEnd: (value) {
+                setState(() => _drag = null);
+                widget.onSet(value);
+              },
+            ),
+          ),
+        ),
         if (_typing)
           SizedBox(
             width: 96,
@@ -684,30 +829,30 @@ class _GainState extends State<_Gain> {
             message: "Enter gain in dB",
             child: InkWell(
               onTap: () => setState(() => _typing = true),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                alignment: Alignment.center,
+                width: 70,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2C303A),
+                  borderRadius: BorderRadius.circular(6),
+                ),
                 child: Text(
-                  "Gain ${gain.toStringAsFixed(1)} dB",
-                  style: 13.0.chrome(),
+                  "${gain.toStringAsFixed(1)} dB",
+                  style: 13.0.chrome().copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
           ),
-        Expanded(
-          child: Slider(
-            key: const ValueKey("inspector_gain"),
-            value: gain.clamp(-30, 12).toDouble(),
-            min: -30,
-            max: 12,
-            divisions: 84,
-            activeColor: const Color(0xFFC4B8FF),
-            inactiveColor: ChromeColors.line,
-            onChanged: (value) => setState(() => _drag = value),
-            onChangeEnd: (value) {
-              setState(() => _drag = null);
-              widget.onSet(value);
-            },
-          ),
+        IconButton(
+          tooltip: "Reset gain to 0 dB",
+          icon: const Icon(Icons.restart_alt_rounded, size: 17),
+          color: const Color(0xFFC4B8FF),
+          disabledColor: ChromeColors.line,
+          onPressed: gain == 0 ? null : () => widget.onSet(0),
         ),
       ],
     );
@@ -832,7 +977,7 @@ class _TimeField extends StatelessWidget {
   Widget build(BuildContext context) {
     return _TextEntry(
       label: label,
-      text: _seconds(value),
+      text: studioTime(value),
       note: from?.name,
       onSubmit: (text) {
         final time = StudioValue.duration.parse(studioTimeInput(text));
@@ -1005,8 +1150,8 @@ class _TextEntryState extends State<_TextEntry> {
           ? Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                label,
-                SizedBox(width: 112, child: input),
+                SizedBox(width: 66, child: label),
+                Expanded(child: input),
               ],
             )
           : Column(

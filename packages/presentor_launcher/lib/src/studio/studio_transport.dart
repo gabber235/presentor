@@ -42,6 +42,7 @@ class _Transport extends StatelessWidget {
     required this.studio,
     required this.clockFocus,
     required this.onFit,
+    required this.onZoom,
     required this.onRange,
     required this.zoomed,
     required this.visible,
@@ -49,12 +50,14 @@ class _Transport extends StatelessWidget {
   final StudioController studio;
   final FocusNode clockFocus;
   final VoidCallback onFit;
+  final ValueChanged<double> onZoom;
   final VoidCallback onRange;
   final bool zoomed;
   final bool visible;
 
   @override
   Widget build(BuildContext context) {
+    final source = studio.waveform;
     final range = studio.waveform == null ? studio.range : null;
     return Material(
       color: const Color(0xFF191C23),
@@ -63,6 +66,7 @@ class _Transport extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, size) {
             final compact = size.maxWidth < 760;
+            final rangeChip = range != null && size.maxWidth >= 1000;
             Widget action(
               String label,
               IconData? icon,
@@ -76,7 +80,7 @@ class _Transport extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                   child: Container(
                     height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 8),
                     decoration: BoxDecoration(
                       color: on ? const Color(0xFF464260) : null,
                       borderRadius: BorderRadius.circular(6),
@@ -109,18 +113,50 @@ class _Transport extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: _ClockReadout(
-                      studio: studio,
-                      focus: clockFocus,
-                      compact: compact,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: _ClockReadout(
+                            studio: studio,
+                            focus: clockFocus,
+                            compact: compact,
+                          ),
+                        ),
+                        if (rangeChip)
+                          Container(
+                            margin: const EdgeInsets.only(left: 16),
+                            padding: const EdgeInsets.only(left: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF353149),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  "${studioTime(range.start)}  →  ${studioTime(range.end)}",
+                                  style: 12.0.chrome(
+                                    color: const Color(0xFFDDD8FF),
+                                  ),
+                                ),
+                                action(
+                                  "Clear range",
+                                  Icons.close_rounded,
+                                  studio.clearRange,
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  if (studio.waveform == null)
-                    action(
-                      "Previous stage",
-                      Icons.skip_previous_rounded,
-                      () => studio.jumpStage(forward: false),
-                    ),
+                  action(
+                    source == null ? "Previous stage" : "Go to clip start",
+                    Icons.skip_previous_rounded,
+                    source != null
+                        ? () => studio.seek(source.start, sound: false)
+                        : () => studio.jumpStage(forward: false),
+                  ),
                   action(
                     "Previous frame",
                     Icons.chevron_left_rounded,
@@ -169,17 +205,18 @@ class _Transport extends StatelessWidget {
                     Icons.chevron_right_rounded,
                     () => studio.stepFrame(1),
                   ),
-                  if (studio.waveform == null)
-                    action(
-                      "Next stage",
-                      Icons.skip_next_rounded,
-                      () => studio.jumpStage(forward: true),
-                    ),
+                  action(
+                    source == null ? "Next stage" : "Go to clip end",
+                    Icons.skip_next_rounded,
+                    source != null
+                        ? () => studio.seek(source.end, sound: false)
+                        : () => studio.jumpStage(forward: true),
+                  ),
                   Expanded(
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        if (range != null)
+                        if (range != null && !rangeChip)
                           action(
                             "Clear range",
                             Icons.close_rounded,
@@ -201,14 +238,40 @@ class _Transport extends StatelessWidget {
                             studio.toggleSnap,
                             on: studio.snapping,
                           ),
-                        if (visible && studio.waveform == null) ...[
+                        if (visible || source != null) ...[
+                          if (!compact)
+                            const SizedBox(
+                              height: 18,
+                              child: VerticalDivider(
+                                width: 20,
+                                color: ChromeColors.line,
+                              ),
+                            ),
                           if (range != null && !zoomed)
                             action(
                               "Zoom to range",
                               Icons.zoom_in_rounded,
                               onRange,
                             ),
-                          action("Fit talk", Icons.fit_screen_rounded, onFit),
+                          if (!compact)
+                            action(
+                              source == null
+                                  ? "Zoom out"
+                                  : "Zoom out of source",
+                              Icons.remove_rounded,
+                              () => onZoom(.5),
+                            ),
+                          action(
+                            source == null ? "Fit talk" : "Fit source",
+                            Icons.fit_screen_rounded,
+                            onFit,
+                          ),
+                          if (!compact)
+                            action(
+                              source == null ? "Zoom in" : "Zoom into source",
+                              Icons.add_rounded,
+                              () => onZoom(2),
+                            ),
                         ],
                       ],
                     ),
@@ -321,7 +384,11 @@ class _ClockReadoutState extends State<_ClockReadout> {
                     onChanged: (_) {
                       if (_invalid) setState(() => _invalid = false);
                     },
-                    style: 14.0.chrome(weight: 600),
+                    style: 14.0
+                        .chrome(weight: 600)
+                        .copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                     decoration: InputDecoration(
                       isDense: true,
                       filled: true,
@@ -356,11 +423,17 @@ class _ClockReadoutState extends State<_ClockReadout> {
                           ? "Source  ${studioTime(_clock)}"
                           : "${studioTime(_clock)}${widget.compact ? "" : " / ${studioTime(studio.timeline.length)}"}",
                       key: const ValueKey("studio_time"),
-                      style: 14.0.chrome(weight: 600),
+                      style: 14.0
+                          .chrome(weight: 600)
+                          .copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (range != null && !widget.compact)
+                    if (range != null &&
+                        !widget.compact &&
+                        MediaQuery.sizeOf(context).width < 1000)
                       Text(
                         "${studioTime(range.start)} to ${studioTime(range.end)}",
                         style: 11.0.chrome(color: const Color(0xFFCBC4FF)),

@@ -176,6 +176,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   final _folded = <String>{};
   _Source _source = _Source.talk;
   String? _chosenId;
+  late bool _editingSource;
   ClipTrack? _track;
 
   late StudioLayer _layer;
@@ -230,11 +231,16 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final auditioning = _studio.auditioning?.hash;
     final same =
         identical(_studio.layer, _layer) && listEquals(_studio.assets, _assets);
-    if (same && auditioning == _auditioning) return;
+    final editing = _studio.waveform != null;
+    if (same && auditioning == _auditioning && editing == _editingSource) {
+      return;
+    }
+    _editingSource = editing;
     _redraw(same ? () => _auditioning = auditioning : _read);
   }
 
   void _read() {
+    _editingSource = _studio.waveform != null;
     _layer = _studio.layer;
     _assets = _studio.assets;
     _auditioning = _studio.auditioning?.hash;
@@ -400,6 +406,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   }
 
   void _insert(_Entry entry, ClipTrack track) {
+    if (_editingSource) return;
     _studio.insert(entry.sound, track, _studio.playhead);
     _toStudio();
   }
@@ -464,17 +471,18 @@ class _StudioBrowserState extends State<StudioBrowser> {
             label: _auditioning == entry.sound.hash ? "Stop" : "Audition",
           ),
         ),
-        const PopupMenuDivider(color: _line),
-        for (final track in insertTracks)
-          PopupMenuItem(
-            key: ValueKey("browser:menu:${track.name}"),
-            value: (track: track),
-            child: _MenuLine(
-              icon: track.icon,
-              color: track.tint,
-              label: "Add to ${track.label} at playhead",
+        if (!_editingSource) const PopupMenuDivider(color: _line),
+        if (!_editingSource)
+          for (final track in insertTracks)
+            PopupMenuItem(
+              key: ValueKey("browser:menu:${track.name}"),
+              value: (track: track),
+              child: _MenuLine(
+                icon: track.icon,
+                color: track.tint,
+                label: "Add to ${track.label} at playhead",
+              ),
             ),
-          ),
       ],
     );
     if (!mounted || picked == null) return;
@@ -633,7 +641,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
                   ),
                 ),
               ),
-            if (chosen != null) ...[
+            if (chosen != null && !_editingSource) ...[
               const SizedBox(height: 10),
               _InsertBar(
                 track: _trackOf(chosen),
@@ -649,10 +657,12 @@ class _StudioBrowserState extends State<StudioBrowser> {
 
   Widget _row(_Entry entry) {
     final sound = entry.sound;
-    final chosen = entry.id == _chosenId;
+    final chosen = _editingSource
+        ? entry.sound.hash == _studio.waveform?.sound.hash
+        : entry.id == _chosenId;
     return _SoundRow(
       key: ValueKey("browser:sound:${sound.hash}"),
-      rowKey: chosen ? _chosenRow : null,
+      rowKey: chosen && !_editingSource ? _chosenRow : null,
       sound: sound,
       chosen: chosen,
       focused: _listFocus.hasFocus,

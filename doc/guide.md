@@ -793,6 +793,8 @@ and where `show` says it is.
 Drag a divider to resize a panel. Double click it to restore its default
 size. The top bar toggles the audio browser, timeline and inspector.
 Reopening a panel keeps its size and selection until you leave Studio.
+With the inspector hidden, selecting a clip puts its controls below the
+tracks. The strip and inspector share the same undo and redo history.
 
 The playback controls above the tracks stay available when the timeline
 is collapsed. The clock runs continuously across every slide. Use the
@@ -803,7 +805,8 @@ Click the clock or press G to enter a time such as `02:13.480`, `4s` or
 audio at the playhead. Click a row to edit it. Select a stage to jump to
 either boundary or set its end at the playhead while listening to narration.
 
-Drag along the ruler in either direction to select an interval. Loop starts
+Drag along the ruler in either direction to select an interval. Drag a grip
+to change just one end, or press Escape during the drag to cancel. Loop starts
 playing at its beginning and repeats it until you switch looping off.
 Range fits the selection to the window. Fit shows the entire talk.
 Scroll to pan, pinch to zoom, or hold Command or Control while scrolling
@@ -876,7 +879,9 @@ inspector and waveform share one undo history. Use the zoom buttons to
 inspect a short passage at the playhead. The waveform ruler uses time
 within the original file, as do the clock and G. Comma and Period slip by
 10 ms in this view. Fit source reveals audio outside the cut.
-Click the gain value in the inspector to enter an exact number of dB.
+In the waveform, the outer playback arrows jump to the clip edges.
+Click the gain value to enter an exact number of dB. The reset button
+beside it restores 0 dB. Use the scissors to split at the playhead.
 Press Enter to apply a typed time or gain, or Escape to discard it.
 
 Export renders locally with ffmpeg. Choose an MP4 for playback or a

@@ -147,6 +147,7 @@ class _LinkLine extends CustomPainter {
       ..color = const Color(0xB0FFBF78)
       ..strokeWidth = 1;
     canvas
+      ..drawLine(from, Offset(from.dx, to.dy), line)
       ..drawLine(Offset(from.dx, to.dy), to, line)
       ..drawLine(Offset(from.dx, to.dy - 4), Offset(from.dx, to.dy + 4), line)
       ..drawPath(
@@ -221,6 +222,20 @@ class _TimelineViewState extends State<StudioTimelineView> {
   double _perSecond = 80;
   double _scroll = 0;
   double _width = 0;
+  final _source = GlobalKey<_SourceViewState>();
+
+  void _zoom(double factor) {
+    if (_studio.waveform != null) {
+      _source.currentState?._zoom(factor);
+      return;
+    }
+    final head = _x(_studio.playhead);
+    _navigate(
+      _labels + (head >= 0 && head <= _width ? head : _width / 2),
+      factor: factor,
+    );
+  }
+
   final _peaks = <String, Future<List<double>?>>{};
 
   StudioController get _studio => widget.studio;
@@ -323,6 +338,52 @@ class _TimelineViewState extends State<StudioTimelineView> {
   Offset _rangeAt = Offset.zero;
   bool _rangeMoved = false;
 
+  bool? _adjustStart;
+  double _grabOffset = 0;
+
+  Widget _handle(Duration edge, Duration opposite, {required bool start}) {
+    final x = _x(edge);
+    final narrow = (x - _x(opposite)).abs() < 28;
+    final inset = narrow ? (start ? 14.0 : 0.0) : (start ? 0.0 : 14.0);
+    return Positioned(
+      key: ValueKey(start ? "range_start" : "range_end"),
+      left: _labels + x - inset,
+      top: 13,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeLeftRight,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          supportedDevices: _dragDevices,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: (details) {
+            _rangeStart(details);
+            _anchor = opposite;
+            _adjustStart = start;
+            _grabOffset = details.localPosition.dx - inset;
+          },
+          onHorizontalDragUpdate: _rangeUpdate,
+          onHorizontalDragEnd: (_) => _rangeEnd(),
+          onHorizontalDragCancel: _rangeCancel,
+          child: Container(
+            width: 14,
+            height: 20,
+            alignment: inset == 0
+                ? Alignment.centerLeft
+                : Alignment.centerRight,
+            child: Container(
+              width: 6,
+              height: 16,
+              decoration: BoxDecoration(
+                color: const Color(0xFFB9AFFF),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _rangeStart(DragStartDetails details) {
     _rangeBefore = _studio.range;
     _rangeLoop = _studio.looping;
@@ -349,13 +410,19 @@ class _TimelineViewState extends State<StudioTimelineView> {
     final box = _surface.currentContext?.findRenderObject() as RenderBox?;
     if (anchor == null || box == null) return;
     _rangeMoved = true;
-    _studio.selectRange(
-      anchor,
-      _time(box.globalToLocal(_rangeAt).dx - _labels),
-    );
+    final at = _time(box.globalToLocal(_rangeAt).dx - _labels - _grabOffset);
+    final frame = Animator.timeOf(1);
+    final limit = (_adjustStart ?? false) ? anchor - frame : anchor + frame;
+    _studio.selectRange(anchor, switch (_adjustStart) {
+      true when at > limit => limit,
+      false when at < limit => limit,
+      _ => at,
+    });
   }
 
   void _rangeEnd() {
+    _adjustStart = null;
+    _grabOffset = 0;
     _anchor = null;
     _edge(null);
     if (_studio.cancelGesture == _rangeCancel) _studio.cancelGesture = null;
@@ -464,7 +531,10 @@ class _TimelineViewState extends State<StudioTimelineView> {
           studio: _studio,
           zoomed: _zoomed,
           visible: widget.visible,
-          onFit: _fit,
+          onZoom: _zoom,
+          onFit: _studio.waveform == null
+              ? _fit
+              : () => _source.currentState?._fit(),
           onRange: () => _fit(range: true),
         ),
         if (widget.visible || _studio.waveform != null)
@@ -472,7 +542,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
             height: widget.height,
             child: switch (_studio.waveform) {
               final p? => _SourceView(
-                key: ValueKey(p.clip.id),
+                key: _source,
                 studio: _studio,
                 placed: p,
                 peaks: _peaksOf(p),
@@ -867,6 +937,12 @@ class _TimelineViewState extends State<StudioTimelineView> {
                       ],
                     ),
                   ),
+                if (_studio.range case final r?) ...[
+                  if (_x(r.start) >= 0 && _x(r.start) < _width)
+                    _handle(r.start, r.end, start: true),
+                  if (_x(r.end) >= 0 && _x(r.end) <= _width)
+                    _handle(r.end, r.start, start: false),
+                ],
                 if (_ghost case final ghost?) ..._feedback(ghost),
                 if (_pointer case final point?)
                   Positioned(

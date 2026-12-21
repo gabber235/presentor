@@ -350,7 +350,7 @@ class _StageBody extends StatelessWidget {
               child: Text(
                 name,
                 maxLines: 1,
-                overflow: TextOverflow.clip,
+                overflow: TextOverflow.ellipsis,
                 style: 12.0.chrome(weight: fromStudio ? 700 : 550),
               ),
             ),
@@ -422,7 +422,7 @@ class _Bar extends StatelessWidget {
       child: Text(
         label,
         maxLines: 1,
-        overflow: TextOverflow.clip,
+        overflow: TextOverflow.ellipsis,
         style: 11.0.chrome(weight: 550),
       ),
     );
