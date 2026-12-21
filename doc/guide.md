@@ -655,6 +655,20 @@ clips. Neither `clip set` nor `clip put` sets the sound of a pick, which
 only a pin does (`presentor studio pin` and `unpin`, below): a `clip put`
 of a pick keeps the sound of the row it replaces. Each writes all of its rows or none.
 
+For sound effects and music, `key=/time` makes the offset an absolute time
+in the talk. Use `key=/clip/<id>` to follow the start of a voice, sound
+effect or music clip. For instance, `key=/clip/Launch/intro offset=200ms`
+plays 200 ms after the voice on Launch/intro starts. A negative offset
+plays earlier. The CLI uses the offset you specify or keeps the existing
+offset. The inspector calculates an offset that keeps the current start.
+
+An effect follows every occurrence of its parent. Music starts only once.
+Chains can extend through a muted clip. A missing parent silences its
+descendants until you restore it or choose another placement. The editor
+and CLI refuse circular links. If a merge creates one, `studio check`
+lists the unreachable clips. Voice takes stay on their stages. Automatic
+picks belong to their beat cues and cannot be parents.
+
 Sounds only grow on a branch: a sound and its audio stay when no clip
 plays them any more, so a merge never loses a sound a clip plays.
 `presentor studio sound prune` removes the sounds no clip plays and their
@@ -792,10 +806,24 @@ and have no effect on a film.
 | S | Open or close the studio |
 | Space | Play from the playhead, every clip at its placed time, or stop |
 | Left, Right | Pause and step back or forward one animation frame |
-| Escape | Clear the range, or deselect an item when there is no range |
+| N | Toggle snapping. Hold Option or Alt while dragging to bypass it |
+| Escape | Return from the waveform, clear the range, or deselect an item when there is no range |
 | Comma, Period | Nudge the selected stage's end, beat's end or clip by 10 ms |
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
+
+Drag an effect or music vertically to a stage start, beat boundary,
+mark or audio clip to change what it follows. Hold Shift to link within
+the same track. Placement in the inspector offers the same choices and
+Fixed time. Align sets the offset to zero. A horizontal drag changes
+only the offset. The magnet catches nearby cue times, clip edges and
+the playhead.
+
+Double click a voice, sound or music clip to replace the tracks with its
+waveform. Drag an edge to trim while keeping the remaining samples in
+sync, or drag inside to slip the audio under fixed edges. Space plays
+the selected clip. Escape returns to the previous talk position. The
+inspector and waveform share one undo history.
 
 Dragging a stage edge, beat edge or clip previews the timing of the
 whole talk. Release to save it as one undoable change. Cancelling the

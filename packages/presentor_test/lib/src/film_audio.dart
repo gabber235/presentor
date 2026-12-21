@@ -18,7 +18,9 @@ List<PlacedClip> filmedClips(
 }) => [
   for (final placed in timeline)
     if (placed.movedBy(-start) case final moved
-        when !moved.at.isNegative && moved.at < length)
+        when moved.key == StudioClip.fixed
+            ? moved.start < length && moved.end > Duration.zero
+            : !moved.rootAt.isNegative && moved.rootAt < length)
       moved,
 ];
 
@@ -38,6 +40,7 @@ void checkFilmCues(
   List<StudioClip> clips, {
   required Duration length,
   required Duration tolerance,
+  Duration start = Duration.zero,
   Map<String, SoundKind> kinds = const {},
   SoundLibrary library = SoundLibrary.none,
 }) {
@@ -53,13 +56,20 @@ void checkFilmCues(
   );
   final placed = [
     for (final clip in mixed)
-      if (clip.at < edge) clip,
+      if (clip.key == StudioClip.fixed || clip.rootAt < edge) clip,
   ];
   String name(PlacedClip clip) =>
       "${clip.clip.id} (${clip.sound.name}) on ${clip.key} at "
       "${clip.start.inMilliseconds}ms";
   final left = [...placed];
-  for (final observed in seen) {
+  for (final candidate in seen) {
+    final observed = candidate.key == StudioClip.fixed
+        ? candidate.movedBy(-start)
+        : candidate;
+    if (observed.key == StudioClip.fixed &&
+        (observed.start >= length || observed.end <= Duration.zero)) {
+      continue;
+    }
     final match = left
         .where(
           (clip) =>

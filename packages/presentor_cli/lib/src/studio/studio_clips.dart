@@ -205,6 +205,7 @@ String _fieldsOf(String id) => 'Name what to set of "$id"; ${_fields()}';
 /// [clip] for its track ([ClipTrack.reaches]), naming the nearest keys or
 /// the kind of key its track takes.
 void checkClipKey(StudioKeys keys, StudioClip clip) {
+  if (clip.key == StudioClip.fixed || clip.parentId != null) return;
   if (clip.track.reaches(clip.key, keys.reaches)) return;
   if (keys.kindOf(clip.key) case final kind?) {
     throw FormatException(

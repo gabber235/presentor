@@ -116,6 +116,8 @@ class _StudioScreenState extends State<StudioScreen>
     }
     final shift = HardwareKeyboard.instance.isShiftPressed;
     switch (event.logicalKey) {
+      case LogicalKeyboardKey.keyN when event is KeyDownEvent:
+        _studio.toggleSnap();
       case LogicalKeyboardKey.keyS when event is KeyDownEvent:
         widget.onClose();
       case LogicalKeyboardKey.space when event is KeyDownEvent:
@@ -135,7 +137,9 @@ class _StudioScreenState extends State<StudioScreen>
       case LogicalKeyboardKey.keyR when event is KeyDownEvent:
         unawaited(_record());
       case LogicalKeyboardKey.escape when event is KeyDownEvent:
-        if (_studio.range != null) {
+        if (_studio.waveform != null) {
+          _studio.closeWaveform();
+        } else if (_studio.range != null) {
           _studio.clearRange();
         } else {
           _studio.select(null);
@@ -154,7 +158,7 @@ class _StudioScreenState extends State<StudioScreen>
       onKeyEvent: _onKey,
       child: ColoredBox(
         key: const ValueKey("studio"),
-        color: ChromeColors.navy,
+        color: const Color(0xFF101217),
         child: DefaultTextStyle(
           style: 14.0.chrome(),
           child: Column(
@@ -169,8 +173,10 @@ class _StudioScreenState extends State<StudioScreen>
                     _PanelToggle(
                       name: "timeline",
                       visible: _showTimeline,
-                      onToggle: () =>
-                          setState(() => _showTimeline = !_showTimeline),
+                      onToggle: () {
+                        if (_studio.waveform != null) _studio.closeWaveform();
+                        setState(() => _showTimeline = !_showTimeline);
+                      },
                     ),
                     _PanelToggle(
                       name: "inspector",
@@ -259,7 +265,7 @@ class _PanelToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeline = name == "timeline";
-    final color = visible ? ChromeColors.accentLight : ChromeColors.muted;
+    final color = visible ? const Color(0xFFC4B8FF) : ChromeColors.muted;
     return Tooltip(
       message: "${visible ? "Hide" : "Show"} $name",
       child: Semantics(
@@ -398,7 +404,7 @@ class _TopBar extends StatelessWidget {
                 (_, final toast?) => _Toast(
                   key: const ValueKey("studio_toast"),
                   text: toast,
-                  color: ChromeColors.accent,
+                  color: const Color(0xFF464260),
                 ),
                 _ => const SizedBox(),
               },
@@ -459,7 +465,7 @@ class _ChromeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: on ? ChromeColors.accent : ChromeColors.raised,
+      color: on ? const Color(0xFF464260) : const Color(0xFF2C303A),
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -542,10 +548,10 @@ class _Inspector extends StatelessWidget {
     return Container(
       key: const ValueKey("studio_inspector"),
       decoration: const BoxDecoration(
-        color: ChromeColors.raised,
+        color: Color(0xFF191C23),
         border: Border(left: BorderSide(color: ChromeColors.line)),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -559,7 +565,7 @@ class _Inspector extends StatelessWidget {
     if (stage == null) return const [];
     final voice = studio.voiceOf(stage.key);
     return [
-      _Heading("Stage", stage.key),
+      _Heading("Stage", studioName(stage.key)),
       _Fact("Starts", _seconds(stage.start)),
       _Fact("Rests after", _seconds(stage.rests)),
       _TimeField(
@@ -589,7 +595,7 @@ class _Inspector extends StatelessWidget {
     if (beat == null) return const [];
     final key = ScriptKey.withoutRounds(beat.key);
     return [
-      _Heading("Beat", beat.key),
+      _Heading("Beat", studioName(beat.key)),
       _Fact("Starts", _seconds(beat.start)),
       _TimeField(
         key: const ValueKey("inspector_length"),
@@ -609,43 +615,173 @@ class _Inspector extends StatelessWidget {
 
   List<Widget> _clip(StudioClip? clip) {
     if (clip == null) return const [];
+    final placed = studio.placement;
+    final name = placed?.sound.name ?? clip.talkSound?.name ?? "Automatic";
     return [
-      _Heading("${_title(clip.track.name)} clip", clip.id),
-      _Fact("Sound", switch (clip.sound) {
-        TalkSound(:final sound) => sound.name,
-        PinnedSound(:final hash) =>
-          studio.layer.library.sounds[hash]?.name ?? hash,
-        AutoSound() => StudioTable.auto,
-      }),
-      _Fact("On", clip.key),
+      Row(
+        children: [
+          Expanded(child: _Heading(_title(clip.track.name), name)),
+          if (placed != null)
+            IconButton(
+              tooltip: "Listen",
+              icon: const Icon(
+                Icons.headphones_rounded,
+                size: 18,
+                color: ChromeColors.text,
+              ),
+              onPressed: studio.listen,
+            ),
+        ],
+      ),
+      if (placed != null && !clip.track.onePerKey)
+        _Placement(studio: studio, placed: placed)
+      else
+        _Fact("Stage", studioName(clip.key)),
       _ClipField(
         key: const ValueKey("inspector_offset"),
-        label: "Offset",
+        label: clip.key == StudioClip.fixed ? "Start" : "Offset",
         clip: clip,
         field: ClipField.offset,
         onSet: studio.setClip,
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 4),
+      if (placed != null && placed.kind == null)
+        _ChromeButton(
+          label: studio.waveform == null ? "Edit waveform" : "Back to timeline",
+          icon: Icons.graphic_eq_rounded,
+          on: studio.waveform != null,
+          onPressed: studio.waveform == null
+              ? studio.openWaveform
+              : studio.closeWaveform,
+        ),
+      const SizedBox(height: 4),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final edge in [ClipField.cutIn, ClipField.cutOut])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _ClipField(
+                  key: ValueKey(
+                    edge == ClipField.cutIn ? "inspector_in" : "inspector_out",
+                  ),
+                  label: edge == ClipField.cutIn ? "In" : "Out",
+                  clip: clip,
+                  field: edge,
+                  onSet: (updated) {
+                    if (edge == ClipField.cutIn &&
+                        placed != null &&
+                        placed.kind == null) {
+                      final delta =
+                          updated.fromIn(placed.sound) -
+                          clip.fromIn(placed.sound);
+                      studio.setClip(
+                        updated.copyWith(offset: clip.offset + delta),
+                      );
+                    } else {
+                      studio.setClip(updated);
+                    }
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
       _Gain(
         key: ValueKey(clip.id),
         value: clip.gain,
         onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
       ),
-      _ClipField(
-        key: const ValueKey("inspector_in"),
-        label: "Cut in",
-        clip: clip,
-        field: ClipField.cutIn,
-        onSet: studio.setClip,
-      ),
-      _ClipField(
-        key: const ValueKey("inspector_out"),
-        label: "Cut out",
-        clip: clip,
-        field: ClipField.cutOut,
-        onSet: studio.setClip,
-      ),
     ];
+  }
+}
+
+class _Placement extends StatelessWidget {
+  const _Placement({required this.studio, required this.placed});
+  final StudioController studio;
+  final PlacedClip placed;
+  @override
+  Widget build(BuildContext context) {
+    final clip = placed.clip;
+    final current = studio
+        .targets(clip)
+        .where(
+          (t) =>
+              t.key == clip.key &&
+              (t.occurrence == null || t.occurrence == placed.key),
+        )
+        .firstOrNull;
+    return Column(
+      children: [
+        Row(
+          children: [
+            Text("Placement", style: 12.0.chrome(color: ChromeColors.muted)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: PopupMenuButton<StudioTarget>(
+                key: const ValueKey("placement"),
+                tooltip: "Change placement",
+                onSelected: studio.attach,
+                itemBuilder: (_) => [
+                  for (final target in studio.targets(clip))
+                    PopupMenuItem(
+                      value: target,
+                      child: Text(target.label, style: 13.0.chrome()),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2C303A),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          current?.label ?? studioName(clip.key),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: 13.0.chrome(),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.expand_more,
+                        size: 16,
+                        color: ChromeColors.muted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              "Starts ${_seconds(placed.start)}",
+              style: 12.0.chrome(color: ChromeColors.muted),
+            ),
+            TextButton(
+              onPressed: () => studio.setClip(
+                clip.copyWith(
+                  offset: clip.key == StudioClip.fixed
+                      ? studio.playhead
+                      : Duration.zero,
+                ),
+              ),
+              child: Text(
+                clip.key == StudioClip.fixed ? "At playhead" : "Align",
+                style: 12.0.chrome(color: const Color(0xFFC4B8FF)),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -665,23 +801,24 @@ class _GainState extends State<_Gain> {
   @override
   Widget build(BuildContext context) {
     final gain = _drag ?? widget.value;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
         Text("Gain ${gain.toStringAsFixed(1)} dB", style: 13.0.chrome()),
-        Slider(
-          key: const ValueKey("inspector_gain"),
-          value: gain.clamp(-30, 12).toDouble(),
-          min: -30,
-          max: 12,
-          divisions: 84,
-          activeColor: ChromeColors.accentLight,
-          inactiveColor: ChromeColors.line,
-          onChanged: (value) => setState(() => _drag = value),
-          onChangeEnd: (value) {
-            setState(() => _drag = null);
-            widget.onSet(value);
-          },
+        Expanded(
+          child: Slider(
+            key: const ValueKey("inspector_gain"),
+            value: gain.clamp(-30, 12).toDouble(),
+            min: -30,
+            max: 12,
+            divisions: 84,
+            activeColor: const Color(0xFFC4B8FF),
+            inactiveColor: ChromeColors.line,
+            onChanged: (value) => setState(() => _drag = value),
+            onChangeEnd: (value) {
+              setState(() => _drag = null);
+              widget.onSet(value);
+            },
+          ),
         ),
       ],
     );
@@ -697,12 +834,17 @@ class _Heading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(kind, style: 12.0.chrome(color: ChromeColors.muted)),
-          Text(name, style: 15.0.chrome(weight: 650)),
+          Text(kind, style: 12.0.chrome(color: const Color(0xFFFFBF78))),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: 19.0.chrome(weight: 650),
+          ),
         ],
       ),
     );
@@ -851,54 +993,61 @@ class _TextEntryState extends State<_TextEntry> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Text(widget.label, style: 13.0.chrome(color: ChromeColors.muted)),
-              if (widget.note case final note?) ...[
-                const SizedBox(width: 6),
-                Text("($note)", style: 12.0.chrome(color: ChromeColors.muted)),
-              ],
-              const Spacer(),
-              if (widget.onReset case final reset?)
-                GestureDetector(
-                  onTap: reset,
-                  child: Text(
-                    "use code",
-                    style: 12.0.chrome(color: ChromeColors.accentLight),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          TextField(
-            controller: _text,
-            style: 14.0.chrome(),
-            cursorColor: ChromeColors.accentLight,
-            onSubmitted: _submit,
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: ChromeColors.navy,
-              hintText: widget.hint,
-              hintStyle: 14.0.chrome(color: ChromeColors.muted),
-              errorText: _problem,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: const BorderSide(color: ChromeColors.line),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: const BorderSide(color: ChromeColors.line),
-              ),
+    final inline = widget.label == "Start" || widget.label == "Offset";
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(widget.label, style: 12.0.chrome(color: ChromeColors.muted)),
+        if (widget.note case final note?)
+          Text(" ($note)", style: 12.0.chrome(color: ChromeColors.muted)),
+        if (widget.onReset case final reset?) ...[
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: reset,
+            child: Text(
+              widget.note == null ? "Reset" : "use code",
+              style: 12.0.chrome(color: const Color(0xFFC4B8FF)),
             ),
           ),
         ],
+      ],
+    );
+    final input = TextField(
+      controller: _text,
+      textAlign: inline ? TextAlign.end : TextAlign.start,
+      style: 13.0.chrome().copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
+      cursorColor: const Color(0xFFC4B8FF),
+      onSubmitted: _submit,
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        fillColor: const Color(0xFF2C303A),
+        hintText: widget.hint,
+        hintStyle: 13.0.chrome(color: ChromeColors.muted),
+        errorText: _problem,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(5),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: inline
+          ? Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                label,
+                SizedBox(width: 112, child: input),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [label, const SizedBox(height: 4), input],
+            ),
     );
   }
 }

@@ -1072,6 +1072,163 @@ void main() {
     );
   });
 
+  testWidgets(
+    "dragging a sound onto voice links it and fixed time releases it",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      Finder block(String id) => find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith("clip:$id:"),
+      );
+      final before = studio.timeline.clips
+          .firstWhere((p) => p.clip.id == "tick")
+          .start;
+      await tester.drag(
+        block("tick"),
+        tester.getCenter(block("Launch/intro")) -
+            tester.getCenter(block("tick")),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        studio.selectedClip?.parentId,
+        "Launch/intro",
+        reason: "dropping on a voice should follow it",
+      );
+      expect(
+        studio.placement?.start,
+        before,
+        reason: "relinking should keep the audible position",
+      );
+      final voice = studio.voiceOf("Launch/intro")!;
+      studio.setClip(voice.copyWith(offset: 200.ms));
+      await tester.pump();
+      expect(
+        studio.placement?.start,
+        before + 200.ms,
+        reason: "the sound should follow the take",
+      );
+      await tester.tap(find.byKey(const ValueKey("placement")));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Fixed time").last);
+      await tester.pumpAndSettle();
+      studio.setClip(voice);
+      await tester.pump();
+      expect(
+        studio.placement?.start,
+        before + 200.ms,
+        reason: "a fixed sound ignores subsequent edits to the voice",
+      );
+      expect(
+        talk.read().clips.firstWhere((c) => c.id == "tick").key,
+        StudioClip.fixed,
+        reason: "the placement persists to studio.db",
+      );
+    },
+  );
+
+  testWidgets("snap catches the playhead and N releases it without rebinding", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final tick = studio.timeline.clips.firstWhere((p) => p.clip.id == "tick");
+    final block = find.byKey(ValueKey("clip:tick:${tick.key}"));
+    studio.seek(tick.start + 350.ms, sound: false);
+    await tester.pump();
+    await tester.drag(block, const Offset(24, 0));
+    await tester.pump();
+    expect(
+      studio.placement!.start,
+      studio.playhead,
+      reason: "the playhead is four pixels from the drop",
+    );
+    await studio.undo();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.pump();
+    await tester.drag(block, const Offset(24, 0));
+    await tester.pump();
+    expect(
+      studio.placement!.start,
+      tick.start + 300.ms,
+      reason: "without snapping 24 pixels should move the sound 300 ms",
+    );
+    expect(
+      studio.selectedClip!.key,
+      tick.clip.key,
+      reason: "snapping should never replace the attachment",
+    );
+  });
+
+  testWidgets(
+    "source editing replaces the tracks and restores the talk clock",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      studio.seek(300.ms, sound: false);
+      await tester.pump();
+      final block = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith("clip:Launch/intro:"),
+      );
+      final ruler = find.byKey(const ValueKey("studio_ruler"));
+      final top = tester.getTopLeft(ruler).dy;
+      await tester.tap(block);
+      await tester.pump(80.ms);
+      await tester.tap(block);
+      await tester.pump();
+      final source = find.byKey(const ValueKey("source_view"));
+      expect(
+        ruler,
+        findsNothing,
+        reason: "source editing uses the timeline panel",
+      );
+      expect(
+        tester.getTopLeft(source).dy,
+        top,
+        reason: "the preview should keep its height",
+      );
+      await tester.dragFrom(
+        tester.getTopLeft(source) +
+            Offset(16 + (tester.getSize(source).width - 32) / 12, 100),
+        const Offset(50, 0),
+      );
+      await tester.pump();
+      final trim = studio.selectedClip!;
+      expect(
+        trim.offset,
+        greaterThan(Duration.zero),
+        reason: "trimming the left edge preserves sample alignment",
+      );
+      await tester.drag(source, const Offset(25, 0));
+      await tester.pump();
+      final slipped = studio.selectedClip!;
+      expect(
+        slipped.offset,
+        trim.offset,
+        reason: "slipping leaves placement unchanged",
+      );
+      expect(
+        slipped.cutIn,
+        lessThan(trim.cutIn!),
+        reason: "dragging right reveals earlier audio",
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(
+        studio.playhead,
+        300.ms,
+        reason: "Escape restores the talk playhead",
+      );
+      expect(ruler, findsOneWidget, reason: "Escape restores the tracks");
+      await studio.undo();
+      expect(
+        studio.selectedClip,
+        trim,
+        reason: "one undo reverses only the slip",
+      );
+    },
+  );
+
   testWidgets("the side panel changes gain and cut", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1125,11 +1282,16 @@ void main() {
     );
     expect(voice.cutIn, 200.ms, reason: "the cut in should be written");
     expect(voice.cutOut, 1200.ms, reason: "the cut out should be written");
+    expect(
+      voice.offset,
+      200.ms,
+      reason: "the retained voice samples stay in sync",
+    );
     expect(voice.gain, preview, reason: "release should save the preview");
     expect(
-      (studio.timeline.stageOf(0, 0)!.length - 1000.ms).abs(),
+      (studio.timeline.stageOf(0, 0)!.length - 1200.ms).abs(),
       lessThan(17.ms),
-      reason: "the cut voice holds its stage for what it plays, to a frame",
+      reason: "the stage lasts through the offset and retained audio",
     );
   });
 
@@ -1295,7 +1457,9 @@ void main() {
     expect(studio.recording, isTrue, reason: "confirming starts the take");
   });
 
-  testWidgets("the studio chrome uses the launcher look", (tester) async {
+  testWidgets("the studio uses a dark canvas and launcher typography", (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await _open(tester, talk);
@@ -1305,8 +1469,8 @@ void main() {
     );
     expect(
       background.color,
-      ChromeColors.navy,
-      reason: "the studio sits on the chrome's navy",
+      const Color(0xFF101217),
+      reason: "the canvas should recede behind the preview and controls",
     );
     final title = tester.widget<Text>(find.text("Launch").first);
     expect(
