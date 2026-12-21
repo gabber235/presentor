@@ -698,26 +698,25 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
         const SizedBox(height: 16),
         Row(
           children: [
-            Text("Frame rate", style: 12.0.chrome(color: ChromeColors.muted)),
-            const Spacer(),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final rate in studioExportPrimaryFrameRates)
-                  _OptionChip(
-                    key: ValueKey("export_fps_$rate"),
-                    label: "$rate fps",
-                    selected: _fps == rate,
-                    onTap: () => setState(() => _fps = rate),
-                  ),
-                if (!studioExportPrimaryFrameRates.contains(_fps))
-                  _OptionChip(
-                    key: ValueKey("export_fps_$_fps"),
-                    label: "$_fps fps",
-                    selected: true,
-                    onTap: () => setState(() => _showAdvanced = true),
-                  ),
-              ],
+            Text(
+              "Frame rate (fps)",
+              style: 12.0.chrome(color: ChromeColors.muted),
+            ),
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                runSpacing: 4,
+                spacing: 5,
+                children: [
+                  for (final rate in studioExportFrameRates)
+                    _OptionChip(
+                      key: ValueKey("export_fps_$rate"),
+                      label: "$rate",
+                      selected: _fps == rate,
+                      onTap: () => setState(() => _fps = rate),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -827,10 +826,6 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   }
 
   Widget _buildAdvancedDisclosure() {
-    final extraRates = [
-      for (final rate in studioExportFrameRates)
-        if (!studioExportPrimaryFrameRates.contains(rate)) rate,
-    ];
     final summaryParts = [
       if (_audioLanes.isEmpty)
         "Muted"
@@ -949,28 +944,6 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                               label: format.label,
                               selected: _format == format,
                               onTap: () => _setFormat(format),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Text(
-                        "Other rates",
-                        style: 12.0.chrome(color: ChromeColors.muted),
-                      ),
-                      const Spacer(),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          for (final rate in extraRates)
-                            _OptionChip(
-                              key: ValueKey("export_fps_$rate"),
-                              label: "$rate",
-                              selected: _fps == rate,
-                              onTap: () => setState(() => _fps = rate),
                             ),
                         ],
                       ),
