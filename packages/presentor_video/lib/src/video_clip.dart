@@ -1,0 +1,150 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+/// Where a [VideoClip] is read from.
+sealed class VideoSource {
+  const VideoSource();
+}
+
+/// A video file on the computer that presents, at [path].
+final class VideoFile extends VideoSource {
+  /// The file at [path].
+  const VideoFile(this.path);
+
+  /// The path of the file, such as `/Users/presenter/Movies/party.mov`.
+  final String path;
+}
+
+/// A video bundled with the app as the asset [name], of [package] when it
+/// comes from another package.
+final class VideoAsset extends VideoSource {
+  /// The asset [name], of [package] when given.
+  const VideoAsset(this.name, {this.package});
+
+  /// The asset key, such as `assets/party.mp4`.
+  final String name;
+
+  /// The package the asset belongs to, or `null` for the app's own.
+  final String? package;
+}
+
+/// A video a slide shows with a [VideoView], and the signals its script
+/// plays it with.
+///
+/// The clip waits frozen on its first frame until the script sets
+/// [playing], such as with `yield* ref(clip.play())`, and plays with sound
+/// from its start. Set [playing] back to `false` ([stop]) to freeze it on
+/// its first frame again. A clip that does not [loop] sets [ended] once it
+/// played to its end, which the script can wait for with [untilEnded].
+///
+/// Like a signal, a clip is declared once, outside the slide, so the slide
+/// and its script share it:
+///
+/// ```dart
+/// final party = VideoClip.file("/Users/presenter/Movies/party.mov", name: "party");
+///
+/// // In build: VideoView(party)
+/// // In the script:
+/// yield* ref.stage("play", (ref) sync* {
+///   yield* ref(party.play());
+///   yield* party.untilEnded(ref, atMost: 4.seconds);
+/// });
+/// ```
+///
+/// Only the live presentation plays it. A still of the slide, such as a
+/// thumbnail, the presenter view, a golden test or `presentor deck shoot`,
+/// shows [poster], or a plain stand-in without one. There, and in the play
+/// through of the deck that jumps land on, the clip never ends by itself,
+/// so a wait for its end lasts its whole `atMost`.
+class VideoClip {
+  /// The clip of [source], whose signals are labelled after [name].
+  VideoClip(
+    this.source, {
+    required this.name,
+    this.loop = false,
+    this.volume = 1,
+    this.poster,
+  }) : assert(volume >= 0 && volume <= 1, "volume runs from 0 to 1"),
+       playing = Signal.constant(false, debugLabel: "${name}_playing"),
+       ended = Signal.constant(false, debugLabel: "${name}_ended");
+
+  /// The clip of the video file at [path], such as a `.mov` or `.mp4`; on
+  /// macOS also HEVC, as in the clip of an iPhone Live Photo.
+  VideoClip.file(
+    String path, {
+    required String name,
+    bool loop = false,
+    double volume = 1,
+    ImageProvider? poster,
+  }) : this(
+         VideoFile(path),
+         name: name,
+         loop: loop,
+         volume: volume,
+         poster: poster,
+       );
+
+  /// The clip of the asset [asset], of [package] when given.
+  VideoClip.asset(
+    String asset, {
+    required String name,
+    String? package,
+    bool loop = false,
+    double volume = 1,
+    ImageProvider? poster,
+  }) : this(
+         VideoAsset(asset, package: package),
+         name: name,
+         loop: loop,
+         volume: volume,
+         poster: poster,
+       );
+
+  /// Where the video is read from.
+  final VideoSource source;
+
+  /// The name the clip's signals are labelled with, for inspecting them.
+  final String name;
+
+  /// Whether the clip starts over at its end, and so never [ended].
+  final bool loop;
+
+  /// How loud the clip plays, from 0 (silent) to 1 (its own level).
+  final double volume;
+
+  /// What a still of the slide shows in place of the video, such as the
+  /// photo of a Live Photo, or `null` for a plain stand-in.
+  final ImageProvider? poster;
+
+  /// Whether the clip plays: `false` freezes it on its first frame, and
+  /// setting it to `true` plays it from there.
+  final Signal<bool> playing;
+
+  /// Whether the clip, while [playing], played to its end, or failed to
+  /// play. Only the live player sets it; [play] sets it back.
+  final Signal<bool> ended;
+
+  /// Plays the clip from its first frame, also again after it ended.
+  Choreographer play() => [ended.set(false), playing.set(true)].all();
+
+  /// Freezes the clip on its first frame.
+  Choreographer stop() => [playing.set(false), ended.set(false)].all();
+
+  /// Whether the clip has played to its end, as the script of [ref] sees
+  /// it.
+  bool hasEnded(AnimationRef ref) => ref.read(ended);
+
+  /// Waits until the clip has played to its end, or [atMost], whichever
+  /// comes first.
+  ///
+  /// Give the clip's length, or a little more, as [atMost]: the clip only
+  /// ends live, so a still of the slide, a jump and the deck's play through
+  /// wait that long, and a clip that cannot play ends at once.
+  WaitPerformerFactory untilEnded(
+    AnimationRef ref, {
+    required Duration atMost,
+  }) => ref.waitFor(atMost, unless: () => hasEnded(ref));
+
+  @override
+  String toString() => "VideoClip($name)";
+}

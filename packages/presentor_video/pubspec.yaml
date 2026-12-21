@@ -1,0 +1,29 @@
+name: presentor_video
+description: >-
+  Video for Presentor slides: a clip from a file or an asset, frozen on its
+  first frame until the script plays it, with sound, looping, and an end a
+  script can wait for.
+version: 0.1.3
+homepage: https://github.com/gabber235/presentor
+repository: https://github.com/gabber235/presentor/tree/main/packages/presentor_video
+issue_tracker: https://github.com/gabber235/presentor/issues
+topics:
+  - presentation
+  - slides
+  - video
+  - flutter
+environment:
+  sdk: ^3.12.0
+  flutter: '>=3.50.0'
+resolution: workspace
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+  presentor: ^0.1.3
+  video_player: ^2.14.1
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  video_player_platform_interface: ^6.9.0
