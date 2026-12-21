@@ -2,7 +2,7 @@ import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:math";
-import "dart:ui" show AppExitResponse;
+import "dart:ui" show AppExitResponse, PointerDeviceKind;
 
 import "package:crypto/crypto.dart";
 import "package:flutter/foundation.dart";
@@ -447,6 +447,191 @@ void main() {
       studio.layer,
       written,
       reason: "the studio should show what the file then holds",
+    );
+  });
+
+  testWidgets("trackpad zoom stays under the pointer and panning never edits", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final stage = find.byKey(const ValueKey("stage:Launch/intro"));
+    final pivot = tester.getCenter(stage);
+    final width = tester.getSize(stage).width;
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await pad.panZoomStart(pivot);
+    await pad.panZoomUpdate(pivot, scale: 2);
+    await tester.pump();
+    expect(
+      tester.getSize(stage).width,
+      closeTo(width * 2, 1),
+      reason: "pinching should zoom the timeline",
+    );
+    expect(
+      tester.getCenter(stage).dx,
+      closeTo(pivot.dx, 1),
+      reason: "the instant under the pointer stays fixed",
+    );
+    await pad.panZoomUpdate(pivot, scale: 2, pan: const Offset(-45, 0));
+    await pad.panZoomEnd();
+    await tester.pump();
+    expect(
+      tester.getCenter(stage).dx,
+      closeTo(pivot.dx - 45, 1),
+      reason: "the trackpad moves the timeline by its pan distance",
+    );
+    expect(
+      studio.canUndo,
+      isFalse,
+      reason: "panning and zooming should never retime the stage",
+    );
+  });
+
+  testWidgets("cancelling a drag restores the preview without a write", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final original = studio.timeline.length;
+    final edge = find.descendant(
+      of: find.byKey(const ValueKey("stage:Launch/intro")),
+      matching: find.byKey(const ValueKey("edge")),
+    );
+    final gesture = await tester.startGesture(tester.getCenter(edge));
+    await gesture.moveBy(const Offset(80, 0));
+    await tester.pump();
+    expect(
+      studio.timeline.length,
+      original + 1.seconds,
+      reason: "the edit should be visible before release",
+    );
+    await gesture.cancel();
+    await tester.pump();
+    expect(
+      studio.timeline.length,
+      original,
+      reason: "a cancelled drag restores the old timeline",
+    );
+    expect(
+      studio.canUndo,
+      isFalse,
+      reason: "a cancelled drag adds no undo entry",
+    );
+    expect(
+      talk.read().settings.cells,
+      isEmpty,
+      reason: "a cancelled hold must never reach the file",
+    );
+  });
+
+  testWidgets("selecting a loop clips audio and preserves overshoot", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final ruler = find.byKey(const ValueKey("studio_ruler"));
+    await tester.dragFrom(
+      tester.getTopLeft(ruler) + const Offset(100, 12),
+      const Offset(-80, 0),
+    );
+    await tester.pump();
+    expect(studio.range, (
+      start: 250.ms,
+      end: 1250.ms,
+    ), reason: "a reverse drag selects the same interval as a forward drag");
+    await tester.tap(find.byTooltip("Loop range"));
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.plays,
+      1.seconds,
+      reason: "audio must stop at the right boundary",
+    );
+    studio.advance(2120.ms);
+    expect(
+      studio.playhead,
+      370.ms,
+      reason: "a late tick keeps the elapsed part of the next pass",
+    );
+    expect(
+      talk.audio.played.last.single.seek,
+      370.ms,
+      reason: "the voice resumes with the slide",
+    );
+    studio.togglePlay();
+    await tester.pump();
+    await tester.tap(find.byTooltip("Zoom to range"));
+    await tester.pump();
+    expect(
+      tester.getSize(find.byKey(const ValueKey("studio_range"))).width,
+      closeTo(tester.getSize(ruler).width, 1),
+      reason: "zoom fills the ruler with the selected range",
+    );
+    await tester.tap(find.byTooltip("Fit talk"));
+    await tester.pump();
+    await tester.tap(find.byTooltip("Clear range"));
+    await tester.pump();
+    expect(
+      studio.looping,
+      isFalse,
+      reason: "clearing the range stops repetition",
+    );
+    studio.seek(Duration.zero, sound: false);
+    for (var i = 0; i < 60; i++) {
+      studio.stepFrame(1);
+    }
+    expect(
+      studio.playhead,
+      1.seconds,
+      reason: "sixty frame steps should land on one second without drift",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(
+      studio.playhead,
+      Animator.timeOf(59),
+      reason: "left arrow moves back one frame",
+    );
+  });
+
+  testWidgets("a drag previews downstream clips before one undoable write", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.seek(900.ms, sound: false);
+    final original = studio.timeline.clips.last.start;
+    final edge = find.descendant(
+      of: find.byKey(const ValueKey("stage:Launch/intro")),
+      matching: find.byKey(const ValueKey("edge")),
+    );
+    final gesture = await tester.startGesture(tester.getCenter(edge));
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    expect(
+      studio.playhead,
+      900.ms,
+      reason: "dragging a stage edge keeps the preview on the same instant",
+    );
+    expect(
+      studio.timeline.clips.last.start,
+      original + 1.seconds,
+      reason: "the following sound moves with the preview",
+    );
+    expect(
+      talk.read().settings.cells,
+      isEmpty,
+      reason: "pointer movement leaves the file alone",
+    );
+    await gesture.up();
+    await tester.pump();
+    expect(
+      talk.read().settings.cells,
+      isNotEmpty,
+      reason: "release commits the new hold",
+    );
+    await studio.undo();
+    await tester.pump();
+    expect(
+      studio.timeline.clips.last.start,
+      original,
+      reason: "one undo restores the entire drag",
     );
   });
 

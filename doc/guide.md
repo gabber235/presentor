@@ -759,13 +759,13 @@ for another sound of the group, or back to the automatic pick.
 
 The launcher has a studio for the video of a talk: press S while a talk is
 up in `presentor run` on a desktop, and again to leave it, presenting on
-from the stage at its playhead. The top bar holds the talk's name, play,
-the time, and a toast that names what another process changed, such as an
-agent's `presentor studio set`; the slide at the playhead sits on the left
+from the stage at its playhead. The top bar holds the talk's name, panel
+buttons and a toast that names what another process changed, such as an
+agent's `presentor studio set`. The slide at the playhead sits on the left
 with an inspector of what is selected on the right, and the timeline runs
 below: a ruler and the tracks of the stages (the part a hold adds after the
 stage came to rest hatched), beats, voice (with its waveform), sounds and
-music (with the fade where the next piece takes over). The timeline is a
+music (with its waveform and the fade where the next piece takes over). The timeline is a
 `StudioTimeline.filmed`, the one timeline `presentor studio show` prints
 and a film follows: stages without a hold are paced as the deck's
 `Autoplay` paces them, so every stage and clip is where the film puts it
@@ -775,18 +775,33 @@ panel. Double-click a divider to restore its default size. The two buttons
 at the right of the top bar hide and show the timeline and inspector.
 Reopening a panel keeps its size and selection until you leave Studio.
 
-Clicking or dragging the ruler moves the playhead and the slide with it,
-and plays the sound under it for a moment.
+The playback controls above the tracks stay available when the timeline
+is collapsed. The clock runs continuously across every slide. Use the
+outer arrows to jump between stages and the inner arrows to step by frame.
+Click the ruler to seek or drag the red playhead to scrub with sound.
+
+Drag along the ruler in either direction to select an interval. Loop starts
+playing at its beginning and repeats it until you switch looping off.
+Range fits the selection to the window. Fit shows the entire talk.
+Scroll to pan, pinch to zoom, or hold Command or Control while scrolling
+to zoom around the pointer. The selection and zoom belong to this session
+and have no effect on a film.
 
 | Key | Action |
 | --- | --- |
 | S | Open or close the studio |
 | Space | Play from the playhead, every clip at its placed time, or stop |
+| Left, Right | Pause and step back or forward one animation frame |
+| Escape | Clear the range, or deselect an item when there is no range |
 | Comma, Period | Nudge the selected stage's end, beat's end or clip by 10 ms |
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
 
-Every edit writes `studio.db` at once, as the `presentor studio` commands
+Dragging a stage edge, beat edge or clip previews the timing of the
+whole talk. Release to save it as one undoable change. Cancelling the
+gesture discards the preview.
+
+Every committed edit writes `studio.db` at once, as the `presentor studio` commands
 do, so `presentor studio show` sees it and the open launcher plays it:
 dragging the end of a stage sets its `hold`, the end of a beat its
 `length` (for every round of a loop), and a clip its `offset`; the
