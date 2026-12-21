@@ -9,11 +9,22 @@ export "package:presentor_launcher/src/studio/studio_freesound_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/studio_freesound_none.dart"
     show platformFreesound;
 
+/// A desktop credential shared by the current user's Presentor projects.
+abstract interface class FreesoundKeyStore {
+  /// Reads the saved credential without contacting Freesound.
+  Future<String?> readKey();
+
+  /// Stores a replacement in the operating system credential store.
+  Future<void> saveKey(String value);
+
+  /// Forgets the saved credential, leaving the environment untouched.
+  Future<void> removeKey();
+}
+
 /// What the Freesound search needs of the machine it runs on: the
 /// presenter's API key, HTTPS and a place for a file until it is saved.
 abstract interface class FreesoundTransport {
-  /// The presenter's Freesound API key, or null without one. Read when
-  /// asked, never stored.
+  /// An optional key supplied by the launching environment.
   String? get apiKey;
 
   /// The body of [uri], fetched over HTTPS with [headers] and without
@@ -164,28 +175,29 @@ class Freesound {
   ///
   /// Throws a [FreesoundFailure] without an API key or when the search
   /// fails.
-  Future<List<FreesoundHit>> search(String query) => _guarded(() async {
-    final key = transport.apiKey;
-    if (key == null) {
-      throw const FreesoundFailure("No Freesound API key is set");
-    }
-    final words = query.trim();
-    final body = await transport.get(
-      Uri.https("freesound.org", "/apiv2/search/", {
-        "query": words.length > 100 ? words.substring(0, 100) : words,
-        "filter": 'license:"Creative Commons 0"',
-        "fields": "id,name,username,license,duration,previews",
-        "page_size": "20",
-      }),
-      maxBytes: searchBytes,
-      headers: {"Authorization": "Token $key"},
-    );
-    final answer = jsonDecode(utf8.decode(body));
-    if (answer is! Map || answer["results"] is! List) {
-      throw const FormatException("no results");
-    }
-    return [for (final result in answer["results"] as List) ?_hit(result)];
-  });
+  Future<List<FreesoundHit>> search(String query, {String? savedKey}) =>
+      _guarded(() async {
+        final key = savedKey ?? transport.apiKey;
+        if (key == null) {
+          throw const FreesoundFailure("No Freesound API key is set");
+        }
+        final words = query.trim();
+        final body = await transport.get(
+          Uri.https("freesound.org", "/apiv2/search/", {
+            "query": words.length > 100 ? words.substring(0, 100) : words,
+            "filter": 'license:"Creative Commons 0"',
+            "fields": "id,name,username,license,duration,previews",
+            "page_size": "20",
+          }),
+          maxBytes: searchBytes,
+          headers: {"Authorization": "Token $key"},
+        );
+        final answer = jsonDecode(utf8.decode(body));
+        if (answer is! Map || answer["results"] is! List) {
+          throw const FormatException("no results");
+        }
+        return [for (final result in answer["results"] as List) ?_hit(result)];
+      });
 
   /// Downloads the preview of [hit] to a temporary file and gives its
   /// path, for the caller to discard.
@@ -269,6 +281,170 @@ class _FreesoundDialog extends StatefulWidget {
 
 class _FreesoundDialogState extends State<_FreesoundDialog> {
   final _query = TextEditingController();
+  final _input = TextEditingController();
+  String? _saved;
+  bool _loading = false;
+  bool _editing = false;
+  bool _removing = false;
+  String? _keyError;
+  FreesoundKeyStore? get _store => switch (widget.freesound.transport) {
+    final FreesoundKeyStore store => store,
+    _ => null,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (_store != null) unawaited(_loadKey());
+  }
+
+  Future<void> _loadKey() async {
+    _loading = true;
+    try {
+      final key = await _store!.readKey();
+      if (!mounted) return;
+      _saved = key == null || key.trim().isEmpty ? null : key.trim();
+    } on Object {
+      _keyError = "Secure storage is unavailable. Unlock it and try again.";
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _changeKey({bool remove = false}) async {
+    if (_busy || _loading) return;
+    final value = _input.text.trim();
+    if (!remove && (value.isEmpty || RegExp("[^!-~]").hasMatch(value))) {
+      setState(() => _keyError = "Enter an API key without spaces.");
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _keyError = null;
+    });
+    try {
+      if (remove) {
+        await _store!.removeKey();
+      } else {
+        await _store!.saveKey(value);
+      }
+      if (!mounted) return;
+      _saved = remove ? null : value;
+      _input.clear();
+      _editing = false;
+      _removing = false;
+      _status = null;
+      _hits = null;
+    } on Object {
+      _keyError = remove
+          ? "Could not remove the key. Check secure storage."
+          : "Could not save the key. Unlock secure storage and try again.";
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _credentials(bool keyed) {
+    Widget button(String text, VoidCallback run) => TextButton(
+      onPressed: _busy ? null : run,
+      child: Text(text, style: 13.0.chrome(color: _iris)),
+    );
+    void cancel() => setState(() {
+      _editing = false;
+      _removing = false;
+      _input.clear();
+      _keyError = null;
+    });
+    if (_loading) return const LinearProgressIndicator(color: _iris);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_removing) ...[
+          Text(
+            "Remove the saved key for all Presentor projects on this device?",
+            style: 13.0.chrome(),
+          ),
+          Row(
+            children: [
+              button("Cancel", cancel),
+              button("Remove key", () => _changeKey(remove: true)),
+            ],
+          ),
+        ] else if (!keyed || _editing) ...[
+          TextField(
+            key: const ValueKey("freesound:key"),
+            controller: _input,
+            enabled: !_busy,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            autofillHints: null,
+            autofocus: true,
+            style: 14.0.chrome(),
+            cursorColor: _iris,
+            onSubmitted: (_) => _changeKey(),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: _field,
+              hintText: _saved == null
+                  ? "Freesound API key"
+                  : "New Freesound API key",
+              hintStyle: 13.0.chrome(color: _soft),
+              prefixIcon: const Icon(Icons.key_rounded, color: _soft, size: 18),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(7),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            "Saved in your system’s secure storage for all Presentor projects on this device.",
+            style: 12.0.chrome(color: _soft, height: 1.4),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (keyed) button("Cancel", cancel),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _iris),
+                onPressed: _busy ? null : _changeKey,
+                child: Text(
+                  "Save key",
+                  style: 13.0.chrome(color: _panel, weight: 600),
+                ),
+              ),
+            ],
+          ),
+        ] else
+          Row(
+            children: [
+              const Icon(Icons.lock_outline_rounded, color: _soft, size: 15),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _saved != null ? "Saved API key" : "Environment key",
+                  style: 12.0.chrome(color: _soft),
+                ),
+              ),
+              button(
+                _saved == null ? "Add key" : "Replace",
+                () => setState(() {
+                  _editing = true;
+                  _keyError = null;
+                }),
+              ),
+              if (_saved != null)
+                button("Remove", () => setState(() => _removing = true)),
+            ],
+          ),
+        if (_keyError != null)
+          Text(_keyError!, style: 12.0.chrome(color: const Color(0xFFFFBDAE))),
+      ],
+    );
+  }
+
   List<FreesoundHit>? _hits;
   String? _status;
   bool _busy = false;
@@ -294,6 +470,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
         await _dropTemp();
       }),
     );
+    _input.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -392,7 +569,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
   Future<void> _search() async {
     if (_query.text.trim().isEmpty) return;
     await _run("Searching…", () async {
-      final hits = await widget.freesound.search(_query.text);
+      final hits = await widget.freesound.search(_query.text, savedKey: _saved);
       if (mounted) setState(() => _hits = hits);
     });
   }
@@ -412,8 +589,9 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final keyed = widget.freesound.transport.apiKey != null;
-    final hits = _hits;
+    final keyed = _saved != null || widget.freesound.transport.apiKey != null;
+    final searching = keyed && !_editing && !_removing && !_loading;
+    final hits = searching ? _hits : null;
     return Dialog(
       backgroundColor: _panel,
       child: ConstrainedBox(
@@ -432,15 +610,15 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
                           "freesound.org, whose API is for non-commercial "
                           "use. Results are CC0. Save keeps the high quality "
                           "MP3 preview, not the original file."
-                    : "Set FREESOUND_API_KEY before starting Presentor to "
-                          "search here (a key is free for non-commercial use "
-                          "at freesound.org/apiv2/apply). Without one, "
-                          "download a sound yourself and import the file "
-                          "with + or by dropping it on the studio.",
+                    : "Get a free key for non-commercial use at freesound.org/apiv2/apply. You can also use FREESOUND_API_KEY or import local audio without a key.",
                 key: const ValueKey("freesound:about"),
                 style: 12.0.chrome(color: _soft, height: 1.4),
               ),
-              if (keyed) ...[
+              if (_store != null) ...[
+                const SizedBox(height: 12),
+                _credentials(keyed),
+              ],
+              if (searching) ...[
                 const SizedBox(height: 12),
                 TextField(
                   key: const ValueKey("freesound:query"),

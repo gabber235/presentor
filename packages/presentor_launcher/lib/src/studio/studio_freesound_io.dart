@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:io";
 import "dart:typed_data";
 
+import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
@@ -11,8 +12,28 @@ import "package:presentor_launcher/src/studio/studio_freesound.dart";
 /// temporary folder.
 const FreesoundTransport platformFreesound = _IoFreesound();
 
-class _IoFreesound implements FreesoundTransport {
+class _IoFreesound implements FreesoundTransport, FreesoundKeyStore {
   const _IoFreesound();
+
+  static const _storage = FlutterSecureStorage(
+    mOptions: MacOsOptions(
+      accountName: "com.presentor.launcher.freesound",
+      label: "Presentor Freesound API key",
+      usesDataProtectionKeychain: false,
+      synchronizable: false,
+    ),
+  );
+  static const _entry = "com.presentor.launcher.freesound.apiKey";
+
+  @override
+  Future<String?> readKey() => _storage.read(key: _entry);
+
+  @override
+  Future<void> saveKey(String value) =>
+      _storage.write(key: _entry, value: value);
+
+  @override
+  Future<void> removeKey() => _storage.delete(key: _entry);
 
   static const _folder = "presentor_freesound";
 

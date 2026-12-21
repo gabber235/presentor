@@ -383,6 +383,38 @@ class _TimelineViewState extends State<StudioTimelineView> {
     );
   }
 
+  bool _scrubbing = false;
+
+  void _rulerStart(DragStartDetails details) {
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      _rangeStart(details);
+      return;
+    }
+    _scrubbing = true;
+    if (_studio.playing) _studio.togglePlay();
+    _rangeFrom = details.globalPosition;
+    _studio.cancelGesture = _stopScrub;
+  }
+
+  void _scrub() {
+    final box = _surface.currentContext?.findRenderObject() as RenderBox?;
+    if (!_scrubbing || box == null) return;
+    _studio.seek(_time(box.globalToLocal(_rangeAt).dx - _labels));
+  }
+
+  void _rulerUpdate(DragUpdateDetails details) {
+    if (!_scrubbing) return _rangeUpdate(details);
+    _rangeAt = details.globalPosition;
+    _scrub();
+    _edge(_rangeAt, _rangeAt - _rangeFrom, _scrub);
+  }
+
+  void _stopScrub() {
+    _scrubbing = false;
+    _edge(null);
+    if (_studio.cancelGesture == _stopScrub) _studio.cancelGesture = null;
+  }
+
   void _rangeStart(DragStartDetails details) {
     _rangeBefore = _studio.range;
     _rangeLoop = _studio.looping;
@@ -448,6 +480,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
   @override
   void dispose() {
     if (_studio.cancelGesture == _rangeCancel) _studio.cancelGesture = null;
+    if (_studio.cancelGesture == _stopScrub) _studio.cancelGesture = null;
     _edgeTicker?.dispose();
     _edgeTicker = null;
     super.dispose();
@@ -690,7 +723,9 @@ class _TimelineViewState extends State<StudioTimelineView> {
         builder: (context, constraints) {
           _width = constraints.maxWidth - _labels;
           _layoutScale();
-          if (_lastPlayhead != _studio.playhead && _anchor == null) {
+          if (_lastPlayhead != _studio.playhead &&
+              _anchor == null &&
+              !_scrubbing) {
             if (_zoomed &&
                 (_x(_studio.playhead) < -0.01 ||
                     _x(_studio.playhead) > _width + .01)) {
@@ -754,22 +789,15 @@ class _TimelineViewState extends State<StudioTimelineView> {
                 height: height,
                 child: ClipRect(
                   key: ValueKey("track:${track.label}"),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (details) {
-                      _studio.select(null);
-                      _studio.seek(_time(details.localPosition.dx));
-                    },
-                    child: Opacity(
-                      opacity:
-                          track.clips.isEmpty ||
-                              _studio.monitors(
-                                StudioAudioLane.of(track.clips.first),
-                              )
-                          ? 1
-                          : .45,
-                      child: Stack(clipBehavior: Clip.none, children: items),
-                    ),
+                  child: Opacity(
+                    opacity:
+                        track.clips.isEmpty ||
+                            _studio.monitors(
+                              StudioAudioLane.of(track.clips.first),
+                            )
+                        ? 1
+                        : .45,
+                    child: Stack(clipBehavior: Clip.none, children: items),
                   ),
                 ),
               ),
@@ -840,15 +868,35 @@ class _TimelineViewState extends State<StudioTimelineView> {
                     dragStartBehavior: DragStartBehavior.down,
                     onTapUp: (details) =>
                         _studio.seek(_time(details.localPosition.dx)),
-                    onHorizontalDragStart: _rangeStart,
-                    onHorizontalDragUpdate: _rangeUpdate,
-                    onHorizontalDragEnd: (_) => _rangeEnd(),
-                    onHorizontalDragCancel: _rangeCancel,
+                    onHorizontalDragStart: _rulerStart,
+                    onHorizontalDragUpdate: _rulerUpdate,
+                    onHorizontalDragEnd: (_) =>
+                        _scrubbing ? _stopScrub() : _rangeEnd(),
+                    onHorizontalDragCancel: () =>
+                        _scrubbing ? _stopScrub() : _rangeCancel(),
                     child: CustomPaint(
                       painter: _RulerPainter(
                         perSecond: _perSecond,
                         scroll: _scroll,
                       ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  left: _labels,
+                  top: _ruler,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.grab,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      supportedDevices: _dragDevices,
+                      dragStartBehavior: DragStartBehavior.down,
+                      onTapUp: (details) {
+                        _studio.select(null);
+                        _studio.seek(_time(details.localPosition.dx));
+                      },
+                      onHorizontalDragUpdate: (details) =>
+                          _navigate(_labels, pan: -details.delta.dx),
                     ),
                   ),
                 ),

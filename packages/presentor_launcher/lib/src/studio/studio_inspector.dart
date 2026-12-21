@@ -243,10 +243,10 @@ class _Inspector extends StatelessWidget {
                 Tooltip(
                   message: name,
                   child: Text(
-                    name,
-                    maxLines: 1,
+                    audioTitle(name),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: 19.0.chrome(weight: 650),
+                    style: 17.0.chrome(weight: 600, height: 1.2),
                   ),
                 ),
               ],

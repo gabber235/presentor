@@ -21,6 +21,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_soloud: ^5.5.2
+  flutter_secure_storage: ^10.3.4
   material_ui: ^1.11.0
   presentor: ^0.1.0
   presentor_studio: ^0.1.3

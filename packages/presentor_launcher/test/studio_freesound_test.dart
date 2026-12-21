@@ -96,6 +96,24 @@ Map<String, Object?> _result({
 Future<StudioSound> _read(String path) async =>
     File(path).measuredWav(name: p.basenameWithoutExtension(path));
 
+class _Store extends _Transport implements FreesoundKeyStore {
+  _Store({super.apiKey});
+  String? saved;
+  bool locked = false;
+  @override
+  Future<String?> readKey() async => saved;
+  @override
+  Future<void> saveKey(String value) async {
+    if (locked) throw StateError(value);
+    saved = value;
+  }
+
+  @override
+  Future<void> removeKey() async {
+    saved = null;
+  }
+}
+
 void main() {
   late _Transport transport;
   late Freesound freesound;
@@ -339,6 +357,84 @@ void main() {
       await tester.tap(find.text("open"));
       await tester.pumpAndSettle();
     }
+
+    testWidgets("saved credentials override the environment until removed", (
+      tester,
+    ) async {
+      final store = _Store(apiKey: "environment")..saved = "previous";
+      addTearDown(store.delete);
+      await open(tester, store);
+      Future<void> press(String label) async {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+
+      await press("Replace");
+      final field = find.byKey(const ValueKey("freesound:key"));
+      expect(
+        tester.widget<TextField>(field).obscureText,
+        isTrue,
+        reason: "The editor must mask credentials",
+      );
+      await tester.enterText(field, "replacement");
+      await press("Save key");
+      expect(
+        store.saved,
+        "replacement",
+        reason: "The replacement persists locally",
+      );
+      expect(store.asked, isEmpty, reason: "Saving never sends a request");
+      Future<void> search(String key) async {
+        await tester.enterText(
+          find.byKey(const ValueKey("freesound:query")),
+          "door",
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(
+          store.asked.last.headers["Authorization"],
+          "Token $key",
+          reason: "Search uses the selected credential",
+        );
+      }
+
+      await search("replacement");
+      await press("Remove");
+      await press("Remove key");
+      expect(
+        store.saved,
+        isNull,
+        reason: "Confirmation deletes the shared credential",
+      );
+      await search("environment");
+    });
+
+    testWidgets("a locked store never echoes a key in the error", (
+      tester,
+    ) async {
+      final store = _Store(apiKey: null)..locked = true;
+      addTearDown(store.delete);
+      await open(tester, store);
+      await tester.enterText(
+        find.byKey(const ValueKey("freesound:key")),
+        "disposable",
+      );
+      await tester.tap(find.text("Save key"));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining("Could not save the key"),
+        findsOneWidget,
+        reason: "Failure should be visible",
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Text && (w.data ?? "").contains("disposable"),
+        ),
+        findsNothing,
+        reason: "Errors may contain secrets",
+      );
+      expect(store.asked, isEmpty, reason: "A failed write stays offline");
+    });
 
     testWidgets("asks nothing until a search is submitted, and says what a "
         "search sends", (tester) async {

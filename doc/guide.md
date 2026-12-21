@@ -799,13 +799,14 @@ tracks. The strip and inspector share the same undo and redo history.
 The playback controls above the tracks stay available when the timeline
 is collapsed. The clock runs continuously across every slide. Use the
 outer arrows to jump between stages and the inner arrows to step by frame.
-Click the ruler to seek or drag the red playhead to scrub with sound.
+Click the ruler to seek. Drag the ruler or red playhead to scrub with sound.
+Drag empty track space left or right to pan without moving the playhead.
 Click the clock or press G to enter a time such as `02:13.480`, `4s` or
 `250ms`. With nothing selected, the inspector lists the stage, beat and
 audio at the playhead. Click a row to edit it. Select a stage to jump to
 either boundary or set its end at the playhead while listening to narration.
 
-Drag along the ruler in either direction to select an interval. Drag a grip
+Hold Shift and drag along the ruler to select an interval. Drag a grip
 to change just one end, or press Escape during the drag to cancel. Loop starts
 playing at its beginning and repeats it until you switch looping off.
 Range fits the selection to the window. Fit shows the entire talk.
@@ -864,8 +865,10 @@ and the times below it jump to the clip edges. The headphones in
 the inspector play the edited clip from the playhead, or from the clip's
 start if the playhead is outside it. Press Space to stop either preview.
 
-Library also offers an optional Freesound search. Set `FREESOUND_API_KEY`
-in the environment that starts the launcher. Only an explicit search sends
+Library also offers an optional Freesound search. Enter a key in the
+Freesound dialog to save it in the system's secure storage. Replace or
+remove it there for all projects on this device. Without a saved key,
+Studio uses `FREESOUND_API_KEY` from the launcher's environment. Only an explicit search sends
 the query to Freesound. Results are limited to CC0 sounds. Listen downloads
 an MP3 preview and Save adds that preview, its source, license and author to
 the talk. Freesound's API terms apply separately from the sound license.

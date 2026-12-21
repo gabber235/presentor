@@ -329,6 +329,7 @@ class _Talk {
 
   /// How many sessions opened.
   int sessions = 0;
+  Future<StudioSound> Function(String)? readAudio;
 
   /// A studio session of the talk, as S opens one: a writer of its file,
   /// with the talk's audio and recorder.
@@ -336,7 +337,7 @@ class _Talk {
     sessions++;
     final writer = files.writerOf("launch");
     return StudioSession(
-      readAudio: (path) async => File(path).measured(name: "new"),
+      readAudio: readAudio ?? (path) async => File(path).measured(name: "new"),
       file: held = _HeldFile(writer),
       audio: audio,
       recorder: recorder,
@@ -1036,6 +1037,105 @@ void main() {
     );
   });
 
+  testWidgets("import progress and clip labels use a readable source title", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ready = Completer<StudioSound>();
+    talk.readAudio = (_) => ready.future;
+    final studio = await _open(tester, talk);
+    const name = "starlink_score_music_only_polished";
+    const title = "Starlink score music only polished";
+    final wav = File("${talk.folder}/$name.wav")
+      ..writeAsBytesSync(
+        wavOf([
+          for (var i = 0; i < 48000 * 5; i++) (sin(i / 10) * 9000).round(),
+        ], rate: 48000),
+      );
+    final pending = studio.importAudio([wav.path], track: ClipTrack.music);
+    await tester.pump();
+    expect(
+      find.text("Importing"),
+      findsOneWidget,
+      reason: "The current action should be visible",
+    );
+    expect(
+      find.text(title),
+      findsOneWidget,
+      reason: "The progress indicator should show a readable title",
+    );
+    expect(
+      find.byTooltip("$name.wav"),
+      findsOneWidget,
+      reason: "Hover reveals the exact source file",
+    );
+    ready.complete(wav.measuredWav(name: name));
+    await pending;
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Importing"),
+      findsNothing,
+      reason: "Progress disappears when the file is saved",
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey("track:Music")),
+        matching: find.text(title),
+      ),
+      findsOneWidget,
+      reason: "The timeline should use the readable title",
+    );
+    expect(
+      studio.placement?.sound.name,
+      name,
+      reason: "Presentation metadata preserves the original name",
+    );
+  });
+
+  testWidgets("the audio picker tolerates cancellation, failure and retry", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    await tester.tap(find.byTooltip("Show audio"));
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey("browser:import"));
+    final pending = Completer<List<String>?>();
+    var calls = 0;
+    final wav = File("${talk.folder}/picker.wav")
+      ..writeAsBytesSync(wavOf(List.filled(48000, 3000), rate: 48000));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel("plugins.flutter.io/file_selector"),
+      (call) async {
+        calls++;
+        if (calls == 1) return pending.future;
+        if (calls == 2) throw PlatformException(code: "unavailable");
+        return [wav.path];
+      },
+    );
+    await tester.tap(button);
+    await tester.tap(button);
+    expect(calls, 1, reason: "Only one native sheet can be open");
+    pending.complete(null);
+    await tester.pumpAndSettle();
+    expect(studio.error, isNull, reason: "Cancelling is a normal exit");
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(
+      studio.error,
+      contains("file picker"),
+      reason: "A native failure should offer an alternative",
+    );
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(
+      studio.assets.map((s) => s.name),
+      contains("new"),
+      reason: "A new attempt should still import audio",
+    );
+  });
+
   testWidgets("the desktop drop channel imports directly onto Voice", (
     tester,
   ) async {
@@ -1058,7 +1158,15 @@ void main() {
     }
 
     await send("entered", [band.left + 40, band.center.dy]);
-    await send("performOperation", [wav.path, "${talk.folder}/unreadable.wav"]);
+    await send("performOperation_macos", [
+      for (final path in [wav.path, "${talk.folder}/unreadable.wav"])
+        {
+          "path": path,
+          "apple-bookmark": null,
+          "isDirectory": false,
+          "fromPromise": false,
+        },
+    ]);
     await tester.pumpAndSettle();
     expect(
       studio.placement?.start,
@@ -1515,6 +1623,67 @@ void main() {
     );
   });
 
+  testWidgets("dragging blank track space pans without seeking or editing", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final stage = find.byKey(const ValueKey("stage:Launch/intro"));
+    final pivot = tester.getCenter(stage);
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await pad.panZoomStart(pivot);
+    await pad.panZoomUpdate(pivot, scale: 3);
+    await pad.panZoomEnd();
+    await tester.pump();
+    final origin = tester.getCenter(stage);
+    final blank = tester.getCenter(find.byKey(const ValueKey("track:Music")));
+    final head = studio.playhead;
+    final selected = studio.selected;
+    await tester.dragFrom(
+      blank,
+      const Offset(-75, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(
+      tester.getCenter(stage).dx,
+      closeTo(origin.dx - 75, 1),
+      reason: "Dragging left should reveal later material",
+    );
+    expect(
+      studio.playhead,
+      head,
+      reason: "A pan should leave the playhead alone",
+    );
+    expect(
+      studio.selected,
+      selected,
+      reason: "Panning should preserve selection",
+    );
+    expect(
+      studio.canUndo,
+      isFalse,
+      reason: "A pan should leave the edit history unchanged",
+    );
+    await tester.dragFrom(
+      blank,
+      const Offset(75, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(
+      tester.getCenter(stage).dx,
+      closeTo(origin.dx, 1),
+      reason: "Dragging right should return to the original view",
+    );
+    await tester.tapAt(blank);
+    await tester.pump();
+    expect(
+      studio.playhead,
+      isNot(head),
+      reason: "A click in the same lane should still seek",
+    );
+  });
+
   testWidgets("trackpad zoom stays under the pointer and panning never edits", (
     tester,
   ) async {
@@ -1664,15 +1833,55 @@ void main() {
     );
   });
 
+  testWidgets(
+    "a plain ruler drag scrubs without marking or replacing a range",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+      await tester.dragFrom(
+        ruler.centerLeft + const Offset(24, 0),
+        const Offset(56, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(
+        studio.playhead,
+        1.seconds,
+        reason: "The playhead should land under the pointer",
+      );
+      expect(
+        studio.range,
+        isNull,
+        reason: "Scrubbing should not mark an interval",
+      );
+      studio.selectRange(200.ms, 1200.ms);
+      await tester.pump();
+      final before = studio.range;
+      await tester.dragFrom(
+        ruler.centerLeft + const Offset(55, 0),
+        const Offset(65, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(
+        studio.range,
+        before,
+        reason: "A previous selection should survive a scrub",
+      );
+    },
+  );
+
   testWidgets("selecting a loop clips audio and preserves overshoot", (
     tester,
   ) async {
     final studio = await _open(tester, talk);
     final ruler = find.byKey(const ValueKey("studio_ruler"));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.dragFrom(
       tester.getTopLeft(ruler) + const Offset(100, 12),
       const Offset(-80, 0),
     );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
     expect(studio.range, (
       start: 250.ms,
@@ -3920,10 +4129,12 @@ void main() {
     studio.setHold(_orbit, 60.seconds);
     await tester.pump();
     final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     final gesture = await tester.startGesture(
       ruler.centerLeft + const Offset(120, 0),
     );
     await gesture.moveTo(ruler.centerRight - const Offset(4, 0));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
     final reached = studio.range!.end;
     await tester.pump(500.ms);
@@ -3965,10 +4176,12 @@ void main() {
       ..seek(1500.ms, sound: false);
     await tester.pump();
     final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     final gesture = await tester.startGesture(
       ruler.centerLeft + const Offset(300, 0),
     );
     await gesture.moveBy(const Offset(120, 0));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
     expect(
       studio.range!.start,

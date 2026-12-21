@@ -316,7 +316,11 @@ class _StudioBrowserState extends State<StudioBrowser> {
     return [
       for (final group in _all.values.expand((groups) => groups))
         if (group.sounds
-                .where((sound) => sound.name.toLowerCase().contains(search))
+                .where(
+                  (sound) =>
+                      sound.name.toLowerCase().contains(search) ||
+                      audioTitle(sound.name).toLowerCase().contains(search),
+                )
                 .toList()
             case final found when found.isNotEmpty)
           _Group(group.source, group.title, group.track, found),
@@ -676,8 +680,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
                         message: searching
                             ? "No matches"
                             : switch (_source) {
-                                _Source.talk =>
-                                  "Drop audio here or import files from your computer.",
+                                _Source.talk => "Drop audio here",
                                 _Source.library =>
                                   "Shared sounds live in this workspace. Run presentor sounds starter to add the free CC0 pack.",
                               },
@@ -822,7 +825,7 @@ class _Tab extends StatelessWidget {
                   bottom: BorderSide(color: on ? _iris : _line, width: 2),
                 ),
               ),
-              padding: const EdgeInsets.only(bottom: 8, top: 4),
+              padding: const EdgeInsets.symmetric(vertical: 7),
               child: Text(
                 label,
                 textAlign: TextAlign.center,
@@ -1049,7 +1052,7 @@ class _SoundRow extends StatelessWidget {
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            sound.name,
+                            audioTitle(sound.name),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: 13.0.chrome(weight: chosen ? 600 : 450),
@@ -1170,32 +1173,67 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return SingleChildScrollView(
       key: const ValueKey("browser:empty"),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(message, style: 12.0.chrome(color: _soft)),
-        if (onImport != null) ...[
-          const SizedBox(height: 8),
-          Material(
-            color: _button,
-            borderRadius: BorderRadius.circular(5),
-            child: InkWell(
-              key: const ValueKey("browser:empty:import"),
-              borderRadius: BorderRadius.circular(5),
-              canRequestFocus: false,
-              onTap: onImport,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                child: Text("Import audio", style: 12.0.chrome(color: _iris)),
+      child: Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF15181E),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: _line),
+        ),
+        child: Column(
+          children: [
+            Icon(
+              onImport == null
+                  ? Icons.library_music_outlined
+                  : Icons.graphic_eq_rounded,
+              size: 26,
+              color: _iris,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: 13.0.chrome(
+                color: ChromeColors.text,
+                weight: 600,
+                height: 1.4,
               ),
             ),
-          ),
-        ],
-      ],
+            if (onImport != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                "Files are copied into this talk.",
+                textAlign: TextAlign.center,
+                style: 12.0.chrome(color: _soft, height: 1.4),
+              ),
+              const SizedBox(height: 16),
+              Material(
+                color: _iris,
+                borderRadius: BorderRadius.circular(6),
+                child: InkWell(
+                  key: const ValueKey("browser:empty:import"),
+                  borderRadius: BorderRadius.circular(6),
+                  canRequestFocus: false,
+                  onTap: onImport,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    child: Text(
+                      "Import audio",
+                      style: 13.0.chrome(color: _panel, weight: 650),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
