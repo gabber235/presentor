@@ -123,7 +123,8 @@ Choreographer _focusWhileChanging(
     name,
     500.ms,
     (time) => tap.focus(1, time, curve: Curves.easeOut),
-    sounds: [sound],
+    marks: const {"turns": .4},
+    sounds: [sound.at("turns")],
   ),
   tap
       .focus(0, 700.ms, curve: Curves.easeInOut)
@@ -187,8 +188,8 @@ class BandwidthSlide extends Slide {
               .shown(1, time * (9 / 22), curve: Curves.easeInOut)
               .delayed(time * (13 / 22)),
         ].all(),
-        marks: {"tap": 13 / 22},
-        sounds: [Sounds.whoosh, Sounds.click.at("tap")],
+        marks: {"fastest": 8 / 22, "tap": 17.5 / 22},
+        sounds: [Sounds.whoosh.at("fastest"), Sounds.click.at("tap")],
       );
 
       ref.set(down.traffic, _gentle);
@@ -197,7 +198,8 @@ class BandwidthSlide extends Slide {
         800.ms,
         (time) =>
             bandwidthRateChart.fadeIn(duration: time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .45},
+        sounds: [Sounds.draw.at("starts")],
       );
     });
 
@@ -213,7 +215,8 @@ class BandwidthSlide extends Slide {
         "label_rate",
         500.ms,
         (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
-        sounds: [Sounds.pop, Sounds.fill.atEnd],
+        marks: const {"lands": .3},
+        sounds: [Sounds.pop.at("lands"), Sounds.fill.atEnd],
       );
       yield* ref.waitUntil(() => down.isFull(ref));
     });
@@ -238,7 +241,8 @@ class BandwidthSlide extends Slide {
               "rate_change",
               1.seconds,
               bandwidthDownTap.noteReveal.play,
-              sounds: const [Sounds.pop],
+              marks: const {"lands": .3},
+              sounds: [Sounds.pop.at("lands")],
             ),
           ].all().delayed((_ramp * 1000 + 300).round().ms),
         ].all(),
@@ -266,7 +270,8 @@ class BandwidthSlide extends Slide {
               .label(1, time * (5 / 12), curve: Curves.easeOut)
               .delayed(time * (7 / 12)),
         ].all(),
-        sounds: [Sounds.whoosh, Sounds.fill.atEnd],
+        marks: const {"fastest": .375},
+        sounds: [Sounds.whoosh.at("fastest"), Sounds.fill.atEnd],
       );
       glide(bandwidthUpReceived, 30);
       ref.set(up.traffic, _hardUp);
@@ -335,7 +340,8 @@ class BandwidthSlide extends Slide {
         "check_climb",
         600.ms,
         (time) => cornerChartChecks[0](1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.check],
+        marks: const {"ticked": .5},
+        sounds: [Sounds.check.at("ticked")],
       );
     });
   }

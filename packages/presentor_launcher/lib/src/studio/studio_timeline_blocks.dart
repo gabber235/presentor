@@ -651,13 +651,16 @@ class _ClipBody extends StatelessWidget {
 }
 
 /// Draws the line of every fade of a clip over its wave, and darkens what
-/// each takes away.
+/// each takes away. A pick that starts before its moment gets a line where
+/// it lands on it.
 class _FadePainter extends CustomPainter {
   _FadePainter(PlacedClip placed)
     : fades = placed.fades,
+      lead = placed.lead,
       plays = placed.end - placed.start;
 
   final List<ClipFade> fades;
+  final Duration lead;
   final Duration plays;
 
   @override
@@ -694,11 +697,16 @@ class _FadePainter extends CustomPainter {
         )
         ..drawPath(curve, line);
     }
+    if (lead <= Duration.zero) return;
+    final lands = lead.inMicroseconds * scale;
+    canvas.drawLine(Offset(lands, 0), Offset(lands, size.height), line);
   }
 
   @override
   bool shouldRepaint(_FadePainter oldDelegate) =>
-      oldDelegate.plays != plays || !listEquals(oldDelegate.fades, fades);
+      oldDelegate.plays != plays ||
+      oldDelegate.lead != lead ||
+      !listEquals(oldDelegate.fades, fades);
 }
 
 /// Draws the dashed outline of a sound that has nothing to play.

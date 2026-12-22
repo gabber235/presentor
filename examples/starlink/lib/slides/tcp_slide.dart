@@ -109,7 +109,8 @@ class TcpSlide extends Slide {
               "question",
               600.ms,
               (time) => questionTcp(1, time, curve: Curves.linear),
-              sounds: const [Sounds.pop],
+              marks: const {"lands": .42},
+              sounds: [Sounds.pop.at("lands")],
             ).delayed(600.ms),
             tcpZoomed(1100.ms).delayed(1000.ms),
           ].all(),
@@ -121,7 +122,8 @@ class TcpSlide extends Slide {
         "show_sender",
         600.ms,
         (time) => cubicSender.fadeIn(duration: time, curve: Curves.easeOut),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .3},
+        sounds: [Sounds.pop.at("lands")],
       );
     });
 
@@ -139,7 +141,7 @@ class TcpSlide extends Slide {
         (time) => tcpTapGlow
             .fadeIn(duration: time * (6 / 13), curve: Curves.easeOut)
             .delayed(time * (7 / 13)),
-        marks: {"glow": 7 / 13},
+        marks: {"glow": 9 / 13},
         sounds: [Sounds.click.at("glow")],
       );
       yield* ref.waitFor(1000.ms);
@@ -148,7 +150,8 @@ class TcpSlide extends Slide {
         "highlight_rail",
         600.ms,
         (time) => tcpRailGlow.fadeIn(duration: time, curve: Curves.easeOut),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .3},
+        sounds: [Sounds.click.at("lit")],
       );
     });
 
@@ -215,8 +218,8 @@ class TcpSlide extends Slide {
           tcpGrown(time * (12 / 39)),
           tcpLoopIn(time * (24 / 39)).delayed(time * (15 / 39)),
         ].all(),
-        marks: {"loop": 15 / 39},
-        sounds: [Sounds.whoosh.at("loop")],
+        marks: {"rises": .14, "loop": 17 / 39},
+        sounds: [Sounds.whoosh.at("rises"), Sounds.draw.at("loop")],
       );
     });
 
@@ -240,7 +243,8 @@ class TcpSlide extends Slide {
         "show_clock",
         900.ms,
         (time) => reconfigClock.fadeIn(duration: time, curve: Curves.easeInOut),
-        sounds: const [Sounds.swish],
+        marks: const {"fastest": .5},
+        sounds: [Sounds.swish.at("fastest")],
       );
       // From rest the clock picks up to its crawl in 600 ms.
       yield* reconfigClockTo(
@@ -288,7 +292,8 @@ class TcpSlide extends Slide {
           tcpLoopOut(time * (7 / 17)),
           tcpHandOver(time * (14 / 17)).delayed(time * (3 / 17)),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": 10 / 17},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
     });
 
@@ -316,13 +321,15 @@ class TcpSlide extends Slide {
         (time) => tcpChart
             .fadeIn(duration: time * .6, curve: Curves.easeOut)
             .delayed(time * .4),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .55},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       yield* ref.beat(
         "draw_rates",
         2600.ms,
         (time) => tcpDraw(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .2},
+        sounds: [Sounds.draw.at("starts")],
       );
     });
 
@@ -336,7 +343,8 @@ class TcpSlide extends Slide {
         "flags",
         2200.ms,
         (time) => tcpFlags(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .5},
+        sounds: [Sounds.click.at("lit")],
       );
     });
 
@@ -365,7 +373,7 @@ class TcpSlide extends Slide {
             curve: Curves.easeInOut,
           ).delayed(time * .64),
         ].all(),
-        marks: {"lesson": .2, "check": .64},
+        marks: {"lesson": .35, "check": .87},
         sounds: [Sounds.impact.at("lesson"), Sounds.check.at("check")],
       );
       yield* ref.waitFor(2200.ms);

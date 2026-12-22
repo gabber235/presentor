@@ -60,6 +60,11 @@ void main() {
       [closeTo(plain.loudness!, 0.2), closeTo(plain.peak!, 0.2)],
       reason: "Both meters must follow one rule, a mono file on both sides",
     );
+    expect(
+      long.hit!.inMilliseconds,
+      closeTo(plain.hit!.inMilliseconds, 5),
+      reason: "A compressed recording should hit where its WAV does",
+    );
   });
 
   test("a compressed take uses decoded duration and preserves pauses", () {

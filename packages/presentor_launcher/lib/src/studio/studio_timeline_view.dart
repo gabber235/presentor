@@ -903,8 +903,8 @@ class _TimelineViewState extends State<StudioTimelineView> {
   }
 
   Duration _move(PlacedClip p, double dx) {
-    final start = _snap(p.start + _span(dx), except: p.clip.id);
-    return (start.isNegative ? Duration.zero : start) - p.at;
+    final lands = _snap(p.lands + _span(dx), except: p.clip.id);
+    return (lands.isNegative ? Duration.zero : lands) - p.at;
   }
 
   Duration _snap(Duration desired, {String? except}) {
@@ -1590,6 +1590,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
         placed.kind?.name,
         peaks,
         inset,
+        placed.lead,
         ...placed.fades,
       ],
       builder: (width) => _ClipBody(

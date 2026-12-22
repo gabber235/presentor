@@ -588,12 +588,21 @@ class StudioController extends ChangeNotifier {
     if (delta < earliest) {
       final room = (earliest.inMicroseconds ~/ 1000).ms;
       if (room == Duration.zero) return clip;
-      return updated.copyWith(
-        cutIn: () => from + room,
-        offset: clip.offset + room,
-      );
+      final cut = updated.copyWith(cutIn: () => from + room);
+      return cut.copyWith(offset: clip.offset + room + _led(placed, cut));
     }
-    return updated.copyWith(offset: clip.offset + delta);
+    return updated.copyWith(
+      offset: clip.offset + delta + _led(placed, updated),
+    );
+  }
+
+  /// How much later [updated] has to land than the clip of [placed] to start
+  /// where it does: a pick that is cut elsewhere has another lead.
+  Duration _led(PlacedClip placed, StudioClip updated) {
+    final landing = placed.kind?.landing;
+    if (landing == null) return Duration.zero;
+    final sound = placed.sound;
+    return updated.leadIn(sound, landing) - placed.clip.leadIn(sound, landing);
   }
 
   /// Trimming preserves sync. Slipping moves both source boundaries together.
@@ -626,10 +635,13 @@ class StudioController extends ChangeNotifier {
       });
     }
     final d = bound(-a, limit - b);
-    return RowEdit.clipFields(
-      clip.copyWith(cutIn: () => a + d, cutOut: () => b + d),
-      {ClipField.cutIn, ClipField.cutOut},
-    );
+    final slipped = clip.copyWith(cutIn: () => a + d, cutOut: () => b + d);
+    final led = _led(p, slipped);
+    return RowEdit.clipFields(slipped.copyWith(offset: clip.offset + led), {
+      ClipField.cutIn,
+      ClipField.cutOut,
+      if (led != Duration.zero) ClipField.offset,
+    });
   }
 
   StudioItem? _selected;

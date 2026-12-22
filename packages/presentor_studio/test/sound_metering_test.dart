@@ -85,6 +85,48 @@ void main() {
     );
   });
 
+  test("a sound of the library without a hit is measured again", () {
+    final wav = File("${folder.path}/tone.wav")
+      ..writeAsBytesSync(
+        wavOf([
+          for (var i = 0; i < 48000; i++)
+            (sin(i / 10) * 12000 * min(1, i / 24000)).round(),
+        ], rate: 48000),
+      );
+    final measured = wav.measuredWav(name: "tone");
+    final before = StudioSound.of({...measured.values, SoundField.hit: null});
+    final library = "${folder.path}/sounds";
+    final file = "$library/${SoundLibrary.file}";
+    Directory(library).createSync();
+    StudioStore.create(file, schema: StudioSchema.library)
+      ..apply(
+        StudioChange(
+          [RowEdit.sound(before.hash, before)],
+          audio: {before.hash: wav.path},
+        ),
+        folder: library,
+      )
+      ..close();
+    final folders = AudioFolders(talk: folder.path, library: library);
+    expect(
+      [
+        folders.meterSounds("${folder.path}/studio.db"),
+        folders.meterSounds("${folder.path}/studio.db"),
+      ],
+      [1, 0],
+      reason: "it should be measured for its hit once",
+    );
+    expect(
+      StudioStore.read(
+        file,
+        (store) => store.sounds,
+        schema: StudioSchema.library,
+      )[before.hash],
+      measured,
+      reason: "its hit should be filled in and the rest stay as it was",
+    );
+  });
+
   test("a talk without a studio file gets none", () {
     final folders = AudioFolders(talk: folder.path, library: folder.path);
     expect(

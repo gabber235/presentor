@@ -328,7 +328,7 @@ class _Talk {
   }
 
   /// The folder's sound library, beside the talk: a whoosh group of two
-  /// tones, their audio in `sounds/audio`.
+  /// tones that swell for 100 ms, their audio in `sounds/audio`.
   String get libraryFile => "$folder/sounds/${SoundLibrary.file}";
 
   /// The whoosh sounds of the library, once written.
@@ -343,7 +343,8 @@ class _Talk {
         ..writeAsBytesSync(
           wavOf([
             for (var i = 0; i < 9600; i++)
-              (sin(2 * pi * hertz * i / 48000) * 8000).round(),
+              (sin(2 * pi * hertz * i / 48000) * 8000 * min(1, i / 4800))
+                  .round(),
           ], rate: 48000),
         );
       final sound = made
@@ -2368,6 +2369,51 @@ void main() {
       studio.contains(record.bottomRight),
       isTrue,
       reason: "the last shortcut should fit inside the studio after wrapping",
+    );
+  });
+
+  testWidgets("a pick keeps its hit on its moment when dragged and trimmed", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    final studio = await _open(tester, kinds, deck: _kindDeck);
+    const key = "Kinds/hit/swoosh";
+    PlacedClip pick() => studio.timeline.clips.singleWhere(
+      (placed) => placed.clip.track == ClipTrack.pick,
+    );
+
+    final before = pick();
+    expect(
+      (before.lands, before.start, before.lead > 50.ms),
+      (before.at, before.at - before.lead, true),
+      reason: "a tone that swells should start before its beat, to hit on it",
+    );
+
+    await tester.timedDrag(
+      find.byKey(const ValueKey("clip:$key:$key")),
+      const Offset(120, 0),
+      200.ms,
+    );
+    await tester.pumpAndSettle();
+    final moved = pick();
+    expect(
+      (moved.lands - before.lands > 20.ms, moved.lead, moved.lands - moved.at),
+      (true, before.lead, moved.clip.offset),
+      reason: "a drag should move the moment it lands on, not how it starts",
+    );
+
+    studio.setClip(
+      studio.trimmedStart(moved, moved.clip.copyWith(cutIn: () => 40.ms)),
+    );
+    await tester.pumpAndSettle();
+    final trimmed = pick();
+    expect(
+      (trimmed.lands, trimmed.start),
+      (moved.lands, moved.start + 40.ms),
+      reason: "cutting its start should leave the rest of the sound in place",
     );
   });
 

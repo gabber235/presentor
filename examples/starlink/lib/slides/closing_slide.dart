@@ -107,7 +107,7 @@ class BackOnThePlaneSlide extends Slide {
               .fadeIn(duration: time * (9 / 32), curve: Curves.easeOut)
               .delayed(time * (23 / 32)),
         ].all(),
-        marks: {"plane": .25, "seats": 23 / 32},
+        marks: {"plane": .25, "seats": 27 / 32},
         sounds: [Sounds.plane.at("plane"), Sounds.connect.at("seats")],
       );
     });
@@ -135,7 +135,8 @@ class BackOnThePlaneSlide extends Slide {
           ),
           reconfigFlashSpan(0.25, time * (10 / 9), curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.call],
+        marks: const {"lands": .3},
+        sounds: [Sounds.call.at("lands")],
       );
       // From rest the clock picks up to its pace in 1200 ms.
       final pace = _lingering.paceAt(now());
@@ -183,7 +184,8 @@ class BackOnThePlaneSlide extends Slide {
             "beam",
             600.ms,
             (duration) => closingBeam(1, duration, curve: Curves.easeOut),
-            sounds: const [Sounds.connect],
+            marks: const {"linked": .65},
+            sounds: [Sounds.connect.at("linked")],
           ).delayed(3300.ms),
           closingThanks
               .slideIn(
