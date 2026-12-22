@@ -81,6 +81,8 @@ void main() {
         gain: -6,
         cutIn: 100.ms,
         cutOut: 900.ms,
+        fadeIn: 120.ms,
+        fadeOut: 250.ms,
       );
       final row = clip.toRow();
 

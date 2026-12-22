@@ -502,6 +502,7 @@ void main() {
         ...["clip", "set", "intro", "Launch/intro", "gain=-6dB"],
         ...["offset=-0.1s"],
         ...["tick", "key=Launch/fall/bounce/drop", "in=10ms"],
+        ...["fadein=5ms", "fadeout=0.02s"],
       ]);
       expect(exitCode, 0, reason: "a batch of valid changes should be set");
       expect(
@@ -514,6 +515,11 @@ void main() {
           ("tick", "Launch/fall/bounce/drop", 0.0, Duration.zero, 10.ms),
         ],
         reason: "each clip should take the values named for it",
+      );
+      expect(
+        [for (final clip in clips()) (clip.fadeIn, clip.fadeOut)],
+        [(Duration.zero, Duration.zero), (5.ms, 20.ms)],
+        reason: "a clip should fade only where it was told to",
       );
 
       final before = clips();

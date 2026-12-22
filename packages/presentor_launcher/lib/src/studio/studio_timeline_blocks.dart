@@ -27,6 +27,7 @@ class _TimedBlock extends StatefulWidget {
     this.top = 0,
     this.bottom = 0,
     this.trim,
+    this.fade,
     super.key,
   });
 
@@ -41,6 +42,10 @@ class _TimedBlock extends StatefulWidget {
   final double Function()? scroll;
   final void Function(Offset?, [Offset, VoidCallback?])? onEdge;
   final RowEdit Function(ClipField, double)? trim;
+
+  /// The edit of a fade ([ClipField.fadeIn] or [ClipField.fadeOut]) whose
+  /// handle moved so far, for a block that fades.
+  final RowEdit Function(ClipField, double)? fade;
   final StudioItem item;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onMenu;
@@ -76,8 +81,12 @@ class _TimedBlockState extends State<_TimedBlock> {
     _scrollAt = widget.scroll?.call() ?? 0;
     _trimming = edge != null;
     _crossAtStart = widget.onCross;
-    final trim = widget.trim;
-    _edit = edge == null ? widget.edit : (dx) => trim!(edge, dx);
+    final (trim, fade) = (widget.trim, widget.fade);
+    _edit = switch (edge) {
+      null => widget.edit,
+      ClipField.fadeIn || ClipField.fadeOut => (dx) => fade!(edge, dx),
+      _ => (dx) => trim!(edge, dx),
+    };
     _drag = 0;
     if (widget.placed case final p?) {
       widget.studio.selectPlacement(p);
@@ -320,6 +329,11 @@ class _TimedBlockState extends State<_TimedBlock> {
                     ),
                   ),
                 ),
+            if (widget.placed case final placed?
+                when widget.fade != null && widget.width >= 48) ...[
+              _fadeHandle(placed, ClipField.fadeIn),
+              if (placed.fadeAt == null) _fadeHandle(placed, ClipField.fadeOut),
+            ],
             if (!widget.moves)
               Positioned(
                 key: const ValueKey("edge"),
@@ -341,6 +355,57 @@ class _TimedBlockState extends State<_TimedBlock> {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The dot at the top corner of a clip that drags its fade.
+extension on _TimedBlockState {
+  static const _reach = 24.0;
+
+  Widget _fadeHandle(PlacedClip placed, ClipField edge) {
+    final rises = edge == ClipField.fadeIn;
+    final fade = rises ? placed.fadeIn : placed.fadeOut;
+    final selected = widget.studio.selected == widget.item;
+    if (!selected && fade == Duration.zero) return const SizedBox.shrink();
+    final wide =
+        fade.inMicroseconds /
+        max(1, placed.played.inMicroseconds) *
+        widget.width;
+    final x = (rises ? wide : widget.width - wide).clamp(8.0, widget.width - 8);
+    return Positioned(
+      key: ValueKey(edge.columnName),
+      left: x - _reach / 2,
+      top: _ClipBody.head + 4 - _reach / 2,
+      width: _reach,
+      height: _reach,
+      child: Tooltip(
+        message: rises ? "Drag to fade in" : "Drag to fade out",
+        child: MouseRegion(
+          cursor: SystemMouseCursors.resizeLeftRight,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
+            supportedDevices: _dragDevices,
+            onHorizontalDragStart: (details) => _start(details, edge),
+            onHorizontalDragUpdate: _update,
+            onHorizontalDragEnd: _end,
+            onHorizontalDragCancel: _cancel,
+            child: Center(
+              child: SizedBox.square(
+                dimension: selected ? 11 : 7,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(blurRadius: 2)],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -462,219 +527,153 @@ class _Bar extends StatelessWidget {
   }
 }
 
-class _AudioLabel extends StatelessWidget {
-  const _AudioLabel({
-    required this.name,
+/// A clip on an audio track: its name on a strip of its own, and below it
+/// the wave it plays, shaped by its fades.
+class _ClipBody extends StatelessWidget {
+  const _ClipBody({
+    required this.placed,
+    required this.ink,
+    required this.fill,
+    required this.tint,
     required this.inset,
-    required this.alignment,
-  });
-
-  final String name;
-  final double inset;
-  final Alignment alignment;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(
-      left: inset + 8,
-      right: 6,
-      top: alignment == Alignment.topLeft ? 4 : 0,
-    ),
-    child: Align(
-      alignment: alignment,
-      child: Tooltip(
-        message: name,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 280),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xDB131C29),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Text(
-            audioTitle(name),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: 12.0.chrome(weight: 500, height: 1.15),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _VoiceBody extends StatelessWidget {
-  const _VoiceBody({
-    required this.clip,
-    required this.sound,
     required this.peaks,
     required this.selected,
-    required this.inset,
+    required this.named,
   });
 
-  final StudioClip clip;
-  final StudioSound sound;
+  /// How tall the strip with the name is.
+  static const head = 17.0;
+
+  final PlacedClip placed;
+  final Color ink;
+  final Color fill;
+  final Color tint;
+
+  /// How much of it lies left of the tracks, so its name stays in sight.
+  final double inset;
   final Future<List<double>?> peaks;
   final bool selected;
-  final double inset;
+  final bool named;
+
+  String get _name => switch (placed.kind) {
+    final kind? => "${kind.name}: ${placed.sound.name}",
+    null => placed.sound.name,
+  };
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E8C6E).withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: selected ? ChromeColors.text : const Color(0xFF2FBF95),
-          width: selected ? 2 : 1,
-        ),
-      ),
-      child: _Waveform(
-        clip: clip,
-        sound: sound,
-        peaks: peaks,
-        color: const Color(0xFF61D8BE),
-        child: _AudioLabel(
-          name: sound.name,
-          inset: inset,
-          alignment: Alignment.topLeft,
-        ),
-      ),
-    );
-  }
-}
-
-class _Waveform extends StatelessWidget {
-  const _Waveform({
-    required this.clip,
-    required this.sound,
-    required this.peaks,
-    required this.color,
-    required this.child,
-  });
-  final StudioClip clip;
-  final StudioSound sound;
-  final Future<List<double>?> peaks;
-  final Color color;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) {
+    final sound = placed.sound;
     final length = max(1, sound.length.inMicroseconds);
-    return FutureBuilder(
-      future: peaks,
-      builder: (context, snapshot) => CustomPaint(
-        painter: StudioWavePainter(
-          peaks: snapshot.data ?? const [],
-          color: color,
-          from: clip.fromIn(sound).inMicroseconds / length,
-          to: clip.toIn(sound).inMicroseconds / length,
-        ),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _SoundTick extends StatelessWidget {
-  const _SoundTick({
-    required this.selected,
-    required this.name,
-    required this.showName,
-  });
-
-  final bool showName;
-
-  final bool selected;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    const color = Color(0xFFF5BE83);
+    final from = placed.clip.fromIn(sound).inMicroseconds;
+    final heard = (placed.end - placed.start).inMicroseconds * placed.speed;
     return Tooltip(
-      message: name,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                border: selected
-                    ? Border.all(color: ChromeColors.text, width: 1.5)
-                    : null,
-                color: color.withValues(alpha: selected ? .35 : .18),
+      message: _name,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        foregroundDecoration: selected
+            ? BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
-              ),
-              alignment: Alignment.centerLeft,
-              child: !showName
+                border: Border.all(color: ChromeColors.text, width: 1.5),
+              )
+            : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: head,
+              child: !named
                   ? null
-                  : _AudioLabel(
-                      name: name,
-                      inset: 0,
-                      alignment: Alignment.centerLeft,
+                  : Padding(
+                      padding: EdgeInsets.only(left: inset + 7, right: 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          placed.kind == null ? audioTitle(_name) : _name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: 12.0.chrome(
+                            color: tint,
+                            weight: 600,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
                     ),
             ),
-          ),
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: selected ? 4 : 3,
-            child: ColoredBox(color: selected ? ChromeColors.text : color),
-          ),
-        ],
+            Expanded(
+              child: FutureBuilder(
+                future: peaks,
+                builder: (context, snapshot) => CustomPaint(
+                  painter: StudioWavePainter(
+                    peaks: snapshot.data ?? const [],
+                    color: ink,
+                    strokeWidth: 1.3,
+                    from: from / length,
+                    to: (from + heard) / length,
+                    fading: placed,
+                  ),
+                  foregroundPainter: _FadePainter(placed),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _MusicBar extends StatelessWidget {
-  const _MusicBar({
-    required this.name,
-    required this.fade,
-    required this.peaks,
-    required this.clip,
-    required this.sound,
-    required this.selected,
-    required this.inset,
-  });
+/// Draws the line of every fade of a clip over its wave, and darkens what
+/// each takes away.
+class _FadePainter extends CustomPainter {
+  _FadePainter(PlacedClip placed)
+    : fades = placed.fades,
+      plays = placed.end - placed.start;
 
-  final String name;
-  final double? fade;
-  final Future<List<double>?> peaks;
-  final StudioClip clip;
-  final StudioSound sound;
-  final bool selected;
-  final double inset;
+  final List<ClipFade> fades;
+  final Duration plays;
 
   @override
-  Widget build(BuildContext context) {
-    const color = Color(0xFF6386CF);
-    final fade = this.fade;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(3),
-        border: selected
-            ? Border.all(color: ChromeColors.text, width: 2)
-            : null,
-        gradient: LinearGradient(
-          colors: [
-            color.withValues(alpha: 0.7),
-            color.withValues(alpha: 0.7),
-            color.withValues(alpha: fade == null ? 0.7 : 0.05),
-          ],
-          stops: [0, fade ?? 1, 1],
-        ),
-      ),
-      child: _Waveform(
-        clip: clip,
-        sound: sound,
-        peaks: peaks,
-        color: const Color(0x8898B8FF),
-        child: _AudioLabel(
-          name: name,
-          inset: inset,
-          alignment: Alignment.centerLeft,
-        ),
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / max(1, plays.inMicroseconds);
+    final shade = Paint()..color = const Color(0x800A0C10);
+    final line = Paint()
+      ..color = ChromeColors.text
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..isAntiAlias = true;
+    for (final fade in fades) {
+      final points = [
+        for (var step = 0; step <= 24; step++)
+          Offset(
+            (fade.after.inMicroseconds +
+                    fade.length.inMicroseconds * step / 24) *
+                scale,
+            size.height *
+                (1 -
+                    StudioWavePainter.lifted(
+                      fade.from + (fade.to - fade.from) * step / 24,
+                    )),
+          ),
+      ];
+      final curve = Path()..addPolygon(points, false);
+      canvas
+        ..drawPath(
+          Path.from(curve)
+            ..lineTo(points.last.dx, 0)
+            ..lineTo(points.first.dx, 0)
+            ..close(),
+          shade,
+        )
+        ..drawPath(curve, line);
+    }
   }
+
+  @override
+  bool shouldRepaint(_FadePainter oldDelegate) =>
+      oldDelegate.plays != plays || !listEquals(oldDelegate.fades, fades);
 }

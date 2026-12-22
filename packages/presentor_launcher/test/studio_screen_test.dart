@@ -6,7 +6,8 @@ import "dart:ui" show AppExitResponse, PointerDeviceKind;
 
 import "package:crypto/crypto.dart";
 import "package:flutter/foundation.dart";
-import "package:flutter/gestures.dart" show kSecondaryButton;
+import "package:flutter/gestures.dart"
+    show PointerScrollEvent, kSecondaryButton;
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -418,6 +419,18 @@ Future<StudioController> _open(
   return screen.controller;
 }
 
+/// Scrolls the wheel by [delta] over the timeline's voice track, or at [at].
+Future<void> _wheel(WidgetTester tester, Offset delta, {Offset? at}) async {
+  await tester.sendEventToBinding(
+    PointerScrollEvent(
+      position:
+          at ?? tester.getCenter(find.byKey(const ValueKey("track:Voice"))),
+      scrollDelta: delta,
+    ),
+  );
+  await tester.pump();
+}
+
 /// [cues] on a clock that starts at [start].
 List<StudioCue> _from(List<StudioCue> cues, Duration start) => [
   for (final (:key, :kind, :at) in cues) (key: key, kind: kind, at: at - start),
@@ -677,20 +690,33 @@ void main() {
     final studio = await _open(tester, talk);
     studio.select(const SelectedClip("tick"));
     await tester.pumpAndSettle();
+    String shown(double decibels) =>
+        "${decibels.toStringAsFixed(1).replaceFirst("-", "−")} dB";
+    final level = studio.placement!.level;
     expect(
-      find.text("Auto"),
+      find.text(shown(level)),
       findsOneWidget,
-      reason: "An effect nobody changed should say it is levelled by itself",
+      reason: "An effect nobody changed should show the level it is heard at",
     );
-    await tester.tap(find.text("Auto"));
+    expect(
+      tester.widget<Slider>(find.byKey(const ValueKey("inspector_gain"))).value,
+      closeTo(level, 1e-9),
+      reason: "The slider should stand at the level that is heard",
+    );
+    await tester.tap(find.text(shown(level)));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), "-7.3");
+    await tester.enterText(find.byType(TextFormField), "${level - 7.3}");
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(
       studio.placement!.clip.gain,
       -7.3,
       reason: "Numeric entry supports steps smaller than the slider",
+    );
+    expect(
+      find.text(shown(level - 7.3)),
+      findsOneWidget,
+      reason: "The readout should follow the change",
     );
     await tester.tap(find.byTooltip("Back to automatic"));
     await tester.pumpAndSettle();
@@ -714,6 +740,233 @@ void main() {
       reason: "Space resumes playback after submitting",
     );
     studio.togglePlay();
+  });
+
+  group("the rows of the timeline", () {
+    Finder track(String name) => find.byKey(ValueKey("track:$name"));
+
+    testWidgets("scroll up and down under the stages, and sideways in time", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.setHold(_orbit, 60.seconds);
+      await tester.pump();
+      final stage = find.byKey(const ValueKey("stage:Launch/intro"));
+      final before = tester.getTopLeft(stage);
+      final voice = tester.getTopLeft(track("Voice"));
+      final music = tester.getTopLeft(track("Music"));
+
+      await _wheel(tester, const Offset(3, 30));
+      expect(
+        tester.getTopLeft(track("Voice")) - voice,
+        const Offset(0, -30),
+        reason: "scrolling down should bring up the tracks below",
+      );
+      expect(
+        tester.getTopLeft(stage),
+        before,
+        reason: "the stages should stay, and a slight slant not move the time",
+      );
+
+      await _wheel(tester, const Offset(0, 4000));
+      final panel = tester.getRect(find.byType(StudioScreen));
+      expect(
+        tester.getRect(track("Music")).bottom,
+        lessThan(panel.bottom),
+        reason: "the last track should come wholly in sight",
+      );
+      expect(
+        tester.getTopLeft(track("Music")).dy,
+        lessThan(music.dy),
+        reason: "it should have come up",
+      );
+
+      await tester.pump(1.seconds);
+      final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+      final at = tester.getCenter(stage);
+      final rows = tester.getTopLeft(track("Music"));
+      await pad.panZoomStart(at);
+      await pad.panZoomUpdate(at, pan: const Offset(-40, 4));
+      await pad.panZoomUpdate(at, pan: const Offset(-60, 30));
+      await pad.panZoomEnd();
+      await tester.pump();
+      expect(
+        tester.getTopLeft(stage).dx,
+        closeTo(before.dx - 60, .01),
+        reason: "two fingers sideways should move the time",
+      );
+      expect(
+        tester.getTopLeft(track("Music")),
+        rows,
+        reason: "a gesture that began sideways should leave the rows alone",
+      );
+    });
+
+    testWidgets("grow one at a time with Option, in place, and by hand", (
+      tester,
+    ) async {
+      await _open(tester, talk);
+      final sounds = tester.getRect(track("Sounds"));
+      final voice = tester.getRect(track("Voice"));
+      final at = Offset(voice.center.dx, voice.top + voice.height * .75);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await _wheel(tester, const Offset(0, -150), at: at);
+      final grown = tester.getRect(track("Voice"));
+      expect(
+        grown.height,
+        closeTo(voice.height * exp(.6), .01),
+        reason: "Option and scrolling up should make the row taller",
+      );
+      expect(
+        grown.top + grown.height * .75,
+        closeTo(at.dy, .5),
+        reason: "what lies under the pointer should stay under it",
+      );
+      expect(
+        tester.getRect(track("Sounds")).height,
+        sounds.height,
+        reason: "the other tracks should keep their height",
+      );
+      final stages = tester.getRect(track("Stages"));
+      await _wheel(tester, const Offset(0, -150), at: stages.center);
+      expect(
+        tester.getRect(track("Stages")).height,
+        greaterThan(stages.height * 1.5),
+        reason: "the stages should grow too when they are pointed at",
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+
+      final grip = find.byKey(const ValueKey("grow:Stages"));
+      await tester.tap(grip);
+      await tester.pump(50.ms);
+      await tester.tap(grip);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(track("Stages")).height,
+        stages.height,
+        reason: "a double tap on the grip should put the height back",
+      );
+      await tester.drag(
+        grip,
+        const Offset(0, 20),
+        kind: PointerDeviceKind.touch,
+        touchSlopY: 0,
+      );
+      await tester.pump(500.ms);
+      expect(
+        tester.getRect(track("Stages")).height,
+        closeTo(stages.height + 20, 1),
+        reason: "the grip should work without a keyboard",
+      );
+    });
+
+    testWidgets("give each sound that overlaps a whole row, in sight", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final one = tester.getSize(track("Sounds")).height;
+      studio.insert(
+        talk.voice,
+        ClipTrack.sound,
+        studio.placement?.start ?? 1.seconds,
+      );
+      await tester.pumpAndSettle();
+      studio.insert(talk.voice, ClipTrack.sound, 1100.ms);
+      await tester.pumpAndSettle();
+      final block = tester.getRect(clipBlock(studio.placement!.clip.id));
+      expect(
+        block.height,
+        one,
+        reason: "a sound should not shrink when others play with it",
+      );
+      expect(
+        tester.getRect(track("Beats")).bottom,
+        lessThan(block.bottom),
+        reason: "a sound just placed should be scrolled into sight",
+      );
+    });
+  });
+
+  testWidgets("a clip fades by the dots at its corners and by typing", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    studio
+      ..toggleSnap()
+      ..insert(talk.voice, ClipTrack.music, Duration.zero);
+    await tester.pumpAndSettle();
+    final id = studio.placement!.clip.id;
+    final fadeIn = find.descendant(
+      of: clipBlock(id),
+      matching: find.byKey(const ValueKey("fade_in_ms")),
+    );
+    StudioClip saved() => talk.read().clips.singleWhere((c) => c.id == id);
+
+    final drag = await tester.startGesture(tester.getCenter(fadeIn));
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      studio.placement!.fadeIn,
+      500.ms,
+      reason: "the fade should follow the dot, 80 pixels a second",
+    );
+    expect(
+      saved().fadeIn,
+      Duration.zero,
+      reason: "the drag should be saved only once it is let go",
+    );
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(saved().fadeIn, 500.ms, reason: "letting go should save the fade");
+    expect(
+      studio.placement!.start,
+      Duration.zero,
+      reason: "a fade should leave the clip where it is",
+    );
+
+    final typed = find.descendant(
+      of: find.byKey(const ValueKey("inspector_fade_out")),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(typed, "60");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      saved().fadeOut,
+      studio.placement!.played - 500.ms,
+      reason: "a fade out should take no more than the fade in leaves",
+    );
+    await tester.enterText(typed, "0.3 s");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(saved().fadeOut, 300.ms, reason: "plain seconds should be read");
+
+    await tester.dragFrom(tester.getCenter(fadeIn), const Offset(-38, 0));
+    await tester.pumpAndSettle();
+    expect(
+      saved().fadeIn,
+      Duration.zero,
+      reason: "a dot all but back at the side should take the fade away",
+    );
+
+    studio
+      ..setClip(studio.placement!.clip.copyWith(fadeIn: 200.ms))
+      ..seek(700.ms, sound: false)
+      ..split();
+    await tester.pumpAndSettle();
+    final parts = [
+      for (final p in studio.timeline.clips)
+        if (p.clip.track == ClipTrack.music) p,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    expect(
+      [for (final p in parts) (p.fadeIn, p.fadeOut)],
+      [(200.ms, Duration.zero), (Duration.zero, 300.ms)],
+      reason: "a split should keep each fade at the end it was on",
+    );
   });
 
   testWidgets("a sideways preview followed by a lane change moves only once", (
@@ -975,6 +1228,7 @@ void main() {
     await tester.tap(find.byTooltip("Show audio"));
     await tester.pumpAndSettle();
     final row = find.byKey(ValueKey("browser:sound:${talk.tick.hash}"));
+    await _wheel(tester, const Offset(0, 400));
     final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
@@ -1051,6 +1305,7 @@ void main() {
     await tester.pumpAndSettle();
     final row = find.byKey(ValueKey("browser:sound:${talk.tick.hash}"));
     await tester.ensureVisible(row);
+    await _wheel(tester, const Offset(0, 400));
     final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
     final gesture = await tester.startGesture(tester.getCenter(row));
     await gesture.moveBy(const Offset(26, 0));
@@ -1671,6 +1926,7 @@ void main() {
     await pad.panZoomUpdate(pivot, scale: 3);
     await pad.panZoomEnd();
     await tester.pump();
+    await _wheel(tester, const Offset(0, 400));
     final origin = tester.getCenter(stage);
     final blank = tester.getCenter(find.byKey(const ValueKey("track:Music")));
     final head = studio.playhead;
@@ -2036,8 +2292,6 @@ void main() {
       final grip = find.byKey(const ValueKey("resize_inspector"));
       final width = tester.getSize(inspector).width;
       final y = tester.getTopLeft(ruler).dy;
-      final voice = find.byKey(const ValueKey("track:Voice"));
-      final height = tester.getSize(voice).height;
       await tester.drag(grip, const Offset(-60, 0));
       await tester.pump();
       await tester.drag(
@@ -2045,11 +2299,6 @@ void main() {
         const Offset(0, -70),
       );
       await tester.pump();
-      expect(
-        tester.getSize(voice).height,
-        greaterThan(height),
-        reason: "the waveform should grow with the timeline",
-      );
       for (final panel in ["inspector", "timeline"]) {
         await tester.tap(find.byTooltip("Hide $panel"));
         await tester.pump();
@@ -2966,7 +3215,7 @@ void main() {
     final preview = tester.widget<Slider>(gain).value;
     expect(preview, lessThan(0), reason: "the thumb should follow the drag");
     expect(
-      find.text("${preview.toStringAsFixed(1)} dB"),
+      find.text("${preview.toStringAsFixed(1).replaceFirst("-", "−")} dB"),
       findsOneWidget,
       reason: "the readout should match the thumb before release",
     );

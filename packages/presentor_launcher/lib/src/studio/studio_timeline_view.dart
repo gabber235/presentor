@@ -27,13 +27,14 @@ const _dragDevices = {
   PointerDeviceKind.invertedStylus,
 };
 
-/// The tracks of the timeline, each with its height.
+/// The tracks of the timeline, each with the height one of its rows starts
+/// at.
 enum _Track {
-  stages("Stages", 40),
-  beats("Beats", 26),
-  voice("Voice", 44, {ClipTrack.voice, ClipTrack.narration}),
-  sounds("Sounds", 26, {ClipTrack.sound, ClipTrack.pick}),
-  music("Music", 26, {ClipTrack.music});
+  stages("Stages", 26),
+  beats("Beats", 22),
+  voice("Voice", 58, {ClipTrack.voice, ClipTrack.narration}),
+  sounds("Sounds", 54, {ClipTrack.sound, ClipTrack.pick}),
+  music("Music", 50, {ClipTrack.music});
 
   const _Track(this.label, this.height, [this.clips = const {}]);
 
@@ -42,7 +43,14 @@ enum _Track {
 
   /// The clip tracks whose clips it shows.
   final Set<ClipTrack> clips;
+
+  /// Whether it stays below the ruler while the tracks under it scroll.
+  bool get pinned => clips.isEmpty;
 }
+
+/// What the fingers or the wheel do until they rest: move along the time,
+/// along the tracks, or zoom.
+enum _Scrolls { time, tracks, zoom }
 
 class _LaneLabel extends StatelessWidget {
   const _LaneLabel(this.studio, this.track);
@@ -199,6 +207,8 @@ class StudioTimelineView extends StatefulWidget {
 class _TimelineViewState extends State<StudioTimelineView> {
   static const _labels = 84.0;
   static const _ruler = 34.0;
+  static const _gap = 4.0;
+  static const _rowGap = 3.0;
   Duration? _anchor;
   Duration? _lastPlayhead;
   bool _fitted = false;
@@ -257,15 +267,18 @@ class _TimelineViewState extends State<StudioTimelineView> {
   }
 
   static const _edgeZone = 32.0;
+  static const _edgeRows = 20.0;
   static const _edgeSlop = 8.0;
   static const _edgeSpeed = 600.0;
   Ticker? _edgeTicker;
   Duration _edgeLast = Duration.zero;
   double _edgeRate = 0;
+  double _edgeRowRate = 0;
   double? _edgeLimit;
   VoidCallback? _edgeReplay;
 
-  /// Scrolls while a horizontal drag rests near a side of the tracks.
+  /// Scrolls while a drag rests near a side of the tracks, or near the top
+  /// or bottom of those that scroll.
   /// [global] is the pointer and [by] how far it moved since the drag
   /// began; [replay] applies the drag again after each scroll step. A null
   /// [global] ends the scrolling.
@@ -274,11 +287,24 @@ class _TimelineViewState extends State<StudioTimelineView> {
         ? null
         : _surface.currentContext?.findRenderObject() as RenderBox?;
     var depth = 0.0;
-    if (global != null &&
+    var rowDepth = 0.0;
+    final point = global == null ? null : box?.globalToLocal(global);
+    if (point != null &&
+        box != null &&
+        _anchor == null &&
+        !_scrubbing &&
+        point.dy >= _pinnedEnd &&
+        point.dy <= box.size.height &&
+        (by == null || by.dy.abs() >= 2 * _edgeSlop)) {
+      final fromTop = point.dy - _pinnedEnd - _edgeRows;
+      final fromBottom = point.dy - box.size.height + _edgeRows;
+      if (fromTop < 0 && (by == null || by.dy < 0)) rowDepth = fromTop;
+      if (fromBottom > 0 && (by == null || by.dy > 0)) rowDepth = fromBottom;
+    }
+    if (point != null &&
         box != null &&
         (by == null ||
             (by.dx.abs() >= _edgeSlop && by.dx.abs() > by.dy.abs()))) {
-      final point = box.globalToLocal(global);
       final x = point.dx - _labels;
       final inside = point.dy >= 0 && point.dy <= box.size.height;
       if (inside && (by == null || by.dx < 0) && x < _edgeZone) {
@@ -291,9 +317,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
     if (global == null) _edgeLimit = null;
     _edgeRate =
         depth.clamp(-3 * _edgeZone, 3 * _edgeZone) / _edgeZone * _edgeSpeed;
-    _edgeReplay = _edgeRate == 0 ? null : replay;
+    _edgeRowRate = rowDepth / _edgeRows * _edgeSpeed / 2;
+    final still = _edgeRate == 0 && _edgeRowRate == 0;
+    _edgeReplay = still ? null : replay;
     final ticker = _edgeTicker;
-    if (_edgeRate == 0 || !mounted) {
+    if (still || !mounted) {
       ticker?.stop();
       return;
     }
@@ -316,14 +344,22 @@ class _TimelineViewState extends State<StudioTimelineView> {
     final next = (_scroll + _edgeRate * seconds)
         .clamp(0.0, max(_scroll, end - _width / 2))
         .toDouble();
-    if (_surface.currentContext == null || next == _scroll) {
+    final row = (_rowScroll + _edgeRowRate * seconds).clamp(
+      0.0,
+      _mostRowScroll,
+    );
+    if (_surface.currentContext == null ||
+        (next == _scroll && row == _rowScroll)) {
       if (seconds > 0) _edgeTicker?.stop();
       return;
     }
     setState(() {
-      _fitted = false;
-      _zoomed = false;
+      if (next != _scroll) {
+        _fitted = false;
+        _zoomed = false;
+      }
       _scroll = next;
+      _rowScroll = row;
     });
     _edgeReplay?.call();
   }
@@ -515,30 +551,194 @@ class _TimelineViewState extends State<StudioTimelineView> {
     });
   }
 
+  final _heights = <_Track, double>{};
+  double _rowScroll = 0;
+  double _mostRowScroll = 0;
+  double _pinnedEnd = 0;
+  double _panel = 0;
+  StudioItem? _revealed;
+
+  /// How tall one row of [track] is, which the presenter may change.
+  double _rowHeight(_Track track) => _heights[track] ?? track.height;
+
+  /// How tall [track] is with a row for each of its clips that overlap.
+  double _trackHeight(_Track track) {
+    final rows = track.pinned ? 1 : max(1, _layoutOf(track).count);
+    return rows * _rowHeight(track) + (rows - 1) * _rowGap;
+  }
+
+  /// Where [placed] lies on [track], in the tracks' own space.
+  Rect _rowOf(PlacedClip placed, _Track track) {
+    final band = _bands[track]!;
+    final row =
+        _layoutOf(
+          track,
+        ).items.where((item) => item.$1 == placed).firstOrNull?.$2 ??
+        0;
+    final height = _rowHeight(track);
+    return Rect.fromLTWH(
+      band.left,
+      band.top + row * (height + _rowGap),
+      band.width,
+      height,
+    );
+  }
+
+  /// The track at [point], where the pinned ones cover those that scroll.
+  _Track? _trackAt(Offset point) {
+    if (point.dy < _ruler) return null;
+    final pinned = point.dy < _pinnedEnd;
+    return _bands.entries
+        .where(
+          (e) =>
+              e.key.pinned == pinned &&
+              point.dy >= e.value.top &&
+              point.dy < e.value.bottom,
+        )
+        .firstOrNull
+        ?.key;
+  }
+
+  /// [track] as far as it is in sight.
+  Rect _inSight(_Track track) {
+    final band = _bands[track]!;
+    if (track.pinned) return band;
+    final top = band.top.clamp(_pinnedEnd, max(_pinnedEnd, _panel)).toDouble();
+    return Rect.fromLTRB(
+      band.left,
+      top,
+      band.right,
+      band.bottom.clamp(top, max(top, _panel)).toDouble(),
+    );
+  }
+
+  void _layoutRows(double panel) {
+    _panel = panel;
+    var top = _ruler;
+    for (final track in _Track.values) {
+      final height = _trackHeight(track) + _gap;
+      _bands[track] = Rect.fromLTWH(_labels, top, _width, height);
+      top += height;
+      if (track.pinned) _pinnedEnd = top;
+    }
+    _mostRowScroll = max(0, top - _gap - panel);
+    _rowScroll = _rowScroll.clamp(0, _mostRowScroll).toDouble();
+    _reveal();
+    for (final track in _Track.values) {
+      if (track.pinned) continue;
+      _bands[track] = _bands[track]!.shift(Offset(0, -_rowScroll));
+    }
+  }
+
+  /// Scrolls the tracks to a clip that was just selected out of sight, such
+  /// as one placed from the sound browser.
+  void _reveal() {
+    if (_revealed == _studio.selected) return;
+    _revealed = _studio.selected;
+    final placed = _studio.placement;
+    if (placed == null) return;
+    final track = _Track.values.firstWhere(
+      (track) => track.clips.contains(placed.clip.track),
+    );
+    final row = _rowOf(placed, track).shift(Offset(0, -_rowScroll));
+    if (row.bottom > _pinnedEnd && row.top < _panel) return;
+    final by = row.top < _pinnedEnd
+        ? row.top - _pinnedEnd
+        : row.bottom + _gap - _panel;
+    _rowScroll = (_rowScroll + by).clamp(0, _mostRowScroll).toDouble();
+  }
+
+  void _scrollRows(double by) {
+    if (by == 0) return;
+    setState(
+      () => _rowScroll = (_rowScroll + by).clamp(0, _mostRowScroll).toDouble(),
+    );
+  }
+
+  /// Makes the rows of the track at [y] taller by [factor], and keeps what
+  /// is at [y] in its place.
+  void _grow(_Track track, double factor, double y) {
+    final band = _bands[track]!;
+    final before = _trackHeight(track);
+    final inside = ((y - band.top) / before).clamp(0.0, 1.0);
+    setState(() {
+      _heights[track] = (_rowHeight(track) * factor).clamp(
+        track.height * .6,
+        track.height * 4,
+      );
+      if (track.pinned) return;
+      _rowScroll = max(0, _rowScroll + inside * (_trackHeight(track) - before));
+    });
+  }
+
+  _Scrolls? _scrolls;
+  Duration _scrolledAt = Duration.zero;
+
+  static bool get _zoomKey =>
+      HardwareKeyboard.instance.isMetaPressed ||
+      HardwareKeyboard.instance.isControlPressed;
+
+  /// Moves or zooms by [delta], how far the content scrolls, as the keys
+  /// held say. Returns whether a key decided it.
+  bool _scrollByKeys(Offset at, Offset delta) {
+    final along = delta.dy != 0 ? delta.dy : delta.dx;
+    if (_zoomKey) {
+      _navigate(at.dx, factor: pow(1.002, -along).toDouble());
+      return true;
+    }
+    if (HardwareKeyboard.instance.isAltPressed) {
+      final track = _trackAt(at);
+      if (track != null) _grow(track, exp(-along * .004), at.dy);
+      return true;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      _navigate(at.dx, pan: delta.dx != 0 ? delta.dx : delta.dy);
+      return true;
+    }
+    return false;
+  }
+
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
-    final zoom =
-        HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isControlPressed;
     final delta = event.scrollDelta;
-    if (zoom) {
-      _navigate(
-        event.localPosition.dx,
-        factor: pow(1.002, -delta.dy).toDouble(),
-      );
-      return;
+    if (_scrollByKeys(event.localPosition, delta)) return;
+    if (_scrolls == null || event.timeStamp - _scrolledAt > 160.ms) {
+      _scrolls = delta.dx.abs() > delta.dy.abs()
+          ? _Scrolls.time
+          : _Scrolls.tracks;
     }
-    _navigate(event.localPosition.dx, pan: delta.dx != 0 ? delta.dx : delta.dy);
+    _scrolledAt = event.timeStamp;
+    if (_scrolls == _Scrolls.time) {
+      _navigate(event.localPosition.dx, pan: delta.dx);
+    } else {
+      _scrollRows(delta.dy);
+    }
   }
 
   void _trackpad(PointerPanZoomUpdateEvent event) {
-    final delta = event.panDelta;
-    _navigate(
-      event.localPosition.dx,
-      factor: event.scale / _gestureScale,
-      pan: delta.dx != 0 ? -delta.dx : -delta.dy,
-    );
+    final delta = -event.panDelta;
+    final factor = event.scale / _gestureScale;
     _gestureScale = event.scale;
+    if ((event.scale - 1).abs() > .03) _scrolls = _Scrolls.zoom;
+    if (_scrolls != _Scrolls.zoom &&
+        _scrollByKeys(event.localPosition, delta)) {
+      return;
+    }
+    if (_scrolls == null && delta.distance >= 1) {
+      _scrolls = delta.dx.abs() > delta.dy.abs()
+          ? _Scrolls.time
+          : _Scrolls.tracks;
+    }
+    switch (_scrolls) {
+      case null:
+        return;
+      case _Scrolls.tracks:
+        _scrollRows(delta.dy);
+      case _Scrolls.time:
+        _navigate(event.localPosition.dx, pan: delta.dx);
+      case _Scrolls.zoom:
+        _navigate(event.localPosition.dx, factor: factor, pan: delta.dx);
+    }
   }
 
   /// Gives the keys to the studio around the timeline, away from a sound list
@@ -615,7 +815,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
     for (final ref in _studio.targets(active.clip)) {
       if (ref.key == StudioClip.fixed) continue;
       final x = _x(ref.at);
-      final band = _bands[_lane(ref)]!;
+      final band = _inSight(_lane(ref));
       final chosen = ref == _hover;
       if (ref.audio != null && !chosen) continue;
       if (x < 0 || x > _width) continue;
@@ -624,7 +824,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
           left: _labels + x,
           top: band.top,
           width: max(1, _x(ref.end!) - x),
-          height: band.height - 4,
+          height: max(0, band.height - _gap),
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -663,10 +863,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
     }
     final box = _surface.currentContext!.findRenderObject()! as RenderBox;
     final point = box.globalToLocal(global);
-    final track = _bands.entries
-        .where((e) => e.value.contains(point))
-        .firstOrNull
-        ?.key;
+    final track = _trackAt(point);
     final x = point.dx - _labels;
     StudioTarget? target;
     var best = 12.0;
@@ -738,7 +935,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
   Widget _tracks() {
     return Listener(
       onPointerSignal: _wheel,
-      onPointerPanZoomStart: (_) => _gestureScale = 1,
+      onPointerPanZoomStart: (_) {
+        _gestureScale = 1;
+        _scrolls = null;
+      },
+      onPointerPanZoomEnd: (_) => _scrolls = null,
       onPointerPanZoomUpdate: _trackpad,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -763,76 +964,27 @@ class _TimelineViewState extends State<StudioTimelineView> {
           final from = _time(0);
           final to = _time(_width);
           bool seen(Duration start, Duration end) => end >= from && start <= to;
-          final rows = <Widget>[];
-          final available = max(
-            0.0,
-            constraints.maxHeight - _ruler - 4 * _Track.values.length,
-          );
-          final scale =
-              available /
-              _Track.values.fold<double>(0, (sum, track) => sum + track.height);
-          var top = _ruler;
-          for (final track in _Track.values) {
-            final height = track.height * scale;
-            _bands[track] = Rect.fromLTWH(_labels, top, _width, height + 4);
-            rows.add(
-              Positioned(
-                left: 0,
-                top: top,
-                width: _labels,
-                height: height,
-                child: StudioWatch(
-                  shows: (
-                    _studio,
-                    track.clips.isEmpty ||
-                        _studio.monitors(StudioAudioLane.of(track.clips.first)),
-                    _studio.soloLane,
-                  ),
-                  builder: () => _LaneLabel(_studio, track),
+          _layoutRows(constraints.maxHeight);
+          final rows = <Widget>[
+            Positioned(
+              left: 0,
+              right: 0,
+              top: _pinnedEnd,
+              bottom: 0,
+              child: ClipRect(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    for (final track in _Track.values)
+                      if (!track.pinned) ..._row(track, seen, _pinnedEnd),
+                  ],
                 ),
               ),
-            );
-            final items = switch (track) {
-              _Track.stages => [
-                for (final stage in _studio.timeline.stages)
-                  if (seen(stage.start, stage.end) ||
-                      _studio.selected == SelectedStage(stage.key))
-                    _stageBlock(stage),
-              ],
-              _Track.beats => [
-                for (final stage in _studio.timeline.stages)
-                  for (final beat in stage.beats)
-                    if (seen(beat.start, beat.end) ||
-                        _studio.selected == SelectedBeat(beat.key))
-                      _beatBlock(beat),
-              ],
-              _Track.voice ||
-              _Track.sounds ||
-              _Track.music => _audioBlocks(track, height, seen),
-            };
-            rows.add(
-              Positioned(
-                left: _labels,
-                right: 0,
-                top: top,
-                height: height,
-                child: ClipRect(
-                  key: ValueKey("track:${track.label}"),
-                  child: Opacity(
-                    opacity:
-                        track.clips.isEmpty ||
-                            _studio.monitors(
-                              StudioAudioLane.of(track.clips.first),
-                            )
-                        ? 1
-                        : .45,
-                    child: Stack(clipBehavior: Clip.none, children: items),
-                  ),
-                ),
-              ),
-            );
-            top += height + 4;
-          }
+            ),
+            for (final track in _Track.values)
+              if (track.pinned) ..._row(track, seen, 0),
+            if (_mostRowScroll > 0) _scrollbar(),
+          ];
           final playhead = _x(_studio.playhead);
           final active = _studio.placement;
           if (active != null && _pointer != null) {
@@ -853,8 +1005,9 @@ class _TimelineViewState extends State<StudioTimelineView> {
             final dest = _Track.values.firstWhere(
               (tr) => tr.clips.contains(active.clip.track),
             );
-            final src = _bands[source]!;
-            final dst = _bands[dest]!;
+            final src = _inSight(source);
+            final row = _rowOf(active, dest);
+            final to = src.top <= row.top ? row.top : row.bottom - _gap;
             rows.add(
               Positioned(
                 left: _labels,
@@ -867,11 +1020,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
                       painter: _LinkLine(
                         Offset(
                           _x(active.at),
-                          src.top < dst.top ? src.bottom - 5 : src.top + 1,
+                          src.top < row.top ? src.bottom - 5 : src.top + 1,
                         ),
                         Offset(
                           _x(active.start),
-                          src.top <= dst.top ? dst.top : dst.bottom - 4,
+                          to.clamp(_pinnedEnd, max(_pinnedEnd, _panel)),
                         ),
                       ),
                     ),
@@ -926,8 +1079,10 @@ class _TimelineViewState extends State<StudioTimelineView> {
                         _studio.select(null);
                         _studio.seek(_time(details.localPosition.dx));
                       },
-                      onHorizontalDragUpdate: (details) =>
-                          _navigate(_labels, pan: -details.delta.dx),
+                      onPanUpdate: (details) {
+                        _navigate(_labels, pan: -details.delta.dx);
+                        _scrollRows(-details.delta.dy);
+                      },
                     ),
                   ),
                 ),
@@ -1039,6 +1194,108 @@ class _TimelineViewState extends State<StudioTimelineView> {
     );
   }
 
+  /// The label and the blocks of [track], in a stack whose top lies at
+  /// [origin].
+  List<Widget> _row(
+    _Track track,
+    bool Function(Duration, Duration) seen,
+    double origin,
+  ) {
+    final band = _bands[track]!.shift(Offset(0, -origin));
+    final height = band.height - _gap;
+    final heard =
+        track.pinned || _studio.monitors(StudioAudioLane.of(track.clips.first));
+    final tall = min(height, 40.0);
+    return [
+      Positioned(
+        left: 0,
+        top: band.top < 0 ? min(0, band.top + height - tall) : band.top,
+        width: _labels,
+        height: tall,
+        child: StudioWatch(
+          shows: (_studio, heard, _studio.soloLane),
+          builder: () => _LaneLabel(_studio, track),
+        ),
+      ),
+      Positioned(
+        left: _labels,
+        right: 0,
+        top: band.top,
+        height: height,
+        child: ClipRect(
+          key: ValueKey("track:${track.label}"),
+          child: Opacity(
+            opacity: heard ? 1 : .45,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: switch (track) {
+                _Track.stages => [
+                  for (final stage in _studio.timeline.stages)
+                    if (seen(stage.start, stage.end) ||
+                        _studio.selected == SelectedStage(stage.key))
+                      _stageBlock(stage),
+                ],
+                _Track.beats => [
+                  for (final stage in _studio.timeline.stages)
+                    for (final beat in stage.beats)
+                      if (seen(beat.start, beat.end) ||
+                          _studio.selected == SelectedBeat(beat.key))
+                        _beatBlock(beat),
+                ],
+                _ => _audioBlocks(track, seen),
+              },
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 0,
+        top: band.bottom - _gap - 3,
+        width: _labels,
+        height: _gap + 5,
+        child: _RowGrip(
+          key: ValueKey("grow:${track.label}"),
+          onDrag: (dy) =>
+              _grow(track, 1 + dy / _trackHeight(track), _bands[track]!.top),
+          onReset: () => setState(() => _heights.remove(track)),
+        ),
+      ),
+    ];
+  }
+
+  Widget _scrollbar() {
+    final room = _panel - _pinnedEnd;
+    final thumb = max(24.0, room * room / (room + _mostRowScroll));
+    final travel = max(1.0, room - thumb);
+    return Positioned(
+      key: const ValueKey("studio_rows_scrollbar"),
+      right: 0,
+      top: _pinnedEnd + travel * _rowScroll / _mostRowScroll,
+      width: 12,
+      height: thumb,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        supportedDevices: _dragDevices,
+        dragStartBehavior: DragStartBehavior.down,
+        onVerticalDragUpdate: (details) =>
+            _scrollRows(details.delta.dy * _mostRowScroll / travel),
+        child: const Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: EdgeInsets.only(right: 2),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color(0x66ECEEF4),
+                borderRadius: BorderRadius.all(Radius.circular(2)),
+              ),
+              child: SizedBox(width: 4, height: double.infinity),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _stageBlock(TimelineStage stage) {
     final rests = stage.rests < stage.length ? stage.rests : stage.length;
     final selected = _studio.selected == SelectedStage(stage.key);
@@ -1142,20 +1399,23 @@ class _TimelineViewState extends State<StudioTimelineView> {
 
   List<Widget> _audioBlocks(
     _Track track,
-    double height,
     bool Function(Duration, Duration) seen,
   ) {
+    final layout = _layoutOf(track);
+    final step = _rowHeight(track) + _rowGap;
+    return [
+      for (final (p, row) in layout.items)
+        if (seen(p.start, p.end) || _studio.selected == SelectedClip(p.clip.id))
+          _clipBlock(p, track, row * step, (layout.count - 1 - row) * step),
+    ];
+  }
+
+  ({int count, List<(PlacedClip, int)> items}) _layoutOf(_Track track) {
     if (!identical(_packedTimeline, _studio.timeline)) {
       _packedTimeline = _studio.timeline;
       _packed.clear();
     }
-    final layout = _packed.putIfAbsent(track, () => _pack(track));
-    final band = height / max(1, layout.count);
-    return [
-      for (final (p, row) in layout.items)
-        if (seen(p.start, p.end) || _studio.selected == SelectedClip(p.clip.id))
-          _clipBlock(p, track, row * band, (layout.count - 1 - row) * band),
-    ];
+    return _packed.putIfAbsent(track, () => _pack(track));
   }
 
   StudioTimeline? _packedTimeline;
@@ -1200,10 +1460,6 @@ class _TimelineViewState extends State<StudioTimelineView> {
     final width = max(3.0, _wide(placed.end - placed.start));
     final inset = max(0.0, -left);
     final peaks = _studio.waveformPeaks(placed);
-    final fade = placed.fadeAt == null
-        ? null
-        : (placed.fadeAt! - placed.start).inMicroseconds /
-              max(1, (placed.end - placed.start).inMicroseconds);
     return _TimedBlock(
       key: ValueKey("clip:${clip.id}:${placed.key}"),
       left: left,
@@ -1235,47 +1491,83 @@ class _TimelineViewState extends State<StudioTimelineView> {
               return _studio.sourceEdit(placed, snapped - bound, edge);
             }
           : null,
+      fade: track == _Track.voice
+          ? null
+          : (edge, dx) => _fadeEdit(placed, edge, dx),
       item: SelectedClip(clip.id),
       onMenu: placed.kind == null
           ? (at) => unawaited(showClipMenu(context, _studio, placed, at))
           : (at) => unawaited(_pickMenu(placed, at)),
       studio: _studio,
       edit: (dx) => _studio.movedClip(clip, _move(placed, dx)),
-      shows: [clip, placed.sound, placed.kind?.name, peaks, inset, fade],
-      builder: (width) => switch (track) {
-        _Track.voice => _VoiceBody(
-          inset: inset,
-          clip: clip,
-          sound: placed.sound,
-          peaks: peaks,
-          selected: selected,
-        ),
-        _Track.sounds => _Waveform(
-          clip: clip,
-          sound: placed.sound,
-          peaks: peaks,
-          color: const Color(0x77FFBF78),
-          child: _SoundTick(
-            showName: width >= 44,
-            selected: selected,
-            name: switch (placed.kind) {
-              final kind? => "${kind.name}: ${placed.sound.name}",
-              null => placed.sound.name,
-            },
-          ),
-        ),
-        _ => _MusicBar(
-          inset: inset,
-          name: placed.sound.name,
-          peaks: peaks,
-          clip: clip,
-          sound: placed.sound,
-          fade: fade,
-          selected: selected,
-        ),
-      },
+      shows: [
+        clip,
+        placed.sound,
+        placed.kind?.name,
+        peaks,
+        inset,
+        ...placed.fades,
+      ],
+      builder: (width) => _ClipBody(
+        placed: placed,
+        ink: track.ink,
+        fill: track.fill,
+        tint: track.tint,
+        inset: inset,
+        peaks: peaks,
+        selected: selected,
+        named: width - inset >= 40,
+      ),
     );
   }
+
+  /// The fade of [placed] at [edge] once its handle moved [dx]: gone when
+  /// the handle is all but back at the side of the clip.
+  RowEdit _fadeEdit(PlacedClip placed, ClipField edge, double dx) {
+    final rises = edge == ClipField.fadeIn;
+    final from = rises
+        ? placed.start + placed.fadeIn
+        : placed.start + placed.played - placed.fadeOut;
+    final at = _snap(from + _span(dx), except: placed.clip.id);
+    final length = rises
+        ? at - placed.start
+        : placed.start + placed.played - at;
+    return _studio.fadeEdit(
+      placed,
+      edge,
+      _wide(length) < 6 ? Duration.zero : length,
+    );
+  }
+}
+
+/// The bottom of a track's label, dragged to make its rows taller; a double
+/// tap puts them back.
+class _RowGrip extends StatelessWidget {
+  const _RowGrip({required this.onDrag, required this.onReset, super.key});
+
+  final ValueChanged<double> onDrag;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.resizeUpDown,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      supportedDevices: _dragDevices,
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragUpdate: (details) => onDrag(details.delta.dy),
+      onDoubleTap: onReset,
+      child: const Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: ChromeColors.line,
+            borderRadius: BorderRadius.all(Radius.circular(1)),
+          ),
+          child: SizedBox(width: 22, height: 2),
+        ),
+      ),
+    ),
+  );
 }
 
 class _RulerPainter extends CustomPainter {

@@ -341,6 +341,19 @@ class _Inspector extends StatelessWidget {
         level: clip.track.levelled ? placed?.level : null,
         onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
       ),
+      if (placed != null && clip.track.levelled)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final edge in [ClipField.fadeIn, ClipField.fadeOut])
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: _FadeField(studio: studio, placed: placed, edge: edge),
+                ),
+              ),
+          ],
+        ),
       const SizedBox(height: 4),
       if (studio.waveform != null || placed?.kind != null)
         Row(
@@ -564,6 +577,7 @@ class _ClipStrip extends StatelessWidget {
                   key: ValueKey(clip.id),
                   value: clip.gain,
                   level: clip.track.levelled ? placed.level : null,
+                  told: false,
                   onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
                 ),
               ),
@@ -839,14 +853,19 @@ class _TargetPickerState extends State<_TargetPicker> {
   }
 }
 
+/// How loud a clip plays, as it is heard: the level Presentor gives it with
+/// the presenter's change on top. What it sets is that change, so the clip
+/// keeps following the voice.
 class _Gain extends StatefulWidget {
   const _Gain({
     required this.value,
     required this.level,
     required this.onSet,
+    this.told = true,
     super.key,
   });
 
+  /// The change on top of [level], in decibels.
   final double value;
 
   /// What Presentor plays it at by itself, or null for a voice, which plays
@@ -854,11 +873,17 @@ class _Gain extends StatefulWidget {
   final double? level;
   final ValueChanged<double> onSet;
 
+  /// Whether a line below the slider tells how it compares to [level].
+  final bool told;
+
   @override
   State<_Gain> createState() => _GainState();
 }
 
 class _GainState extends State<_Gain> {
+  static const _least = -40.0;
+  static const _most = 6.0;
+
   double? _drag;
   bool _typing = false;
   String? _invalidGain;
@@ -869,16 +894,31 @@ class _GainState extends State<_Gain> {
     super.dispose();
   }
 
-  String get _hint => switch (widget.level) {
-    null => "Enter gain in dB",
-    final level => "Automatic: ${level.toStringAsFixed(1)} dB. Enter a change",
-  };
+  double get _level => widget.level ?? 0;
 
-  String _shown(double gain) => switch (widget.level) {
-    null => "${gain.toStringAsFixed(1)} dB",
-    _ when gain == 0 => "Auto",
-    _ => "${gain > 0 ? "+" : ""}${gain.toStringAsFixed(1)} dB",
-  };
+  String _decibels(double value) {
+    final shown = value.toStringAsFixed(1);
+    return "${shown == "-0.0" ? "0.0" : shown.replaceFirst("-", "−")} dB";
+  }
+
+  String _compared(double change) {
+    final to = widget.level == null ? "recorded" : "automatic";
+    if (change.abs() < .05) {
+      return widget.level == null
+          ? "As recorded"
+          : "Automatic, set against your voice";
+    }
+    final by = _decibels(change.abs());
+    return "$by ${change > 0 ? "louder" : "softer"} than $to";
+  }
+
+  String get _back =>
+      widget.level == null ? "Back to as recorded" : "Back to automatic";
+
+  double _changeTo(double volume) {
+    final change = volume - _level;
+    return change.abs() < .6 ? 0 : (change * 10).roundToDouble() / 10;
+  }
 
   void _finish() {
     setState(() {
@@ -890,36 +930,37 @@ class _GainState extends State<_Gain> {
 
   @override
   Widget build(BuildContext context) {
-    final gain = _drag ?? widget.value;
-    return Row(
+    final change = _drag ?? widget.value;
+    final volume = _level + change;
+    final row = Row(
       children: [
         SizedBox(
           width: 59,
-          child: Text(
-            widget.level == null ? "Gain" : "Volume",
-            style: 12.0.chrome(color: ChromeColors.muted),
-          ),
+          child: Text("Volume", style: 12.0.chrome(color: ChromeColors.muted)),
         ),
         Expanded(
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
+              trackShape: _MarkedTrack(
+                ((_level - _least) / (_most - _least)).clamp(0.0, 1.0),
+              ),
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
             ),
             child: Slider(
               key: const ValueKey("inspector_gain"),
               padding: const EdgeInsets.only(left: 7, right: 12),
-              value: gain.clamp(-30, 12).toDouble(),
-              min: -30,
-              max: 12,
-              divisions: 84,
+              value: volume.clamp(_least, _most),
+              min: _least,
+              max: _most,
+              semanticFormatterCallback: _decibels,
               activeColor: const Color(0xFFC4B8FF),
               inactiveColor: ChromeColors.line,
-              onChanged: (value) => setState(() => _drag = value),
+              onChanged: (value) => setState(() => _drag = _changeTo(value)),
               onChangeEnd: (value) {
                 setState(() => _drag = null);
-                widget.onSet(value);
+                widget.onSet(_changeTo(value));
               },
             ),
           ),
@@ -934,7 +975,7 @@ class _GainState extends State<_Gain> {
               child: TextFormField(
                 autofocus: true,
                 focusNode: _gainFocus,
-                initialValue: gain.toString(),
+                initialValue: volume.toStringAsFixed(1),
                 style: 13.0.chrome(),
                 decoration: InputDecoration(
                   isDense: true,
@@ -945,7 +986,9 @@ class _GainState extends State<_Gain> {
                 ),
                 onTapOutside: (_) => _finish(),
                 onFieldSubmitted: (text) {
-                  final value = double.tryParse(text.trim());
+                  final value = double.tryParse(
+                    text.trim().replaceFirst("−", "-"),
+                  );
                   if (value == null ||
                       !value.isFinite ||
                       value < -96 ||
@@ -954,7 +997,10 @@ class _GainState extends State<_Gain> {
                     _gainFocus.requestFocus();
                     return;
                   }
-                  widget.onSet(value);
+                  final change = value - _level;
+                  widget.onSet(
+                    change.abs() < .05 ? 0 : (change * 100).round() / 100,
+                  );
                   _finish();
                 },
               ),
@@ -962,7 +1008,7 @@ class _GainState extends State<_Gain> {
           )
         else
           Tooltip(
-            message: _hint,
+            message: "${_compared(change)}. Click to type a volume",
             child: InkWell(
               onTap: () => setState(() => _typing = true),
               borderRadius: BorderRadius.circular(6),
@@ -975,7 +1021,7 @@ class _GainState extends State<_Gain> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  _shown(gain),
+                  _decibels(volume),
                   style: 13.0.chrome().copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -985,15 +1031,111 @@ class _GainState extends State<_Gain> {
           ),
         IconButton(
           visualDensity: VisualDensity.compact,
-          tooltip: widget.level == null
-              ? "Reset gain to 0 dB"
-              : "Back to automatic",
+          tooltip: _back,
           icon: const Icon(Icons.restart_alt_rounded, size: 17),
           color: const Color(0xFFC4B8FF),
           disabledColor: ChromeColors.line,
-          onPressed: gain == 0 ? null : () => widget.onSet(0),
+          onPressed: change == 0 ? null : () => widget.onSet(0),
         ),
       ],
+    );
+    if (!widget.told) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row,
+        Padding(
+          padding: const EdgeInsets.only(left: 66, bottom: 4),
+          child: Text(
+            _compared(change),
+            style: 12.0.chrome(color: ChromeColors.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A slider's track with a tick at [mark] of its width: the volume a clip
+/// plays at by itself.
+class _MarkedTrack extends RoundedRectSliderTrackShape {
+  const _MarkedTrack(this.mark);
+
+  final double mark;
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 2,
+  }) {
+    super.paint(
+      context,
+      offset,
+      parentBox: parentBox,
+      sliderTheme: sliderTheme,
+      enableAnimation: enableAnimation,
+      textDirection: textDirection,
+      thumbCenter: thumbCenter,
+      secondaryOffset: secondaryOffset,
+      isDiscrete: isDiscrete,
+      isEnabled: isEnabled,
+      additionalActiveTrackHeight: additionalActiveTrackHeight,
+    );
+    final track = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    context.canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(track.left + track.width * mark, track.center.dy),
+        width: 2,
+        height: 13,
+      ),
+      Paint()..color = ChromeColors.text,
+    );
+  }
+}
+
+/// The seconds a clip fades at one of its sides.
+class _FadeField extends StatelessWidget {
+  const _FadeField({
+    required this.studio,
+    required this.placed,
+    required this.edge,
+  });
+
+  final StudioController studio;
+  final PlacedClip placed;
+  final ClipField edge;
+
+  @override
+  Widget build(BuildContext context) {
+    final rises = edge == ClipField.fadeIn;
+    final fade = rises ? placed.fadeIn : placed.fadeOut;
+    return _TextEntry(
+      key: ValueKey(rises ? "inspector_fade_in" : "inspector_fade_out"),
+      label: rises ? "Fade in" : "Fade out",
+      text: "${(fade.inMilliseconds / 1000).toStringAsFixed(1)} s",
+      onSubmit: (text) {
+        final bare = double.tryParse(text) == null ? text : "${text}s";
+        final length =
+            StudioValue.duration.parse(bare.replaceAll(" ", "")) as Duration;
+        studio
+          ..preview(studio.fadeEdit(placed, edge, length))
+          ..commitPreview();
+      },
     );
   }
 }
@@ -1184,6 +1326,7 @@ class _TextEntry extends StatefulWidget {
     this.note,
     this.hint,
     this.onReset,
+    super.key,
   });
 
   final String label;

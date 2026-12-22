@@ -123,9 +123,10 @@ final _limit =
 /// ([ClipMixing.mixFrom], the one mix plan): from its trim, at its gain
 /// and level ([PlacedClip.gain]), a pick shifted by its cents from the
 /// rendering of that shift the studio plays too ([StudioReadyAudio.readyPathOf]),
-/// placed on the sample of its start, until its end; a piece of
-/// music a later one took over fades out over [ClipTrack.handover] from
-/// where the later one starts. The audio lasts as long as the video:
+/// placed on the sample of its start, until its end, with its
+/// fades ([PlacedClip.fades]): its own, and for a piece of music a later one
+/// took over a fade out over [ClipTrack.handover] from where the later one
+/// starts. The audio lasts as long as the video:
 /// silence fills it, and a sound that starts before the film or ends after
 /// it is cut there, which the cuts returned say, as they say a sound that
 /// lies wholly outside the film and is never heard. The whole mix is
@@ -186,18 +187,11 @@ Future<List<FilmCut>> mixFilm(
     if (mix.cutAfter > Duration.zero) {
       cuts.add((sound: sound, cut: mix.cutAfter, where: "end"));
     }
-    final fade = switch (mix.fade) {
-      final fade? =>
-        "${fade.from < 1 ? "volume=${fade.from}," : ""}"
-            "afade=t=out:st=${_seconds(fade.after)}:"
-            "d=${_seconds(fade.length)},",
-      null => "",
-    };
     placed.add(
       "[$label]asetpts=N/SR/TB,atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
       "asetpts=PTS-STARTPTS,aresample=$rate,"
       "$_toStereo,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-      "volume=${mix.gain}dB,$fade",
+      "volume=${mix.gain}dB,${_fadesOf(mix)}",
     );
   }
   final split = [
@@ -297,6 +291,26 @@ Future<String?> _renderMix(
     return render("-filter_complex_script");
   }
   return error;
+}
+
+/// The filters that fade [mix], each straight from one share of its volume
+/// to the next as the studio fades it: ffmpeg's `tri` curve, its own.
+String _fadesOf(ClipMix mix) {
+  final filters = StringBuffer();
+  final rises =
+      mix.fades.isNotEmpty && mix.fades.first.to > mix.fades.first.from;
+  if (!rises && mix.startsAt < 1) filters.write("volume=${mix.startsAt},");
+  for (final fade in mix.fades) {
+    final time = "st=${_seconds(fade.after)}:d=${_seconds(fade.length)}";
+    if (fade.to <= fade.from) {
+      filters.write("afade=t=out:$time,");
+      continue;
+    }
+    final silence = fade.from > 0 ? ":silence=${fade.from}" : "";
+    final unity = fade.to < 1 ? ":unity=${fade.to}" : "";
+    filters.write("afade=t=in:$time$silence$unity,");
+  }
+  return "$filters";
 }
 
 String _seconds(Duration time) => "${time.inMicroseconds / 1000000}";

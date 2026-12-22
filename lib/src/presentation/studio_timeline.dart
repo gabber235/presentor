@@ -696,7 +696,9 @@ String _clipLine(PlacedClip placed) {
       "start ${_seconds(placed.start)}  plays "
       "${_seconds(placed.end - placed.start)}"
       "${placed.fadeAt == null ? "" : "  fades out at ${_seconds(placed.fadeAt!)}"}"
-      "  offset ${clip.offset.inMilliseconds}ms  gain ${clip.gain}dB";
+      "  offset ${clip.offset.inMilliseconds}ms  gain ${clip.gain}dB"
+      "${placed.fadeIn == Duration.zero ? "" : "  fade in ${_seconds(placed.fadeIn)}"}"
+      "${placed.fadeOut == Duration.zero ? "" : "  fade out ${_seconds(placed.fadeOut)}"}";
 }
 
 String _seconds(Duration time) =>

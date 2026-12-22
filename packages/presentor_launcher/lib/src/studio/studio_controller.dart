@@ -397,16 +397,26 @@ class StudioController extends ChangeNotifier {
   }
 
   /// Only the offset changes, including when a pick needs its first row.
-  RowEdit movedClip(StudioClip clip, Duration offset) {
-    final moved = clip.copyWith(offset: _rounded(offset));
-    return _pending
-            .fold(_file, _written)
-            .layer
-            .clips
-            .any((row) => row.id == clip.id)
-        ? RowEdit.clipFields(moved, {ClipField.offset})
-        : RowEdit.clip(clip.id, moved);
+  RowEdit movedClip(StudioClip clip, Duration offset) =>
+      _fieldEdit(clip.copyWith(offset: _rounded(offset)), ClipField.offset);
+
+  /// Only the fade at [edge], [ClipField.fadeIn] or [ClipField.fadeOut],
+  /// changes, to [length] or what the other fade leaves of the clip.
+  RowEdit fadeEdit(PlacedClip placed, ClipField edge, Duration length) {
+    final other = edge == ClipField.fadeIn ? placed.fadeOut : placed.fadeIn;
+    final room = placed.played - other;
+    final fits = length.isNegative
+        ? Duration.zero
+        : length > room
+        ? room
+        : length;
+    return _fieldEdit(placed.clip.withValues({edge: _rounded(fits)}), edge);
   }
+
+  RowEdit _fieldEdit(StudioClip clip, ClipField field) =>
+      _pending.fold(_file, _written).layer.clips.any((row) => row.id == clip.id)
+      ? RowEdit.clipFields(clip, {field})
+      : RowEdit.clip(clip.id, clip);
 
   bool _recording = false;
   bool _snapping = true;

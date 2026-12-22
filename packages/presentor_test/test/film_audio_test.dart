@@ -1,5 +1,6 @@
 import "dart:convert";
 import "dart:io";
+import "dart:math";
 
 import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
@@ -325,6 +326,55 @@ void main() {
       );
     }
   });
+
+  test(
+    "a film fades a clip as the studio does, from inside a fade too",
+    () async {
+      final tone = talk.sound("tone", hertz: 440, length: 4.seconds);
+      final target = File("${talk.path}/fades.mkv");
+      final video = await Process.run("ffmpeg", [
+        ...["-loglevel", "error", "-f", "lavfi", "-i", "color=s=16x16:r=1:d=4"],
+        ...["-c:v", "ffv1", target.path],
+      ]);
+      expect(
+        video.exitCode,
+        0,
+        reason: "A silent master should be available for the test",
+      );
+      final clip = StudioClip(
+        id: "tone",
+        track: ClipTrack.music,
+        key: StudioClip.fixed,
+        sound: TalkSound(tone),
+        fadeIn: 2.seconds,
+        fadeOut: 1.seconds,
+      );
+      final placed = PlacedClip(clip, tone, StudioClip.fixed, -1.seconds);
+      await mixFilm(
+        target,
+        [placed],
+        folders: AudioFolders(talk: talk.path, library: talk.path),
+        length: 4.seconds,
+      );
+
+      double near(Duration at) =>
+          target.loudnessNear(440, from: at - 50.ms, to: at + 50.ms);
+      final full = near(1500.ms);
+      for (final at in [250.ms, 500.ms, 2500.ms, 2750.ms]) {
+        final share = placed.levelAt(at + 1.seconds);
+        expect(
+          near(at) - full,
+          closeTo(20 * log(share) / ln10, 0.6),
+          reason: "at $at the clip should play at $share of its volume",
+        );
+      }
+      expect(
+        near(3500.ms),
+        lessThan(full - 60),
+        reason: "the clip should be silent once it faded out",
+      );
+    },
+  );
 
   testWidgets("deck film collects sound events with key time and loop round", (
     tester,

@@ -6,7 +6,7 @@ import "package:presentor_timing/src/studio_clip.dart";
 
 /// How one placed clip sounds in a mix that starts at a moment of the
 /// talk's clock: when it starts after the mix starts, where in its sound,
-/// for how long, how loud, and when it fades out. The one plan both the
+/// for how long, how loud, and how it fades. The one plan both the
 /// launcher's studio playback and a film's ffmpeg mix follow
 /// ([ClipMixing.mixFrom]).
 @immutable
@@ -16,7 +16,7 @@ class ClipMix {
     required this.delay,
     required this.seek,
     required this.plays,
-    required this.fade,
+    required this.fades,
     required this.cutBefore,
     required this.cutAfter,
   });
@@ -37,9 +37,14 @@ class ClipMix {
   /// How long it sounds.
   final Duration plays;
 
-  /// How it fades out, since a later clip of its track took over; null
-  /// when it plays to its end.
-  final ClipFade? fade;
+  /// How it fades, in order, from when it starts in the mix
+  /// ([PlacedClip.fades]). A mix that starts inside a fade goes on from as
+  /// loud as the clip is there, over what is left of that fade.
+  final List<ClipFade> fades;
+
+  /// The share of its volume it starts at in the mix: less than 1 inside a
+  /// fade.
+  double get startsAt => placed.levelAt(seek - placed.from);
 
   /// How much of it lies before the mix starts and is not heard.
   final Duration cutBefore;
@@ -48,7 +53,7 @@ class ClipMix {
   final Duration cutAfter;
 
   /// Resumes [late] into the audible part of this clip, preserving its
-  /// original end and any music handover already in progress.
+  /// original end and any fade already in progress.
   ClipMix resumeAfter(Duration late) {
     if (late.isNegative || late >= plays) {
       throw RangeError.range(late.inMicroseconds, 0, plays.inMicroseconds - 1);
@@ -72,47 +77,6 @@ class ClipMix {
 
   /// [delay] in samples at [rate] samples a second, to the nearest one.
   int delayIn(int rate) => (delay.inMicroseconds * rate / 1000000).round();
-}
-
-/// How a clip in a mix fades out to silence, the one way both the studio's
-/// playback and a film's mix read it: [after] it starts in the mix, from
-/// [from] of its volume, over [length]. A mix that starts inside the
-/// handover ([ClipTrack.handover]) fades at once from as loud as the clip
-/// is there, over what is left of it, so it reaches silence where the clip
-/// ends; one that starts before fades from full volume over the whole
-/// handover.
-@immutable
-class ClipFade {
-  /// A fade [after] the clip starts, from [from] of its volume, over
-  /// [length].
-  const ClipFade({
-    required this.after,
-    required this.from,
-    required this.length,
-  });
-
-  /// When it starts to fade, after the clip starts in the mix.
-  final Duration after;
-
-  /// The share of the clip's volume it fades from: 1 at the start of the
-  /// handover, less once inside it.
-  final double from;
-
-  /// How long it fades, to silence.
-  final Duration length;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ClipFade &&
-      other.after == after &&
-      other.from == from &&
-      other.length == length;
-
-  @override
-  int get hashCode => Object.hash(after, from, length);
-
-  @override
-  String toString() => "ClipFade(after: $after, from: $from, length: $length)";
 }
 
 /// The mix of placed clips, as the studio plays them and a film mixes them.
@@ -143,29 +107,14 @@ extension ClipMixing on Iterable<PlacedClip> {
       delay: starts - from,
       seek: placed.from + (starts - placed.start),
       plays: ends - starts,
-      fade: _fadeOf(placed.fadeAt, starts),
+      fades: [
+        for (final fade in placed.fades)
+          if (fade.resumedAt(starts - placed.start) case final left?
+              when left.after < ends - starts)
+            left,
+      ],
       cutBefore: starts - placed.start,
       cutAfter: placed.end - ends,
-    );
-  }
-
-  /// The fade of a clip that starts to fade out at [fadeAt] and starts in
-  /// the mix at [starts], or null when it does not fade.
-  static ClipFade? _fadeOf(Duration? fadeAt, Duration starts) {
-    if (fadeAt == null) return null;
-    if (fadeAt >= starts) {
-      return ClipFade(
-        after: fadeAt - starts,
-        from: 1,
-        length: ClipTrack.handover,
-      );
-    }
-    final into = starts - fadeAt;
-    final left = ClipTrack.handover - into;
-    return ClipFade(
-      after: Duration.zero,
-      from: left.inMicroseconds / ClipTrack.handover.inMicroseconds,
-      length: left,
     );
   }
 }
