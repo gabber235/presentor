@@ -260,7 +260,7 @@ class ReconfigurationSlide extends Slide {
           ).delayed(time * (9 / 33)),
         ].all(),
         marks: {"dips": 9 / 33},
-        sounds: const [Sounds.whoosh],
+        sounds: [Sounds.whoosh, Sounds.draw.at("dips")],
       );
       // The four dips swell together as the cliff is named.
       yield* ref.beat(
@@ -271,7 +271,7 @@ class ReconfigurationSlide extends Slide {
           reconfigDipsPulse(0, time * (2 / 3), curve: Curves.easeInOut),
         ].sequence(),
         marks: {"peak": 1 / 3},
-        sounds: [Sounds.pop.at("peak")],
+        sounds: [Sounds.pulse.at("peak")],
       );
     });
 
@@ -279,6 +279,14 @@ class ReconfigurationSlide extends Slide {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Here's why. Every 15 seconds, Starlink reconfigures its entire network. All over the world, at the exact same moment.",
+      );
+      yield ref(
+        Beat(
+          "links_flash",
+          300.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.pulse],
+        ).delayed(1800.ms),
       );
 
       yield* ref(
@@ -309,6 +317,7 @@ class ReconfigurationSlide extends Slide {
       ref
         ..set(reconfigFlashSpan, 4.0)
         ..set(reconfigCourse, _sweep);
+      yield cueReconfigurations(ref, times: 4, sound: Sounds.tick);
       yield* ref(
         [
           reconfigPlanet.leave(duration: 1400.ms),
@@ -381,17 +390,19 @@ class ReconfigurationSlide extends Slide {
                 offset: const Offset(0, 30),
                 curve: Curves.easeOut,
               ),
+              sounds: const [Sounds.swish],
             ).delayed(1100.ms),
           ].all().delayed(_clockDelay),
         ].all(),
       );
+      yield cueReconfigurations(ref, times: 1, sound: Sounds.glitch);
       yield* ref.waitUntil(() => reconfigClockShows(ref, _hit));
       yield* reconfigClockTo(ref, _intoTheBreak);
       yield* ref.beat(
         "show_break",
         500.ms,
         (time) => reconfigBreakNote(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.impact],
+        sounds: const [Sounds.pop],
       );
     });
 
@@ -408,6 +419,14 @@ class ReconfigurationSlide extends Slide {
         (time) => reconfigBreakNote(0, time),
       );
       yield* ref.waitUntil(() => reconfigClockShows(ref, _quick));
+      yield ref(
+        Beat(
+          "rate_returns",
+          300.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.open],
+        ),
+      );
       yield* reconfigClockTo(
         ref,
         Gliding(
@@ -446,6 +465,7 @@ class ReconfigurationSlide extends Slide {
         "compare",
         2200.ms,
         (time) => reconfigSame(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
     });
 
@@ -485,12 +505,13 @@ class ReconfigurationSlide extends Slide {
       ref
         ..set(reconfigCourse, running)
         ..set(reconfigFlashSpan, 2.5);
+      yield cueReconfigurations(ref, times: 1, sound: Sounds.tick);
       yield* ref.waitFor(4.seconds);
       yield* ref.beat(
         "check_answer",
         900.ms,
         (time) => questionAnswered(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.rise],
+        sounds: const [Sounds.check],
       );
       yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
 

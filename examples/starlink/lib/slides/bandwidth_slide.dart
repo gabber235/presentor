@@ -111,9 +111,20 @@ const _decay = 1.2;
 const _upHold = 1.05;
 
 /// [tap]'s rate steps forward as it starts to change and back once it has
-/// changed for [seconds], so the eye follows its digits while they roll.
-Choreographer _focusWhileChanging(Tap tap, double seconds) => [
-  tap.focus(1, 500.ms, curve: Curves.easeOut),
+/// changed for [seconds], so the eye follows its digits while they roll. The
+/// step forward is the beat [name], which hits [sound].
+Choreographer _focusWhileChanging(
+  Tap tap,
+  double seconds,
+  String name,
+  SoundKind sound,
+) => [
+  Beat(
+    name,
+    500.ms,
+    (time) => tap.focus(1, time, curve: Curves.easeOut),
+    sounds: [sound],
+  ),
   tap
       .focus(0, 700.ms, curve: Curves.easeInOut)
       .delayed((seconds * 1000).round().ms),
@@ -186,6 +197,7 @@ class BandwidthSlide extends Slide {
         800.ms,
         (time) =>
             bandwidthRateChart.fadeIn(duration: time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
     });
 
@@ -201,7 +213,7 @@ class BandwidthSlide extends Slide {
         "label_rate",
         500.ms,
         (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.pop],
+        sounds: [Sounds.pop, Sounds.fill.atEnd],
       );
       yield* ref.waitUntil(() => down.isFull(ref));
     });
@@ -219,7 +231,7 @@ class BandwidthSlide extends Slide {
       glide(bandwidthDownReceived, 340, seconds: _ramp);
       yield* ref(
         [
-          _focusWhileChanging(bandwidthDownTap, _ramp),
+          _focusWhileChanging(bandwidthDownTap, _ramp, "open_tap", Sounds.open),
           [
             bandwidthDownTap.noted.set(1),
             Beat(
@@ -254,14 +266,16 @@ class BandwidthSlide extends Slide {
               .label(1, time * (5 / 12), curve: Curves.easeOut)
               .delayed(time * (7 / 12)),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        sounds: [Sounds.whoosh, Sounds.fill.atEnd],
       );
       glide(bandwidthUpReceived, 30);
       ref.set(up.traffic, _hardUp);
       yield* ref.waitUntil(() => up.isFull(ref));
       glide(bandwidthUpAllocation, 60, seconds: _ramp);
       glide(bandwidthUpReceived, 60, seconds: _ramp);
-      yield* ref(_focusWhileChanging(uploadTap, _ramp));
+      yield* ref(
+        _focusWhileChanging(uploadTap, _ramp, "open_upload_tap", Sounds.open),
+      );
     });
 
     yield* ref.stage("tap_closes", (ref) sync* {
@@ -291,6 +305,8 @@ class BandwidthSlide extends Slide {
           _focusWhileChanging(
             uploadTap,
             _decay,
+            "close_upload_tap",
+            Sounds.close,
           ).delayed((_upHold * 1000).round().ms),
         ),
       );
@@ -303,7 +319,14 @@ class BandwidthSlide extends Slide {
         curve: Curves.linear,
       );
       yield SequencePerformerFactory(
-        performers: ref(_focusWhileChanging(bandwidthDownTap, _decay)),
+        performers: ref(
+          _focusWhileChanging(
+            bandwidthDownTap,
+            _decay,
+            "close_tap",
+            Sounds.close,
+          ),
+        ),
       );
       // Marker 1 of the one second chart is the climb this scene explains; it
       // ticks off once the upload tap has closed again.
@@ -312,7 +335,7 @@ class BandwidthSlide extends Slide {
         "check_climb",
         600.ms,
         (time) => cornerChartChecks[0](1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.rise],
+        sounds: const [Sounds.check],
       );
     });
   }

@@ -73,7 +73,7 @@ class PriorWorkSlide extends Slide {
           ].sequence(),
         ].all(),
         marks: {"draw": 9 / 39, "title": 33 / 39},
-        sounds: const [Sounds.whoosh],
+        sounds: [Sounds.whoosh, Sounds.draw.at("draw")],
       );
     });
 
@@ -135,7 +135,7 @@ class PriorWorkSlide extends Slide {
         1100.ms,
         (time) => questionSettle(1, time, curve: Curves.linear),
         wait: 900.ms,
-        sounds: const [Sounds.whoosh],
+        sounds: const [Sounds.swish],
       );
     });
     // Scene 3's world is gone after this scene, so its clocks stop.

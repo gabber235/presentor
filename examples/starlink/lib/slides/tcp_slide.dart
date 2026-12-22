@@ -96,11 +96,21 @@ class TcpSlide extends Slide {
       yield SequencePerformerFactory(
         performers: ref(
           [
-            tcpPlaneFliesOff(2000.ms),
+            Beat(
+              "plane_leaves",
+              2.seconds,
+              tcpPlaneFliesOff,
+              sounds: const [Sounds.plane],
+            ),
             reconfigTap
                 .owner(0, 500.ms, curve: Curves.easeInOut)
                 .delayed(250.ms),
-            questionTcp(1, 600.ms, curve: Curves.linear).delayed(600.ms),
+            Beat(
+              "question",
+              600.ms,
+              (time) => questionTcp(1, time, curve: Curves.linear),
+              sounds: const [Sounds.pop],
+            ).delayed(600.ms),
             tcpZoomed(1100.ms).delayed(1000.ms),
           ].all(),
         ),
@@ -149,6 +159,7 @@ class TcpSlide extends Slide {
       // The AQM drops the front packet every round; the sender does not
       // react yet, so the story takes one thing at a time.
       ref.set(queue.traffic, _pushing(cubicFlow, pressure: 1, dropEvery: 1));
+      yield queue.cueDrops(ref, times: 4);
       yield* ref.beat(
         "clear_highlights",
         700.ms,
@@ -219,6 +230,7 @@ class TcpSlide extends Slide {
       // Once the rail is full again, it sweeps on to the next
       // reconfiguration, which snaps the tap back to narrow mid loop, and
       // keeps ticking from there.
+      yield cueReconfigurations(ref, times: 1, sound: Sounds.close);
       final rest = now();
       final since =
           rest - ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(rest));
@@ -228,7 +240,7 @@ class TcpSlide extends Slide {
         "show_clock",
         900.ms,
         (time) => reconfigClock.fadeIn(duration: time, curve: Curves.easeInOut),
-        sounds: const [Sounds.whoosh],
+        sounds: const [Sounds.swish],
       );
       // From rest the clock picks up to its crawl in 600 ms.
       yield* reconfigClockTo(
@@ -268,6 +280,7 @@ class TcpSlide extends Slide {
       // queue full; its dial only breathes as it probes, and when the AQM
       // drops a packet it sends on as before.
       ref.set(queue.traffic, _pushing(bbrFlow, dropEvery: 3));
+      yield queue.cueDrops(ref, times: 2);
       yield* ref.beat(
         "handover",
         1700.ms,
@@ -309,6 +322,7 @@ class TcpSlide extends Slide {
         "draw_rates",
         2600.ms,
         (time) => tcpDraw(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
     });
 
@@ -352,7 +366,7 @@ class TcpSlide extends Slide {
           ).delayed(time * .64),
         ].all(),
         marks: {"lesson": .2, "check": .64},
-        sounds: [Sounds.impact.at("lesson"), Sounds.rise.at("check")],
+        sounds: [Sounds.impact.at("lesson"), Sounds.check.at("check")],
       );
       yield* ref.waitFor(2200.ms);
       yield* ref.beat("ink", 1100.ms, tcpLessonInk.play);

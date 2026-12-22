@@ -108,7 +108,7 @@ class BackOnThePlaneSlide extends Slide {
               .delayed(time * (23 / 32)),
         ].all(),
         marks: {"plane": .25, "seats": 23 / 32},
-        sounds: [Sounds.whoosh.at("plane")],
+        sounds: [Sounds.plane.at("plane"), Sounds.connect.at("seats")],
       );
     });
 
@@ -135,7 +135,7 @@ class BackOnThePlaneSlide extends Slide {
           ),
           reconfigFlashSpan(0.25, time * (10 / 9), curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.pop],
+        sounds: const [Sounds.call],
       );
       // From rest the clock picks up to its pace in 1200 ms.
       final pace = _lingering.paceAt(now());
@@ -144,6 +144,7 @@ class BackOnThePlaneSlide extends Slide {
         Gliding(now() + pace * 1.2 / 2, 1200.ms, curve: const Hermite(0, 2)),
       );
       ref.set(reconfigCourse, _lingering);
+      yield cueReconfigurations(ref, times: 2, sound: Sounds.glitch);
     });
 
     yield* ref.stage("thanks", (ref) sync* {
@@ -175,14 +176,14 @@ class BackOnThePlaneSlide extends Slide {
             "pullback",
             3200.ms,
             closingPullBack,
-            sounds: const [Sounds.whoosh],
+            sounds: const [Sounds.swell],
           ),
           closingConstellationIn(1800.ms).delayed(1600.ms),
           Beat(
             "beam",
             600.ms,
             (duration) => closingBeam(1, duration, curve: Curves.easeOut),
-            sounds: const [Sounds.click],
+            sounds: const [Sounds.connect],
           ).delayed(3300.ms),
           closingThanks
               .slideIn(

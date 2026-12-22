@@ -94,7 +94,7 @@ class FlightSlide extends Slide {
         "uplink",
         600.ms,
         (time) => flightUplink(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.click],
+        sounds: const [Sounds.connect],
       );
     });
 
@@ -108,7 +108,7 @@ class FlightSlide extends Slide {
         "downlink",
         700.ms,
         (time) => flightDownlink(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.click],
+        sounds: const [Sounds.connect],
       );
       yield* ref.beat(
         "internet",
@@ -157,6 +157,7 @@ class FlightSlide extends Slide {
         "focus",
         800.ms,
         (time) => flightFocus(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.click],
       );
       // The house's whole path to the Internet stays lit while the rest
       // fades. The view keeps drifting towards the house, so the click lands right

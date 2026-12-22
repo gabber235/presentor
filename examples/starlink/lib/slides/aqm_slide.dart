@@ -195,7 +195,7 @@ class AqmSlide extends Slide {
               "whole_queue",
               1800.ms,
               _whole.call,
-              sounds: const [Sounds.whoosh],
+              sounds: [Sounds.whoosh, Sounds.fill.atEnd],
             ),
           ].sequence().delayed(500.ms),
         ].all(),
@@ -227,6 +227,7 @@ class AqmSlide extends Slide {
         "project_growth",
         2600.ms,
         (time) => aqmGhost(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
     });
 
@@ -237,6 +238,7 @@ class AqmSlide extends Slide {
       );
 
       ref.set(up.traffic, _managedUp);
+      yield up.cueDrops(ref, times: 3);
       yield* ref.beat(
         "half_full",
         2600.ms,
@@ -269,10 +271,12 @@ class AqmSlide extends Slide {
         ].all(),
         sounds: const [Sounds.whoosh],
       );
+      yield up.cueDrops(ref, times: 3);
       yield* ref.beat(
         "upload_curve",
         1100.ms,
         (time) => aqmUpCurve(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
       yield* ref.beat(
         "upload_dot",
@@ -338,6 +342,7 @@ class AqmSlide extends Slide {
         "download_curve",
         1100.ms,
         (time) => aqmDownCurve(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
       yield* ref.beat(
         "download_dot",
@@ -360,6 +365,7 @@ class AqmSlide extends Slide {
 
       // The drops go on while the note recalls the narrow tap, and die down
       // as the taps open.
+      yield down.cueDrops(ref, times: 3);
       yield* ref.waitFor(4500.ms);
       ref
         ..set(up.traffic, _carried)
@@ -373,14 +379,14 @@ class AqmSlide extends Slide {
           uploadTap.rate(60, time, curve: Curves.easeInOut),
           farDownTap.rate(340, time, curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        sounds: const [Sounds.open],
       );
       // Marker 2 of the one second chart is the spike this scene explains.
       yield* ref.beat(
         "check_spike",
         600.ms,
         (time) => cornerChartChecks[1](1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.rise],
+        sounds: const [Sounds.check],
       );
     });
   }

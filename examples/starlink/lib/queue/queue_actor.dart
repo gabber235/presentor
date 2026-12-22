@@ -24,6 +24,7 @@ import "package:starlink/queue/queue_state.dart";
 import "package:starlink/queue/queue_view.dart";
 import "package:starlink/queue/sky_stage.dart";
 import "package:starlink/queue/tap.dart";
+import "package:starlink/sounds.dart";
 
 /// What arrives at a queue and how its link sends, as a value a scene
 /// names. A [QueueActor] plays it round after round.
@@ -647,6 +648,65 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// the latest of those drops has played out.
   bool hasDropped(AnimationRef ref, int packets) =>
       ref.read(stage.queue).dropped >= packets && !ref.read(moving);
+
+  /// Cues the next [times] packets the queue drops while it keeps the
+  /// traffic it has now, for their sounds: each a beat `drops/fall` in the
+  /// scope of [ref], [after] the packet comes off the line. Yield it next to
+  /// the scene; it moves nothing.
+  LoopPerformerFactory cueDrops(
+    AnimationRef ref, {
+    required int times,
+    Duration after = Duration.zero,
+  }) {
+    int dropped(AnimationRef ref) => ref.read(stage.queue).dropped;
+    return _cue(
+      ref,
+      "drops",
+      "fall",
+      Sounds.drop,
+      times: times,
+      after: after,
+      count: dropped,
+    );
+  }
+
+  /// Cues the next [times] packets that skip ahead to the front while the
+  /// queue keeps the traffic it has now, for their sounds: each a beat
+  /// `hops/hop` in the scope of [ref]. Yield it next to the scene; it moves
+  /// nothing.
+  LoopPerformerFactory cueHops(AnimationRef ref, {required int times}) => _cue(
+    ref,
+    "hops",
+    "hop",
+    Sounds.swish,
+    times: times,
+    count: (ref) => switch (ref.read(stage.queue).packets) {
+      [final front, final next, ...] when front.id > next.id => front.id,
+      _ => 0,
+    },
+  );
+
+  LoopPerformerFactory _cue(
+    AnimationRef ref,
+    String name,
+    String beat,
+    SoundKind sound, {
+    required int times,
+    required int Function(AnimationRef ref) count,
+    Duration after = Duration.zero,
+  }) {
+    final playing = ref.read(traffic);
+    var before = count(ref);
+    return ref.loopScript(name, (ref) sync* {
+      yield* ref.waitUntil(
+        () => count(ref) > before || ref.read(traffic) != playing,
+      );
+      if (ref.read(traffic) != playing) return;
+      yield* ref.waitFor(after);
+      yield* ref.beat(beat, 300.ms, Choreographer.wait, sounds: [sound]);
+      before = count(ref);
+    }, times: times);
+  }
 
   /// Whether at least [packets] have arrived since its first, and the
   /// latest of them has landed or been turned away.
