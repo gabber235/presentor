@@ -1399,11 +1399,3 @@ class StudioTarget {
 
 /// The short name of a stage or beat in the editor.
 String studioName(String key) => key.split("/").last.replaceAll("_", " ");
-
-/// A readable clip title that keeps the source name intact for search and export.
-String audioTitle(String name) {
-  if (!name.contains("_")) return name;
-  final words = name.replaceAll(RegExp("[_ ]+"), " ").trim();
-  if (words.isEmpty) return name;
-  return words.replaceFirstMapped(RegExp("^[a-z]"), (m) => m[0]!.toUpperCase());
-}

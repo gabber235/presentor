@@ -235,10 +235,12 @@ class Freesound {
 
 /// How the Freesound search lets a result be heard: [play] starts the
 /// audio file at a path for a length and returns once it sounds, [stop]
-/// ends it and lets go of the file.
+/// ends it and lets go of the file, and [peaks] reads how loud a number of
+/// equal parts of it are, from 0 to 1, or null when it cannot.
 typedef FreesoundPlayer = ({
   Future<void> Function(String path, Duration length) play,
   Future<void> Function() stop,
+  Future<List<double>?> Function(String path, int count) peaks,
 });
 
 /// The most of a result the Freesound search plays.
@@ -292,6 +294,7 @@ class FreesoundFinder extends ChangeNotifier {
   ({int id, String path})? _temp;
   int? _listening;
   int? _heard;
+  List<double>? _peaks;
   bool _sounding = false;
   Timer? _end;
 
@@ -330,6 +333,10 @@ class FreesoundFinder extends ChangeNotifier {
 
   /// The id of the result that sounds, once its preview is there.
   int? get heard => _heard;
+
+  /// How loud the parts of the result asked to be heard are, from 0 to 1,
+  /// or null until its preview is there.
+  List<double>? get peaks => _peaks;
 
   /// Whether a search, an add or a key change is going.
   bool get busy => _searching || _adding != null || _savingKey;
@@ -432,6 +439,7 @@ class FreesoundFinder extends ChangeNotifier {
     _changed(() {
       _listening = stops ? null : hit.id;
       _heard = null;
+      _peaks = null;
       _problem = null;
     });
     unawaited(
@@ -444,6 +452,7 @@ class FreesoundFinder extends ChangeNotifier {
           final length = hit.length < freesoundListen
               ? hit.length
               : freesoundListen;
+          unawaited(_readPeaks(player, path, turn));
           _sounding = true;
           await player.play(path, length);
           if (turn != _turn) return;
@@ -465,6 +474,11 @@ class FreesoundFinder extends ChangeNotifier {
         }
       }),
     );
+  }
+
+  Future<void> _readPeaks(FreesoundPlayer player, String path, int turn) async {
+    final peaks = await player.peaks(path, 96).onError<Object>((_, _) => null);
+    if (turn == _turn) _changed(() => _peaks = peaks);
   }
 
   /// Stops the result that is heard.

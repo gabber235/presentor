@@ -299,8 +299,7 @@ class _StudioScreenState extends State<StudioScreen>
       child: ColoredBox(
         key: const ValueKey("studio"),
         color: const Color(0xFF101217),
-        child: DefaultTextStyle(
-          style: 14.0.chrome(),
+        child: _StudioTooltips(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -942,4 +941,29 @@ extension on StudioClip {
     TalkSound(:final sound) => sound,
     _ => null,
   };
+}
+
+/// The studio's text and tooltips in its own look, instead of the deck's.
+class _StudioTooltips extends StatelessWidget {
+  const _StudioTooltips({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DefaultTextStyle(
+    style: 14.0.chrome(),
+    child: TooltipTheme(
+      data: TooltipThemeData(
+        waitDuration: 600.ms,
+        verticalOffset: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFF353945),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        textStyle: 12.0.chrome(),
+      ),
+      child: child,
+    ),
+  );
 }

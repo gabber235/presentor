@@ -11,6 +11,7 @@ import "package:presentor_launcher/src/studio/media_store_none.dart"
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
+import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
@@ -75,19 +76,10 @@ extension BrowserTrack on ClipTrack {
   };
 }
 
-/// How the browser writes the length of a sound.
-extension BrowserLength on Duration {
-  /// This length in the shortest unit that reads: `200ms`, `1.5s`, `1:05`.
-  String get browserLabel {
-    if (this < 1.seconds) return "${inMilliseconds}ms";
-    if (this < 1.minutes) {
-      final tenths = (inMilliseconds / 100).round();
-      return tenths % 10 == 0 ? "${tenths ~/ 10}s" : "${tenths / 10}s";
-    }
-    final seconds = inSeconds % 60;
-    return "$inMinutes:${seconds.toString().padLeft(2, "0")}";
-  }
-}
+OutlineInputBorder _fieldEdge(Color color) => OutlineInputBorder(
+  borderRadius: BorderRadius.circular(8),
+  borderSide: BorderSide(color: color),
+);
 
 enum _Source {
   talk("Talk"),
@@ -234,6 +226,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
             return preview(path, length);
           },
           stop: session.audio.stop,
+          peaks: session.filePeaks ?? (_, _) async => null,
         ),
       },
     )..addListener(_redraw);
@@ -449,10 +442,9 @@ class _StudioBrowserState extends State<StudioBrowser> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _chosenRow.currentContext;
       if (row == null) return;
-      Scrollable.ensureVisible(
-        _sourceEditor.currentContext ?? row,
-        alignmentPolicy: .keepVisibleAtEnd,
-      );
+      for (final shown in [row, ?_sourceEditor.currentContext]) {
+        Scrollable.ensureVisible(shown, alignmentPolicy: .keepVisibleAtEnd);
+      }
       Scrollable.ensureVisible(row, alignmentPolicy: .keepVisibleAtStart);
     });
   }
@@ -603,7 +595,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
               child: _MenuLine(
                 icon: track.icon,
                 color: track.tint,
-                label: "Add to ${track.label} at playhead",
+                label: "Insert in ${track.label} at playhead",
               ),
             ),
       ],
@@ -617,7 +609,27 @@ class _StudioBrowserState extends State<StudioBrowser> {
   @override
   Widget build(BuildContext context) => _tree ??= _draw();
 
-  Widget _draw() {
+  /// Below this height the source editor stands in the list under its sound,
+  /// as the list would have no room above it.
+  static const _roomy = 420.0;
+
+  Widget _draw() => Material(
+    key: const ValueKey("browser"),
+    color: _panel,
+    child: LayoutBuilder(
+      builder: (context, size) => _body(docked: size.maxHeight >= _roomy),
+    ),
+  );
+
+  Widget _editorOf(StudioSound sound) => _SourceEditor(
+    key: _sourceEditor,
+    studio: _studio,
+    sound: sound,
+    onChanged: _redraw,
+    onFocus: _listFocus.requestFocus,
+  );
+
+  Widget _body({required bool docked}) {
     final groups = _groups;
     final chosen = _chosenOf(groups);
     final searching = _search.isNotEmpty;
@@ -625,185 +637,199 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final offersFreesound =
         finder != null &&
         (searching || (_source == _Source.library && groups.isEmpty));
-    return Material(
-      key: const ValueKey("browser"),
-      color: _panel,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                for (final source in _Source.values)
-                  Expanded(
-                    child: _Tab(
-                      key: ValueKey("browser:tab:${source.name}"),
-                      label: source.label,
-                      on: !searching && source == _source,
-                      onTap: () {
-                        _query.clear();
-                        _redraw(() => _source = source);
-                      },
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF101318),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Row(
+                      children: [
+                        for (final source in _Source.values)
+                          Expanded(
+                            child: _Tab(
+                              key: ValueKey("browser:tab:${source.name}"),
+                              label: source.label,
+                              on: source == _source,
+                              onTap: () {
+                                _query.clear();
+                                _redraw(() => _source = source);
+                              },
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                const SizedBox(width: 4),
-                Tooltip(
-                  message: "Open Media",
-                  child: _IconAction(
-                    key: const ValueKey("browser:media"),
-                    icon: Icons.grid_view_rounded,
-                    color: _soft,
-                    size: 18,
-                    onTap: _media,
-                  ),
                 ),
-                Tooltip(
+              ),
+              const SizedBox(width: 8),
+              if (_source == _Source.talk) ...[
+                _ToolButton(
+                  key: const ValueKey("browser:import"),
                   message: "Import audio into the talk",
-                  child: _IconAction(
-                    key: const ValueKey("browser:import"),
-                    icon: Icons.folder_open_rounded,
-                    color: _iris,
-                    size: 19,
-                    onTap: () => widget.onImport(),
-                  ),
+                  icon: Icons.folder_open_rounded,
+                  onTap: () => widget.onImport(),
                 ),
+                const SizedBox(width: 6),
               ],
-            ),
-            const SizedBox(height: 8),
-            Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onKeyEvent: _onSearchKey,
-              child: TextField(
-                key: const ValueKey("browser:search"),
-                controller: _query,
-                focusNode: _searchFocus,
-                style: 12.0.chrome(),
-                cursorColor: _iris,
-                onEditingComplete: () {},
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: const Color(0xFF101318),
-                  hintText: "Search audio",
-                  suffixIconConstraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  suffixIcon: searching
-                      ? Tooltip(
-                          message: "Clear search",
-                          child: _IconAction(
-                            icon: Icons.close_rounded,
-                            color: _soft,
-                            size: 15,
-                            onTap: _query.clear,
-                          ),
-                        )
-                      : null,
-                  hintStyle: 12.0.chrome(color: _soft),
-                  prefixIcon: const Icon(
-                    Icons.search_rounded,
-                    size: 16,
-                    color: _soft,
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 30,
-                    minHeight: 30,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 8,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(5),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: Focus(
-                focusNode: _listFocus,
-                onKeyEvent: _onListKey,
-                child: groups.isEmpty && !offersFreesound
-                    ? _Empty(
-                        message: searching
-                            ? "No matches"
-                            : switch (_source) {
-                                _Source.talk => "Drop audio here",
-                                _Source.library => "No shared sounds yet",
-                              },
-                        onImport: searching || _source == _Source.library
-                            ? null
-                            : () => widget.onImport(),
-                      )
-                    : SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final (index, group)
-                                in groups
-                                    .where((group) => group.title != _results)
-                                    .indexed)
-                              _GroupView(
-                                key: ValueKey("browser:group:${group.id}"),
-                                title: searching
-                                    ? "${group.source.label} · ${group.title}"
-                                    : group.title,
-                                track: group.track,
-                                count: group.sounds.length,
-                                open: _open(group),
-                                first: index == 0,
-                                onToggle: searching
-                                    ? null
-                                    : () => _redraw(() {
-                                        if (!_folded.remove(group.id)) {
-                                          _folded.add(group.id);
-                                        }
-                                      }),
-                                children: [
-                                  for (final sound in group.sounds)
-                                    _row((group: group, sound: sound)),
-                                ],
-                              ),
-                            if (offersFreesound)
-                              FreesoundResults(
-                                finder: finder,
-                                query: _query.text.trim(),
-                                onSearch: _searchFreesound,
-                                onAdd: _add,
-                                added: (hit) => switch (_soundOf(hit)) {
-                                  null => null,
-                                  final sound => _row((
-                                    group: _addedGroup([sound]),
-                                    sound: sound,
-                                  )),
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-              ),
-            ),
-            if (chosen != null && !_editingSource) ...[
-              const SizedBox(height: 8),
-              _InsertBar(
-                track: _trackOf(chosen),
-                onInsert: () => _insert(chosen, _trackOf(chosen)),
-                onTrack: (track) => _redraw(() => _track = track),
+              _ToolButton(
+                key: const ValueKey("browser:media"),
+                message: "Open Media",
+                icon: Icons.open_in_full_rounded,
+                onTap: _media,
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _onSearchKey,
+            child: TextField(
+              key: const ValueKey("browser:search"),
+              controller: _query,
+              focusNode: _searchFocus,
+              style: 13.0.chrome(),
+              cursorColor: _iris,
+              onEditingComplete: () {},
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: const Color(0xFF101318),
+                hintText: _source == _Source.library && finder != null
+                    ? "Search sounds"
+                    : "Search audio",
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 34,
+                  minHeight: 36,
+                ),
+                suffixIcon: searching
+                    ? Tooltip(
+                        message: "Clear search",
+                        child: _IconAction(
+                          icon: Icons.close_rounded,
+                          color: _soft,
+                          size: 15,
+                          onTap: _query.clear,
+                        ),
+                      )
+                    : null,
+                hintStyle: 13.0.chrome(color: _soft),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: _soft,
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 36,
+                  minHeight: 36,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 10,
+                ),
+                border: _fieldEdge(_line),
+                enabledBorder: _fieldEdge(_line),
+                focusedBorder: _fieldEdge(_iris),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Focus(
+              focusNode: _listFocus,
+              onKeyEvent: _onListKey,
+              child: groups.isEmpty && !offersFreesound
+                  ? _Empty(
+                      message: searching
+                          ? "No matches"
+                          : switch (_source) {
+                              _Source.talk => "Drop audio here",
+                              _Source.library => "No shared sounds yet",
+                            },
+                      onImport: searching || _source == _Source.library
+                          ? null
+                          : () => widget.onImport(),
+                    )
+                  : _Fading(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (index, group)
+                              in groups
+                                  .where((group) => group.title != _results)
+                                  .indexed)
+                            _GroupView(
+                              key: ValueKey("browser:group:${group.id}"),
+                              title: searching
+                                  ? "${group.source.label}: ${group.title}"
+                                  : group.title,
+                              track: group.track,
+                              count: group.sounds.length,
+                              open: _open(group),
+                              first: index == 0,
+                              onToggle: searching
+                                  ? null
+                                  : () => _redraw(() {
+                                      if (!_folded.remove(group.id)) {
+                                        _folded.add(group.id);
+                                      }
+                                    }),
+                              children: [
+                                for (final sound in group.sounds)
+                                  _row((
+                                    group: group,
+                                    sound: sound,
+                                  ), docked: docked),
+                              ],
+                            ),
+                          if (offersFreesound)
+                            FreesoundResults(
+                              finder: finder,
+                              query: _query.text.trim(),
+                              onSearch: _searchFreesound,
+                              onAdd: _add,
+                              added: (hit) => switch (_soundOf(hit)) {
+                                null => null,
+                                final sound => _row((
+                                  group: _addedGroup([sound]),
+                                  sound: sound,
+                                ), docked: docked),
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+          if (chosen != null && !_editingSource) ...[
+            const SizedBox(height: 10),
+            if (docked && chosen.sound.length >= 1.ms) ...[
+              _editorOf(chosen.sound),
+              const SizedBox(height: 8),
+            ],
+            _InsertBar(
+              track: _trackOf(chosen),
+              onInsert: () => _insert(chosen, _trackOf(chosen)),
+              onTrack: (track) => _redraw(() => _track = track),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _row(_Entry entry) {
+  Widget _row(_Entry entry, {required bool docked}) {
     final sound = entry.sound;
     final chosen = _editingSource
         ? entry.sound.hash == _studio.waveform?.sound.hash
@@ -817,25 +843,24 @@ class _StudioBrowserState extends State<StudioBrowser> {
       chosen: chosen,
       focused: _listFocus.hasFocus,
       playedOn: _playedOn[sound.hash],
+      showsTrack: entry.group.source == _Source.library,
       auditioning: _auditioning == sound.hash,
       onChoose: () => _choose(entry),
       onDragStarted: () => _mark(entry),
       onDropped: _toStudio,
       onAudition: () => _studio.audition(sound),
       onMenu: (at) => _menu(entry, at),
+      added: entry.group.title == _results,
     );
+    if (docked || !chosen || _editingSource || sound.length < 1.ms) return row;
     return Column(
-      key: ValueKey(entry.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        if (chosen && !_editingSource && sound.length >= 1.ms)
-          _SourceEditor(
-            key: _sourceEditor,
-            studio: _studio,
-            sound: sound,
-            onChanged: _redraw,
-            onFocus: _listFocus.requestFocus,
-          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: _editorOf(sound),
+        ),
       ],
     );
   }
@@ -854,42 +879,30 @@ class _Tab extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: on,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(5),
-        child: Tooltip(
-          message: label == "Talk"
-              ? "Files imported or recorded for this talk"
-              : "Sounds every talk in this folder shares",
-          child: InkWell(
-            borderRadius: BorderRadius.circular(5),
-            canRequestFocus: false,
-            onTap: onTap,
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: on ? _iris : _line, width: 2),
-                ),
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 7),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: 14.0.chrome(
-                  weight: 600,
-                  color: on ? ChromeColors.text : _soft,
-                ),
-              ),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    child: Material(
+      color: on ? const Color(0xFF323543) : Colors.transparent,
+      borderRadius: BorderRadius.circular(7),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        canRequestFocus: false,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: 13.0.chrome(
+              weight: 600,
+              color: on ? ChromeColors.text : _soft,
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _IconAction extends StatelessWidget {
@@ -898,7 +911,6 @@ class _IconAction extends StatelessWidget {
     required this.color,
     required this.onTap,
     required this.size,
-    super.key,
   });
 
   final IconData icon;
@@ -924,6 +936,75 @@ class _IconAction extends StatelessWidget {
   }
 }
 
+/// A list that scrolls and fades out at its bottom edge.
+class _Fading extends StatelessWidget {
+  const _Fading({required this.child});
+
+  final Widget child;
+
+  static const _height = 18.0;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: _height),
+        child: child,
+      ),
+      const Align(
+        alignment: Alignment.bottomCenter,
+        child: IgnorePointer(
+          child: SizedBox(
+            height: _height,
+            width: double.infinity,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00191C23), _panel],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _ToolButton extends StatelessWidget {
+  const _ToolButton({
+    required this.message,
+    required this.icon,
+    required this.onTap,
+    super.key,
+  });
+
+  final String message;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: message,
+    child: Material(
+      color: _button,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        canRequestFocus: false,
+        onTap: onTap,
+        child: SizedBox.square(
+          dimension: 36,
+          child: Icon(icon, size: 17, color: ChromeColors.text),
+        ),
+      ),
+    ),
+  );
+}
+
 class _GroupView extends StatelessWidget {
   const _GroupView({
     required this.title,
@@ -947,7 +1028,7 @@ class _GroupView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 3),
+      padding: EdgeInsets.only(top: first ? 0 : 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -959,7 +1040,7 @@ class _GroupView extends StatelessWidget {
               canRequestFocus: false,
               onTap: onToggle,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Row(
                   children: [
                     AnimatedRotation(
@@ -1022,8 +1103,17 @@ class _SoundRow extends StatelessWidget {
     required this.onMenu,
     required this.rowKey,
     required this.markedLength,
+    required this.added,
+    required this.showsTrack,
     super.key,
   });
+
+  /// Whether it stands among search results it was added from.
+  final bool added;
+
+  /// Whether it marks the track it plays on, which its group already says
+  /// in the talk.
+  final bool showsTrack;
 
   final StudioSound sound;
   final bool chosen;
@@ -1058,86 +1148,41 @@ class _SoundRow extends StatelessWidget {
         label: "${sound.name}, ${sound.length.browserLabel}",
         child: GestureDetector(
           onSecondaryTapUp: (details) => onMenu(details.globalPosition),
-          child: Material(
-            color: auditioning
-                ? (track?.tint ?? _iris).withValues(alpha: .15)
-                : chosen
-                ? _chosen
-                : Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-              side: chosen && focused
-                  ? const BorderSide(color: _iris)
-                  : BorderSide.none,
-            ),
-            child: InkWell(
-              customBorder: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(4),
-              ),
-              canRequestFocus: false,
-              mouseCursor: SystemMouseCursors.grab,
-              onTap: onChoose,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(17, 2, 6, 2),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Tooltip(
-                          message: auditioning
-                              ? "Stop ${sound.name}"
-                              : "Audition ${sound.name}",
-                          waitDuration: 600.ms,
-                          child: _IconAction(
-                            key: ValueKey("browser:audition:${sound.hash}"),
-                            icon: auditioning
-                                ? Icons.stop_rounded
-                                : Icons.play_arrow_rounded,
-                            color: auditioning ? _iris : _soft,
-                            size: 15,
-                            onTap: onAudition,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            audioTitle(sound.name),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: 13.0.chrome(weight: chosen ? 600 : 450),
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          markedLength == null
-                              ? sound.length.browserLabel
-                              : studioTime(markedLength!),
-                          style: 11.0.chrome(
-                            color: markedLength == null ? _soft : _iris,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        if (track == null)
-                          const SizedBox(width: 13)
-                        else
-                          Tooltip(
-                            key: ValueKey("browser:used:${sound.hash}"),
-                            message: "On the ${track.label} track",
-                            child: Icon(
-                              Icons.check_rounded,
-                              size: 13,
-                              color: track.tint,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          child: SoundTile(
+            title: audioTitle(sound.name),
+            length: (markedLength ?? sound.length).listLabel,
+            lengthColor: markedLength == null ? const Color(0xFFC9CFDB) : _iris,
+            detail: sound.author,
+            playback: auditioning
+                ? SoundPlayback.sounding
+                : SoundPlayback.silent,
+            playKey: ValueKey("browser:audition:${sound.hash}"),
+            onPlay: onAudition,
+            onTap: onChoose,
+            selected: chosen,
+            focused: focused,
+            cursor: SystemMouseCursors.grab,
+            trailing: _mark(track),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget? _mark(ClipTrack? track) {
+    if (track != null && showsTrack && !added) {
+      return Semantics(
+        key: ValueKey("browser:used:${sound.hash}"),
+        label: "On the ${track.label} track",
+        child: Icon(track.icon, size: 16, color: track.tint),
+      );
+    }
+    if (!added) return null;
+    return Semantics(
+      label: "In Library",
+      child: const SizedBox.square(
+        dimension: 32,
+        child: Icon(Icons.check_rounded, size: 18, color: Color(0xFF7FD6A8)),
       ),
     );
   }
@@ -1296,8 +1341,8 @@ class _InsertBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: _button,
-      borderRadius: BorderRadius.circular(5),
+      color: _iris,
+      borderRadius: BorderRadius.circular(9),
       clipBehavior: Clip.antiAlias,
       child: Row(
         children: [
@@ -1307,18 +1352,20 @@ class _InsertBar extends StatelessWidget {
               canRequestFocus: false,
               onTap: onInsert,
               child: Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 11,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(track.icon, size: 14, color: track.tint),
-                    const SizedBox(width: 6),
                     Flexible(
-                      child: Text(
-                        "Add to ${track.label} at playhead",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: 12.0.chrome(color: const Color(0xFFDCD7FF)),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          "Insert at playhead",
+                          style: 13.0.chrome(weight: 600, color: _panel),
+                        ),
                       ),
                     ),
                   ],
@@ -1326,7 +1373,11 @@ class _InsertBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 1, height: 18, child: ColoredBox(color: _line)),
+          const SizedBox(
+            width: 1,
+            height: 20,
+            child: ColoredBox(color: Color(0x40191C23)),
+          ),
           PopupMenuButton<ClipTrack>(
             key: const ValueKey("browser:track"),
             tooltip: "Choose the track",
@@ -1348,9 +1399,23 @@ class _InsertBar extends StatelessWidget {
                   ),
                 ),
             ],
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 7, vertical: 8),
-              child: Icon(Icons.expand_more, size: 16, color: _soft),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    track.label,
+                    style: 13.0.chrome(weight: 600, color: _panel),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.expand_more_rounded,
+                    size: 18,
+                    color: _panel,
+                  ),
+                ],
+              ),
             ),
           ),
         ],

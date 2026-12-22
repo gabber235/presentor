@@ -3,12 +3,13 @@ import "dart:async";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
 
 const _well = Color(0xFF101318);
-const _raised = Color(0xFF2C303A);
-const _line = Color(0xFF32353F);
-const _chosen = Color(0xFF323047);
-const _soft = Color(0xFFAAB1C1);
+const _raised = Color(0xFF2A2E38);
+const _panel = Color(0xFF191C23);
+const _soft = Color(0xFFA3ABBC);
 const _iris = Color(0xFFC4B8FF);
 const _problem = Color(0xFFFFBDAE);
 
@@ -84,31 +85,28 @@ class _FreesoundResultsState extends State<FreesoundResults> {
 
   Widget _title() => Row(
     children: [
-      const Icon(Icons.travel_explore_rounded, size: 15, color: _iris),
+      const Icon(Icons.public_rounded, size: 15, color: _iris),
       const SizedBox(width: 6),
-      Expanded(
-        child: Tooltip(
-          key: const ValueKey("freesound:about"),
-          message:
-              "A search sends your words and API key to freesound.org, whose "
-              "API is for non-commercial use. Results are CC0 and are added "
-              "as MP3 previews.",
-          child: Text("Freesound", style: 12.0.chrome(weight: 600)),
-        ),
-      ),
+      Expanded(child: Text("Freesound", style: 12.0.chrome(weight: 600))),
       if (_finder.storesKey && _finder.keyed)
-        IconButton(
-          key: const ValueKey("freesound:key:edit"),
-          tooltip: _finder.usesSavedKey
-              ? "Change the API key saved on this device"
-              : "API key ready from your environment",
-          style: _iconLook(),
-          iconSize: 14,
-          color: _soft,
-          onPressed: _finder.busy
-              ? null
-              : () => setState(() => _editing = !_editing),
-          icon: const Icon(Icons.key_rounded),
+        Semantics(
+          button: true,
+          label: "Freesound API key",
+          child: InkWell(
+            key: const ValueKey("freesound:key:edit"),
+            borderRadius: BorderRadius.circular(8),
+            canRequestFocus: false,
+            onTap: _finder.busy
+                ? null
+                : () => setState(() => _editing = !_editing),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              child: Text(
+                _editing ? "Close" : "API key",
+                style: 12.0.chrome(color: _soft),
+              ),
+            ),
+          ),
         ),
     ],
   );
@@ -116,14 +114,17 @@ class _FreesoundResultsState extends State<FreesoundResults> {
   Widget _keyEditor() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (!_finder.keyed)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: SelectableText(
-            "Get a free key at freesound.org/apiv2/apply",
-            style: 12.0.chrome(color: _soft, height: 1.4),
-          ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: SelectableText(
+          _finder.keyed
+              ? "Searches are sent to freesound.org with this key, for "
+                    "non-commercial use."
+              : "Get a free key at freesound.org/apiv2/apply",
+          key: const ValueKey("freesound:about"),
+          style: 12.0.chrome(color: _soft, height: 1.4),
         ),
+      ),
       if (_finder.storesKey) ...[
         TextField(
           key: const ValueKey("freesound:key"),
@@ -134,7 +135,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
           enableSuggestions: false,
           enableIMEPersonalizedLearning: false,
           autofillHints: null,
-          style: 12.0.chrome(),
+          style: 13.0.chrome(),
           cursorColor: _iris,
           onSubmitted: (_) => _saveKey(),
           decoration: InputDecoration(
@@ -142,21 +143,21 @@ class _FreesoundResultsState extends State<FreesoundResults> {
             filled: true,
             fillColor: _well,
             hintText: "Freesound API key",
-            hintStyle: 12.0.chrome(color: _soft),
+            hintStyle: 13.0.chrome(color: _soft),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 10,
-              vertical: 10,
+              vertical: 12,
             ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide.none,
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
-          spacing: 6,
+          spacing: 8,
           children: [
             if (_finder.usesSavedKey)
               _Chip(
@@ -184,16 +185,31 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     ),
   );
 
-  Widget _starts() => Wrap(
-    spacing: 6,
-    runSpacing: 6,
-    children: [
-      for (final words in _ideas)
-        _Chip(
-          label: words,
-          onTap: _finder.busy ? null : () => widget.onSearch(words),
+  Widget _starts() => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text("Find your first sound", style: 15.0.chrome(weight: 600)),
+        const SizedBox(height: 4),
+        Text(
+          "Search, listen and save. Saved sounds stay here for every talk.",
+          style: 12.0.chrome(weight: 450, color: _soft, height: 1.45),
         ),
-    ],
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final words in _ideas)
+              _Chip(
+                label: words,
+                onTap: _finder.busy ? null : () => widget.onSearch(words),
+              ),
+          ],
+        ),
+      ],
+    ),
   );
 
   List<Widget> _found() {
@@ -202,7 +218,8 @@ class _FreesoundResultsState extends State<FreesoundResults> {
       return [
         _Chip(
           key: const ValueKey("freesound:search"),
-          label: "Search for “${widget.query}”",
+          label: "Search “${widget.query}”",
+          icon: Icons.search_rounded,
           strong: true,
           onTap: _finder.busy ? null : () => widget.onSearch(widget.query),
         ),
@@ -210,16 +227,16 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     }
     if (_finder.searching) {
       return const [
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Center(child: _Spinner()),
-        ),
+        _Skeleton(120),
+        _Skeleton(90),
+        _Skeleton(140),
+        _Skeleton(104),
       ];
     }
     return [
       if (_finder.problem case final problem?) _said(problem, _problem),
       if (_finder.hits.isEmpty && _finder.problem == null)
-        _said("Nothing found", _soft),
+        _said("Nothing found. Try fewer words.", _soft),
       for (final hit in _finder.hits)
         widget.added(hit) ??
             _HitRow(
@@ -236,11 +253,14 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     listenable: _finder,
     builder: (context, _) => Padding(
       key: const ValueKey("browser:freesound"),
-      padding: const EdgeInsets.fromLTRB(3, 8, 0, 4),
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(height: 26, child: _title()),
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: SizedBox(height: 32, child: _title()),
+          ),
           const SizedBox(height: 4),
           if (!_finder.keyed && _finder.readingKey)
             const Center(child: _Spinner())
@@ -253,15 +273,6 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     ),
   );
 }
-
-ButtonStyle _iconLook({Color? fill}) => IconButton.styleFrom(
-  fixedSize: const Size.square(26),
-  minimumSize: const Size.square(26),
-  padding: EdgeInsets.zero,
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  backgroundColor: fill,
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-);
 
 class _Spinner extends StatelessWidget {
   const _Spinner();
@@ -278,35 +289,45 @@ class _Chip extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.strong = false,
+    this.icon,
     super.key,
   });
 
   final String label;
   final VoidCallback? onTap;
   final bool strong;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) => Material(
-    color: strong ? _chosen : _raised,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(6),
-      side: strong ? const BorderSide(color: _line) : BorderSide.none,
-    ),
+    color: strong ? _iris : _raised,
+    borderRadius: BorderRadius.circular(8),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       canRequestFocus: false,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: 12.0.chrome(
-            weight: 600,
-            color: strong ? _iris : ChromeColors.text,
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon case final icon?) ...[
+              Icon(icon, size: 16, color: strong ? _panel : _iris),
+              const SizedBox(width: 7),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: 13.0.chrome(
+                  weight: 600,
+                  color: strong ? _panel : ChromeColors.text,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ),
@@ -328,57 +349,114 @@ class _HitRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = finder.listening == hit.id;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: on ? _chosen : Colors.transparent,
-        borderRadius: BorderRadius.circular(5),
+    final sounding = finder.heard == hit.id;
+    final listen = finder.player == null || finder.busy
+        ? null
+        : () => finder.listen(hit);
+    final plays = hit.length < freesoundListen ? hit.length : freesoundListen;
+    return SoundTile(
+      title: audioTitle(hit.name),
+      length: hit.length.listLabel,
+      detail: hit.author,
+      playback: switch ((on, sounding)) {
+        (false, _) => SoundPlayback.silent,
+        (true, false) => SoundPlayback.loading,
+        (true, true) => SoundPlayback.sounding,
+      },
+      playKey: finder.player == null
+          ? null
+          : ValueKey("freesound:play:${hit.id}"),
+      onPlay: listen,
+      onTap: listen,
+      trailing: _SaveButton(
+        key: ValueKey("freesound:add:${hit.id}"),
+        title: hit.name,
+        adding: finder.adding == hit.id,
+        onTap: finder.busy ? null : onAdd,
       ),
-      child: Row(
-        children: [
-          if (finder.player != null)
-            IconButton(
-              key: ValueKey("freesound:play:${hit.id}"),
-              tooltip: on ? "Stop" : "Listen",
-              style: _iconLook(),
-              iconSize: 17,
-              color: on ? _iris : _soft,
-              onPressed: finder.busy ? null : () => finder.listen(hit),
-              icon: on && finder.heard != hit.id
-                  ? const _Spinner()
-                  : Icon(on ? Icons.stop_rounded : Icons.play_arrow_rounded),
-            ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Tooltip(
-              message: "${hit.name} by ${hit.author}",
-              waitDuration: 600.ms,
-              child: Text(
-                hit.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: 13.0.chrome(weight: 450),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            "${(hit.length.inMilliseconds / 1000).toStringAsFixed(1)}s",
-            style: 11.0.chrome(color: _soft),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            key: ValueKey("freesound:add:${hit.id}"),
-            tooltip: "Add to Library",
-            style: _iconLook(),
-            iconSize: 17,
-            color: _iris,
-            onPressed: finder.busy ? null : onAdd,
-            icon: finder.adding == hit.id
-                ? const _Spinner()
-                : const Icon(Icons.add_rounded),
-          ),
-        ],
-      ),
+      wave: on
+          ? PlayingWave(
+              peaks: finder.peaks,
+              sounding: sounding,
+              plays: plays,
+              until: plays.inMicroseconds / hit.length.inMicroseconds,
+            )
+          : null,
     );
   }
+}
+
+class _SaveButton extends StatelessWidget {
+  const _SaveButton({
+    required this.title,
+    required this.adding,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final bool adding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: "Save $title to Library",
+    child: InkWell(
+      borderRadius: BorderRadius.circular(8),
+      canRequestFocus: false,
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: 32,
+        child: Center(
+          child: adding
+              ? const _Spinner()
+              : const Icon(Icons.download_rounded, size: 19, color: _iris),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Skeleton extends StatelessWidget {
+  const _Skeleton(this.width);
+
+  final double width;
+
+  static const _color = Color(0xFF252831);
+
+  static Widget _bar(double width, double height) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: _color,
+      borderRadius: BorderRadius.circular(4),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+    child: Row(
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: const BoxDecoration(
+            color: _color,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _bar(width, 11),
+            const SizedBox(height: 7),
+            _bar(width * .6, 9),
+          ],
+        ),
+      ],
+    ),
+  );
 }

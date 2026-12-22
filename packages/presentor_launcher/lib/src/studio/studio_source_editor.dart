@@ -80,20 +80,23 @@ class _SourceEditorState extends State<_SourceEditor> {
   void _begin(double x, double width) {
     widget.onFocus();
     final b = _bounds;
-    final left = (x - b.start * width / _length).abs();
-    final right = (x - b.end * width / _length).abs();
-    _edge = widget.studio.sourceRange(widget.sound) == null
-        ? null
-        : left <= 7 && left <= right
-        ? true
-        : right <= 7
-        ? false
-        : null;
+    _edge = _edgeAt(x, width);
     _anchor = switch (_edge) {
       true => b.end,
       false => b.start,
       null => _at(x, width),
     };
+  }
+
+  /// Whether [x] is on the handle of the start (true) or the end (false), or
+  /// null for neither.
+  bool? _edgeAt(double x, double width) {
+    final b = _bounds;
+    final left = x - b.start * width / _length;
+    final right = b.end * width / _length - x;
+    if (left >= -7 && left <= 11 && left.abs() <= right.abs()) return true;
+    if (right >= -7 && right <= 11) return false;
+    return null;
   }
 
   int _at(double x, double width) =>
@@ -126,12 +129,12 @@ class _SourceEditorState extends State<_SourceEditor> {
     final b = _bounds;
     final marked = widget.studio.sourceRange(sound) != null || _draft != null;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: EdgeInsets.zero,
       child: Material(
-        color: const Color(0xFF101318),
-        borderRadius: BorderRadius.circular(5),
+        color: const Color(0xFF14161D),
+        borderRadius: BorderRadius.circular(8),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(7, 6, 7, 2),
+          padding: const EdgeInsets.all(8),
           child: Column(
             children: [
               LayoutBuilder(
@@ -139,8 +142,14 @@ class _SourceEditorState extends State<_SourceEditor> {
                   final width = size.maxWidth;
                   final left = width * b.start / _length;
                   final right = width * b.end / _length;
+                  final grip = ((right - left) / 2).clamp(1.0, 9.0);
                   return MouseRegion(
-                    cursor: SystemMouseCursors.precise,
+                    cursor: switch (_cursor) {
+                      final at?
+                          when _edgeAt(at * width / _length, width) != null =>
+                        SystemMouseCursors.resizeLeftRight,
+                      _ => SystemMouseCursors.precise,
+                    },
                     onHover: (e) => setState(
                       () => _cursor = _at(e.localPosition.dx, width),
                     ),
@@ -225,15 +234,15 @@ class _SourceEditorState extends State<_SourceEditor> {
                                     ),
                                   ),
                                 ),
-                                for (final x in [left, right])
-                                  Positioned(
-                                    left: (x - 2).clamp(0.0, width - 4),
-                                    width: 4,
-                                    top: 11,
-                                    bottom: 11,
-                                    child: const ColoredBox(color: _iris),
-                                  ),
                               ],
+                              for (final start in [true, false])
+                                Positioned(
+                                  left: start ? left : right - grip,
+                                  width: grip,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: _Grip(start: start, on: marked),
+                                ),
                               if (_cursor case final cursor?)
                                 Positioned(
                                   left: cursor * width / _length,
@@ -252,7 +261,9 @@ class _SourceEditorState extends State<_SourceEditor> {
                   );
                 },
               ),
+              const SizedBox(height: 8),
               Row(
+                spacing: 8,
                 children: [
                   for (final start in [true, false]) ...[
                     if (!start && widget.waveHeight > 42)
@@ -299,19 +310,52 @@ class _SourceEditorState extends State<_SourceEditor> {
                         ),
                       ),
                     )
-                  else if (widget.waveHeight == 42)
+                  else if (widget.waveHeight == 42 && marked)
                     Tooltip(
                       message: "Clear source marks (Alt I)",
                       child: _IconAction(
                         icon: Icons.restart_alt_rounded,
-                        color: marked ? _iris : _line,
+                        color: _iris,
                         size: 16,
-                        onTap: marked ? clear : null,
+                        onTap: clear,
                       ),
                     ),
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Grip extends StatelessWidget {
+  const _Grip({required this.start, required this.on});
+
+  final bool start;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    const round = Radius.circular(5);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: on ? _iris : const Color(0xFF6A6590),
+        borderRadius: BorderRadius.horizontal(
+          left: start ? round : Radius.zero,
+          right: start ? Radius.zero : round,
+        ),
+      ),
+      child: const Center(
+        child: SizedBox(
+          width: 2,
+          height: 14,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: _panel,
+              borderRadius: BorderRadius.all(Radius.circular(1)),
+            ),
           ),
         ),
       ),
@@ -400,16 +444,28 @@ class _SourceTimeState extends State<_SourceTime> {
               child: InkWell(
                 canRequestFocus: false,
                 onTap: () => setState(() => _edit = true),
-                child: Align(
-                  alignment: widget.wide && !widget.start
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      "$label  $value",
-                      style: (widget.wide ? 14.0 : 11.0).chrome(color: _soft),
-                    ),
+                borderRadius: BorderRadius.circular(6),
+                child: Ink(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: _field,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(label, style: 12.0.chrome(color: _soft)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            value,
+                            style: (widget.wide ? 14.0 : 12.0).chrome(),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

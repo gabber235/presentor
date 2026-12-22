@@ -827,8 +827,9 @@ Talk lists local files imported or recorded for this talk. Library lists
 shared sounds from the workspace's `sounds` folder. Neither requires an
 upload. Use `presentor sounds starter` to install the bundled CC0 library.
 
-Select a source in either tab. Drag across its waveform to choose a passage,
-then drag an edge to refine it. With the list focused, I and O mark the
+Select a source in either tab. Its waveform opens above the insert button, or
+under its row when the panel is low. Drag a handle at either end to trim it,
+or drag across the waveform to choose a passage. With the list focused, I and O mark the
 pointer position. Click In or Out to enter exact times. Click the waveform
 to audition up to eight seconds of the passage. Drag the name onto a track,
 press Enter or use the insert menu to place it. Only the marked passage plays.
@@ -836,7 +837,7 @@ The original file remains available. Marks belong to the recording for this
 Studio session. The reset arrow clears them without changing earlier clips.
 Each inserted clip saves its own cut in the talk.
 
-Open **Media** with the grid beside Talk and Library. Each recording appears
+Open **Media** with the arrows beside Talk and Library. Each recording appears
 once, including a file shared by both tabs. Search by name, track, sound kind,
 tag or collection. The sidebar shows counts for tags shared by several recordings. In a narrow
 window the menu beside search holds these filters. Click Recording, Track
@@ -866,15 +867,15 @@ the inspector play the edited clip from the playhead, or from the clip's
 start if the playhead is outside it. Press Space to stop either preview.
 
 A search can go on to Freesound. In Library press Enter, or press
-Search for below the matches in either tab; only that sends the words. The
-results, CC0 sounds only, show in the panel. Listen downloads an MP3 preview.
-The plus adds that preview to the folder's sound library, in the group
+the Search button below the matches in either tab; only that sends the words.
+The results, CC0 sounds only, show in the panel. Play downloads an MP3 preview.
+The download arrow saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder
 has it. It is then chosen, ready to drag or insert. Inserting copies it into
 the talk as any library sound.
 
-Studio uses `FREESOUND_API_KEY` from the launcher's environment. The key
-button beside Freesound saves another one in the system's secure storage,
+Studio uses `FREESOUND_API_KEY` from the launcher's environment. API key
+beside Freesound saves another one in the system's secure storage,
 which then goes first in every project on this device, or removes it.
 Freesound's API terms apply separately from the sound license. Check those
 terms for commercial use. Local editing and export need no key.
