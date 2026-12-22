@@ -1,0 +1,296 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+const _raised = Color(0xFF2A2E38);
+const _soft = Color(0xFFA3ABBC);
+const _iris = Color(0xFFC4B8FF);
+const _ink = Color(0xFF191C23);
+const _hover = Color(0xFF22252E);
+
+/// Whether a [SoundTile] is silent, waits for its audio or sounds.
+enum SoundPlayback {
+  /// Nothing plays.
+  silent,
+
+  /// It was asked to play and its audio is not there yet.
+  loading,
+
+  /// It sounds.
+  sounding,
+}
+
+/// One sound in the studio's audio browser: a play button, its [title] over
+/// what else is worth knowing ([detail]), its [length], and [trailing], such
+/// as a button that saves it. Its height stays the same while it plays and
+/// while it is chosen, so that the rows below it stay under the mouse.
+class SoundTile extends StatelessWidget {
+  /// Creates the row of a sound.
+  const SoundTile({
+    required this.title,
+    required this.length,
+    required this.playback,
+    required this.playKey,
+    required this.onPlay,
+    required this.onTap,
+    this.detail,
+    this.selected = false,
+    this.focused = false,
+    this.lengthColor = const Color(0xFFC9CFDB),
+    this.cursor = SystemMouseCursors.click,
+    this.trailing,
+    this.wave,
+    super.key,
+  });
+
+  /// The name of the sound.
+  final String title;
+
+  /// How long it lasts, written out.
+  final String length;
+
+  /// The color of [length], such as that of a marked part.
+  final Color lengthColor;
+
+  /// What the second line says, such as who made it.
+  final String? detail;
+
+  /// Whether it plays.
+  final SoundPlayback playback;
+
+  /// The key of the play button, or null for a row without one.
+  final Key? playKey;
+
+  /// Plays or stops it, or null while it cannot be heard.
+  final VoidCallback? onPlay;
+
+  /// What a press of the row does.
+  final VoidCallback? onTap;
+
+  /// Whether it is the chosen row.
+  final bool selected;
+
+  /// Whether the keys act on the chosen row.
+  final bool focused;
+
+  /// The mouse cursor over the row.
+  final MouseCursor cursor;
+
+  /// What stands at the end of the row.
+  final Widget? trailing;
+
+  /// What the second line shows instead of [detail], such as the waveform
+  /// while it plays.
+  final Widget? wave;
+
+  Widget? get _detail => switch (detail) {
+    null => null,
+    final detail => Text(
+      detail,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: 12.0.chrome(weight: 450, color: _soft),
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(10);
+    final active = selected || playback != SoundPlayback.silent;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Material(
+        color: active ? const Color(0xFF2B2A3C) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: selected && focused
+              ? const BorderSide(color: _iris)
+              : BorderSide.none,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkWell(
+              borderRadius: radius,
+              canRequestFocus: false,
+              hoverColor: active ? Colors.transparent : _hover,
+              mouseCursor: cursor,
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                child: Row(
+                  children: [
+                    if (playKey case final key?) ...[
+                      _PlayButton(
+                        key: key,
+                        title: title,
+                        playback: playback,
+                        selected: selected,
+                        onTap: onPlay,
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: 13.0.chrome(weight: 600),
+                          ),
+                          if (wave ?? _detail case final second?) ...[
+                            const SizedBox(height: 2),
+                            SizedBox(height: 16, child: second),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      length,
+                      style: 12.0.chrome(weight: 450, color: lengthColor),
+                    ),
+                    if (trailing case final trailing?) ...[
+                      const SizedBox(width: 6),
+                      trailing,
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayButton extends StatelessWidget {
+  const _PlayButton({
+    required this.title,
+    required this.playback,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final SoundPlayback playback;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = playback != SoundPlayback.silent;
+    return Semantics(
+      button: true,
+      label: on ? "Stop $title" : "Play $title",
+      child: Material(
+        color: on
+            ? _iris
+            : selected
+            ? const Color(0xFF423F5C)
+            : _raised,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          canRequestFocus: false,
+          onTap: onTap,
+          child: SizedBox.square(
+            dimension: 32,
+            child: switch (playback) {
+              SoundPlayback.silent => const Icon(
+                Icons.play_arrow_rounded,
+                size: 19,
+                color: ChromeColors.text,
+              ),
+              SoundPlayback.loading => const Padding(
+                padding: EdgeInsets.all(9),
+                child: CircularProgressIndicator(strokeWidth: 2, color: _ink),
+              ),
+              SoundPlayback.sounding => const Icon(
+                Icons.stop_rounded,
+                size: 18,
+                color: _ink,
+              ),
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The waveform of a sound that is heard, filled as it plays: [peaks] in
+/// bars, or a quiet line of dots until they are read. It fills up to [until]
+/// of its width over [plays], from when [sounding].
+class PlayingWave extends StatelessWidget {
+  /// Draws [peaks] as they are heard.
+  const PlayingWave({
+    required this.peaks,
+    required this.sounding,
+    required this.plays,
+    required this.until,
+    super.key,
+  });
+
+  /// How loud each part is, from 0 to 1, or null before that is known.
+  final List<double>? peaks;
+
+  /// Whether the sound started.
+  final bool sounding;
+
+  /// How long of it plays.
+  final Duration plays;
+
+  /// The fraction of it that plays.
+  final double until;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    key: ValueKey(sounding),
+    tween: Tween(begin: 0, end: sounding ? until : 0),
+    duration: sounding ? plays : Duration.zero,
+    builder: (context, at, _) => CustomPaint(
+      size: const Size(double.infinity, 16),
+      painter: _PlayingWavePainter(peaks ?? const [], at),
+    ),
+  );
+}
+
+class _PlayingWavePainter extends CustomPainter {
+  const _PlayingWavePainter(this.peaks, this.at);
+
+  final List<double> peaks;
+  final double at;
+
+  static const _step = 4.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = (size.width / _step).floor();
+    for (var bar = 0; bar < count; bar++) {
+      final peak = peaks.isEmpty
+          ? 0.0
+          : peaks[bar * peaks.length ~/ count].clamp(0.0, 1.0);
+      final height = 2 + peak * (size.height - 2);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(bar * _step + 1.25, size.height / 2),
+            width: 2.5,
+            height: height,
+          ),
+          const Radius.circular(1.25),
+        ),
+        Paint()..color = bar < at * count ? _iris : const Color(0xFF5B5779),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PlayingWavePainter old) =>
+      old.at != at || old.peaks != peaks;
+}

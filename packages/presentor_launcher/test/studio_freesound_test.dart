@@ -337,6 +337,7 @@ void main() {
                 play: (path, length) async =>
                     played.add((path: path, length: length)),
                 stop: () async => stops++,
+                peaks: (path, count) async => List.filled(count, 0.5),
               ),
       );
       await tester.pumpWidget(
@@ -368,6 +369,14 @@ void main() {
 
     Future<void> search(WidgetTester tester) =>
         press(tester, "freesound:search");
+
+    /// Presses play or stop and waits for the audio, not for the end of it.
+    Future<void> listen(WidgetTester tester, int id) async {
+      await tester.tap(find.byKey(ValueKey("freesound:play:$id")));
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump(16.ms);
+      }
+    }
 
     Finder play(int id) => find.byKey(ValueKey("freesound:play:$id"));
 
@@ -465,13 +474,11 @@ void main() {
         isEmpty,
         reason: "nothing should be sent before a search is pressed",
       );
-      final about = tester.widget<Tooltip>(
-        find.byKey(const ValueKey("freesound:about")),
-      );
+      await press(tester, "freesound:key:edit");
       expect(
-        about.message,
-        allOf(contains("API key"), contains("non-commercial"), contains("MP3")),
-        reason: "what a search sends and adds should be there to read",
+        find.textContaining("Searches are sent to freesound.org"),
+        findsOneWidget,
+        reason: "what a search sends should be there to read beside the key",
       );
       finder.dispose();
     });
@@ -563,7 +570,7 @@ void main() {
         reason: "listing results should download no preview",
       );
 
-      await press(tester, "freesound:play:42");
+      await listen(tester, 42);
       expect(
         played.single.length,
         freesoundListen,
@@ -573,8 +580,8 @@ void main() {
       await tester.pump();
       expect(stops, 1, reason: "the audio should be let go after it played");
       expect(
-        tester.widget<IconButton>(play(42)).tooltip,
-        "Listen",
+        finder.listening,
+        isNull,
         reason: "the button should offer to play again once it ended",
       );
 
@@ -600,8 +607,8 @@ void main() {
       ];
       await open(tester, transport);
       await search(tester);
-      await press(tester, "freesound:play:42");
-      await press(tester, "freesound:play:43");
+      await listen(tester, 42);
+      await listen(tester, 43);
       expect(stops, 1, reason: "the first sound should stop for the second");
       expect(
         [for (final one in played) p.basename(one.path)],
@@ -614,7 +621,7 @@ void main() {
         reason: "there should never be two downloaded previews at once",
       );
 
-      await press(tester, "freesound:play:43");
+      await listen(tester, 43);
       expect(stops, 2, reason: "the same button should stop what plays");
       expect(played, hasLength(2), reason: "a stop should start nothing");
 

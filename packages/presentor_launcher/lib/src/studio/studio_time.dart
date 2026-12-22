@@ -26,3 +26,40 @@ String studioTimeInput(String text) {
   final time = minutes.minutes + double.parse(match[3]!).seconds;
   return "${match[1] == "-" ? "-" : ""}${time.inMilliseconds}ms";
 }
+
+/// How the browser writes the length of a sound.
+extension BrowserLength on Duration {
+  /// This length to compare down a list, in seconds under a minute: `0.2s`,
+  /// `1.5s`, `1:05`.
+  String get listLabel {
+    if (this >= 1.minutes) return browserLabel;
+    if (this < 100.ms) return "0.1s";
+    return "${(inMilliseconds / 1000).toStringAsFixed(1)}s";
+  }
+
+  /// This length in the shortest unit that reads: `200ms`, `1.5s`, `1:05`.
+  String get browserLabel {
+    if (this < 1.seconds) return "${inMilliseconds}ms";
+    if (this < 1.minutes) {
+      final tenths = (inMilliseconds / 100).round();
+      return tenths % 10 == 0 ? "${tenths ~/ 10}s" : "${tenths / 10}s";
+    }
+    final seconds = inSeconds % 60;
+    return "$inMinutes:${seconds.toString().padLeft(2, "0")}";
+  }
+}
+
+final _audioFormat = RegExp(
+  r"\s*\.(wav|mp3|flac|ogg|aiff?|m4a|aac)$",
+  caseSensitive: false,
+);
+
+/// The name to show for a sound called [name]: without the format of its
+/// file, with spaces for underscores and a capital first letter.
+String audioTitle(String name) {
+  final bare = name.replaceFirst(_audioFormat, "");
+  if (bare.trim().isEmpty) return name;
+  final words = bare.replaceAll(RegExp("[_ ]+"), " ").trim();
+  if (words.isEmpty) return name;
+  return words.replaceFirstMapped(RegExp("^[a-z]"), (m) => m[0]!.toUpperCase());
+}

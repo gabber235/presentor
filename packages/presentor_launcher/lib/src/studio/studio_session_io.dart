@@ -38,6 +38,7 @@ StudioSession Function()? studioSessionOf(
       file: file,
       audio: audio,
       previewFile: audio.previewFile,
+      filePeaks: audio.filePeaks,
       recorder: MicrophoneRecorder(),
     );
   };
@@ -326,26 +327,37 @@ class SoloudStudioAudio implements StudioAudio {
 
   @override
   Future<List<double>?> peaks(PlacedClip placed, int count) async {
-    final sound = placed.sound;
     if (!File(folders.sourceOf(placed)).existsSync()) return null;
     try {
-      final path = await _source(placed);
-      await _init();
-      final samples = await _soloud.readSamplesFromFile(
-        path,
-        count,
-        average: true,
-      );
-      final top = samples.fold<double>(
-        0,
-        (top, value) => max(top, value.abs()),
-      );
-      if (top == 0) return List.filled(samples.length, 0);
-      return [for (final value in samples) value.abs() / top];
+      return await _peaksIn(await _source(placed), count);
     } on Object catch (error) {
-      debugPrint("studio: cannot read the waveform of ${sound.name}: $error");
+      debugPrint(
+        "studio: cannot read the waveform of ${placed.sound.name}: $error",
+      );
       return null;
     }
+  }
+
+  /// The peaks of the file at [path], as [peaks] gives those of a clip.
+  Future<List<double>?> filePeaks(String path, int count) async {
+    try {
+      return await _peaksIn(path, count);
+    } on Object catch (error) {
+      debugPrint("studio: cannot read the waveform of a preview: $error");
+      return null;
+    }
+  }
+
+  Future<List<double>> _peaksIn(String path, int count) async {
+    await _init();
+    final samples = await _soloud.readSamplesFromFile(
+      path,
+      count,
+      average: true,
+    );
+    final top = samples.fold<double>(0, (top, value) => max(top, value.abs()));
+    if (top == 0) return List.filled(samples.length, 0);
+    return [for (final value in samples) value.abs() / top];
   }
 
   @override

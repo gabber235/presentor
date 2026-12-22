@@ -12,6 +12,7 @@ import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
@@ -259,6 +260,10 @@ class _Freesound implements FreesoundTransport {
 Finder _row(StudioSound sound) =>
     find.byKey(ValueKey("browser:sound:${sound.hash}"));
 
+/// The track menu of the insert button while it says [track].
+Finder _insertsOn(String track) =>
+    find.descendant(of: _key("browser:track"), matching: find.text(track));
+
 Finder _key(String key) => find.byKey(ValueKey(key));
 
 void main() {
@@ -451,6 +456,77 @@ void main() {
     );
   });
 
+  test("lengths down a list share their unit", () {
+    expect(
+      [
+        20.ms,
+        200.ms,
+        1.seconds,
+        17.1.seconds,
+        65.seconds,
+      ].map((d) => d.listLabel),
+      ["0.1s", "0.2s", "1.0s", "17.1s", "1:05"],
+      reason: "lengths under a minute should all read in tenths of a second",
+    );
+  });
+
+  test("a sound's title drops what only its file needs", () {
+    expect(
+      [
+        "whoosh_med_high.wav",
+        "Pen whoosh 1 .WAV",
+        "v2.5 pop",
+        ".wav",
+      ].map(audioTitle),
+      ["Whoosh med high", "Pen whoosh 1", "V2.5 pop", ".wav"],
+      reason: "the format and underscores should go, the words should stay",
+    );
+  });
+
+  testWidgets("a row keeps its place while its sound is chosen", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    final below = tester.getTopLeft(_row(talk.whooshes.last));
+    await tester.tap(_row(talk.whooshes.first));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(_row(talk.whooshes.last)),
+      below,
+      reason: "choosing a sound should not move the play buttons below it",
+    );
+  });
+
+  testWidgets("a handle at the end of an unmarked source trims it", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    final sound = talk.whooshes.first;
+    await tester.tap(_row(sound));
+    await tester.pumpAndSettle();
+    final wave = tester.getRect(_key("browser:wave:${sound.hash}"));
+    await tester.dragFrom(
+      wave.centerLeft + const Offset(1, 0),
+      Offset(wave.width * .25, 0),
+    );
+    await tester.pumpAndSettle();
+    final range = studio.sourceRange(sound);
+    expect(
+      range?.end,
+      sound.length,
+      reason: "dragging the start handle should keep the end",
+    );
+    expect(
+      range?.start.inMilliseconds,
+      closeTo(sound.length.inMilliseconds / 4, 2),
+      reason: "the start should follow the handle",
+    );
+  });
+
   testWidgets("the talk's audio is grouped by the track that plays it, with "
       "an import no clip plays under Unused", (tester) async {
     await open(tester);
@@ -485,8 +561,8 @@ void main() {
     );
     expect(
       _key("browser:used:${talk.tick.hash}"),
-      findsOneWidget,
-      reason: "a sound on the timeline should carry the usage check",
+      findsNothing,
+      reason: "the group already says which track plays the sound",
     );
     expect(
       _key("browser:used:${talk.jingle.hash}"),
@@ -684,7 +760,7 @@ void main() {
       reason: "a search from the talk tab should find a library sound",
     );
     expect(
-      find.text("Library · whoosh"),
+      find.text("Library: whoosh"),
       findsOneWidget,
       reason: "a found group should say which source it is of",
     );
@@ -742,7 +818,7 @@ void main() {
       reason: "choosing in the browser should leave the inspector alone",
     );
     expect(
-      find.text("Add to Sounds at playhead"),
+      _insertsOn("Sounds"),
       findsOneWidget,
       reason: "the button should name the track the sound already plays on",
     );
@@ -790,7 +866,7 @@ void main() {
     await tester.tap(_row(talk.tick));
     await tester.pump();
     expect(
-      find.text("Add to Sounds at playhead"),
+      _insertsOn("Sounds"),
       findsOneWidget,
       reason: "another sound should go back to its own track",
     );
@@ -868,7 +944,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      find.text("Add to Narration at playhead"),
+      _insertsOn("Narration"),
       findsOneWidget,
       reason: "a stage's voice take should be offered as narration",
     );
@@ -1297,8 +1373,8 @@ void main() {
     studio.togglePlay();
     await tester.pump();
     expect(
-      tester.widget<IconButton>(_key("freesound:play:7")).tooltip,
-      "Listen",
+      find.byIcon(Icons.stop_rounded),
+      findsNothing,
       reason: "a result should not look heard once the talk plays",
     );
     studio.togglePlay();

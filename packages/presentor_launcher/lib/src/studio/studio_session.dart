@@ -41,6 +41,7 @@ class StudioSession {
     this.workspacePath,
     this.readAudio,
     this.previewFile,
+    this.filePeaks,
   });
 
   /// Identifier used by the local film command.
@@ -54,6 +55,10 @@ class StudioSession {
 
   /// Plays a temporary file until [StudioAudio.stop] or its preview limit.
   final Future<void> Function(String path, Duration length)? previewFile;
+
+  /// How loud a number of equal parts of a local file are, from 0 to 1, or
+  /// null when it cannot be read.
+  final Future<List<double>?> Function(String path, int count)? filePeaks;
 
   /// The talk's studio file.
   final StudioFile file;
