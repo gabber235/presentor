@@ -10,6 +10,7 @@ import "package:starlink/queue/queue_view.dart";
 import "package:starlink/queue/sky_cast.dart";
 import "package:starlink/queue/sky_stage.dart";
 import "package:starlink/slides/timestamp_slide.dart";
+import "package:starlink/sounds.dart";
 
 /// How far scene 5's picture has left, linear from 0 to 1, while its box
 /// glides to where the stage's small card comes in.
@@ -137,6 +138,7 @@ class FullSpeedSlide extends Slide {
             "arrive",
             2200.ms,
             (time) => fullSpeedArrive(1, time, curve: Curves.linear),
+            sounds: const [Sounds.whoosh],
           ).delayed(2300.ms),
           satellite
               .fadeIn(duration: 990.ms, curve: Curves.linear)
@@ -156,6 +158,7 @@ class FullSpeedSlide extends Slide {
         "send",
         1100.ms,
         (time) => fullSpeedSent(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -194,6 +197,7 @@ class FullSpeedSlide extends Slide {
           fullSpeedGhost(0, time * (7 / 9), curve: Curves.easeInOut),
           satellite.wired(0, time, curve: Curves.easeInOut),
         ].all(),
+        sounds: const [Sounds.click],
       );
       // Delay and loss play along faintly, so time only ever runs forward.
       yield* ref.beat(
@@ -203,11 +207,13 @@ class FullSpeedSlide extends Slide {
           fullSpeedPlay(450, time, curve: Curves.easeInOutSine),
           fullSpeedSpike(0.25, time * (6 / 45), curve: Curves.easeInOut),
         ].all(),
+        sounds: const [Sounds.rise],
       );
       yield* ref.beat(
         "mark_climb",
         500.ms,
         (time) => fullSpeedMarks[0](1, time, curve: Curves.linear),
+        sounds: const [Sounds.pop],
       );
     });
 
@@ -221,11 +227,13 @@ class FullSpeedSlide extends Slide {
         "spike",
         700.ms,
         (time) => fullSpeedSpike(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.impact],
       );
       yield* ref.beat(
         "mark_spike",
         500.ms,
         (time) => fullSpeedMarks[1](1, time, curve: Curves.linear),
+        sounds: const [Sounds.pop],
       );
       yield* ref.beat(
         "recovery",
@@ -249,6 +257,7 @@ class FullSpeedSlide extends Slide {
         "mark_line",
         500.ms,
         (time) => fullSpeedMarks[2](1, time, curve: Curves.linear),
+        sounds: const [Sounds.pop],
       );
     });
 
@@ -269,6 +278,7 @@ class FullSpeedSlide extends Slide {
         "dock_chart",
         1190.ms,
         (time) => fullSpeedChart.to(const Place.rect(cornerChartSlot), time),
+        sounds: const [Sounds.whoosh],
       );
     });
     ref.set(skyClock.speed, 0.0);

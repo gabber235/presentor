@@ -5,6 +5,7 @@ import "package:starlink/queue/question_chips.dart";
 import "package:starlink/sky/dips_chart.dart";
 import "package:starlink/sky/tile_planet.dart";
 import "package:starlink/slides/packet_path_slide.dart";
+import "package:starlink/sounds.dart";
 
 /// How far scene 3's world has sunk away, from 0 to 1.
 final priorSink = Signal.constant(0.0, debugLabel: "prior_sink");
@@ -72,6 +73,7 @@ class PriorWorkSlide extends Slide {
           ].sequence(),
         ].all(),
         marks: {"draw": 9 / 39, "title": 33 / 39},
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -85,6 +87,7 @@ class PriorWorkSlide extends Slide {
         "box",
         400.ms,
         (time) => priorBox(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.click],
       );
       yield ref.loopScript("breath", (ref) sync* {
         yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
@@ -96,6 +99,7 @@ class PriorWorkSlide extends Slide {
         "zoom",
         1700.ms,
         (time) => priorZoom(1, time, curve: Curves.linear),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -123,6 +127,7 @@ class PriorWorkSlide extends Slide {
           700.ms,
           (time) => questionDrops[index](1, time, curve: Curves.linear),
           wait: wait,
+          sounds: const [Sounds.pop],
         );
       }
       yield* ref.beat(
@@ -130,6 +135,7 @@ class PriorWorkSlide extends Slide {
         1100.ms,
         (time) => questionSettle(1, time, curve: Curves.linear),
         wait: 900.ms,
+        sounds: const [Sounds.whoosh],
       );
     });
     // Scene 3's world is gone after this scene, so its clocks stop.

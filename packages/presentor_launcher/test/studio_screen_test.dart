@@ -57,7 +57,9 @@ const _deck = Deck(
 const _whoosh = SoundKind("whoosh", importance: SoundImportance.low);
 
 class _Kinds extends Slide {
-  const _Kinds();
+  const _Kinds([this.kind = _whoosh]);
+
+  final SoundKind kind;
 
   @override
   String get id => "Kinds";
@@ -72,7 +74,7 @@ class _Kinds extends Slide {
         "swoosh",
         600.ms,
         (time) => _height(1.0, time),
-        sounds: const [_whoosh],
+        sounds: [kind],
       );
     });
   }
@@ -81,6 +83,12 @@ class _Kinds extends Slide {
 const _kindDeck = Deck(
   title: "Kinds",
   slides: [_Kinds()],
+  designSize: Size(320, 180),
+);
+
+const _chimeDeck = Deck(
+  title: "Chime",
+  slides: [_Kinds(SoundKind("chime"))],
   designSize: Size(320, 180),
 );
 
@@ -2430,6 +2438,76 @@ void main() {
       kinds.read().clips.where((clip) => clip.track == ClipTrack.pick),
       isEmpty,
       reason: "going back to the automatic pick should remove the pin row",
+    );
+  });
+
+  testWidgets("a kind without sounds shows where one belongs and takes one", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    final studio = await _open(tester, kinds, deck: _chimeDeck);
+    final spot = find.byKey(const ValueKey("silent:Kinds/hit/swoosh"));
+    expect(
+      find.descendant(of: spot, matching: find.textContaining("chime")),
+      findsOneWidget,
+      reason: "the empty spot should name the kind of sound that belongs there",
+    );
+
+    await tester.tap(spot);
+    await tester.pumpAndSettle();
+    final saved = kinds.whooshes.first;
+    await tester.tap(find.byKey(ValueKey("kind:${saved.hash}")));
+    await tester.pumpAndSettle();
+    kinds.follow();
+    await tester.pumpAndSettle();
+    expect(
+      studio.timeline.clips.singleWhere((p) => p.kind != null).sound.hash,
+      saved.hash,
+      reason: "a sound given to the kind should play at the beat by itself",
+    );
+    expect(
+      studio.layer.library.groupOf("whoosh"),
+      contains(saved),
+      reason: "the sound should stay in the kinds it was in",
+    );
+    expect(spot, findsNothing, reason: "the spot should be filled");
+  });
+
+  testWidgets("one automatic sound can stay silent and play again", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    final studio = await _open(tester, kinds, deck: _kindDeck);
+    const key = "Kinds/hit/swoosh";
+    await tester.tap(
+      find.byKey(const ValueKey("clip:$key:$key")),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("pick:mute")));
+    await tester.pumpAndSettle();
+    expect(
+      (studio.timeline.clips.length, studio.timeline.silentHits.single.muted),
+      (0, true),
+      reason: "the beat should play nothing and say it is muted",
+    );
+
+    await tester.tap(find.byKey(const ValueKey("silent:$key")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("pick:mute")));
+    await tester.pumpAndSettle();
+    kinds.follow();
+    await tester.pump();
+    expect(
+      (studio.timeline.silentHits.length, kinds.read().clips.pickRowOf(key)),
+      (0, null),
+      reason: "playing again should leave no change behind",
     );
   });
 

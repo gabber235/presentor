@@ -12,6 +12,7 @@ import "package:starlink/queue/queue_state.dart";
 import "package:starlink/queue/sky_cast.dart";
 import "package:starlink/queue/sky_stage.dart";
 import "package:starlink/queue/tap.dart";
+import "package:starlink/sounds.dart";
 
 /// The download queue the scene is about, up close: eight numbered slots,
 /// with its tap. It comes on zoomed in, where the far downlink has zoomed
@@ -333,7 +334,12 @@ class HeadDropSlide extends Slide {
           farDownTap
               .shown(1, 1000.ms, curve: Curves.easeInOut)
               .delayed(1200.ms),
-          Beat("close_up", 2200.ms, _farCloseUp.call).delayed(500.ms),
+          Beat(
+            "close_up",
+            2200.ms,
+            _farCloseUp.call,
+            sounds: const [Sounds.whoosh],
+          ).delayed(500.ms),
         ].all(),
       );
       yield* ref.waitUntil(() => farDownQueue.isClear(ref));
@@ -370,6 +376,7 @@ class HeadDropSlide extends Slide {
         "packet_waits",
         500.ms,
         (time) => queue.stage.waitLabels(1, time),
+        sounds: const [Sounds.pop],
       );
     });
 
@@ -385,7 +392,12 @@ class HeadDropSlide extends Slide {
       yield* ref(
         [
           queue.stage.waitLabels(0, 400.ms),
-          Beat("raise_queue", 1.seconds, _raised.call),
+          Beat(
+            "raise_queue",
+            1.seconds,
+            _raised.call,
+            sounds: const [Sounds.whoosh],
+          ),
           headDropLanes
               .fadeIn(duration: 600.ms, curve: Curves.easeInOut)
               .delayed(500.ms),
@@ -420,6 +432,7 @@ class HeadDropSlide extends Slide {
         "zoom_out",
         1300.ms,
         (time) => queue.to(_burstWideShort, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.whoosh],
       );
       yield* ref.waitUntil(() => queue.isClear(ref));
       yield* ref(
@@ -436,6 +449,7 @@ class HeadDropSlide extends Slide {
           _burstAcross(time, curve: Curves.easeOut),
           headDropBurstRow.fadeIn(duration: time * .8, curve: Curves.easeOut),
         ].all(),
+        sounds: const [Sounds.click],
       );
 
       ref.set(burst.traffic, _burst);
@@ -471,12 +485,14 @@ class HeadDropSlide extends Slide {
             900.ms,
             (time) =>
                 headDropBurstRow.fit(1, time, curve: Curves.easeInOutCubic),
+            sounds: const [Sounds.whoosh],
           ).delayed(1200.ms),
           Beat(
             "downlink_size",
             400.ms,
             (time) =>
                 headDropBurstRow.size(1, time, curve: Curves.easeOutCubic),
+            sounds: const [Sounds.pop],
           ).delayed(3600.ms),
           Beat("make_room", 1.seconds, _burstBesideUp.call).delayed(4400.ms),
           // The card's edge clips the uplink, so it comes in only once the
@@ -493,6 +509,7 @@ class HeadDropSlide extends Slide {
               500.ms,
               (time) =>
                   headDropUpSize.fadeIn(duration: time, curve: Curves.easeOut),
+              sounds: const [Sounds.pop],
             ).delayed(200.ms),
           ].sequence().delayed(5600.ms),
           Beat(
@@ -500,6 +517,7 @@ class HeadDropSlide extends Slide {
             600.ms,
             (time) =>
                 headDropEighth.fadeIn(duration: time, curve: Curves.easeOut),
+            sounds: const [Sounds.impact],
           ).delayed(10500.ms),
         ].all(),
       );
@@ -524,6 +542,7 @@ class HeadDropSlide extends Slide {
             "number_packets",
             1400.ms,
             _burstAsNumbered.call,
+            sounds: const [Sounds.whoosh],
           ).delayed(300.ms),
         ].all(),
       );
@@ -540,6 +559,7 @@ class HeadDropSlide extends Slide {
         "packet_waits",
         400.ms,
         (time) => queue.stage.waitLabels(1, time),
+        sounds: const [Sounds.pop],
       );
       // One last push drops the front, then the sender stops. The chart
       // below plots how long each packet that leaves had waited.
@@ -561,6 +581,7 @@ class HeadDropSlide extends Slide {
         "check_line",
         600.ms,
         (time) => cornerChartChecks[2](1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.rise],
       );
     });
   }

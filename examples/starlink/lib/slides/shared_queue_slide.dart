@@ -6,6 +6,7 @@ import "package:starlink/queue/queue_director.dart";
 import "package:starlink/queue/reconfig_cast.dart";
 import "package:starlink/queue/shared_cast.dart";
 import "package:starlink/queue/sky_cast.dart";
+import "package:starlink/sounds.dart";
 
 /// The wide tap both connections share, in Mbps: what scene 7 earned.
 const _wide = 340.0;
@@ -131,6 +132,7 @@ class SharedQueueSlide extends Slide {
         "question",
         700.ms,
         (time) => questionSharing(1, time, curve: Curves.linear),
+        sounds: const [Sounds.pop],
       );
       yield* ref.beat(
         "zoom_queue",
@@ -144,6 +146,7 @@ class SharedQueueSlide extends Slide {
               .fadeIn(duration: time * (6 / 17), curve: Curves.easeOut)
               .delayed(time * (11 / 17)),
         ].all(),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -160,6 +163,7 @@ class SharedQueueSlide extends Slide {
             .owner(1, time * (7 / 32), curve: Curves.easeOut)
             .delayed(time * (25 / 32)),
         marks: {"dish": 25 / 32},
+        sounds: [Sounds.pop.at("dish")],
       );
     });
 
@@ -181,6 +185,7 @@ class SharedQueueSlide extends Slide {
               .fadeIn(duration: time * .6, curve: Curves.easeOut)
               .delayed(time * .4),
         ].all(),
+        sounds: const [Sounds.click],
       );
       yield* ref.waitUntil(() => down.isDownTo(ref, 1));
       ref.set(down.traffic, _light);
@@ -202,6 +207,7 @@ class SharedQueueSlide extends Slide {
           curve: Curves.easeOut,
         ).delayed(time * (8 / 14)),
         marks: {"labels": 8 / 14},
+        sounds: [Sounds.pop.at("labels")],
       );
     });
 
@@ -235,6 +241,7 @@ class SharedQueueSlide extends Slide {
           sharedUploadIn(time * .75).delayed(time * .25),
           down.presence(_dimmed, time * .75, curve: Curves.easeInOut),
         ].all(),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -264,6 +271,7 @@ class SharedQueueSlide extends Slide {
               time,
               offset: sharedPlaneRise,
             ),
+            sounds: const [Sounds.whoosh],
           ).delayed(300.ms),
           sharedSeatStreams
               .fadeIn(duration: 900.ms, curve: Curves.easeOut)
@@ -281,6 +289,7 @@ class SharedQueueSlide extends Slide {
           curve: Curves.easeInOut,
         ).delayed(time * .625),
         marks: {"check": .625},
+        sounds: [Sounds.rise.at("check")],
       );
     });
   }

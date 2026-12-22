@@ -805,8 +805,12 @@ its clips or a row it cannot read, since either may pin a sound.
 `clip set` gives a pick an offset, a gain, fades or a cut (`in`, `out`,
 checked against its library sound), and every clip, a pick too, can be
 `muted=yes`. In the launcher's studio a pick shows
-on the sounds track named by its kind; a secondary click on it swaps it
-for another sound of the group, or back to the automatic pick.
+on the sounds track named by its kind. Its menu (a secondary click, or the
+dots in the inspector) swaps it for another sound of the group, goes back
+to the automatic pick, silences only this moment, or adds a sound of the
+library to the kind, which then picks from it everywhere. A moment whose
+kind has no sound yet, or that is muted, shows as a dashed block with the
+name of the kind (`StudioTimeline.silentHits`); click it for the same menu.
 
 #### Studio mode
 

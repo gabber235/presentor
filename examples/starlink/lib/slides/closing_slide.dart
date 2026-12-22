@@ -6,6 +6,7 @@ import "package:starlink/queue/reconfig_cast.dart";
 import "package:starlink/queue/shared_cast.dart";
 import "package:starlink/queue/sky_cast.dart";
 import "package:starlink/queue/tcp_cast.dart";
+import "package:starlink/sounds.dart";
 
 /// Every seat's packets join the queue, and the head sends as fast as the
 /// tap allows, nothing while the connection is broken: every move plays
@@ -107,6 +108,7 @@ class BackOnThePlaneSlide extends Slide {
               .delayed(time * (23 / 32)),
         ].all(),
         marks: {"plane": .25, "seats": 23 / 32},
+        sounds: [Sounds.whoosh.at("plane")],
       );
     });
 
@@ -133,6 +135,7 @@ class BackOnThePlaneSlide extends Slide {
           ),
           reconfigFlashSpan(0.25, time * (10 / 9), curve: Curves.easeInOut),
         ].all(),
+        sounds: const [Sounds.pop],
       );
       // From rest the clock picks up to its pace in 1200 ms.
       final pace = _lingering.paceAt(now());
@@ -168,12 +171,18 @@ class BackOnThePlaneSlide extends Slide {
         ..set(closingRelinkAt, time + _firstRelink.inMicroseconds / 1e6);
       yield* ref(
         [
-          Beat("pullback", 3200.ms, closingPullBack),
+          Beat(
+            "pullback",
+            3200.ms,
+            closingPullBack,
+            sounds: const [Sounds.whoosh],
+          ),
           closingConstellationIn(1800.ms).delayed(1600.ms),
           Beat(
             "beam",
             600.ms,
             (duration) => closingBeam(1, duration, curve: Curves.easeOut),
+            sounds: const [Sounds.click],
           ).delayed(3300.ms),
           closingThanks
               .slideIn(

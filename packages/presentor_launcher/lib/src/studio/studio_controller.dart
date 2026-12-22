@@ -1367,6 +1367,29 @@ class StudioController extends ChangeNotifier {
     _edit(change);
   }
 
+  /// Adds [sound], one of the folder's library, to the sounds the kind
+  /// [kind] picks from, in every talk of the folder.
+  Future<void> addToKind(String kind, StudioSound sound) async {
+    try {
+      await session.file.addToLibrary(
+        sound,
+        "${session.file.folders.library}/${sound.file}",
+        group: kind,
+      );
+    } on StateError catch (error) {
+      if (_closed) return;
+      _error = error.message;
+      _notify();
+    }
+  }
+
+  /// Has the pick at [key] stay silent, or play again
+  /// ([StudioLayerPins.mutingPick]).
+  void mutePick(String key, {required bool muted}) {
+    final change = _layer.mutingPick(key, muted: muted);
+    if (!change.isEmpty) _edit(change);
+  }
+
   StudioClip? _clip(String id) =>
       _layer.clips.where((clip) => clip.id == id).firstOrNull;
 

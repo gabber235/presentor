@@ -449,6 +449,27 @@ extension StudioLayerPins on StudioLayer {
     return StudioChange([RowEdit.clip(key, pinned)]);
   }
 
+  /// The change that has the pick of the cue of [key] stay silent, or play
+  /// again: a row of its own, so a mute of one round of a loop leaves the
+  /// others, and no row at all once it changes nothing.
+  StudioChange mutingPick(String key, {required bool muted}) {
+    final row = clips.pickRowOf(key);
+    if ((row?.muted ?? false) == muted) return StudioChange.nothing;
+    final next =
+        row?.withValues({ClipField.key: key, ClipField.muted: muted}) ??
+        StudioClip(
+          track: ClipTrack.pick,
+          key: key,
+          sound: const AutoSound(),
+          muted: muted,
+        );
+    final removes =
+        next.sound is AutoSound &&
+        next.isPlain &&
+        clips.coveringPickRowOf(key) == null;
+    return StudioChange([RowEdit.clip(key, removes ? null : next)]);
+  }
+
   /// Throws a [FormatException] when [clip], a pick pinned to a sound of
   /// the library, cuts it past its end or keeps nothing of it
   /// ([StudioClip.cutProblemIn]): the check of a pick's cut, made where the

@@ -539,6 +539,7 @@ class Animator {
             length: beat.length,
             wait: beat.wait,
             marks: beat.marks,
+            sounds: beat.sounds,
           ),
       ],
       moves: [...exit.moves]..sort(),

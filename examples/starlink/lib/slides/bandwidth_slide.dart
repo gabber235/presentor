@@ -10,6 +10,7 @@ import "package:starlink/queue/rate_track.dart";
 import "package:starlink/queue/sky_cast.dart";
 import "package:starlink/queue/sky_stage.dart";
 import "package:starlink/queue/tap.dart";
+import "package:starlink/sounds.dart";
 
 /// The download queue and its tap.
 final bandwidthDownlink = QueueStage("bw_dl", arrivalGap: 0.9);
@@ -176,6 +177,7 @@ class BandwidthSlide extends Slide {
               .delayed(time * (13 / 22)),
         ].all(),
         marks: {"tap": 13 / 22},
+        sounds: [Sounds.whoosh, Sounds.click.at("tap")],
       );
 
       ref.set(down.traffic, _gentle);
@@ -199,6 +201,7 @@ class BandwidthSlide extends Slide {
         "label_rate",
         500.ms,
         (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.pop],
       );
       yield* ref.waitUntil(() => down.isFull(ref));
     });
@@ -219,7 +222,12 @@ class BandwidthSlide extends Slide {
           _focusWhileChanging(bandwidthDownTap, _ramp),
           [
             bandwidthDownTap.noted.set(1),
-            Beat("rate_change", 1.seconds, bandwidthDownTap.noteReveal.play),
+            Beat(
+              "rate_change",
+              1.seconds,
+              bandwidthDownTap.noteReveal.play,
+              sounds: const [Sounds.pop],
+            ),
           ].all().delayed((_ramp * 1000 + 300).round().ms),
         ].all(),
       );
@@ -246,6 +254,7 @@ class BandwidthSlide extends Slide {
               .label(1, time * (5 / 12), curve: Curves.easeOut)
               .delayed(time * (7 / 12)),
         ].all(),
+        sounds: const [Sounds.whoosh],
       );
       glide(bandwidthUpReceived, 30);
       ref.set(up.traffic, _hardUp);
@@ -303,6 +312,7 @@ class BandwidthSlide extends Slide {
         "check_climb",
         600.ms,
         (time) => cornerChartChecks[0](1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.rise],
       );
     });
   }
