@@ -1482,7 +1482,8 @@ class _Script extends HookWidget {
 }
 
 /// The notes of step [number]. [when] is negative for a step that has been
-/// shown, zero for the current one and positive for one to come.
+/// shown, zero for the current one and positive for one to come. A secret
+/// note is covered in a step to come and while the secrets are hidden.
 ///
 /// Every step has the same padding and frame width, so the text of all
 /// steps starts at the same place; only the current one shows its frame.
@@ -1505,6 +1506,11 @@ class _Step extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = when == 0;
+    final covered = when > 0 || SecretMode.hiddenOf(context);
+    final notes = [
+      for (final note in this.notes)
+        if (covered) note.covered else note,
+    ];
     final size =
         switch (when) {
           < 0 => 20.0,

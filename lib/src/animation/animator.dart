@@ -118,8 +118,11 @@ class AnimationRef {
   /// belongs to the stage in which the script reaches it. Write it next to
   /// the motion it explains. The presenter view shows the notes of each
   /// stage; [SlideScript.script] reads them all.
-  void say(String note) {
-    animator.say(note);
+  ///
+  /// A [secret] note gives an answer away: the presenter view covers it
+  /// while the secrets are hidden, and until its step is reached.
+  void say(String note, {bool secret = false}) {
+    animator.say(note, secret: secret);
   }
 
   /// Plans [time] for the stage being played: how long the presenter means
@@ -394,8 +397,9 @@ class Animator {
   );
 
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
-  void say(String note) =>
-      _record(_reading).notes.add(ScriptNote(note, at: _stageTime));
+  void say(String note, {bool secret = false}) => _record(
+    _reading,
+  ).notes.add(ScriptNote(note, at: _stageTime, secret: secret));
 
   /// Plans [time] for the stage the script is playing, as
   /// [AnimationRef.plan].
@@ -508,7 +512,7 @@ class Animator {
       duration: _timeAt(press + (exit.restFrames ?? 0)) - _timeAt(press),
       notes: [
         for (final note in exit.notes)
-          ScriptNote(note.text, at: start + note.at),
+          ScriptNote(note.text, at: start + note.at, secret: note.secret),
       ],
       beats: [
         for (final beat in exit.beats)

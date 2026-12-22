@@ -1117,9 +1117,13 @@ Stills draw the secrets hidden: thumbnails, the launcher, golden tests,
 `tester.take` and `presentor deck`. `presentor deck shoot <talk> --reveal`
 (any `deck` command takes it) draws them as they are, as does
 `deck.copyWith(secrets: false)` in a test. A deck without `secrets`
-shows every `Secret` as it is, and Shift + H does nothing there. Only the
-widgets are secret: the script, its timings and the speaker notes are the
-same hidden or not.
+shows every `Secret` as it is, and Shift + H does nothing there.
+
+A note that gives an answer away is secret too: `ref.say("It was Paris!",
+secret: true)`. The presenter view shows "A secret note" in its place while
+the secrets are hidden, and after a reveal until its step is reached.
+`presentor deck script` covers it as well, unless it is given `--reveal`.
+The timings and the other notes are the same hidden or not.
 
 ### Actors that stay between slides
 
