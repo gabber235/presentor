@@ -488,7 +488,7 @@ class StudioController extends ChangeNotifier {
     final at = playhead >= p.start && playhead < p.end ? playhead : p.start;
     unawaited(
       _sound(
-        [_solo(p)].mixFrom(at, until: at + 8.seconds),
+        [_solo(p)].mixFrom(at, until: p.end),
         preview: p.sound,
         previewId: p.clip.id,
       ),

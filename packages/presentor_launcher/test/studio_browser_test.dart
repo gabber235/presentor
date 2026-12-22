@@ -1123,6 +1123,29 @@ void main() {
     );
   });
 
+  testWidgets("a long sound of the talk is heard to its end", (tester) async {
+    await open(tester);
+    studio.audition(talk.story);
+    await tester.pump();
+    expect(
+      talk.audio.played.last.single.plays,
+      talk.story.length,
+      reason: "all of the sound should be asked for",
+    );
+    await tester.pump(64.seconds);
+    expect(
+      studio.auditioning,
+      isNotNull,
+      reason: "it should still be heard a second before its end",
+    );
+    await tester.pump(2.seconds);
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "it should end when the sound does",
+    );
+  });
+
   testWidgets("the arrows choose and Enter adds at the playhead, a voice "
       "take as narration", (tester) async {
     await open(tester);

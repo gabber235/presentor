@@ -196,7 +196,7 @@ class Freesound {
   static const waveBytes = 128 * 1024;
 
   /// The most a preview may weigh.
-  static const previewBytes = 16 * 1024 * 1024;
+  static const previewBytes = 96 * 1024 * 1024;
 
   static final _cc0 = RegExp(
     r"^https?://creativecommons\.org/publicdomain/zero/1\.0/?$",
@@ -470,9 +470,6 @@ typedef FreesoundPlayer = ({
   Future<List<double>?> Function(String path, int count) peaks,
 });
 
-/// The most of a result the Freesound search plays at once.
-final freesoundListen = 8.seconds;
-
 /// The least of a result that is left to hear after a jump to its end.
 final _leastHeard = 100.ms;
 
@@ -490,8 +487,7 @@ final _leastHeard = 100.ms;
 /// uses again, and deletes it when it is disposed.
 class FreesoundFinder extends ChangeNotifier {
   /// Searches [freesound]. An added sound goes through [onAdd] with the path
-  /// of its temporary file. With a [player] a result can be heard, at most
-  /// [freesoundListen] of it.
+  /// of its temporary file. With a [player] a result can be heard.
   /// [ideas] names sounds for what is typed.
   FreesoundFinder(
     this.freesound, {
@@ -635,10 +631,7 @@ class FreesoundFinder extends ChangeNotifier {
   int get turn => _turn;
 
   /// How long [hit] sounds when it starts at [from].
-  Duration heardOf(FreesoundHit hit, Duration from) {
-    final left = hit.length - from;
-    return left < freesoundListen ? left : freesoundListen;
-  }
+  Duration heardOf(FreesoundHit hit, Duration from) => hit.length - from;
 
   /// How loud the parts of the result asked to be heard are, from 0 to 1,
   /// or null until its preview is there.

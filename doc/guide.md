@@ -841,7 +841,7 @@ from Talk or Library onto a track, or use its menu to insert at the
 playhead. An explicit insert copies a library source into the talk.
 Automatic picks still follow the library. Reusing the same file costs one
 copy. Removing a clip leaves its source available. Click a source's play
-button to hear up to eight seconds without inserting it.
+button to hear it without inserting it.
 
 Talk lists local files imported or recorded for this talk. Library lists
 shared sounds from the workspace's `sounds` folder. Neither requires an
@@ -852,7 +852,7 @@ under its row when the panel is low. Drag a handle at either end to trim it,
 or drag across the waveform to choose a passage. The arrow beside the name
 folds the waveform away. With the list focused, I and O mark the
 pointer position. Click In or Out to enter exact times. Click the waveform
-to listen from there, up to eight seconds. Drag the name onto a track,
+to listen from there. Drag the name onto a track,
 press Enter or use the insert menu to place it. Only the marked passage plays.
 The original file remains available. Marks belong to the recording for this
 Studio session. Reset clears them without changing earlier clips.

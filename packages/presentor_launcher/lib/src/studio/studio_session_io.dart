@@ -187,14 +187,18 @@ class SoloudStudioAudio implements StudioAudio {
     await _init();
     if (generation != _generation) return;
     _stopNow();
-    final source = await _soloud.loadFile(path, autoDispose: true);
+    final source = await _soloud.loadFile(
+      path,
+      mode: length >= 1.minutes ? LoadMode.disk : LoadMode.memory,
+      autoDispose: true,
+    );
     if (generation == _generation) {
       await _over(
         talk,
         source,
         generation,
         from: from,
-        length: length > 8.seconds ? 8.seconds : length,
+        length: length,
         gain: gain,
       );
     }
@@ -236,9 +240,13 @@ class SoloudStudioAudio implements StudioAudio {
   /// How much of a stream has to be in before it sounds.
   static final _ahead = 300.ms;
 
+  /// How much of a stream is decoded before it is heard. Decoded audio is
+  /// many times larger than what comes in, so the rest waits.
+  static final _decoded = 30.seconds;
+
   /// Auditions [length] of an audio file of which the [bytes] still come in,
   /// [gain] decibels over how it was recorded, alone or with [talk], and
-  /// returns once that plays. It takes no more of [bytes] than it plays.
+  /// returns once that plays. It takes [bytes] as it plays them.
   ///
   /// Throws what [bytes] throws before there is enough to hear.
   Future<void> previewStream(
@@ -276,6 +284,7 @@ class SoloudStudioAudio implements StudioAudio {
   ) async {
     final source = _soloud.setBufferStream(
       format: BufferType.auto,
+      bufferingType: BufferingType.released,
       bufferingTimeNeeds: _ahead.inMicroseconds / 1.seconds.inMicroseconds,
       autoDispose: true,
     );
@@ -290,8 +299,11 @@ class SoloudStudioAudio implements StudioAudio {
         _soloud.addAudioDataStream(source, chunk);
         final ready = _soloud.getLength(source);
         if (!sounds.isCompleted && ready >= _ahead) await start();
-        if (generation != _generation) return;
-        if (ready > length + _ahead) break;
+        while (generation == _generation &&
+            _soloud.getLength(source) - _soloud.getStreamTimeConsumed(source) >
+                _decoded) {
+          await Future<void>.delayed(500.ms);
+        }
       }
       if (generation != _generation) return;
       _soloud.setDataIsEnded(source);
