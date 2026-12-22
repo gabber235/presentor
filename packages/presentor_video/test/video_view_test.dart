@@ -1,0 +1,495 @@
+import "dart:async";
+
+import "package:flutter/services.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_video/presentor_video.dart";
+import "package:video_player_platform_interface/video_player_platform_interface.dart";
+
+/// A video platform that plays nothing but says what it was asked, and
+/// ends a video when the test says so.
+class _FakeVideos extends VideoPlayerPlatform {
+  final calls = <String>[];
+  final _events = <int, StreamController<VideoEvent>>{};
+  final sources = <String>[];
+  bool fails = false;
+  var _next = 0;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    final id = _next++;
+    sources.add(options.dataSource.uri ?? options.dataSource.asset ?? "");
+    final events = _events[id] = StreamController<VideoEvent>();
+    if (fails) {
+      events.addError(PlatformException(code: "broken", message: "broken"));
+    } else {
+      events.add(
+        VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: 3.seconds,
+          size: const Size(1920, 1080),
+        ),
+      );
+    }
+    return id;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events[playerId]!.stream;
+
+  @override
+  Future<void> dispose(int playerId) async {
+    calls.add("dispose");
+    await _events.remove(playerId)?.close();
+  }
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async =>
+      calls.add("looping $looping");
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async =>
+      calls.add("volume $volume");
+
+  @override
+  Future<void> play(int playerId) async {
+    calls.add("play");
+    _events[playerId]?.add(
+      VideoEvent(
+        eventType: VideoEventType.isPlayingStateUpdate,
+        isPlaying: true,
+      ),
+    );
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> pause(int playerId) async => calls.add("pause");
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async =>
+      calls.add("seek ${position.inMilliseconds}");
+
+  @override
+  Future<Duration> getPosition(int playerId) async => Duration.zero;
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      Text("frame ${options.playerId}");
+
+  /// Plays the video of [playerId] to its end.
+  void end(int playerId) =>
+      _events[playerId]!.add(VideoEvent(eventType: VideoEventType.completed));
+}
+
+/// A platform that has no video player.
+class _NoVideos extends VideoPlayerPlatform {}
+
+final _clip = VideoClip.file("/movies/party.mov", name: "party");
+final _poster = VideoClip.file(
+  "/movies/party.mov",
+  name: "poster",
+  poster: MemoryImage(_pixel),
+);
+
+/// A one pixel PNG.
+final _pixel = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, //
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
+  0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00,
+  0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
+
+extension on WidgetTester {
+  Future<Signals> showVideo(
+    VideoClip clip, {
+    bool live = true,
+    bool secret = false,
+    bool hidden = false,
+  }) async {
+    final signals = Signals();
+    await pumpWidget(
+      PresentationData(
+        presentor: Presentor(signals: signals, slides: [_Bare()]),
+        signals: signals,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: SecretMode(
+            hidden: hidden,
+            child: LiveMode(
+              enabled: live,
+              child: VideoView(clip, secret: secret),
+            ),
+          ),
+        ),
+      ),
+    );
+    await pump();
+    await pump();
+    return signals;
+  }
+
+  Future<void> settle() async {
+    for (var frame = 0; frame < 5; frame++) {
+      await pump(16.ms);
+    }
+  }
+}
+
+class _Bare extends Slide {
+  @override
+  String get id => "bare";
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {}
+}
+
+class _Waiting extends Slide {
+  const _Waiting();
+
+  @override
+  String get id => "waiting";
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("play", (ref) sync* {
+      yield* ref(_clip.play());
+      yield* _clip.untilEnded(ref, atMost: 3.seconds);
+    });
+  }
+}
+
+void main() {
+  late _FakeVideos videos;
+  setUp(() => VideoPlayerPlatform.instance = videos = _FakeVideos());
+
+  testWidgets("waits on its first frame until the clip plays", (tester) async {
+    final signals = await tester.showVideo(_clip);
+    expect(
+      find.text("frame 0"),
+      findsOneWidget,
+      reason: "the video should show once it is open",
+    );
+    expect(
+      videos.sources.single,
+      endsWith("/movies/party.mov"),
+      reason: "the clip should open its file",
+    );
+    expect(
+      videos.calls,
+      isNot(contains("play")),
+      reason: "the clip should not play before the script says so",
+    );
+
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      videos.calls,
+      contains("play"),
+      reason: "setting playing should play the video",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("tells the script when the clip played to its end", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip);
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isFalse,
+      reason: "a playing clip has not ended",
+    );
+
+    videos.end(0);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "the end of the video should set the clip's ended signal",
+    );
+
+    videos.calls.clear();
+    signals
+      ..set(_clip.ended, false)
+      ..set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      videos.calls,
+      containsAllInOrder(["seek 0", "play"]),
+      reason: "playing again should start from the first frame",
+    );
+    expect(
+      signals.read(_clip.ended),
+      isFalse,
+      reason: "a replay should not end before the video does",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a secret clip plays on behind a blur while hidden", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip, secret: true, hidden: true);
+    bool blurred() => tester.any(find.byKey(const ValueKey("secret_blur")));
+
+    expect(blurred(), isTrue, reason: "a hidden secret clip should be blurred");
+
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    videos.end(0);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a blurred clip should still tell the script when it ended",
+    );
+
+    await tester.showVideo(_clip, secret: true);
+    expect(blurred(), isFalse, reason: "a shown secret clip should be sharp");
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a secret clip is silent while hidden", (tester) async {
+    final signals = await tester.showVideo(_clip, secret: true, hidden: true);
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      videos.calls
+          .takeWhile((call) => call != "play")
+          .lastWhere((call) => call.startsWith("volume")),
+      "volume 0.0",
+      reason: "a hidden secret clip should give nothing away by its sound",
+    );
+
+    videos.calls.clear();
+    await tester.showVideo(_clip, secret: true);
+    expect(
+      videos.calls,
+      contains("volume 1.0"),
+      reason: "revealing the secrets should give the clip its sound",
+    );
+
+    videos.calls.clear();
+    await tester.showVideo(_clip, secret: true, hidden: true);
+    expect(
+      videos.calls,
+      contains("volume 0.0"),
+      reason: "hiding the secrets again should silence the clip",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("stopping freezes the clip on its first frame", (tester) async {
+    final signals = await tester.showVideo(_clip);
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    videos.calls.clear();
+
+    signals.set(_clip.playing, false);
+    await tester.settle();
+    expect(
+      videos.calls,
+      containsAllInOrder(["pause", "seek 0"]),
+      reason: "a stopped clip should go back to its first frame",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a looping clip is set to loop and never ends", (tester) async {
+    final loop = VideoClip.file("/movies/loop.mov", name: "loop", loop: true);
+    final signals = await tester.showVideo(loop);
+    signals.set(loop.playing, true);
+    await tester.settle();
+    expect(
+      videos.calls,
+      contains("looping true"),
+      reason: "the player should loop the clip",
+    );
+    expect(
+      signals.read(loop.ended),
+      isFalse,
+      reason: "a looping clip should not end",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip that cannot play ends at once, so the show goes on", (
+    tester,
+  ) async {
+    videos.fails = true;
+    final signals = await tester.showVideo(_clip);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a script waiting for a broken clip should not wait",
+    );
+    expect(
+      find.text("party could not play"),
+      findsOneWidget,
+      reason: "a broken clip should say so in its stand-in",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a broken clip ends at once each time it is played", (
+    tester,
+  ) async {
+    videos.fails = true;
+    final signals = await tester.showVideo(_clip);
+    await tester.settle();
+    signals
+      ..set(_clip.ended, false)
+      ..set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "the script that plays a broken clip should not wait for it",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip that was waited out does not play again on return", (
+    tester,
+  ) async {
+    final deck = Playthrough.shared([const _Waiting(), _Bare()]);
+    expect(
+      Signals()..patchAll(deck.worldAt(1)),
+      isA<Signals>().having(
+        (world) => world.read(_clip.ended),
+        "ended",
+        isTrue,
+      ),
+      reason: "coming back to the slide should not start the clip's sound",
+    );
+  });
+
+  testWidgets("a jump past a clip that is on screen does not play it", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip);
+    signals
+      ..set(_clip.playing, true)
+      ..set(_clip.ended, true);
+    await tester.settle();
+    expect(
+      videos.calls,
+      isNot(contains("play")),
+      reason: "the clip started and ended within the jump, so it stays silent",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip ends at once on a platform without a video player", (
+    tester,
+  ) async {
+    VideoPlayerPlatform.instance = _NoVideos();
+    final signals = await tester.showVideo(_clip);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a script should not wait where no video can play, as on Linux",
+    );
+    expect(
+      find.text("party could not play"),
+      findsOneWidget,
+      reason: "the clip should say so in its stand-in",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("the poster stays under a video that has no frame yet", (
+    tester,
+  ) async {
+    await tester.showVideo(_poster);
+    expect(
+      find.text("frame 0"),
+      findsOneWidget,
+      reason: "the video should be open",
+    );
+    expect(
+      find.image(_poster.poster!),
+      findsOneWidget,
+      reason: "an open video can still be blank, so its poster should show",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a still shows the poster and opens no video", (tester) async {
+    await tester.showVideo(_poster, live: false);
+    expect(
+      find.byType(Image),
+      findsOneWidget,
+      reason: "a still should show the poster",
+    );
+    expect(
+      videos.sources,
+      isEmpty,
+      reason: "a still should not open the video",
+    );
+
+    await tester.showVideo(_clip, live: false);
+    expect(
+      find.text("Video"),
+      findsOneWidget,
+      reason: "a still without a poster should show the plain stand-in",
+    );
+  });
+
+  test("play and stop set the clip's signals, and untilEnded waits for "
+      "the end", () {
+    final signals = Signals();
+    final presentor = Presentor(signals: signals, slides: [_Bare()]);
+    final animator = Animator((ref) sync* {
+      yield* ref(_clip.play());
+      yield* _clip.untilEnded(ref, atMost: 3.seconds);
+      yield* ref(_clip.stop());
+    });
+    final ref = AnimationRef(
+      scope: "",
+      presentor: presentor,
+      signals: signals,
+      animator: animator,
+    );
+
+    animator.tick(ref, Duration.zero);
+    expect(
+      signals.read(_clip.playing),
+      isTrue,
+      reason: "play should set the clip playing",
+    );
+
+    animator.tick(ref, 1.seconds);
+    signals.set(_clip.ended, true);
+    animator.tick(ref, 16.ms);
+    expect(
+      signals.read(_clip.playing),
+      isFalse,
+      reason: "the wait should end when the clip ended, before its atMost",
+    );
+  });
+}

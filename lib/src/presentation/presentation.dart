@@ -19,8 +19,27 @@ class Presentation extends StatefulWidget {
     this.rehearsals,
     this.autoplay,
     this.overrides = Overrides.none,
+    this.players = const [],
+    this.scoreMemory,
+    this.celebration,
+    this.secrets = false,
     super.key,
   }) : assert(initialStage >= 0, "initialStage must not be negative");
+
+  /// Whether the slides keep secrets, hidden every time the presentation
+  /// starts until the presenter reveals them. See [Deck.secrets].
+  final bool secrets;
+
+  /// Who answers the questions of the slides. See [Deck.players].
+  final List<Player> players;
+
+  /// Remembers the [Scores] of [players] between runs: by default a
+  /// [ScoreMemory.userFile] named after [title]. Pass [ScoreMemory.none] to
+  /// start every run with nobody marked.
+  final ScoreMemory? scoreMemory;
+
+  /// Builds what shows when a player is marked. See [Deck.celebration].
+  final CelebrationBuilder? celebration;
 
   /// The time planned for the whole talk. With the plans of its steps
   /// ([AnimationRef.plan]), the presenter view tells whether the presenter
@@ -144,6 +163,14 @@ class _PresentationState extends State<Presentation> {
   late Presentor _presentor;
   late Signals _signals;
   late TalkTiming _talkTiming;
+  late final ScoreKeeper _scores = ScoreKeeper(
+    players: widget.players,
+    slides: widget.slides,
+    memory:
+        widget.scoreMemory ??
+        ScoreMemory.userFile(widget.title ?? "presentation"),
+  );
+  final _secrets = SecretSwitch();
   bool _reassembled = false;
 
   @override
@@ -201,6 +228,10 @@ class _PresentationState extends State<Presentation> {
     super.didUpdateWidget(oldWidget);
     _reloadAfterReassemble(oldWidget.slides);
     if (oldWidget.overrides != widget.overrides) _override();
+    if (!identical(oldWidget.players, widget.players) ||
+        !identical(oldWidget.slides, widget.slides)) {
+      _scores.updateDeck(players: widget.players, slides: widget.slides);
+    }
   }
 
   /// Plays the deck again with the new [Presentation.overrides], from the
@@ -233,23 +264,40 @@ class _PresentationState extends State<Presentation> {
   void dispose() {
     _talkTiming.dispose();
     _presentor.dispose();
+    _scores.dispose();
+    _secrets.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     _reloadAfterReassemble(widget.slides);
-    return PresentationData(
-      presentor: _presentor,
-      signals: _signals,
-      talkTiming: _talkTiming,
-      child: PresentationView(
+    final presentation = ValueListenableBuilder(
+      valueListenable: _scores,
+      builder: (context, scores, child) =>
+          ScoresScope(scores: scores, keeper: _scores, child: child!),
+      child: PresentationData(
         presentor: _presentor,
-        designSize: widget.designSize,
-        letterboxColor: widget.letterboxColor,
-        fullscreen: widget.fullscreen,
-        title: widget.title,
+        signals: _signals,
+        talkTiming: _talkTiming,
+        child: PresentationView(
+          presentor: _presentor,
+          designSize: widget.designSize,
+          letterboxColor: widget.letterboxColor,
+          fullscreen: widget.fullscreen,
+          title: widget.title,
+          celebration: widget.celebration,
+        ),
       ),
+    );
+    return ValueListenableBuilder(
+      valueListenable: _secrets,
+      builder: (context, hidden, child) => SecretMode(
+        hidden: widget.secrets && hidden,
+        control: widget.secrets ? _secrets : null,
+        child: child!,
+      ),
+      child: presentation,
     );
   }
 }
@@ -291,6 +339,7 @@ class PresentationView extends HookWidget {
     this.letterboxColor = Colors.black,
     this.fullscreen = const WindowFullscreenController(),
     this.title,
+    this.celebration,
     super.key,
   });
 
@@ -299,6 +348,9 @@ class PresentationView extends HookWidget {
 
   /// The name of the deck, shown in slide footers and the overview.
   final String? title;
+
+  /// Builds what shows when a player is marked. See [Deck.celebration].
+  final CelebrationBuilder? celebration;
 
   /// The size slides are laid out at before they are scaled to fit, see [DesignCanvas].
   final Size? designSize;
@@ -318,6 +370,7 @@ class PresentationView extends HookWidget {
         fullscreen: fullscreen,
         designSize: designSize,
         title: title,
+        celebration: celebration,
         child: DesignCanvas(
           designSize: designSize,
           letterboxColor: letterboxColor,

@@ -1,6 +1,6 @@
-import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/src/platform/files.dart";
+import "package:presentor/src/platform/settings_folder.dart";
 
 /// Whether slides are light, dark or follow the system, as the presenter
 /// picked it, remembered between runs by [memory].
@@ -101,27 +101,8 @@ class _UserFileThemeModeMemory extends ThemeModeMemory {
   final String name;
 
   String? get _path {
-    if (kIsWeb) return null;
-    final environment = hostEnvironment;
-    if (environment.containsKey("FLUTTER_TEST")) return null;
-    final folder = _settingsFolder(environment);
+    final folder = userSettingsFolder;
     return folder == null ? null : "$folder/$name";
-  }
-
-  /// The folder where apps keep the settings of the user on this system.
-  static String? _settingsFolder(Map<String, String> environment) {
-    final home = environment["HOME"];
-    if (hostOperatingSystem == "macos" && home != null) {
-      return "$home/Library/Application Support/Presentor";
-    }
-    if (hostOperatingSystem == "windows") {
-      final appData = environment["APPDATA"];
-      return appData == null ? null : "$appData\\Presentor";
-    }
-    final config =
-        environment["XDG_CONFIG_HOME"] ??
-        (home == null ? null : "$home/.config");
-    return config == null ? null : "$config/presentor";
   }
 
   @override

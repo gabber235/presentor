@@ -49,6 +49,7 @@ flutter test                                        # the framework
 (cd packages/presentor_test && flutter test)       # needs ffmpeg, as on CI
 (cd packages/presentor_timing && dart test)
 (cd packages/presentor_studio && dart test)
+(cd packages/presentor_video && flutter test)
 (cd examples/starlink && flutter test)
 (cd examples/presentor_tour && flutter test)
 (cd examples/presentor_banner && flutter test)
@@ -66,6 +67,7 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | `packages/presentor_studio/` | A talk's studio file (`studio.db`): the SQLite store of its settings that the launcher, the deck tool and the command line read and write |
 | `packages/presentor_test/` | Golden tests, takes, frame inspection, lint, probe and the Flutter side of `presentor deck` |
 | `packages/presentor_timing/` | Pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with in place of its code |
+| `packages/presentor_video/` | Video on slides with the `video_player` plugin, kept out of the framework so it stays free of plugins |
 | `apps/launcher/` | The launcher app of this repository, which runs the example decks |
 | `examples/presentor_tour/` | A short deck that plays by itself |
 | `examples/presentor_banner/` | The README banner: one slide filmed in a seamless loop (`tool/render.sh`) |

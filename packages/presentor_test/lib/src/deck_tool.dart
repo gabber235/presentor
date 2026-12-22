@@ -72,7 +72,9 @@ Future<void> runDeckRequest(
   final out = Directory(request.out!)..createSync(recursive: true);
   Future<_Report> reportOf(Deck deck, String? studioFile) => _DeckTool(
     tester,
-    deck.withStudio(studioOf(studioFile)),
+    deck
+        .withStudio(studioOf(studioFile))
+        .copyWith(secrets: request.reveal ? false : null),
     request,
     out,
   ).run();
@@ -545,7 +547,10 @@ class _DeckTool {
         ];
         planned += step.planned ?? Duration.zero;
         animates += step.duration;
-        final says = step.notes.map((note) => note.text).join(" ");
+        final says = [
+          for (final note in step.notes)
+            (request.reveal ? note : note.covered).text,
+        ].join(" ");
         lines.add(
           "| ${index + 1}.${stage + 1} | ${deck.slides[index].label ?? deck.slides[index].id} "
           "| ${_short(says, 60)} | ${_short(step.moves.join(", "), 40)} "

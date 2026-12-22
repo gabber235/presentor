@@ -26,6 +26,7 @@ workspace:
   - packages/presentor_studio
   - packages/presentor_test
   - packages/presentor_timing
+  - packages/presentor_video
 dependencies:
   clock: ^1.1.3
   collection: ^1.19.1

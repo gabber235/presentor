@@ -16,7 +16,8 @@
         "presentor_launcher",
         "presentor_studio",
         "presentor_test",
-        "presentor_timing"
+        "presentor_timing",
+        "presentor_video"
       ]
     }
   ],
@@ -60,6 +61,12 @@
     },
     "packages/presentor_test": {
       "component": "presentor_test",
+      "extra-files": [
+        "pubspec.yaml"
+      ]
+    },
+    "packages/presentor_video": {
+      "component": "presentor_video",
       "extra-files": [
         "pubspec.yaml"
       ]

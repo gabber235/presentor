@@ -18,7 +18,13 @@ class AudienceView {
     this.tool,
     this.overview = false,
     this.onOtherScreen = false,
+    this.asking,
   });
+
+  /// What the presentation waits on a second press to do, for the
+  /// presenter, such as "Press Shift + H again to reveal every secret", or
+  /// `null` when it waits on nothing.
+  final String? asking;
 
   /// The color of the blank screen the audience sees, or `null` when no blank screen is up.
   final Color? blank;
@@ -138,7 +144,11 @@ class PresenterView extends HookWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _TopBar(presentor: presentor, slide: slide),
+              _TopBar(
+                presentor: presentor,
+                slide: slide,
+                asking: audience.asking,
+              ),
               const SizedBox(height: 16),
               Expanded(
                 child: LayoutBuilder(
@@ -208,10 +218,15 @@ class PresenterView extends HookWidget {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.presentor, required this.slide});
+  const _TopBar({
+    required this.presentor,
+    required this.slide,
+    required this.asking,
+  });
 
   final Presentor presentor;
   final int slide;
+  final String? asking;
 
   @override
   Widget build(BuildContext context) {
@@ -248,8 +263,183 @@ class _TopBar extends StatelessWidget {
             child: _Progress(slide: slide, slideCount: slideCount),
           ),
           const SizedBox(width: 20),
+          if (asking case final asking?) _AskingPill(asking: asking),
+          const _SecretsPill(),
+          if (slide < slideCount) _Answers(slideId: presentor.slides[slide].id),
           _ClockPill(presentor: presentor),
         ],
+      ),
+    );
+  }
+}
+
+/// What the presentation waits on a second press to do, while it waits.
+class _AskingPill extends StatelessWidget {
+  const _AskingPill({required this.asking});
+
+  final String asking;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey("asking"),
+      margin: const EdgeInsets.only(right: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: const ShapeDecoration(
+        color: ChromeColors.accent,
+        shape: StadiumBorder(),
+      ),
+      child: Text(asking, style: 15.0.chrome(weight: 600)),
+    );
+  }
+}
+
+/// A lock while the secrets of the deck are hidden ([SecretMode]); a click
+/// asks to reveal them, as Shift + H does. Nothing in a deck without
+/// secrets or while they show.
+class _SecretsPill extends StatelessWidget {
+  const _SecretsPill();
+
+  @override
+  Widget build(BuildContext context) {
+    final secrets = SecretMode.switchOf(context);
+    if (secrets == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: secrets,
+      builder: (context, _) {
+        if (!secrets.hidden) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Tooltip(
+            message: "Secrets hidden: Shift + H twice reveals them",
+            textStyle: 13.0.chrome(),
+            decoration: BoxDecoration(
+              color: ChromeColors.raised,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Material(
+              color: ChromeColors.navy,
+              shape: const StadiumBorder(),
+              child: InkWell(
+                key: const ValueKey("secrets_hidden"),
+                onTap: () =>
+                    Actions.maybeInvoke(context, const ToggleSecrets()),
+                customBorder: const StadiumBorder(),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.lock_rounded,
+                        size: 18,
+                        color: ChromeColors.text,
+                      ),
+                      const SizedBox(width: 8),
+                      Text("Hidden", style: 15.0.chrome(weight: 600)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Who is marked as right on a slide that takes answers: every player with
+/// their digit key, lit when marked. A click marks or unmarks them, as
+/// their digit does. Nothing on a slide that asks nothing.
+class _Answers extends StatelessWidget {
+  const _Answers({required this.slideId});
+
+  final String slideId;
+
+  @override
+  Widget build(BuildContext context) {
+    final scores = Scores.of(context);
+    if (scores.questionOf(slideId) == null) return const SizedBox.shrink();
+    final marked = scores.markedOn(slideId);
+    return Padding(
+      padding: const EdgeInsets.only(right: 20),
+      child: Semantics(
+        label: marked.isEmpty
+            ? "Nobody marked right"
+            : "Marked right: ${marked.map((player) => player.name).join(", ")}",
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, player) in scores.players.indexed)
+              _AnswerButton(
+                player: player,
+                digit: index + 1,
+                marked: scores.isMarked(slideId, player),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AnswerButton extends StatelessWidget {
+  const _AnswerButton({
+    required this.player,
+    required this.digit,
+    required this.marked,
+  });
+
+  final Player player;
+  final int digit;
+  final bool marked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: "${player.name}: press $digit",
+      textStyle: 13.0.chrome(),
+      decoration: BoxDecoration(
+        color: ChromeColors.raised,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey(("answer", player.name)),
+          onTap: () => Actions.maybeInvoke(context, ToggleAnswer(player)),
+          customBorder: const CircleBorder(),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: AnimatedOpacity(
+              duration: 150.ms,
+              opacity: marked ? 1 : 0.35,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  PlayerFace(player: player, size: 40),
+                  Positioned(
+                    right: -4,
+                    bottom: -4,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: marked ? _live : ChromeColors.navy,
+                        shape: BoxShape.circle,
+                      ),
+                      child: marked
+                          ? const Icon(Icons.check_rounded, size: 14)
+                          : Text("$digit", style: 12.0.chrome(weight: 700)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1292,7 +1482,8 @@ class _Script extends HookWidget {
 }
 
 /// The notes of step [number]. [when] is negative for a step that has been
-/// shown, zero for the current one and positive for one to come.
+/// shown, zero for the current one and positive for one to come. A secret
+/// note is covered in a step to come and while the secrets are hidden.
 ///
 /// Every step has the same padding and frame width, so the text of all
 /// steps starts at the same place; only the current one shows its frame.
@@ -1315,6 +1506,11 @@ class _Step extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = when == 0;
+    final covered = when > 0 || SecretMode.hiddenOf(context);
+    final notes = [
+      for (final note in this.notes)
+        if (covered) note.covered else note,
+    ];
     final size =
         switch (when) {
           < 0 => 20.0,

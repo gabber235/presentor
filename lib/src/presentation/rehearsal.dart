@@ -415,7 +415,7 @@ extension DeckPlanning on List<Slide> {
               slide: slide,
               stage: stage,
               planned: step.planned,
-              firstNote: step.notes.firstOrNull?.text,
+              firstNote: step.notes.firstOrNull?.covered.text,
             ),
       ],
     );

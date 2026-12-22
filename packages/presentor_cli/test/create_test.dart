@@ -314,6 +314,7 @@ void main() {
           "presentor_cli",
           "presentor_studio",
           "presentor_timing",
+          "presentor_video",
         ]),
         reason:
             "the packages depend on each other by version, so each must "
