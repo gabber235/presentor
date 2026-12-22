@@ -1,3 +1,5 @@
+import "dart:math" as math;
+
 import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -59,6 +61,38 @@ class _CounterState extends State<_Counter> {
   );
 }
 
+/// A picture of black and white squares, some of them small.
+class _Checks extends CustomPainter {
+  const _Checks();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const side = 25.0;
+    for (var y = 0; y * side < size.height; y++) {
+      for (var x = 0; x * side < size.width; x++) {
+        canvas.drawRect(
+          Offset(x * side, y * side) & const Size.square(side),
+          Paint()
+            ..color = (x + y).isEven
+                ? const Color(0xFF000000)
+                : const Color(0xFFFFFFFF),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Checks oldDelegate) => false;
+}
+
+extension on Color {
+  double distanceTo(Color other) => [
+    (r - other.r).abs(),
+    (g - other.g).abs(),
+    (b - other.b).abs(),
+  ].reduce(math.max);
+}
+
 final _block = find.byKey(const ValueKey("secret_block"));
 final _badge = find.byKey(const ValueKey("secret_blur"));
 final _prompt = find.byKey(const ValueKey("reveal_secrets"));
@@ -84,6 +118,58 @@ extension on WidgetTester {
     await sendKeyEvent(LogicalKeyboardKey.keyH);
     await sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await pump(16.ms);
+  }
+
+  /// The colours at a grid of spots on a hidden picture that is turned and
+  /// shifted on the page, each spot fixed to the picture.
+  Future<List<Color>> colorsOfMoved({
+    required double turn,
+    required double shift,
+  }) async {
+    const page = ValueKey("page");
+    const size = Size(300, 200);
+    final move = Matrix4.translationValues(80 + shift, 90, 0)..rotateZ(turn);
+    await pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RepaintBoundary(
+          key: page,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Transform(
+              transform: move,
+              child: const SecretMode(
+                hidden: true,
+                child: Secret.blurred(
+                  child: CustomPaint(size: size, painter: _Checks()),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final boundary = renderObject<RenderRepaintBoundary>(find.byKey(page));
+    return (await runAsync(() async {
+      final image = await boundary.toImage();
+      final bytes = (await image.toByteData())!;
+      final width = image.width;
+      image.dispose();
+      return [
+        for (final x in const [4.0, 60.0, 110.0, 190.0, 240.0, 296.0])
+          for (final y in const [4.0, 50.0, 150.0, 196.0])
+            () {
+              final at = MatrixUtils.transformPoint(move, Offset(x, y));
+              final pixel = (at.dy.round() * width + at.dx.round()) * 4;
+              return Color.fromARGB(
+                bytes.getUint8(pixel + 3),
+                bytes.getUint8(pixel),
+                bytes.getUint8(pixel + 1),
+                bytes.getUint8(pixel + 2),
+              );
+            }(),
+      ];
+    }))!;
   }
 
   bool get blurred => any(
@@ -173,11 +259,6 @@ void main() {
         reason: "a hidden picture should carry a lock mark",
       );
       expect(
-        tester.layers.whereType<ImageFilterLayer>(),
-        isNotEmpty,
-        reason: "a hidden picture should be drawn through a blur",
-      );
-      expect(
         find.text("answer hidden"),
         findsOneWidget,
         reason: "a slide should read whether its secrets are hidden",
@@ -191,14 +272,67 @@ void main() {
         reason: "a shown picture should be sharp",
       );
       expect(
-        tester.layers.whereType<ImageFilterLayer>(),
-        isEmpty,
-        reason: "a shown picture should be drawn as it is",
-      );
-      expect(
         find.text("answer shown"),
         findsOneWidget,
         reason: "a slide should hear that its secrets are shown",
+      );
+    });
+
+    testWidgets("keeps its colours still while a hidden picture moves", (
+      tester,
+    ) async {
+      final before = await tester.colorsOfMoved(turn: 0.02, shift: 0);
+      expect(
+        tester.layers.whereType<ImageFilterLayer>(),
+        isEmpty,
+        reason: "a blur worked out on the screen changes with every move",
+      );
+      for (final (turn, shift) in [(0.023, 0.4), (0.031, 3.7), (0.05, 11.2)]) {
+        final after = await tester.colorsOfMoved(turn: turn, shift: shift);
+        for (final (index, color) in after.indexed) {
+          expect(
+            color.distanceTo(before[index]),
+            lessThan(0.02),
+            reason:
+                "spot $index should not flicker as the picture turns to $turn",
+          );
+        }
+      }
+    });
+
+    testWidgets("leaves no shape of a hidden picture", (tester) async {
+      final colors = await tester.colorsOfMoved(turn: 0, shift: 0);
+
+      for (final color in colors) {
+        expect(
+          color.distanceTo(colors.first),
+          lessThan(0.25),
+          reason: "a black and white picture should melt into greys",
+        );
+      }
+    });
+
+    testWidgets("follows a hidden video and rests once it is revealed", (
+      tester,
+    ) async {
+      const video = Secret.blurred(
+        child: SizedBox(width: 160, height: 90, child: Texture(textureId: 7)),
+      );
+      await tester.show(video, hidden: true);
+      await tester.pump(16.ms);
+
+      expect(
+        tester.binding.transientCallbackCount,
+        equals(1),
+        reason: "a video draws new frames without a repaint of its own",
+      );
+
+      await tester.show(video, hidden: false);
+
+      expect(
+        tester.binding.transientCallbackCount,
+        isZero,
+        reason: "a shown video should need no redraw from the blur",
       );
     });
 
