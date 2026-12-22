@@ -129,10 +129,7 @@ class SoundTile extends StatelessWidget {
               mouseCursor: cursor,
               onTap: onTap,
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: wave == null && detail == null ? 5 : 7,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 child: Row(
                   children: [
                     if (playKey case final key?) ...[
@@ -193,7 +190,7 @@ class SoundTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = DefaultTextStyle.of(
       context,
-    ).style.merge(13.0.chrome(weight: 600));
+    ).style.merge(13.0.chrome(weight: 560));
     Widget text(String words) => Text(
       words,
       maxLines: 1,
