@@ -93,7 +93,7 @@ class StudioFiles {
 
   final Map<String, String> _files;
   final String? _libraryFolder;
-  SoundLibrary _library = SoundLibrary.none;
+  final _library = ValueNotifier(SoundLibrary.none);
   final Map<String, StudioRows> _rows;
   late final Map<String, ValueNotifier<StudioLayer>> _live;
   final _writers = <int, _Writer>{};
@@ -111,6 +111,8 @@ class StudioFiles {
     for (final MapEntry(key: id, value: live) in _live.entries)
       id: TalkStudio(
         live,
+        library: _library,
+        openSound: liveSoundOf(_foldersOf(id)),
         openSession: studioSessionOf(
           () => writerOf(id),
           talkId: id,
@@ -127,14 +129,19 @@ class StudioFiles {
     final folder = _folderOf(id);
     return _writers[number] = _Writer(
       folder,
-      folders: AudioFolders(talk: folder, library: _libraryFolder ?? folder),
-      library: () => _library,
+      folders: _foldersOf(id),
+      library: () => _library.value,
       talk: id,
       number: number,
       send: _send,
       rows: () => _rows[id]!,
       closed: () => _writers.remove(number),
     );
+  }
+
+  AudioFolders _foldersOf(String id) {
+    final folder = _folderOf(id);
+    return AudioFolders(talk: folder, library: _libraryFolder ?? folder);
   }
 
   String _folderOf(String id) => File(_files[id]!).parent.path;
@@ -190,7 +197,7 @@ class StudioFiles {
       case _Happened(:final by?, :final event):
         _writers[by]?.tell(event);
       case _LibraryRead(:final library):
-        _library = library;
+        _library.value = library;
         for (final writer in [..._writers.values]) {
           writer.tell(StudioFileRead(_rows[writer.talk]!));
         }
@@ -475,11 +482,7 @@ class _Writer implements StudioFile {
   }
 
   @override
-  Future<void> addToLibrary(
-    StudioSound sound,
-    String path, {
-    required String group,
-  }) {
+  Future<void> addToLibrary(StudioSound sound, String path, {String? group}) {
     final asked = _asked++;
     final sharing = _sharing[asked] = Completer<void>();
     _send(
@@ -487,7 +490,10 @@ class _Writer implements StudioFile {
         number,
         asked,
         StudioChange(
-          [RowEdit.sound(sound.hash, sound), RowEdit.group(group, sound.hash)],
+          [
+            RowEdit.sound(sound.hash, sound),
+            if (group != null) RowEdit.group(group, sound.hash),
+          ],
           audio: {sound.hash: path},
         ),
       ),

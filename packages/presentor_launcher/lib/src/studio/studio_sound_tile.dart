@@ -225,10 +225,15 @@ class _SoundTileState extends State<SoundTile> {
   }
 }
 
-/// The button of a [SoundTile] that places its sound at the playhead.
+/// The button of a [SoundTile] that places or takes its sound.
 class SoundInsert extends StatelessWidget {
   /// Creates the button, which says what it does in [message].
-  const SoundInsert({required this.message, required this.onTap, super.key});
+  const SoundInsert({
+    required this.message,
+    required this.onTap,
+    this.icon = Icons.add_rounded,
+    super.key,
+  });
 
   /// How wide and high it is.
   static const size = 28.0;
@@ -236,8 +241,11 @@ class SoundInsert extends StatelessWidget {
   /// What it does.
   final String message;
 
-  /// Places the sound.
+  /// Places or takes the sound.
   final VoidCallback onTap;
+
+  /// What it shows.
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -249,9 +257,9 @@ class SoundInsert extends StatelessWidget {
       child: InkWell(
         canRequestFocus: false,
         onTap: onTap,
-        child: const SizedBox.square(
+        child: SizedBox.square(
           dimension: size,
-          child: Icon(Icons.add_rounded, size: 19, color: _ink),
+          child: Icon(icon, size: 19, color: _ink),
         ),
       ),
     ),

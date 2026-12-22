@@ -3,7 +3,6 @@ import "dart:async";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
-import "package:presentor_launcher/src/studio/studio_time.dart";
 
 PopupMenuItem<VoidCallback> _action(
   IconData icon,
@@ -60,85 +59,6 @@ Future<VoidCallback?> _showActions(
     constraints: BoxConstraints(minWidth: width, maxWidth: width),
     items: items,
   );
-}
-
-/// What the sound a beat hits at [key] can play: a sound of its kind's
-/// group, the one picked by itself, none at all, or another sound of the
-/// library, which the kind then picks from everywhere.
-Future<void> showPickMenu(
-  BuildContext context,
-  StudioController studio,
-  String key,
-  Offset point,
-) async {
-  final kind = studio.timeline.kinds[key];
-  if (kind == null) return;
-  final placed = studio.timeline.clips
-      .where((p) => p.kind != null && p.key == key)
-      .firstOrNull;
-  if (placed != null) studio.selectPlacement(placed);
-  final library = studio.layer.library;
-  final group = library.groupOf(kind.name);
-  final pin = switch (studio.layer.clips.pickRowOf(key)?.sound) {
-    PinnedSound(:final hash) => hash,
-    _ => null,
-  };
-  final muted = studio.timeline.silentHits.any((h) => h.key == key && h.muted);
-  final others = [
-    for (final sound in library.sounds.values)
-      if (!group.contains(sound)) sound,
-  ]..sort((a, b) => a.name.compareTo(b.name));
-  PopupMenuItem<VoidCallback> heading(String text) => PopupMenuItem(
-    enabled: false,
-    height: 30,
-    child: Text(text, style: 12.0.chrome(color: ChromeColors.muted)),
-  );
-  final chosen = await _showActions(context, point, width: 292, [
-    if (group.isEmpty)
-      heading("No ${kind.name} sounds yet")
-    else if (muted)
-      _action(
-        key: const ValueKey("pick:mute"),
-        Icons.volume_up_rounded,
-        "Play a sound here",
-        () => studio.mutePick(key, muted: false),
-      )
-    else ...[
-      _action(
-        key: const ValueKey("pick:auto"),
-        pin == null ? Icons.check_rounded : Icons.auto_awesome_rounded,
-        "Automatic ${kind.name}",
-        () => studio.pin(key, null),
-      ),
-      for (final sound in group)
-        _action(
-          key: ValueKey("pick:${sound.hash}"),
-          sound.hash == pin ? Icons.check_rounded : Icons.graphic_eq_rounded,
-          audioTitle(sound.name),
-          () => studio.pin(key, sound),
-        ),
-      const PopupMenuDivider(),
-      _action(
-        key: const ValueKey("pick:mute"),
-        Icons.volume_off_rounded,
-        "No sound here",
-        () => studio.mutePick(key, muted: true),
-      ),
-    ],
-    if (others.isNotEmpty) ...[
-      const PopupMenuDivider(),
-      heading("Add to every ${kind.name}"),
-      for (final sound in others)
-        _action(
-          key: ValueKey("kind:${sound.hash}"),
-          Icons.add_rounded,
-          audioTitle(sound.name),
-          () => unawaited(studio.addToKind(kind.name, sound)),
-        ),
-    ] else if (group.isEmpty)
-      heading("Save a sound in Media to use it here"),
-  ]);
-  chosen?.call();
 }
 
 /// The same actions from a timeline block and its inspector.

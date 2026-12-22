@@ -491,7 +491,7 @@ void main() {
             (clip.clip.id, clip.start, clip.end, clip.fadeAt),
         ],
         [
-          ("first", 1.seconds, 6.seconds + ClipTrack.handover, 6.seconds),
+          ("first", 1.seconds, 6.seconds + 300.ms, 6.seconds),
           ("second", 6.seconds, 8.seconds, null),
         ],
         reason:

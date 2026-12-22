@@ -1,5 +1,6 @@
 import "dart:io";
 import "dart:math";
+import "dart:typed_data";
 
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
@@ -38,6 +39,54 @@ void main() {
 
   setUp(() => folder = Directory.systemTemp.createTempSync("sound_pitch"));
   tearDown(() => folder.deleteSync(recursive: true));
+
+  group("a stretch rendered in Dart", () {
+    const rate = 48000;
+    final tone = Float64List.fromList([
+      for (var i = 0; i < rate; i++) sin(2 * pi * 440 * i / rate) * 0.5,
+    ]);
+
+    for (final speed in [0.25, 0.6, 1.7, 4.0]) {
+      test("at $speed keeps its pitch and its loudness", () {
+        final stretched = timeStretched([tone], speed, rate: rate).single;
+        expect(
+          stretched.length,
+          (rate / speed).round(),
+          reason: "it should last exactly its frames over the speed",
+        );
+        expect(
+          _frequency(stretched, rate),
+          closeTo(440, 6),
+          reason: "only its length should change",
+        );
+        expect(
+          stretched.fold<double>(0, (top, sample) => max(top, sample.abs())),
+          closeTo(0.5, 0.05),
+          reason: "pieces that overlap should add up to one voice",
+        );
+      });
+    }
+
+    test("starts at once and keeps the sides of a stereo sound", () {
+      final hit = Float64List.fromList(_hit(9600));
+      final quiet = Float64List.fromList([
+        for (final sample in hit) sample / 2,
+      ]);
+      final [left, right] = timeStretched([hit, quiet], 0.5, rate: rate);
+      expect(
+        left.take(400).toList(),
+        hit.take(400).toList(),
+        reason: "the start of a hit is what is heard of it",
+      );
+      expect(
+        [
+          for (var i = 0; i < left.length; i++) (left[i] - right[i] * 2).abs(),
+        ].reduce(max),
+        lessThan(1e-9),
+        reason: "both sides should move together",
+      );
+    });
+  });
 
   group("a pitch shift rendered in Dart", () {
     for (final cents in [30, -30, 17, -17]) {

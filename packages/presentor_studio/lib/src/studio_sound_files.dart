@@ -74,9 +74,9 @@ extension StudioAudioFile on File {
   }
 }
 
-/// The WAV files of pitch shifts: a sound shifted by some cents, rendered
-/// once in Dart so the studio and the film play the same samples at their
-/// own speed.
+/// The WAV files of pitch shifts and stretches: a sound shifted by some
+/// cents or made longer or shorter, rendered once in Dart so the studio and
+/// the film play the same samples at their own speed.
 extension StudioPitchFile on File {
   /// Its samples, from -1 to 1, by channel, and its sample rate.
   ///
@@ -95,17 +95,22 @@ extension StudioPitchFile on File {
     );
   }
 
-  /// Writes it shifted by [cents] to [target], as 32 bit float WAV of its
-  /// rate and channels ([pitchShifted]), through a file beside [target] that
+  /// Writes it shifted by [cents] ([pitchShifted]) and played [stretch]
+  /// times as fast at its own pitch ([timeStretched]) to [target], as 32 bit
+  /// float WAV of its rate and channels, through a file beside [target] that
   /// takes its place once whole, so no reader finds half of it.
   ///
   /// Throws a [FormatException] for a file that is no WAV this reads.
-  void pitchedTo(File target, int cents) {
+  void pitchedTo(File target, int cents, {double stretch = 1}) {
     final (:rate, :channels) = wavSamples();
     final speed = pow(2, cents / 1200).toDouble();
-    final shifted = [
-      for (final samples in channels) pitchShifted(samples, speed),
-    ];
+    final shifted = timeStretched(
+      cents == 0
+          ? channels
+          : [for (final samples in channels) pitchShifted(samples, speed)],
+      stretch,
+      rate: rate,
+    );
     target.parent.createSync(recursive: true);
     File("${target.path}.part")
       ..writeAsBytesSync(_floatWav(shifted, rate))
@@ -115,17 +120,102 @@ extension StudioPitchFile on File {
 
 /// The audio of a placed clip, made ready to play.
 extension StudioReadyAudio on AudioFolders {
-  /// The path of the audio [placed] plays ([AudioFolders.pathOf]), with a
-  /// pick's pitch shift rendered there first when it is not yet.
+  /// The path of the audio [placed] plays ([AudioFolders.pathOf]), with its
+  /// pitch shift and stretch rendered there first when they are not yet. A
+  /// source that is no WAV is decoded with ffmpeg for it.
   ///
-  /// Throws a [FormatException] for a source that is no WAV this reads,
+  /// Throws a [FormatException] for a source that is no audio this reads,
   /// and a [FileSystemException] for one that is not there.
   String readyPathOf(PlacedClip placed) {
     final path = pathOf(placed);
-    if (placed.cents == 0 || File(path).existsSync()) return path;
-    File(sourceOf(placed)).pitchedTo(File(path), placed.cents);
+    if (!placed.rendered || File(path).existsSync()) return path;
+    final source = File(sourceOf(placed));
+    if (placed.sound.format == "wav") {
+      source.pitchedTo(File(path), placed.cents, stretch: placed.stretch);
+      return path;
+    }
+    final decoded = File("$path.decoded.wav");
+    decoded.parent.createSync(recursive: true);
+    try {
+      final result = Process.runSync("ffmpeg", [
+        ...["-nostdin", "-loglevel", "error", "-y", "-i", source.path],
+        ...["-map", "0:a:0", "-c:a", "pcm_s16le", decoded.path],
+      ]);
+      if (result.exitCode != 0) {
+        throw FormatException("Cannot decode ${source.path}: ${result.stderr}");
+      }
+      decoded.pitchedTo(File(path), placed.cents, stretch: placed.stretch);
+    } finally {
+      if (decoded.existsSync()) decoded.deleteSync();
+    }
     return path;
   }
+}
+
+/// [channels] played [speed] times as fast at their own pitch, as many
+/// samples as they have over [speed], rounded: overlapping pieces of about
+/// 40 ms are laid closer together or further apart, each moved by a few
+/// milliseconds to where its wave goes on best from the piece before it.
+/// The channels move together, so a stereo sound keeps its sides.
+List<Float64List> timeStretched(
+  List<Float64List> channels,
+  double speed, {
+  required int rate,
+}) {
+  if (speed == 1 || channels.isEmpty || channels.first.isEmpty) return channels;
+  final length = channels.first.length;
+  final total = max(1, (length / speed).round());
+  final half = max(8, (rate * 0.02).round());
+  final reach = half ~/ 2;
+  double mono(int at) {
+    if (at < 0 || at >= length) return 0;
+    var sum = 0.0;
+    for (final samples in channels) {
+      sum += samples[at];
+    }
+    return sum;
+  }
+
+  int bestNear(int wanted, int follows) {
+    var best = wanted;
+    var most = double.negativeInfinity;
+    for (var shift = -reach; shift <= reach; shift += 2) {
+      final from = wanted + shift;
+      if (from < 0 || from + half > length) continue;
+      var match = 0.0;
+      var power = 1e-9;
+      for (var index = 0; index < half; index += 4) {
+        final sample = mono(from + index);
+        match += sample * mono(follows + index);
+        power += sample * sample;
+      }
+      final score = match / sqrt(power);
+      if (score <= most) continue;
+      most = score;
+      best = from;
+    }
+    return best;
+  }
+
+  final stretched = [for (final _ in channels) Float64List(total)];
+  var piece = 0;
+  for (var start = 0; start < total; start += half) {
+    final before = piece + half;
+    if (start > 0) piece = bestNear((start * speed).round(), before);
+    for (var index = 0; index < half && start + index < total; index++) {
+      final rise = start == 0
+          ? 1.0
+          : 0.5 - 0.5 * cos(pi * (index + 0.5) / half);
+      for (final (channel, samples) in channels.indexed) {
+        double at(int index) =>
+            index >= 0 && index < length ? samples[index] : 0;
+        stretched[channel][start + index] =
+            at(piece + index) * rise +
+            (rise == 1 ? 0 : at(before + index) * (1 - rise));
+      }
+    }
+  }
+  return stretched;
 }
 
 /// [samples] played [speed] times as fast, by linear interpolation: as

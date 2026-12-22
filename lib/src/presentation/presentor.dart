@@ -170,6 +170,13 @@ class Presentor with ChangeNotifier {
 
   final _animators = <int, Animator>{};
 
+  final _hurries = _Hurries();
+
+  /// Tells its listeners when next is pressed on a stage that still moves,
+  /// just before that plays it to its end at once: what was to be heard or
+  /// shown at a later moment of the stage has no moment any more.
+  Listenable get hurries => _hurries;
+
   final _cueListeners = <PresentationCueListener>[];
   int _playingForward = 0;
 
@@ -183,10 +190,11 @@ class Presentor with ChangeNotifier {
   /// next: its key, which it is, and the moment it started on the clock of
   /// [elapsed], such as for the sounds of a film made of it. A beat's marks
   /// and its end ([ScriptKey.end]) are told as the beat starts, with the
-  /// moments still to come. Live, a presentation plays no sound itself. A
-  /// loop's beat calls it each round, with its round in the key. A stage pressed while the presentation rests starts on the
-  /// tick that wakes it, and is told then. What a jump or going back plays
-  /// again to show a position is not told.
+  /// moments still to come. A presentation plays no sound itself: an app
+  /// that does so live follows these cues ([LiveSound]). A loop's beat calls
+  /// it each round, with its round in the key. A stage pressed while the
+  /// presentation rests starts on the tick that wakes it, and is told then.
+  /// What a jump or going back plays again to show a position is not told.
   void addCueListener(PresentationCueListener listener) =>
       _cueListeners.add(listener);
 
@@ -552,6 +560,7 @@ class Presentor with ChangeNotifier {
     final animator = _activeAnimator;
     if (animator == null) return;
     _soughtTime = null;
+    if (!animator.waitsForInput) _hurries.tell();
     if (_forward(() => _seeded(() => animator.nextStage(_refFor(animator))))) {
       _updatePosition();
       wake();
@@ -582,7 +591,12 @@ class Presentor with ChangeNotifier {
     talkClock.dispose();
     signals.activity.removeListener(wake);
     _position.dispose();
+    _hurries.dispose();
     _awake.dispose();
     super.dispose();
   }
+}
+
+class _Hurries extends ChangeNotifier {
+  void tell() => notifyListeners();
 }

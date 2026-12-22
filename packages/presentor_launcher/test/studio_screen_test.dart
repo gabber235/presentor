@@ -57,9 +57,13 @@ const _deck = Deck(
 const _whoosh = SoundKind("whoosh", importance: SoundImportance.low);
 
 class _Kinds extends Slide {
-  const _Kinds([this.kind = _whoosh]);
+  const _Kinds([
+    this.kind = _whoosh,
+    this.length = const Duration(milliseconds: 600),
+  ]);
 
   final SoundKind kind;
+  final Duration length;
 
   @override
   String get id => "Kinds";
@@ -72,7 +76,7 @@ class _Kinds extends Slide {
     yield* ref.stage("hit", (ref) sync* {
       yield* ref.beat(
         "swoosh",
-        600.ms,
+        length,
         (time) => _height(1.0, time),
         sounds: [kind],
       );
@@ -89,6 +93,23 @@ const _kindDeck = Deck(
 const _chimeDeck = Deck(
   title: "Chime",
   slides: [_Kinds(SoundKind("chime"))],
+  designSize: Size(320, 180),
+);
+
+const _slideDeck = Deck(
+  title: "Slide",
+  slides: [_Kinds(_whoosh, Duration(milliseconds: 300))],
+  designSize: Size(320, 180),
+);
+
+const _strokeDeck = Deck(
+  title: "Stroke",
+  slides: [
+    _Kinds(
+      SoundKind("whoosh", ending: SoundEnding.beat),
+      Duration(milliseconds: 60),
+    ),
+  ],
   designSize: Size(320, 180),
 );
 
@@ -264,11 +285,8 @@ class _HeldFile implements StudioFile {
       _file.measure(path, name: name);
 
   @override
-  Future<void> addToLibrary(
-    StudioSound sound,
-    String path, {
-    required String group,
-  }) => _file.addToLibrary(sound, path, group: group);
+  Future<void> addToLibrary(StudioSound sound, String path, {String? group}) =>
+      _file.addToLibrary(sound, path, group: group);
 
   @override
   String takePath() => _file.takePath();
@@ -2417,7 +2435,7 @@ void main() {
     );
   });
 
-  testWidgets("a tile from a kind shows its kind and a menu swaps it", (
+  testWidgets("a tile from a kind shows its kind and the chooser swaps it", (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
@@ -2444,7 +2462,14 @@ void main() {
       buttons: kSecondaryButton,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey("pick:${other.hash}")));
+    await tester.tap(find.byKey(ValueKey("choose:${other.hash}")));
+    await tester.pumpAndSettle();
+    expect(
+      kinds.read().clips.pickRowOf(key),
+      isNull,
+      reason: "listening to a sound should not choose it yet",
+    );
+    await tester.tap(find.byKey(const ValueKey("choose:use")));
     await tester.pumpAndSettle();
     kinds.follow();
     await tester.pump();
@@ -2455,7 +2480,7 @@ void main() {
     expect(
       (pinned.track, pinned.id, pinned.sound),
       (ClipTrack.pick, key, PinnedSound(other.hash)),
-      reason: "the menu should pin the other sound of the group in studio.db",
+      reason: "the chooser should pin the sound that was taken in studio.db",
     );
     expect(
       File("${kinds.folder}/${other.file}").existsSync(),
@@ -2476,7 +2501,9 @@ void main() {
       buttons: kSecondaryButton,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey("pick:auto")));
+    await tester.tap(find.byKey(const ValueKey("choose:auto")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("choose:use")));
     await tester.pumpAndSettle();
     kinds.follow();
     await tester.pump();
@@ -2484,6 +2511,200 @@ void main() {
       kinds.read().clips.where((clip) => clip.track == ClipTrack.pick),
       isEmpty,
       reason: "going back to the automatic pick should remove the pin row",
+    );
+  });
+
+  group("how long an automatic sound plays", () {
+    const key = "Kinds/hit/swoosh";
+    late _Talk kinds;
+    late StudioController studio;
+
+    Future<void> open(WidgetTester tester, Deck deck) async {
+      await tester.binding.setSurfaceSize(const Size(1600, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      kinds = _Talk(library: true);
+      addTearDown(kinds.delete);
+      studio = await _open(tester, kinds, deck: deck);
+      studio.selectPlacement(
+        studio.timeline.clips.singleWhere((placed) => placed.kind != null),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    PlacedClip pick() => studio.timeline.clips.singleWhere(
+      (placed) => placed.clip.track == ClipTrack.pick,
+    );
+
+    testWidgets("it ends with its beat until a side is dragged", (
+      tester,
+    ) async {
+      await open(tester, _strokeDeck);
+      final before = pick();
+      expect(
+        (before.isCut, before.end),
+        (true, before.beatEnd),
+        reason: "a kind that ends with its beat should stop where it ends",
+      );
+      expect(
+        find.byKey(const ValueKey("beat_span")),
+        findsOneWidget,
+        reason: "the selected sound should show how long its beat lasts",
+      );
+
+      final grip = find.byKey(const ValueKey("grip:out_ms"));
+      final drag = await tester.startGesture(tester.getCenter(grip));
+      await drag.moveBy(const Offset(-2, 0));
+      await drag.moveBy(const Offset(-6, 0));
+      await tester.pump();
+      final heard = pick();
+      expect(
+        heard.end,
+        lessThan(before.end),
+        reason: "the side should follow the pointer",
+      );
+      expect(
+        find.text(
+          "${((heard.end - heard.start).inMilliseconds / 1000).toStringAsFixed(2)} s",
+        ),
+        findsWidgets,
+        reason: "a drag should say how long the sound gets",
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      kinds.follow();
+      await tester.pump();
+      final row = kinds.read().clips.pickRowOf(key)!;
+      expect(
+        (row.sound, row.cutOut != null, pick().start),
+        (PinnedSound(before.sound.hash), true, before.start),
+        reason: "a cut should stay with the sound it was made in",
+      );
+
+      await tester.tap(find.byKey(const ValueKey("inspector_fit_cut")));
+      await tester.pumpAndSettle();
+      expect(
+        (pick().end, pick().clip.cutOut),
+        (before.beatEnd, null),
+        reason: "cut should put the end back at the end of the beat",
+      );
+    });
+
+    testWidgets("the fade knob and the side are apart", (tester) async {
+      await open(tester, _kindDeck);
+      for (var press = 0; press < 3; press++) {
+        await tester.tap(find.byTooltip("Zoom in"));
+        await tester.pumpAndSettle();
+      }
+      final block = tester.getRect(
+        find.byKey(const ValueKey("clip:$key:$key")),
+      );
+      final grip = tester.getRect(find.byKey(const ValueKey("grip:out_ms")));
+      final knob = tester.getRect(find.byKey(const ValueKey("fade_out_ms")));
+      expect(
+        (grip.left >= block.right - .5, knob.center.dx < block.right),
+        (true, true),
+        reason: "the side should stand outside the clip and the fade in it",
+      );
+      await tester.dragFrom(knob.center, const Offset(-30, 0));
+      await tester.pumpAndSettle();
+      expect(
+        (pick().fadeOut > Duration.zero, pick().clip.cutOut),
+        (true, null),
+        reason: "the knob should fade the sound and leave its length",
+      );
+    });
+
+    testWidgets("it stretches to its beat", (tester) async {
+      await open(tester, _slideDeck);
+      final before = pick();
+      await tester.tap(find.byKey(const ValueKey("inspector_fit_stretch")));
+      await tester.pumpAndSettle();
+      final after = pick();
+      expect(
+        (after.end - after.beatEnd!).abs(),
+        lessThan(5.ms),
+        reason: "a stretched sound should end when its beat does",
+      );
+      expect(
+        (after.lands, after.sound),
+        (before.lands, before.sound),
+        reason: "it should still hit on its moment, with the same sound",
+      );
+    });
+  });
+
+  testWidgets("a sound of the talk can be chosen for a beat", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    File("${kinds.folder}/${kinds.tick.file}")
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(
+        wavOf([for (var i = 0; i < 9600; i++) i % 90], rate: 48000),
+      );
+    final studio = await _open(tester, kinds, deck: _kindDeck);
+    studio.selectPlacement(
+      studio.timeline.clips.singleWhere((placed) => placed.kind != null),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("inspector_choose")));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey("choose:search")), "tick");
+    await tester.pump(100.ms);
+    await tester.tap(find.byKey(ValueKey("choose:${kinds.tick.hash}")));
+    await tester.pump(100.ms);
+    expect(
+      kinds.audio.played.last.map((mix) => mix.placed.sound.hash),
+      contains(kinds.tick.hash),
+      reason: "choosing a sound should let the presenter hear it",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      (
+        find.byKey(const ValueKey("sound_chooser")).evaluate().length,
+        studio.timeline.clips.singleWhere((p) => p.kind != null).sound.hash,
+        studio.layer.library.sounds.containsKey(kinds.tick.hash),
+        studio.layer.library.groupOf("whoosh").contains(kinds.tick),
+      ),
+      (0, kinds.tick.hash, true, false),
+      reason: "Enter should use it here only, and keep it in the library",
+    );
+  });
+
+  testWidgets("music loops, stops at a beat and fades over", (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk)
+      ..insert(talk.tick, ClipTrack.music, Duration.zero);
+    await tester.pumpAndSettle();
+    PlacedClip music() => studio.timeline.clips.singleWhere(
+      (p) => p.clip.track == ClipTrack.music,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey("inspector_loop")));
+    await tester.tap(find.byKey(const ValueKey("inspector_loop")));
+    await tester.pumpAndSettle();
+    expect(
+      (music().loops, music().end),
+      (true, studio.timeline.length),
+      reason: "a loop should play until the talk ends",
+    );
+    expect(
+      find.byKey(const ValueKey("grip:out_ms")),
+      findsNothing,
+      reason: "a loop has no end of its own to drag",
+    );
+
+    await tester.tap(find.byKey(const ValueKey("inspector_until")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Stage · orbit"));
+    await tester.pumpAndSettle();
+    final orbit = studio.timeline.stages.last.start;
+    expect(
+      (music().fadeAt, music().end),
+      (orbit, orbit + music().clip.handover),
+      reason: "the music should fade out where the stage starts",
     );
   });
 
@@ -2505,7 +2726,11 @@ void main() {
     await tester.tap(spot);
     await tester.pumpAndSettle();
     final saved = kinds.whooshes.first;
-    await tester.tap(find.byKey(ValueKey("kind:${saved.hash}")));
+    await tester.tap(find.byKey(ValueKey("choose:${saved.hash}")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("choose:everywhere")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("choose:use")));
     await tester.pumpAndSettle();
     kinds.follow();
     await tester.pumpAndSettle();
@@ -2536,7 +2761,9 @@ void main() {
       buttons: kSecondaryButton,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey("pick:mute")));
+    await tester.tap(find.byKey(const ValueKey("choose:silent")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("choose:use")));
     await tester.pumpAndSettle();
     expect(
       (studio.timeline.clips.length, studio.timeline.silentHits.single.muted),
@@ -2546,7 +2773,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey("silent:$key")));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey("pick:mute")));
+    await tester.tap(find.byKey(const ValueKey("choose:auto")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("choose:use")));
     await tester.pumpAndSettle();
     kinds.follow();
     await tester.pump();

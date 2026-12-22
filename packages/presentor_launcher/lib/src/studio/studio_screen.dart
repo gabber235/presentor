@@ -2,17 +2,20 @@ import "dart:async";
 import "dart:math";
 
 import "package:desktop_drop/desktop_drop.dart";
-import "package:file_selector/file_selector.dart";
+
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_audio_files.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export.dart"
     show showStudioExport;
+import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
+import "package:presentor_launcher/src/studio/studio_switch.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_timeline_view.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";
@@ -120,25 +123,9 @@ class _StudioScreenState extends State<StudioScreen>
       return;
     }
     _choosing = true;
-    final List<XFile> files;
+    final List<String> files;
     try {
-      files = await openFiles(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            label: "Audio",
-            extensions: [
-              "wav",
-              "mp3",
-              "ogg",
-              "flac",
-              "m4a",
-              "aac",
-              "opus",
-              "aiff",
-            ],
-          ),
-        ],
-      );
+      files = await chooseAudioFiles();
     } on Object {
       if (mounted) _studio.pickerFailed();
       return;
@@ -148,7 +135,7 @@ class _StudioScreenState extends State<StudioScreen>
     }
     if (!mounted || files.isEmpty) return;
     setState(() => _browser = true);
-    await _studio.importAudio(files.map((file) => file.path));
+    await _studio.importAudio(files);
   }
 
   Widget _audioBrowser() => DropTarget(

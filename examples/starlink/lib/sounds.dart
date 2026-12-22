@@ -50,11 +50,13 @@ abstract final class Sounds {
   /// A tap closes.
   static const close = SoundKind("close", importance: SoundImportance.low);
 
-  /// A line of a chart draws itself.
+  /// A line of a chart draws itself: one stroke, over once the line is
+  /// there.
   static const draw = SoundKind(
     "draw",
     importance: SoundImportance.low,
     landing: SoundLanding.start,
+    ending: SoundEnding.beat,
   );
 
   /// A line keeps climbing.

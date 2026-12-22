@@ -21,6 +21,11 @@ const _addFields = <ClipField>{
   ClipField.cutOut,
   ClipField.fadeIn,
   ClipField.fadeOut,
+  ClipField.fit,
+  ClipField.length,
+  ClipField.loop,
+  ClipField.until,
+  ClipField.handover,
 };
 
 /// Reads the words of `presentor studio clip add` after the talk.
@@ -109,8 +114,12 @@ String _fieldsOf(String id) => 'Name what to set of "$id"; ${_fields()}';
 
 /// Throws a [FormatException] saying why when no play reaches the key of
 /// [clip] for its track ([ClipTrack.reaches]), naming the nearest keys or
-/// the kind of key its track takes.
+/// the kind of key its track takes, or none reaches the key it plays until.
 void checkClipKey(StudioKeys keys, StudioClip clip) {
+  if (clip.until case final until?
+      when !clip.track.reaches(until, keys.reaches)) {
+    throw _unknownKey(keys, until);
+  }
   if (clip.key == StudioClip.fixed || clip.parentId != null) return;
   if (clip.track.reaches(clip.key, keys.reaches)) return;
   if (keys.kindOf(clip.key) case final kind?) {
@@ -119,9 +128,13 @@ void checkClipKey(StudioKeys keys, StudioClip clip) {
       "a ${clip.track.keysWord}",
     );
   }
-  final near = keys.nearest(clip.key);
-  throw FormatException(
-    'No stage or beat of the talk has the key "${clip.key}". '
+  throw _unknownKey(keys, clip.key);
+}
+
+FormatException _unknownKey(StudioKeys keys, String key) {
+  final near = keys.nearest(key);
+  return FormatException(
+    'No stage or beat of the talk has the key "$key". '
     "${near.isEmpty ? "presentor studio show lists every key." : "Nearest: ${near.join(", ")}"}",
   );
 }

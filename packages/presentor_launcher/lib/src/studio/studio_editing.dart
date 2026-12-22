@@ -73,6 +73,8 @@ extension StudioEditing on StudioController {
     final stops = from == null && auditioning?.hash == sound.hash;
     if (playing) togglePlay();
     if (stops) return stopPreview();
+    final chosen = from == null ? _placedChoice(sound) : null;
+    if (chosen != null) return _auditionPlaced(chosen);
     final part = _heardOf(sound, from);
     final length = part.end - part.start;
     final tried = triesSounds ? _beginTry(length) : null;
@@ -95,6 +97,71 @@ extension StudioEditing on StudioController {
     );
   }
 
+  /// The key of the automatic sound another is being chosen for, or null. A
+  /// sound that is tried then plays there, as it would once chosen, in place
+  /// of the one that plays there now.
+  String? get choosing => _choosing;
+
+  set choosing(String? key) {
+    if (trying) endTry();
+    _choosing = key;
+    final at = key == null ? null : _momentOf(key);
+    if (at != null) seek(at, sound: false);
+  }
+
+  Duration? _momentOf(String key) =>
+      timeline.clips
+          .where((p) => p.kind != null && p.key == key)
+          .firstOrNull
+          ?.lands ??
+      timeline.silentHits.where((hit) => hit.key == key).firstOrNull?.at;
+
+  /// How [sound] of the library would play as the pick at [key], or the one
+  /// the library would pick by itself where [sound] is null; null where
+  /// nothing would.
+  PlacedClip? placedAs(String key, StudioSound? sound) {
+    var rows = _shown;
+    var layer = rows.layer.withLibrary(session.file.library);
+    if (sound != null && !layer.library.sounds.containsKey(sound.hash)) {
+      return null;
+    }
+    for (final change in [
+      layer.pinning(key, sound),
+      layer.mutingPick(key, muted: false),
+    ]) {
+      if (change.isEmpty) continue;
+      rows = StudioController._apply(rows, change);
+      layer = rows.layer.withLibrary(session.file.library);
+      if (sound != null) break;
+    }
+    return StudioTimeline.of(
+      _ahead ?? _play,
+      studio: layer,
+    ).clips.where((p) => p.kind != null && p.key == key).firstOrNull;
+  }
+
+  PlacedClip? _placedChoice(StudioSound sound) => switch (choosing) {
+    final key? when triesSounds => placedAs(key, sound),
+    _ => null,
+  };
+
+  void _auditionPlaced(PlacedClip placed) {
+    final length = placed.end - placed.start;
+    final (:from, :lead) = _beginTry(length, at: placed.start);
+    _auditioned = (
+      start: placed.from - lead,
+      end: placed.from + length,
+      turn: (_auditioned?.turn ?? 0) + 1,
+    );
+    unawaited(
+      _sound(
+        [..._monitored, placed].mixFrom(from, until: placed.end),
+        preview: placed.sound,
+        lasts: lead + length,
+      ),
+    );
+  }
+
   /// How long before a sound that is tried the talk starts playing.
   static final tryLead = 1.seconds;
 
@@ -112,11 +179,12 @@ extension StudioEditing on StudioController {
   /// Whether a sound is being tried with the slide.
   bool get trying => _try != null;
 
-  ({Duration from, Duration lead}) _beginTry(Duration length) {
+  ({Duration from, Duration lead}) _beginTry(Duration length, {Duration? at}) {
     final back = _playhead;
-    final lead = back < tryLead ? back : tryLead;
+    final starts = _bounded(at ?? back);
+    final lead = starts < tryLead ? starts : tryLead;
     _try = (left: lead + length, back: back);
-    _playhead = back - lead;
+    _playhead = starts - lead;
     _playing = true;
     return (from: _playhead, lead: lead);
   }

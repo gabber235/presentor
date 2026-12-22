@@ -736,7 +736,7 @@ void main() {
 
     test("a pin names the library sound and an unpin removes a plain row", () {
       final layer = StudioLayer(Overrides.none, const [], library: _library());
-      final pin = layer.pinning("S/a", "whoosh", _whooshes[1]);
+      final pin = layer.pinning("S/a", _whooshes[1]);
       final pinned = StudioRows.of(layer).apply(pin).rows.layer;
       expect(
         (pinned.clips.single.id, pinned.clips.single.sound),
@@ -749,15 +749,14 @@ void main() {
         reason: "a pin should copy no audio: it names the library's",
       );
       expect(
-        () => layer.pinning("S/a", "pop", _whooshes[0]),
+        () => layer.pinning("S/a", _sound("elsewhere")),
         throwsFormatException,
-        reason: "a sound of another group should not be pinned",
+        reason: "a sound the library lacks should not be pinned",
       );
 
-      final unpinned = StudioRows.of(pinned)
-          .apply(pinned.withLibrary(_library()).pinning("S/a", "whoosh", null))
-          .rows
-          .layer;
+      final unpinned = StudioRows.of(
+        pinned,
+      ).apply(pinned.withLibrary(_library()).pinning("S/a", null)).rows.layer;
       expect(
         unpinned.clips,
         isEmpty,
@@ -768,13 +767,9 @@ void main() {
         pinned.clips.single.copyWith(muted: true),
       ], library: _library());
       expect(
-        StudioRows.of(muted)
-            .apply(muted.pinning("S/a", "whoosh", null))
-            .rows
-            .layer
-            .clips
-            .single
-            .sound,
+        StudioRows.of(
+          muted,
+        ).apply(muted.pinning("S/a", null)).rows.layer.clips.single.sound,
         const AutoSound(),
         reason:
             "an unpin should keep a muted row, its sound left to the library",

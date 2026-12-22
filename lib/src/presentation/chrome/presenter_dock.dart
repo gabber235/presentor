@@ -152,8 +152,8 @@ class DockButton extends StatelessWidget {
   /// The key that does the same, shown under the icon.
   final String keyLabel;
 
-  /// Called when the button is pressed.
-  final VoidCallback onPressed;
+  /// Called when the button is pressed, or null for one that cannot be.
+  final VoidCallback? onPressed;
 
   /// Whether what the button toggles is on.
   final bool active;
@@ -183,7 +183,15 @@ class DockButton extends StatelessWidget {
               dimension: 48,
               child: Stack(
                 children: [
-                  Center(child: Icon(icon, size: 24, color: ChromeColors.text)),
+                  Center(
+                    child: Icon(
+                      icon,
+                      size: 24,
+                      color: onPressed == null
+                          ? ChromeColors.line
+                          : ChromeColors.text,
+                    ),
+                  ),
                   Positioned(
                     right: 5,
                     bottom: 3,

@@ -19,7 +19,8 @@ class ClipMix {
     required this.fades,
     required this.cutBefore,
     required this.cutAfter,
-  });
+    required Duration into,
+  }) : _into = into;
 
   /// How long a scrub sounds ([ClipMixing.scrubAt]).
   static final scrubLength = 120.ms;
@@ -44,7 +45,10 @@ class ClipMix {
 
   /// The share of its volume it starts at in the mix: less than 1 inside a
   /// fade.
-  double get startsAt => placed.levelAt(seek - placed.from);
+  double get startsAt => placed.levelAt(_into);
+
+  /// How long after its clip started it starts.
+  final Duration _into;
 
   /// How much of it lies before the mix starts and is not heard.
   final Duration cutBefore;
@@ -58,11 +62,13 @@ class ClipMix {
     if (late.isNegative || late >= plays) {
       throw RangeError.range(late.inMicroseconds, 0, plays.inMicroseconds - 1);
     }
-    return ClipMixing._mixOf(
+    return ClipMixing._partOf(
       placed,
-      placed.start + cutBefore + late,
-      placed.end - cutAfter,
-    )!;
+      starts: placed.start + _into + late,
+      ends: placed.start + _into + plays,
+      from: placed.start + _into + late,
+      cutAfter: cutAfter,
+    );
   }
 
   /// Where in its sound it stops.
@@ -85,8 +91,11 @@ extension ClipMixing on Iterable<PlacedClip> {
   /// when [until] is null), on a mix that starts at [from]: a clip already
   /// sounding at [from] starts at once, from as far into its sound as it
   /// got, and one sounding past [until] stops there.
+  ///
+  /// A clip that loops ([PlacedClip.loops]) gives one mix per round, each
+  /// starting on the sample the one before it stops on.
   List<ClipMix> mixFrom(Duration from, {Duration? until}) => [
-    for (final placed in this) ?_mixOf(placed, from, until),
+    for (final placed in this) ..._mixesOf(placed, from, until),
   ];
 
   /// The clips that sound at [at], each for [length] from there, as a scrub
@@ -94,27 +103,72 @@ extension ClipMixing on Iterable<PlacedClip> {
   List<ClipMix> scrubAt(Duration at, {Duration? length}) => [
     for (final placed in this)
       if (placed.start <= at)
-        ?_mixOf(placed, at, at + (length ?? ClipMix.scrubLength)),
+        ..._mixesOf(placed, at, at + (length ?? ClipMix.scrubLength)),
   ];
 
-  static ClipMix? _mixOf(PlacedClip placed, Duration from, Duration? until) {
-    if (placed.clip.muted) return null;
+  static Iterable<ClipMix> _mixesOf(
+    PlacedClip placed,
+    Duration from,
+    Duration? until,
+  ) sync* {
+    if (placed.clip.muted) return;
     final starts = placed.start > from ? placed.start : from;
     final ends = until != null && until < placed.end ? until : placed.end;
-    if (ends <= starts) return null;
+    final cutAfter = placed.end - ends;
+    if (!placed.loops) {
+      if (ends <= starts) return;
+      yield _partOf(
+        placed,
+        starts: starts,
+        ends: ends,
+        from: from,
+        cutAfter: cutAfter,
+      );
+      return;
+    }
+    final round = placed.kept.inMicroseconds;
+    var at = starts;
+    while (at < ends) {
+      final rounds = (at - placed.start).inMicroseconds ~/ round;
+      final over = placed.start + placed.kept * (rounds + 1);
+      final last = over >= ends;
+      yield _partOf(
+        placed,
+        starts: at,
+        ends: last ? ends : over,
+        from: from,
+        cutAfter: last ? cutAfter : Duration.zero,
+      );
+      at = over;
+    }
+  }
+
+  static ClipMix _partOf(
+    PlacedClip placed, {
+    required Duration starts,
+    required Duration ends,
+    required Duration from,
+    required Duration cutAfter,
+  }) {
+    final into = starts - placed.start;
     return ClipMix._(
       placed: placed,
       delay: starts - from,
-      seek: placed.from + (starts - placed.start),
+      seek:
+          placed.from +
+          (placed.loops
+              ? (into.inMicroseconds % placed.kept.inMicroseconds).microseconds
+              : into),
       plays: ends - starts,
       fades: [
         for (final fade in placed.fades)
-          if (fade.resumedAt(starts - placed.start) case final left?
+          if (fade.resumedAt(into) case final left?
               when left.after < ends - starts)
             left,
       ],
-      cutBefore: starts - placed.start,
-      cutAfter: placed.end - ends,
+      into: into,
+      cutBefore: starts == from ? into : Duration.zero,
+      cutAfter: cutAfter,
     );
   }
 }

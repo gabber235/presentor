@@ -12,8 +12,8 @@ import "package:presentor_launcher/src/studio/media_store_none.dart"
     if (dart.library.io) "package:presentor_launcher/src/studio/media_store_io.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_freesound_finder.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
-import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -226,66 +226,11 @@ class _StudioBrowserState extends State<StudioBrowser> {
     _redraw();
   }
 
-  FreesoundFinder? _finderOf() {
-    final transport = widget.freesound;
-    final session = _studio.session;
-    final read = session.readAudio;
-    if (transport == null || read == null) return null;
-    return FreesoundFinder(
-      Freesound(transport, read),
-      ideas: widget.ideas,
-      onAdd: (sound, path) =>
-          session.file.addToLibrary(sound, path, group: Freesound.group),
-      player: switch ((session.previewFile, session.previewStream)) {
-        (final file?, final stream?) => (
-          play: (path, from, length, sound) => _hear(
-            sound,
-            length,
-            (gain, talk) => file(path, from, length, gain, talk),
-          ),
-          stream: (bytes, length, sound) => _hear(
-            sound,
-            length,
-            (gain, talk) => stream(bytes, length, gain, talk),
-          ),
-          stop: () async {
-            _tried = false;
-            if (_studio.trying) return _studio.endTry();
-            await session.audio.stop();
-          },
-          peaks: session.filePeaks ?? (_, _) async => null,
-        ),
-        _ => null,
-      },
-    );
-  }
-
-  /// Whether a result of Freesound is heard with the slide.
-  bool _tried = false;
-
-  /// Lets [start] play a result of Freesound at the level [sound] would play
-  /// at once placed, with the slide when the studio tries sounds and else
-  /// alone. Gives how long it still takes to sound.
-  Future<Duration> _hear(
-    StudioSound? sound,
-    Duration length,
-    Future<void> Function(double gain, StudioBackdrop? talk) start,
-  ) async {
-    if (_studio.recording) {
-      throw const FreesoundFailure("Stop recording to listen");
-    }
-    if (_studio.playing) _studio.togglePlay();
-    _studio.stopPreview();
-    final gain = sound == null ? 0.0 : _studio.previewLevel(sound);
-    if (_studio.triesSounds) {
-      return _studio.tryWith(length, (talk) {
-        _tried = true;
-        return start(gain, talk);
-      });
-    }
-    await start(gain, null);
-    return Duration.zero;
-  }
+  FreesoundFinder? _finderOf() => StudioFreesound.of(
+    _studio,
+    transport: widget.freesound,
+    ideas: widget.ideas,
+  );
 
   @override
   void didUpdateWidget(StudioBrowser old) {
@@ -323,13 +268,6 @@ class _StudioBrowserState extends State<StudioBrowser> {
   });
 
   void _onStudio() {
-    if (_tried && !_studio.trying) {
-      _tried = false;
-      _finder?.playedOver();
-    }
-    if (!_tried && !_studio.trying && _studio.playing || _studio.listening) {
-      _finder?.playedOver();
-    }
     if (_tries != _studio.triesSounds) {
       _redraw(() => _tries = _studio.triesSounds);
     }

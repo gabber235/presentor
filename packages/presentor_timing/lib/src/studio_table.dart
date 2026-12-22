@@ -235,6 +235,31 @@ enum ClipField with StudioColumn {
     fallback: Duration.zero,
   ),
 
+  /// How it fits what it plays with ([StudioClip.fit]), written as the name
+  /// of a [ClipFit], such as `stretch`, or `auto` to leave it to the kind.
+  fit("fit", "fit", StudioValue.label, optional: true),
+
+  /// How long a stretched clip lasts ([StudioClip.length]), or `auto` for as
+  /// long as its beat.
+  length("length_ms", "length", StudioValue.duration, optional: true),
+
+  /// Whether it plays again from its start once it ended
+  /// ([StudioClip.loop]), written as `yes` or `no`.
+  loop("loop", "loop", StudioValue.flag, fallback: false),
+
+  /// The key of the stage, beat or mark where a piece of music stops
+  /// ([StudioClip.until]), or `auto` to let it play on.
+  until("until_key", "until", StudioValue.label, optional: true),
+
+  /// How long a piece of music takes to fade out when it stops before its
+  /// end ([StudioClip.handover]).
+  handover(
+    "handover_ms",
+    "handover",
+    StudioValue.duration,
+    fallback: Duration(milliseconds: 300),
+  ),
+
   /// Whether it is muted ([StudioClip.muted]), written as `yes` or `no`.
   muted("muted", "muted", StudioValue.flag, fallback: false);
 

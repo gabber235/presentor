@@ -28,7 +28,9 @@ class _TimedBlock extends StatefulWidget {
     this.top = 0,
     this.bottom = 0,
     this.trim,
+    this.trims = const [ClipField.cutIn, ClipField.cutOut],
     this.fade,
+    this.onOpen,
     super.key,
   });
 
@@ -45,6 +47,12 @@ class _TimedBlock extends StatefulWidget {
   final double Function()? scroll;
   final void Function(Offset?, [Offset, VoidCallback?])? onEdge;
   final RowEdit Function(ClipField, double)? trim;
+
+  /// The sides [trim] moves.
+  final List<ClipField> trims;
+
+  /// What a double tap opens, at the share of the block it was made.
+  final ValueChanged<double>? onOpen;
 
   /// The edit of a fade ([ClipField.fadeIn] or [ClipField.fadeOut]) whose
   /// handle moved so far, for a block that fades.
@@ -81,12 +89,20 @@ class _TimedBlockState extends State<_TimedBlock> {
   double _scrollAt = 0;
   bool _linking = false;
   bool _trimming = false;
+
+  /// The side or fade being dragged, which says beside the pointer what it
+  /// makes.
+  ClipField? _edge;
+  bool _hovered = false;
+  final _told = OverlayPortalController();
   void _start(DragStartDetails details, RowEdit Function(double) edit) {
     _begin(details, edit, trims: false);
   }
 
   void _startEdge(DragStartDetails details, ClipField edge) {
     final (trim, fade) = (widget.trim, widget.fade);
+    _edge = edge;
+    _told.show();
     _begin(details, switch (edge) {
       ClipField.fadeIn || ClipField.fadeOut => (dx) => fade!(edge, dx),
       _ => (dx) => trim!(edge, dx),
@@ -171,8 +187,15 @@ class _TimedBlockState extends State<_TimedBlock> {
 
   void _preview() => widget.studio.preview(_drag == 0 ? null : _edit!(_drag));
 
+  void _untell() {
+    if (_edge == null) return;
+    _told.hide();
+    if (mounted) setState(() => _edge = null);
+  }
+
   void _end(DragEndDetails details) {
     widget.onEdge?.call(null);
+    _untell();
     if (_edit == null) return;
     widget.studio.cancelGesture = null;
     if (_linking) {
@@ -202,6 +225,7 @@ class _TimedBlockState extends State<_TimedBlock> {
 
   void _cancel() {
     _startAt = null;
+    _untell();
     widget.studio.cancelGesture = null;
     widget.onEdge?.call(null);
     _crossAtStart?.call(null, 0, false);
@@ -245,6 +269,9 @@ class _TimedBlockState extends State<_TimedBlock> {
       widget.width,
       widget.studio.selected == widget.item,
       widget.placed?.clip.muted,
+      _hovered,
+      _edge,
+      if (_edge != null) _pointerAt,
       ...widget.shows,
     ];
     if (!listEquals(_shown, shows)) {
@@ -261,6 +288,106 @@ class _TimedBlockState extends State<_TimedBlock> {
   }
 
   Widget _build() {
+    if (widget.trim == null) return _body();
+    final selected = widget.studio.selected == widget.item;
+    final shows = selected || _hovered || _edge != null;
+    return _OpenStack(
+      children: [
+        Positioned.fill(child: _hovering(_body())),
+        if (shows) ?_beatSpan(),
+        if (shows)
+          for (final edge in widget.trims)
+            Positioned(
+              key: ValueKey("grip:${edge.columnName}"),
+              left: edge == ClipField.cutIn ? -_Grip.width : null,
+              right: edge == ClipField.cutOut ? -_Grip.width : null,
+              top: 0,
+              bottom: 0,
+              width: _Grip.width,
+              child: _hovering(
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  supportedDevices: _dragDevices,
+                  onHorizontalDragStart: (d) => _startEdge(d, edge),
+                  onHorizontalDragUpdate: _update,
+                  onHorizontalDragEnd: _end,
+                  onHorizontalDragCancel: _cancel,
+                  child: _Grip(
+                    start: edge == ClipField.cutIn,
+                    strong: selected,
+                    stretches: widget.placed?.fit == ClipFit.stretch,
+                  ),
+                ),
+                cursor: SystemMouseCursors.resizeLeftRight,
+              ),
+            ),
+        if ((widget.placed, _edge) case (final placed?, final edge?))
+          OverlayPortal(
+            controller: _told,
+            overlayChildBuilder: (context) => _DragNote(
+              at: _pointerAt,
+              text: _noteOf(placed, edge),
+              fits: placed.beatEnd == placed.end,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The line below a sound from the moment it is for until the movement it
+  /// plays with ends, to see whether the two last as long.
+  Widget? _beatSpan() {
+    final placed = widget.placed;
+    final ends = placed?.beatEnd;
+    if (placed == null || placed.kind == null || ends == null) return null;
+    final scale =
+        widget.width / max(1, (placed.end - placed.start).inMicroseconds);
+    final wide = (ends - placed.lands).inMicroseconds * scale;
+    if (wide < 2) return null;
+    return Positioned(
+      key: const ValueKey("beat_span"),
+      left: placed.lead.inMicroseconds * scale,
+      width: wide,
+      bottom: -4,
+      height: 3,
+      child: const IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color(0xFFB9AFFF),
+            borderRadius: BorderRadius.all(Radius.circular(2)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _hovering(Widget child, {MouseCursor cursor = MouseCursor.defer}) =>
+      MouseRegion(
+        cursor: cursor,
+        onEnter: (_) => _hover(true),
+        onExit: (_) => _hover(false),
+        child: child,
+      );
+
+  void _hover(bool over) {
+    if (mounted && _hovered != over) setState(() => _hovered = over);
+  }
+
+  static String _noteOf(PlacedClip placed, ClipField edge) {
+    String seconds(Duration time) =>
+        "${(time.inMilliseconds / 1000).toStringAsFixed(2)} s";
+    final long = seconds(placed.end - placed.start);
+    return switch (edge) {
+      ClipField.fadeIn => "Fade in ${seconds(placed.fadeIn)}",
+      ClipField.fadeOut => "Fade out ${seconds(placed.fadeOut)}",
+      _ when placed.beatEnd == placed.end => "$long, with the beat",
+      _ when placed.fit == ClipFit.stretch => "Stretched to $long",
+      _ => long,
+    };
+  }
+
+  Widget _body() {
     return Listener(
       onPointerDown: (event) => _down = event.timeStamp,
       onPointerCancel: (_) => _cancel(),
@@ -271,7 +398,7 @@ class _TimedBlockState extends State<_TimedBlock> {
           if (widget.placed case final p?) {
             widget.studio.selectPlacement(p);
             final now = _down;
-            if (widget.trim != null &&
+            if (widget.onOpen != null &&
                 _lastTap != null &&
                 now - _lastTap! <= kDoubleTapTimeout &&
                 (details.globalPosition - _tapPosition).distance <
@@ -281,9 +408,7 @@ class _TimedBlockState extends State<_TimedBlock> {
                 0.0,
                 1.0,
               );
-              widget.studio.openWaveform(
-                at: p.start + (p.end - p.start) * fraction,
-              );
+              widget.onOpen!(fraction);
             } else {
               _lastTap = now;
               _tapPosition = details.globalPosition;
@@ -323,37 +448,8 @@ class _TimedBlockState extends State<_TimedBlock> {
                   ),
                 ),
               ),
-            if (widget.trim != null &&
-                widget.width >= 38 &&
-                widget.studio.selected == widget.item)
-              for (final edge in [ClipField.cutIn, ClipField.cutOut])
-                Positioned(
-                  left: edge == ClipField.cutIn ? 0 : null,
-                  right: edge == ClipField.cutOut ? 0 : null,
-                  top: 0,
-                  bottom: 0,
-                  width: 9,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeLeftRight,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      dragStartBehavior: DragStartBehavior.down,
-                      supportedDevices: _dragDevices,
-                      onHorizontalDragStart: (d) => _startEdge(d, edge),
-                      onHorizontalDragUpdate: _update,
-                      onHorizontalDragEnd: _end,
-                      onHorizontalDragCancel: _cancel,
-                      child: const Center(
-                        child: ColoredBox(
-                          color: Color(0xCCFFFFFF),
-                          child: SizedBox(width: 2, height: 14),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
             if (widget.placed case final placed?
-                when widget.fade != null && widget.width >= 48) ...[
+                when widget.fade != null && widget.width >= 30) ...[
               _fadeHandle(placed, ClipField.fadeIn),
               if (placed.fadeAt == null) _fadeHandle(placed, ClipField.fadeOut),
             ],
@@ -384,30 +480,36 @@ class _TimedBlockState extends State<_TimedBlock> {
   }
 }
 
-/// The dot at the top corner of a clip that drags its fade.
+/// The knob on the line of a fade that drags it, inside the clip. The sides
+/// of the clip are its [_Grip]s, outside it, so the two never share a spot.
 extension on _TimedBlockState {
-  static const _reach = 24.0;
+  static const _reach = 22.0;
 
   Widget _fadeHandle(PlacedClip placed, ClipField edge) {
     final rises = edge == ClipField.fadeIn;
     final fade = rises ? placed.fadeIn : placed.fadeOut;
     final selected = widget.studio.selected == widget.item;
-    if (!selected && fade == Duration.zero) return const SizedBox.shrink();
+    if (!selected && !_hovered && fade == Duration.zero) {
+      return const SizedBox.shrink();
+    }
     final wide =
         fade.inMicroseconds /
         max(1, placed.played.inMicroseconds) *
         widget.width;
-    final x = (rises ? wide : widget.width - wide).clamp(8.0, widget.width - 8);
+    final x = (rises ? wide : widget.width - wide).clamp(
+      _Knob.size / 2 + 2,
+      widget.width - _Knob.size / 2 - 2,
+    );
     return Positioned(
       key: ValueKey(edge.columnName),
       left: x - _reach / 2,
-      top: _ClipBody.head + 4 - _reach / 2,
+      top: _ClipBody.head + 5 - _reach / 2,
       width: _reach,
       height: _reach,
-      child: Tooltip(
-        message: rises ? "Drag to fade in" : "Drag to fade out",
-        child: MouseRegion(
-          cursor: SystemMouseCursors.resizeLeftRight,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Tooltip(
+          message: rises ? "Drag to fade in" : "Drag to fade out",
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             dragStartBehavior: DragStartBehavior.down,
@@ -417,21 +519,151 @@ extension on _TimedBlockState {
             onHorizontalDragEnd: _end,
             onHorizontalDragCancel: _cancel,
             child: Center(
-              child: SizedBox.square(
-                dimension: selected ? 11 : 7,
-                child: const DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(blurRadius: 2)],
-                  ),
-                ),
-              ),
+              child: _Knob(set: fade > Duration.zero, strong: selected),
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// The round knob of a fade: hollow while there is none.
+class _Knob extends StatelessWidget {
+  const _Knob({required this.set, required this.strong});
+
+  static const size = 10.0;
+
+  final bool set;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: strong ? size : size - 2,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: set ? Colors.white : const Color(0xE614161D),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 1.6),
+        boxShadow: const [BoxShadow(blurRadius: 3, color: Color(0xAA000000))],
+      ),
+    ),
+  );
+}
+
+/// The bracket outside a side of a clip that makes it shorter or longer.
+class _Grip extends StatelessWidget {
+  const _Grip({
+    required this.start,
+    required this.strong,
+    required this.stretches,
+  });
+
+  static const width = 10.0;
+
+  /// Whether it is the side the clip starts at.
+  final bool start;
+
+  /// Whether the clip is selected, rather than under the mouse.
+  final bool strong;
+
+  /// Whether it plays the sound slower or faster instead of cutting it.
+  final bool stretches;
+
+  @override
+  Widget build(BuildContext context) {
+    const round = Radius.circular(5);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: strong ? ChromeColors.text : const Color(0xFF9BA2B2),
+        borderRadius: start
+            ? const BorderRadius.horizontal(left: round)
+            : const BorderRadius.horizontal(right: round),
+      ),
+      child: Center(
+        child: stretches
+            ? Icon(
+                start
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                size: 12,
+                color: const Color(0xFF14161D),
+              )
+            : const SizedBox(
+                width: 2,
+                height: 12,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Color(0xFF14161D),
+                    borderRadius: BorderRadius.all(Radius.circular(1)),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// What a drag makes of a clip, beside the pointer.
+class _DragNote extends StatelessWidget {
+  const _DragNote({required this.at, required this.text, required this.fits});
+
+  final Offset at;
+  final String text;
+
+  /// Whether the clip ends with its beat.
+  final bool fits;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: at.dx + 14,
+    top: at.dy - 38,
+    child: IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: fits ? const Color(0xFF4A4376) : const Color(0xFF2B2F39),
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: const [BoxShadow(blurRadius: 8, color: Color(0x80000000))],
+        ),
+        child: Text(
+          text,
+          style: 12.0
+              .chrome(weight: 600)
+              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A stack whose children take the pointer outside it too, such as the
+/// grips beside a clip.
+class _OpenStack extends Stack {
+  const _OpenStack({super.children}) : super(clipBehavior: Clip.none);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderOpenStack(
+    alignment: alignment,
+    textDirection: textDirection ?? Directionality.maybeOf(context),
+    fit: fit,
+    clipBehavior: clipBehavior,
+  );
+}
+
+class _RenderOpenStack extends RenderStack {
+  _RenderOpenStack({
+    super.alignment,
+    super.textDirection,
+    super.fit,
+    super.clipBehavior,
+  });
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
   }
 }
 
@@ -638,6 +870,9 @@ class _ClipBody extends StatelessWidget {
                     from: from / length,
                     to: (from + heard) / length,
                     fading: placed,
+                    round: placed.loops
+                        ? placed.clip.toIn(sound).inMicroseconds / length
+                        : null,
                   ),
                   foregroundPainter: _FadePainter(placed),
                 ),
