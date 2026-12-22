@@ -1074,8 +1074,8 @@ the live presentation, so the deck's play through, jumps and stills wait
 the whole `atMost`. Stills of the slide (thumbnails, the presenter view,
 golden tests and `presentor deck shoot`) never open the video: they show
 the clip's `poster`, or a plain stand-in without one. `VideoView(clip,
-secret: true)` makes the clip a secret: it plays on behind a blur while
-the secrets are hidden (see "Secrets").
+secret: true)` makes the clip a secret: it plays on silently behind a
+blur while the secrets are hidden (see "Secrets").
 
 ### Secrets
 

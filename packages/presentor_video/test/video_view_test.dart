@@ -52,7 +52,8 @@ class _FakeVideos extends VideoPlayerPlatform {
       calls.add("looping $looping");
 
   @override
-  Future<void> setVolume(int playerId, double volume) async {}
+  Future<void> setVolume(int playerId, double volume) async =>
+      calls.add("volume $volume");
 
   @override
   Future<void> play(int playerId) async {
@@ -240,6 +241,37 @@ void main() {
 
     await tester.showVideo(_clip, secret: true);
     expect(blurred(), isFalse, reason: "a shown secret clip should be sharp");
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a secret clip is silent while hidden", (tester) async {
+    final signals = await tester.showVideo(_clip, secret: true, hidden: true);
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      videos.calls
+          .takeWhile((call) => call != "play")
+          .lastWhere((call) => call.startsWith("volume")),
+      "volume 0.0",
+      reason: "a hidden secret clip should give nothing away by its sound",
+    );
+
+    videos.calls.clear();
+    await tester.showVideo(_clip, secret: true);
+    expect(
+      videos.calls,
+      contains("volume 1.0"),
+      reason: "revealing the secrets should give the clip its sound",
+    );
+
+    videos.calls.clear();
+    await tester.showVideo(_clip, secret: true, hidden: true);
+    expect(
+      videos.calls,
+      contains("volume 0.0"),
+      reason: "hiding the secrets again should silence the clip",
+    );
 
     await tester.pumpWidget(const SizedBox());
   });
