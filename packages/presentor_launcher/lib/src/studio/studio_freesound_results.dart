@@ -87,7 +87,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     children: [
       const Icon(Icons.public_rounded, size: 15, color: _iris),
       const SizedBox(width: 6),
-      Text("Freesound", style: 12.0.chrome(weight: 600)),
+      Text("Freesound", style: 12.0.chrome(color: _soft)),
       const SizedBox(width: 7),
       Expanded(
         child: Text("CC0", style: 11.0.chrome(weight: 450, color: _soft)),
@@ -370,7 +370,7 @@ class _Chip extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: 13.0.chrome(
-                  weight: 600,
+                  weight: strong ? 600 : 500,
                   color: strong ? _panel : ChromeColors.text,
                 ),
               ),
@@ -462,7 +462,11 @@ class _SaveButton extends StatelessWidget {
           child: Center(
             child: adding
                 ? const _Spinner()
-                : const Icon(Icons.download_rounded, size: 19, color: _iris),
+                : const Icon(
+                    Icons.library_add_outlined,
+                    size: 18,
+                    color: _iris,
+                  ),
           ),
         ),
       ),

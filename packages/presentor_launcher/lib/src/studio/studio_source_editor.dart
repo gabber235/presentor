@@ -1,5 +1,8 @@
 part of "studio_browser.dart";
 
+/// How a source editor stands below the list: folded to its name or open.
+typedef _Dock = ({bool folded, VoidCallback onFold});
+
 class _SourceEditor extends StatefulWidget {
   const _SourceEditor({
     required this.studio,
@@ -7,7 +10,7 @@ class _SourceEditor extends StatefulWidget {
     required this.onChanged,
     required this.onFocus,
     this.waveHeight = 42,
-    this.named = false,
+    this.dock,
     super.key,
   });
   final StudioController studio;
@@ -16,8 +19,9 @@ class _SourceEditor extends StatefulWidget {
   final VoidCallback onFocus;
   final double waveHeight;
 
-  /// Whether it says which sound it is of, away from the sound's row.
-  final bool named;
+  /// Where it stands away from the sound's row and names the sound itself,
+  /// or null under that row.
+  final _Dock? dock;
   @override
   State<_SourceEditor> createState() => _SourceEditorState();
 }
@@ -132,48 +136,74 @@ class _SourceEditorState extends State<_SourceEditor> {
   Widget _reset() => Tooltip(
     message: "Clear source marks (Alt I)",
     child: _IconAction(
-      icon: Icons.restart_alt_rounded,
+      icon: Icons.close_rounded,
       color: _iris,
-      size: 16,
+      size: 15,
       onTap: clear,
     ),
   );
 
-  Widget _name(bool marked, Duration length) => SizedBox(
-    height: 28,
-    child: Row(
+  Widget _header(_Dock dock, ({int start, int end}) b, {required bool marked}) {
+    final playing = widget.studio.auditioning?.hash == widget.sound.hash;
+    final whole = widget.sound.length.listLabel;
+    final small = 12.0.chrome(weight: 450, color: _soft);
+    return Row(
       children: [
         SoundPlayButton(
           key: const ValueKey("browser:editor:play"),
           title: audioTitle(widget.sound.name),
-          playback: widget.studio.auditioning?.hash == widget.sound.hash
-              ? SoundPlayback.sounding
-              : SoundPlayback.silent,
+          playback: playing ? SoundPlayback.sounding : SoundPlayback.silent,
           selected: true,
-          size: 28,
           onTap: () => widget.studio.audition(widget.sound),
         ),
-        const SizedBox(width: 9),
+        const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            audioTitle(widget.sound.name),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: 13.0.chrome(weight: 600),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SoundTitle(audioTitle(widget.sound.name)),
+              const SizedBox(height: 2),
+              Text(
+                marked
+                    ? "${(b.end - b.start).ms.listLabel} selected of $whole"
+                    : whole,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: marked ? small.copyWith(color: _iris) : small,
+              ),
+            ],
           ),
         ),
-        if (marked) _reset(),
-        const SizedBox(width: 6),
-        Text(
-          length.listLabel,
-          style: 12.0.chrome(
-            weight: marked ? 600 : 450,
-            color: marked ? _iris : _soft,
+        if (marked)
+          Tooltip(
+            message: "Clear source marks (Alt I)",
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              canRequestFocus: false,
+              onTap: clear,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                child: Text("Reset", style: 12.0.chrome()),
+              ),
+            ),
+          ),
+        Semantics(
+          button: true,
+          expanded: !dock.folded,
+          label: "Trim",
+          child: _IconAction(
+            key: const ValueKey("browser:editor:fold"),
+            icon: dock.folded
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded,
+            color: _soft,
+            size: 18,
+            onTap: dock.onFold,
           ),
         ),
       ],
-    ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -189,199 +219,257 @@ class _SourceEditorState extends State<_SourceEditor> {
           padding: const EdgeInsets.all(8),
           child: Column(
             children: [
-              if (widget.named) ...[
-                _name(marked, (b.end - b.start).ms),
-                const SizedBox(height: 8),
-              ],
-              LayoutBuilder(
-                builder: (context, size) {
-                  final width = size.maxWidth;
-                  final left = width * b.start / _length;
-                  final right = width * b.end / _length;
-                  final grip = ((right - left) / 2).clamp(1.0, 10.0);
-                  return MouseRegion(
-                    cursor: switch (_cursor) {
-                      final at?
-                          when _edgeAt(at * width / _length, width) != null =>
-                        SystemMouseCursors.resizeLeftRight,
-                      _ => SystemMouseCursors.precise,
-                    },
-                    onHover: (e) => setState(
-                      () => _cursor = _at(e.localPosition.dx, width),
-                    ),
-                    child: Tooltip(
-                      message:
-                          "Drag to select · I / O to mark · Click to listen",
-                      triggerMode: TooltipTriggerMode.manual,
-                      waitDuration: 800.ms,
-                      child: GestureDetector(
-                        key: ValueKey("browser:wave:${sound.hash}"),
-                        behavior: HitTestBehavior.opaque,
-                        dragStartBehavior: DragStartBehavior.down,
-                        onHorizontalDragStart: (d) =>
-                            _begin(d.localPosition.dx, width),
-                        onHorizontalDragUpdate: (d) =>
-                            _drag(_at(d.localPosition.dx, width)),
-                        onHorizontalDragEnd: (_) => _end(),
-                        onHorizontalDragCancel: cancelDrag,
-                        onTapUp: (d) {
-                          widget.onFocus();
-                          setState(
-                            () => _cursor = _at(d.localPosition.dx, width),
-                          );
-                          widget.studio.audition(sound);
-                        },
-                        child: SizedBox(
-                          height: widget.waveHeight,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              FutureBuilder(
-                                future: _peaks,
-                                builder: (context, snapshot) {
-                                  final data = snapshot.data;
-                                  if (data == null || data.isEmpty) {
-                                    return const Center(
-                                      child: Divider(color: _line),
-                                    );
-                                  }
-                                  return CustomPaint(
-                                    painter: StudioWavePainter(
-                                      color: _iris,
-                                      peaks: data,
-                                      from: 0,
-                                      to: 1,
-                                    ),
-                                  );
-                                },
-                              ),
-                              if (marked) ...[
-                                Positioned(
-                                  left: 0,
-                                  width: left,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: ColoredBox(
-                                    color: widget.waveHeight > 42
-                                        ? const Color(0x62101318)
-                                        : const Color(0xAA101318),
-                                  ),
-                                ),
-                                Positioned(
-                                  left: right,
-                                  right: 0,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: ColoredBox(
-                                    color: widget.waveHeight > 42
-                                        ? const Color(0x62101318)
-                                        : const Color(0xAA101318),
-                                  ),
-                                ),
-                                Positioned(
-                                  left: left,
-                                  width: right - left,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: const Color(0x30C4B8FF),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              for (final start in [true, false])
-                                Positioned(
-                                  left: start ? left : right - grip,
-                                  width: grip,
-                                  top: 0,
-                                  bottom: 0,
-                                  child: _Grip(start: start, on: marked),
-                                ),
-                              if (widget.studio.auditioning?.hash == sound.hash)
-                                _Playhead(
-                                  key: ValueKey((b.start, b.end)),
-                                  from: b.start / _length,
-                                  to: min(b.start + _heard, b.end) / _length,
-                                  plays: min(b.end - b.start, _heard).ms,
-                                )
-                              else if (_cursor case final cursor?)
-                                Positioned(
-                                  left: cursor * width / _length,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: 1,
-                                  child: const ColoredBox(
-                                    color: ChromeColors.text,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+              if (widget.dock case final dock?)
+                _header(dock, b, marked: marked),
+              if (!(widget.dock?.folded ?? false)) ...[
+                if (widget.dock != null) const SizedBox(height: 8),
+                LayoutBuilder(
+                  builder: (context, size) {
+                    final width = size.maxWidth;
+                    final left = width * b.start / _length;
+                    final right = width * b.end / _length;
+                    final grip = ((right - left) / 2).clamp(1.0, 10.0);
+                    return MouseRegion(
+                      cursor: switch (_cursor) {
+                        final at?
+                            when _edgeAt(at * width / _length, width) != null =>
+                          SystemMouseCursors.resizeLeftRight,
+                        _ => SystemMouseCursors.precise,
+                      },
+                      onHover: (e) => setState(
+                        () => _cursor = _at(e.localPosition.dx, width),
                       ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              Row(
-                spacing: 8,
-                children: [
-                  for (final start in [true, false]) ...[
-                    if (!start && widget.waveHeight > 42)
-                      Text(
-                        (b.end - b.start).ms.browserLabel,
-                        style: 13.0.chrome(color: _iris, weight: 600),
-                      ),
-                    Expanded(
-                      child: _SourceTime(
-                        key: ValueKey("${sound.hash}:$start"),
-                        wide: widget.waveHeight > 42,
-                        start: start,
-                        value: start ? b.start : b.end,
-                        onSet: (ms) {
-                          if (ms < 0 ||
-                              ms > _length ||
-                              (start ? ms >= b.end : ms <= b.start)) {
-                            return false;
-                          }
-                          _save(start ? ms : b.start, start ? b.end : ms);
-                          return true;
-                        },
-                        onExit: widget.onFocus,
-                      ),
-                    ),
-                  ],
-                  if (widget.waveHeight > 42 && marked)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12),
                       child: Tooltip(
-                        message: "Clear source marks (Alt I)",
-                        child: InkWell(
-                          onTap: clear,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 5,
-                            ),
-                            child: Text(
-                              "Reset",
-                              style: 12.0.chrome(color: _iris),
+                        message:
+                            "Drag to select · I / O to mark · Click to listen",
+                        triggerMode: TooltipTriggerMode.manual,
+                        waitDuration: 800.ms,
+                        child: GestureDetector(
+                          key: ValueKey("browser:wave:${sound.hash}"),
+                          behavior: HitTestBehavior.opaque,
+                          dragStartBehavior: DragStartBehavior.down,
+                          onHorizontalDragStart: (d) =>
+                              _begin(d.localPosition.dx, width),
+                          onHorizontalDragUpdate: (d) =>
+                              _drag(_at(d.localPosition.dx, width)),
+                          onHorizontalDragEnd: (_) => _end(),
+                          onHorizontalDragCancel: cancelDrag,
+                          onTapUp: (d) {
+                            widget.onFocus();
+                            setState(
+                              () => _cursor = _at(d.localPosition.dx, width),
+                            );
+                            widget.studio.audition(sound);
+                          },
+                          child: SizedBox(
+                            height: widget.waveHeight,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                FutureBuilder(
+                                  future: _peaks,
+                                  builder: (context, snapshot) {
+                                    final data = snapshot.data;
+                                    if (data == null || data.isEmpty) {
+                                      return const Center(
+                                        child: Divider(color: _line),
+                                      );
+                                    }
+                                    return CustomPaint(
+                                      painter: StudioWavePainter(
+                                        color: _iris,
+                                        peaks: data,
+                                        from: 0,
+                                        to: 1,
+                                      ),
+                                    );
+                                  },
+                                ),
+                                if (marked) ...[
+                                  Positioned(
+                                    left: 0,
+                                    width: left,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: ColoredBox(
+                                      color: widget.waveHeight > 42
+                                          ? const Color(0x62101318)
+                                          : const Color(0xAA101318),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: right,
+                                    right: 0,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: ColoredBox(
+                                      color: widget.waveHeight > 42
+                                          ? const Color(0x62101318)
+                                          : const Color(0xAA101318),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: left,
+                                    width: right - left,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: const Color(0x30C4B8FF),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                for (final start in [true, false])
+                                  Positioned(
+                                    left: start ? left : right - grip,
+                                    width: grip,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: _Grip(start: start, on: marked),
+                                  ),
+                                if (widget.studio.auditioning?.hash ==
+                                    sound.hash)
+                                  _Playhead(
+                                    key: ValueKey((b.start, b.end)),
+                                    from: b.start / _length,
+                                    to: min(b.start + _heard, b.end) / _length,
+                                    plays: min(b.end - b.start, _heard).ms,
+                                  )
+                                else if (_cursor case final cursor?)
+                                  Positioned(
+                                    left: cursor * width / _length,
+                                    top: 0,
+                                    bottom: 0,
+                                    width: 1,
+                                    child: const ColoredBox(
+                                      color: ChromeColors.text,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                    )
-                  else if (widget.waveHeight == 42 && marked && !widget.named)
-                    _reset(),
-                ],
-              ),
+                    );
+                  },
+                ),
+                if (widget.waveHeight == 42)
+                  SizedBox(
+                    height: 15,
+                    width: double.infinity,
+                    child: CustomPaint(painter: _RulerPainter(_length)),
+                  ),
+                const SizedBox(height: 8),
+                Row(
+                  spacing: 8,
+                  children: [
+                    for (final start in [true, false]) ...[
+                      if (!start && widget.waveHeight > 42)
+                        Text(
+                          (b.end - b.start).ms.browserLabel,
+                          style: 13.0.chrome(color: _iris, weight: 600),
+                        ),
+                      Expanded(
+                        child: _SourceTime(
+                          key: ValueKey("${sound.hash}:$start"),
+                          wide: widget.waveHeight > 42,
+                          start: start,
+                          value: start ? b.start : b.end,
+                          onSet: (ms) {
+                            if (ms < 0 ||
+                                ms > _length ||
+                                (start ? ms >= b.end : ms <= b.start)) {
+                              return false;
+                            }
+                            _save(start ? ms : b.start, start ? b.end : ms);
+                            return true;
+                          },
+                          onExit: widget.onFocus,
+                        ),
+                      ),
+                    ],
+                    if (widget.waveHeight > 42 && marked)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Tooltip(
+                          message: "Clear source marks (Alt I)",
+                          child: InkWell(
+                            onTap: clear,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 5,
+                              ),
+                              child: Text(
+                                "Reset",
+                                style: 12.0.chrome(color: _iris),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (widget.waveHeight == 42 &&
+                        marked &&
+                        widget.dock == null)
+                      _reset(),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The seconds of a source below its waveform, a mark at each round step.
+class _RulerPainter extends CustomPainter {
+  const _RulerPainter(this.length);
+
+  /// How long the source is, in milliseconds.
+  final int length;
+
+  static const _steps = [
+    50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, //
+    120000, 300000, 600000,
+  ];
+
+  static String _label(int ms) => switch (ms) {
+    0 => "0s",
+    >= 60000 => ms.ms.browserLabel,
+    _ =>
+      "${(ms / 1000).toStringAsFixed(2).replaceFirst(RegExp(r"\.?0+$"), "")}s",
+  };
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final step = _steps.firstWhere(
+      (step) => step * size.width / length >= 44,
+      orElse: () => length,
+    );
+    final line = Paint()..color = const Color(0xFF4A4F5D);
+    for (var at = 0; at <= length; at += step) {
+      final x = at * size.width / length;
+      canvas.drawRect(Rect.fromLTWH(x.clamp(0, size.width - 1), 2, 1, 3), line);
+      final label = TextPainter(
+        text: TextSpan(
+          text: _label(at),
+          style: 10.0.chrome(weight: 450, color: const Color(0xFF8B93A5)),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final left = at == 0 ? 0.0 : x - label.width / 2;
+      if (left + label.width <= size.width) {
+        label.paint(canvas, Offset(left, 5));
+      }
+      label.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RulerPainter old) => old.length != length;
 }
 
 /// The line that crosses the waveform from [from] to [to] while it plays.
