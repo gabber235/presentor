@@ -198,6 +198,7 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _hopping);
+      yield down.cueHops(ref, times: 3);
       yield* ref.beat(
         "show_delays",
         1400.ms,
@@ -218,6 +219,7 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _dropping);
+      yield down.cueDrops(ref, times: 4);
     });
 
     yield* ref.stage("uplink", (ref) sync* {
@@ -232,6 +234,7 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 2)
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
+      yield up.cueDrops(ref, times: 3);
       yield* ref.beat(
         "show_upload",
         1200.ms,
@@ -271,7 +274,7 @@ class SharedQueueSlide extends Slide {
               time,
               offset: sharedPlaneRise,
             ),
-            sounds: const [Sounds.whoosh],
+            sounds: const [Sounds.plane],
           ).delayed(300.ms),
           sharedSeatStreams
               .fadeIn(duration: 900.ms, curve: Curves.easeOut)
@@ -289,7 +292,7 @@ class SharedQueueSlide extends Slide {
           curve: Curves.easeInOut,
         ).delayed(time * .625),
         marks: {"check": .625},
-        sounds: [Sounds.rise.at("check")],
+        sounds: [Sounds.check.at("check")],
       );
     });
   }

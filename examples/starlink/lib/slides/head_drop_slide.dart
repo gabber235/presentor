@@ -260,6 +260,10 @@ const _tailDrop = Overflowing(
 );
 const _headDrop = Overflowing(DropPolicy.head, tempo: _tempo);
 
+/// How long a packet that tail drop turns away glides before it bounces off
+/// the back of the full queue.
+const _hitsBackWall = Duration(milliseconds: 500);
+
 /// The queue empties quickly, to make room for the burst.
 const _emptied = Draining(tempo: 6, every: Duration(milliseconds: 40));
 
@@ -352,6 +356,7 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(queue.traffic, _tailDrop);
+      yield queue.cueDrops(ref, times: 2, after: _hitsBackWall);
       yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
     });
 
@@ -363,6 +368,7 @@ class HeadDropSlide extends Slide {
 
       final bounced = dropped();
       ref.set(queue.traffic, _headDrop);
+      yield queue.cueDrops(ref, times: 4);
       yield* ref.waitUntil(() => queue.hasDropped(ref, bounced + 1));
     });
 
@@ -403,6 +409,30 @@ class HeadDropSlide extends Slide {
               .delayed(500.ms),
         ].all(),
       );
+      // The receiver spots the gap of one lane long before the other's.
+      yield ref.loopScript("notices", (ref) sync* {
+        for (final (name, lost) in [
+          ("head_drop_spotted", _headLost),
+          ("tail_drop_spotted", _tailLost),
+        ]) {
+          yield* ref.waitUntil(
+            () => ref.read(headDropLaneTime) >= (lost + 1) * _laneBeat,
+          );
+          yield* ref.beat(
+            name,
+            300.ms,
+            Choreographer.wait,
+            sounds: const [Sounds.pop],
+          );
+        }
+        yield* ref.waitUntil(() => ref.read(headDropLaneTime) >= _laneSeconds);
+        yield* ref.beat(
+          "sooner",
+          (_soonerSeconds * 1000).round().ms,
+          Choreographer.wait,
+          sounds: const [Sounds.draw],
+        );
+      }, times: 1);
       yield* ref.waitUntil(() => headDropLanesPlayed(ref));
     });
 
@@ -449,10 +479,11 @@ class HeadDropSlide extends Slide {
           _burstAcross(time, curve: Curves.easeOut),
           headDropBurstRow.fadeIn(duration: time * .8, curve: Curves.easeOut),
         ].all(),
-        sounds: const [Sounds.click],
+        sounds: [Sounds.click, Sounds.fill.atEnd],
       );
 
       ref.set(burst.traffic, _burst);
+      yield burst.cueDrops(ref, times: 3);
       yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
     });
 
@@ -463,6 +494,14 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(burst.traffic, _received);
+      yield ref(
+        Beat(
+          "survivors_arrive",
+          300.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.fill],
+        ),
+      );
       yield* ref.waitUntil(() => burst.isEmpty(ref));
     });
 
@@ -485,7 +524,7 @@ class HeadDropSlide extends Slide {
             900.ms,
             (time) =>
                 headDropBurstRow.fit(1, time, curve: Curves.easeInOutCubic),
-            sounds: const [Sounds.whoosh],
+            sounds: const [Sounds.swish],
           ).delayed(1200.ms),
           Beat(
             "downlink_size",
@@ -494,7 +533,12 @@ class HeadDropSlide extends Slide {
                 headDropBurstRow.size(1, time, curve: Curves.easeOutCubic),
             sounds: const [Sounds.pop],
           ).delayed(3600.ms),
-          Beat("make_room", 1.seconds, _burstBesideUp.call).delayed(4400.ms),
+          Beat(
+            "make_room",
+            1.seconds,
+            _burstBesideUp.call,
+            sounds: const [Sounds.swish],
+          ).delayed(4400.ms),
           // The card's edge clips the uplink, so it comes in only once the
           // card holds it.
           [
@@ -565,6 +609,7 @@ class HeadDropSlide extends Slide {
       // below plots how long each packet that leaves had waited.
       final pushed = dropped();
       ref.set(queue.traffic, _lastPush);
+      yield queue.cueDrops(ref, times: 1);
       yield* ref.waitUntil(() => queue.hasDropped(ref, pushed + 1));
       yield* ref.waitFor(500.ms);
       ref
@@ -574,6 +619,7 @@ class HeadDropSlide extends Slide {
         "wait_chart",
         500.ms,
         (time) => headDropWaits.fadeIn(duration: time, curve: Curves.easeOut),
+        sounds: const [Sounds.draw],
       );
       yield* ref.waitUntil(() => queue.isClear(ref));
       // Marker 3 of the one second chart is the ending this scene explains.
@@ -581,7 +627,7 @@ class HeadDropSlide extends Slide {
         "check_line",
         600.ms,
         (time) => cornerChartChecks[2](1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.rise],
+        sounds: const [Sounds.check],
       );
     });
   }

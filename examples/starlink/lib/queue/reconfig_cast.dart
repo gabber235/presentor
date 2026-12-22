@@ -156,6 +156,21 @@ Iterable<Performer> reconfigClockTo(AnimationRef ref, Gliding course) sync* {
   yield* ref.waitUntil(() => reconfigClockShows(ref, course.second));
 }
 
+/// Cues the next [times] reconfigurations Starlink's clock passes, for their
+/// sounds: each a beat `reconfigurations/pass` in the scope of [ref] that
+/// hits [sound]. Yield it next to the scene; it moves nothing.
+LoopPerformerFactory cueReconfigurations(
+  AnimationRef ref, {
+  required int times,
+  required SoundKind sound,
+}) => ref.loopScript("reconfigurations", (ref) sync* {
+  final next = ReconfiguredLink.tickOf(
+    ReconfiguredLink.intervalAt(ref.read(reconfigTime)) + 1,
+  );
+  yield* ref.waitUntil(() => ref.read(reconfigTime) >= next);
+  yield* ref.beat("pass", 250.ms, Choreographer.wait, sounds: [sound]);
+}, times: times);
+
 /// Clock seconds the latest reconfiguration's mark on the dial stays
 /// swollen: longer the faster the clock runs.
 final reconfigFlashSpan = Signal.constant(0.25, debugLabel: "rc_flash");

@@ -125,7 +125,12 @@ class FullSpeedSlide extends Slide {
       yield* ref(
         [
           [
-            questionLight(1, 600.ms, curve: Curves.easeOut),
+            Beat(
+              "light_question",
+              600.ms,
+              (time) => questionLight(1, time, curve: Curves.easeOut),
+              sounds: const [Sounds.click],
+            ),
             questionLight(0, 1600.ms, curve: Curves.easeInOut),
           ].sequence(),
           Beat(
@@ -158,7 +163,7 @@ class FullSpeedSlide extends Slide {
         "send",
         1100.ms,
         (time) => fullSpeedSent(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.whoosh],
+        sounds: const [Sounds.swish],
       );
     });
 
@@ -174,11 +179,13 @@ class FullSpeedSlide extends Slide {
         "rate_limit",
         1100.ms,
         (time) => fullSpeedExpected(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
       yield* ref.beat(
         "fill_queue",
         2600.ms,
         (time) => fullSpeedNormal(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.fill],
       );
     });
 
@@ -197,7 +204,7 @@ class FullSpeedSlide extends Slide {
           fullSpeedGhost(0, time * (7 / 9), curve: Curves.easeInOut),
           satellite.wired(0, time, curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.click],
+        sounds: const [Sounds.connect],
       );
       // Delay and loss play along faintly, so time only ever runs forward.
       yield* ref.beat(
@@ -239,6 +246,7 @@ class FullSpeedSlide extends Slide {
         "recovery",
         2500.ms,
         (time) => fullSpeedPlay(900, time, curve: Curves.easeInOutSine),
+        sounds: const [Sounds.draw],
       );
     });
 
@@ -252,6 +260,7 @@ class FullSpeedSlide extends Slide {
         "finish_trace",
         3.seconds,
         (time) => fullSpeedPlay(oneSecond, time, curve: Curves.easeOutSine),
+        sounds: const [Sounds.draw],
       );
       yield* ref.beat(
         "mark_line",
@@ -278,7 +287,7 @@ class FullSpeedSlide extends Slide {
         "dock_chart",
         1190.ms,
         (time) => fullSpeedChart.to(const Place.rect(cornerChartSlot), time),
-        sounds: const [Sounds.whoosh],
+        sounds: const [Sounds.swish],
       );
     });
     ref.set(skyClock.speed, 0.0);

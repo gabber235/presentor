@@ -105,6 +105,7 @@ class TimestampSlide extends Slide {
         "start_stream",
         1200.ms,
         (time) => probeStream(0.35, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.swish],
       );
     });
 
@@ -119,12 +120,13 @@ class TimestampSlide extends Slide {
           probeStream(0, time, curve: Curves.easeInOut),
           probeHero(1, time * (2 / 3), curve: Curves.easeOut),
         ].all(),
+        sounds: const [Sounds.click],
       );
       yield* ref.beat(
         "sent_time",
         700.ms,
         (time) => probeSent(1, time, curve: Curves.linear),
-        sounds: const [Sounds.click],
+        sounds: const [Sounds.stamp],
       );
       // The stamped packet drifts on towards Starlink until the next click.
       drift = ref.loopScript(
@@ -146,25 +148,25 @@ class TimestampSlide extends Slide {
         "departure",
         400.ms,
         (time) => probeHeroOut(1, time, curve: Curves.easeIn),
-        sounds: const [Sounds.whoosh],
+        sounds: const [Sounds.swish],
       );
       yield* ref.waitFor(300.ms);
       yield* ref.beat(
         "arrival",
         900.ms,
         (time) => probeHeroIn(1, time, curve: Curves.easeOut),
-        sounds: [Sounds.pop.atEnd],
       );
       yield* ref.beat(
         "received_time",
         700.ms,
         (time) => probeReceived(1, time, curve: Curves.linear),
-        sounds: const [Sounds.click],
+        sounds: const [Sounds.stamp],
       );
       yield* ref.beat(
         "delay",
         800.ms,
         (time) => probeBracket(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.draw],
       );
     });
 
@@ -224,7 +226,7 @@ class TimestampSlide extends Slide {
         "draw_chart",
         1200.ms,
         (time) => probeChart(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.rise],
+        sounds: const [Sounds.draw],
       );
     });
 

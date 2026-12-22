@@ -90,4 +90,37 @@ void main() {
       greaterThan(starlinkDeck.plannedDuration! - const Duration(minutes: 1)),
     );
   });
+
+  group("moments a queue or a clock makes by itself", () {
+    Iterable<String> heard(String stage, String loop) {
+      final slide = slides.indexWhere(
+        (slide) => stage.startsWith("${slide.id}/"),
+      );
+      final step = scripts[slide].singleWhere((step) => step.key == stage);
+      return [
+        for (final beat in step.beats)
+          if (beat.key.startsWith("$stage/$loop#")) beat.key.split("/").last,
+      ];
+    }
+
+    test("a dropped packet is a beat of the step it falls in", () {
+      expect(
+        heard("HeadDropSlide/head_drop", "drops"),
+        isNotEmpty,
+        reason:
+            "A film should be able to sound the packet head drop throws out",
+      );
+      expect(heard("HeadDropSlide/head_drop", "drops").toSet(), {
+        "fall",
+      }, reason: "Every drop should be the same kind of beat");
+    });
+
+    test("the clock's sweep passes its first mark on a beat", () {
+      expect(
+        heard("ReconfigurationSlide/clock", "reconfigurations"),
+        contains("pass"),
+        reason: "A mark the hand passes should be able to tick",
+      );
+    });
+  });
 }
