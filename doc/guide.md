@@ -1487,6 +1487,13 @@ played through only once. A `Presentor` opened on fresh `Signals()` shares
 it too, so opening the same list of slides late again costs almost nothing;
 a hot reload plays it again.
 
+An editor that changes times while a pointer moves need not play the deck on
+every move. `play.withOverrides(overrides)` keeps the slides before the first
+one that changed, `expectedSteps` says at once what the times will most likely
+come to, and `playAhead` plays the rest a few frames at a time. Give the slide
+next to it a `slice`, such as `2.ms`, and it plays to another `time` over as
+many frames as it needs.
+
 ### Slide design system
 
 `buildTheme(Brightness.light)` and `buildTheme(Brightness.dark)` build the

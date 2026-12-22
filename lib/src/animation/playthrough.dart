@@ -2,6 +2,7 @@ import "dart:math";
 
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/forecast.dart";
 
 /// A deck played through once from its first slide, the same way on every
 /// run: the one script of the deck, with each slide as a chapter of it.
@@ -40,8 +41,32 @@ class Playthrough {
     Map<Signal, SignalData> start = const {},
     this.pacing = const StagePacing.afterRest(),
   }) : _signals = Signals(overrides: overrides),
-       _start = start {
+       _start = start,
+       _forecast = null {
     _checkIds(slides);
+  }
+
+  Playthrough._after(Playthrough before, Overrides overrides, int changed)
+    : slides = before.slides,
+      pacing = before.pacing,
+      _signals = Signals(overrides: overrides),
+      _start = before._start,
+      _forecast = [
+        for (var chapter = 0; chapter < before.slides.length; chapter++)
+          forecastSteps(
+            before.expectedSteps(chapter),
+            before: before.overrides,
+            after: overrides,
+            pacing: before.pacing,
+          ),
+      ] {
+    _pagesOf = before.pages;
+    final kept = min(changed, before._steps.length);
+    if (kept == 0) return;
+    _open();
+    _worlds.addAll(before._worlds.sublist(1, kept + 1));
+    _steps.addAll(before._steps.take(kept));
+    _rests.addAll(before._rests.take(kept));
   }
 
   /// The play of [slides] with [overrides] and [pacing] that everything
@@ -62,6 +87,34 @@ class Playthrough {
     overrides,
     pacing,
   ), () => Playthrough(slides, overrides: overrides, pacing: pacing));
+
+  /// This play with [overrides] in place of its own. It keeps the chapters
+  /// before the first one they change, which play the same, and has only the
+  /// rest to play. Until those are played, [expectedSteps] says what their
+  /// stages will most likely come to.
+  Playthrough withOverrides(Overrides overrides) {
+    if (overrides == this.overrides) return this;
+    return Playthrough._after(this, overrides, _firstChanged(overrides));
+  }
+
+  /// The first chapter that [overrides] could change. A knob and a beat of
+  /// an actor's behaviour can be in any chapter.
+  int _firstChanged(Overrides overrides) {
+    final chapters = {
+      for (final (index, slide) in slides.indexed) slide.id: index,
+    };
+    var first = slides.length;
+    for (final cell in {
+      ...this.overrides.cells.keys,
+      ...overrides.cells.keys,
+    }) {
+      if (this.overrides.cells[cell] == overrides.cells[cell]) continue;
+      if (!cell.setting.kind.scripted || cell.key.startsWith("@")) return 0;
+      final id = cell.key.split(RegExp("[/@#]")).first;
+      first = min(first, chapters[id] ?? first);
+    }
+    return first;
+  }
 
   static Expando<Map<(Overrides, StagePacing), Playthrough>> _shared =
       Expando();
@@ -103,6 +156,10 @@ class Playthrough {
     );
   }
 
+  /// The pages of the play this one was made from ([withOverrides]), which
+  /// the worlds it keeps have on stage.
+  List<SlidePage>? _pagesOf;
+
   final Map<Signal, SignalData> _start;
 
   /// When the presenter presses next on each stage ([Animator.pacing]),
@@ -125,9 +182,9 @@ class Playthrough {
 
   /// The page of every slide, an actor that the slide's chapter turns in as
   /// its first move.
-  late final List<SlidePage> pages = [
-    for (final (index, slide) in slides.indexed) SlidePage(slide, index),
-  ];
+  late final List<SlidePage> pages =
+      _pagesOf ??
+      [for (final (index, slide) in slides.indexed) SlidePage(slide, index)];
 
   /// The animation of chapter [chapter]: its slide's script, which turns
   /// its page in first, on the frames of the talk from [startFrameOf].
@@ -184,6 +241,41 @@ class Playthrough {
     return _steps[chapter];
   }
 
+  /// The steps this play was forecast to have, by chapter, or null for a
+  /// play made on its own.
+  final List<List<ScriptStep>>? _forecast;
+
+  /// The [steps] of chapter [chapter] when it has been played, and until
+  /// then what they are expected to be for a play made by [withOverrides].
+  /// It plays the chapter only when there is nothing to expect.
+  List<ScriptStep> expectedSteps(int chapter) {
+    final forecast = _forecast;
+    if (forecast == null || chapter < _steps.length) return steps(chapter);
+    return forecast[chapter];
+  }
+
+  /// Whether every chapter has been played.
+  bool get isPlayed => _steps.length == slides.length;
+
+  /// Plays the chapters that have not been played yet for as long as
+  /// [goOn] says, which it asks every few frames, and returns whether all
+  /// have been played. Call it again to go on where it stopped, so a deck
+  /// can be played between the frames of an app that keeps moving.
+  bool playAhead(bool Function() goOn) {
+    _open();
+    while (!isPlayed && goOn()) {
+      _playSome(_framesPerSlice);
+    }
+    return isPlayed;
+  }
+
+  /// Whether chapter [chapter] is one that this play and [other] share, as
+  /// [withOverrides] keeps it, so it shows the same in both.
+  bool shares(int chapter, Playthrough other) =>
+      chapter < _steps.length &&
+      chapter < other._steps.length &&
+      identical(_steps[chapter], other._steps[chapter]);
+
   /// How many stages chapter [chapter] has.
   int stageCount(int chapter) => steps(chapter).length;
 
@@ -213,38 +305,68 @@ class Playthrough {
   /// whoever plays the chapter again from its start.
   static Random randomFor(int chapter) => Random(chapter);
 
+  /// How many frames [playAhead] plays before it looks up.
+  static const _framesPerSlice = 16;
+
+  /// The chapter being played, between two slices of it.
+  ({Iterator<void> frames, Random random})? _underway;
+
   /// Plays every chapter before [chapter] that has not been played yet.
   void _playTo(int chapter) {
     RangeError.checkValueInInterval(chapter, 0, slides.length, "chapter");
-    if (_worlds.isEmpty) {
-      _signals.patchAll(_start);
-      _worlds.add(_signals.clone());
-      // The presentor the chapters play with starts on these signals, so it
-      // is made here, where they hold the world it starts from.
-      _presentor;
-    }
+    _open();
     while (_worlds.length <= chapter) {
-      final index = _worlds.length - 1;
-      _signals.patchAll(_worlds[index]);
-      final animator = animatorFor(index);
-      final ref = AnimationRef(
+      _playSome(null);
+    }
+  }
+
+  void _open() {
+    if (_worlds.isNotEmpty) return;
+    _signals.patchAll(_start);
+    _worlds.add(_signals.clone());
+    // The presentor the chapters play with starts on these signals, so it
+    // is made here, where they hold the world it starts from.
+    _presentor;
+  }
+
+  /// Plays the next chapter on by [frames], or to its end without them.
+  void _playSome(int? frames) {
+    final (frames: steps, :random) = _underway ??= _beginNext();
+    var ended = false;
+    try {
+      withRandom(random, () {
+        for (var frame = 0; frames == null || frame < frames; frame++) {
+          if (steps.moveNext()) continue;
+          ended = true;
+          return;
+        }
+      });
+    } on Object {
+      _underway = null;
+      rethrow;
+    }
+    if (ended) _underway = null;
+  }
+
+  ({Iterator<void> frames, Random random}) _beginNext() {
+    final index = _worlds.length - 1;
+    _signals.patchAll(_worlds[index]);
+    final animator = animatorFor(index);
+    final rests = <Map<Signal, SignalData>>[];
+    final frames = animator.playingThrough(
+      AnimationRef(
         signals: _signals,
         presentor: _presentor,
         animator: animator,
         scope: "",
-      );
-      final rests = <Map<Signal, SignalData>>[];
-      _steps.add(
-        withRandom(
-          randomFor(index),
-          () => animator.playThrough(
-            ref,
-            onRest: () => rests.add(_signals.clone()),
-          ),
-        ),
-      );
-      _rests.add(rests);
-      _worlds.add(_signals.clone());
-    }
+      ),
+      onRest: () => rests.add(_signals.clone()),
+      onEnd: (steps) {
+        _steps.add(steps);
+        _rests.add(rests);
+        _worlds.add(_signals.clone());
+      },
+    );
+    return (frames: frames.iterator, random: randomFor(index));
   }
 }

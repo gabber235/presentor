@@ -285,7 +285,9 @@ class _StudioBrowserState extends State<StudioBrowser> {
     if (_studio.playing || _studio.listening) _finder?.playedOver();
     final auditioning = _studio.auditioning?.hash;
     final same =
-        identical(_studio.layer, _layer) && listEquals(_studio.assets, _assets);
+        identical(_studio.layer.library, _layer.library) &&
+        listEquals(_studio.layer.clips, _layer.clips) &&
+        listEquals(_studio.assets, _assets);
     final editing = _studio.waveform != null;
     if (same && auditioning == _auditioning && editing == _editingSource) {
       return;

@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:collection";
 
 import "package:flutter/foundation.dart";
+import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
@@ -104,6 +105,7 @@ class StudioController extends ChangeNotifier {
     if (recording || importing || previewing) {
       throw StateError("Finish the current edit before exporting.");
     }
+    _finishPlay();
     final failures = _writeFailures;
     while (_pending.isNotEmpty) {
       await _pending.last.done.future;
@@ -174,7 +176,13 @@ class StudioController extends ChangeNotifier {
   bool _closed = false;
   bool _disposed = false;
   final _unplayable = <String>{};
-  late Playthrough _play;
+
+  /// The play the slide shows: the last one played to its end.
+  late Playthrough _play = StudioTimeline.filmed(deck.withStudio(_layer)).play;
+
+  /// The play of the times as they are now, while it is still being played.
+  Playthrough? _ahead;
+  int? _aheadFrame;
   late StudioTimeline _timeline;
   Duration _playhead = Duration.zero;
   bool _playing = false;
@@ -619,7 +627,18 @@ class StudioController extends ChangeNotifier {
   /// edits sent and not yet written.
   StudioLayer get layer => _layer;
 
-  /// The play of the talk with its studio layer, which the slide shows.
+  /// How long of a frame to spend at most on playing the talk again after a
+  /// change of its times, so a drag keeps up with the pointer.
+  static final slice = 4.ms;
+
+  /// How long of a frame to spend at most on playing the slide shown to
+  /// another moment. It is less than [slice], since it comes on top of
+  /// drawing the timeline while a stage is dragged.
+  static final pictureSlice = 1.ms;
+
+  /// The play of the talk with its studio layer, which the slide shows. After
+  /// a change of the times it is the play before it until the talk has been
+  /// played again.
   Playthrough get play => _play;
 
   /// The timeline of the play.
@@ -677,17 +696,81 @@ class StudioController extends ChangeNotifier {
     _ => null,
   };
 
-  void _build({StudioLayer? previous}) {
+  /// Builds the timeline of the layer. Times that changed show at once, as
+  /// they are expected to come out ([Playthrough.expectedSteps]), while the
+  /// talk is played again in slices of the frames that follow.
+  void _build() {
     _targets = null;
-    if (previous?.overrides == _layer.overrides) {
-      _timeline = StudioTimeline.of(_play, studio: _layer, includeMuted: true);
-      return;
+    final overrides = deck.withStudio(_layer).playedOverrides;
+    if ((_ahead ?? _play).overrides != overrides) {
+      // A drag that a play cannot keep up with only plays once it rests.
+      final behind = _ahead != null && _preview != null;
+      _cancelAhead();
+      final next = _play.withOverrides(overrides);
+      if (!behind && _playSlice(next)) {
+        _play = next;
+      } else {
+        _ahead = next;
+        _playAhead(after: behind ? _restFrames : 0);
+      }
     }
-    _timeline = StudioTimeline.filmed(
-      deck.withStudio(_layer),
-      includeMuted: true,
-    );
-    _play = _timeline.play;
+    _draw();
+  }
+
+  void _draw() => _timeline = StudioTimeline.of(
+    _ahead ?? _play,
+    studio: _layer,
+    includeMuted: true,
+  );
+
+  static bool _playSlice(Playthrough play) {
+    final spent = Stopwatch()..start();
+    return play.playAhead(() => spent.elapsed < slice);
+  }
+
+  /// How many frames a drag stays put before the talk is played again: a
+  /// slice of a play the next move throws away only slows the drag.
+  static const _restFrames = 8;
+
+  void _playAhead({int after = 0}) {
+    _aheadFrame = SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _aheadFrame = null;
+      if (after > 0) return _playAhead(after: after - 1);
+      if (!_playSlice(_ahead!)) return _playAhead();
+      _takeAhead();
+      _notify();
+    });
+  }
+
+  void _cancelAhead() {
+    if (_aheadFrame case final id?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    }
+    _aheadFrame = null;
+    _ahead = null;
+  }
+
+  /// Shows the play that has been played to its end.
+  void _takeAhead() {
+    final next = _ahead!;
+    _cancelAhead();
+    _play = next;
+    final clips = _timeline.clips;
+    _draw();
+    _keepInside();
+    if (_playing && !listEquals(clips, _timeline.clips)) {
+      unawaited(_startAudio());
+    }
+  }
+
+  /// Plays what is left of a changed talk at once, for whoever needs its
+  /// exact times.
+  void _finishPlay() {
+    final next = _ahead;
+    if (next == null) return;
+    next.playAhead(() => true);
+    _takeAhead();
+    _notify();
   }
 
   /// Takes what happened to the file, in the order it happened: another
@@ -759,10 +842,16 @@ class StudioController extends ChangeNotifier {
     final layer = rows.layer.withLibrary(session.file.library);
     final changed = layer != _layer;
     if (changed) {
-      final previous = _layer;
       _layer = layer;
-      _build(previous: previous);
+      _build();
     }
+    _keepInside();
+    if (changed && _playing) unawaited(_startAudio());
+    _notify();
+  }
+
+  /// Keeps the playhead and the range within the timeline.
+  void _keepInside() {
     if (_returnTime != null && placement == null) {
       _playhead = _returnTime!;
       _returnTime = null;
@@ -780,8 +869,6 @@ class StudioController extends ChangeNotifier {
         if (_range == null) _looping = false;
       }
     }
-    if (changed && _playing) unawaited(_startAudio());
-    _notify();
   }
 
   /// [rows] with [sent] written, as the file writes it: the file writes
@@ -1284,6 +1371,7 @@ class StudioController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _toastTimer?.cancel();
+    _cancelAhead();
     _disposed = true;
     super.dispose();
     unawaited(end());

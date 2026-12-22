@@ -17,7 +17,7 @@ extension OverridesReach on Overrides {
       final beats = reached[StudioKind.beat] = {};
       final marks = reached[StudioKind.mark] = {};
       for (var chapter = 0; chapter < play.slides.length; chapter++) {
-        for (final step in play.steps(chapter)) {
+        for (final step in play.expectedSteps(chapter)) {
           if (step.key case final key?) stages.add(key);
           for (final beat in step.beats) {
             beats.add(beat.key);

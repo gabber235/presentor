@@ -1,4 +1,5 @@
 import "package:flutter/foundation.dart";
+import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
@@ -38,6 +39,7 @@ class SlideAtStage extends StatefulWidget {
     this.title,
     this.onSettled,
     this.errorBuilder,
+    this.slice,
     super.key,
   }) : assert(stage == null || stage >= 0, "stage must not be negative"),
        assert(time == null || stage != null, "a time needs the stage it is in"),
@@ -82,25 +84,53 @@ class SlideAtStage extends StatefulWidget {
   /// error.
   final Widget Function(BuildContext context, Exception error)? errorBuilder;
 
+  /// How long of a frame to spend at most on playing to another [time], or
+  /// `null` to show it at once however long that takes.
+  ///
+  /// With it, a moment that needs the slide played again from its start is
+  /// played to next to what is shown, over as many frames as it takes, and
+  /// shows once it is reached. Use it where the moment follows a pointer,
+  /// so the app around the slide keeps moving.
+  final Duration? slice;
+
   @override
   State<SlideAtStage> createState() => _SlideAtStageState();
 }
 
+/// A slide, a stage of it and the time in that stage.
+typedef _Moment = (int, int?, Duration?);
+
+/// A play of a deck on signals of its own, which shows one moment of it.
+class _View {
+  _View(this.playthrough, int slide) {
+    presentor = Presentor(
+      signals: signals,
+      slides: playthrough.slides,
+      playthrough: playthrough,
+      start: PresentationPosition(slide),
+    );
+  }
+
+  final Playthrough playthrough;
+  late final signals = Signals(overrides: playthrough.overrides);
+  late final Presentor presentor;
+
+  void dispose() => presentor.dispose();
+}
+
 class _SlideAtStageState extends State<SlideAtStage> {
-  late Playthrough _playthrough = _createPlaythrough();
-  late Signals _signals = Signals(overrides: _playthrough.overrides);
-  late Presentor _presentor = _createPresentor();
+  late _View _view = _View(_createPlaythrough(), widget.index);
+
+  /// The view that plays to the next moment to show, and the frames it has
+  /// still to play.
+  ({_View view, Iterator<void> frames, _Moment moment})? _next;
+  int? _frame;
+
+  _Moment get _asked => (widget.index, widget.stage, widget.time);
 
   Playthrough _createPlaythrough() =>
       widget.playthrough ??
       Playthrough.shared(widget.slides, overrides: widget.overrides);
-
-  Presentor _createPresentor() => Presentor(
-    signals: _signals,
-    slides: _playthrough.slides,
-    playthrough: _playthrough,
-    start: PresentationPosition(widget.index),
-  );
 
   @override
   void initState() {
@@ -121,18 +151,19 @@ class _SlideAtStageState extends State<SlideAtStage> {
         oldWidget.time == widget.time) {
       return;
     }
-    if (!sameDeck) {
-      _presentor.dispose();
-      _playthrough = _createPlaythrough();
-      _signals = Signals(overrides: _playthrough.overrides);
-      _presentor = _createPresentor();
+    if (_next != null && !sameDeck) _drop();
+    if (widget.slice case final slice? when widget.time != null) {
+      return _settleIn(slice);
     }
+    _drop();
+    if (!sameDeck) _show(_View(_createPlaythrough(), widget.index));
     _settle();
   }
 
   @override
   void dispose() {
-    _presentor.dispose();
+    _drop();
+    _view.dispose();
     super.dispose();
   }
 
@@ -143,25 +174,93 @@ class _SlideAtStageState extends State<SlideAtStage> {
     // are played again.
     Playthrough.forgetSharedInReload();
     if (widget.playthrough != null) return;
-    _presentor.dispose();
-    _playthrough = _createPlaythrough();
-    _signals = Signals(overrides: _playthrough.overrides);
-    _presentor = _createPresentor();
+    _drop();
+    _show(_View(_createPlaythrough(), widget.index));
     _settle();
+  }
+
+  void _show(_View view) {
+    _view.dispose();
+    _view = view;
+  }
+
+  /// Gives up on the view being played to its moment.
+  void _drop() {
+    if (_frame case final id?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    }
+    _frame = null;
+    final view = _next?.view;
+    _next = null;
+    if (view != null && !identical(view, _view)) view.dispose();
+  }
+
+  /// Shows the moment asked for, spending no more than about [slice] on it
+  /// now and in each frame after this one until it is reached. A moment
+  /// asked for in the meantime waits for the one being played to, so what
+  /// is shown keeps up with a pointer that never rests.
+  void _settleIn(Duration slice) {
+    if (_frame != null) return;
+    _next ??= _begin();
+    final spent = Stopwatch()..start();
+    while (_next!.frames.moveNext()) {
+      if (spent.elapsed < slice) continue;
+      return _goOn(slice);
+    }
+    final (:view, frames: _, :moment) = _next!;
+    _next = null;
+    if (!identical(view, _view)) _show(view);
+    view.signals.tick();
+    _tellSettled();
+    if (moment != _asked) _goOn(slice);
+  }
+
+  void _goOn(Duration slice) {
+    _frame = SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _frame = null;
+      final shown = _view;
+      _settleIn(slice);
+      if (!identical(shown, _view)) setState(() {});
+    });
+  }
+
+  /// Begins to play to the moment asked for: on from the one shown where
+  /// that leads there, and otherwise from the start of the slide in a view
+  /// of its own.
+  ({_View view, Iterator<void> frames, _Moment moment}) _begin() {
+    final playthrough = _createPlaythrough();
+    final at = PresentationPosition(widget.index, widget.stage!);
+    final time = widget.time!;
+    final same =
+        identical(playthrough, _view.playthrough) ||
+        playthrough.shares(widget.index, _view.playthrough);
+    final view = same && _view.presentor.playsOnTo(at, time)
+        ? _view
+        : _View(playthrough, widget.index);
+    return (
+      view: view,
+      frames: view.presentor.jumpingTo(at, time: time).iterator,
+      moment: _asked,
+    );
   }
 
   /// Plays the deck to the stage before the slide is built, as a jump does:
   /// the world at a position is signals only, so the first frame already
   /// shows the slide at its stage.
   void _settle() {
-    final stageCount = _playthrough.stageCount(widget.index);
-    _presentor.jumpTo(
+    final stageCount = _view.playthrough.stageCount(widget.index);
+    _view.presentor.jumpTo(
       PresentationPosition(widget.index, widget.stage ?? stageCount - 1),
       time: widget.time,
     );
-    _signals.tick();
+    _view.signals.tick();
+    _tellSettled();
+  }
+
+  void _tellSettled() {
     final onSettled = widget.onSettled;
     if (onSettled == null) return;
+    final stageCount = _view.playthrough.stageCount(widget.index);
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         if (mounted) onSettled(stageCount);
@@ -172,8 +271,8 @@ class _SlideAtStageState extends State<SlideAtStage> {
   @override
   Widget build(BuildContext context) {
     return PresentationData(
-      presentor: _presentor,
-      signals: _signals,
+      presentor: _view.presentor,
+      signals: _view.signals,
       child: DeckWorld(title: widget.title, errorBuilder: widget.errorBuilder),
     );
   }

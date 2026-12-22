@@ -15,6 +15,7 @@ import "package:presentor_launcher/src/studio/studio_export.dart"
     show showStudioExport;
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_timeline_view.dart";
+import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
 part "studio_inspector.dart";
@@ -307,41 +308,53 @@ class _StudioScreenState extends State<StudioScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _TopBar(
-                  studio: _studio,
-                  onClose: widget.onClose,
-                  panels: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _PanelToggle(
-                        name: "audio",
-                        visible: _showBrowser,
-                        onToggle: () =>
-                            setState(() => _browser = !_showBrowser),
-                      ),
-                      _PanelToggle(
-                        name: "timeline",
-                        visible: _showTimeline,
-                        onToggle: () {
-                          if (_studio.waveform != null) _studio.closeWaveform();
-                          setState(() => _showTimeline = !_showTimeline);
-                        },
-                      ),
-                      _PanelToggle(
-                        name: "inspector",
-                        visible: _inspectorVisible,
-                        onToggle: () {
-                          _focus.requestFocus();
-                          setState(() {
-                            _showInspector = !_inspectorVisible;
-                            if (_showInspector &&
-                                MediaQuery.sizeOf(context).width < 900) {
-                              _browser = false;
+                StudioWatch(
+                  shows: (
+                    _studio,
+                    (_studio.error, _studio.toast),
+                    (_studio.importStatus, _studio.importFile),
+                    (_studio.recording, _studio.importing),
+                    (_studio.canUndo, _studio.canRedo),
+                    (_showBrowser, _showTimeline, _inspectorVisible),
+                  ),
+                  builder: () => _TopBar(
+                    studio: _studio,
+                    onClose: widget.onClose,
+                    panels: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _PanelToggle(
+                          name: "audio",
+                          visible: _showBrowser,
+                          onToggle: () =>
+                              setState(() => _browser = !_showBrowser),
+                        ),
+                        _PanelToggle(
+                          name: "timeline",
+                          visible: _showTimeline,
+                          onToggle: () {
+                            if (_studio.waveform != null) {
+                              _studio.closeWaveform();
                             }
-                          });
-                        },
-                      ),
-                    ],
+                            setState(() => _showTimeline = !_showTimeline);
+                          },
+                        ),
+                        _PanelToggle(
+                          name: "inspector",
+                          visible: _inspectorVisible,
+                          onToggle: () {
+                            _focus.requestFocus();
+                            setState(() {
+                              _showInspector = !_inspectorVisible;
+                              if (_showInspector &&
+                                  MediaQuery.sizeOf(context).width < 900) {
+                                _browser = false;
+                              }
+                            });
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(child: LayoutBuilder(builder: _workspace)),
@@ -380,7 +393,7 @@ class _StudioScreenState extends State<StudioScreen>
                   width: _browserWidth
                       .clamp(240, min(360, max(240, size.maxWidth * .42)))
                       .toDouble(),
-                  child: _audioBrowser(),
+                  child: RepaintBoundary(child: _audioBrowser()),
                 ),
                 _PanelDivider(
                   key: const ValueKey("resize_audio"),
@@ -392,7 +405,12 @@ class _StudioScreenState extends State<StudioScreen>
                   onReset: () => setState(() => _browserWidth = 266),
                 ),
               ],
-              Expanded(child: _SlideView(studio: _studio)),
+              Expanded(
+                child: StudioWatch(
+                  shows: (_studio, _studio.play, _SlideView.moment(_studio)),
+                  builder: () => _SlideView(studio: _studio),
+                ),
+              ),
               if (_inspectorVisible) ...[
                 _PanelDivider(
                   key: const ValueKey("resize_inspector"),
@@ -404,7 +422,9 @@ class _StudioScreenState extends State<StudioScreen>
                 ),
                 SizedBox(
                   width: width(),
-                  child: _Inspector(studio: _studio, onRecord: _record),
+                  child: RepaintBoundary(
+                    child: _Inspector(studio: _studio, onRecord: _record),
+                  ),
                 ),
               ],
             ],
@@ -799,11 +819,19 @@ class _SlideView extends StatelessWidget {
 
   final StudioController studio;
 
+  /// The slide, the stage and the time in it that the slide shows.
+  static (PresentationPosition, Duration)? moment(StudioController studio) {
+    final shown = studio.shown;
+    if (shown == null) return null;
+    return (shown.stage.position, Animator.onFrame(shown.within));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final shown = studio.shown;
-    if (shown == null) return const SizedBox();
-    final deck = studio.deck.withStudio(studio.layer);
+    final moment = _SlideView.moment(studio);
+    if (moment == null) return const SizedBox();
+    final (position, time) = moment;
+    final deck = studio.deck;
     final size = deck.canvasSize;
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -818,10 +846,11 @@ class _SlideView extends StatelessWidget {
               child: FittedBox(
                 child: deck.buildSlide(
                   context,
-                  shown.stage.slide,
-                  stage: shown.stage.index,
-                  time: Animator.onFrame(shown.within),
+                  position.slide,
+                  stage: position.stage,
+                  time: time,
                   playthrough: studio.play,
+                  slice: StudioController.pictureSlice,
                 ),
               ),
             ),

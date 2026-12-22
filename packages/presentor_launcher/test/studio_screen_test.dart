@@ -83,6 +83,34 @@ const _kindDeck = Deck(
   designSize: Size(320, 180),
 );
 
+/// A slide too long to play within a frame.
+class _LongSlide extends Slide {
+  const _LongSlide();
+
+  @override
+  String get id => "Long";
+
+  @override
+  Widget build(BuildContext context) => const Center(child: Text("long"));
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    for (final name in ["one", "two", "three"]) {
+      yield* ref.stage(name, (ref) sync* {
+        for (var part = 0; part < 4; part++) {
+          yield* ref.beat("part$part", 2.minutes, (time) => _height(1, time));
+        }
+      });
+    }
+  }
+}
+
+const _longDeck = Deck(
+  title: "Long",
+  slides: [_LongSlide()],
+  designSize: Size(320, 180),
+);
+
 /// Audio that plays nothing and remembers what it was asked to play and
 /// whose waveforms it was asked for; the sounds of [missing] do not load.
 class _Audio implements StudioAudio {
@@ -2611,6 +2639,64 @@ void main() {
       });
     }
   }
+
+  testWidgets("dragging a stage follows the pointer before the talk is "
+      "played again", (tester) async {
+    final studio = await _open(tester, talk, deck: _longDeck);
+    await tester.pumpAndSettle();
+    final stages = studio.timeline.stages.toList();
+    final played = studio.play;
+    for (var step = 1; step <= 5; step++) {
+      final hold = stages.first.length + 1.seconds * step;
+      studio.preview(studio.holdEdit(stages.first.key, hold));
+      await tester.pump(16.ms);
+      expect(
+        studio.timeline.stages.first.length,
+        hold,
+        reason: "the dragged stage should follow in the same frame",
+      );
+      expect(
+        studio.timeline.stages.last.start,
+        stages.last.start + 1.seconds * step,
+        reason: "the stages after it should move along",
+      );
+      expect(
+        studio.play,
+        same(played),
+        reason: "a drag should not wait for the talk to be played again",
+      );
+    }
+    final dragged = studio.timeline;
+    studio.commitPreview();
+    await tester.pumpAndSettle();
+    expect(
+      studio.play,
+      isNot(same(played)),
+      reason: "the talk should be played again once the drag ended",
+    );
+    expect(
+      studio.timeline,
+      dragged,
+      reason: "the played talk should have the times the drag showed",
+    );
+  });
+
+  testWidgets("an export gets a talk that is played to its end", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk, deck: _longDeck);
+    await tester.pumpAndSettle();
+    final stage = studio.timeline.stages.first;
+    studio.setHold(stage.key, stage.length + 1.seconds);
+    final flushed = studio.flush();
+    expect(
+      studio.play.steps(0).first.hold,
+      stage.length + 1.seconds,
+      reason: "waiting for the edits should finish the play of them",
+    );
+    await tester.pumpAndSettle();
+    await flushed;
+  });
 
   testWidgets(
     "source editing replaces the tracks and restores the talk clock",
