@@ -87,28 +87,76 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     children: [
       const Icon(Icons.public_rounded, size: 15, color: _iris),
       const SizedBox(width: 6),
-      Expanded(child: Text("Freesound", style: 12.0.chrome(weight: 600))),
-      if (_finder.storesKey && _finder.keyed)
-        Semantics(
-          button: true,
-          label: "Freesound API key",
-          child: InkWell(
-            key: const ValueKey("freesound:key:edit"),
-            borderRadius: BorderRadius.circular(8),
-            canRequestFocus: false,
-            onTap: _finder.busy
-                ? null
-                : () => setState(() => _editing = !_editing),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-              child: Text(
-                _editing ? "Close" : "API key",
-                style: 12.0.chrome(color: _soft),
-              ),
-            ),
+      Text("Freesound", style: 12.0.chrome(weight: 600)),
+      const SizedBox(width: 7),
+      Expanded(
+        child: Text("CC0", style: 11.0.chrome(weight: 450, color: _soft)),
+      ),
+      if (_editing && _finder.keyed)
+        InkWell(
+          key: const ValueKey("freesound:key:close"),
+          borderRadius: BorderRadius.circular(8),
+          canRequestFocus: false,
+          onTap: () => setState(() => _editing = false),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text("Close", style: 12.0.chrome(color: _soft)),
+          ),
+        )
+      else if (_finder.keyed)
+        _options(),
+    ],
+  );
+
+  Widget _options() => PopupMenuButton<FreesoundLength?>(
+    key: const ValueKey("freesound:options"),
+    enabled: !_finder.busy,
+    tooltip: "",
+    padding: EdgeInsets.zero,
+    color: const Color(0xFF262A33),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+      side: BorderSide(color: Color(0xFF32353F)),
+    ),
+    itemBuilder: (_) => [
+      for (final length in FreesoundLength.values)
+        PopupMenuItem(
+          key: ValueKey("freesound:length:${length.name}"),
+          height: 40,
+          onTap: () => _finder.limit(length),
+          child: Row(
+            children: [
+              Expanded(child: Text(length.label, style: 13.0.chrome())),
+              if (length == _finder.length)
+                const Icon(Icons.check_rounded, size: 16, color: _iris),
+            ],
           ),
         ),
+      if (_finder.storesKey) ...[
+        const PopupMenuDivider(color: Color(0xFF3A3E4A)),
+        PopupMenuItem(
+          key: const ValueKey("freesound:key:edit"),
+          height: 40,
+          onTap: () => setState(() => _editing = true),
+          child: Text("API key", style: 13.0.chrome()),
+        ),
+      ],
     ],
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(8, 7, 6, 7),
+      child: Row(
+        children: [
+          Text(
+            _finder.length.label,
+            style: 12.0.chrome(
+              color: _finder.length == FreesoundLength.any ? _soft : _iris,
+            ),
+          ),
+          const SizedBox(width: 2),
+          const Icon(Icons.expand_more_rounded, size: 16, color: _soft),
+        ],
+      ),
+    ),
   );
 
   Widget _keyEditor() => Column(
@@ -402,16 +450,20 @@ class _SaveButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     label: "Save $title to Library",
-    child: InkWell(
-      borderRadius: BorderRadius.circular(8),
-      canRequestFocus: false,
-      onTap: onTap,
-      child: SizedBox.square(
-        dimension: 32,
-        child: Center(
-          child: adding
-              ? const _Spinner()
-              : const Icon(Icons.download_rounded, size: 19, color: _iris),
+    child: Tooltip(
+      message: "Save to Library",
+      excludeFromSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        canRequestFocus: false,
+        onTap: onTap,
+        child: SizedBox.square(
+          dimension: 32,
+          child: Center(
+            child: adding
+                ? const _Spinner()
+                : const Icon(Icons.download_rounded, size: 19, color: _iris),
+          ),
         ),
       ),
     ),

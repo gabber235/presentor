@@ -391,6 +391,7 @@ void main() {
       final store = _Store(apiKey: "environment")..saved = "previous";
       addTearDown(store.delete);
       await open(tester, store);
+      await press(tester, "freesound:options");
       await press(tester, "freesound:key:edit");
       final field = find.byKey(const ValueKey("freesound:key"));
       expect(
@@ -414,6 +415,7 @@ void main() {
         reason: "Search uses the saved credential",
       );
 
+      await press(tester, "freesound:options");
       await press(tester, "freesound:key:edit");
       await tester.tap(find.text("Remove key"));
       await tester.pumpAndSettle();
@@ -474,6 +476,7 @@ void main() {
         isEmpty,
         reason: "nothing should be sent before a search is pressed",
       );
+      await press(tester, "freesound:options");
       await press(tester, "freesound:key:edit");
       expect(
         find.textContaining("Searches are sent to freesound.org"),
@@ -510,6 +513,26 @@ void main() {
         transport.asked.single.uri.queryParameters["query"],
         "whoosh",
         reason: "a pressed suggestion should be what is searched for",
+      );
+      finder.dispose();
+    });
+
+    testWidgets("a length limit searches again for shorter sounds", (
+      tester,
+    ) async {
+      await open(tester, transport);
+      await search(tester);
+      await press(tester, "freesound:options");
+      await press(tester, "freesound:length:hit");
+      expect(
+        transport.asked.last.uri.queryParameters["filter"],
+        'license:"Creative Commons 0" duration:[0 TO 2]',
+        reason: "a limit should ask Freesound for CC0 sounds of that length",
+      );
+      expect(
+        finder.words,
+        transport.asked.last.uri.queryParameters["query"],
+        reason: "a limit should keep the words of the search",
       );
       finder.dispose();
     });

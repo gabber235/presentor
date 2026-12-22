@@ -874,9 +874,10 @@ The download arrow saves that preview to the folder's sound library, in the grou
 has it. It is then chosen, ready to drag or insert. Inserting copies it into
 the talk as any library sound.
 
-Studio uses `FREESOUND_API_KEY` from the launcher's environment. API key
-beside Freesound saves another one in the system's secure storage,
-which then goes first in every project on this device, or removes it.
+The menu beside Freesound keeps the results short. Studio uses
+`FREESOUND_API_KEY` from the launcher's environment. API key in that menu
+saves another one in the system's secure storage, which then goes first in
+every project on this device, or removes it.
 Freesound's API terms apply separately from the sound license. Check those
 terms for commercial use. Local editing and export need no key.
 

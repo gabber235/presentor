@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:math";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
@@ -101,6 +102,8 @@ class _Group {
   final List<StudioSound> sounds;
 
   String get id => "${source.name}:$title";
+
+  String get label => audioTitle(title);
 }
 
 /// One row of the list: a sound in a group. The same sound in another
@@ -611,7 +614,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
 
   /// Below this height the source editor stands in the list under its sound,
   /// as the list would have no room above it.
-  static const _roomy = 420.0;
+  static const _roomy = 460.0;
 
   Widget _draw() => Material(
     key: const ValueKey("browser"),
@@ -621,12 +624,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
     ),
   );
 
-  Widget _editorOf(StudioSound sound) => _SourceEditor(
+  Widget _editorOf(StudioSound sound, {bool named = false}) => _SourceEditor(
     key: _sourceEditor,
     studio: _studio,
     sound: sound,
     onChanged: _redraw,
     onFocus: _listFocus.requestFocus,
+    named: named,
   );
 
   Widget _body({required bool docked}) {
@@ -672,15 +676,16 @@ class _StudioBrowserState extends State<StudioBrowser> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (_source == _Source.talk) ...[
-                _ToolButton(
-                  key: const ValueKey("browser:import"),
-                  message: "Import audio into the talk",
-                  icon: Icons.folder_open_rounded,
-                  onTap: () => widget.onImport(),
-                ),
-                const SizedBox(width: 6),
-              ],
+              _ToolButton(
+                key: const ValueKey("browser:import"),
+                message: "Import audio into the talk",
+                icon: Icons.folder_open_rounded,
+                onTap: () {
+                  _redraw(() => _source = _Source.talk);
+                  widget.onImport();
+                },
+              ),
+              const SizedBox(width: 6),
               _ToolButton(
                 key: const ValueKey("browser:media"),
                 message: "Open Media",
@@ -772,8 +777,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
                             _GroupView(
                               key: ValueKey("browser:group:${group.id}"),
                               title: searching
-                                  ? "${group.source.label}: ${group.title}"
-                                  : group.title,
+                                  ? "${group.source.label}: ${group.label}"
+                                  : group.label,
                               track: group.track,
                               count: group.sounds.length,
                               open: _open(group),
@@ -815,7 +820,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
           if (chosen != null && !_editingSource) ...[
             const SizedBox(height: 10),
             if (docked && chosen.sound.length >= 1.ms) ...[
-              _editorOf(chosen.sound),
+              _editorOf(chosen.sound, named: true),
               const SizedBox(height: 8),
             ],
             _InsertBar(
@@ -942,7 +947,7 @@ class _Fading extends StatelessWidget {
 
   final Widget child;
 
-  static const _height = 18.0;
+  static const _height = 10.0;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -1028,7 +1033,7 @@ class _GroupView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 8),
+      padding: EdgeInsets.only(top: first ? 0 : 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1066,9 +1071,7 @@ class _GroupView extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: 12.0.chrome(
                           weight: 600,
-                          color: open
-                              ? track?.tint ?? ChromeColors.text
-                              : _soft,
+                          color: open ? ChromeColors.text : _soft,
                         ),
                       ),
                     ),
@@ -1182,7 +1185,11 @@ class _SoundRow extends StatelessWidget {
       label: "In Library",
       child: const SizedBox.square(
         dimension: 32,
-        child: Icon(Icons.check_rounded, size: 18, color: Color(0xFF7FD6A8)),
+        child: Icon(
+          Icons.download_done_rounded,
+          size: 18,
+          color: Color(0xFF7FD6A8),
+        ),
       ),
     );
   }
@@ -1340,45 +1347,41 @@ class _InsertBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: _iris,
-      borderRadius: BorderRadius.circular(9),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        children: [
-          Expanded(
+    return Row(
+      spacing: 6,
+      children: [
+        Expanded(
+          child: Material(
+            color: _iris,
+            borderRadius: BorderRadius.circular(9),
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
               key: const ValueKey("browser:insert"),
               canRequestFocus: false,
               onTap: onInsert,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 11,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          "Insert at playhead",
-                          style: 13.0.chrome(weight: 600, color: _panel),
-                        ),
+              child: SizedBox(
+                height: 40,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        "Insert at playhead",
+                        style: 13.0.chrome(weight: 600, color: _panel),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(
-            width: 1,
-            height: 20,
-            child: ColoredBox(color: Color(0x40191C23)),
-          ),
-          PopupMenuButton<ClipTrack>(
+        ),
+        Material(
+          color: _button,
+          borderRadius: BorderRadius.circular(9),
+          clipBehavior: Clip.antiAlias,
+          child: PopupMenuButton<ClipTrack>(
             key: const ValueKey("browser:track"),
             tooltip: "Choose the track",
             padding: EdgeInsets.zero,
@@ -1399,27 +1402,22 @@ class _InsertBar extends StatelessWidget {
                   ),
                 ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.fromLTRB(10, 0, 6, 0),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    track.label,
-                    style: 13.0.chrome(weight: 600, color: _panel),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: _panel,
-                  ),
+                  Icon(track.icon, size: 15, color: track.tint),
+                  const SizedBox(width: 6),
+                  Text(track.label, style: 13.0.chrome()),
+                  const Icon(Icons.expand_more_rounded, size: 16, color: _soft),
                 ],
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
