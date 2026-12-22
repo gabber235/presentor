@@ -137,6 +137,38 @@ void main() {
       );
     });
 
+    testWidgets("fades the further a word is from its place", (tester) async {
+      Future<double> opacityAt(double shown) async {
+        await sizeAt(tester, shown);
+        return tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.text("Merry "),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity;
+      }
+
+      expect(
+        await opacityAt(0),
+        equals(0),
+        reason: "a word that has yet to rise should not be seen",
+      );
+      expect(
+        await opacityAt(1.5),
+        inExclusiveRange(0, 1),
+        reason: "a word on its way out should be fading",
+      );
+      expect(
+        await opacityAt(2),
+        equals(0),
+        reason: "a word that is gone should leave no sliver at its line",
+      );
+    });
+
     testWidgets("moves as one line without a stagger", (tester) async {
       Future<(double, double)> tops(double stagger) async {
         await tester.pumpWidget(

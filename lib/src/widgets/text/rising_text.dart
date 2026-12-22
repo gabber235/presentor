@@ -1,7 +1,9 @@
 import "package:flutter/widgets.dart";
 
 /// A text whose words rise from behind their own line one after another,
-/// each cut off by the line it stands on, and leave upwards the same way.
+/// each cut off by the line it stands on, and leave upwards the same way. A
+/// word fades the further it is from its place, so no slivers of its letters
+/// stay behind at the line.
 ///
 /// [shown] runs from 0, where every word is still below its line, through 1,
 /// where the text rests and looks like a [Text], to 2, where every word has
@@ -75,7 +77,7 @@ class RisingText extends StatelessWidget {
     return ClipRect(
       child: FractionalTranslation(
         translation: Offset(0, height * 1.05),
-        child: child,
+        child: Opacity(opacity: 1 - height * height, child: child),
       ),
     );
   }
