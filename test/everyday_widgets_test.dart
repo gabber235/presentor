@@ -136,6 +136,34 @@ void main() {
         reason: "the first word should be leaving upwards",
       );
     });
+
+    testWidgets("moves as one line without a stagger", (tester) async {
+      Future<(double, double)> tops(double stagger) async {
+        await tester.pumpWidget(
+          presentationHarness(
+            Signals(),
+            RisingText("Merry Christmas", shown: 0.5, stagger: stagger),
+          ),
+        );
+        return (
+          tester.getTopLeft(find.text("Merry ")).dy,
+          tester.getTopLeft(find.text("Christmas")).dy,
+        );
+      }
+
+      final (first, last) = await tops(0.4);
+      expect(
+        first,
+        lessThan(last),
+        reason: "with a stagger the first word should be ahead",
+      );
+      final (start, end) = await tops(0);
+      expect(
+        start,
+        equals(end),
+        reason: "without a stagger both words should be equally high",
+      );
+    });
   });
 
   testWidgets("SignaledColor paints the color of its signal", (tester) async {

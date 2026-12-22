@@ -22,8 +22,10 @@ class RisingText extends StatelessWidget {
     required this.shown,
     this.style,
     this.align = WrapAlignment.start,
+    this.stagger = 0.4,
     super.key,
-  }) : assert(shown >= 0 && shown <= 2, "shown runs from 0 to 2");
+  }) : assert(shown >= 0 && shown <= 2, "shown runs from 0 to 2"),
+       assert(stagger >= 0 && stagger < 1, "stagger is a share of the way");
 
   /// The text; its words rise in reading order.
   final String text;
@@ -37,7 +39,9 @@ class RisingText extends StatelessWidget {
   /// How the lines are aligned.
   final WrapAlignment align;
 
-  static const _spread = 0.4;
+  /// The share of the way by which the last word starts after the first. At
+  /// 0 all words rise as one line, for a short text that changes often.
+  final double stagger;
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +68,7 @@ class RisingText extends StatelessWidget {
     if (shown == 1) return child;
     final leaving = shown > 1;
     final run = leaving ? shown - 1 : shown;
-    final share = ((run - turn * _spread) / (1 - _spread)).clamp(0.0, 1.0);
+    final share = ((run - turn * stagger) / (1 - stagger)).clamp(0.0, 1.0);
     final height = leaving
         ? -Curves.easeInCubic.transform(share)
         : 1 - Curves.easeOutCubic.transform(share);
