@@ -64,7 +64,7 @@ extension StudioEditing on StudioController {
     return SoundBalance.of(layer.clips).levelOf(sound, track);
   }
 
-  /// Previews up to eight seconds of a source without placing it, or stops
+  /// Previews a source to its end without placing it, or stops
   /// it when it plays. With [from] it plays from there on instead, also when
   /// it plays already: to the end of its marks from inside them, else to its
   /// own end. It plays with the slide while [triesSounds].
@@ -74,16 +74,13 @@ extension StudioEditing on StudioController {
     if (playing) togglePlay();
     if (stops) return stopPreview();
     final part = _heardOf(sound, from);
-    final end = part.end - part.start > 8.seconds
-        ? part.start + 8.seconds
-        : part.end;
-    final length = end - part.start;
+    final length = part.end - part.start;
     final tried = triesSounds ? _beginTry(length) : null;
     final lead = tried?.lead ?? Duration.zero;
     final at = tried == null ? Duration.zero : tried.from + lead;
     _auditioned = (
       start: part.start - lead,
-      end: end,
+      end: part.end,
       turn: (_auditioned?.turn ?? 0) + 1,
     );
     unawaited(
@@ -91,7 +88,7 @@ extension StudioEditing on StudioController {
         [
           if (tried != null) ..._monitored,
           _previewSource(sound, part: from == null ? null : part, at: at),
-        ].mixFrom(tried?.from ?? Duration.zero, until: at + 8.seconds),
+        ].mixFrom(tried?.from ?? Duration.zero, until: at + length),
         preview: sound,
         lasts: lead + length,
       ),

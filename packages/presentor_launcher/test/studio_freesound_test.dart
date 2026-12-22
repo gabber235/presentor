@@ -839,9 +839,7 @@ void main() {
     });
 
     testWidgets("downloads a preview only when its play button is pressed, "
-        "plays at most eight seconds and adds from the same file", (
-      tester,
-    ) async {
+        "plays all of it and adds from the same file", (tester) async {
       transport.results = [_result(duration: 30)];
       await open(tester, transport);
       await search(tester);
@@ -854,10 +852,10 @@ void main() {
       await listen(tester, 42);
       expect(
         played.single.length,
-        freesoundListen,
-        reason: "a long sound should play for eight seconds at most",
+        30.seconds,
+        reason: "a long sound should play to its end",
       );
-      await tester.pump(freesoundListen);
+      await tester.pump(30.seconds);
       await tester.pump();
       expect(stops, 1, reason: "the audio should be let go after it played");
       expect(
@@ -934,7 +932,7 @@ void main() {
       expect(played.last, (
         path: played.first.path,
         from: 15.seconds,
-        length: freesoundListen,
+        length: 15.seconds,
       ), reason: "half way the waveform should play on from half way");
       expect(
         finder.heard,
