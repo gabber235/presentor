@@ -185,6 +185,7 @@ For people and agents
 Clips and sounds
   clip add <talk> <key> <file> [track=voice|narration|sound|music] [id=..]
            [offset=..] [gain=..] [in=..] [out=..]
+           [fadein=..] [fadeout=..]
                                 copies the audio into the talk's audio
                                 folder, named by its sha256, measures it as
                                 a sound (its length, and where it sounds)
@@ -201,11 +202,12 @@ Clips and sounds
                                 it sounds; in and out cut it (auto: as its
                                 track plays it, never past its end). offset
                                 moves it from its key (-40ms, 0.2s), gain in
-                                dB (-6dB)
+                                dB (-6dB), fadein and fadeout how long it
+                                fades from and to silence (1.5s)
   clip set <talk> <id> <field>=<value> [<field>=<value>]... [<id> ...]
                                 changes clips: key, track, sound (a sound of
                                 the talk, by hash or name), offset, gain,
-                                in, out;
+                                in, out, fadein, fadeout;
                                 all are written at once or none. A voice's
                                 id is its stage
   clip put <talk> <id> track=.. key=.. [sound=..] [<field>=<value>]...
@@ -223,7 +225,7 @@ Clips and sounds
                                 studio.db keeps a pick row keyed by key that
                                 names the library's sound, with no copy of
                                 its audio. clip set changes its offset,
-                                gain, cut (in, out) or muted
+                                gain, cut (in, out), fades or muted
   unpin <talk> <key>            leaves the pick to the library again;
                                 removes the row when it changes nothing
                                 else
@@ -697,18 +699,25 @@ extension on _StudioCommand {
     AutoSound() =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: the library's "
           "pick, ${clip.offset.inMilliseconds}ms after its key, "
-          "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
+          "${clip.show(ClipField.gain)}${_fades(clip)}${clip.muted ? ", muted" : ""}",
     PinnedSound(:final hash) =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: the library's "
           "sound $hash, ${clip.offset.inMilliseconds}ms after its key, "
-          "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
+          "${clip.show(ClipField.gain)}${_fades(clip)}${clip.muted ? ", muted" : ""}",
     TalkSound(:final sound) =>
       "${clip.track.name} clip ${clip.id} on ${clip.key}: ${sound.name} "
           "from ${clip.fromIn(sound).inMilliseconds}ms to "
           "${clip.toIn(sound).inMilliseconds}ms, "
           "${clip.offset.inMilliseconds}ms after its key, "
-          "${clip.show(ClipField.gain)}${clip.muted ? ", muted" : ""}",
+          "${clip.show(ClipField.gain)}${_fades(clip)}${clip.muted ? ", muted" : ""}",
   };
+
+  String _fades(StudioClip clip) => [
+    if (clip.fadeIn > Duration.zero)
+      ", fades in over ${clip.fadeIn.inMilliseconds}ms",
+    if (clip.fadeOut > Duration.zero)
+      ", fades out over ${clip.fadeOut.inMilliseconds}ms",
+  ].join();
 
   Future<StudioKeys?> _keys(String id) async {
     final out = await _timeline([id]);

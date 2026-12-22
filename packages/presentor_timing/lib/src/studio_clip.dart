@@ -510,8 +510,8 @@ class StudioClip {
   /// Throws a [FormatException] when [key] is no key its track plays with
   /// ([ClipTrack.kinds]: only a sound, a pick or music may take a mark),
   /// [sound] is not of its track (a pick's is pinned or auto, any other's
-  /// a talk's sound), the id is wrong, [gain] is no finite number, [cutOut]
-  /// lies past the end of the sound, or the clip keeps nothing of its
+  /// a talk's sound), the id is wrong, [gain] is no finite number, a fade is
+  /// negative, [cutOut] lies past the end of the sound, or the clip keeps nothing of its
   /// sound.
   StudioClip({
     required ClipTrack track,
@@ -522,6 +522,8 @@ class StudioClip {
     double gain = 0,
     Duration? cutIn,
     Duration? cutOut,
+    Duration fadeIn = Duration.zero,
+    Duration fadeOut = Duration.zero,
     bool muted = false,
   }) : this.of({
          ClipField.id: id,
@@ -531,6 +533,8 @@ class StudioClip {
          ClipField.gain: gain,
          ClipField.cutIn: cutIn,
          ClipField.cutOut: cutOut,
+         ClipField.fadeIn: fadeIn,
+         ClipField.fadeOut: fadeOut,
          ClipField.muted: muted,
        }, sound);
 
@@ -592,6 +596,9 @@ class StudioClip {
     }
     if (!gain.isFinite) {
       throw FormatException("The clip $id has no gain: $gain");
+    }
+    if (fadeIn.isNegative || fadeOut.isNegative) {
+      throw FormatException("The clip $id fades for less than no time");
     }
     if (sound case TalkSound(:final sound)) {
       if (cutProblemIn(sound) case final problem?) {
@@ -701,6 +708,12 @@ class StudioClip {
   /// sound; null to leave that to the track.
   Duration? get cutOut => values[ClipField.cutOut] as Duration?;
 
+  /// How long it takes from silence to its own volume, from its start on.
+  Duration get fadeIn => values[ClipField.fadeIn]! as Duration;
+
+  /// How long it takes from its own volume to silence, up to its end.
+  Duration get fadeOut => values[ClipField.fadeOut]! as Duration;
+
   /// Whether it is muted: it is kept, and plays nothing.
   bool get muted => values[ClipField.muted]! as bool;
 
@@ -770,13 +783,15 @@ class StudioClip {
   }
 
   /// Whether it changes nothing of what its track would play without it:
-  /// a pick with no pin, nudge, gain, cut or mute.
+  /// a pick with no pin, nudge, gain, cut, fade or mute.
   bool get isPlain =>
       sound is AutoSound &&
       offset == Duration.zero &&
       gain == 0 &&
       cutIn == null &&
       cutOut == null &&
+      fadeIn == Duration.zero &&
+      fadeOut == Duration.zero &&
       !muted;
 
   /// This clip with [field] read from [text], as people write it ([show]);
@@ -810,6 +825,8 @@ class StudioClip {
     double? gain,
     Duration? Function()? cutIn,
     Duration? Function()? cutOut,
+    Duration? fadeIn,
+    Duration? fadeOut,
     bool? muted,
   }) => withValues({
     ClipField.id: ?id,
@@ -819,6 +836,8 @@ class StudioClip {
     ClipField.gain: ?gain,
     if (cutIn != null) ClipField.cutIn: cutIn(),
     if (cutOut != null) ClipField.cutOut: cutOut(),
+    ClipField.fadeIn: ?fadeIn,
+    ClipField.fadeOut: ?fadeOut,
     ClipField.muted: ?muted,
   }, sound: sound);
 
@@ -1013,6 +1032,72 @@ class AudioFolders {
       : "$talk/$pitched/${placed.sound.hash}_${placed.cents}.wav";
 }
 
+/// A straight change of a clip's volume, the one way the studio's playback,
+/// a film's mix and the timeline read a fade: [after] it starts, from [from]
+/// of its volume [to] another share of it, over [length].
+@immutable
+class ClipFade {
+  /// A fade [after] the clip starts, from [from] of its volume [to] another
+  /// share of it, over [length].
+  const ClipFade({
+    required this.after,
+    required this.from,
+    required this.to,
+    required this.length,
+  });
+
+  /// When it starts, after the clip starts.
+  final Duration after;
+
+  /// The share of the clip's volume it starts at.
+  final double from;
+
+  /// The share of the clip's volume it ends at.
+  final double to;
+
+  /// How long it takes.
+  final Duration length;
+
+  /// When it is done, after the clip starts.
+  Duration get end => after + length;
+
+  /// The share of the clip's volume [at] after the clip starts, for a moment
+  /// within the fade.
+  double levelAt(Duration at) =>
+      from +
+      (to - from) * ((at - after).inMicroseconds / length.inMicroseconds);
+
+  /// What is left of it for a clip that starts [into] its sound: this fade
+  /// from as loud as the clip is there, or null once it is done.
+  ClipFade? resumedAt(Duration into) {
+    if (end <= into) return null;
+    if (after >= into) {
+      return ClipFade(after: after - into, from: from, to: to, length: length);
+    }
+    return ClipFade(
+      after: Duration.zero,
+      from: levelAt(into),
+      to: to,
+      length: end - into,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClipFade &&
+      other.after == after &&
+      other.from == from &&
+      other.to == to &&
+      other.length == length;
+
+  @override
+  int get hashCode => Object.hash(after, from, to, length);
+
+  @override
+  String toString() =>
+      "ClipFade(after: $after, from: $from, to: $to, length: $length)";
+}
+
 /// A [clip] placed in a play, playing [sound]: it plays for the cue of
 /// [key], which started [at], from [start], its offset after that, until
 /// it ends, or until a later clip of its track takes over ([until]).
@@ -1110,6 +1195,65 @@ class PlacedClip {
     return out < whole ? out : whole;
   }
 
+  /// How long it fades in: its clip's fade ([StudioClip.fadeIn]), never
+  /// longer than it plays.
+  Duration get fadeIn => clip.fadeIn < played ? clip.fadeIn : played;
+
+  /// How long it fades out before its own end: its clip's fade
+  /// ([StudioClip.fadeOut]), never into its fade in.
+  Duration get fadeOut {
+    final room = played - fadeIn;
+    return clip.fadeOut < room ? clip.fadeOut : room;
+  }
+
+  /// Every fade it plays, in order and never over each other: its fade in,
+  /// then its fade out, or the [ClipTrack.handover] to a later clip. A
+  /// handover that starts during a fade goes on from as loud as the clip is
+  /// there, and reaches silence no later than its own fade out would.
+  late final List<ClipFade> fades = _fades();
+
+  List<ClipFade> _fades() {
+    final own = [
+      if (fadeIn > Duration.zero)
+        ClipFade(after: Duration.zero, from: 0, to: 1, length: fadeIn),
+      if (fadeOut > Duration.zero)
+        ClipFade(after: played - fadeOut, from: 1, to: 0, length: fadeOut),
+    ];
+    final over = fadeAt;
+    if (over == null) return List.unmodifiable(own);
+    final at = over - start;
+    final out = at + ClipTrack.handover;
+    final silent = fadeOut > Duration.zero && played < out ? played : out;
+    final level = _levelOf(own, at);
+    return List.unmodifiable([
+      for (final fade in own)
+        if (fade.end <= at)
+          fade
+        else if (fade.after < at)
+          ClipFade(
+            after: fade.after,
+            from: fade.from,
+            to: level,
+            length: at - fade.after,
+          ),
+      ClipFade(after: at, from: level, to: 0, length: silent - at),
+    ]);
+  }
+
+  /// The share of its own volume it plays at [into] after its start, by its
+  /// [fades].
+  double levelAt(Duration into) => _levelOf(fades, into);
+
+  static double _levelOf(List<ClipFade> fades, Duration into) {
+    var level = fades.firstOrNull?.from ?? 1;
+    for (final fade in fades) {
+      if (into < fade.after) return level;
+      if (into < fade.end) return fade.levelAt(into);
+      level = fade.to;
+    }
+    return level;
+  }
+
   /// This placement moved by [by] on the clock of the play, such as onto
   /// a film's clock that starts later.
   PlacedClip movedBy(Duration by) => PlacedClip(
@@ -1167,6 +1311,8 @@ class PlacedClip {
     "fromMs": from.inMilliseconds,
     "playsMs": (end - start).inMilliseconds,
     "fadeAtMs": ?fadeAt?.inMilliseconds,
+    if (fadeIn > Duration.zero) "fadeInMs": fadeIn.inMilliseconds,
+    if (fadeOut > Duration.zero) "fadeOutMs": fadeOut.inMilliseconds,
     "offsetMs": clip.offset.inMilliseconds,
     "gainDb": clip.gain,
     if (kind != null || level != 0) "levelDb": level,

@@ -1,6 +1,8 @@
 import "dart:math";
 
+import "package:flutter/foundation.dart";
 import "package:flutter/rendering.dart";
+import "package:presentor/presentor.dart";
 
 /// Draws a section of a recording in normalized source coordinates.
 class StudioWavePainter extends CustomPainter {
@@ -11,7 +13,16 @@ class StudioWavePainter extends CustomPainter {
     required this.from,
     required this.to,
     this.strokeWidth = 1,
+    this.fading,
   });
+
+  /// How tall [level] of the full volume is drawn, as a share of the height:
+  /// quiet parts taller than they are, so they can be seen.
+  static double lifted(double level) => pow(level, .65).toDouble();
+
+  /// The placed clip whose fades shape the wave, or null to draw the sound
+  /// as it is.
+  final PlacedClip? fading;
 
   /// Thickness of each peak in logical pixels.
   final double strokeWidth;
@@ -36,6 +47,7 @@ class StudioWavePainter extends CustomPainter {
       ..strokeWidth = strokeWidth;
     final middle = size.height / 2;
     final visible = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    final plays = fading == null ? Duration.zero : fading!.end - fading!.start;
     for (var x = (visible.left / 2).floor() * 2.0; x < visible.right; x += 2) {
       final at = from + (to - from) * x / size.width;
       final first = (at * peaks.length).floor().clamp(0, peaks.length - 1);
@@ -47,7 +59,10 @@ class StudioWavePainter extends CustomPainter {
       for (var i = first + 1; i < end; i++) {
         peak = max(peak, peaks[i]);
       }
-      final half = peak * (size.height / 2 - 2);
+      if (fading case final placed?) {
+        peak *= placed.levelAt(plays * (x / size.width).clamp(0, 1));
+      }
+      final half = max(.5, lifted(peak) * (size.height / 2 - 2));
       canvas.drawLine(
         Offset(x, middle - half),
         Offset(x, middle + half),
@@ -62,5 +77,6 @@ class StudioWavePainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.peaks != peaks ||
       oldDelegate.from != from ||
-      oldDelegate.to != to;
+      oldDelegate.to != to ||
+      !listEquals(oldDelegate.fading?.fades, fading?.fades);
 }

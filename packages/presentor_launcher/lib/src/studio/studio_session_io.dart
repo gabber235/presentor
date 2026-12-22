@@ -151,6 +151,7 @@ class SoloudStudioAudio implements StudioAudio {
   );
   final _playing = <SoundHandle>[];
   Timer? _refill;
+  final _fading = <Timer>{};
   bool _disposed = false;
   Future<void>? _ready;
   int _generation = 0;
@@ -370,7 +371,7 @@ class SoloudStudioAudio implements StudioAudio {
       final handle = _soloud.play(
         sources[play]!,
         paused: true,
-        volume: play.volume * (play.fade?.from ?? 1),
+        volume: play.volume * play.startsAt,
       );
       if (handle.id <= 0) {
         missing.add(play.placed.sound);
@@ -431,7 +432,7 @@ class SoloudStudioAudio implements StudioAudio {
     final late = elapsed >= play.delay;
     final start = origin + (late ? elapsed : play.delay);
     final remaining = late ? play.resumeAfter(elapsed - play.delay) : play;
-    final volume = remaining.volume * (remaining.fade?.from ?? 1);
+    final volume = remaining.volume * remaining.startsAt;
     final handle = late
         ? _soloud.play(source, paused: true, volume: volume)
         : _soloud.playScheduled(
@@ -457,15 +458,44 @@ class SoloudStudioAudio implements StudioAudio {
     }
   }
 
-  void _fade(SoundHandle handle, ClipMix play, Duration start) {
-    if (play.fade case final fade?) {
-      _soloud.fadeScheduled(handle, start + fade.after, 0, fade.length);
-    }
+  /// Plays the fades of [play] from the one at [index] on, for a voice that
+  /// starts at [start] on the engine's clock. A voice holds one fade at a
+  /// time, so each is handed over once the one before it is done.
+  void _fade(
+    SoundHandle handle,
+    ClipMix play,
+    Duration start, [
+    int index = 0,
+  ]) {
+    final fade = play.fades.elementAtOrNull(index);
+    if (fade == null) return;
+    final now = _soloud.getEngineTime();
+    final begins = start + fade.after;
+    final ends = start + fade.end;
+    final from = begins > now ? begins : now;
+    _soloud.fadeScheduled(
+      handle,
+      from,
+      play.volume * fade.to,
+      ends > from ? ends - from : Duration.zero,
+    );
+    if (index + 1 == play.fades.length) return;
+    late final Timer timer;
+    timer = Timer(ends > now ? ends - now : Duration.zero, () {
+      _fading.remove(timer);
+      if (!_soloud.getIsValidVoiceHandle(handle)) return;
+      _fade(handle, play, start, index + 1);
+    });
+    _fading.add(timer);
   }
 
   void _stopNow() {
     _refill?.cancel();
     _refill = null;
+    for (final timer in _fading) {
+      timer.cancel();
+    }
+    _fading.clear();
     for (final handle in _playing) {
       if (!_soloud.getIsValidVoiceHandle(handle)) continue;
       unawaited(_soloud.stop(handle));

@@ -589,7 +589,8 @@ added. A clip places a sound on the timeline. Each row of the `clips` table
 (`StudioClip`) records its track (`voice`, `narration`, `sound`, `pick` or `music`), its key, its sound,
 an offset from the start of its key (negative to start before it, such as
 to land an impact on its frame), a cut (`in` and `out`, within the sound,
-for a pick within the library sound it plays) and a gain in dB. Many clips can play one sound.
+for a pick within the library sound it plays), a gain in dB and how long it
+fades in and out (`fadein` and `fadeout`). Many clips can play one sound.
 
 A continuous recording uses `narration`. Its length leaves the stage holds
 alone. The Voice lane shows both continuous recordings and stage takes.
@@ -619,13 +620,14 @@ on a later loop round),
 and plays across stages until it ends or the next music clip starts, where
 it fades out over 300 ms (`ClipTrack.handover`). The film mixes every clip
 into its audio with ffmpeg, voices, sounds and music, each on the sample of
-its start, cut, at its gain. The audio lasts as long as the film; a clip that starts before the
+its start, cut, at its gain, with its fades. The audio lasts as long as the film; a clip that starts before the
 film or runs past its end is cut there, and the report says so, as it names
 a clip that lies wholly outside the film as never heard.
 `report.json` lists every sound under `audio`, with its key, loop round,
 the moment its key started (`atMs`), its own start (`startMs`), how long
 it plays (`playsMs`) and, for music a later piece took over, where it
-fades out (`fadeAtMs`). A talk without clips films as before, without
+fades out (`fadeAtMs`), and how long a clip fades by itself (`fadeInMs`,
+`fadeOutMs`). A talk without clips films as before, without
 audio.
 
 ```sh
@@ -653,8 +655,12 @@ each of its marks (`Launch/fall/drop@touch`) and its end, the reserved mark
 and moves with it. An unknown key is refused with the nearest keys. `in` and `out` cut the sound (`auto` as its
 track plays it: a sound where it sounds, a voice or music whole); an `out`
 past the sound's end and a gain that is not a finite number are refused.
+`fadein=1.5s` and `fadeout=3s` take a clip from silence to its own volume at
+its start and back at its end, in a straight line. A clip shorter than its
+fades fades in first and out over what is left. Music that a later piece
+takes over fades out from as loud as it is at that moment.
 `clip set` takes a clip id, then its `key`, `track`, `sound`, `offset`,
-`gain`, `in` or `out`, then the next clip; a clip that leaves the voice
+`gain`, `in`, `out`, `fadein` or `fadeout`, then the next clip; a clip that leaves the voice
 track takes an id made of its sound's name, and one that comes to it may
 not take a stage that has a voice. `clip put` writes a whole clip, as a
 merge conflict prints it, of a sound the talk holds; `clip rm` removes
@@ -790,8 +796,8 @@ kind's group (the code changed the beat's kind), and a pick whose cut keeps
 nothing of its sound; each plays nothing or the wrong kind. `presentor
 sounds prune` refuses while a talk's studio file holds a merge conflict of
 its clips or a row it cannot read, since either may pin a sound.
-`clip set` gives a pick an offset, a gain or a cut (`in`, `out`, checked
-against its library sound), and every clip, a pick too, can be
+`clip set` gives a pick an offset, a gain, fades or a cut (`in`, `out`,
+checked against its library sound), and every clip, a pick too, can be
 `muted=yes`. In the launcher's studio a pick shows
 on the sounds track named by its kind; a secondary click on it swaps it
 for another sound of the group, or back to the automatic pick.
@@ -933,6 +939,25 @@ right click and choose Hear all tracks. These changes last for this session.
 Export starts with all tracks and offers the preview mix as a choice.
 Muting an individual clip in its menu is a saved edit and affects the film.
 
+The ruler, stages and beats stay on top while the tracks below them scroll.
+Sounds that play at the same time each get a row of their own.
+
+| Gesture | Action |
+| --- | --- |
+| Two fingers left or right, or Shift and the wheel | Move through the time |
+| Two fingers up or down, or the wheel | Scroll the tracks |
+| Pinch, or Command or Control and scroll | Zoom the time at the pointer |
+| Option or Alt and scroll | Make the rows of the track under the pointer taller or lower |
+
+Without a trackpad or keyboard, drag an empty part of the tracks to move
+through them, and drag the line below a track's name to change its height.
+Double click that line to put the height back.
+
+Select a sound or music clip and drag the white dot at either top corner
+inwards to fade it in or out. Drag the dot back to take the fade away, or type
+the seconds in the inspector. The wave takes the shape of the fade. A split
+keeps the fade in on the first piece and the fade out on the last.
+
 Drag a clip up or down to change tracks. Moving a stage take to another
 track preserves the stage timing. To let a recording set the timing of a
 stage, select it on Voice and use the stage take action when that stage
@@ -976,11 +1001,12 @@ inspect a short passage at the playhead. The waveform ruler uses time
 within the original file, as do the clock and G. Comma and Period slip by
 10 ms in this view. Fit source reveals audio outside the cut.
 In the waveform, the outer playback arrows jump to the clip edges.
-A sound or music plays at its automatic level while Volume says Auto; the
-slider makes it louder or softer than that. Click the value to enter an
-exact number of dB. The reset button beside it goes back to Auto, or to
-0 dB for a voice. Use the scissors to split at the playhead.
-Press Enter to apply a typed time or gain, or Escape to discard it.
+Volume shows how loud a clip plays, in dB. The mark on the slider is its
+automatic level, or 0 dB for a voice, which plays as recorded. The slider
+catches there, and the line below says how much louder or softer you made it.
+What is saved is that difference, so the clip still follows the voice. Click
+the value to type one. The reset button goes back to the mark. Use the scissors to split at the playhead.
+Press Enter to apply a typed time or volume, or Escape to discard it.
 
 Export renders locally with ffmpeg. Wide windows show a still using the
 chosen theme, at the playhead for the full talk or the opening frame for a
@@ -1013,7 +1039,7 @@ do, so `presentor studio show` sees it and the open launcher plays it:
 dragging the end of a stage sets its `hold`, the end of a beat its
 `length` (for every round of a loop), and a clip its `offset`; the
 inspector sets a hold or a length by value or gives it back to the code,
-and a clip's offset, gain and cut (`in` and `out`). Each edit is one
+and a clip's offset, volume, fades and cut (`in` and `out`). Each edit is one
 change written in one transaction (`StudioStore.update`, the one way
 anything writes the file: every `presentor studio` command writes through
 it too), which works out the change from what the file holds as it
@@ -1043,7 +1069,7 @@ what was skipped. An undo or redo that cannot be written keeps its place.
 The studio plays its clips live with
 flutter_soloud on the mix plan a film's ffmpeg mix follows (`ClipMix`):
 each clip of a play starts on its own sample, from its cut, at its gain,
-and music fades out as the film fades it, from as loud as it is where the
+and fades as the film fades it, from as loud as it is where the
 playhead starts inside a fade. A sound whose audio file is missing or not
 pulled stays silent while the other clips play, is named once in a toast,
 and plays, and shows its waveform, once its file is there.

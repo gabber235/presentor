@@ -19,6 +19,8 @@ const _addFields = <ClipField>{
   ClipField.gain,
   ClipField.cutIn,
   ClipField.cutOut,
+  ClipField.fadeIn,
+  ClipField.fadeOut,
 };
 
 /// Reads the words of `presentor studio clip add` after the talk.

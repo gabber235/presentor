@@ -498,11 +498,15 @@ extension StudioEditing on StudioController {
       track: clip.track == ClipTrack.voice ? ClipTrack.narration : clip.track,
       offset: clip.offset + rightStart,
       cutIn: () => p.from + rightStart,
+      fadeIn: Duration.zero,
     );
-    final left = clip.copyWith(cutOut: () => p.from + leftEnd);
+    final left = clip.copyWith(
+      cutOut: () => p.from + leftEnd,
+      fadeOut: Duration.zero,
+    );
     final edits = [
       ..._keepTiming(clip),
-      RowEdit.clipFields(left, {ClipField.cutOut}),
+      RowEdit.clipFields(left, {ClipField.cutOut, ClipField.fadeOut}),
       RowEdit.clip(right.id, right),
       for (final child in layer.clips)
         if (child.parentId == clip.id && child.offset >= rightStart)

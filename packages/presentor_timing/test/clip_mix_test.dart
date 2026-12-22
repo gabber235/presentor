@@ -14,6 +14,8 @@ PlacedClip _placed({
   Duration? cutIn,
   double gain = 0,
   Duration? until,
+  Duration fadeIn = Duration.zero,
+  Duration fadeOut = Duration.zero,
   ClipTrack track = ClipTrack.voice,
 }) => PlacedClip(
   StudioClip(
@@ -24,6 +26,8 @@ PlacedClip _placed({
     offset: offset,
     cutIn: cutIn,
     gain: gain,
+    fadeIn: fadeIn,
+    fadeOut: fadeOut,
   ),
   _sound,
   "Slide/stage",
@@ -48,7 +52,7 @@ void main() {
       closeTo(0.501, 0.001),
       reason: "-6 dB is about half the amplitude",
     );
-    expect(clip.fade, isNull, reason: "nothing takes over from a voice");
+    expect(clip.fades, isEmpty, reason: "nothing takes over from a voice");
     expect(
       clip.delayIn(48000),
       48000,
@@ -88,8 +92,8 @@ void main() {
     ].mixFrom(400.ms).single;
 
     expect(
-      clip.fade,
-      ClipFade(after: 600.ms, from: 1, length: ClipTrack.handover),
+      clip.fades,
+      [ClipFade(after: 600.ms, from: 1, to: 0, length: ClipTrack.handover)],
       reason:
           "it fades from full volume where the next piece starts, 600 ms "
           "after it starts in the mix, over the whole handover",
@@ -106,11 +110,14 @@ void main() {
       _placed(at: Duration.zero, until: 1.seconds, track: ClipTrack.music),
     ].mixFrom(1.seconds).single;
 
-    expect(
-      clip.fade,
-      ClipFade(after: Duration.zero, from: 1, length: ClipTrack.handover),
-      reason: "it fades over the whole handover, from its start",
-    );
+    expect(clip.fades, [
+      ClipFade(
+        after: Duration.zero,
+        from: 1,
+        to: 0,
+        length: ClipTrack.handover,
+      ),
+    ], reason: "it fades over the whole handover, from its start");
   });
 
   test("a mix that starts inside a handover fades from where it is", () {
@@ -118,15 +125,13 @@ void main() {
     final clip = [
       _placed(at: Duration.zero, until: 1.seconds, track: ClipTrack.music),
     ].mixFrom(1.seconds + into).single;
-    final fade = clip.fade!;
+    final fade = clip.fades.single;
     final resumed = [
       clip.placed,
     ].mixFrom(Duration.zero).single.resumeAfter(1.seconds + into);
-    expect(
-      resumed.fade,
+    expect(resumed.fades, [
       fade,
-      reason: "A late voice resumes partway through its handover",
-    );
+    ], reason: "A late voice resumes partway through its handover");
     expect(
       resumed.seek,
       clip.seek,
@@ -158,6 +163,73 @@ void main() {
       fade.length,
       reason: "it plays until the fade ends, not cut at partial volume",
     );
+  });
+
+  group("a clip with fades of its own", () {
+    test("rises from silence and falls back to it", () {
+      final clip = [
+        _placed(fadeIn: 400.ms, fadeOut: 500.ms),
+      ].mixFrom(Duration.zero).single;
+
+      expect(clip.fades, [
+        ClipFade(after: Duration.zero, from: 0, to: 1, length: 400.ms),
+        ClipFade(after: 1500.ms, from: 1, to: 0, length: 500.ms),
+      ], reason: "it fades in at its start and out up to its end");
+      expect(clip.startsAt, 0, reason: "it starts silent");
+      expect(
+        [
+          for (final at in [0.ms, 100.ms, 400.ms, 1000.ms, 1750.ms, 2000.ms])
+            clip.placed.levelAt(at),
+        ],
+        [0, 0.25, 1, 1, 0.5, 0],
+        reason: "each fade is straight, with its own volume between them",
+      );
+    });
+
+    test("goes on from as loud as it is when a mix starts inside a fade", () {
+      final clip = [
+        _placed(fadeIn: 400.ms, fadeOut: 500.ms),
+      ].mixFrom(100.ms, until: 1200.ms).single;
+
+      expect(clip.startsAt, 0.25, reason: "a quarter into its fade in");
+      expect(clip.fades, [
+        ClipFade(after: Duration.zero, from: 0.25, to: 1, length: 300.ms),
+      ], reason: "only what is left of the fade it is in is in the mix");
+    });
+
+    test("never fades for longer than it plays", () {
+      final placed = _placed(fadeIn: 1500.ms, fadeOut: 1500.ms);
+
+      expect(
+        [placed.fadeIn, placed.fadeOut],
+        [1500.ms, 500.ms],
+        reason: "the fade out takes what the fade in leaves of two seconds",
+      );
+      expect(
+        () => _placed(fadeIn: -1.ms),
+        throwsFormatException,
+        reason: "a fade cannot be shorter than nothing",
+      );
+    });
+
+    test("a later piece takes over from as loud as it is there", () {
+      expect(
+        _placed(fadeIn: 1.seconds, until: 500.ms, track: ClipTrack.music).fades,
+        [
+          ClipFade(after: Duration.zero, from: 0, to: 0.5, length: 500.ms),
+          ClipFade(after: 500.ms, from: 0.5, to: 0, length: ClipTrack.handover),
+        ],
+        reason: "the fade in stops halfway and fades out from there",
+      );
+      expect(
+        _placed(fadeOut: 400.ms, until: 1800.ms, track: ClipTrack.music).fades,
+        [
+          ClipFade(after: 1600.ms, from: 1, to: 0.5, length: 200.ms),
+          ClipFade(after: 1800.ms, from: 0.5, to: 0, length: 200.ms),
+        ],
+        reason: "its own fade out is silent first, so it keeps its pace",
+      );
+    });
   });
 
   test("a scrub plays what sounds at the playhead for a moment", () {

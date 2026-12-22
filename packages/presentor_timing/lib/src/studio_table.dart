@@ -220,6 +220,17 @@ enum ClipField with StudioColumn {
   /// its track stops a sound.
   cutOut("out_ms", "out", StudioValue.duration, optional: true),
 
+  /// How long it fades in from its start ([StudioClip.fadeIn]).
+  fadeIn("fade_in_ms", "fadein", StudioValue.duration, fallback: Duration.zero),
+
+  /// How long it fades out to its end ([StudioClip.fadeOut]).
+  fadeOut(
+    "fade_out_ms",
+    "fadeout",
+    StudioValue.duration,
+    fallback: Duration.zero,
+  ),
+
   /// Whether it is muted ([StudioClip.muted]), written as `yes` or `no`.
   muted("muted", "muted", StudioValue.flag, fallback: false);
 

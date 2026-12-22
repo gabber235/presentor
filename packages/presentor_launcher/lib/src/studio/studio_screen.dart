@@ -955,6 +955,16 @@ class _KeyHints extends StatelessWidget {
             else ...[
               const ChromeKeyHint(keys: ["G"], label: "go to time"),
               const ChromeKeyHint(keys: ["I", "O"], label: "mark range"),
+              ChromeKeyHint(
+                keys: [
+                  if (Theme.of(context).platform == TargetPlatform.macOS)
+                    "Option"
+                  else
+                    "Alt",
+                  "scroll",
+                ],
+                label: "row height",
+              ),
             ],
             if (studio.waveform != null)
               const ChromeKeyHint(keys: [",", "."], label: "slip 10 ms")

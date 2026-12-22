@@ -16,6 +16,20 @@ extension on _Track {
     _Track.music => const Color(0xFF98B8FF),
     _ => ChromeColors.muted,
   };
+
+  /// What the waves of its clips are drawn with.
+  Color get ink => switch (this) {
+    _Track.voice => const Color(0xFF57A98F),
+    _Track.sounds => const Color(0xFFD9A266),
+    _ => const Color(0xFF8EA6EE),
+  };
+
+  /// What lies behind the waves of its clips.
+  Color get fill => switch (this) {
+    _Track.voice => const Color(0xFF1D3A33),
+    _Track.sounds => const Color(0xFF3A2F24),
+    _ => const Color(0xFF2C3C69),
+  };
 }
 
 extension _StudioDrop on _TimelineViewState {
@@ -28,10 +42,8 @@ extension _StudioDrop on _TimelineViewState {
     final box = _surface.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return null;
     final point = box.globalToLocal(global);
-    final lane = _bands.entries
-        .where((e) => e.value.contains(point))
-        .firstOrNull
-        ?.key;
+    if (point.dx < _TimelineViewState._labels) return null;
+    final lane = _trackAt(point);
     if (lane == null || lane.clips.isEmpty) return null;
     if (moving != null) {
       if (lane.clips.contains(moving.clip.track)) return null;
@@ -120,7 +132,7 @@ extension _StudioDrop on _TimelineViewState {
   }
 
   Iterable<Widget> _feedback(_Landing drop) sync* {
-    final band = _bands[drop.lane]!;
+    final band = _inSight(drop.lane);
     final x = band.left + _x(drop.start);
     final end = drop.length == null
         ? x + 3
@@ -130,7 +142,7 @@ extension _StudioDrop on _TimelineViewState {
       left: max(band.left, x),
       top: band.top,
       width: max(2, min(band.right, end) - max(band.left, x)),
-      height: max(1, band.height - 4),
+      height: max(1, band.height - _TimelineViewState._gap),
       child: IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
