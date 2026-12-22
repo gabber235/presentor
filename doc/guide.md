@@ -1095,7 +1095,8 @@ Secret.blurred(child: myPicture)                       // any picture
 Every time the app starts, the secrets are hidden. `Secret` shows a
 neutral block the size of its content with a small lock mark, which suits
 text; `Secret.blurred` and `Secret.image` blur the picture so heavily that
-only its colours and shape are left, with a lock mark in the middle. The
+only its colours are left, with a lock mark in the middle; the blur is part
+of the picture, so it holds still while the picture moves or turns. The
 slide keeps its layout, and the content stays built underneath: a video
 plays on, and it shows at once when revealed. A slide that wants a text
 of its own in place of an answer reads `SecretMode.hiddenOf(context)`,
@@ -1704,6 +1705,12 @@ so a waiting presentation draws nothing. A few more highlights:
   `keeps:` picks the letters a retype keeps (`TypingKeeps.letters`, `places`,
   `shared`) and `writes:` how it writes the rest (`TypingWrites.retype`
   erases then types, `overwrite` writes each changed letter over in place)
+- `RisingText("Merry Christmas", shown: ref.watch(wish))`: a text whose words
+  rise from behind their line one by one as `shown` runs from 0 to 1, and
+  leave upwards as it runs on to 2
+- `RollingNumber(ref.watch(year), style: context.slide.numbers)`: a whole
+  number whose digits roll like the counter of an old car, for a year or a
+  score that runs to its end
 - `SignaledText(signal)`: show a string signal, keeping its line height while
   it is empty
 - `Knob.number("gap", 12)`, `Knob.duration("pour", 800.ms)`: a value a slide

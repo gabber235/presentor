@@ -40,6 +40,104 @@ void main() {
     );
   });
 
+  group("RollingNumber", () {
+    Future<List<String?>> digitsAt(WidgetTester tester, double value) async {
+      await tester.pumpWidget(
+        presentationHarness(Signals(), RollingNumber(value)),
+      );
+      return [
+        for (final text in tester.widgetList<Text>(find.byType(Text)))
+          text.data,
+      ];
+    }
+
+    testWidgets("stands still on and near a whole number", (tester) async {
+      for (final value in [2009.0, 2009.2, 2008.8]) {
+        expect(await digitsAt(tester, value), [
+          "2",
+          "0",
+          "0",
+          "9",
+        ], reason: "$value should rest on 2009 without half a digit");
+      }
+    });
+
+    testWidgets("rolls only the digits that change", (tester) async {
+      expect(
+        await digitsAt(tester, 2009.5),
+        containsAllInOrder(["2", "0", "0", "1", "9", "0"]),
+        reason: "the ten should turn along with the nine, the rest stand",
+      );
+      expect(
+        find.byType(ClipRect),
+        findsNWidgets(2),
+        reason: "only the last two digits should be rolling",
+      );
+    });
+
+    testWidgets("keeps its width while it rolls", (tester) async {
+      await digitsAt(tester, 2009);
+      final still = tester.getSize(find.byType(RollingNumber));
+      await digitsAt(tester, 2009.5);
+
+      expect(
+        tester.getSize(find.byType(RollingNumber)),
+        equals(still),
+        reason: "a rolling year should not push its neighbours",
+      );
+    });
+
+    testWidgets("grows a digit as it passes ninety nine", (tester) async {
+      expect(await digitsAt(tester, 99.9), [
+        "1",
+        "0",
+        "0",
+      ], reason: "99.9 is all but a hundred");
+    });
+  });
+
+  group("RisingText", () {
+    Future<Size> sizeAt(WidgetTester tester, double shown) async {
+      await tester.pumpWidget(
+        presentationHarness(
+          Signals(),
+          RisingText("Merry Christmas", shown: shown),
+        ),
+      );
+      return tester.getSize(find.byType(RisingText));
+    }
+
+    testWidgets("keeps its size on its way in and out", (tester) async {
+      final rest = await sizeAt(tester, 1);
+      for (final shown in [0.0, 0.5, 1.5, 2.0]) {
+        expect(
+          await sizeAt(tester, shown),
+          equals(rest),
+          reason: "the text should not push its neighbours at $shown",
+        );
+      }
+    });
+
+    testWidgets("comes from below and leaves upwards", (tester) async {
+      await sizeAt(tester, 1);
+      final rest = tester.getTopLeft(find.text("Christmas")).dy;
+
+      await sizeAt(tester, 0.5);
+      expect(
+        tester.getTopLeft(find.text("Christmas")).dy,
+        greaterThan(rest),
+        reason: "the last word should still be rising halfway in",
+      );
+
+      await sizeAt(tester, 1.8);
+      expect(
+        tester.getTopLeft(find.text("Merry ")).dy,
+        lessThan(rest),
+        reason: "the first word should be leaving upwards",
+      );
+    });
+  });
+
   testWidgets("SignaledColor paints the color of its signal", (tester) async {
     final signals = Signals()..set(_background, Colors.green);
     await tester.pumpWidget(
