@@ -94,6 +94,16 @@ class Overrides {
     return Overrides({...cells, ...other.cells});
   }
 
+  /// These overrides without the cells of [setting], which then keep the
+  /// value of their code.
+  Overrides without(StudioSetting setting) {
+    if (cells.keys.every((cell) => cell.setting != setting)) return this;
+    return Overrides({
+      for (final MapEntry(:key, :value) in cells.entries)
+        if (key.setting != setting) key: value,
+    });
+  }
+
   /// These overrides as JSON: per key, each setting's name with its value
   /// as the studio file stores it ([StudioValue.store]). What a build
   /// carries into an app or a web page that cannot read the studio file

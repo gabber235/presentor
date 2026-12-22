@@ -98,6 +98,18 @@ class Deck {
     null => overrides,
   };
 
+  /// What the deck plays with when it is presented ([build]):
+  /// [playedOverrides], but without the waits of [studio] when the presenter
+  /// presses next. Those waits line the beats up with a recorded voice, so
+  /// live they would only hold up the motion a press asks for. With
+  /// [autoplay] the deck paces itself, as its film does, and keeps them.
+  Overrides get presentedOverrides => switch (studio) {
+    final studio? when autoplay == null => overrides.merge(
+      studio.overrides.without(StudioSetting.wait),
+    ),
+    _ => playedOverrides,
+  };
+
   /// This deck with [rehearsals], [autoplay] or [overrides] in place of
   /// its own, such as the [RehearsalFile] a host app records it in, the
   /// autoplay `presentor deck film` films it with, or knobs to try. What it
@@ -191,7 +203,7 @@ class Deck {
       plannedDuration: plannedDuration,
       rehearsals: rehearsals,
       autoplay: autoplay,
-      overrides: playedOverrides,
+      overrides: presentedOverrides,
     );
     final builder = this.builder;
     return PresentorCreditScope(
