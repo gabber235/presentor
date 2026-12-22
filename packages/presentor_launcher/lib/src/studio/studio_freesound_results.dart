@@ -570,6 +570,7 @@ class _FreesoundWaveState extends State<FreesoundWave> {
     final finder = widget.finder;
     final from = finder.listening == hit.id ? finder.from : Duration.zero;
     final plays = finder.heardOf(hit, from);
+    final lead = finder.heard == hit.id ? finder.lead : Duration.zero;
     double part(Duration time) =>
         time.inMicroseconds / hit.length.inMicroseconds;
     return FutureBuilder(
@@ -578,8 +579,8 @@ class _FreesoundWaveState extends State<FreesoundWave> {
       builder: (context, drawn) => PlayingWave(
         peaks: drawn.data ?? (finder.listening == hit.id ? finder.peaks : null),
         sounding: finder.heard == hit.id,
-        plays: plays,
-        from: part(from),
+        plays: lead + plays,
+        from: part(from - lead),
         until: part(from + plays),
         turn: finder.turn,
         height: widget.height,

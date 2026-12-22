@@ -24,6 +24,10 @@ class TalkStudio {
   final StudioSession Function()? openSession;
 }
 
+/// What of the talk plays with a sound that is tried: its clips, and how long
+/// after them the sound starts.
+typedef StudioBackdrop = ({List<ClipMix> clips, Duration lead});
+
 /// What the launcher's studio needs to write one talk: the file it writes,
 /// the audio it plays and the recorder it records a voice take with.
 ///
@@ -55,12 +59,14 @@ class StudioSession {
   final Future<StudioSound> Function(String path)? readAudio;
 
   /// Plays a temporary file from a time in it, a gain in decibels over how
-  /// it was recorded, until [StudioAudio.stop] or its preview limit.
+  /// it was recorded, until [StudioAudio.stop] or its preview limit, alone or
+  /// with the talk.
   final Future<void> Function(
     String path,
     Duration from,
     Duration length,
     double gain,
+    StudioBackdrop? talk,
   )?
   previewFile;
 
@@ -70,6 +76,7 @@ class StudioSession {
     Stream<Uint8List> bytes,
     Duration length,
     double gain,
+    StudioBackdrop? talk,
   )?
   previewStream;
 

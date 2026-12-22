@@ -13,6 +13,7 @@ import "package:presentor_launcher/src/studio/media_store_none.dart"
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -202,6 +203,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   late StudioLayer _layer;
   late List<StudioSound> _assets;
   String? _auditioning;
+  late bool _tries = _studio.triesSounds;
   late Map<String, ClipTrack> _playedOn;
   late Map<_Source, List<_Group>> _all;
   Widget? _tree;
@@ -236,11 +238,21 @@ class _StudioBrowserState extends State<StudioBrowser> {
           session.file.addToLibrary(sound, path, group: Freesound.group),
       player: switch ((session.previewFile, session.previewStream)) {
         (final file?, final stream?) => (
-          play: (path, from, length, sound) =>
-              file(path, from, length, _readied(sound)),
-          stream: (bytes, length, sound) =>
-              stream(bytes, length, _readied(sound)),
-          stop: session.audio.stop,
+          play: (path, from, length, sound) => _hear(
+            sound,
+            length,
+            (gain, talk) => file(path, from, length, gain, talk),
+          ),
+          stream: (bytes, length, sound) => _hear(
+            sound,
+            length,
+            (gain, talk) => stream(bytes, length, gain, talk),
+          ),
+          stop: () async {
+            _tried = false;
+            if (_studio.trying) return _studio.endTry();
+            await session.audio.stop();
+          },
           peaks: session.filePeaks ?? (_, _) async => null,
         ),
         _ => null,
@@ -248,15 +260,31 @@ class _StudioBrowserState extends State<StudioBrowser> {
     );
   }
 
-  /// Makes the studio quiet for a result of Freesound, and gives the level
-  /// [sound] would play at once placed.
-  double _readied(StudioSound? sound) {
+  /// Whether a result of Freesound is heard with the slide.
+  bool _tried = false;
+
+  /// Lets [start] play a result of Freesound at the level [sound] would play
+  /// at once placed, with the slide when the studio tries sounds and else
+  /// alone. Gives how long it still takes to sound.
+  Future<Duration> _hear(
+    StudioSound? sound,
+    Duration length,
+    Future<void> Function(double gain, StudioBackdrop? talk) start,
+  ) async {
     if (_studio.recording) {
       throw const FreesoundFailure("Stop recording to listen");
     }
     if (_studio.playing) _studio.togglePlay();
     _studio.stopPreview();
-    return sound == null ? 0 : _studio.previewLevel(sound);
+    final gain = sound == null ? 0.0 : _studio.previewLevel(sound);
+    if (_studio.triesSounds) {
+      return _studio.tryWith(length, (talk) {
+        _tried = true;
+        return start(gain, talk);
+      });
+    }
+    await start(gain, null);
+    return Duration.zero;
   }
 
   @override
@@ -295,7 +323,16 @@ class _StudioBrowserState extends State<StudioBrowser> {
   });
 
   void _onStudio() {
-    if (_studio.playing || _studio.listening) _finder?.playedOver();
+    if (_tried && !_studio.trying) {
+      _tried = false;
+      _finder?.playedOver();
+    }
+    if (!_tried && !_studio.trying && _studio.playing || _studio.listening) {
+      _finder?.playedOver();
+    }
+    if (_tries != _studio.triesSounds) {
+      _redraw(() => _tries = _studio.triesSounds);
+    }
     final auditioning = _studio.auditioning?.hash;
     final same =
         identical(_studio.layer.library, _layer.library) &&
@@ -432,6 +469,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
 
   Future<void> _media() async {
     unawaited(_finder?.silence());
+    final tries = _studio.triesSounds;
+    _studio.triesSounds = false;
     final hash = await showDialog<String>(
       context: context,
       barrierColor: const Color(0xED090B10),
@@ -443,6 +482,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
       ),
     );
     if (!mounted) return;
+    _studio.triesSounds = tries;
     unawaited(_finder?.reloadKey());
     if (_studio.auditioning != null) _studio.stopPreview();
     _redraw();
@@ -806,6 +846,16 @@ class _StudioBrowserState extends State<StudioBrowser> {
               ),
               const SizedBox(width: 8),
               _ToolButton(
+                key: const ValueKey("browser:try"),
+                message: _tries
+                    ? "Hear sounds alone"
+                    : "Hear sounds with the slide",
+                icon: Icons.slideshow_rounded,
+                on: _tries,
+                onTap: () => _studio.triesSounds = !_tries,
+              ),
+              const SizedBox(width: 6),
+              _ToolButton(
                 key: const ValueKey("browser:import"),
                 message: "Import audio into the talk",
                 icon: Icons.file_download_outlined,
@@ -1152,12 +1202,16 @@ class _ToolButton extends StatelessWidget {
     required this.message,
     required this.icon,
     required this.onTap,
+    this.on = false,
     super.key,
   });
 
   final String message;
   final IconData icon;
   final VoidCallback onTap;
+
+  /// Whether what it switches is on.
+  final bool on;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -1171,7 +1225,7 @@ class _ToolButton extends StatelessWidget {
         onTap: onTap,
         child: SizedBox.square(
           dimension: 36,
-          child: Icon(icon, size: 17, color: ChromeColors.text),
+          child: Icon(icon, size: 17, color: on ? _iris : ChromeColors.text),
         ),
       ),
     ),

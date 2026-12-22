@@ -579,17 +579,20 @@ void main() {
         player: !listens
             ? null
             : (
-                play: (path, from, length, _) async =>
-                    played.add((path: path, from: from, length: length)),
+                play: (path, from, length, _) async {
+                  played.add((path: path, from: from, length: length));
+                  return Duration.zero;
+                },
                 stream: (bytes, length, sound) async {
                   final pieces = StreamIterator(bytes);
-                  if (!await pieces.moveNext()) return;
+                  if (!await pieces.moveNext()) return Duration.zero;
                   streamed.add((
                     first: pieces.current.length,
                     length: length,
                     loudness: sound?.loudness,
                   ));
                   unawaited(pieces.cancel());
+                  return Duration.zero;
                 },
                 stop: () async => stops++,
                 peaks: (path, count) async => List.filled(count, 0.5),

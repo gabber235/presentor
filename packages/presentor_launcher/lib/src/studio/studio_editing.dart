@@ -67,30 +67,104 @@ extension StudioEditing on StudioController {
   /// Previews up to eight seconds of a source without placing it, or stops
   /// it when it plays. With [from] it plays from there on instead, also when
   /// it plays already: to the end of its marks from inside them, else to its
-  /// own end.
+  /// own end. It plays with the slide while [triesSounds].
   void audition(StudioSound sound, {Duration? from}) {
     if (recording) return;
+    final stops = from == null && auditioning?.hash == sound.hash;
     if (playing) togglePlay();
-    if (from == null && auditioning?.hash == sound.hash) {
-      stopPreview();
-      return;
-    }
+    if (stops) return stopPreview();
     final part = _heardOf(sound, from);
+    final end = part.end - part.start > 8.seconds
+        ? part.start + 8.seconds
+        : part.end;
+    final length = end - part.start;
+    final tried = triesSounds ? _beginTry(length) : null;
+    final lead = tried?.lead ?? Duration.zero;
+    final at = tried == null ? Duration.zero : tried.from + lead;
     _auditioned = (
-      start: part.start,
-      end: part.end - part.start > 8.seconds
-          ? part.start + 8.seconds
-          : part.end,
+      start: part.start - lead,
+      end: end,
       turn: (_auditioned?.turn ?? 0) + 1,
     );
     unawaited(
       _sound(
         [
-          _previewSource(sound, part: from == null ? null : part),
-        ].mixFrom(Duration.zero, until: 8.seconds),
+          if (tried != null) ..._monitored,
+          _previewSource(sound, part: from == null ? null : part, at: at),
+        ].mixFrom(tried?.from ?? Duration.zero, until: at + 8.seconds),
         preview: sound,
+        lasts: lead + length,
       ),
     );
+  }
+
+  /// How long before a sound that is tried the talk starts playing.
+  static final tryLead = 1.seconds;
+
+  /// Whether a sound from the browser is heard with the slide: the talk plays
+  /// from a second before the playhead and the sound starts at the playhead.
+  bool get triesSounds => _tries && waveform == null;
+
+  /// Turns [triesSounds] on or off.
+  set triesSounds(bool tries) {
+    if (trying) endTry();
+    _tries = tries;
+    _notify();
+  }
+
+  /// Whether a sound is being tried with the slide.
+  bool get trying => _try != null;
+
+  ({Duration from, Duration lead}) _beginTry(Duration length) {
+    final back = _playhead;
+    final lead = back < tryLead ? back : tryLead;
+    _try = (left: lead + length, back: back);
+    _playhead = back - lead;
+    _playing = true;
+    return (from: _playhead, lead: lead);
+  }
+
+  /// Plays the talk from [tryLead] before the playhead, at most, for [start]
+  /// to play a sound of [length] with, which starts at the playhead. Gives how
+  /// long after the talk the sound starts. The playhead goes back once the
+  /// sound ended ([endTry]).
+  ///
+  /// Throws what [start] throws.
+  Future<Duration> tryWith(
+    Duration length,
+    Future<void> Function(StudioBackdrop talk) start,
+  ) async {
+    if (playing) togglePlay();
+    stopPreview();
+    final (:from, :lead) = _beginTry(length);
+    final request = ++_playRequest;
+    _preparingAudio = true;
+    _notify();
+    try {
+      await start((
+        clips: _monitored.mixFrom(from, until: from + lead + length),
+        lead: lead,
+      ));
+    } on Object {
+      if (request == _playRequest) endTry();
+      rethrow;
+    }
+    if (request != _playRequest) return lead;
+    _preparingAudio = false;
+    _notify();
+    return lead;
+  }
+
+  /// Stops the sound that is tried and the talk under it, and puts the
+  /// playhead back where it was.
+  void endTry() {
+    final tried = _try;
+    if (tried == null) return;
+    _try = null;
+    _playing = false;
+    _playhead = _bounded(tried.back);
+    unawaited(_stopAudio());
+    _notify();
   }
 
   ({Duration start, Duration end}) _heardOf(StudioSound sound, Duration? from) {
@@ -111,6 +185,7 @@ extension StudioEditing on StudioController {
   PlacedClip _previewSource(
     StudioSound sound, {
     ({Duration start, Duration end})? part,
+    Duration at = Duration.zero,
   }) {
     final local = _shown.sounds.containsKey(sound.hash);
     final clip = local
@@ -128,13 +203,7 @@ extension StudioEditing on StudioController {
     final cut = part == null
         ? _marked(clip, sound)
         : clip.copyWith(cutIn: () => part.start, cutOut: () => part.end);
-    return PlacedClip(
-      cut,
-      sound,
-      clip.key,
-      Duration.zero,
-      level: previewLevel(sound),
-    );
+    return PlacedClip(cut, sound, clip.key, at, level: previewLevel(sound));
   }
 
   StudioClip _placedSource(StudioSound sound, ClipTrack track, Duration time) =>

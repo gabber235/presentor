@@ -388,7 +388,7 @@ class _Playhead extends StatelessWidget {
     tween: Tween(begin: from, end: to),
     duration: plays,
     builder: (context, at, _) => Align(
-      alignment: Alignment(at * 2 - 1, 0),
+      alignment: Alignment(max(0, at) * 2 - 1, 0),
       child: const SizedBox(
         width: 2,
         height: double.infinity,
