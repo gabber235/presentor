@@ -868,9 +868,10 @@ start if the playhead is outside it. Press Space to stop either preview.
 Library also offers an optional Freesound search. Enter a key in the
 Freesound dialog to save it in the system's secure storage. Replace or
 remove it there for all projects on this device. Without a saved key,
-Studio uses `FREESOUND_API_KEY` from the launcher's environment. Only an explicit search sends
+Studio uses `FREESOUND_API_KEY` from the launcher's environment. The dialog
+shows when a key is ready and where it came from. Only an explicit search sends
 the query to Freesound. Results are limited to CC0 sounds. Listen downloads
-an MP3 preview and Save adds that preview, its source, license and author to
+an MP3 preview and Add to talk adds that preview, its source, license and author to
 the talk. Freesound's API terms apply separately from the sound license.
 Check those terms for commercial use. Local editing and export need no key.
 

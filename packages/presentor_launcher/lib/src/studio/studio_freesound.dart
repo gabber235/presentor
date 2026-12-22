@@ -259,10 +259,16 @@ Future<StudioSound?> showFreesound(
 /// The most of a result the Freesound search plays.
 final freesoundListen = 8.seconds;
 
-const _panel = Color(0xFF191C23);
-const _field = Color(0xFF262A33);
+const _panel = Color(0xFF1B1E26);
+const _well = Color(0xFF13161C);
+const _raised = Color(0xFF2C303A);
+const _chosen = Color(0xFF323047);
+const _ready = Color(0xFF7FD6A8);
+const _problem = Color(0xFFFFBDAE);
 const _soft = Color(0xFFAAB1C1);
 const _iris = Color(0xFFC4B8FF);
+
+const _ideas = ["whoosh", "click", "pop", "notification", "typing", "applause"];
 
 class _FreesoundDialog extends StatefulWidget {
   const _FreesoundDialog({
@@ -284,6 +290,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
   final _input = TextEditingController();
   String? _saved;
   bool _loading = false;
+  Future<void> _keyRead = Future.value();
   bool _editing = false;
   bool _removing = false;
   String? _keyError;
@@ -295,7 +302,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
   @override
   void initState() {
     super.initState();
-    if (_store != null) unawaited(_loadKey());
+    if (_store != null) _keyRead = _loadKey();
   }
 
   Future<void> _loadKey() async {
@@ -344,107 +351,6 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
     }
   }
 
-  Widget _credentials(bool keyed) {
-    Widget button(String text, VoidCallback run) => TextButton(
-      onPressed: _busy ? null : run,
-      child: Text(text, style: 13.0.chrome(color: _iris)),
-    );
-    void cancel() => setState(() {
-      _editing = false;
-      _removing = false;
-      _input.clear();
-      _keyError = null;
-    });
-    if (_loading) return const LinearProgressIndicator(color: _iris);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_removing) ...[
-          Text(
-            "Remove the saved key for all Presentor projects on this device?",
-            style: 13.0.chrome(),
-          ),
-          Row(
-            children: [
-              button("Cancel", cancel),
-              button("Remove key", () => _changeKey(remove: true)),
-            ],
-          ),
-        ] else if (!keyed || _editing) ...[
-          TextField(
-            key: const ValueKey("freesound:key"),
-            controller: _input,
-            enabled: !_busy,
-            obscureText: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            enableIMEPersonalizedLearning: false,
-            autofillHints: null,
-            autofocus: true,
-            style: 14.0.chrome(),
-            cursorColor: _iris,
-            onSubmitted: (_) => _changeKey(),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: _field,
-              hintText: _saved == null
-                  ? "Freesound API key"
-                  : "New Freesound API key",
-              hintStyle: 13.0.chrome(color: _soft),
-              prefixIcon: const Icon(Icons.key_rounded, color: _soft, size: 18),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(7),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "Saved in your system’s secure storage for all Presentor projects on this device.",
-            style: 12.0.chrome(color: _soft, height: 1.4),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (keyed) button("Cancel", cancel),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: _iris),
-                onPressed: _busy ? null : _changeKey,
-                child: Text(
-                  "Save key",
-                  style: 13.0.chrome(color: _panel, weight: 600),
-                ),
-              ),
-            ],
-          ),
-        ] else
-          Row(
-            children: [
-              const Icon(Icons.lock_outline_rounded, color: _soft, size: 15),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _saved != null ? "Saved API key" : "Environment key",
-                  style: 12.0.chrome(color: _soft),
-                ),
-              ),
-              button(
-                _saved == null ? "Add key" : "Replace",
-                () => setState(() {
-                  _editing = true;
-                  _keyError = null;
-                }),
-              ),
-              if (_saved != null)
-                button("Remove", () => setState(() => _removing = true)),
-            ],
-          ),
-        if (_keyError != null)
-          Text(_keyError!, style: 12.0.chrome(color: const Color(0xFFFFBDAE))),
-      ],
-    );
-  }
-
   List<FreesoundHit>? _hits;
   String? _status;
   bool _busy = false;
@@ -457,6 +363,9 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
   int _turn = 0;
   ({int id, String path})? _temp;
   int? _listening;
+
+  /// The result that sounds, once its preview is there.
+  int? _heard;
   bool _sounding = false;
   Timer? _end;
 
@@ -507,6 +416,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
     final stops = _listening == hit.id;
     setState(() {
       _listening = stops ? null : hit.id;
+      _heard = null;
       _status = null;
     });
     unawaited(
@@ -522,6 +432,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
           _sounding = true;
           await player.play(path, length);
           if (turn != _turn) return;
+          setState(() => _heard = hit.id);
           _end = Timer(length, () {
             if (turn != _turn) return;
             setState(() => _listening = null);
@@ -569,6 +480,7 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
   Future<void> _search() async {
     if (_query.text.trim().isEmpty) return;
     await _run("Searching…", () async {
+      await _keyRead;
       final hits = await widget.freesound.search(_query.text, savedKey: _saved);
       if (mounted) setState(() => _hits = hits);
     });
@@ -587,150 +499,446 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
     if (mounted) Navigator.of(context).pop(sound);
   });
 
+  Widget _header() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Find a sound", style: 21.0.chrome(weight: 650)),
+            const SizedBox(height: 4),
+            Text(
+              "Free CC0 sounds from Freesound",
+              style: 13.0.chrome(color: _soft),
+            ),
+          ],
+        ),
+      ),
+      IconButton(
+        key: const ValueKey("freesound:close"),
+        tooltip: "Close",
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.close_rounded, size: 18, color: _soft),
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
+  );
+
+  Widget _searchBar() => Row(
+    children: [
+      Expanded(
+        child: TextField(
+          key: const ValueKey("freesound:query"),
+          controller: _query,
+          autofocus: true,
+          enabled: !_busy,
+          style: 15.0.chrome(),
+          cursorColor: _iris,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _search(),
+          decoration: _fieldLook(
+            hint: "Describe a sound, like door slam",
+            icon: Icons.search_rounded,
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
+      _Action(
+        key: const ValueKey("freesound:search"),
+        label: "Search",
+        primary: true,
+        onPressed: _busy ? null : _search,
+      ),
+    ],
+  );
+
+  Widget _suggestions() => Center(
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.graphic_eq_rounded, size: 34, color: _iris),
+          const SizedBox(height: 12),
+          Text("Start with one of these", style: 14.0.chrome(weight: 600)),
+          const SizedBox(height: 14),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final words in _ideas)
+                  _Action(
+                    label: words,
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            _query.text = words;
+                            unawaited(_search());
+                          },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _playButton(FreesoundHit hit) {
+    final on = _listening == hit.id;
+    return IconButton(
+      key: ValueKey("freesound:play:${hit.id}"),
+      tooltip: on ? "Stop" : "Listen (downloads the preview)",
+      style: IconButton.styleFrom(
+        shape: const CircleBorder(),
+        fixedSize: const Size.square(36),
+        minimumSize: const Size.square(36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: on ? _iris : _raised,
+        foregroundColor: on ? _panel : _iris,
+        disabledBackgroundColor: _raised,
+      ),
+      iconSize: 20,
+      onPressed: _busy ? null : () => _listen(hit),
+      icon: on && _heard != hit.id
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: _panel),
+            )
+          : Icon(on ? Icons.stop_rounded : Icons.play_arrow_rounded),
+    );
+  }
+
+  Widget _result(FreesoundHit hit) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: _listening == hit.id ? _chosen : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        children: [
+          if (widget.player != null) ...[
+            _playButton(hit),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hit.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: 14.0.chrome(weight: 600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  "by ${hit.author}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: 12.0.chrome(color: _soft),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            "${(hit.length.inMilliseconds / 1000).toStringAsFixed(1)} s",
+            style: 13.0.chrome(color: _soft),
+          ),
+          const SizedBox(width: 14),
+          _Action(
+            key: ValueKey("freesound:save:${hit.id}"),
+            label: "Add to talk",
+            onPressed: _busy ? null : () => _save(hit),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _results() => switch (_hits) {
+    null => _suggestions(),
+    [] => Center(
+      child: Text(
+        "No CC0 sounds found. Try fewer or different words.",
+        style: 14.0.chrome(color: _soft),
+      ),
+    ),
+    final hits => Material(
+      type: MaterialType.transparency,
+      child: ListView.separated(
+        itemCount: hits.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 2),
+        itemBuilder: (_, index) => _result(hits[index]),
+      ),
+    ),
+  };
+
+  Widget _statusLine(String status) => Row(
+    children: [
+      if (_busy)
+        const SizedBox.square(
+          dimension: 14,
+          child: CircularProgressIndicator(strokeWidth: 2, color: _iris),
+        )
+      else
+        const Icon(Icons.error_outline_rounded, size: 16, color: _problem),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          status,
+          key: const ValueKey("freesound:status"),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: 13.0.chrome(color: _busy ? _soft : _problem),
+        ),
+      ),
+    ],
+  );
+
+  Widget _about(String text) => Text(
+    text,
+    key: const ValueKey("freesound:about"),
+    style: 12.0.chrome(color: _soft, height: 1.45),
+  );
+
+  Widget _keyProblem(String problem) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Text(problem, style: 13.0.chrome(color: _problem)),
+  );
+
+  Widget _keyStatus() => Row(
+    children: [
+      const Icon(Icons.check_circle_rounded, color: _ready, size: 16),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          _saved != null
+              ? "API key ready, saved on this device"
+              : "API key ready, loaded from your environment",
+          key: const ValueKey("freesound:ready"),
+          style: 13.0.chrome(),
+        ),
+      ),
+      if (_store != null)
+        _Action(
+          label: _saved == null ? "Use another key" : "Replace",
+          quiet: true,
+          onPressed: _busy || _loading
+              ? null
+              : () => setState(() {
+                  _editing = true;
+                  _keyError = null;
+                }),
+        ),
+      if (_saved != null)
+        _Action(
+          label: "Remove",
+          quiet: true,
+          onPressed: _busy ? null : () => setState(() => _removing = true),
+        ),
+    ],
+  );
+
+  void _cancelKey() => setState(() {
+    _editing = false;
+    _removing = false;
+    _input.clear();
+    _keyError = null;
+  });
+
+  List<Widget> _removal() => [
+    Text(
+      "Remove the saved key for all Presentor projects on this device?",
+      style: 14.0.chrome(height: 1.4),
+    ),
+    if (_keyError case final problem?) _keyProblem(problem),
+    const SizedBox(height: 20),
+    _buttons([
+      _Action(label: "Cancel", onPressed: _busy ? null : _cancelKey),
+      _Action(
+        label: "Remove key",
+        primary: true,
+        onPressed: _busy ? null : () => _changeKey(remove: true),
+      ),
+    ]),
+  ];
+
+  List<Widget> _keyEditor({required bool keyed}) => [
+    if (!keyed) ...[
+      _about(
+        "Get a free key for non-commercial use at freesound.org/apiv2/apply. "
+        "You can also set FREESOUND_API_KEY, or import local audio without "
+        "a key.",
+      ),
+      const SizedBox(height: 16),
+    ],
+    if (_store != null) ...[
+      TextField(
+        key: const ValueKey("freesound:key"),
+        controller: _input,
+        enabled: !_busy,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
+        autofillHints: null,
+        autofocus: true,
+        style: 15.0.chrome(),
+        cursorColor: _iris,
+        onSubmitted: (_) => _changeKey(),
+        decoration: _fieldLook(
+          hint: keyed ? "New Freesound API key" : "Freesound API key",
+          icon: Icons.key_rounded,
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        "Saved in your system’s secure storage for all Presentor projects on "
+        "this device.",
+        style: 12.0.chrome(color: _soft, height: 1.45),
+      ),
+      if (_keyError case final problem?) _keyProblem(problem),
+      const SizedBox(height: 20),
+      _buttons([
+        if (keyed)
+          _Action(label: "Cancel", onPressed: _busy ? null : _cancelKey),
+        _Action(
+          label: "Save key",
+          primary: true,
+          onPressed: _busy ? null : _changeKey,
+        ),
+      ]),
+    ],
+  ];
+
+  Widget _buttons(List<Widget> buttons) => Row(
+    mainAxisAlignment: MainAxisAlignment.end,
+    spacing: 8,
+    children: buttons,
+  );
+
+  List<Widget> _finder() => [
+    _searchBar(),
+    if (_status case final status?) ...[
+      const SizedBox(height: 12),
+      _statusLine(status),
+    ],
+    const SizedBox(height: 12),
+    Expanded(child: _results()),
+    const SizedBox(height: 12),
+    const Divider(height: 1, color: ChromeColors.line),
+    const SizedBox(height: 10),
+    _keyStatus(),
+    if (_keyError case final problem?) _keyProblem(problem),
+    const SizedBox(height: 6),
+    _about(
+      "A search sends your words and API key to freesound.org, whose API is "
+      "for non-commercial use. Sounds are added as MP3 previews.",
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final keyed = _saved != null || widget.freesound.transport.apiKey != null;
-    final searching = keyed && !_editing && !_removing && !_loading;
-    final hits = searching ? _hits : null;
     return Dialog(
+      insetPadding: const EdgeInsets.all(20),
       backgroundColor: _panel,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: ChromeColors.line),
+        borderRadius: BorderRadius.circular(14),
+      ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 520),
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text("Find sounds on Freesound", style: 15.0.chrome(weight: 600)),
-              const SizedBox(height: 6),
-              Text(
-                keyed
-                    ? "A search sends your words and your API key to "
-                          "freesound.org, whose API is for non-commercial "
-                          "use. Results are CC0. Save keeps the high quality "
-                          "MP3 preview, not the original file."
-                    : "Get a free key for non-commercial use at freesound.org/apiv2/apply. You can also use FREESOUND_API_KEY or import local audio without a key.",
-                key: const ValueKey("freesound:about"),
-                style: 12.0.chrome(color: _soft, height: 1.4),
-              ),
-              if (_store != null) ...[
-                const SizedBox(height: 12),
-                _credentials(keyed),
-              ],
-              if (searching) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey("freesound:query"),
-                  controller: _query,
-                  autofocus: true,
-                  enabled: !_busy,
-                  style: 13.0.chrome(),
-                  cursorColor: _iris,
-                  onSubmitted: (_) => _search(),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    filled: true,
-                    fillColor: _field,
-                    hintText: "Search, then press Enter",
-                    hintStyle: 13.0.chrome(color: _soft),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(5),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ],
-              if (_status ??
-                      (hits != null && hits.isEmpty
-                          ? "No CC0 sounds found"
-                          : null)
-                  case final status?) ...[
-                const SizedBox(height: 10),
-                Text(
-                  status,
-                  key: const ValueKey("freesound:status"),
-                  style: 12.0.chrome(color: _soft),
-                ),
-              ],
-              if (hits != null && hits.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final hit in hits)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              if (widget.player != null) ...[
-                                IconButton(
-                                  key: ValueKey("freesound:play:${hit.id}"),
-                                  tooltip: _listening == hit.id
-                                      ? "Stop"
-                                      : "Listen (downloads the preview)",
-                                  visualDensity: VisualDensity.compact,
-                                  iconSize: 18,
-                                  color: _iris,
-                                  onPressed: _busy ? null : () => _listen(hit),
-                                  icon: Icon(
-                                    _listening == hit.id
-                                        ? Icons.stop_rounded
-                                        : Icons.play_arrow_rounded,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      hit.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: 13.0.chrome(),
-                                    ),
-                                    Text(
-                                      "${hit.author} · "
-                                      "${(hit.length.inMilliseconds / 1000).toStringAsFixed(1)}s · "
-                                      "CC0 · MP3 preview",
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: 11.0.chrome(color: _soft),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              TextButton(
-                                key: ValueKey("freesound:save:${hit.id}"),
-                                onPressed: _busy ? null : () => _save(hit),
-                                child: Text(
-                                  "Save",
-                                  style: 12.0.chrome(color: _iris),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  key: const ValueKey("freesound:close"),
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text("Close", style: 12.0.chrome(color: _soft)),
-                ),
-              ),
+              _header(),
+              const SizedBox(height: 18),
+              if (_removing)
+                ..._removal()
+              else if (_editing)
+                ..._keyEditor(keyed: keyed)
+              else if (keyed)
+                ..._finder()
+              else if (_loading)
+                const LinearProgressIndicator(color: _iris)
+              else
+                ..._keyEditor(keyed: false),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+InputDecoration _fieldLook({required String hint, required IconData icon}) {
+  OutlineInputBorder border(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(8),
+    borderSide: BorderSide(color: color),
+  );
+  return InputDecoration(
+    filled: true,
+    fillColor: _well,
+    hoverColor: Colors.transparent,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    hintText: hint,
+    hintStyle: 15.0.chrome(color: _soft),
+    prefixIcon: Icon(icon, color: _soft, size: 20),
+    border: border(ChromeColors.line),
+    enabledBorder: border(ChromeColors.line),
+    disabledBorder: border(ChromeColors.line),
+    focusedBorder: border(_iris),
+  );
+}
+
+class _Action extends StatelessWidget {
+  const _Action({
+    required this.label,
+    required this.onPressed,
+    this.primary = false,
+    this.quiet = false,
+    super.key,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool primary;
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      backgroundColor: primary
+          ? _iris
+          : quiet
+          ? Colors.transparent
+          : _raised,
+      disabledBackgroundColor: quiet ? Colors.transparent : _raised,
+      foregroundColor: primary
+          ? _panel
+          : quiet
+          ? _iris
+          : ChromeColors.text,
+      disabledForegroundColor: _soft,
+      minimumSize: Size(0, primary ? 44 : 34),
+      padding: EdgeInsets.symmetric(horizontal: primary ? 18 : 12),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      textStyle: 13.0.chrome(weight: 600),
+    ),
+    child: Text(label),
+  );
 }
