@@ -300,13 +300,6 @@ void main() {
       await addWhooshes();
       final pinned = library().groupOf("whoosh").last;
 
-      await studio(["pin", "intro", "Launch/intro/land@end", "whoosh_a"]);
-      expect(
-        exitCode,
-        64,
-        reason: "a whoosh should not be pinned where the beat hits a pop",
-      );
-      exitCode = 0;
       await studio(["pin", "intro", "Launch/intro/rise", pinned.name]);
       expect(exitCode, 0, reason: "the pin should be written");
       final (clips, held) = talk.readStudio(
@@ -362,7 +355,8 @@ void main() {
       );
     });
 
-    test("a pin must be a sound of the kind its beat hits", () async {
+    test("a pin takes any sound of the library, and needs a beat that hits a "
+        "kind", () async {
       await addWhooshes();
       await sounds([
         ...["add", "pop", wav("bubble", 900)],
@@ -372,14 +366,21 @@ void main() {
         () => studio(["pin", "intro", "Launch/intro/rise", "bubble"]),
       );
       expect(
-        exitCode,
-        64,
-        reason: "pinning a pop on a whoosh beat should be refused",
+        said,
+        contains("Pinned Launch/intro/rise to bubble"),
+        reason: "one beat may play a sound of another kind",
       );
       expect(
-        said,
-        contains("whoosh"),
-        reason: "the refusal should name the group of the beat's kind",
+        await outputOf(
+          () => studio(["pin", "intro", "Launch/intro/rise", "nothing"]),
+        ),
+        contains("whoosh_a"),
+        reason: "a refusal should name what the kind has",
+      );
+      expect(
+        exitCode,
+        64,
+        reason: "a sound the library lacks should be refused",
       );
       exitCode = 0;
       await studio(["pin", "intro", "Launch/intro/still", "whoosh_a"]);
@@ -534,8 +535,8 @@ void main() {
       );
     });
 
-    test("check names an orphaned pick row, a lost pin, a stray pin and an "
-        "empty cut", () async {
+    test("check names an orphaned pick row, a lost pin and an empty "
+        "cut", () async {
       final said = await outputOf(
         () => studio(
           ["check", "intro"],
@@ -551,13 +552,6 @@ void main() {
             ],
             "unknownPins": [
               {"key": "Launch/intro/rise", "sound": "f" * 64},
-            ],
-            "strayPins": [
-              {
-                "key": "Launch/intro/land@end",
-                "sound": "e" * 64,
-                "kind": "pop",
-              },
             ],
             "emptyPicks": [
               {
@@ -575,13 +569,11 @@ void main() {
         allOf(
           contains("Launch/intro/gone (pick)"),
           contains("Launch/intro/rise: ${"f" * 64}"),
-          contains("Launch/intro/land@end: ${"e" * 64}, not of pop"),
           contains("Launch/intro/bounce#1/drop: ${"d" * 64}"),
         ),
         reason:
             "check should name the pick row no sound hits, the pin the "
-            "library lacks, the pin of another kind and the cut that "
-            "keeps nothing",
+            "library lacks and the cut that keeps nothing",
       );
     });
 

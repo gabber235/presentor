@@ -229,9 +229,12 @@ class _Inspector extends StatelessWidget {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        clip.track == ClipTrack.voice
-                            ? "Stage take"
-                            : clip.track.label,
+                        switch (placed?.kind) {
+                          final kind? => "Sound of ${kind.name}",
+                          null when clip.track == ClipTrack.voice =>
+                            "Stage take",
+                          null => clip.track.label,
+                        },
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: 12.0.chrome(color: clip.track.tint, weight: 600),
@@ -259,10 +262,10 @@ class _Inspector extends StatelessWidget {
               ],
             ),
           ),
-          if (placed != null && studio.waveform == null)
+          if (placed != null && placed.kind == null && studio.waveform == null)
             Builder(
               builder: (context) => IconButton(
-                tooltip: placed.kind == null ? "Clip actions" : "Change sound",
+                tooltip: "Clip actions",
                 icon: const Icon(
                   Icons.more_horiz_rounded,
                   size: 18,
@@ -271,11 +274,7 @@ class _Inspector extends StatelessWidget {
                 onPressed: () {
                   final box = context.findRenderObject()! as RenderBox;
                   final at = box.localToGlobal(Offset(0, box.size.height));
-                  unawaited(
-                    placed.kind == null
-                        ? showClipMenu(context, studio, placed, at)
-                        : showPickMenu(context, studio, placed.key, at),
-                  );
+                  unawaited(showClipMenu(context, studio, placed, at));
                 },
               ),
             ),
@@ -297,15 +296,29 @@ class _Inspector extends StatelessWidget {
         const SizedBox(height: 6),
         if (placed.kind == null)
           _ClipPreview(studio: studio, placed: placed)
-        else
+        else ...[
           _TimingSpan(studio, placed.start, placed.end),
+          const SizedBox(height: 4),
+          Builder(
+            builder: (context) => _ChromeButton(
+              key: const ValueKey("inspector_choose"),
+              label: "Change sound",
+              icon: Icons.swap_horiz_rounded,
+              onPressed: () =>
+                  unawaited(showSoundChooser(context, studio, placed.key)),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
       ],
       if (studio.waveform == null) ...[
         if (placed != null && !clip.track.onePerKey)
           _Placement(studio: studio, placed: placed)
         else
-          _Fact("Stage", studioName(clip.key)),
+          _Fact(
+            placed?.kind == null ? "Stage" : "Plays at",
+            studioName(clip.key),
+          ),
         Row(
           children: [
             Expanded(
@@ -359,8 +372,13 @@ class _Inspector extends StatelessWidget {
               ),
           ],
         ),
+      if (placed != null && clip.track.levelled && studio.waveform == null) ...[
+        if (clip.track == ClipTrack.music)
+          _Music(studio: studio, placed: placed),
+        if (!placed.loops) _Length(studio: studio, placed: placed),
+      ],
       const SizedBox(height: 4),
-      if (studio.waveform != null || placed?.kind != null)
+      if (studio.waveform != null)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -378,9 +396,7 @@ class _Inspector extends StatelessWidget {
                     clip: clip,
                     field: edge,
                     onSet: (updated) {
-                      if (edge == ClipField.cutIn &&
-                          placed != null &&
-                          placed.kind == null) {
+                      if (edge == ClipField.cutIn && placed != null) {
                         studio.setClip(studio.trimmedStart(placed, updated));
                       } else {
                         studio.setClip(updated);
@@ -697,6 +713,9 @@ class _Placement extends StatelessWidget {
                           targets: targets,
                           current: current,
                           at: placed.start,
+                          note:
+                              "Changing placement keeps this clip at "
+                              "${studioTime(placed.start)}.",
                         ),
                       );
                       if (context.mounted &&
@@ -719,7 +738,11 @@ class _TargetPicker extends StatefulWidget {
     required this.targets,
     required this.current,
     required this.at,
+    required this.note,
   });
+
+  /// What choosing one does, below the list.
+  final String note;
   final List<StudioTarget> targets;
   final StudioTarget? current;
   final Duration at;
@@ -847,7 +870,7 @@ class _TargetPickerState extends State<_TargetPicker> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text(
-                "Changing placement keeps this clip at ${studioTime(widget.at)}.",
+                widget.note,
                 style: 12.0.chrome(color: ChromeColors.muted),
               ),
             ),
@@ -1113,6 +1136,247 @@ class _MarkedTrack extends RoundedRectSliderTrackShape {
   }
 }
 
+/// How long a clip plays: all of its sound, cut off where the movement it
+/// plays with ends, or slower or faster to end with it, and the time itself.
+class _Length extends StatelessWidget {
+  const _Length({required this.studio, required this.placed});
+
+  final StudioController studio;
+  final PlacedClip placed;
+
+  static String _told(ClipFit fit, {required bool beat}) => switch (fit) {
+    ClipFit.whole => "Plays all of the sound",
+    ClipFit.cut => "Stops when the movement ends",
+    ClipFit.stretch when beat => "Slower or faster, to end with the movement",
+    ClipFit.stretch => "Drag a side to play it slower or faster",
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final beat = placed.beatEnd != null;
+    final trimmed = placed.fit == ClipFit.whole && placed.clip.cutOut != null;
+    final fits = [ClipFit.whole, if (beat) ClipFit.cut, ClipFit.stretch];
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text("Length", style: 12.0.chrome(color: ChromeColors.muted)),
+          const SizedBox(height: 5),
+          _Segments(
+            children: [
+              for (final fit in fits)
+                _Segment(
+                  key: ValueKey("inspector_fit_${fit.name}"),
+                  label: switch (fit) {
+                    ClipFit.whole => "Whole",
+                    ClipFit.cut => "Cut",
+                    ClipFit.stretch => "Stretch",
+                  },
+                  message: _told(fit, beat: beat),
+                  on: placed.fit == fit && !trimmed,
+                  onTap: () => studio.setFit(placed, fit),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          _TextEntry(
+            key: const ValueKey("inspector_plays"),
+            label: "Plays",
+            text:
+                "${(placed.played.inMilliseconds / 1000).toStringAsFixed(2)} s",
+            onSubmit: (text) => studio.setPlayed(placed, _seconds(text)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A time typed as seconds, or with its unit.
+Duration _seconds(String text) {
+  final bare = double.tryParse(text) == null ? text : "${text}s";
+  return StudioValue.duration.parse(bare.replaceAll(" ", "")) as Duration;
+}
+
+class _Segments extends StatelessWidget {
+  const _Segments({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xFF101318),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [for (final child in children) Expanded(child: child)],
+      ),
+    ),
+  );
+}
+
+class _Segment extends StatelessWidget {
+  const _Segment({
+    required this.label,
+    required this.message,
+    required this.on,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final String message;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: on,
+    child: Tooltip(
+      message: message,
+      child: Material(
+        color: on ? const Color(0xFF423F5C) : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: onTap,
+          child: SizedBox(
+            height: 28,
+            child: Center(
+              child: Text(
+                label,
+                style: 13.0.chrome(
+                  weight: on ? 650 : 500,
+                  color: on ? const Color(0xFFDCD5FF) : ChromeColors.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// How a piece of music goes on: whether it starts over, where it stops and
+/// how long it takes to make room for the next piece.
+class _Music extends StatelessWidget {
+  const _Music({required this.studio, required this.placed});
+
+  final StudioController studio;
+  final PlacedClip placed;
+
+  static const _free = StudioTarget(
+    StudioClip.fixed,
+    Duration.zero,
+    "The next piece",
+  );
+
+  List<StudioTarget> get _targets => [
+    _free,
+    for (final target in studio.targets(placed.clip))
+      if (target.key != StudioClip.fixed &&
+          target.audio == null &&
+          target.at > placed.start)
+        target,
+  ];
+
+  Future<void> _choose(BuildContext context, List<StudioTarget> targets) async {
+    final clip = placed.clip;
+    final target = await showDialog<StudioTarget>(
+      context: context,
+      builder: (_) => _TargetPicker(
+        targets: targets,
+        current: _currentOf(targets),
+        at: studio.playhead,
+        note: "The music fades out where this starts.",
+      ),
+    );
+    if (target == null || studio.placement?.clip.id != clip.id) return;
+    studio.setClip(
+      clip.copyWith(until: () => target == _free ? null : target.key),
+    );
+  }
+
+  StudioTarget _currentOf(List<StudioTarget> targets) =>
+      targets.where((t) => t.key == placed.clip.until).firstOrNull ?? _free;
+
+  @override
+  Widget build(BuildContext context) {
+    final clip = placed.clip;
+    final targets = _targets;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StudioSwitch(
+            key: const ValueKey("inspector_loop"),
+            label: "Loop",
+            on: clip.loop,
+            onChanged: (on) => studio.setClip(clip.copyWith(loop: on)),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              SizedBox(
+                width: 66,
+                child: Text(
+                  "Until",
+                  style: 12.0.chrome(color: ChromeColors.muted),
+                ),
+              ),
+              Expanded(
+                child: Material(
+                  color: const Color(0xFF2C303A),
+                  borderRadius: BorderRadius.circular(6),
+                  child: InkWell(
+                    key: const ValueKey("inspector_until"),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => unawaited(_choose(context, targets)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(7),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _currentOf(targets).label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: 13.0.chrome(),
+                            ),
+                          ),
+                          const Icon(
+                            Icons.expand_more,
+                            size: 16,
+                            color: ChromeColors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          _TextEntry(
+            key: const ValueKey("inspector_handover"),
+            label: "Fade over",
+            text:
+                "${(clip.handover.inMilliseconds / 1000).toStringAsFixed(1)} s",
+            onSubmit: (text) =>
+                studio.setClip(clip.copyWith(handover: _seconds(text))),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The seconds a clip fades at one of its sides.
 class _FadeField extends StatelessWidget {
   const _FadeField({
@@ -1134,11 +1398,8 @@ class _FadeField extends StatelessWidget {
       label: rises ? "Fade in" : "Fade out",
       text: "${(fade.inMilliseconds / 1000).toStringAsFixed(1)} s",
       onSubmit: (text) {
-        final bare = double.tryParse(text) == null ? text : "${text}s";
-        final length =
-            StudioValue.duration.parse(bare.replaceAll(" ", "")) as Duration;
         studio
-          ..preview(studio.fadeEdit(placed, edge, length))
+          ..preview(studio.fadeEdit(placed, edge, _seconds(text)))
           ..commitPreview();
       },
     );
@@ -1391,7 +1652,12 @@ class _TextEntryState extends State<_TextEntry> {
 
   @override
   Widget build(BuildContext context) {
-    final inline = widget.label == "Start" || widget.label == "Offset";
+    final inline = const {
+      "Start",
+      "Offset",
+      "Plays",
+      "Fade over",
+    }.contains(widget.label);
     final label = Row(
       mainAxisSize: MainAxisSize.min,
       children: [

@@ -1159,6 +1159,7 @@ class _Dock extends StatelessWidget {
             active: audience.tool == PresenterTool.laser,
             onPressed: () => invoke(const ToggleTool(PresenterTool.laser)),
           ),
+          const LiveSoundButtons(),
           const DockSeparator(),
           _ScreenButton(audience: audience),
           const DockSeparator(),

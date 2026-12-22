@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:collection";
+import "dart:math";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
@@ -188,6 +189,7 @@ class StudioController extends ChangeNotifier {
   bool _playing = false;
   int _playRequest = 0;
   bool _tries = false;
+  String? _choosing;
 
   /// What is left of a sound that is tried, and where the playhead goes back
   /// to after it.
@@ -242,8 +244,11 @@ class StudioController extends ChangeNotifier {
     _notify();
   }
 
-  Iterable<PlacedClip> get _monitored =>
-      _timeline.clips.where((p) => monitors(StudioAudioLane.of(p.clip.track)));
+  Iterable<PlacedClip> get _monitored => _timeline.clips.where(
+    (p) =>
+        monitors(StudioAudioLane.of(p.clip.track)) &&
+        !(trying && p.kind != null && p.key == _choosing),
+  );
 
   /// The selected interval on the talk clock, with an exclusive end.
   ({Duration start, Duration end})? get range => _range;
@@ -414,8 +419,11 @@ class StudioController extends ChangeNotifier {
   }
 
   RowEdit _fieldEdit(StudioClip clip, ClipField field) =>
+      _fieldsEdit(clip, {field});
+
+  RowEdit _fieldsEdit(StudioClip clip, Set<ClipField> fields) =>
       _pending.fold(_file, _written).layer.clips.any((row) => row.id == clip.id)
-      ? RowEdit.clipFields(clip, {field})
+      ? RowEdit.clipFields(clip, fields)
       : RowEdit.clip(clip.id, clip);
 
   bool _recording = false;
@@ -472,19 +480,8 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  PlacedClip _solo(PlacedClip p) => !p.clip.muted
-      ? p
-      : PlacedClip(
-          p.clip.copyWith(muted: false),
-          p.sound,
-          p.key,
-          p.at,
-          kind: p.kind,
-          level: p.level,
-          cents: p.cents,
-          until: p.until,
-          rootAt: p.rootAt,
-        );
+  PlacedClip _solo(PlacedClip p) =>
+      p.clip.muted ? p.withClip(p.clip.copyWith(muted: false)) : p;
 
   /// Previews the selected clip at the playhead or, outside it, at its start.
   void listen() {
@@ -605,6 +602,127 @@ class StudioController extends ChangeNotifier {
     return updated.leadIn(sound, landing) - placed.clip.leadIn(sound, landing);
   }
 
+  /// The edit that brings the side of [p] at [edge], [ClipField.cutIn] or
+  /// [ClipField.cutOut], to the moment [to] of the talk, with the other side
+  /// where it is. It cuts the sound there, or plays it slower or faster
+  /// where the clip is stretched ([ClipFit.stretch]).
+  ///
+  /// A cut is made in one wave, so a pick left to the library stays with the
+  /// sound it plays now. A side dragged by hand no longer follows the beat,
+  /// and keeps the short fade it had there.
+  RowEdit trimEdit(PlacedClip p, Duration to, ClipField edge) {
+    if (p.fit == ClipFit.stretch) return _stretchEdit(p, to, edge);
+    if (p.kind == null) {
+      return sourceEdit(
+        p,
+        to - (edge == ClipField.cutIn ? p.start : p.start + p.played),
+        edge,
+      );
+    }
+    final clip = _held(p);
+    final from = clip.fromIn(p.sound);
+    if (edge == ClipField.cutIn) {
+      final last = from + _inSource(p, p.played) - _shortest;
+      final cut = from + _inSource(p, to - p.start);
+      final at = cut.isNegative
+          ? Duration.zero
+          : cut > last
+          ? last
+          : cut;
+      return _fieldsEdit(
+        trimmedStart(p, clip.copyWith(cutIn: () => _rounded(at))),
+        {ClipField.cutIn, ClipField.offset, ClipField.sound},
+      );
+    }
+    final cut = from + _inSource(p, to - p.start);
+    final at = cut < from + _shortest
+        ? from + _shortest
+        : cut > p.sound.length
+        ? p.sound.length
+        : cut;
+    return _fieldsEdit(
+      clip.copyWith(
+        cutOut: () => _rounded(at),
+        fit: () => null,
+        fadeOut: _rounded(p.fadeOut),
+      ),
+      {ClipField.cutOut, ClipField.fit, ClipField.fadeOut, ClipField.sound},
+    );
+  }
+
+  /// The shortest an automatic sound is trimmed to.
+  static final _shortest = 20.ms;
+
+  static Duration _inSource(PlacedClip p, Duration time) =>
+      (time.inMicroseconds * p.speed).round().microseconds;
+
+  /// The clip of [p] with its sound its own, also when the library picked it.
+  StudioClip _held(PlacedClip p) => p.clip.sound is AutoSound
+      ? p.clip.copyWith(sound: PinnedSound(p.sound.hash))
+      : p.clip;
+
+  RowEdit _stretchEdit(PlacedClip p, Duration to, ClipField edge) {
+    final clip = _held(p);
+    final window = clip.toIn(p.sound) - clip.fromIn(p.sound);
+    final lead = _inSource(p, p.lead);
+    Duration bounded(Duration length) {
+      final (:slowest, :fastest) = PlacedClip.stretches;
+      final least = window * (1 / fastest);
+      final most = window * (1 / slowest);
+      return _rounded(
+        length < least
+            ? least
+            : length > most
+            ? most
+            : length,
+      );
+    }
+
+    if (edge == ClipField.cutOut) {
+      final heard = window - lead;
+      final length = heard > Duration.zero && to > p.lands
+          ? window * ((to - p.lands).inMicroseconds / heard.inMicroseconds)
+          : _shortest;
+      return _fieldsEdit(clip.copyWith(length: () => bounded(length)), {
+        ClipField.length,
+        ClipField.sound,
+      });
+    }
+    final end = p.start + p.played;
+    final length = bounded(end - to);
+    final share = length.inMicroseconds / max(1, window.inMicroseconds);
+    return _fieldsEdit(
+      clip.copyWith(
+        length: () => length,
+        offset: _rounded(end - length + lead * share - p.at),
+      ),
+      {ClipField.length, ClipField.offset, ClipField.sound},
+    );
+  }
+
+  /// Fits [p] to the beat it plays with as [fit] says, undoing a cut or a
+  /// length made by hand: cut off or stretched to end with it, or whole. A
+  /// sound that plays with no beat is stretched from the length it has.
+  void setFit(PlacedClip p, ClipFit fit) {
+    final byItself = p.kind?.ending == SoundEnding.beat
+        ? ClipFit.cut
+        : ClipFit.whole;
+    final stretches = fit == ClipFit.stretch;
+    final clip = (stretches ? _held(p) : p.clip).copyWith(
+      fit: () => fit == byItself ? null : fit,
+      length: () => stretches && p.beatEnd == null ? _rounded(p.played) : null,
+      cutOut: stretches ? null : () => null,
+    );
+    setClip(clip);
+  }
+
+  /// Sets how long [p] plays from its start to [length], by a cut or a
+  /// stretch as it is fitted now.
+  void setPlayed(PlacedClip p, Duration length) {
+    preview(trimEdit(p, p.start + length, ClipField.cutOut));
+    commitPreview();
+  }
+
   /// Trimming preserves sync. Slipping moves both source boundaries together.
   RowEdit sourceEdit(PlacedClip p, Duration delta, ClipField? edge) {
     final clip = p.clip;
@@ -717,10 +835,12 @@ class StudioController extends ChangeNotifier {
     _ => null,
   };
 
-  /// The selected clip, or null.
+  /// The selected clip, also an automatic sound the file holds no row of, or
+  /// null.
   StudioClip? get selectedClip => switch (_selected) {
     SelectedClip(:final id) =>
-      _layer.clips.where((clip) => clip.id == id).firstOrNull,
+      _layer.clips.where((clip) => clip.id == id).firstOrNull ??
+          placement?.clip,
     _ => null,
   };
 
@@ -1369,7 +1489,7 @@ class StudioController extends ChangeNotifier {
     }
     final StudioChange change;
     try {
-      change = _layer.pinning(key, kind.name, sound);
+      change = _layer.pinning(key, sound);
     } on FormatException catch (error) {
       _error = error.message;
       _notify();
@@ -1379,20 +1499,58 @@ class StudioController extends ChangeNotifier {
     _edit(change);
   }
 
-  /// Adds [sound], one of the folder's library, to the sounds the kind
-  /// [kind] picks from, in every talk of the folder.
-  Future<void> addToKind(String kind, StudioSound sound) async {
+  /// Has the pick at [key] play [sound], also one the folder's library does
+  /// not hold yet, which it then does. With [everywhere] the kind of the
+  /// pick picks from it too from then on, in every talk of the folder.
+  Future<void> useSound(
+    String key,
+    StudioSound sound, {
+    bool everywhere = false,
+  }) async {
+    final kind = everywhere ? _timeline.kinds[key]?.name : null;
+    final shared = _layer.library.sounds.containsKey(sound.hash);
+    if (!shared || kind != null) {
+      final folder = shared
+          ? session.file.folders.library
+          : session.file.folders.talk;
+      final added = await _share(sound, "$folder/${sound.file}", group: kind);
+      if (!added) return;
+    }
+    pin(key, sound);
+  }
+
+  /// Reads the audio file at [path] into the folder's library and gives its
+  /// sound, or null, with [error], when that did not work.
+  Future<StudioSound?> shareFile(String path) async {
+    final read = session.readAudio;
+    if (read == null) return null;
+    final StudioSound sound;
     try {
-      await session.file.addToLibrary(
-        sound,
-        "${session.file.folders.library}/${sound.file}",
-        group: kind,
-      );
+      sound = await read(path);
+    } on Object catch (error) {
+      debugPrint("studio: cannot read $path: $error");
+      if (_closed) return null;
+      final name = path.split(RegExp(r"[/\\]")).last;
+      _error = "Cannot read $name. Choose an audio file.";
+      _notify();
+      return null;
+    }
+    if (_layer.library.sounds[sound.hash] case final known?) return known;
+    return await _share(sound, path) ? sound : null;
+  }
+
+  Future<bool> _share(StudioSound sound, String path, {String? group}) async {
+    try {
+      await session.file.addToLibrary(sound, path, group: group);
     } on StateError catch (error) {
-      if (_closed) return;
+      if (_closed) return false;
       _error = error.message;
       _notify();
+      return false;
     }
+    if (_closed) return false;
+    _show();
+    return true;
   }
 
   /// Has the pick at [key] stay silent, or play again
@@ -1563,5 +1721,6 @@ class StudioTarget {
   final bool stage;
 }
 
-/// The short name of a stage or beat in the editor.
-String studioName(String key) => key.split("/").last.replaceAll("_", " ");
+/// The short name of a stage, a beat or a mark of one in the editor.
+String studioName(String key) =>
+    key.split("/").last.replaceAll("_", " ").replaceAll("@", ", ");

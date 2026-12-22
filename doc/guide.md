@@ -246,6 +246,8 @@ reaches is a stage.
 | F5 or Shift + F5 | Enter fullscreen |
 | Escape | Put the laser or pen away, or leave fullscreen |
 | T | Show or hide the timer |
+| A | Sound of the talk on or off, in the launcher on a desktop ([Sound while presenting](#sound-while-presenting)) |
+| E, U, V | Effects, music or voice on or off, while the sound is on |
 | P | Presenter view in its own window: the script of the slide, this step and the next, the clocks and every slide (desktop) |
 | M | Light, dark or system slides (with `run()` or the launcher) |
 | A slide number, then Enter | Go to that slide (numbers start at 1) |
@@ -624,7 +626,9 @@ fails when the two disagree by more than a frame. Music plays on: a music clip, 
 stage or a beat, starts once, the first time its key starts (never again
 on a later loop round),
 and plays across stages until it ends or the next music clip starts, where
-it fades out over 300 ms (`ClipTrack.handover`). The film mixes every clip
+it fades out over its `handover`, 300 ms unless you set it. With `loop=yes` it
+plays again from its start until then, and `until=<key>` stops it at a stage,
+a beat or a mark. The film mixes every clip
 into its audio with ffmpeg, voices, sounds and music, each on the sample of
 its start, cut, at its gain, with its fades. The audio lasts as long as the film; a clip that starts before the
 film or runs past its end is cut there, and the report says so, as it names
@@ -665,8 +669,12 @@ past the sound's end and a gain that is not a finite number are refused.
 its start and back at its end, in a straight line. A clip shorter than its
 fades fades in first and out over what is left. Music that a later piece
 takes over fades out from as loud as it is at that moment.
+`fit` says how long a sound lasts (`ClipFit`): `cut` stops it with its beat,
+with a short fade, `stretch` plays it slower or faster so it lasts as long as
+its beat or its `length`, and `whole` lets it ring out.
 `clip set` takes a clip id, then its `key`, `track`, `sound`, `offset`,
-`gain`, `in`, `out`, `fadein` or `fadeout`, then the next clip; a clip that leaves the voice
+`gain`, `in`, `out`, `fadein`, `fadeout`, `fit`, `length`, `loop`, `until` or
+`handover`, then the next clip; a clip that leaves the voice
 track takes an id made of its sound's name, and one that comes to it may
 not take a stage that has a voice. `clip put` writes a whole clip, as a
 merge conflict prints it, of a sound the talk holds; `clip rm` removes
@@ -756,8 +764,15 @@ and swapping it needs no new offset. A kind that goes along with something,
 such as a line that draws or a queue that fills, starts with it instead:
 
 ```dart
-static const draw = SoundKind("draw", landing: SoundLanding.start);
+static const draw = SoundKind(
+  "draw",
+  landing: SoundLanding.start,
+  ending: SoundEnding.beat,
+);
 ```
+
+With `ending: SoundEnding.beat` such a sound also stops where the beat does, so
+a stroke is heard for as long as the line draws.
 
 An offset moves the moment a pick lands on, and the timeline draws a line in
 the clip there; `landsMs` in the JSON of a timeline is that moment and
@@ -768,8 +783,8 @@ measures it.
 
 Each sound of `sounds:` is a clip the code declares on the `pick` track,
 keyed by the cue it plays at: the beat's key for its start, a mark's key,
-or the end's (`Launch/intro/land@end`); one kind to a moment. Presenting
-live plays nothing; the film and the launcher's studio play the pick. The library is `sounds/library.db`
+or the end's (`Launch/intro/land@end`); one kind to a moment. The film, the
+launcher's studio and a talk presented with its sound on play the pick. The library is `sounds/library.db`
 at the root of the talks folder, a studio file of its own (the same row
 merge in git), its audio in `sounds/audio/<sha256>.<format>` in Git LFS,
 and `sounds/CREDITS.md` written from it on every change. Every sound keeps
@@ -815,28 +830,58 @@ sound, whose sound is `auto` or the hash of a library sound it pins. A pin
 names the library's sound and copies nothing into the talk; `presentor
 sounds prune` keeps every sound a talk pins, and `sounds/CREDITS.md` lists
 every sound of the library, so every sound a film plays is credited.
-`presentor studio pin <talk> <key> <sound>` pins the pick at a key to a
-sound of its kind's group, by name or hash, and `presentor studio unpin
+`presentor studio pin <talk> <key> <sound>` pins the pick at a key to any
+sound of the library, by name or hash, and `presentor studio unpin
 <talk> <key>` leaves it to the library again. A pin or unpin of one round
 of a loop whose pick a row of the loop's key sets (a key without
 `#round`) gives that round a row of its own, with that row's offset, gain,
 cut and mute, so only the round's sound changes. A pin is refused when the
 pick's cut would keep nothing of the sound, and so is a cut of a pinned
 pick past its library sound's end. `check` names a pick row no sound of a
-beat hits, a pin of a sound the library lacks, a pin of a sound of another
-kind's group (the code changed the beat's kind), and a pick whose cut keeps
-nothing of its sound; each plays nothing or the wrong kind. `presentor
+beat hits, a pin of a sound the library lacks, and a pick whose cut keeps
+nothing of its sound; each plays nothing. `presentor
 sounds prune` refuses while a talk's studio file holds a merge conflict of
 its clips or a row it cannot read, since either may pin a sound.
 `clip set` gives a pick an offset, a gain, fades or a cut (`in`, `out`,
 checked against its library sound), and every clip, a pick too, can be
 `muted=yes`. In the launcher's studio a pick shows
-on the sounds track named by its kind. Its menu (a secondary click, or the
-dots in the inspector) swaps it for another sound of the group, goes back
-to the automatic pick, silences only this moment, or adds a sound of the
-library to the kind, which then picks from it everywhere. A moment whose
-kind has no sound yet, or that is muted, shows as a dashed block with the
-name of the kind (`StudioTimeline.silentHits`); click it for the same menu.
+on the sounds track named by its kind. Double click it, or press Change sound
+in the inspector, to choose another: the panel beside the slide lists the
+kind's own sounds first, then those of the talk, of the other kinds and of
+Freesound, and takes an audio file. Each plays as you select it, with the
+slide when Listen with the slide is on. Use here gives this moment the sound
+and no other; Also add to every one of the kind has the library pick from it
+everywhere. Automatic leaves the moment to the library again and No sound
+here silences it. A moment whose kind has no sound yet, or that is muted,
+shows as a dashed block with the name of the kind
+(`StudioTimeline.silentHits`); click it for the same panel.
+
+#### Sound while presenting
+
+A talk presented in the launcher on a desktop is silent until you turn its
+sound on, with A or the speaker in the dock. Effects (E), music (U) and voice
+(V) then have a switch each; the voice starts off, since you speak. The choice
+is kept per talk on this computer (`LiveSoundSetting`).
+
+Only what is linked to a stage, a beat or a mark plays, and the automatic
+sounds of the beats. A clip at a fixed time of the film has no moment in a talk
+you pace yourself, so it stays silent, as does one that follows such a clip. A
+switch whose part has nothing linked is dim. Link a clip by dragging it onto
+the timeline's stages, beats or marks.
+
+- **Effects** land on their moment as in the film. When pressing next leaves
+  no time for the run up of a whoosh, it starts part way in.
+- **Going back or jumping** plays no effect again. Pressing next while a stage
+  still moves ends its movement, and drops the effects it had still to play.
+- **Music** is the piece that belongs to where the talk is, also after a jump.
+  It plays on through the stages and fades over to the next piece. Turn on Loop
+  for a piece that should last as long as you talk, set where it stops with
+  Until, and how long the change takes with Fade over.
+- **Voice** stops when you go on to the next stage.
+
+An app of your own can play the sound too: put a `LiveSoundScope` with a
+`LiveSound` around the deck, and the keys and the dock use it. A built app of
+one talk carries no audio, so it is silent.
 
 #### Studio mode
 
@@ -991,7 +1036,13 @@ Double click that line to put the height back.
 
 Select a sound or music clip and drag the white dot at either top corner
 inwards to fade it in or out. Drag the dot back to take the fade away, or type
-the seconds in the inspector. The wave takes the shape of the fade. A split
+the seconds in the inspector. The wave takes the shape of the fade.
+
+Drag the bracket outside either edge of a sound to change how long it plays,
+also of an automatic one. A line below it shows the length of its beat, which
+the bracket catches. Length in the inspector says how: Cut ends the sound
+there, Stretch plays it slower or faster to fill the time, and Whole lets it
+ring out. The fades stay with the edges. A split
 keeps the fade in on the first piece and the fade out on the last.
 
 Drag a clip up or down to change tracks. Moving a stage take to another

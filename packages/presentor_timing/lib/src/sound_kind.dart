@@ -33,6 +33,17 @@ enum SoundLanding {
   start,
 }
 
+/// When a sound of a [SoundKind] is over.
+enum SoundEnding {
+  /// At its own end, so it may ring on after its beat.
+  own,
+
+  /// With its beat at the latest: a sound that is something happening, such
+  /// as the pencil of a line that draws itself, which must not go on once
+  /// the line is there. A longer sound is cut there with a short fade.
+  beat,
+}
+
 /// A [SoundKind] a beat hits, and the cue it hits it on: the beat's own
 /// start, one of its marks ([mark]) or its end ([end]), each a cue of its
 /// own key ([keyIn]). A kind on its own hits the start; [SoundKind.at] and
@@ -69,12 +80,14 @@ abstract interface class SoundHit {
 @immutable
 class SoundKind implements SoundHit {
   /// The kind [name], of [importance], whose sounds land on their cue by
-  /// their hit or their start ([landing]). Its name is one word of letters,
-  /// digits, `_` and `-` ([check]).
+  /// their hit or their start ([landing]) and end by themselves or with
+  /// their beat ([ending]). Its name is one word of letters, digits, `_`
+  /// and `-` ([check]).
   const SoundKind(
     this.name, {
     this.importance = SoundImportance.normal,
     this.landing = SoundLanding.hit,
+    this.ending = SoundEnding.own,
   });
 
   /// The name of the kind, and of its group in the library, such as
@@ -86,6 +99,9 @@ class SoundKind implements SoundHit {
 
   /// Which moment of its sounds falls on the moment it is cued for.
   final SoundLanding landing;
+
+  /// When its sounds are over.
+  final SoundEnding ending;
 
   @override
   SoundKind get kind => this;

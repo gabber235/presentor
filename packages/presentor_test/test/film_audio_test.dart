@@ -871,7 +871,7 @@ void main() {
     final handover = (next["startMs"]! as int).ms;
     expect(
       (first["fadeAtMs"], first["playsMs"]),
-      (handover.inMilliseconds, (handover + ClipTrack.handover).inMilliseconds),
+      (handover.inMilliseconds, (handover + 300.ms).inMilliseconds),
       reason: "the bed should play across the stage and fade out at the theme",
     );
     expect(
@@ -882,7 +882,7 @@ void main() {
 
     final mp4 = File("${talk.path}/music.mp4");
     final end = ((report["seconds"]! as num) * 1000).ms;
-    final faded = handover + ClipTrack.handover + 100.ms;
+    final faded = handover + 300.ms + 100.ms;
     final bedBefore = mp4.loudnessNear(440, from: 50.ms, to: handover);
     final bedAfter = mp4.loudnessNear(440, from: faded, to: end);
     final themeBefore = mp4.loudnessNear(880, from: 50.ms, to: handover);

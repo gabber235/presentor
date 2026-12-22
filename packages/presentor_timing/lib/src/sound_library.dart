@@ -1,4 +1,5 @@
 import "dart:convert";
+import "dart:math";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
@@ -85,12 +86,33 @@ class SoundLibrary {
   /// key seeds, or the next one when that is [after], the hash the kind
   /// played last, so a kind never plays one sound twice in a row; null for
   /// a kind with no sounds.
-  StudioSound? pick(String kind, String key, {String? after}) {
-    final group = groupOf(kind);
+  ///
+  /// With [room], the time a kind that ends with its beat has
+  /// ([SoundEnding.beat]), it picks from the [closest] sounds of the group
+  /// that fill that time best, so a short line gets a short stroke and a
+  /// long one a long stroke.
+  StudioSound? pick(String kind, String key, {String? after, Duration? room}) {
+    final group = _fitting(groupOf(kind), room);
     if (group.isEmpty) return null;
     final seeded = _seed(key) % group.length;
     if (group[seeded].hash != after || group.length == 1) return group[seeded];
     return group[(seeded + 1) % group.length];
+  }
+
+  /// How many sounds of a group a pick with a time to fill chooses from.
+  static const closest = 3;
+
+  static List<StudioSound> _fitting(List<StudioSound> group, Duration? room) {
+    if (room == null || room <= Duration.zero || group.length <= closest) {
+      return group;
+    }
+    double misfit(StudioSound sound) {
+      final heard = max(1, (sound.end - sound.start).inMicroseconds);
+      final ratio = log(heard / room.inMicroseconds);
+      return ratio < 0 ? -2 * ratio : ratio;
+    }
+
+    return group.sortedBy<num>(misfit).take(closest).toList();
   }
 
   /// How many cents the close repeat of the cue of [key] shifts, seeded by
@@ -108,14 +130,6 @@ class SoundLibrary {
     for (final name in names)
       if (groupOf(name).isEmpty) name,
   }.toList()..sort();
-
-  /// Whether [sound] strays from the kind [kind]: it is in the group of
-  /// another kind and not in the group of [kind]. A sound in no group, such
-  /// as one removed from its group and kept until a prune, strays from no
-  /// kind.
-  bool strays(StudioSound sound, String kind) =>
-      !groupOf(kind).contains(sound) &&
-      groups.values.any((group) => group.contains(sound));
 
   /// The change that writes this library into an empty library file: every
   /// sound and every group row.

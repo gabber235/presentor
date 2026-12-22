@@ -407,47 +407,55 @@ extension StudioLayerDiff on StudioLayer {
   }
 }
 
-/// The pin of a pick: which sound of its kind's group a cue plays.
+/// The pin of a pick: which sound of the library a cue plays.
 extension StudioLayerPins on StudioLayer {
-  /// The change that pins the pick of [key], a hit of the kind [kind], to
-  /// [sound] of its group in the library: the pick row names the library's
-  /// sound by its hash ([PinnedSound]), and the talk takes no copy of its
-  /// row or audio. Where [sound] is null, it leaves the pick to the
-  /// library again ([AutoSound]), removing a pick row that then changes
-  /// nothing ([StudioClip.isPlain]) and that no other row would stand in
-  /// for.
+  /// The change that pins the pick of [key] to [sound], any sound of the
+  /// library, also one of no group or of another kind's: the pick row names
+  /// the library's sound by its hash ([PinnedSound]), and the talk takes no
+  /// copy of its row or audio. Another sound than the one before has another
+  /// wave, so it drops the row's cut and plays again when it was muted; how
+  /// it fits its beat ([StudioClip.fit]) stays. Where [sound] is null, it
+  /// leaves the pick to the library again ([AutoSound]), removing a pick row
+  /// that then changes nothing ([StudioClip.isPlain]) and that no other row
+  /// would stand in for.
   ///
   /// The row it starts from is the one that plays at [key]
   /// ([PickRows.pickRowOf]): where only a row that covers it does, such as
   /// the row of a loop's beat for one of its rounds, the round gets a row
-  /// of its own with that row's offset, gain, cut and mute, so pinning or
+  /// of its own with that row's offset, gain and fades, so pinning or
   /// unpinning one round changes only its sound.
   ///
-  /// Throws a [FormatException] when [sound] is not in the group of
-  /// [kind], or when the pick's cut keeps nothing of it
-  /// ([StudioClip.cutProblemIn]).
-  StudioChange pinning(String key, String kind, StudioSound? sound) {
+  /// Throws a [FormatException] when [sound] is not in the library.
+  StudioChange pinning(String key, StudioSound? sound) {
     final row = clips.pickRowOf(key);
     if (sound == null) {
       if (row == null || row.sound is AutoSound) return StudioChange.nothing;
       final unpinned = row.withValues({
         ClipField.key: key,
+        ..._uncut,
       }, sound: const AutoSound());
       final removes = unpinned.isPlain && clips.coveringPickRowOf(key) == null;
       return StudioChange([RowEdit.clip(key, removes ? null : unpinned)]);
     }
-    if (!library.groupOf(kind).contains(sound)) {
-      throw FormatException("${sound.name} is no sound of the $kind group");
+    if (!library.sounds.containsKey(sound.hash)) {
+      throw FormatException("${sound.name} is no sound of the library");
     }
     final pin = PinnedSound(sound.hash);
-    final pinned =
-        row?.withValues({ClipField.key: key}, sound: pin) ??
-        StudioClip(track: ClipTrack.pick, key: key, sound: pin);
-    if (pinned.cutProblemIn(sound) case final problem?) {
-      throw FormatException(problem);
-    }
+    final pinned = switch (row) {
+      null => StudioClip(track: ClipTrack.pick, key: key, sound: pin),
+      final row => row.withValues({
+        ClipField.key: key,
+        if (row.sound != pin) ..._uncut,
+        ClipField.muted: false,
+      }, sound: pin),
+    };
     return StudioChange([RowEdit.clip(key, pinned)]);
   }
+
+  static const _uncut = <ClipField, Object?>{
+    ClipField.cutIn: null,
+    ClipField.cutOut: null,
+  };
 
   /// The change that has the pick of the cue of [key] stay silent, or play
   /// again: a row of its own, so a mute of one round of a loop leaves the

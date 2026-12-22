@@ -187,7 +187,8 @@ For people and agents
 Clips and sounds
   clip add <talk> <key> <file> [track=voice|narration|sound|music] [id=..]
            [offset=..] [gain=..] [in=..] [out=..]
-           [fadein=..] [fadeout=..]
+           [fadein=..] [fadeout=..] [fit=cut|stretch|whole]
+           [length=..] [loop=yes] [until=<key>] [handover=..]
                                 copies the audio into the talk's audio
                                 folder, named by its sha256, measures it as
                                 a sound (its length, and where it sounds)
@@ -205,11 +206,17 @@ Clips and sounds
                                 track plays it, never past its end). offset
                                 moves it from its key (-40ms, 0.2s), gain in
                                 dB (-6dB), fadein and fadeout how long it
-                                fades from and to silence (1.5s)
+                                fades from and to silence (1.5s). fit says
+                                whether it stops with its beat (cut), lasts
+                                as long as its length or beat (stretch) or
+                                plays whole. Music can loop, stop at a key
+                                (until) and takes its handover to fade over
+                                to the next piece (default 300ms)
   clip set <talk> <id> <field>=<value> [<field>=<value>]... [<id> ...]
                                 changes clips: key, track, sound (a sound of
                                 the talk, by hash or name), offset, gain,
-                                in, out, fadein, fadeout;
+                                in, out, fadein, fadeout, fit, length, loop,
+                                until, handover;
                                 all are written at once or none. A voice's
                                 id is its stage
   clip put <talk> <id> track=.. key=.. [sound=..] [<field>=<value>]...
@@ -221,9 +228,9 @@ Clips and sounds
                                 left on them (also of a clip already gone);
                                 their sounds and audio stay
   pin <talk> <key> <sound>      pins the pick of the sound a beat hits at
-                                key (its start, a mark or its end) to a
-                                sound of its kind's group in the folder's
-                                library (presentor sounds), by name or hash:
+                                key (its start, a mark or its end) to any
+                                sound of the folder's library (presentor
+                                sounds), by name or hash:
                                 studio.db keeps a pick row keyed by key that
                                 names the library's sound, with no copy of
                                 its audio. clip set changes its offset,
@@ -466,7 +473,6 @@ class _StudioCommand {
     final silent = (json["unreachedClips"]! as List).cast<Map>();
     final quiet = [...?(json["silentKinds"] as List?)?.cast<String>()];
     final lostPins = [...?(json["unknownPins"] as List?)?.cast<Map>()];
-    final strays = [...?(json["strayPins"] as List?)?.cast<Map>()];
     final empty = [...?(json["emptyPicks"] as List?)?.cast<Map>()];
     if (unplayed.isNotEmpty) {
       stdout
@@ -486,7 +492,6 @@ class _StudioCommand {
         silent.isEmpty &&
         quiet.isEmpty &&
         lostPins.isEmpty &&
-        strays.isEmpty &&
         empty.isEmpty &&
         broken.isEmpty &&
         gone.isEmpty) {
@@ -569,23 +574,6 @@ class _StudioCommand {
         ..writeln(
           "Pin another sound with presentor studio pin $id <key> <sound>, or "
           "free them with presentor studio unpin $id <key>.",
-        );
-    }
-    if (strays.isNotEmpty) {
-      stderr
-        ..writeln(
-          "These picks of $id pin a sound of another kind than the one "
-          "their beat now hits, so they play the wrong kind:",
-        )
-        ..writeln(
-          [
-            for (final pin in strays)
-              "  ${pin["key"]}: ${pin["sound"]}, not of ${pin["kind"]}",
-          ].join("\n"),
-        )
-        ..writeln(
-          "Pin a sound of the kind with presentor studio pin $id <key> "
-          "<sound>, or free them with presentor studio unpin $id <key>.",
         );
     }
     if (empty.isNotEmpty) {
@@ -719,6 +707,15 @@ extension on _StudioCommand {
       ", fades in over ${clip.fadeIn.inMilliseconds}ms",
     if (clip.fadeOut > Duration.zero)
       ", fades out over ${clip.fadeOut.inMilliseconds}ms",
+    for (final field in [
+      ClipField.fit,
+      ClipField.length,
+      ClipField.loop,
+      ClipField.until,
+      ClipField.handover,
+    ])
+      if (clip.values[field] != field.fallback)
+        ", ${field.word} ${clip.show(field)}",
   ].join();
 
   Future<StudioKeys?> _keys(String id) async {
@@ -794,7 +791,8 @@ extension on _StudioCommand {
   }
 
   /// Pins the pick of the sound a beat hits at [key] to the library's sound
-  /// [named] of its kind's group, or unpins it where [named] is null
+  /// [named], one of its kind's group before any other, or unpins it where
+  /// [named] is null
   /// ([StudioLayerPins.pinning]). The pin names the library's sound; no
   /// audio is copied into the talk.
   Future<void> pin(String id, String key, String? named) async {
@@ -813,25 +811,32 @@ extension on _StudioCommand {
       return;
     }
     final group = library.groupOf(kind);
-    final sound = named == null
-        ? null
-        : group
-              .where((sound) => sound.name == named || sound.hash == named)
-              .firstOrNull;
-    if (named != null && sound == null) {
+    List<StudioSound> called(Iterable<StudioSound> sounds) => [
+      for (final sound in sounds)
+        if (sound.name == named || sound.hash == named) sound,
+    ];
+    final found = switch (called(group)) {
+      [] => called(library.sounds.values),
+      final grouped => [grouped.first],
+    };
+    if (named != null && found.length != 1) {
       refuseChange(
         FormatException(
-          "The $kind group has no sound $named; it has "
-          "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
+          found.isEmpty
+              ? "The library has no sound $named; the $kind group has "
+                    "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}"
+              : '${found.length} sounds are called "$named"; name one by its '
+                    "hash: ${found.map((sound) => sound.hash).join(", ")}",
         ),
       );
       return;
     }
+    final sound = named == null ? null : found.single;
     talk.upgradeStudio();
     _update(
       talk,
       folder: talk.package.path,
-      (held) => held.layer.withLibrary(library).pinning(key, kind, sound),
+      (held) => held.layer.withLibrary(library).pinning(key, sound),
       said: (applied) => [
         if (applied.count == 0)
           "$key plays ${sound == null ? "the library's pick" : sound.name} "
@@ -839,7 +844,7 @@ extension on _StudioCommand {
         else if (sound == null)
           "$key plays the library's pick of $kind again."
         else
-          "Pinned $key to ${sound.name} of $kind in the library.",
+          "Pinned $key to ${sound.name} of the library, for its $kind.",
       ],
     );
   }
@@ -876,7 +881,8 @@ extension on _StudioCommand {
     final moves = changes.any(
       (change) =>
           change.$2.containsKey(ClipField.key) ||
-          change.$2.containsKey(ClipField.track),
+          change.$2.containsKey(ClipField.track) ||
+          change.$2.containsKey(ClipField.until),
     );
     final keys = moves ? await _keys(id) : null;
     if (moves && keys == null) return;

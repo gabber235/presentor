@@ -54,7 +54,8 @@ enum ClipTrack {
   /// ([SoundHit.keyIn]). The beat's code declares it, its sound left to
   /// the library, which picks one of the kind's group per cue
   /// ([AutoSound]); a clip here is the presenter's change to it: a pin to
-  /// one sound of the group ([PinnedSound]), a nudge, a gain or a mute.
+  /// one sound of the library ([PinnedSound]), a nudge, a gain, a cut or a
+  /// mute.
   pick(
     kinds: {StudioKind.beat, StudioKind.mark},
     onePerKey: true,
@@ -65,7 +66,8 @@ enum ClipTrack {
 
   /// A piece of music, tied to a stage, a beat or a mark: it starts once,
   /// the first time its key starts, and plays on across stages until it
-  /// ends or the next piece takes over ([handover]).
+  /// ends, or fades out where it is told to stop ([StudioClip.until]) or
+  /// the next piece takes over ([StudioClip.handover]).
   music(
     kinds: {StudioKind.stage, StudioKind.beat, StudioKind.mark},
     onePerKey: false,
@@ -84,10 +86,6 @@ enum ClipTrack {
 
   /// The track a clip plays on when none is named.
   static const added = voice;
-
-  /// How long a clip that plays on fades out once the next clip of its
-  /// track starts ([playsOn]).
-  static const handover = Duration(milliseconds: 300);
 
   /// The kinds of key a clip on this track may play with.
   final Set<StudioKind> kinds;
@@ -109,7 +107,7 @@ enum ClipTrack {
   /// Whether a clip on this track starts once, at the first cue its key
   /// covers, never again for a later round, and plays on across stages
   /// until it ends or the next clip on its track starts, fading out over
-  /// [handover] then ([placeClips]).
+  /// its [StudioClip.handover] then ([placeClips]).
   final bool playsOn;
 
   /// Whether a clip on this track plays at a level of its own
@@ -188,6 +186,29 @@ enum ClipTrack {
   /// What a clip on this track plays with, as people read it, such as
   /// `stage or beat`.
   String get keysWord => [for (final kind in kinds) kind.name].join(" or ");
+}
+
+/// How long a clip lasts beside the beat it plays with ([StudioClip.fit]).
+enum ClipFit {
+  /// As long as what it plays of its sound, also past its beat.
+  whole,
+
+  /// Until its beat ends at the latest, cut off there with a short fade.
+  cut,
+
+  /// Exactly until its beat ends, or for a length of its own
+  /// ([StudioClip.length]): played slower or faster at its own pitch.
+  stretch;
+
+  /// The fit called [name].
+  ///
+  /// Throws a [FormatException] naming the fits otherwise.
+  static ClipFit parse(String name) =>
+      values.where((fit) => fit.name == name).firstOrNull ??
+      (throw FormatException(
+        '"$name" is no fit; the fits are '
+        "${values.map((fit) => fit.name).join(", ")}",
+      ));
 }
 
 const _equality = MapEquality<Object, Object?>();
@@ -539,6 +560,11 @@ class StudioClip {
     Duration? cutOut,
     Duration fadeIn = Duration.zero,
     Duration fadeOut = Duration.zero,
+    ClipFit? fit,
+    Duration? length,
+    bool loop = false,
+    String? until,
+    Duration? handover,
     bool muted = false,
   }) : this.of({
          ClipField.id: id,
@@ -550,6 +576,11 @@ class StudioClip {
          ClipField.cutOut: cutOut,
          ClipField.fadeIn: fadeIn,
          ClipField.fadeOut: fadeOut,
+         ClipField.fit: fit?.name,
+         ClipField.length: length,
+         ClipField.loop: loop,
+         ClipField.until: until,
+         ClipField.handover: handover,
          ClipField.muted: muted,
        }, sound);
 
@@ -614,6 +645,20 @@ class StudioClip {
     }
     if (fadeIn.isNegative || fadeOut.isNegative) {
       throw FormatException("The clip $id fades for less than no time");
+    }
+    if (values[ClipField.fit] case final String fit) ClipFit.parse(fit);
+    if (length case final length? when length <= Duration.zero) {
+      throw FormatException("The clip $id is stretched to no time at all");
+    }
+    if (!track.playsOn && (loop || until != null)) {
+      throw FormatException(
+        "The clip $id is no music: only music loops or plays until a key",
+      );
+    }
+    if (until case final until? when !ScriptKey.isKey(until)) {
+      throw FormatException(
+        '"$until" is no key to stop at, such as Launch/liftoff',
+      );
     }
     if (sound case TalkSound(:final sound)) {
       if (cutProblemIn(sound) case final problem?) {
@@ -729,6 +774,30 @@ class StudioClip {
   /// How long it takes from its own volume to silence, up to its end.
   Duration get fadeOut => values[ClipField.fadeOut]! as Duration;
 
+  /// How it fits its beat, or null to leave that to the kind it is a pick of
+  /// ([SoundKind.ending]): the presenter's choice wins over the kind, and so
+  /// does a [cutOut], which says where it stops.
+  ClipFit? get fit => switch (values[ClipField.fit]) {
+    final String fit => ClipFit.parse(fit),
+    _ => null,
+  };
+
+  /// How long it lasts when it is stretched ([ClipFit.stretch]), or null to
+  /// last until its beat ends.
+  Duration? get length => values[ClipField.length] as Duration?;
+
+  /// Whether a piece of music starts over each time it reached its end,
+  /// until something stops it. Off by default.
+  bool get loop => values[ClipField.loop]! as bool;
+
+  /// The key whose start stops a piece of music, or null to let it play
+  /// until it ends or the next piece starts.
+  String? get until => values[ClipField.until] as String?;
+
+  /// How long a piece of music takes to fade out where the next piece takes
+  /// over or its [until] stops it.
+  Duration get handover => values[ClipField.handover]! as Duration;
+
   /// Whether it is muted: it is kept, and plays nothing.
   bool get muted => values[ClipField.muted]! as bool;
 
@@ -810,7 +879,7 @@ class StudioClip {
   }
 
   /// Whether it changes nothing of what its track would play without it:
-  /// a pick with no pin, nudge, gain, cut, fade or mute.
+  /// a pick with no pin, nudge, gain, cut, fade, fit or mute.
   bool get isPlain =>
       sound is AutoSound &&
       offset == Duration.zero &&
@@ -819,6 +888,8 @@ class StudioClip {
       cutOut == null &&
       fadeIn == Duration.zero &&
       fadeOut == Duration.zero &&
+      fit == null &&
+      length == null &&
       !muted;
 
   /// This clip with [field] read from [text], as people write it ([show]);
@@ -854,6 +925,11 @@ class StudioClip {
     Duration? Function()? cutOut,
     Duration? fadeIn,
     Duration? fadeOut,
+    ClipFit? Function()? fit,
+    Duration? Function()? length,
+    bool? loop,
+    String? Function()? until,
+    Duration? handover,
     bool? muted,
   }) => withValues({
     ClipField.id: ?id,
@@ -865,6 +941,11 @@ class StudioClip {
     if (cutOut != null) ClipField.cutOut: cutOut(),
     ClipField.fadeIn: ?fadeIn,
     ClipField.fadeOut: ?fadeOut,
+    if (fit != null) ClipField.fit: fit()?.name,
+    if (length != null) ClipField.length: length(),
+    ClipField.loop: ?loop,
+    if (until != null) ClipField.until: until(),
+    ClipField.handover: ?handover,
     ClipField.muted: ?muted,
   }, sound: sound);
 
@@ -1040,9 +1121,9 @@ class AudioFolders {
   /// folder.
   final String library;
 
-  /// The folder of the talk's pitch shifts, below its folder: each a
-  /// rendering of a sound shifted by some cents, made once, kept out of git
-  /// with the rest of `build`.
+  /// The folder of the talk's pitch shifts and stretches, below its folder:
+  /// each a rendering of a sound shifted by some cents and stretched by some
+  /// factor, made once, kept out of git with the rest of `build`.
   static const pitched = "build/pitched";
 
   /// The path of the audio [placed] is made from: its sound's file in the
@@ -1051,12 +1132,15 @@ class AudioFolders {
       "${placed.clip.sound is TalkSound ? talk : library}/"
       "${placed.sound.file}";
 
-  /// The path of the audio [placed] plays: its [sourceOf], or for a pick
-  /// shifted by some cents the rendering of that shift in [pitched], by the
-  /// sound's hash and the cents, which plays at its own speed.
-  String pathOf(PlacedClip placed) => placed.cents == 0
-      ? sourceOf(placed)
-      : "$talk/$pitched/${placed.sound.hash}_${placed.cents}.wav";
+  /// The path of the audio [placed] plays: its [sourceOf], or for a clip
+  /// shifted by some cents or stretched the rendering of that in [pitched],
+  /// by the sound's hash, the cents and the stretch, which plays at its own
+  /// speed.
+  String pathOf(PlacedClip placed) => placed.rendered
+      ? "$talk/$pitched/${placed.sound.hash}_${placed.cents}"
+            "${placed.stretch == 1 ? "" : "_${(placed.stretch * 1000).round()}"}"
+            ".wav"
+      : sourceOf(placed);
 }
 
 /// A straight change of a clip's volume, the one way the studio's playback,
@@ -1133,9 +1217,10 @@ class ClipFade {
 @immutable
 class PlacedClip {
   /// Places [clip], playing [sound], for the cue of [key] at [at], playing
-  /// on until [until] when a later clip of its track takes over then. It
-  /// plays [level] decibels over its own gain, and a pick of [kind] [cents]
-  /// off its pitch.
+  /// on until [until] when a later clip of its track takes over then or it
+  /// is to stop there. It plays [level] decibels over its own gain, and a
+  /// pick of [kind] [cents] off its pitch. The beat it plays with ends at
+  /// [beatEnd], and the play at [playEnd].
   PlacedClip(
     this.clip,
     this.sound,
@@ -1145,9 +1230,11 @@ class PlacedClip {
     this.kind,
     this.level = 0,
     this.cents = 0,
+    this.beatEnd,
+    this.playEnd,
     Duration? rootAt,
   }) : rootAt = rootAt ?? at,
-       start = at + clip.offset - _leadOf(clip, sound, kind, _speedOf(cents));
+       stretch = _stretchOf(clip, sound, kind, at, beatEnd, cents);
 
   /// The original presentation cue, used when exporting a selection.
   final Duration rootAt;
@@ -1175,33 +1262,108 @@ class PlacedClip {
   /// How loud it plays, in decibels: its clip's gain and its [level].
   double get gain => clip.gain + level;
 
-  /// How much faster than recorded its shift plays for its [cents], such
-  /// as 1.0174 for 30 cents up: the file it plays ([AudioFolders.pathOf])
-  /// is rendered that much shorter.
-  double get speed => _speedOf(cents);
+  /// When the beat it plays with ends, or null for a clip that plays with
+  /// none, or with the end of one.
+  final Duration? beatEnd;
 
-  static double _speedOf(int cents) => pow(2, cents / 1200).toDouble();
+  /// When the play ends, which is how far a loop plays, or null where that
+  /// is not known: a loop then plays once.
+  final Duration? playEnd;
 
-  static Duration _leadOf(
+  /// How much faster than recorded it plays at its own pitch, in steps of a
+  /// thousandth: 1 unless its clip is stretched ([ClipFit.stretch]), and
+  /// 0.5 for a sound that lasts twice as long.
+  final double stretch;
+
+  /// The slowest and the fastest a sound is stretched; beyond that it no
+  /// longer sounds like itself.
+  static const stretches = (slowest: 0.25, fastest: 4.0);
+
+  static double _stretchOf(
     StudioClip clip,
     StudioSound sound,
     SoundKind? kind,
-    double speed,
+    Duration at,
+    Duration? beatEnd,
+    int cents,
   ) {
-    if (kind == null) return Duration.zero;
-    final lead = clip.leadIn(sound, kind.landing);
-    return speed == 1 ? lead : (lead.inMicroseconds / speed).microseconds;
+    if (clip.fit != ClipFit.stretch) return 1;
+    final window = clip.toIn(sound) - clip.fromIn(sound);
+    final lead = kind == null
+        ? Duration.zero
+        : clip.leadIn(sound, kind.landing);
+    final (heard, room) = switch (clip.length) {
+      final length? => (window, length),
+      null => (window - lead, (beatEnd ?? at) - at - clip.offset),
+    };
+    if (room <= Duration.zero || heard <= Duration.zero) return 1;
+    final factor =
+        heard.inMicroseconds / room.inMicroseconds / _pitchSpeed(cents);
+    return (factor.clamp(stretches.slowest, stretches.fastest) * 1000).round() /
+        1000;
   }
 
+  /// How it fits its beat: as its clip says ([StudioClip.fit]), or by itself
+  /// cut with its beat when it is a pick of a kind that ends with it
+  /// ([SoundEnding.beat]) and no cut of its own says where it stops.
+  ClipFit get fit {
+    if (clip.fit case final fit?) return fit;
+    final ends = kind?.ending == SoundEnding.beat && clip.cutOut == null;
+    return ends ? ClipFit.cut : ClipFit.whole;
+  }
+
+  /// How much faster than recorded the file it plays
+  /// ([AudioFolders.pathOf]) runs: by its [cents], such as 1.0174 for 30
+  /// cents up, and by its [stretch].
+  double get speed => _pitchSpeed(cents) * stretch;
+
+  /// Whether it plays a rendering of its sound rather than the sound: one
+  /// shifted by its [cents] or stretched.
+  bool get rendered => cents != 0 || stretch != 1;
+
+  static double _pitchSpeed(int cents) => pow(2, cents / 1200).toDouble();
+
   /// Where in the file it plays it starts: its clip's cut in, on the clock
-  /// of its shift.
+  /// of that file.
   Duration get from => _shifted(clip.fromIn(sound));
 
-  /// How long it plays, on the clock of its shift.
-  Duration get played => _shifted(clip.toIn(sound) - clip.fromIn(sound));
+  /// How long what its clip keeps of its sound lasts, on the clock of the
+  /// file it plays: what it would play with no beat to end with, and one
+  /// round of a loop.
+  Duration get kept => _shifted(clip.toIn(sound) - clip.fromIn(sound));
+
+  /// How long it plays when no later clip takes over: all it [kept], less
+  /// what a cut at the end of its beat takes ([ClipFit.cut]), and for a loop
+  /// every round until the play ends.
+  late final Duration played = _played();
+
+  Duration _played() {
+    if (loops) return playEnd! - start;
+    return isCut ? beatEnd! - start : kept;
+  }
+
+  /// Whether it plays more than one round of its sound.
+  bool get loops =>
+      clip.loop &&
+      kept > Duration.zero &&
+      playEnd != null &&
+      playEnd! - start > kept;
+
+  /// Whether its beat ends before it would, and cuts it off.
+  bool get isCut {
+    final end = beatEnd;
+    return fit == ClipFit.cut &&
+        end != null &&
+        end > start &&
+        end - start < kept;
+  }
+
+  /// How long a sound fades that its beat cuts off, unless its clip fades it
+  /// itself: enough to hear no edge.
+  static const cutFade = Duration(milliseconds: 90);
 
   Duration _shifted(Duration time) =>
-      cents == 0 ? time : (time.inMicroseconds / speed).microseconds;
+      rendered ? (time.inMicroseconds / speed).microseconds : time;
 
   /// The key of the stage, beat or mark it plays with, with its rounds,
   /// such as `Launch/fall/bounce#2/drop`.
@@ -1211,7 +1373,7 @@ class PlacedClip {
   final Duration at;
 
   /// When the clip starts: its [lead] before it [lands].
-  final Duration start;
+  late final Duration start = lands - lead;
 
   /// The moment it is for: [at] moved by its clip's offset.
   Duration get lands => at + clip.offset;
@@ -1219,17 +1381,22 @@ class PlacedClip {
   /// How long before it [lands] it starts, on the clock of its shift: what
   /// a pick needs to hit on its moment ([StudioClip.leadIn]), and nothing
   /// for a clip that is no pick.
-  Duration get lead => lands - start;
+  Duration get lead => switch (kind) {
+    final kind? => _shifted(clip.leadIn(sound, kind.landing)),
+    null => Duration.zero,
+  };
 
-  /// When a later clip of its track starts and takes over, for a clip that
-  /// plays on ([ClipTrack.playsOn]), or null.
+  /// When a later clip of its track starts and takes over, or its
+  /// [StudioClip.until] stops it, for a clip that plays on
+  /// ([ClipTrack.playsOn]), or null.
   final Duration? until;
 
   /// The round of the innermost loop in [key] ([ScriptKey.roundOf]).
   int? get round => ScriptKey.roundOf(key);
 
-  /// When it starts to fade out, over [ClipTrack.handover], since a later
-  /// clip took over before it ended; null when it plays to its end.
+  /// When it starts to fade out, over its [StudioClip.handover], since a
+  /// later clip took over or it was stopped before it ended; null when it
+  /// plays to its end.
   Duration? get fadeAt => switch (until) {
     final until? when until < start + played => until,
     _ => null,
@@ -1241,7 +1408,7 @@ class PlacedClip {
     final whole = start + played;
     final faded = fadeAt;
     if (faded == null) return whole;
-    final out = faded + ClipTrack.handover;
+    final out = faded + clip.handover;
     return out < whole ? out : whole;
   }
 
@@ -1250,14 +1417,18 @@ class PlacedClip {
   Duration get fadeIn => clip.fadeIn < played ? clip.fadeIn : played;
 
   /// How long it fades out before its own end: its clip's fade
-  /// ([StudioClip.fadeOut]), never into its fade in.
+  /// ([StudioClip.fadeOut]), or [cutFade] where its beat cuts it off and its
+  /// clip has none; never into its fade in.
   Duration get fadeOut {
     final room = played - fadeIn;
-    return clip.fadeOut < room ? clip.fadeOut : room;
+    final fade = isCut && clip.fadeOut == Duration.zero
+        ? cutFade
+        : clip.fadeOut;
+    return fade < room ? fade : room;
   }
 
   /// Every fade it plays, in order and never over each other: its fade in,
-  /// then its fade out, or the [ClipTrack.handover] to a later clip. A
+  /// then its fade out, or its [StudioClip.handover] to a later clip. A
   /// handover that starts during a fade goes on from as loud as the clip is
   /// there, and reaches silence no later than its own fade out would.
   late final List<ClipFade> fades = _fades();
@@ -1272,7 +1443,8 @@ class PlacedClip {
     final over = fadeAt;
     if (over == null) return List.unmodifiable(own);
     final at = over - start;
-    final out = at + ClipTrack.handover;
+    final out = at + clip.handover;
+    if (out == at) return List.unmodifiable(own.where((f) => f.end <= at));
     final silent = fadeOut > Duration.zero && played < out ? played : out;
     final level = _levelOf(own, at);
     return List.unmodifiable([
@@ -1316,34 +1488,34 @@ class PlacedClip {
     kind: kind,
     level: level,
     cents: cents,
+    beatEnd: beatEnd == null ? null : beatEnd! + by,
+    playEnd: playEnd == null ? null : playEnd! + by,
   );
 
-  /// This placement, ended by a later clip of its track that starts at
-  /// [until].
-  PlacedClip handedOver(Duration until) => PlacedClip(
-    clip,
-    sound,
-    key,
-    at,
-    rootAt: rootAt,
-    until: until,
-    kind: kind,
-    level: level,
-    cents: cents,
-  );
+  /// This placement, ended at [until] by a later clip of its track or by its
+  /// own [StudioClip.until].
+  PlacedClip handedOver(Duration until) => _with(clip, until, level);
 
   /// This placement playing [level] decibels over its clip's gain.
-  PlacedClip atLevel(double level) => PlacedClip(
-    clip,
-    sound,
-    key,
-    at,
-    rootAt: rootAt,
-    until: until,
-    kind: kind,
-    level: level,
-    cents: cents,
-  );
+  PlacedClip atLevel(double level) => _with(clip, until, level);
+
+  /// This placement of [clip], another version of its clip.
+  PlacedClip withClip(StudioClip clip) => _with(clip, until, level);
+
+  PlacedClip _with(StudioClip clip, Duration? until, double level) =>
+      PlacedClip(
+        clip,
+        sound,
+        key,
+        at,
+        rootAt: rootAt,
+        until: until,
+        kind: kind,
+        level: level,
+        cents: cents,
+        beatEnd: beatEnd,
+        playEnd: playEnd,
+      );
 
   /// The placed clip as JSON, with its times in milliseconds.
   Map<String, Object?> toJson() => {
@@ -1368,6 +1540,9 @@ class PlacedClip {
     "gainDb": clip.gain,
     if (kind != null || level != 0) "levelDb": level,
     if (kind != null) "cents": cents,
+    if (fit != ClipFit.whole) "fit": fit.name,
+    if (stretch != 1) "stretch": stretch,
+    if (loops) "loops": true,
   };
 
   @override
@@ -1382,11 +1557,24 @@ class PlacedClip {
       other.until == until &&
       other.kind == kind &&
       other.level == level &&
-      other.cents == cents;
+      other.cents == cents &&
+      other.beatEnd == beatEnd &&
+      other.playEnd == playEnd;
 
   @override
-  int get hashCode =>
-      Object.hash(clip, sound, key, at, rootAt, until, kind, level, cents);
+  int get hashCode => Object.hash(
+    clip,
+    sound,
+    key,
+    at,
+    rootAt,
+    until,
+    kind,
+    level,
+    cents,
+    beatEnd,
+    playEnd,
+  );
 
   @override
   String toString() =>
@@ -1405,8 +1593,14 @@ class PlacedClip {
 /// every cue its key covers ([ScriptKey.covers]), so a key without its
 /// rounds plays every round of its loop. A clip that plays on
 /// ([ClipTrack.playsOn]), music, plays only for the first cue its key
-/// covers, and plays on until it ends or the next clip of its track
-/// starts ([PlacedClip.until]). A muted clip plays nothing.
+/// covers, and plays on until it ends, the next clip of its track starts or
+/// the key it stops at starts ([PlacedClip.until]). One that loops
+/// ([StudioClip.loop]) goes on until then, or until the play ends after
+/// [length]. A muted clip plays nothing.
+///
+/// A clip that plays with a beat, or with a mark of one, knows when that
+/// beat ends ([PlacedClip.beatEnd]) from the cue of its end, and is cut or
+/// stretched to it as it is to fit ([PlacedClip.fit]).
 ///
 /// Each of [kinds] plays a pick ([ClipTrack.pick]) with its cue, which the
 /// pick row of its key changes, the one whose key is the cue's own over
@@ -1434,6 +1628,7 @@ List<PlacedClip> placeClips(
   Map<String, SoundKind> kinds = const {},
   SoundLibrary library = SoundLibrary.none,
   bool includeMuted = false,
+  Duration? length,
 }) {
   final balance = SoundBalance.of(clips);
   double levelOf(StudioClip clip, StudioSound sound) => balance.levelOf(
@@ -1453,6 +1648,19 @@ List<PlacedClip> placeClips(
         (clip: clip, sound: sound),
   ];
   final ordered = [...cues]..sort((a, b) => a.at.compareTo(b.at));
+  final ends = {
+    for (final cue in ordered)
+      if (cue.kind == StudioKind.mark) cue.key: cue.at,
+  };
+  Duration? endOf(StudioCue cue) {
+    if (cue.kind == StudioKind.stage) return null;
+    final beat = cue.kind == StudioKind.beat
+        ? cue.key
+        : cue.key.substring(0, cue.key.lastIndexOf("@"));
+    final end = ends[ScriptKey.end(beat)];
+    return end != null && end > cue.at ? end : null;
+  }
+
   final last = <String, ({String hash, Duration at})>{};
   final all = <PlacedClip>[];
   final roots = <PlacedClip>[
@@ -1465,6 +1673,7 @@ List<PlacedClip> placeClips(
             clip.key,
             Duration.zero,
             level: levelOf(clip, sound),
+            playEnd: length,
           ),
   ];
   for (final cue in ordered) {
@@ -1472,7 +1681,15 @@ List<PlacedClip> placeClips(
       if (!clip.track.kinds.contains(cue.kind)) continue;
       if (!ScriptKey.covers(clip.key, cue.key)) continue;
       roots.add(
-        PlacedClip(clip, sound, cue.key, cue.at, level: levelOf(clip, sound)),
+        PlacedClip(
+          clip,
+          sound,
+          cue.key,
+          cue.at,
+          level: levelOf(clip, sound),
+          beatEnd: endOf(cue),
+          playEnd: length,
+        ),
       );
     }
     final kind = kinds[cue.key];
@@ -1482,7 +1699,15 @@ List<PlacedClip> placeClips(
     final before = last[kind.name];
     final sound = switch (row?.sound) {
       PinnedSound(:final hash) => library.sounds[hash],
-      _ => library.pick(kind.name, cue.key, after: before?.hash),
+      _ => library.pick(
+        kind.name,
+        cue.key,
+        after: before?.hash,
+        room: switch (endOf(cue)) {
+          final end? when kind.ending == SoundEnding.beat => end - cue.at,
+          _ => null,
+        },
+      ),
     };
     if (sound == null) continue;
     last[kind.name] = (hash: sound.hash, at: cue.at);
@@ -1509,6 +1734,7 @@ List<PlacedClip> placeClips(
         cents: before != null && cue.at - before.at <= SoundLibrary.closeRepeat
             ? SoundLibrary.centsFor(cue.key)
             : 0,
+        beatEnd: endOf(cue),
       ),
     );
   }
@@ -1527,26 +1753,42 @@ List<PlacedClip> placeClips(
           parent.start,
           rootAt: parent.rootAt,
           level: levelOf(child, sound),
+          playEnd: length,
         ),
       );
     }
   }
   all.sort((a, b) => a.start.compareTo(b.start));
+  Duration? stopOf(PlacedClip placed, int index) {
+    final next = all
+        .skip(index + 1)
+        .where(
+          (next) =>
+              !next.clip.muted &&
+              next.clip.track == placed.clip.track &&
+              next.start > placed.start,
+        )
+        .firstOrNull
+        ?.start;
+    final until = placed.clip.until;
+    if (until == null) return next;
+    final stop = ordered
+        .where(
+          (cue) => cue.at > placed.start && ScriptKey.covers(until, cue.key),
+        )
+        .firstOrNull
+        ?.at;
+    if (stop == null || next == null) return stop ?? next;
+    return stop < next ? stop : next;
+  }
+
   return balance.shared([
     for (final (index, clip) in all.indexed)
       if (!clip.clip.track.playsOn)
         clip
       else
-        switch (all
-            .skip(index + 1)
-            .where(
-              (next) =>
-                  !next.clip.muted &&
-                  next.clip.track == clip.clip.track &&
-                  next.start > clip.start,
-            )
-            .firstOrNull) {
-          final next? => clip.handedOver(next.start),
+        switch (stopOf(clip, index)) {
+          final stop? => clip.handedOver(stop),
           null => clip,
         },
   ]);

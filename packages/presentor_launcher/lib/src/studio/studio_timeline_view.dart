@@ -4,6 +4,7 @@ import "dart:math";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
@@ -11,6 +12,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
@@ -1418,13 +1420,22 @@ class _TimelineViewState extends State<StudioTimelineView> {
   ) {
     final layout = _layoutOf(track);
     final step = _rowHeight(track) + _rowGap;
+    Widget block((PlacedClip, int) item) => _clipBlock(
+      item.$1,
+      track,
+      item.$2 * step,
+      (layout.count - 1 - item.$2) * step,
+    );
+    bool chosen((PlacedClip, int) item) =>
+        _studio.selected == SelectedClip(item.$1.clip.id);
     return [
-      for (final (p, row) in layout.items)
-        if (seen(p.start, p.end) || _studio.selected == SelectedClip(p.clip.id))
-          _clipBlock(p, track, row * step, (layout.count - 1 - row) * step),
+      for (final item in layout.items)
+        if (!chosen(item) && seen(item.$1.start, item.$1.end)) block(item),
       for (final (hit, row) in layout.silent)
         if (seen(hit.at, hit.at + _silentLength))
           _silentBlock(hit, row * step, (layout.count - 1 - row) * step),
+      for (final item in layout.items)
+        if (chosen(item)) block(item),
     ];
   }
 
@@ -1446,12 +1457,9 @@ class _TimelineViewState extends State<StudioTimelineView> {
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapUp: (d) => unawaited(
-              showPickMenu(context, _studio, hit.key, d.globalPosition),
-            ),
-            onSecondaryTapUp: (d) => unawaited(
-              showPickMenu(context, _studio, hit.key, d.globalPosition),
-            ),
+            onTap: () => unawaited(showSoundChooser(context, _studio, hit.key)),
+            onSecondaryTap: () =>
+                unawaited(showSoundChooser(context, _studio, hit.key)),
             child: CustomPaint(
               painter: _DashPainter(_Track.sounds.tint, faint: hit.muted),
               child: width < 40
@@ -1560,32 +1568,34 @@ class _TimelineViewState extends State<StudioTimelineView> {
           ? null
           : (pos, end) => _drop(placed, pos, end),
       linksAt: _overCues,
-      trim: placed.kind == null
-          ? (edge, dx) {
-              final original = edge == ClipField.cutIn
-                  ? placed.start
-                  : placed.end;
-              final snapped = _snap(
-                original + _span(dx),
-                except: placed.clip.id,
-              );
-              final bound = edge == ClipField.cutOut
-                  ? placed.start + placed.played
-                  : original;
-              return _studio.sourceEdit(placed, snapped - bound, edge);
-            }
-          : null,
+      trims: [ClipField.cutIn, if (!placed.loops) ClipField.cutOut],
+      trim: (edge, dx) => _studio.trimEdit(
+        placed,
+        _snap(
+          (edge == ClipField.cutIn ? placed.start : placed.end) + _span(dx),
+          except: placed.clip.id,
+        ),
+        edge,
+      ),
+      onOpen: (share) => placed.kind == null
+          ? _studio.openWaveform(
+              at: placed.start + (placed.end - placed.start) * share,
+            )
+          : unawaited(showSoundChooser(context, _studio, placed.key)),
       fade: track == _Track.voice
           ? null
           : (edge, dx) => _fadeEdit(placed, edge, dx),
       item: SelectedClip(clip.id),
       onMenu: placed.kind == null
           ? (at) => unawaited(showClipMenu(context, _studio, placed, at))
-          : (at) => unawaited(showPickMenu(context, _studio, placed.key, at)),
+          : (_) => unawaited(showSoundChooser(context, _studio, placed.key)),
       studio: _studio,
       move: (dx) => _studio.movedClip(clip, _move(placed, dx)),
       shows: [
         clip,
+        placed.fit,
+        placed.beatEnd,
+        _perSecond,
         placed.sound,
         placed.kind?.name,
         peaks,

@@ -169,7 +169,6 @@ class _MediaState extends State<_Media> {
 
   String? playing;
   void _previewChanged() {
-    if (studio.playing || studio.listening) finder?.playedOver();
     final next = studio.auditioning?.hash;
     if (next != playing) setState(() => playing = next);
   }

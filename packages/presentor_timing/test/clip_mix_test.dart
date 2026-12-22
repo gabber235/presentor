@@ -93,16 +93,12 @@ void main() {
 
     expect(
       clip.fades,
-      [ClipFade(after: 600.ms, from: 1, to: 0, length: ClipTrack.handover)],
+      [ClipFade(after: 600.ms, from: 1, to: 0, length: 300.ms)],
       reason:
           "it fades from full volume where the next piece starts, 600 ms "
           "after it starts in the mix, over the whole handover",
     );
-    expect(
-      clip.plays,
-      600.ms + ClipTrack.handover,
-      reason: "it plays until it faded out",
-    );
+    expect(clip.plays, 600.ms + 300.ms, reason: "it plays until it faded out");
   });
 
   test("a mix that starts at the handover fades at once from full volume", () {
@@ -111,17 +107,12 @@ void main() {
     ].mixFrom(1.seconds).single;
 
     expect(clip.fades, [
-      ClipFade(
-        after: Duration.zero,
-        from: 1,
-        to: 0,
-        length: ClipTrack.handover,
-      ),
+      ClipFade(after: Duration.zero, from: 1, to: 0, length: 300.ms),
     ], reason: "it fades over the whole handover, from its start");
   });
 
   test("a mix that starts inside a handover fades from where it is", () {
-    final into = ClipTrack.handover ~/ 3;
+    final into = 300.ms ~/ 3;
     final clip = [
       _placed(at: Duration.zero, until: 1.seconds, track: ClipTrack.music),
     ].mixFrom(1.seconds + into).single;
@@ -155,7 +146,7 @@ void main() {
     );
     expect(
       fade.length,
-      ClipTrack.handover - into,
+      300.ms - into,
       reason: "it fades over what is left of the handover",
     );
     expect(
@@ -217,7 +208,7 @@ void main() {
         _placed(fadeIn: 1.seconds, until: 500.ms, track: ClipTrack.music).fades,
         [
           ClipFade(after: Duration.zero, from: 0, to: 0.5, length: 500.ms),
-          ClipFade(after: 500.ms, from: 0.5, to: 0, length: ClipTrack.handover),
+          ClipFade(after: 500.ms, from: 0.5, to: 0, length: 300.ms),
         ],
         reason: "the fade in stops halfway and fades out from there",
       );

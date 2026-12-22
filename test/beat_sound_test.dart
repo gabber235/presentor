@@ -287,9 +287,9 @@ void main() {
     }, reason: "a reader of the timeline should find each cue's kind by key");
   });
 
-  test("a pin of another kind's sound and a cut that keeps nothing are "
-      "named", () {
-    final stray = StudioClip(
+  test("a cut that keeps nothing is named, a pin of another kind's sound is "
+      "not", () {
+    final other = StudioClip(
       track: ClipTrack.pick,
       key: "Launch/intro/rise",
       sound: PinnedSound(_hashOf("pop_a")),
@@ -302,38 +302,29 @@ void main() {
     );
     final timeline = StudioTimeline.of(
       Playthrough(const [_Launch()]),
-      studio: StudioLayer(Overrides.none, [stray, empty], library: _library()),
+      studio: StudioLayer(Overrides.none, [other, empty], library: _library()),
     );
     expect(
-      [for (final clip in timeline.strayPins) clip.key],
-      ["Launch/intro/rise"],
-      reason: "a whoosh beat pinned to a pop should be named",
+      timeline.clips
+          .where((clip) => clip.key == "Launch/intro/rise")
+          .single
+          .sound
+          .hash,
+      _hashOf("pop_a"),
+      reason: "a whoosh beat may play a pop where the presenter chose it",
     );
     expect(
       [for (final clip in timeline.emptyPicks) clip.key],
       ["Launch/intro/land@touch"],
       reason: "a pick cut past its 300 ms sound should be named",
     );
-    expect(
-      [timeline.json["strayPins"], timeline.json["emptyPicks"]],
-      [
-        [
-          {
-            "key": "Launch/intro/rise",
-            "sound": _hashOf("pop_a"),
-            "kind": "whoosh",
-          },
-        ],
-        [
-          {
-            "key": "Launch/intro/land@touch",
-            "sound": _hashOf("pop_a"),
-            "kind": "pop",
-          },
-        ],
-      ],
-      reason: "studio check should read both",
-    );
+    expect(timeline.json["emptyPicks"], [
+      {
+        "key": "Launch/intro/land@touch",
+        "sound": _hashOf("pop_a"),
+        "kind": "pop",
+      },
+    ], reason: "studio check should read it");
   });
 
   test("a pick cut out past the end of a sound it keeps some of is not "

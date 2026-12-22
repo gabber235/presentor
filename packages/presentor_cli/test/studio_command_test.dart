@@ -528,6 +528,7 @@ void main() {
         ["Launch/intro", "gain=-1dB", "tick", "key=Launch/nowhere"],
         ["Launch/intro", "gain=-1dB", "nosuch", "gain=-2dB"],
         ["Launch/intro", "gain=-1dB", "tick", "sound=nosuch"],
+        ["Launch/intro", "gain=-1dB", "tick", "fit=sideways"],
       ]) {
         await studio(["clip", "set", "intro", ...words]);
         expect(exitCode, 64, reason: "${words.last} should be refused");
@@ -543,6 +544,24 @@ void main() {
       expect(exitCode, 64, reason: "an unknown clip should be refused");
       expect(clips(), before, reason: "a refused rm should remove nothing");
       exitCode = 0;
+
+      await studio([
+        ...["clip", "set", "intro", "tick", "track=music", "loop=yes"],
+        ...["until=Launch/nowhere"],
+      ]);
+      expect(exitCode, 64, reason: "music cannot stop where nothing plays");
+      exitCode = 0;
+      await studio([
+        ...["clip", "set", "intro", "tick", "track=music", "loop=yes"],
+        ...["until=Launch/fall", "handover=2s"],
+      ]);
+      final music = clips().singleWhere((clip) => clip.id == "tick");
+      expect(
+        (music.loop, music.until, music.handover),
+        (true, "Launch/fall", 2.seconds),
+        reason: "music should loop until its key and fade over in its time",
+      );
+
       final [introVoice, tickSound] = [for (final clip in before) clip.played];
       await studio(["clip", "rm", "intro", "Launch/intro"]);
       expect(

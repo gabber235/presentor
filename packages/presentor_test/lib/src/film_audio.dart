@@ -46,15 +46,19 @@ void checkFilmCues(
   SoundLibrary library = SoundLibrary.none,
 }) {
   final edge = length - tolerance;
-  final seen = placeClips(
-    [
-      for (final cue in cues)
-        if (!cue.at.isNegative && cue.at < edge) cue,
-    ],
-    clips,
-    kinds: kinds,
-    library: library,
-  );
+  final seen = [
+    for (final clip in placeClips(
+      [
+        for (final cue in cues)
+          if (!cue.at.isNegative) cue,
+      ],
+      clips,
+      kinds: kinds,
+      library: library,
+      length: start + length,
+    ))
+      if (clip.key == StudioClip.fixed || clip.rootAt < edge) clip,
+  ];
   final placed = [
     for (final clip in mixed)
       if (clip.key == StudioClip.fixed || clip.rootAt < edge) clip,
@@ -121,11 +125,11 @@ final _limit =
 /// sound library ([AudioFolders.pathOf]), and writes the film with its
 /// audio in its place. Each sound plays as the studio plays it
 /// ([ClipMixing.mixFrom], the one mix plan): from its trim, at its gain
-/// and level ([PlacedClip.gain]), a pick shifted by its cents from the
-/// rendering of that shift the studio plays too ([StudioReadyAudio.readyPathOf]),
+/// and level ([PlacedClip.gain]), one shifted by its cents or stretched from
+/// the rendering of that the studio plays too ([StudioReadyAudio.readyPathOf]),
 /// placed on the sample of its start, until its end, with its
 /// fades ([PlacedClip.fades]): its own, and for a piece of music a later one
-/// took over a fade out over [ClipTrack.handover] from where the later one
+/// took over a fade out over its [StudioClip.handover] from where the later one
 /// starts. The audio lasts as long as the video:
 /// silence fills it, and a sound that starts before the film or ends after
 /// it is cut there, which the cuts returned say, as they say a sound that

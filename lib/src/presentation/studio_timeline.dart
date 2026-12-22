@@ -18,8 +18,7 @@ import "package:presentor/presentor.dart";
 /// from the library of [StudioLayer.library] or the library sound a pick
 /// row pins. The kinds the library has no sounds for are [silentKinds],
 /// and play nothing; pins of a sound the library lacks are [unknownPins],
-/// pins of a sound of another kind's group are [strayPins], and picks
-/// whose cut keeps nothing of their sound are [emptyPicks].
+/// and picks whose cut keeps nothing of their sound are [emptyPicks].
 ///
 /// Times are on the talk's clock: a slide starts where the one before it
 /// ended, a stage at the press that starts it and lasts its
@@ -38,7 +37,6 @@ class StudioTimeline {
     this.unreachedClips,
     this.silentKinds,
     this.unknownPins,
-    this.strayPins,
     this.emptyPicks,
     this._shown,
   );
@@ -118,6 +116,7 @@ class StudioTimeline {
       kinds: kinds,
       library: studio.library,
       includeMuted: includeMuted,
+      length: Animator.timeOf(nextFrame),
     );
     final byKey = <String, List<PlacedClip>>{};
     for (final clip in placed) {
@@ -213,14 +212,6 @@ class StudioTimeline {
       ]),
       List.unmodifiable([
         for (final clip in placed)
-          if ((clip.kind, clip.clip.sound) case (
-            final kind?,
-            PinnedSound(),
-          ) when studio.library.strays(clip.sound, kind.name))
-            clip,
-      ]),
-      List.unmodifiable([
-        for (final clip in placed)
           if (clip.kind != null &&
               clip.clip.fromIn(clip.sound) >= clip.clip.toIn(clip.sound))
             clip,
@@ -285,13 +276,6 @@ class StudioTimeline {
   /// The rows of the pick track that pin a sound the library does not
   /// have: they play nothing until it has it again.
   final List<StudioClip> unknownPins;
-
-  /// The picks, as placed, pinned to a sound of the library that is in
-  /// another kind's group and not in the group of the kind their cue hits,
-  /// such as after the code changed the beat's kind: they play the old
-  /// kind's sound. A pinned sound in no group, such as one removed from its
-  /// group and kept until a prune, is no stray.
-  final List<PlacedClip> strayPins;
 
   /// The picks, as placed, whose cut keeps nothing of the sound they play,
   /// such as a cut in past the end of the library sound they are pinned
@@ -392,7 +376,6 @@ class StudioTimeline {
       for (final clip in unknownPins)
         {"key": clip.key, "sound": clip.sound.hash},
     ],
-    "strayPins": [for (final clip in strayPins) _pickJson(clip)],
     "emptyPicks": [for (final clip in emptyPicks) _pickJson(clip)],
   };
 
@@ -424,9 +407,6 @@ class StudioTimeline {
     for (final clip in unknownPins)
       "studio: the pick at ${clip.key} pins the sound ${clip.sound.hash}, "
           "which the sound library does not have, so it plays nothing",
-    for (final clip in strayPins)
-      "studio: the pick at ${clip.key} pins ${clip.sound.name}, which is no "
-          "sound of the ${clip.kind?.name} group its beat now hits",
     for (final clip in emptyPicks)
       "studio: the cut of the pick at ${clip.key} keeps nothing of "
           "${clip.sound.name}, so it plays nothing",
@@ -446,7 +426,6 @@ class StudioTimeline {
       listEquals(other.unreachedClips, unreachedClips) &&
       listEquals(other.silentKinds, silentKinds) &&
       listEquals(other.unknownPins, unknownPins) &&
-      listEquals(other.strayPins, strayPins) &&
       listEquals(other.emptyPicks, emptyPicks);
 
   @override
@@ -457,7 +436,6 @@ class StudioTimeline {
     Object.hashAll(unreachedClips),
     Object.hashAll(silentKinds),
     Object.hashAll(unknownPins),
-    Object.hashAll(strayPins),
     Object.hashAll(emptyPicks),
   );
 }

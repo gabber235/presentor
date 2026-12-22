@@ -70,6 +70,7 @@ export "src/presentation/design_canvas.dart";
 export "src/presentation/fullscreen.dart";
 export "src/presentation/ink.dart";
 export "src/presentation/interaction.dart";
+export "src/presentation/live_sound.dart";
 export "src/presentation/overview.dart";
 export "src/presentation/position.dart";
 export "src/presentation/presentation.dart";

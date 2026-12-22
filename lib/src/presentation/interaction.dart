@@ -79,6 +79,23 @@ class CycleThemeMode extends Intent {
   const CycleThemeMode();
 }
 
+/// Turns the sound of the talk on or off, where a [LiveSoundScope] gives
+/// one.
+class ToggleSound extends Intent {
+  /// Creates the intent.
+  const ToggleSound();
+}
+
+/// Turns [part] of the talk's sound on or off. Does nothing while the sound
+/// is off.
+class ToggleSoundPart extends Intent {
+  /// Creates the intent to toggle [part].
+  const ToggleSoundPart(this.part);
+
+  /// The part to hear or not.
+  final LiveSoundPart part;
+}
+
 /// Opens or closes the [SlideOverview].
 class ToggleOverview extends Intent {
   /// Creates the intent.
@@ -128,6 +145,8 @@ class ClearInk extends Intent {
 /// | Escape | Leave fullscreen, or dismiss when windowed |
 /// | T | Show or hide the timer |
 /// | M | Light, dark or system slides, when the app offers it |
+/// | A | Sound on or off, when the app plays the talk's sound |
+/// | E, U, V | The effects, the music or the voice of that sound on or off |
 /// | A slide number, then Enter | Go to that slide |
 /// | O | Show or hide the [SlideOverview] of every slide |
 /// | L | Laser pointer on or off |
@@ -202,6 +221,16 @@ class Interaction extends HookWidget {
     SingleActivator(LogicalKeyboardKey.escape): ExitFullscreen(),
     SingleActivator(LogicalKeyboardKey.keyT): ToggleTimer(),
     SingleActivator(LogicalKeyboardKey.keyM): CycleThemeMode(),
+    SingleActivator(LogicalKeyboardKey.keyA): ToggleSound(),
+    SingleActivator(LogicalKeyboardKey.keyE): ToggleSoundPart(
+      LiveSoundPart.effects,
+    ),
+    SingleActivator(LogicalKeyboardKey.keyU): ToggleSoundPart(
+      LiveSoundPart.music,
+    ),
+    SingleActivator(LogicalKeyboardKey.keyV): ToggleSoundPart(
+      LiveSoundPart.voice,
+    ),
     SingleActivator(LogicalKeyboardKey.keyO): ToggleOverview(),
     SingleActivator(LogicalKeyboardKey.keyL): ToggleTool(PresenterTool.laser),
     SingleActivator(LogicalKeyboardKey.keyD): ToggleTool(PresenterTool.pen),
@@ -223,6 +252,8 @@ class Interaction extends HookWidget {
     final ink = useMemoized(SlideInk.new);
     useEffect(() => ink.dispose, [ink]);
     final dockFlash = useState(0);
+    final sound = LiveSoundScope.maybeOf(context);
+    useEffect(() => sound?.follow(presentor), [sound, presentor]);
 
     bool unblank() {
       if (blank.value == null) return false;
@@ -339,6 +370,25 @@ class Interaction extends HookWidget {
               final setting = ThemeModeScope.maybeOf(context, listen: false);
               if (setting == null) return null;
               setting.cycle();
+              dockFlash.value++;
+              return null;
+            },
+          ),
+          ToggleSound: CallbackAction<ToggleSound>(
+            onInvoke: (intent) {
+              final setting = sound?.setting;
+              if (setting == null) return null;
+              setting.value = setting.value.toggled();
+              dockFlash.value++;
+              return null;
+            },
+          ),
+          ToggleSoundPart: CallbackAction<ToggleSoundPart>(
+            onInvoke: (intent) {
+              final setting = sound?.setting;
+              if (setting == null || !setting.value.on) return null;
+              if (!sound!.offers.value.contains(intent.part)) return null;
+              setting.value = setting.value.toggledPart(intent.part);
               dockFlash.value++;
               return null;
             },
@@ -603,6 +653,7 @@ class _DockControls extends StatelessWidget {
             keyLabel: "M",
             onPressed: () => invoke(const CycleThemeMode()),
           ),
+        const LiveSoundButtons(),
         DockButton(
           icon: Icons.fullscreen_rounded,
           label: "Fullscreen",

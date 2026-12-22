@@ -204,7 +204,7 @@ void main() {
   group("pins point into the library", () {
     test("a pin writes the library hash with no copy", () {
       final layer = StudioLayer(Overrides.none, const [], library: _library());
-      final change = layer.pinning("S/b", "whoosh", _whooshes[1]);
+      final change = layer.pinning("S/b", _whooshes[1]);
       expect(
         [...change.audio.keys, ...change.brings.keys],
         isEmpty,
@@ -223,12 +223,23 @@ void main() {
       );
     });
 
-    test("a pin of a sound outside the kind's group is refused", () {
+    test("a pin takes any sound of the library, and no other", () {
       final layer = StudioLayer(Overrides.none, const [], library: _library());
       expect(
-        () => layer.pinning("S/b", "whoosh", _impactA),
+        StudioRows.empty
+            .apply(layer.pinning("S/b", _impactA))
+            .rows
+            .layer
+            .clips
+            .single
+            .sound,
+        PinnedSound(_impactA.hash),
+        reason: "one spot may play a sound of another kind's group",
+      );
+      expect(
+        () => StudioLayer(Overrides.none, const []).pinning("S/b", _impactA),
         throwsFormatException,
-        reason: "a pin should name a sound of its kind's group",
+        reason: "a sound the library lacks could not be played",
       );
     });
   });
@@ -245,9 +256,9 @@ void main() {
     final kinds = {"L/b#1/drop": _whoosh, "L/b#2/drop": _whoosh};
 
     test("pinning one round keeps the covering row's gain and offset", () {
-      final after = [covering].layer.applied(
-        (layer) => layer.pinning("L/b#2/drop", "whoosh", _whooshes[1]),
-      );
+      final after = [
+        covering,
+      ].layer.applied((layer) => layer.pinning("L/b#2/drop", _whooshes[1]));
       final round = after.clips.where((clip) => clip.id == "L/b#2/drop");
       expect(
         round.single.sound,
@@ -279,7 +290,7 @@ void main() {
 
     test("unpinning one round of a covering pin frees only that round", () {
       final layer = [covering].layer;
-      final change = layer.pinning("L/b#2/drop", "whoosh", null);
+      final change = layer.pinning("L/b#2/drop", null);
       expect(
         change.isEmpty,
         isFalse,
@@ -319,7 +330,7 @@ void main() {
       final after = [
         covering,
         own,
-      ].layer.applied((layer) => layer.pinning("L/b#2/drop", "whoosh", null));
+      ].layer.applied((layer) => layer.pinning("L/b#2/drop", null));
       expect(
         after.clips.where((clip) => clip.id == "L/b#2/drop").single.sound,
         const AutoSound(),
@@ -332,7 +343,7 @@ void main() {
     test("unpinning a round that plays the library's pick changes nothing", () {
       final free = covering.copyWith(sound: const AutoSound());
       expect(
-        [free].layer.pinning("L/b#2/drop", "whoosh", null).isEmpty,
+        [free].layer.pinning("L/b#2/drop", null).isEmpty,
         isTrue,
         reason: "a round the library picks for has nothing to unpin",
       );
@@ -365,18 +376,26 @@ void main() {
       cutIn: 300.ms,
     );
 
-    test("pinning a cut pick to a shorter sound is refused", () {
+    test("another sound drops the cut that was made in the one before", () {
       final layer = StudioLayer(Overrides.none, [cut], library: withShort());
+      final pinned = StudioRows.of(
+        layer,
+      ).apply(layer.pinning("S/b", short)).rows.layer.clips.single;
       expect(
-        () => layer.pinning("S/b", "whoosh", short),
-        throwsA(
-          isA<FormatException>().having(
-            (error) => error.message,
-            "message",
-            contains("keeps nothing"),
-          ),
-        ),
-        reason: "a pin should keep the cut within the library's sound",
+        (pinned.sound, pinned.cutIn),
+        (PinnedSound(short.hash), null),
+        reason: "a cut fits only the wave it was made in",
+      );
+      expect(
+        StudioRows.of(layer)
+            .apply(layer.pinning("S/b", _whooshes.first))
+            .rows
+            .layer
+            .clips
+            .single
+            .cutIn,
+        300.ms,
+        reason: "choosing the same sound again keeps its cut",
       );
     });
 

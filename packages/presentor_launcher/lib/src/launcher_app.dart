@@ -6,6 +6,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
+import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
@@ -169,10 +170,15 @@ class _TalkViewState extends State<TalkView> {
   StudioController? _studio;
   final _ending = <Future<void>>{};
   late final AppLifecycleListener _exit;
+  late final _soundSetting = LiveSoundSetting(
+    memory: LiveSoundMemory.userFile(widget.deck.title),
+  );
+  LiveSoundPlayer? _sound;
 
   @override
   void initState() {
     super.initState();
+    _openSound();
     _exit = AppLifecycleListener(onExitRequested: _endBeforeExit);
   }
 
@@ -181,7 +187,31 @@ class _TalkViewState extends State<TalkView> {
     _exit.dispose();
     final studio = _studio;
     if (studio != null) unawaited(studio.end().logged());
+    _closeSound();
+    _soundSetting.dispose();
     super.dispose();
+  }
+
+  void _openSound() {
+    final studio = widget.studio;
+    final open = studio?.openSound;
+    if (studio == null || open == null) return;
+    _sound = LiveSoundPlayer(
+      layer: studio.live,
+      library: studio.library,
+      open: open,
+      setting: _soundSetting,
+    );
+  }
+
+  /// Ends the live sound once nothing below shows it any more.
+  void _closeSound() {
+    final sound = _sound;
+    _sound = null;
+    if (sound == null) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(sound.dispose().logged()),
+    );
   }
 
   /// Ends the open studio and waits for every studio still closing, so a
@@ -195,6 +225,7 @@ class _TalkViewState extends State<TalkView> {
     final studio = widget.studio;
     final open = studio?.openSession;
     if (studio == null || open == null) return;
+    _closeSound();
     setState(
       () => _studio = StudioController(
         deck: widget.deck,
@@ -214,6 +245,7 @@ class _TalkViewState extends State<TalkView> {
       _studio = null;
       _start = at;
       _shown++;
+      _openSound();
     });
     await ending;
     _ending.remove(ending);
@@ -251,11 +283,14 @@ class _TalkViewState extends State<TalkView> {
     if (live == null) {
       return Builder(builder: (context) => deck.build(context, start: start));
     }
-    return ValueListenableBuilder(
+    final presented = ValueListenableBuilder(
       valueListenable: live,
       builder: (context, studio, _) =>
           deck.withStudio(studio).build(context, start: start),
     );
+    final sound = _sound;
+    if (sound == null) return presented;
+    return LiveSoundScope(sound: sound, child: presented);
   }
 }
 

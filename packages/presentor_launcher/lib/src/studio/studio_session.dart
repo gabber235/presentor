@@ -2,6 +2,7 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/live_sound_player.dart";
 
 /// One talk's studio file as the launcher follows it: its layer, [live],
 /// and how to open the session that writes it ([openSession]), when the
@@ -10,7 +11,7 @@ import "package:presentor/presentor.dart";
 class TalkStudio {
   /// The studio of a talk whose file gives [live], written through a
   /// session [openSession] opens when there is one.
-  const TalkStudio(this.live, {this.openSession});
+  const TalkStudio(this.live, {this.openSession, this.openSound, this.library});
 
   /// The studio layer the talk's file holds, changed live when the file
   /// changes, by the studio or by another process such as an agent's CLI
@@ -22,6 +23,14 @@ class TalkStudio {
   /// once it closed, after a take being recorded is kept. Null where the
   /// launcher may not write, such as in a built app or on the web.
   final StudioSession Function()? openSession;
+
+  /// The sound library of the talks folder, followed live, which picks the
+  /// automatic sounds of a talk that is presented; null without one.
+  final ValueListenable<SoundLibrary>? library;
+
+  /// Opens what plays the talk's sound while it is presented, or null where
+  /// there is no audio to play, such as in an exported app or on the web.
+  final LiveSoundOutput Function()? openSound;
 }
 
 /// What of the talk plays with a sound that is tried: its clips, and how long
@@ -153,16 +162,13 @@ abstract interface class StudioFile {
   String takePath();
 
   /// Adds [sound], whose audio is at [path], to the sound library every talk
-  /// of the folder shares, in the group [group], with its credits.
+  /// of the folder shares, with its credits, and to the group [group] when
+  /// that is given.
   /// [library] holds it once this completes.
   ///
   /// Throws a [StateError] saying why when it could not be written, such as
   /// for a talk opened without a library.
-  Future<void> addToLibrary(
-    StudioSound sound,
-    String path, {
-    required String group,
-  });
+  Future<void> addToLibrary(StudioSound sound, String path, {String? group});
 
   /// Removes the take at [path], once it was added, or once it turned out
   /// to be no take, such as no WAV.
