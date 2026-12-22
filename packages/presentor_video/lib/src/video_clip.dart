@@ -121,7 +121,7 @@ class VideoClip {
   final Signal<bool> playing;
 
   /// Whether the clip, while [playing], played to its end, or failed to
-  /// play. Only the live player sets it; [play] sets it back.
+  /// play. The live player and [untilEnded] set it; [play] sets it back.
   final Signal<bool> ended;
 
   /// Plays the clip from its first frame, also again after it ended.
@@ -140,10 +140,18 @@ class VideoClip {
   /// Give the clip's length, or a little more, as [atMost]: the clip only
   /// ends live, so a still of the slide, a jump and the deck's play through
   /// wait that long, and a clip that cannot play ends at once.
-  WaitPerformerFactory untilEnded(
+  ///
+  /// The clip counts as [ended] from then on, so coming back to this slide
+  /// later does not play it, and its sound, again.
+  SequencePerformerFactory untilEnded(
     AnimationRef ref, {
     required Duration atMost,
-  }) => ref.waitFor(atMost, unless: () => hasEnded(ref));
+  }) => SequencePerformerFactory(
+    performers: [
+      ref.waitFor(atMost, unless: () => hasEnded(ref)),
+      ended.set(true).generate(ref),
+    ],
+  );
 
   @override
   String toString() => "VideoClip($name)";

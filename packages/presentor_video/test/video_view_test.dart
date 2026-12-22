@@ -152,6 +152,21 @@ class _Bare extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {}
 }
 
+class _Waiting extends Slide {
+  const _Waiting();
+
+  @override
+  String get id => "waiting";
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("play", (ref) sync* {
+      yield* ref(_clip.play());
+      yield* _clip.untilEnded(ref, atMost: 3.seconds);
+    });
+  }
+}
+
 void main() {
   late _FakeVideos videos;
   setUp(() => VideoPlayerPlatform.instance = videos = _FakeVideos());
@@ -333,6 +348,40 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a broken clip ends at once each time it is played", (
+    tester,
+  ) async {
+    videos.fails = true;
+    final signals = await tester.showVideo(_clip);
+    await tester.settle();
+    signals
+      ..set(_clip.ended, false)
+      ..set(_clip.playing, true);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "the script that plays a broken clip should not wait for it",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip that was waited out does not play again on return", (
+    tester,
+  ) async {
+    final deck = Playthrough.shared([const _Waiting(), _Bare()]);
+    expect(
+      Signals()..patchAll(deck.worldAt(1)),
+      isA<Signals>().having(
+        (world) => world.read(_clip.ended),
+        "ended",
+        isTrue,
+      ),
+      reason: "coming back to the slide should not start the clip's sound",
+    );
   });
 
   testWidgets("a clip ends at once on a platform without a video player", (
