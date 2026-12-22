@@ -125,6 +125,7 @@ class _LiveVideoState extends State<_LiveVideo> {
   bool _ready = false;
   bool _failed = false;
   _Phase _phase = _Phase.waiting;
+  bool _following = false;
 
   VideoClip get _clip => widget.clip;
 
@@ -184,7 +185,7 @@ class _LiveVideoState extends State<_LiveVideo> {
     _cancelSubscriptions();
     _signals = signals;
     for (final signal in [_clip.playing, _clip.ended]) {
-      _subscriptions.add(signals.listen(signal, (_, _) => _follow()));
+      _subscriptions.add(signals.listen(signal, (_, _) => _followSoon()));
     }
     _follow();
   }
@@ -206,6 +207,18 @@ class _LiveVideoState extends State<_LiveVideo> {
     _cancelSubscriptions();
     _open();
     if (signals != null) didChangeDependencies();
+  }
+
+  /// Follows the clip's signals once they are settled. A jump through the
+  /// deck plays whole stages at once, and a clip that started and ended on
+  /// the way should not start.
+  void _followSoon() {
+    if (_following) return;
+    _following = true;
+    scheduleMicrotask(() {
+      _following = false;
+      if (mounted) _follow();
+    });
   }
 
   /// Plays, or freezes the video on its first frame, as the clip's signals

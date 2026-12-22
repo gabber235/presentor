@@ -384,6 +384,23 @@ void main() {
     );
   });
 
+  testWidgets("a jump past a clip that is on screen does not play it", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip);
+    signals
+      ..set(_clip.playing, true)
+      ..set(_clip.ended, true);
+    await tester.settle();
+    expect(
+      videos.calls,
+      isNot(contains("play")),
+      reason: "the clip started and ended within the jump, so it stays silent",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets("a clip ends at once on a platform without a video player", (
     tester,
   ) async {
