@@ -327,11 +327,17 @@ class Freesound {
 }
 
 /// How the Freesound search lets a result be heard: [play] starts the
-/// audio file at a path from a time in it for a length and returns once it
-/// sounds, [stop] ends it and lets go of the file, and [peaks] reads how loud
+/// audio file at a path from a time in it for a length, as loud as [sound],
+/// what was measured of it, calls for, and returns once it sounds, [stop] ends it and lets go of the file, and [peaks] reads how loud
 /// a number of equal parts of it are, from 0 to 1, or null when it cannot.
 typedef FreesoundPlayer = ({
-  Future<void> Function(String path, Duration from, Duration length) play,
+  Future<void> Function(
+    String path,
+    Duration from,
+    Duration length,
+    StudioSound? sound,
+  )
+  play,
   Future<void> Function() stop,
   Future<List<double>?> Function(String path, int count) peaks,
 });
@@ -404,6 +410,7 @@ class FreesoundFinder extends ChangeNotifier {
   /// Counts what the presenter asked last; a step of an older turn stops.
   int _turn = 0;
   ({int id, String path})? _temp;
+  Future<StudioSound>? _measured;
   int? _listening;
   int? _heard;
   Duration _from = Duration.zero;
@@ -634,11 +641,14 @@ class FreesoundFinder extends ChangeNotifier {
         if (stops || turn != _turn) return;
         try {
           final path = await _downloaded(hit);
+          final sound = await _soundOf(hit, path)
+              .then<StudioSound?>((sound) => sound)
+              .onError<Object>((_, _) => null);
           if (turn != _turn) return;
           final length = heardOf(hit, start);
           if (_peaks == null) unawaited(_readPeaks(player, path, turn));
           _sounding = true;
-          await player.play(path, start, length);
+          await player.play(path, start, length, sound);
           if (turn != _turn) return;
           _changed(() => _heard = hit.id);
           _end = Timer(length, () {
@@ -695,7 +705,7 @@ class FreesoundFinder extends ChangeNotifier {
     await _step(() async {
       try {
         final path = await _downloaded(hit);
-        final sound = await freesound.measure(hit, path);
+        final sound = await _soundOf(hit, path);
         await onAdd(sound, path);
         added = sound;
       } on FreesoundFailure catch (failure) {
@@ -724,8 +734,13 @@ class FreesoundFinder extends ChangeNotifier {
   Future<void> _dropTemp() async {
     final temp = _temp;
     _temp = null;
+    _measured = null;
     if (temp != null) await freesound.transport.discard(temp.path);
   }
+
+  /// The download of [hit] at [path], measured once for hearing and adding.
+  Future<StudioSound> _soundOf(FreesoundHit hit, String path) =>
+      _measured ??= freesound.measure(hit, path);
 
   Future<String> _downloaded(FreesoundHit hit) async {
     if (_temp case (:final id, :final path) when id == hit.id) return path;

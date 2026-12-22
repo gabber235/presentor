@@ -50,6 +50,20 @@ extension StudioEditing on StudioController {
   ({Duration start, Duration end, int turn})? get auditioned =>
       auditioning == null ? null : _auditioned;
 
+  /// The level, in decibels, [sound] is previewed at: what it plays at on
+  /// the track the talk already plays it on, and otherwise as music when it
+  /// is a minute or longer and as an effect when it is not, so a preview is
+  /// as loud as the placed sound.
+  double previewLevel(StudioSound sound) {
+    final placed = layer.clips
+        .where((clip) => clip.sound.hash == sound.hash)
+        .firstOrNull;
+    final track =
+        placed?.track ??
+        (sound.length >= 1.minutes ? ClipTrack.music : ClipTrack.sound);
+    return SoundBalance.of(layer.clips).levelOf(sound, track);
+  }
+
   /// Previews up to eight seconds of a source without placing it, or stops
   /// it when it plays. With [from] it plays from there on instead, also when
   /// it plays already: to the end of its marks from inside them, else to its
@@ -114,7 +128,13 @@ extension StudioEditing on StudioController {
     final cut = part == null
         ? _marked(clip, sound)
         : clip.copyWith(cutIn: () => part.start, cutOut: () => part.end);
-    return PlacedClip(cut, sound, clip.key, Duration.zero);
+    return PlacedClip(
+      cut,
+      sound,
+      clip.key,
+      Duration.zero,
+      level: previewLevel(sound),
+    );
   }
 
   StudioClip _placedSource(StudioSound sound, ClipTrack track, Duration time) =>

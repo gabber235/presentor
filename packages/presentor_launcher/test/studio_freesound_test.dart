@@ -384,7 +384,7 @@ void main() {
         player: !listens
             ? null
             : (
-                play: (path, from, length) async =>
+                play: (path, from, length, _) async =>
                     played.add((path: path, from: from, length: length)),
                 stop: () async => stops++,
                 peaks: (path, count) async => List.filled(count, 0.5),

@@ -5,6 +5,7 @@ import "package:meta/meta.dart";
 import "package:presentor_timing/src/durations.dart";
 import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/script_key.dart";
+import "package:presentor_timing/src/sound_balance.dart";
 import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/sound_library.dart";
 import "package:presentor_timing/src/studio_setting.dart";
@@ -110,6 +111,10 @@ enum ClipTrack {
   /// until it ends or the next clip on its track starts, fading out over
   /// [handover] then ([placeClips]).
   final bool playsOn;
+
+  /// Whether a clip on this track plays at a level of its own
+  /// ([SoundBalance]); the voice tracks play as recorded.
+  bool get levelled => this != voice && this != narration;
 
   /// The track called [name], or null for a name no track has.
   static ClipTrack? named(String name) =>
@@ -322,8 +327,8 @@ class StudioSound {
   /// Who made it, or null.
   String? get author => values[SoundField.author] as String?;
 
-  /// The loudness every sound of the library is evened to: -18 LUFS of
-  /// short term loudness.
+  /// The loudness every sound is evened to in a talk without a voice to
+  /// play under ([SoundBalance]): -18 LUFS of short term loudness.
   static const evenedLoudness = -18.0;
 
   /// The most a sound is raised or lowered to even it, in decibels, so a
@@ -341,14 +346,14 @@ class StudioSound {
   double get evenedGain => levelAt(SoundImportance.normal);
 
   /// The level, in decibels, it plays at for a kind of [importance]: the
-  /// gain that brings it to [evenedLoudness] and the importance's level on
+  /// gain that brings it to the loudness [to] and the importance's level on
   /// top, but never so much that its [peak] goes over [peakCeiling], so a
   /// quiet sound with a loud peak, or an important one, stays a little under
   /// that. 0 for a sound never measured.
-  double levelAt(SoundImportance importance) {
+  double levelAt(SoundImportance importance, {double to = evenedLoudness}) {
     final (loudness, peak) = (this.loudness, this.peak);
     if (loudness == null || peak == null) return 0;
-    final evened = (evenedLoudness - loudness).clamp(-evenedRange, evenedRange);
+    final evened = (to - loudness).clamp(-evenedRange, evenedRange);
     return min(
       evened + importance.level,
       max(peakCeiling - peak, -evenedRange),
@@ -683,7 +688,9 @@ class StudioClip {
   /// it, such as to land an impact on its frame.
   Duration get offset => values[ClipField.offset]! as Duration;
 
-  /// Its gain in decibels, 0 to play it as recorded.
+  /// Its gain in decibels, over the level it plays at by itself
+  /// ([SoundBalance]): 0 leaves a sound or music at that level, and plays a
+  /// voice as recorded.
   double get gain => values[ClipField.gain]! as double;
 
   /// Where in its sound it starts, in place of where its track starts a
@@ -1012,8 +1019,8 @@ class AudioFolders {
 @immutable
 class PlacedClip {
   /// Places [clip], playing [sound], for the cue of [key] at [at], playing
-  /// on until [until] when a later clip of its track takes over then; a
-  /// pick of [kind] plays [level] decibels over its own gain and [cents]
+  /// on until [until] when a later clip of its track takes over then. It
+  /// plays [level] decibels over its own gain, and a pick of [kind] [cents]
   /// off its pitch.
   PlacedClip(
     this.clip,
@@ -1042,8 +1049,8 @@ class PlacedClip {
   /// that plays as it is.
   final SoundKind? kind;
 
-  /// What it plays over its clip's gain, in decibels: for a pick, the
-  /// evened gain of its sound and the importance of its kind.
+  /// What it plays over its clip's gain, in decibels, worked out from its
+  /// sound, the talk's voice and what plays with it ([SoundBalance]).
   final double level;
 
   /// How far off its own pitch it plays, in cents, a hundredth of a
@@ -1131,6 +1138,19 @@ class PlacedClip {
     cents: cents,
   );
 
+  /// This placement playing [level] decibels over its clip's gain.
+  PlacedClip atLevel(double level) => PlacedClip(
+    clip,
+    sound,
+    key,
+    at,
+    rootAt: rootAt,
+    until: until,
+    kind: kind,
+    level: level,
+    cents: cents,
+  );
+
   /// The placed clip as JSON, with its times in milliseconds.
   Map<String, Object?> toJson() => {
     "clip": clip.id,
@@ -1149,7 +1169,8 @@ class PlacedClip {
     "fadeAtMs": ?fadeAt?.inMilliseconds,
     "offsetMs": clip.offset.inMilliseconds,
     "gainDb": clip.gain,
-    if (kind != null) ...{"levelDb": level, "cents": cents},
+    if (kind != null || level != 0) "levelDb": level,
+    if (kind != null) "cents": cents,
   };
 
   @override
@@ -1196,11 +1217,14 @@ class PlacedClip {
 /// group ([SoundLibrary.pick]): seeded by the cue's key, so the studio and
 /// a film agree, and never the sound the kind last played (a muted pick
 /// plays none). A kind played again within [SoundLibrary.closeRepeat]
-/// shifts its pitch by up to [SoundLibrary.mostCents]. Its level is its
-/// sound's evened gain and its kind's importance, capped by the sound's
-/// peak ([StudioSound.levelAt]). A kind with no sounds, and a pin the
-/// library does not hold, play nothing. [includeMuted] keeps muted talk
-/// clips editable without letting them take over from audible music.
+/// shifts its pitch by up to [SoundLibrary.mostCents]. A kind with no
+/// sounds, and a pin the library does not hold, play nothing.
+/// [includeMuted] keeps muted talk clips editable without letting them take
+/// over from audible music.
+///
+/// Every clip plays at the level its sound needs against the voice of
+/// [clips] ([SoundBalance]), a pick with its kind's importance on top, so
+/// [clips] are all those of the talk.
 List<PlacedClip> placeClips(
   Iterable<StudioCue> cues,
   Iterable<StudioClip> clips, {
@@ -1208,6 +1232,12 @@ List<PlacedClip> placeClips(
   SoundLibrary library = SoundLibrary.none,
   bool includeMuted = false,
 }) {
+  final balance = SoundBalance.of(clips);
+  double levelOf(StudioClip clip, StudioSound sound) => balance.levelOf(
+    sound,
+    clip.track,
+    plays: clip.toIn(sound) - clip.fromIn(sound),
+  );
   final children = <String, List<StudioClip>>{};
   for (final clip in clips) {
     if (clip.parentId case final parent?) (children[parent] ??= []).add(clip);
@@ -1225,18 +1255,22 @@ List<PlacedClip> placeClips(
   final roots = <PlacedClip>[
     for (final clip in clips)
       if (clip.key == StudioClip.fixed)
-        PlacedClip(
-          clip,
-          (clip.sound as TalkSound).sound,
-          clip.key,
-          Duration.zero,
-        ),
+        if (clip.sound case TalkSound(:final sound))
+          PlacedClip(
+            clip,
+            sound,
+            clip.key,
+            Duration.zero,
+            level: levelOf(clip, sound),
+          ),
   ];
   for (final cue in ordered) {
     for (final (:clip, :sound) in playing) {
       if (!clip.track.kinds.contains(cue.kind)) continue;
       if (!ScriptKey.covers(clip.key, cue.key)) continue;
-      roots.add(PlacedClip(clip, sound, cue.key, cue.at));
+      roots.add(
+        PlacedClip(clip, sound, cue.key, cue.at, level: levelOf(clip, sound)),
+      );
     }
     final kind = kinds[cue.key];
     if (kind == null) continue;
@@ -1249,19 +1283,26 @@ List<PlacedClip> placeClips(
     };
     if (sound == null) continue;
     last[kind.name] = (hash: sound.hash, at: cue.at);
+    final clip =
+        row ??
+        StudioClip(
+          track: ClipTrack.pick,
+          key: cue.key,
+          sound: const AutoSound(),
+        );
     all.add(
       PlacedClip(
-        row ??
-            StudioClip(
-              track: ClipTrack.pick,
-              key: cue.key,
-              sound: const AutoSound(),
-            ),
+        clip,
         sound,
         cue.key,
         cue.at,
         kind: kind,
-        level: sound.levelAt(kind.importance),
+        level: balance.levelOf(
+          sound,
+          ClipTrack.pick,
+          plays: clip.toIn(sound) - clip.fromIn(sound),
+          importance: kind.importance,
+        ),
         cents: before != null && cue.at - before.at <= SoundLibrary.closeRepeat
             ? SoundLibrary.centsFor(cue.key)
             : 0,
@@ -1274,19 +1315,21 @@ List<PlacedClip> placeClips(
     if (parent.clip.track.playsOn && !once.add(parent.clip.id)) continue;
     if (includeMuted || !parent.clip.muted) all.add(parent);
     for (final child in children[parent.clip.id] ?? const <StudioClip>[]) {
+      final sound = (child.sound as TalkSound).sound;
       roots.add(
         PlacedClip(
           child,
-          (child.sound as TalkSound).sound,
+          sound,
           parent.key,
           parent.start,
           rootAt: parent.rootAt,
+          level: levelOf(child, sound),
         ),
       );
     }
   }
   all.sort((a, b) => a.start.compareTo(b.start));
-  return [
+  return balance.shared([
     for (final (index, clip) in all.indexed)
       if (!clip.clip.track.playsOn)
         clip
@@ -1303,7 +1346,7 @@ List<PlacedClip> placeClips(
           final next? => clip.handedOver(next.start),
           null => clip,
         },
-  ];
+  ]);
 }
 
 /// Finding the row of the pick track that changes a cue's pick.

@@ -39,6 +39,29 @@ void main() {
     );
   });
 
+  test("a long compressed recording measures as loud as its WAV", () {
+    final wav = File("${folder.path}/long_take.wav")
+      ..writeAsBytesSync(_wav(loud: 8.seconds));
+    final flac = File("${folder.path}/long_take.flac");
+    final encoded = Process.runSync("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-i",
+      wav.path,
+      flac.path,
+    ]);
+    expect(encoded.exitCode, 0, reason: "The fixture must encode");
+    final (long, plain) = (
+      flac.measured(name: "Take"),
+      wav.measured(name: "Take"),
+    );
+    expect(
+      [long.loudness, long.peak],
+      [closeTo(plain.loudness!, 0.2), closeTo(plain.peak!, 0.2)],
+      reason: "Both meters must follow one rule, a mono file on both sides",
+    );
+  });
+
   test("a compressed take uses decoded duration and preserves pauses", () {
     final wav = File("${folder.path}/take.wav")..writeAsBytesSync(_wav());
     final mp3 = File("${folder.path}/-take.mp3");
@@ -69,6 +92,11 @@ void main() {
       sound.end.inMilliseconds,
       closeTo(800, 5),
       reason: "Silence at the end can be trimmed for effects",
+    );
+    expect(
+      sound.loudness,
+      closeTo(wav.measured(name: "Take").loudness!, 0.6),
+      reason: "A compressed effect measures as loud as its WAV",
     );
     final mislabeled = mp3.copySync("${folder.path}/wrong.wav");
     expect(

@@ -53,9 +53,14 @@ class StudioSession {
   /// Measures a local file off the UI thread.
   final Future<StudioSound> Function(String path)? readAudio;
 
-  /// Plays a temporary file from a time in it, until [StudioAudio.stop] or
-  /// its preview limit.
-  final Future<void> Function(String path, Duration from, Duration length)?
+  /// Plays a temporary file from a time in it, a gain in decibels over how
+  /// it was recorded, until [StudioAudio.stop] or its preview limit.
+  final Future<void> Function(
+    String path,
+    Duration from,
+    Duration length,
+    double gain,
+  )?
   previewFile;
 
   /// How loud a number of equal parts of a local file are, from 0 to 1, or

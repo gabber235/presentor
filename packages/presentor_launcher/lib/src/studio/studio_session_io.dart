@@ -30,6 +30,7 @@ StudioSession Function()? studioSessionOf(
   if (!desktop || writer == null) return null;
   return () {
     final file = writer();
+    unawaited(_meter(file.folders));
     final audio = SoloudStudioAudio(file.folders);
     return StudioSession(
       talkId: talkId,
@@ -42,6 +43,18 @@ StudioSession Function()? studioSessionOf(
       recorder: MicrophoneRecorder(),
     );
   };
+}
+
+/// Measures what the talk and the library hold unmeasured, away from the UI
+/// thread. Its writes come back as any other process's do.
+Future<void> _meter(AudioFolders folders) async {
+  try {
+    await Isolate.run(
+      () => folders.meterSounds(p.join(folders.talk, "studio.db")),
+    );
+  } on Object catch (error) {
+    debugPrint("studio: cannot measure the talk's sounds: $error");
+  }
 }
 
 Future<StudioSound> _readAudio(String path) => Isolate.run(
@@ -159,9 +172,15 @@ class SoloudStudioAudio implements StudioAudio {
     limiter.outputCeiling.value = StudioSound.peakCeiling;
   }
 
-  /// Auditions [length] of a temporary download from [from] on, without
-  /// adding it to the source cache.
-  Future<void> previewFile(String path, Duration from, Duration length) async {
+  /// Auditions [length] of a temporary download from [from] on, [gain]
+  /// decibels over how it was recorded, without adding it to the source
+  /// cache.
+  Future<void> previewFile(
+    String path,
+    Duration from,
+    Duration length,
+    double gain,
+  ) async {
     final generation = ++_generation;
     await _init();
     if (generation != _generation) return;
@@ -171,10 +190,15 @@ class SoloudStudioAudio implements StudioAudio {
       await _soloud.disposeSource(source);
       return;
     }
-    final handle = _soloud.play(source, paused: true);
+    final handle = _soloud.play(
+      source,
+      paused: true,
+      volume: pow(10, gain / 20).toDouble(),
+    );
     _playing.add(handle);
     if (from > Duration.zero) _soloud.seek(handle, from);
     _soloud
+      ..setPanAbsolute(handle, 1, 1)
       ..setPause(handle, false)
       ..scheduleStop(handle, length > 8.seconds ? 8.seconds : length);
   }

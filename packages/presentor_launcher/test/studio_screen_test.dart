@@ -677,7 +677,12 @@ void main() {
     final studio = await _open(tester, talk);
     studio.select(const SelectedClip("tick"));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip("Enter gain in dB"));
+    expect(
+      find.text("Auto"),
+      findsOneWidget,
+      reason: "An effect nobody changed should say it is levelled by itself",
+    );
+    await tester.tap(find.text("Auto"));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), "-7.3");
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -687,12 +692,12 @@ void main() {
       -7.3,
       reason: "Numeric entry supports steps smaller than the slider",
     );
-    await tester.tap(find.byTooltip("Reset gain to 0 dB"));
+    await tester.tap(find.byTooltip("Back to automatic"));
     await tester.pumpAndSettle();
     expect(
       studio.placement!.clip.gain,
       0,
-      reason: "Reset should restore unity gain",
+      reason: "Reset should leave the effect at its automatic level",
     );
     await studio.undo();
     await tester.pumpAndSettle();
