@@ -196,6 +196,8 @@ class _StudioScreenState extends State<StudioScreen>
     return replace ?? false;
   }
 
+  /// The studio's keys. Its own focus scope listens for them, as the focus
+  /// falls back to that scope when a click leaves a text field.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -292,59 +294,63 @@ class _StudioScreenState extends State<StudioScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      focusNode: _focus,
-      autofocus: true,
+    return FocusScope(
+      debugLabel: "studio keys",
       onKeyEvent: _onKey,
-      child: ColoredBox(
-        key: const ValueKey("studio"),
-        color: const Color(0xFF101217),
-        child: _StudioTooltips(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _TopBar(
-                studio: _studio,
-                onClose: widget.onClose,
-                panels: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _PanelToggle(
-                      name: "audio",
-                      visible: _showBrowser,
-                      onToggle: () => setState(() => _browser = !_showBrowser),
-                    ),
-                    _PanelToggle(
-                      name: "timeline",
-                      visible: _showTimeline,
-                      onToggle: () {
-                        if (_studio.waveform != null) _studio.closeWaveform();
-                        setState(() => _showTimeline = !_showTimeline);
-                      },
-                    ),
-                    _PanelToggle(
-                      name: "inspector",
-                      visible: _inspectorVisible,
-                      onToggle: () {
-                        _focus.requestFocus();
-                        setState(() {
-                          _showInspector = !_inspectorVisible;
-                          if (_showInspector &&
-                              MediaQuery.sizeOf(context).width < 900) {
-                            _browser = false;
-                          }
-                        });
-                      },
-                    ),
-                  ],
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        child: ColoredBox(
+          key: const ValueKey("studio"),
+          color: const Color(0xFF101217),
+          child: _StudioTooltips(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TopBar(
+                  studio: _studio,
+                  onClose: widget.onClose,
+                  panels: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _PanelToggle(
+                        name: "audio",
+                        visible: _showBrowser,
+                        onToggle: () =>
+                            setState(() => _browser = !_showBrowser),
+                      ),
+                      _PanelToggle(
+                        name: "timeline",
+                        visible: _showTimeline,
+                        onToggle: () {
+                          if (_studio.waveform != null) _studio.closeWaveform();
+                          setState(() => _showTimeline = !_showTimeline);
+                        },
+                      ),
+                      _PanelToggle(
+                        name: "inspector",
+                        visible: _inspectorVisible,
+                        onToggle: () {
+                          _focus.requestFocus();
+                          setState(() {
+                            _showInspector = !_inspectorVisible;
+                            if (_showInspector &&
+                                MediaQuery.sizeOf(context).width < 900) {
+                              _browser = false;
+                            }
+                          });
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(child: LayoutBuilder(builder: _workspace)),
-              if (!_inspectorVisible && _studio.placement != null)
-                _ClipStrip(studio: _studio, placed: _studio.placement!)
-              else
-                _KeyHints(studio: _studio),
-            ],
+                Expanded(child: LayoutBuilder(builder: _workspace)),
+                if (!_inspectorVisible && _studio.placement != null)
+                  _ClipStrip(studio: _studio, placed: _studio.placement!)
+                else
+                  _KeyHints(studio: _studio),
+              ],
+            ),
           ),
         ),
       ),

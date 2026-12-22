@@ -537,6 +537,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
     _gestureScale = event.scale;
   }
 
+  /// Gives the keys to the studio around the timeline, away from a sound list
+  /// or text field that had them.
+  void _takeKeys() =>
+      Focus.maybeOf(context, createDependency: false)?.requestFocus();
+
   @override
   Widget build(BuildContext context) {
     if (_studio.range == null) _zoomed = false;
@@ -558,15 +563,18 @@ class _TimelineViewState extends State<StudioTimelineView> {
         if (widget.visible || _studio.waveform != null)
           SizedBox(
             height: widget.height,
-            child: switch (_studio.waveform) {
-              final p? => _SourceView(
-                key: _source,
-                studio: _studio,
-                placed: p,
-                peaks: _studio.waveformPeaks(p),
-              ),
-              null => _acceptAudio(_tracks()),
-            },
+            child: Listener(
+              onPointerDown: (_) => _takeKeys(),
+              child: switch (_studio.waveform) {
+                final p? => _SourceView(
+                  key: _source,
+                  studio: _studio,
+                  placed: p,
+                  peaks: _studio.waveformPeaks(p),
+                ),
+                null => _acceptAudio(_tracks()),
+              },
+            ),
           ),
       ],
     );

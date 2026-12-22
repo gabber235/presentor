@@ -2517,6 +2517,101 @@ void main() {
     );
   });
 
+  Future<StudioController> openWide(WidgetTester tester) {
+    tester.view
+      ..physicalSize = const Size(1440, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    return _open(tester, talk);
+  }
+
+  for (final (place, spot) in [
+    ("the timeline", find.byKey(const ValueKey("studio_ruler"))),
+    ("the slide", find.text("launch")),
+  ]) {
+    testWidgets("Space plays after a click from the search to $place", (
+      tester,
+    ) async {
+      final studio = await openWide(tester);
+      await tester.tap(
+        find.byKey(const ValueKey("browser:search")),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.tapAt(
+        tester.getCenter(spot.first),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(400.ms);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(
+        studio.playing,
+        isTrue,
+        reason: "leaving the search should give the keys back to the studio",
+      );
+      studio.togglePlay();
+      await tester.pump();
+    });
+  }
+
+  testWidgets("a click on the timeline takes the keys from the sound list", (
+    tester,
+  ) async {
+    final studio = await openWide(tester);
+    await tester.tap(find.byKey(ValueKey("browser:sound:${talk.tick.hash}")));
+    await tester.pump(400.ms);
+    await tester.tap(find.byKey(const ValueKey("studio_ruler")));
+    await tester.pump(400.ms);
+    studio.seek(100.ms, sound: false);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+    await tester.pump();
+    expect(
+      studio.range,
+      isNotNull,
+      reason: "I should mark the timeline that was clicked, not the sound",
+    );
+  });
+
+  for (final (from, spot) in [
+    ("the search", "browser:search"),
+    ("the sound list", "browser:sound:"),
+  ]) {
+    for (final clicks in [true, false]) {
+      if (!clicks && from == "the search") continue;
+      testWidgets("Escape leaves the waveform from $from, clicked: $clicks", (
+        tester,
+      ) async {
+        final studio = await openWide(tester);
+        studio
+          ..select(const SelectedClip("Launch/intro"))
+          ..openWaveform();
+        await tester.pumpAndSettle();
+        final key = spot.endsWith(":") ? "$spot${talk.tick.hash}" : spot;
+        await tester.tap(
+          find.byKey(ValueKey(key)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(400.ms);
+        if (clicks) {
+          await tester.tap(
+            find.byKey(const ValueKey("source_view")),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump(400.ms);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(
+          studio.waveform,
+          isNull,
+          reason: "one Escape should go back to the timeline",
+        );
+      });
+    }
+  }
+
   testWidgets(
     "source editing replaces the tracks and restores the talk clock",
     (tester) async {
