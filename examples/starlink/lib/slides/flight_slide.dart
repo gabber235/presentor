@@ -8,6 +8,7 @@ import "package:starlink/sky/flight_art.dart";
 import "package:starlink/sky/tile_planet.dart";
 import "package:starlink/sky/title_planet.dart";
 import "package:starlink/slides/title_slide.dart";
+import "package:starlink/sounds.dart";
 
 /// Seconds of scene time, which every drifting and flowing part follows.
 final flightTime = ClockSignal(debugLabel: "flight_time");
@@ -87,11 +88,13 @@ class FlightSlide extends Slide {
           flightSatellite(1, time, curve: Curves.easeOutCubic),
           flightGlow(1, time * (5 / 18), curve: Curves.easeOut),
         ].all(),
+        sounds: const [Sounds.whoosh],
       );
       yield* ref.beat(
         "uplink",
         600.ms,
         (time) => flightUplink(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.click],
       );
     });
 
@@ -105,11 +108,13 @@ class FlightSlide extends Slide {
         "downlink",
         700.ms,
         (time) => flightDownlink(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.click],
       );
       yield* ref.beat(
         "internet",
         600.ms,
         (time) => flightInternet(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.pop],
       );
     });
 
@@ -126,6 +131,7 @@ class FlightSlide extends Slide {
           flightZoom(1, time * .8, curve: Curves.easeInOutCubic),
           flightFleet(1, time, curve: Curves.easeOutCubic),
         ].all(),
+        sounds: const [Sounds.whoosh],
       );
       for (final (name, part) in [
         ("house", flightHouse),
@@ -136,6 +142,7 @@ class FlightSlide extends Slide {
           name,
           600.ms,
           (time) => part(1, time, curve: Curves.easeOut),
+          sounds: const [Sounds.pop],
         );
       }
     });

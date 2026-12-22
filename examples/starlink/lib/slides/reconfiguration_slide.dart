@@ -14,6 +14,7 @@ import "package:starlink/sky/dips_chart.dart";
 import "package:starlink/sky/laser_links.dart";
 import "package:starlink/sky/tile_planet.dart";
 import "package:starlink/sky/title_planet.dart";
+import "package:starlink/sounds.dart";
 
 /// How much of the chart of the earlier studies has drawn, and how far its
 /// four dips swell together.
@@ -259,6 +260,7 @@ class ReconfigurationSlide extends Slide {
           ).delayed(time * (9 / 33)),
         ].all(),
         marks: {"dips": 9 / 33},
+        sounds: const [Sounds.whoosh],
       );
       // The four dips swell together as the cliff is named.
       yield* ref.beat(
@@ -269,6 +271,7 @@ class ReconfigurationSlide extends Slide {
           reconfigDipsPulse(0, time * (2 / 3), curve: Curves.easeInOut),
         ].sequence(),
         marks: {"peak": 1 / 3},
+        sounds: [Sounds.pop.at("peak")],
       );
     });
 
@@ -284,6 +287,7 @@ class ReconfigurationSlide extends Slide {
             "move_studies",
             1400.ms,
             (time) => reconfigStudies.to(Place.rect(_studiesLeft), time),
+            sounds: const [Sounds.whoosh],
           ),
           reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
           reconfigPlanet.slideIn(
@@ -330,6 +334,7 @@ class ReconfigurationSlide extends Slide {
                   time,
                   curve: Curves.easeOutBack,
                 ),
+                sounds: const [Sounds.whoosh],
               ),
             ].all(),
           ].sequence().delayed(400.ms),
@@ -386,6 +391,7 @@ class ReconfigurationSlide extends Slide {
         "show_break",
         500.ms,
         (time) => reconfigBreakNote(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.impact],
       );
     });
 
@@ -415,6 +421,7 @@ class ReconfigurationSlide extends Slide {
         "bracket",
         800.ms,
         (time) => reconfigBracket(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.click],
       );
     });
 
@@ -433,6 +440,7 @@ class ReconfigurationSlide extends Slide {
         "relabel",
         600.ms,
         (time) => reconfigRelabel(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.click],
       );
       yield* ref.beat(
         "compare",
@@ -459,6 +467,7 @@ class ReconfigurationSlide extends Slide {
         "zoom",
         2200.ms,
         (time) => reconfigZoom(1, time, curve: Curves.easeInOutCubic),
+        sounds: const [Sounds.whoosh],
       );
       // From rest the clock picks up evenly to its fast pace in a second and
       // a half, and runs on at it while the question is ticked off. The tick
@@ -481,6 +490,7 @@ class ReconfigurationSlide extends Slide {
         "check_answer",
         900.ms,
         (time) => questionAnswered(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.rise],
       );
       yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
 

@@ -259,10 +259,10 @@ class _Inspector extends StatelessWidget {
               ],
             ),
           ),
-          if (placed != null && placed.kind == null && studio.waveform == null)
+          if (placed != null && studio.waveform == null)
             Builder(
               builder: (context) => IconButton(
-                tooltip: "Clip actions",
+                tooltip: placed.kind == null ? "Clip actions" : "Change sound",
                 icon: const Icon(
                   Icons.more_horiz_rounded,
                   size: 18,
@@ -270,13 +270,11 @@ class _Inspector extends StatelessWidget {
                 ),
                 onPressed: () {
                   final box = context.findRenderObject()! as RenderBox;
+                  final at = box.localToGlobal(Offset(0, box.size.height));
                   unawaited(
-                    showClipMenu(
-                      context,
-                      studio,
-                      placed,
-                      box.localToGlobal(Offset(0, box.size.height)),
-                    ),
+                    placed.kind == null
+                        ? showClipMenu(context, studio, placed, at)
+                        : showPickMenu(context, studio, placed.key, at),
                   );
                 },
               ),

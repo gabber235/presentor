@@ -9,6 +9,7 @@ import "package:starlink/sky/packet_path.dart";
 import "package:starlink/sky/path_traffic.dart";
 import "package:starlink/sky/tile_planet.dart";
 import "package:starlink/slides/flight_slide.dart";
+import "package:starlink/sounds.dart";
 
 /// Seconds of scene time, going on from scene 2's clock where it left off.
 final pathTime = ClockSignal(start: pathStart, debugLabel: "path_time");
@@ -64,6 +65,7 @@ class PacketPathSlide extends Slide {
         "open_path",
         2400.ms,
         (time) => pathOpen(1, time, curve: Curves.easeInOutCubic),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -77,6 +79,7 @@ class PacketPathSlide extends Slide {
         "trace_upload",
         900.ms,
         (time) => pathUpload(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.click],
       );
     });
 
@@ -90,6 +93,7 @@ class PacketPathSlide extends Slide {
         "trace_download",
         900.ms,
         (time) => pathDownload(1, time, curve: Curves.easeOut),
+        sounds: const [Sounds.click],
       );
     });
 
@@ -110,6 +114,7 @@ class PacketPathSlide extends Slide {
           ].sequence(),
         ].all(),
         marks: {"pulse": .375},
+        sounds: [Sounds.pop.at("pulse")],
       );
     });
   }

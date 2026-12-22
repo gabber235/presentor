@@ -10,6 +10,7 @@ import "package:starlink/sky/path_traffic.dart";
 import "package:starlink/sky/probe_traffic.dart";
 import "package:starlink/sky/tile_planet.dart";
 import "package:starlink/slides/prior_work_slide.dart";
+import "package:starlink/sounds.dart";
 
 /// Seconds of stream time; the stream starts early enough that the queue
 /// has settled by the time the scene shows it.
@@ -91,12 +92,14 @@ class TimestampSlide extends Slide {
         "introduce_probe",
         1400.ms,
         (time) => probeIntro(1, time, curve: Curves.linear),
+        sounds: const [Sounds.whoosh],
       );
       yield* ref.waitFor(2600.ms);
       yield* ref.beat(
         "endpoints",
         1.seconds,
         (time) => probeEnds(1, time, curve: Curves.linear),
+        sounds: const [Sounds.pop],
       );
       yield* ref.beat(
         "start_stream",
@@ -121,6 +124,7 @@ class TimestampSlide extends Slide {
         "sent_time",
         700.ms,
         (time) => probeSent(1, time, curve: Curves.linear),
+        sounds: const [Sounds.click],
       );
       // The stamped packet drifts on towards Starlink until the next click.
       drift = ref.loopScript(
@@ -142,17 +146,20 @@ class TimestampSlide extends Slide {
         "departure",
         400.ms,
         (time) => probeHeroOut(1, time, curve: Curves.easeIn),
+        sounds: const [Sounds.whoosh],
       );
       yield* ref.waitFor(300.ms);
       yield* ref.beat(
         "arrival",
         900.ms,
         (time) => probeHeroIn(1, time, curve: Curves.easeOut),
+        sounds: [Sounds.pop.atEnd],
       );
       yield* ref.beat(
         "received_time",
         700.ms,
         (time) => probeReceived(1, time, curve: Curves.linear),
+        sounds: const [Sounds.click],
       );
       yield* ref.beat(
         "delay",
@@ -185,6 +192,7 @@ class TimestampSlide extends Slide {
             curve: Curves.easeInOut,
           ).delayed(time * (5 / 13)),
         ].all(),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -200,6 +208,7 @@ class TimestampSlide extends Slide {
         "open_queue",
         1.seconds,
         (time) => probeOpen(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.whoosh],
       );
     });
 
@@ -215,6 +224,7 @@ class TimestampSlide extends Slide {
         "draw_chart",
         1200.ms,
         (time) => probeChart(1, time, curve: Curves.easeInOut),
+        sounds: const [Sounds.rise],
       );
     });
 
@@ -235,6 +245,7 @@ class TimestampSlide extends Slide {
             ].sequence(),
         ].all(),
         marks: {"second": 250 / 1100, "third": 500 / 1100},
+        sounds: [Sounds.pop, Sounds.pop.at("second"), Sounds.pop.at("third")],
       );
     });
   }

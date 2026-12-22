@@ -700,3 +700,33 @@ class _FadePainter extends CustomPainter {
   bool shouldRepaint(_FadePainter oldDelegate) =>
       oldDelegate.plays != plays || !listEquals(oldDelegate.fades, fades);
 }
+
+/// Draws the dashed outline of a sound that has nothing to play.
+class _DashPainter extends CustomPainter {
+  const _DashPainter(this.color, {required this.faint});
+
+  final Color color;
+  final bool faint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(.75),
+      const Radius.circular(4),
+    );
+    final line = Paint()
+      ..color = faint ? ChromeColors.muted.withValues(alpha: .6) : color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRRect(outline, Paint()..color = color.withValues(alpha: .07));
+    for (final edge in (Path()..addRRect(outline)).computeMetrics()) {
+      for (var at = 0.0; at < edge.length; at += 8) {
+        canvas.drawPath(edge.extractPath(at, at + 4.5), line);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter old) =>
+      old.color != color || old.faint != faint;
+}

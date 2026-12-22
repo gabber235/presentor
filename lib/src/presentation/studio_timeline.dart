@@ -33,6 +33,7 @@ class StudioTimeline {
     this.slides,
     this.clips,
     this.kinds,
+    this.silentHits,
     this.unreached,
     this.unreachedClips,
     this.silentKinds,
@@ -192,6 +193,7 @@ class StudioTimeline {
       List.unmodifiable(timelineSlides),
       List.unmodifiable(placed),
       Map.unmodifiable(kinds),
+      List.unmodifiable(_silentHits(cues, kinds, placed, studio.clips)),
       studio.settings.unreachedIn(play),
       List.unmodifiable([
         for (final clip in studio.clips)
@@ -241,6 +243,33 @@ class StudioTimeline {
   /// the cue each plays at: the clips the code declares on the pick track,
   /// as [placeClips] takes them.
   final Map<String, SoundKind> kinds;
+
+  /// The moments a beat hits a sound kind and nothing plays, in the order
+  /// they come: the library has no sound for the kind, the pick's sound is
+  /// gone, or the pick is muted.
+  final List<SilentHit> silentHits;
+
+  static List<SilentHit> _silentHits(
+    List<StudioCue> cues,
+    Map<String, SoundKind> kinds,
+    List<PlacedClip> placed,
+    List<StudioClip> rows,
+  ) {
+    final heard = {
+      for (final clip in placed)
+        if (clip.kind != null) clip.key,
+    };
+    return [
+      for (final cue in cues)
+        if (kinds[cue.key] case final kind? when !heard.contains(cue.key))
+          (
+            key: cue.key,
+            kind: kind,
+            at: cue.at,
+            muted: rows.pickRowOf(cue.key)?.muted ?? false,
+          ),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+  }
 
   /// The studio settings that no stage, beat or mark of the play has.
   final UnreachedKeys unreached;
@@ -413,6 +442,7 @@ class StudioTimeline {
       other is StudioTimeline &&
       listEquals(other.slides, slides) &&
       listEquals(other.clips, clips) &&
+      listEquals(other.silentHits, silentHits) &&
       listEquals(other.unreachedClips, unreachedClips) &&
       listEquals(other.silentKinds, silentKinds) &&
       listEquals(other.unknownPins, unknownPins) &&
@@ -423,6 +453,7 @@ class StudioTimeline {
   int get hashCode => Object.hash(
     Object.hashAll(slides),
     Object.hashAll(clips),
+    Object.hashAll(silentHits),
     Object.hashAll(unreachedClips),
     Object.hashAll(silentKinds),
     Object.hashAll(unknownPins),
@@ -430,6 +461,11 @@ class StudioTimeline {
     Object.hashAll(emptyPicks),
   );
 }
+
+/// A moment a beat hits the sound kind [kind] and nothing plays: the [key]
+/// of its cue, when it comes on the talk's clock ([at]), and whether its
+/// pick is [muted] rather than without a sound.
+typedef SilentHit = ({String key, SoundKind kind, Duration at, bool muted});
 
 typedef _SlideShape = ({
   int chapter,

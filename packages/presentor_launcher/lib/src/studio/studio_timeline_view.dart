@@ -204,6 +204,14 @@ class StudioTimelineView extends StatefulWidget {
   State<StudioTimelineView> createState() => _TimelineViewState();
 }
 
+/// The rows of a track: its clips and the sounds that have nothing to play,
+/// each with the row it is on.
+typedef _RowLayout = ({
+  int count,
+  List<(PlacedClip, int)> items,
+  List<(SilentHit, int)> silent,
+});
+
 class _TimelineViewState extends State<StudioTimelineView> {
   static const _labels = 84.0;
   static const _ruler = 34.0;
@@ -1404,40 +1412,6 @@ class _TimelineViewState extends State<StudioTimelineView> {
     );
   }
 
-  /// The menu of the pick [placed], at [at]: every sound of its kind's
-  /// group to pin it to, and the automatic pick.
-  Future<void> _pickMenu(PlacedClip placed, Offset at) async {
-    final kind = placed.kind!;
-    final pinned = placed.clip.sound is PinnedSound;
-    final chosen = await showMenu<({StudioSound? sound})>(
-      context: context,
-      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
-      items: [
-        PopupMenuItem(
-          key: const ValueKey("pick:auto"),
-          value: (sound: null),
-          child: Text(
-            pinned ? "Automatic pick" : "Automatic pick (now)",
-            style: 13.0.chrome(),
-          ),
-        ),
-        for (final sound in _studio.layer.library.groupOf(kind.name))
-          PopupMenuItem(
-            key: ValueKey("pick:${sound.hash}"),
-            value: (sound: sound),
-            child: Text(
-              sound.hash == placed.sound.hash && pinned
-                  ? "${sound.name} (pinned)"
-                  : sound.name,
-              style: 13.0.chrome(),
-            ),
-          ),
-      ],
-    );
-    if (!mounted || chosen == null) return;
-    _studio.pin(placed.key, chosen.sound);
-  }
-
   List<Widget> _audioBlocks(
     _Track track,
     bool Function(Duration, Duration) seen,
@@ -1448,10 +1422,64 @@ class _TimelineViewState extends State<StudioTimelineView> {
       for (final (p, row) in layout.items)
         if (seen(p.start, p.end) || _studio.selected == SelectedClip(p.clip.id))
           _clipBlock(p, track, row * step, (layout.count - 1 - row) * step),
+      for (final (hit, row) in layout.silent)
+        if (seen(hit.at, hit.at + _silentLength))
+          _silentBlock(hit, row * step, (layout.count - 1 - row) * step),
     ];
   }
 
-  ({int count, List<(PlacedClip, int)> items}) _layoutOf(_Track track) {
+  /// How long a sound that has nothing to play is drawn.
+  static final _silentLength = 600.ms;
+
+  Widget _silentBlock(SilentHit hit, double top, double bottom) {
+    final width = max(12.0, _wide(_silentLength));
+    final why = hit.muted ? "muted" : "no sound yet";
+    return Positioned(
+      key: ValueKey("silent:${hit.key}"),
+      left: _x(hit.at),
+      width: width,
+      top: top,
+      bottom: bottom,
+      child: Tooltip(
+        message: "${hit.kind.name}: $why",
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => unawaited(
+              showPickMenu(context, _studio, hit.key, d.globalPosition),
+            ),
+            onSecondaryTapUp: (d) => unawaited(
+              showPickMenu(context, _studio, hit.key, d.globalPosition),
+            ),
+            child: CustomPaint(
+              painter: _DashPainter(_Track.sounds.tint, faint: hit.muted),
+              child: width < 40
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        "${hit.kind.name}\n$why",
+                        overflow: TextOverflow.clip,
+                        softWrap: false,
+                        style: 12.0.chrome(
+                          color: hit.muted
+                              ? ChromeColors.muted
+                              : _Track.sounds.tint,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  _RowLayout _layoutOf(_Track track) {
     if (!identical(_packedTimeline, _studio.timeline)) {
       _packedTimeline = _studio.timeline;
       _packed.clear();
@@ -1460,9 +1488,9 @@ class _TimelineViewState extends State<StudioTimelineView> {
   }
 
   StudioTimeline? _packedTimeline;
-  final _packed = <_Track, ({int count, List<(PlacedClip, int)> items})>{};
+  final _packed = <_Track, _RowLayout>{};
 
-  ({int count, List<(PlacedClip, int)> items}) _pack(_Track track) {
+  _RowLayout _pack(_Track track) {
     final clips =
         [
           for (final p in _studio.timeline.clips)
@@ -1472,21 +1500,36 @@ class _TimelineViewState extends State<StudioTimelineView> {
           return order == 0 ? a.clip.id.compareTo(b.clip.id) : order;
         });
     final ends = <Duration>[];
-    final rows = <int>[];
-    for (final p in clips) {
-      final free = ends.indexWhere((end) => end <= p.start);
+    int rowFor(Duration start, Duration end) {
+      final free = ends.indexWhere((taken) => taken <= start);
       if (free < 0) {
-        rows.add(ends.length);
-        ends.add(p.end);
-      } else {
-        rows.add(free);
-        ends[free] = p.end;
+        ends.add(end);
+        return ends.length - 1;
+      }
+      ends[free] = end;
+      return free;
+    }
+
+    final silent = track == _Track.sounds
+        ? _studio.timeline.silentHits
+        : const <SilentHit>[];
+    final items = <(PlacedClip, int)>[];
+    final hits = <(SilentHit, int)>[];
+    var next = 0;
+    void addHits(Duration? before) {
+      while (next < silent.length &&
+          (before == null || silent[next].at < before)) {
+        final hit = silent[next++];
+        hits.add((hit, rowFor(hit.at, hit.at + _silentLength)));
       }
     }
-    return (
-      count: ends.length,
-      items: [for (final (i, p) in clips.indexed) (p, rows[i])],
-    );
+
+    for (final p in clips) {
+      addHits(p.start);
+      items.add((p, rowFor(p.start, p.end)));
+    }
+    addHits(null);
+    return (count: ends.length, items: items, silent: hits);
   }
 
   Widget _clipBlock(
@@ -1538,7 +1581,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
       item: SelectedClip(clip.id),
       onMenu: placed.kind == null
           ? (at) => unawaited(showClipMenu(context, _studio, placed, at))
-          : (at) => unawaited(_pickMenu(placed, at)),
+          : (at) => unawaited(showPickMenu(context, _studio, placed.key, at)),
       studio: _studio,
       move: (dx) => _studio.movedClip(clip, _move(placed, dx)),
       shows: [

@@ -46,6 +46,27 @@ class _Launch extends Slide {
   }
 }
 
+class _Leaves extends Slide {
+  const _Leaves();
+
+  @override
+  String get id => "Leaves";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("intro", (ref) => ref(_height(1.0, 100.ms)));
+    yield* ref.beat(
+      "leave",
+      300.ms,
+      (time) => _height(0, time),
+      sounds: const [_Sounds.whoosh],
+    );
+  }
+}
+
 class _Clash extends Slide {
   const _Clash();
 
@@ -134,6 +155,20 @@ void main() {
       ],
       ["Launch/intro/rise", "Launch/intro/land", "Launch/intro/settle"],
       reason: "each beat should be told once, at its start",
+    );
+  });
+
+  test("a beat of the slide's exit keeps its sounds", () {
+    final timeline = StudioTimeline.of(
+      Playthrough(const [_Leaves()]),
+      studio: StudioLayer.none,
+    );
+    expect(
+      timeline.silentHits.map((hit) => (hit.key, hit.kind, hit.muted)),
+      [("Leaves/leave", _Sounds.whoosh, false)],
+      reason:
+          "a sound of the exit should be asked for, and be said to be "
+          "missing without a library",
     );
   });
 
