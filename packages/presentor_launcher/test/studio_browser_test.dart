@@ -504,6 +504,51 @@ void main() {
     );
   });
 
+  testWidgets("the chosen row stands clear of the dock and the heading", (
+    tester,
+  ) async {
+    await open(tester, size: const Size(300, 470));
+    await tester.tap(_row(talk.story));
+    await tester.pumpAndSettle();
+    final edge = tester.getRect(_key("browser:editor:play")).top;
+    for (final (key, sounds) in [
+      (LogicalKeyboardKey.arrowDown, [talk.voice, talk.tick, talk.jingle]),
+      (LogicalKeyboardKey.arrowUp, [talk.tick, talk.voice, talk.story]),
+    ]) {
+      for (final sound in sounds) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        final row = tester.getRect(_row(sound));
+        final search = tester.getRect(_key("browser:search"));
+        expect(
+          row.top >= search.bottom + 28 && row.bottom <= edge,
+          isTrue,
+          reason: "the arrows should bring all of a row into view",
+        );
+      }
+    }
+  });
+
+  testWidgets("a group's heading stays while its sounds scroll", (
+    tester,
+  ) async {
+    await open(tester, size: const Size(240, 470));
+    await tester.tap(_row(talk.story));
+    await tester.pumpAndSettle();
+    final heading = find.descendant(
+      of: _key("browser:group:talk:Narration"),
+      matching: find.text("Narration"),
+    );
+    final before = tester.getRect(heading);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(heading),
+      before,
+      reason: "the heading should say which group the rows under it are of",
+    );
+  });
+
   testWidgets("a row keeps its place while its sound is chosen", (
     tester,
   ) async {
@@ -1099,7 +1144,7 @@ void main() {
       "browser", (tester) async {
     await open(tester);
     await tester.tap(_row(talk.tick));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.sendKeyEvent(LogicalKeyboardKey.delete);
 
@@ -1171,7 +1216,7 @@ void main() {
       "leaving the search", (tester) async {
     await open(tester);
     await tester.tap(_row(talk.jingle));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       around.hasPrimaryFocus,
       isFalse,
@@ -1399,6 +1444,45 @@ void main() {
       studio.placedAtTime(chime),
       hasLength(1),
       reason: "the added sound should be chosen, ready to insert",
+    );
+  });
+
+  testWidgets("a Freesound result at hand saves and inserts in one press", (
+    tester,
+  ) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    await tester.tap(_key("browser:tab:library"));
+    await tester.enterText(_key("browser:search"), "chime");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      _key("browser:insert"),
+      findsNothing,
+      reason: "nothing should be offered to insert before a result is chosen",
+    );
+    await tester.tap(_key("freesound:play:7"));
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Save and insert"),
+      findsOneWidget,
+      reason: "a result that was heard should be ready to insert",
+    );
+    await tester.tap(_key("browser:track"));
+    await tester.pumpAndSettle();
+    await tester.tap(_key("browser:track:music"));
+    await tester.pumpAndSettle();
+    await tester.tap(_key("browser:insert"));
+    await tester.pumpAndSettle();
+    final library = StudioStore.open(
+      talk.libraryFile,
+      schema: StudioSchema.library,
+    );
+    addTearDown(library.close);
+    final chime = library.library.groupOf(Freesound.group).single;
+    expect(
+      studio.placedAtTime(chime).single.track,
+      ClipTrack.music,
+      reason: "the saved sound should stand on the track that was chosen",
     );
   });
 

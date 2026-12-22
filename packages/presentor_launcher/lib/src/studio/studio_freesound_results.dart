@@ -31,6 +31,10 @@ class FreesoundResults extends StatefulWidget {
     required this.onSearch,
     required this.onAdd,
     required this.added,
+    required this.onListen,
+    this.active,
+    this.activeKey,
+    this.waves = true,
     super.key,
   });
 
@@ -45,6 +49,18 @@ class FreesoundResults extends StatefulWidget {
 
   /// Adds a result.
   final ValueChanged<FreesoundHit> onAdd;
+
+  /// Plays or stops a result, or null where none can be heard.
+  final ValueChanged<FreesoundHit> onListen;
+
+  /// The result at hand, or null.
+  final FreesoundHit? active;
+
+  /// The key of the row of [active], to scroll to.
+  final GlobalKey? activeKey;
+
+  /// Whether a row draws its waveform while it is heard.
+  final bool waves;
 
   /// The widget of a result that was added already, or null for any other.
   final Widget? Function(FreesoundHit hit) added;
@@ -287,11 +303,17 @@ class _FreesoundResultsState extends State<FreesoundResults> {
         _said("Nothing found. Try fewer words.", _soft),
       for (final hit in _finder.hits)
         widget.added(hit) ??
-            _HitRow(
-              key: ValueKey("freesound:hit:${hit.id}"),
-              hit: hit,
-              finder: _finder,
-              onAdd: () => widget.onAdd(hit),
+            KeyedSubtree(
+              key: hit == widget.active ? widget.activeKey : null,
+              child: _HitRow(
+                key: ValueKey("freesound:hit:${hit.id}"),
+                hit: hit,
+                finder: _finder,
+                active: hit == widget.active,
+                waves: widget.waves,
+                onListen: () => widget.onListen(hit),
+                onAdd: () => widget.onAdd(hit),
+              ),
             ),
     ];
   }
@@ -386,31 +408,29 @@ class _HitRow extends StatelessWidget {
   const _HitRow({
     required this.hit,
     required this.finder,
+    required this.active,
+    required this.waves,
+    required this.onListen,
     required this.onAdd,
     super.key,
   });
 
   final FreesoundHit hit;
   final FreesoundFinder finder;
+  final bool active;
+  final bool waves;
+  final VoidCallback onListen;
   final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final on = finder.listening == hit.id;
-    final sounding = finder.heard == hit.id;
-    final listen = finder.player == null || finder.busy
-        ? null
-        : () => finder.listen(hit);
-    final plays = hit.length < freesoundListen ? hit.length : freesoundListen;
+    final listen = finder.busy ? null : onListen;
     return SoundTile(
       title: audioTitle(hit.name),
       length: hit.length.listLabel,
       detail: hit.author,
-      playback: switch ((on, sounding)) {
-        (false, _) => SoundPlayback.silent,
-        (true, false) => SoundPlayback.loading,
-        (true, true) => SoundPlayback.sounding,
-      },
+      playback: finder.playbackOf(hit),
+      selected: active,
       playKey: finder.player == null
           ? null
           : ValueKey("freesound:play:${hit.id}"),
@@ -420,30 +440,112 @@ class _HitRow extends StatelessWidget {
         key: ValueKey("freesound:add:${hit.id}"),
         title: hit.name,
         adding: finder.adding == hit.id,
+        strong: active,
         onTap: finder.busy ? null : onAdd,
       ),
-      wave: on
-          ? PlayingWave(
-              peaks: finder.peaks,
-              sounding: sounding,
-              plays: plays,
-              until: plays.inMicroseconds / hit.length.inMicroseconds,
-            )
+      wave: waves && finder.listening == hit.id
+          ? _HitWave(hit: hit, finder: finder)
           : null,
     );
   }
+}
+
+class _HitWave extends StatelessWidget {
+  const _HitWave({required this.hit, required this.finder, this.height = 16});
+
+  final FreesoundHit hit;
+  final FreesoundFinder finder;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final plays = hit.length < freesoundListen ? hit.length : freesoundListen;
+    return PlayingWave(
+      peaks: finder.peaks,
+      sounding: finder.heard == hit.id,
+      plays: plays,
+      until: plays.inMicroseconds / hit.length.inMicroseconds,
+      height: height,
+    );
+  }
+}
+
+extension on FreesoundFinder {
+  SoundPlayback playbackOf(FreesoundHit hit) => listening != hit.id
+      ? SoundPlayback.silent
+      : heard == hit.id
+      ? SoundPlayback.sounding
+      : SoundPlayback.loading;
+}
+
+/// The dock of a result of [finder] that is not in the library yet: its
+/// waveform, filled while it is heard, and a button that saves it.
+class FreesoundDock extends StatelessWidget {
+  /// Shows [hit].
+  const FreesoundDock({
+    required this.hit,
+    required this.finder,
+    required this.onListen,
+    required this.onAdd,
+    required this.folded,
+    required this.onFold,
+    super.key,
+  });
+
+  /// The result.
+  final FreesoundHit hit;
+
+  /// The search it is of.
+  final FreesoundFinder finder;
+
+  /// Plays or stops it.
+  final VoidCallback onListen;
+
+  /// Adds it to the library.
+  final VoidCallback onAdd;
+
+  /// Whether its waveform is folded away.
+  final bool folded;
+
+  /// Folds the waveform away or shows it again.
+  final VoidCallback onFold;
+
+  @override
+  Widget build(BuildContext context) => SoundDock(
+    title: audioTitle(hit.name),
+    detail: "${hit.length.listLabel} by ${hit.author}",
+    playback: finder.playbackOf(hit),
+    onPlay: finder.busy ? null : onListen,
+    folded: folded,
+    onFold: onFold,
+    actions: [
+      InkWell(
+        key: const ValueKey("freesound:save"),
+        borderRadius: BorderRadius.circular(6),
+        canRequestFocus: false,
+        onTap: finder.busy ? null : onAdd,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+          child: Text("Save", style: 12.0.chrome(color: _iris)),
+        ),
+      ),
+    ],
+    child: _HitWave(hit: hit, finder: finder, height: 42),
+  );
 }
 
 class _SaveButton extends StatelessWidget {
   const _SaveButton({
     required this.title,
     required this.adding,
+    required this.strong,
     required this.onTap,
     super.key,
   });
 
   final String title;
   final bool adding;
+  final bool strong;
   final VoidCallback? onTap;
 
   @override
@@ -462,10 +564,10 @@ class _SaveButton extends StatelessWidget {
           child: Center(
             child: adding
                 ? const _Spinner()
-                : const Icon(
+                : Icon(
                     Icons.library_add_outlined,
                     size: 18,
-                    color: _iris,
+                    color: strong ? _iris : _soft,
                   ),
           ),
         ),
@@ -496,8 +598,8 @@ class _Skeleton extends StatelessWidget {
     child: Row(
       children: [
         Container(
-          width: 32,
-          height: 32,
+          width: 28,
+          height: 28,
           decoration: const BoxDecoration(
             color: _color,
             shape: BoxShape.circle,
