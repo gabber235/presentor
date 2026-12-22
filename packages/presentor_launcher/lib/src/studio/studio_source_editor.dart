@@ -131,7 +131,10 @@ class _SourceEditorState extends State<_SourceEditor> {
     _save(draft.start, draft.end);
   }
 
-  static const _heard = 8000;
+  ({Duration start, Duration end, int turn})? get _heard =>
+      widget.studio.auditioning?.hash == widget.sound.hash
+      ? widget.studio.auditioned
+      : null;
 
   Widget _reset() => Tooltip(
     message: "Clear source marks (Alt I)",
@@ -165,7 +168,8 @@ class _SourceEditorState extends State<_SourceEditor> {
               onHover: (e) =>
                   setState(() => _cursor = _at(e.localPosition.dx, width)),
               child: Tooltip(
-                message: "Drag to select · I / O to mark · Click to listen",
+                message:
+                    "Drag to select · I / O to mark · Click to listen from there",
                 triggerMode: TooltipTriggerMode.manual,
                 waitDuration: 800.ms,
                 child: GestureDetector(
@@ -180,8 +184,9 @@ class _SourceEditorState extends State<_SourceEditor> {
                   onHorizontalDragCancel: cancelDrag,
                   onTapUp: (d) {
                     widget.onFocus();
-                    setState(() => _cursor = _at(d.localPosition.dx, width));
-                    widget.studio.audition(sound);
+                    final at = _at(d.localPosition.dx, width);
+                    setState(() => _cursor = at);
+                    widget.studio.audition(sound, from: at.ms);
                   },
                   child: SizedBox(
                     height: widget.waveHeight,
@@ -248,12 +253,12 @@ class _SourceEditorState extends State<_SourceEditor> {
                             bottom: 0,
                             child: _Grip(start: start, on: marked),
                           ),
-                        if (widget.studio.auditioning?.hash == sound.hash)
+                        if (_heard case final heard?)
                           _Playhead(
-                            key: ValueKey((b.start, b.end)),
-                            from: b.start / _length,
-                            to: min(b.start + _heard, b.end) / _length,
-                            plays: min(b.end - b.start, _heard).ms,
+                            key: ValueKey(heard.turn),
+                            from: heard.start.inMilliseconds / _length,
+                            to: heard.end.inMilliseconds / _length,
+                            plays: heard.end - heard.start,
                           )
                         else if (_cursor case final cursor?)
                           Positioned(

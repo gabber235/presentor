@@ -3,6 +3,7 @@ import "dart:convert";
 import "dart:io";
 import "dart:math";
 import "dart:typed_data";
+import "dart:ui" as ui;
 
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -31,6 +32,9 @@ class _Transport implements FreesoundTransport {
   /// The most temporary files there were at once.
   int mostLive = 0;
 
+  /// The picture of a waveform it answers with.
+  Uint8List? picture;
+
   /// When set, a preview download ends only once it completes.
   Completer<void>? holding;
   final _folder = Directory.systemTemp.createTempSync("freesound_test");
@@ -44,6 +48,9 @@ class _Transport implements FreesoundTransport {
     asked.add((uri: uri, headers: headers, maxBytes: maxBytes));
     if (uri.path.startsWith("/apiv2/")) {
       return utf8.encode(jsonEncode({"count": 1, "results": results}));
+    }
+    if (picture case final picture? when uri.path.endsWith(".png")) {
+      return picture;
     }
     await holding?.future;
     return wavOf([
@@ -85,6 +92,7 @@ Map<String, Object?> _result({
   String license = "http://creativecommons.org/publicdomain/zero/1.0/",
   String preview = "https://cdn.freesound.org/previews/0/42_1-hq.mp3",
   num duration = 0.2,
+  String? wave,
 }) => {
   "id": id,
   "name": name ?? "Door  slam${String.fromCharCode(0x202E)}\n",
@@ -92,6 +100,7 @@ Map<String, Object?> _result({
   "license": license,
   "duration": duration,
   "previews": {"preview-hq-mp3": preview},
+  if (wave != null) "images": {"waveform_l": wave},
 };
 
 Future<StudioSound> _read(String path) async =>
@@ -259,6 +268,47 @@ void main() {
     );
   });
 
+  testWidgets("the picture of a waveform is read as how loud its parts are", (
+    tester,
+  ) async {
+    final picture = await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      for (final (x, height) in [2.0, 22.0, 12.0].indexed) {
+        canvas.drawRect(
+          Rect.fromLTWH(x.toDouble(), (40 - height) / 2, 1, height),
+          Paint()..color = const Color(0xFF5DD447),
+        );
+      }
+      final image = await recorder.endRecording().toImage(3, 40);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      return bytes!.buffer.asUint8List();
+    });
+    transport
+      ..picture = picture
+      ..results = [
+        _result(wave: "https://cdn.freesound.org/displays/42_wave_M.png"),
+        _result(id: 43, wave: "https://evil.example/43.png"),
+      ];
+    final hits = await freesound.search("door");
+    expect(await tester.runAsync(() => freesound.wave(hits.first)), [
+      0,
+      1,
+      .5,
+    ], reason: "each column should be as loud as it is high");
+    final asked = transport.asked.length;
+    expect(
+      await freesound.wave(hits.last),
+      isNull,
+      reason: "a picture elsewhere should not be read",
+    );
+    expect(
+      transport.asked,
+      hasLength(asked),
+      reason: "nothing should be asked of another host",
+    );
+  });
+
   test("a failed measure names a missing ffmpeg and repeats no path", () async {
     transport.results = [_result()];
     final hit = (await freesound.search("door")).single;
@@ -369,8 +419,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> search(WidgetTester tester) =>
-        press(tester, "freesound:search");
+    Future<void> search(WidgetTester tester) async {
+      unawaited(finder.search("door"));
+      await tester.pumpAndSettle();
+    }
 
     /// Presses play or stop and waits for the audio, not for the end of it.
     Future<void> listen(WidgetTester tester, int id) async {
@@ -469,35 +521,31 @@ void main() {
         reason: "a key that is there should not be asked for",
       );
       expect(
-        find.byKey(const ValueKey("freesound:search")),
-        findsOneWidget,
-        reason: "a key that is there should be ready to search with",
-      );
-      expect(
         store.asked,
         isEmpty,
-        reason: "nothing should be sent before a search is pressed",
+        reason: "nothing should be sent before a search",
       );
       await press(tester, "freesound:options");
       await press(tester, "freesound:key:edit");
       expect(
-        find.textContaining("Searches are sent to freesound.org"),
+        find.textContaining("is sent to freesound.org"),
         findsOneWidget,
         reason: "what a search sends should be there to read beside the key",
       );
       finder.dispose();
     });
 
-    testWidgets("without a key says where to get one and offers no search", (
+    testWidgets("without a key says where to get one and searches nothing", (
       tester,
     ) async {
       final keyless = _Transport(apiKey: null);
       addTearDown(keyless.delete);
       await open(tester, keyless);
+      await search(tester);
       expect(
-        find.byKey(const ValueKey("freesound:search")),
-        findsNothing,
-        reason: "without a key there should be nothing to search with",
+        keyless.asked,
+        isEmpty,
+        reason: "without a key nothing should be asked of Freesound",
       );
       expect(
         find.textContaining("freesound.org/apiv2/apply"),

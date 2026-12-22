@@ -20,10 +20,11 @@ typedef FreesoundJump = void Function(FreesoundHit hit, Duration from);
 const _ideas = ["whoosh", "click", "pop", "notification", "typing", "applause"];
 
 /// The part of the audio browser that searches Freesound, below what the
-/// search found in the talk and the library: a button that searches for
-/// [query], then the results of [finder], each to hear and to add.
+/// search found in the talk and the library: the results of [finder] for
+/// [query], each to hear and to add.
 ///
-/// Without a [query] it offers words to start from, through [onSearch].
+/// Without [lists] it leaves the results themselves to what is around it, and
+/// says only how the search goes. Without a [query] it offers words to start from, through [onSearch].
 /// Without a key it asks for one in place. A result [added] draws is shown
 /// as that widget instead, such as the row of the sound it became.
 class FreesoundResults extends StatefulWidget {
@@ -40,6 +41,7 @@ class FreesoundResults extends StatefulWidget {
     this.active,
     this.activeKey,
     this.waves = true,
+    this.lists = true,
     super.key,
   });
 
@@ -69,6 +71,9 @@ class FreesoundResults extends StatefulWidget {
 
   /// The key of the row of [active], to scroll to.
   final GlobalKey? activeKey;
+
+  /// Whether it lists the results.
+  final bool lists;
 
   /// Whether a row draws its waveform while it is heard.
   final bool waves;
@@ -116,9 +121,11 @@ class _FreesoundResultsState extends State<FreesoundResults> {
       const SizedBox(width: 6),
       Text("Freesound", style: 12.0.chrome(color: _soft)),
       const SizedBox(width: 7),
-      Expanded(
-        child: Text("CC0", style: 11.0.chrome(weight: 450, color: _soft)),
-      ),
+      Text("CC0", style: 11.0.chrome(weight: 450, color: _soft)),
+      const SizedBox(width: 10),
+      if (_finder.keyed && _finder.searching)
+        const _Spinner(key: ValueKey("freesound:searching")),
+      const Spacer(),
       if (_editing && _finder.keyed)
         InkWell(
           key: const ValueKey("freesound:key:close"),
@@ -193,8 +200,8 @@ class _FreesoundResultsState extends State<FreesoundResults> {
         padding: const EdgeInsets.only(bottom: 10),
         child: SelectableText(
           _finder.keyed
-              ? "Searches are sent to freesound.org with this key, for "
-                    "non-commercial use."
+              ? "What you search for is sent to freesound.org with this key, "
+                    "for non-commercial use."
               : "Get a free key at freesound.org/apiv2/apply",
           key: const ValueKey("freesound:about"),
           style: 12.0.chrome(color: _soft, height: 1.4),
@@ -265,10 +272,10 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text("Find your first sound", style: 15.0.chrome(weight: 600)),
+        Text("Find a sound", style: 15.0.chrome(weight: 600)),
         const SizedBox(height: 4),
         Text(
-          "Search, listen and save. Saved sounds stay here for every talk.",
+          "Search, listen and save. Your library keeps it for every talk.",
           style: 12.0.chrome(weight: 450, color: _soft, height: 1.45),
         ),
         const SizedBox(height: 16),
@@ -289,18 +296,8 @@ class _FreesoundResultsState extends State<FreesoundResults> {
 
   List<Widget> _found() {
     if (widget.query.isEmpty) return [_starts()];
-    if (_finder.words != widget.query) {
-      return [
-        _Chip(
-          key: const ValueKey("freesound:search"),
-          label: "Search “${widget.query}”",
-          icon: Icons.search_rounded,
-          strong: true,
-          onTap: _finder.busy ? null : () => widget.onSearch(widget.query),
-        ),
-      ];
-    }
-    if (_finder.searching) {
+    final none = _finder.hits.isEmpty && _finder.problem == null;
+    if (none && _finder.searching) {
       return const [
         _Skeleton(120),
         _Skeleton(90),
@@ -310,9 +307,9 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     }
     return [
       if (_finder.problem case final problem?) _said(problem, _problem),
-      if (_finder.hits.isEmpty && _finder.problem == null)
+      if (none && _finder.words != null)
         _said("Nothing found. Try fewer words.", _soft),
-      for (final hit in _finder.hits)
+      for (final hit in widget.lists ? _finder.hits : const <FreesoundHit>[])
         widget.added(hit) ??
             KeyedSubtree(
               key: hit == widget.active ? widget.activeKey : null,
@@ -361,7 +358,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
 }
 
 class _Spinner extends StatelessWidget {
-  const _Spinner();
+  const _Spinner({super.key});
 
   @override
   Widget build(BuildContext context) => const SizedBox.square(
@@ -371,18 +368,11 @@ class _Spinner extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.label,
-    required this.onTap,
-    this.strong = false,
-    this.icon,
-    super.key,
-  });
+  const _Chip({required this.label, required this.onTap, this.strong = false});
 
   final String label;
   final VoidCallback? onTap;
   final bool strong;
-  final IconData? icon;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -394,26 +384,14 @@ class _Chip extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon case final icon?) ...[
-              Icon(icon, size: 16, color: strong ? _panel : _iris),
-              const SizedBox(width: 7),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: 13.0.chrome(
-                  weight: strong ? 600 : 500,
-                  color: strong ? _panel : ChromeColors.text,
-                ),
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: 13.0.chrome(
+            weight: strong ? 600 : 500,
+            color: strong ? _panel : ChromeColors.text,
+          ),
         ),
       ),
     ),
@@ -464,7 +442,7 @@ class _HitRow extends StatelessWidget {
         onTap: finder.busy ? null : onAdd,
       ),
       wave: waves && finder.listening == hit.id
-          ? _HitWave(hit: hit, finder: finder, onJump: onJump)
+          ? FreesoundWave(hit: hit, finder: finder, onJump: onJump)
           : null,
       insert: switch (onInsert) {
         final insert? when !finder.busy => SoundInsert(
@@ -478,24 +456,35 @@ class _HitRow extends StatelessWidget {
   }
 }
 
-class _HitWave extends StatefulWidget {
-  const _HitWave({
+/// The waveform of a result of [finder], filled while it is heard, which
+/// plays from where it is pressed.
+class FreesoundWave extends StatefulWidget {
+  /// Draws [hit].
+  const FreesoundWave({
     required this.hit,
     required this.finder,
     required this.onJump,
     this.height = 16,
+    super.key,
   });
 
+  /// The result.
   final FreesoundHit hit;
+
+  /// The search it is of.
   final FreesoundFinder finder;
+
+  /// Plays it from a time in it, or null where a press does nothing.
   final FreesoundJump? onJump;
+
+  /// How high it is.
   final double height;
 
   @override
-  State<_HitWave> createState() => _HitWaveState();
+  State<FreesoundWave> createState() => _FreesoundWaveState();
 }
 
-class _HitWaveState extends State<_HitWave> {
+class _FreesoundWaveState extends State<FreesoundWave> {
   /// Where the mouse is, as a fraction of the sound.
   double? _at;
 
@@ -515,14 +504,18 @@ class _HitWaveState extends State<_HitWave> {
     final plays = finder.heardOf(hit, from);
     double part(Duration time) =>
         time.inMicroseconds / hit.length.inMicroseconds;
-    return PlayingWave(
-      peaks: finder.peaks,
-      sounding: finder.heard == hit.id,
-      plays: plays,
-      from: part(from),
-      until: part(from + plays),
-      turn: finder.turn,
-      height: widget.height,
+    return FutureBuilder(
+      key: ValueKey(hit.id),
+      future: finder.waveOf(hit),
+      builder: (context, drawn) => PlayingWave(
+        peaks: drawn.data ?? (finder.listening == hit.id ? finder.peaks : null),
+        sounding: finder.heard == hit.id,
+        plays: plays,
+        from: part(from),
+        until: part(from + plays),
+        turn: finder.turn,
+        height: widget.height,
+      ),
     );
   }
 
@@ -572,7 +565,9 @@ class _HitWaveState extends State<_HitWave> {
   }
 }
 
-extension on FreesoundFinder {
+/// Whether a result of a search is heard.
+extension FreesoundPlayback on FreesoundFinder {
+  /// How far [hit] is with being heard.
   SoundPlayback playbackOf(FreesoundHit hit) => listening != hit.id
       ? SoundPlayback.silent
       : heard == hit.id
@@ -622,7 +617,7 @@ class FreesoundDock extends StatelessWidget {
     onFold: onFold,
     child: Column(
       children: [
-        _HitWave(hit: hit, finder: finder, onJump: onJump, height: 42),
+        FreesoundWave(hit: hit, finder: finder, onJump: onJump, height: 42),
         SoundRuler(hit.length),
       ],
     ),
