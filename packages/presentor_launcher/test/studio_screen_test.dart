@@ -2681,6 +2681,41 @@ void main() {
     );
   });
 
+  testWidgets("a stage that only shifts along with a drag keeps its content", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    await tester.pumpAndSettle();
+    final first = studio.timeline.stages.first;
+    final last = studio.timeline.stages.last;
+    Finder label(TimelineStage stage) => find.descendant(
+      of: find.byKey(ValueKey("stage:${stage.key}")),
+      matching: find.byType(Text),
+    );
+    final dragged = tester.widget(label(first));
+    final shifted = tester.widget(label(last));
+    final left = tester.getTopLeft(label(last)).dx;
+    studio.preview(studio.holdEdit(first.key, first.length + 200.ms));
+    await tester.pump();
+    expect(
+      tester.getTopLeft(label(last)).dx,
+      greaterThan(left),
+      reason: "the last stage should move along with the drag",
+    );
+    expect(
+      tester.widget(label(last)),
+      same(shifted),
+      reason: "a stage that only moves should not be built again",
+    );
+    expect(
+      tester.widget(label(first)),
+      isNot(same(dragged)),
+      reason: "the stage that got longer should be built again",
+    );
+    studio.preview(null);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets("an export gets a talk that is played to its end", (
     tester,
   ) async {
