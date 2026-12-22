@@ -1631,6 +1631,7 @@ class _MediaState extends State<_Media> {
                 style: 12.0.chrome(color: const Color(0xFFFFBDAE)),
               ),
             ),
+            MoreLikeButton(hit: hit, finder: finder),
             _action("Save", finder.busy ? null : () => _keep(hit)),
             const SizedBox(width: 8),
             _insertButton(

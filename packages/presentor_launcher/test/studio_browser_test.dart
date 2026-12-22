@@ -201,6 +201,7 @@ class _Talk {
         previews.add(path);
         gains.add(gain);
       },
+      previewStream: (bytes, length, gain) async => gains.add(gain),
       file: files.writerOf("launch"),
       audio: audio,
       recorder: _Recorder(),
@@ -252,6 +253,16 @@ class _Freesound implements FreesoundTransport {
         ],
       }),
     );
+  }
+
+  @override
+  Future<({int? size, Stream<Uint8List> bytes})> open(
+    Uri uri, {
+    required int maxBytes,
+    int from = 0,
+  }) async {
+    final all = await get(uri, maxBytes: maxBytes);
+    return (size: all.length, bytes: Stream.value(all.sublist(from)));
   }
 
   @override
@@ -318,6 +329,7 @@ void main() {
                   studio: studio,
                   onImport: () => imports++,
                   freesound: freesound,
+                  ideas: (_) async => const [],
                 ),
               ),
               Expanded(

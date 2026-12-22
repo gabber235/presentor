@@ -3,8 +3,11 @@ import "dart:convert";
 import "dart:math";
 import "dart:ui" as ui;
 
+import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_freesound_preview.dart";
+import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 
 export "package:presentor_launcher/src/studio/studio_freesound_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/studio_freesound_none.dart"
@@ -39,6 +42,17 @@ abstract interface class FreesoundTransport {
     Map<String, String> headers = const {},
   });
 
+  /// The file at [uri] from byte [from] on, piece by piece as it comes in,
+  /// fetched as [get] fetches, with the size of the whole file when the
+  /// answer says so.
+  ///
+  /// It fails as [get] does, also while the bytes come in.
+  Future<({int? size, Stream<Uint8List> bytes})> open(
+    Uri uri, {
+    required int maxBytes,
+    int from = 0,
+  });
+
   /// Writes [bytes] to a temporary file called [name] and gives its path.
   Future<String> writeTemp(String name, List<int> bytes);
 
@@ -50,6 +64,15 @@ abstract interface class FreesoundTransport {
 class FreesoundFailure implements Exception {
   /// A failure that reads as [message].
   const FreesoundFailure(this.message);
+
+  /// [error] in words to show.
+  factory FreesoundFailure.of(Object error) => switch (error) {
+    final FreesoundFailure failure => failure,
+    FormatException() => const FreesoundFailure(
+      "Freesound gave an answer that does not read",
+    ),
+    _ => const FreesoundFailure("Freesound could not be reached"),
+  };
 
   /// What went wrong.
   final String message;
@@ -70,6 +93,8 @@ class FreesoundHit {
     required this.length,
     required this.preview,
     this.wave,
+    this.score = 0,
+    this.loudness,
   });
 
   /// Its number on Freesound.
@@ -89,6 +114,31 @@ class FreesoundHit {
 
   /// Where the picture of its waveform is, on an allowed origin, or null.
   final Uri? wave;
+
+  /// How good a result it is, to order results by: how well it matches, how
+  /// well it is rated and by how many, and how often it was downloaded.
+  final double score;
+
+  /// About how loud its preview is, in LUFS, or null when Freesound does not
+  /// say.
+  final double? loudness;
+
+  /// How far the peak of a sound usually is over its loudness, in decibels.
+  static const _crest = 13.0;
+
+  /// What it is taken to be before its preview is measured, so it can be
+  /// heard at about its level at once, or null without a [loudness].
+  StudioSound? get expected => switch (loudness) {
+    null => null,
+    final loudness => StudioSound(
+      hash: "$id".padLeft(64, "0"),
+      name: name,
+      format: "mp3",
+      length: length,
+      loudness: loudness,
+      peak: min(0, loudness + _crest),
+    ),
+  };
 
   /// Its page on Freesound, built from [id] alone.
   String get source => "https://freesound.org/s/$id/";
@@ -140,7 +190,7 @@ class Freesound {
   static const previewHosts = {"cdn.freesound.org", "freesound.org"};
 
   /// The most a search answer may weigh.
-  static const searchBytes = 256 * 1024;
+  static const searchBytes = 512 * 1024;
 
   /// The most the picture of a waveform may weigh.
   static const waveBytes = 128 * 1024;
@@ -176,7 +226,36 @@ class Freesound {
     return uri;
   }
 
-  static FreesoundHit? _hit(Object? result) {
+  static double _number(Object? value) =>
+      value is num && value.isFinite && value > 0 ? value.toDouble() : 0;
+
+  /// The fewest ratings that say a sound is poor, and the average below
+  /// which it is.
+  static const _heard = 5;
+  static const _poor = 3.0;
+
+  /// The rating a sound without ratings is taken to have, and how many
+  /// ratings that counts for, so one five star rating says little.
+  static const _usual = 3.5;
+  static const _usualVotes = 8;
+
+  static double _scoreOf(int rank, double rating, double votes, double saves) {
+    final rated =
+        (rating * votes + _usual * _usualVotes) / (votes + _usualVotes);
+    return 4 / (8 + rank) + .8 * (rated - _usual) + .15 * log(1 + saves) / ln10;
+  }
+
+  /// How much louder the loudest stretch of a sound usually is, which its
+  /// level goes by, than Freesound says all of it is on average.
+  static const _loudest = 4.0;
+
+  static double? _loudness(Object? loudness) {
+    if (loudness is! num || !loudness.isFinite) return null;
+    if (loudness < -60 || loudness > 0) return null;
+    return loudness + _loudest;
+  }
+
+  static FreesoundHit? _hit(Object? result, int rank) {
     if (result is! Map) return null;
     final id = result["id"];
     final seconds = result["duration"];
@@ -188,6 +267,9 @@ class Freesound {
     if (!seconds.isFinite || seconds <= 0 || seconds > 3600) return null;
     final preview = _file(previews["preview-hq-mp3"], ".mp3");
     if (preview == null) return null;
+    final rating = _number(result["avg_rating"]);
+    final votes = _number(result["num_ratings"]);
+    if (votes >= _heard && rating < _poor) return null;
     return FreesoundHit(
       id: id,
       name: _clean(result["name"], "Sound $id"),
@@ -201,25 +283,22 @@ class Freesound {
         ),
         _ => null,
       },
+      loudness: _loudness(result["loudness"]),
+      score: _scoreOf(rank, rating, votes, _number(result["num_downloads"])),
     );
   }
 
   Future<T> _guarded<T>(Future<T> Function() ask) async {
     try {
       return await ask();
-    } on FreesoundFailure {
-      rethrow;
-    } on FormatException {
-      throw const FreesoundFailure(
-        "Freesound gave an answer that does not read",
-      );
-    } on Object {
-      throw const FreesoundFailure("Freesound could not be reached");
+    } on Object catch (error) {
+      throw FreesoundFailure.of(error);
     }
   }
 
   /// The CC0 sounds that match [query] and are no longer than [length], best
-  /// first.
+  /// first ([FreesoundHit.score]). A sound many rated poorly is left out, and
+  /// of a pack only the sound that matches best is in.
   ///
   /// Throws a [FreesoundFailure] without an API key or when the search
   /// fails.
@@ -227,21 +306,56 @@ class Freesound {
     String query, {
     String? savedKey,
     FreesoundLength length = FreesoundLength.any,
+  }) async {
+    final words = query.trim();
+    final hits = await _ask(
+      {
+        "query": words.length > 100 ? words.substring(0, 100) : words,
+        "group_by_pack": "1",
+      },
+      savedKey: savedKey,
+      length: length,
+    );
+    return hits.sorted((a, b) => b.score.compareTo(a.score));
+  }
+
+  /// The CC0 sounds that sound most like [hit], the closest first, no longer
+  /// than [length]. Freesound compares the audio itself.
+  ///
+  /// Throws a [FreesoundFailure] as [search] does.
+  Future<List<FreesoundHit>> similar(
+    FreesoundHit hit, {
+    String? savedKey,
+    FreesoundLength length = FreesoundLength.any,
+  }) async => [
+    for (final found in await _ask(
+      {"similar_to": "${hit.id}"},
+      savedKey: savedKey,
+      length: length,
+    ))
+      if (found.id != hit.id) found,
+  ];
+
+  Future<List<FreesoundHit>> _ask(
+    Map<String, String> about, {
+    required String? savedKey,
+    required FreesoundLength length,
   }) => _guarded(() async {
     final key = savedKey ?? transport.apiKey;
     if (key == null) {
       throw const FreesoundFailure("No Freesound API key is set");
     }
-    final words = query.trim();
     final body = await transport.get(
       Uri.https("freesound.org", "/apiv2/search/", {
-        "query": words.length > 100 ? words.substring(0, 100) : words,
+        ...about,
         "filter": [
           'license:"Creative Commons 0"',
           if (length.seconds case final most?) "duration:[0 TO $most]",
         ].join(" "),
-        "fields": "id,name,username,license,duration,previews,images",
-        "page_size": "20",
+        "fields":
+            "id,name,username,license,duration,previews,images,"
+            "avg_rating,num_ratings,num_downloads,loudness",
+        "page_size": "30",
       }),
       maxBytes: searchBytes,
       headers: {"Authorization": "Token $key"},
@@ -250,7 +364,10 @@ class Freesound {
     if (answer is! Map || answer["results"] is! List) {
       throw const FormatException("no results");
     }
-    return [for (final result in answer["results"] as List) ?_hit(result)];
+    return [
+      for (final (rank, result) in (answer["results"] as List).indexed)
+        ?_hit(result, rank),
+    ];
   });
 
   /// How loud the parts of [hit] are, from 0 to 1, read from the picture
@@ -295,14 +412,16 @@ class Freesound {
     ];
   }
 
-  /// Downloads the preview of [hit] to a temporary file and gives its
+  /// Writes [preview] to a temporary file once it is whole and gives its
   /// path, for the caller to discard.
   ///
   /// Throws a [FreesoundFailure] when the download fails.
-  Future<String> download(FreesoundHit hit) => _guarded(() async {
-    final bytes = await transport.get(hit.preview, maxBytes: previewBytes);
-    return transport.writeTemp("freesound_${hit.id}.mp3", bytes);
-  });
+  Future<String> download(FreesoundPreview preview) => _guarded(
+    () async => transport.writeTemp(
+      "freesound_${preview.hit.id}.mp3",
+      await preview.whole,
+    ),
+  );
 
   /// The downloaded preview of [hit] at [path] as a sound: measured, with
   /// its name and its credits.
@@ -327,9 +446,11 @@ class Freesound {
 }
 
 /// How the Freesound search lets a result be heard: [play] starts the
-/// audio file at a path from a time in it for a length, as loud as [sound],
-/// what was measured of it, calls for, and returns once it sounds, [stop] ends it and lets go of the file, and [peaks] reads how loud
-/// a number of equal parts of it are, from 0 to 1, or null when it cannot.
+/// audio file at a path from a time in it for a length, as loud as `sound`,
+/// what is known of it, calls for, and returns once it sounds. [stream] does
+/// so for audio that is still coming in, from its first byte. [stop] ends
+/// either and lets go of the file, and [peaks] reads how loud a number of
+/// equal parts of a file are, from 0 to 1, or null when it cannot.
 typedef FreesoundPlayer = ({
   Future<void> Function(
     String path,
@@ -338,6 +459,12 @@ typedef FreesoundPlayer = ({
     StudioSound? sound,
   )
   play,
+  Future<void> Function(
+    Stream<Uint8List> bytes,
+    Duration length,
+    StudioSound? sound,
+  )
+  stream,
   Future<void> Function() stop,
   Future<List<double>?> Function(String path, int count) peaks,
 });
@@ -353,15 +480,26 @@ final _leastHeard = 100.ms;
 /// added.
 ///
 /// It searches for what is typed once the typing pauses ([type]). What an
-/// earlier search found stays until the next answer is there.
+/// earlier search found stays until the next answer is there. Words that find
+/// little by themselves, such as those that say what happens on a slide, are
+/// searched for as the sounds they call for too ([ideas]).
 ///
-/// It keeps one downloaded preview at a time, which adding the same result
+/// A long result is heard while it still comes in, a short one once it is
+/// measured. It keeps one preview at a time, which adding the same result
 /// uses again, and deletes it when it is disposed.
 class FreesoundFinder extends ChangeNotifier {
   /// Searches [freesound]. An added sound goes through [onAdd] with the path
   /// of its temporary file. With a [player] a result can be heard, at most
   /// [freesoundListen] of it.
-  FreesoundFinder(this.freesound, {required this.onAdd, this.player});
+  /// [ideas] names sounds for what is typed.
+  FreesoundFinder(
+    this.freesound, {
+    required this.onAdd,
+    this.player,
+    SoundIdeas? ideas,
+  }) : _ideasOf = ideas;
+
+  final SoundIdeas? _ideasOf;
 
   /// What is searched.
   final Freesound freesound;
@@ -397,6 +535,14 @@ class FreesoundFinder extends ChangeNotifier {
   String? _words;
   FreesoundLength _length = FreesoundLength.any;
   List<FreesoundHit> _hits = const [];
+
+  /// What each searched idea of [_words] found.
+  final _found = <String, List<FreesoundHit>>{};
+  List<String> _ideas = const [];
+  ({String words, List<String> ideas})? _thought;
+  String? _idea;
+  FreesoundHit? _liked;
+  List<FreesoundHit> _alike = const [];
   String? _problem;
   bool _searching = false;
   int? _adding;
@@ -409,6 +555,7 @@ class FreesoundFinder extends ChangeNotifier {
 
   /// Counts what the presenter asked last; a step of an older turn stops.
   int _turn = 0;
+  FreesoundPreview? _preview;
   ({int id, String path})? _temp;
   Future<StudioSound>? _measured;
   int? _listening;
@@ -439,8 +586,22 @@ class FreesoundFinder extends ChangeNotifier {
   /// How long a result may be.
   FreesoundLength get length => _length;
 
-  /// What the last search found, best first.
-  List<FreesoundHit> get hits => _hits;
+  /// What is on show, best first: the sounds like [liked], or those of the
+  /// chosen [idea], or else what the last search found.
+  List<FreesoundHit> get hits => _liked != null
+      ? _alike
+      : _idea != null
+      ? _found[_idea] ?? const []
+      : _hits;
+
+  /// Other sounds to search for, made of the last words.
+  List<String> get ideas => _ideas;
+
+  /// The one of [ideas] whose results are on show, or null for all.
+  String? get idea => _idea;
+
+  /// The result whose likes are on show, or null.
+  FreesoundHit? get liked => _liked;
 
   /// Why the last search, preview or add did not work, or null.
   String? get problem => _problem;
@@ -557,6 +718,15 @@ class FreesoundFinder extends ChangeNotifier {
     _words = null;
     _hits = const [];
     _problem = null;
+    _clearIdeas();
+  }
+
+  void _clearIdeas() {
+    _found.clear();
+    _ideas = const [];
+    _idea = null;
+    _liked = null;
+    _alike = const [];
   }
 
   /// Searches for [text] once no other text follows for [pause]. Without
@@ -591,9 +761,24 @@ class FreesoundFinder extends ChangeNotifier {
       _problem = null;
     });
     var hits = const <FreesoundHit>[];
+    var ideas = const <String>[];
+    final found = <String, List<FreesoundHit>>{};
     String? problem;
     try {
       hits = await freesound.search(words, savedKey: _saved, length: _length);
+      if (hits.length < _plenty && ask == _asks) {
+        ideas = await _think(words);
+        if (_disposed || ask != _asks) return;
+        await Future.wait([
+          for (final idea in ideas)
+            _lookFor(idea).then((hits) => found[idea] = hits),
+        ]);
+        ideas = [
+          for (final idea in ideas)
+            if (found[idea]?.isNotEmpty ?? false) idea,
+        ];
+        hits = _together([hits, for (final idea in ideas) found[idea]!]);
+      }
     } on FreesoundFailure catch (failure) {
       problem = failure.message;
     }
@@ -601,11 +786,130 @@ class FreesoundFinder extends ChangeNotifier {
     _waves.clear();
     _changed(() {
       _searching = false;
+      _clearIdeas();
       _hits = hits;
+      _found.addAll(found);
+      _ideas = ideas;
       _problem = problem;
     });
+    await _silenceGone();
+    if (problem != null || ideas.isNotEmpty || hits.isEmpty) return;
+    final more = await _think(words);
+    if (_disposed || ask != _asks || more.isEmpty) return;
+    _changed(() => _ideas = more);
+  }
+
+  /// How many results are enough to search for no more than what was typed.
+  static const _plenty = 12;
+
+  /// The fewest letters of a word that is searched for alone.
+  static const _word = 3;
+
+  /// The sounds [words] call for: those the system names, or else, for more
+  /// words than one, each of them alone.
+  Future<List<String>> _think(String words) async {
+    if (_thought case final thought? when thought.words == words) {
+      return thought.ideas;
+    }
+    final typed = words.toLowerCase();
+    final named = await _ideasOf?.call(words) ?? const <String>[];
+    final parts = typed.split(RegExp(r"\s+"));
+    final ideas = [
+      for (final idea
+          in named.isEmpty && parts.length > 1
+              ? parts.where((part) => part.length >= _word).toSet()
+              : named)
+        if (idea != typed) idea,
+    ].take(5).toList();
+    _thought = (words: words, ideas: ideas);
+    return ideas;
+  }
+
+  /// What [idea] finds, or nothing when it cannot be searched for: what was
+  /// typed is what the presenter asked.
+  Future<List<FreesoundHit>> _lookFor(String idea) => freesound
+      .search(idea, savedKey: _saved, length: _length)
+      .onError<FreesoundFailure>((_, _) => const []);
+
+  /// The results of [searches] in one list, without repeats: the best of
+  /// each, then the second best of each, so no search crowds out another.
+  static List<FreesoundHit> _together(List<List<FreesoundHit>> searches) {
+    final seen = <int>{};
+    final longest = searches.map((hits) => hits.length).fold(0, max);
+    return [
+      for (var place = 0; place < longest; place++)
+        for (final hit in [
+          for (final hits in searches)
+            if (place < hits.length) hits[place],
+        ].sorted((a, b) => b.score.compareTo(a.score)))
+          if (seen.add(hit.id)) hit,
+    ].take(_most).toList();
+  }
+
+  /// The most results on show of several searches.
+  static const _most = 40;
+
+  Future<void> _silenceGone() async {
     if (_listening == null || hits.any((hit) => hit.id == _listening)) return;
     await silence();
+  }
+
+  /// Shows only what [idea] of [ideas] finds, or everything again for null.
+  Future<void> choose(String? idea) => _show(() async {
+    if (idea != null && !_found.containsKey(idea)) {
+      final hits = await freesound.search(
+        idea,
+        savedKey: _saved,
+        length: _length,
+      );
+      return () {
+        _found[idea] = hits;
+        _idea = idea;
+        _liked = null;
+      };
+    }
+    return () {
+      _idea = idea;
+      _liked = null;
+    };
+  });
+
+  /// Shows the sounds that sound like [hit], or for null what was on show
+  /// before.
+  Future<void> like(FreesoundHit? hit) => _show(() async {
+    if (hit == null) return () => _liked = null;
+    final alike = await freesound.similar(
+      hit,
+      savedKey: _saved,
+      length: _length,
+    );
+    return () {
+      _alike = alike;
+      _liked = hit;
+    };
+  });
+
+  Future<void> _show(Future<VoidCallback> Function() find) async {
+    if (busy || _disposed) return;
+    final ask = ++_asks;
+    _changed(() {
+      _searching = true;
+      _problem = null;
+    });
+    VoidCallback? show;
+    String? problem;
+    try {
+      show = await find();
+    } on FreesoundFailure catch (failure) {
+      problem = failure.message;
+    }
+    if (_disposed || ask != _asks) return;
+    _changed(() {
+      _searching = false;
+      _problem = problem;
+      show?.call();
+    });
+    await _silenceGone();
   }
 
   /// Keeps the results to [length], and runs the last search again with it.
@@ -621,6 +925,7 @@ class FreesoundFinder extends ChangeNotifier {
     final player = this.player;
     if (player == null || busy) return;
     final turn = ++_turn;
+    _letGoOfOther(hit);
     final stops = from == null && _listening == hit.id;
     final last = hit.length - _leastHeard;
     final start = switch (from) {
@@ -640,15 +945,26 @@ class FreesoundFinder extends ChangeNotifier {
         await _stop();
         if (stops || turn != _turn) return;
         try {
-          final path = await _downloaded(hit);
-          final sound = await _soundOf(hit, path)
-              .then<StudioSound?>((sound) => sound)
-              .onError<Object>((_, _) => null);
-          if (turn != _turn) return;
           final length = heardOf(hit, start);
-          if (_peaks == null) unawaited(_readPeaks(player, path, turn));
-          _sounding = true;
-          await player.play(path, start, length, sound);
+          if (_streams(hit)) {
+            final preview = _previewOf(hit);
+            unawaited(_readPeaksLater(player, preview, turn));
+            _sounding = true;
+            await player.stream(
+              preview.from(start.inMicroseconds / hit.length.inMicroseconds),
+              length,
+              hit.expected,
+            );
+          } else {
+            final path = await _downloaded(hit);
+            final sound = await _soundOf(hit, path)
+                .then<StudioSound?>((sound) => sound)
+                .onError<Object>((_, _) => null);
+            if (turn != _turn) return;
+            if (_peaks == null) unawaited(_readPeaks(player, path, turn));
+            _sounding = true;
+            await player.play(path, start, length, sound);
+          }
           if (turn != _turn) return;
           _changed(() => _heard = hit.id);
           _end = Timer(length, () {
@@ -668,6 +984,37 @@ class FreesoundFinder extends ChangeNotifier {
         }
       }),
     );
+  }
+
+  /// The longest result that is measured before it is heard: all of it comes
+  /// in at once, and Freesound's loudness says little of so short a sound.
+  static final _brief = 3.seconds;
+
+  /// Whether [hit] is heard while its preview comes in.
+  bool _streams(FreesoundHit hit) =>
+      hit.length > _brief &&
+      hit.loudness != null &&
+      _temp?.id != hit.id &&
+      !(_preview?.hit.id == hit.id && _preview!.arrived);
+
+  /// Reads the peaks of [preview] once it is whole, for a result Freesound
+  /// drew no waveform of.
+  Future<void> _readPeaksLater(
+    FreesoundPlayer player,
+    FreesoundPreview preview,
+    int turn,
+  ) async {
+    if (preview.hit.wave != null) return;
+    try {
+      await preview.whole;
+    } on FreesoundFailure {
+      return;
+    }
+    await _step(() async {
+      if (turn != _turn) return;
+      final path = await _downloaded(preview.hit);
+      unawaited(_readPeaks(player, path, turn));
+    });
   }
 
   Future<void> _readPeaks(FreesoundPlayer player, String path, int turn) async {
@@ -700,6 +1047,7 @@ class FreesoundFinder extends ChangeNotifier {
       _adding = hit.id;
       _problem = null;
     });
+    _letGoOfOther(hit);
     await silence();
     StudioSound? added;
     await _step(() async {
@@ -745,9 +1093,24 @@ class FreesoundFinder extends ChangeNotifier {
   Future<String> _downloaded(FreesoundHit hit) async {
     if (_temp case (:final id, :final path) when id == hit.id) return path;
     await _dropTemp();
-    final path = await freesound.download(hit);
+    final path = await freesound.download(_previewOf(hit));
     _temp = (id: hit.id, path: path);
+    _preview = null;
     return path;
+  }
+
+  FreesoundPreview _previewOf(FreesoundHit hit) {
+    _letGoOfOther(hit);
+    if (_preview case final preview? when !preview.failed) return preview;
+    return _preview = FreesoundPreview(freesound.transport, hit);
+  }
+
+  /// Stops fetching the preview of any result but [hit], so what is asked
+  /// for now does not wait for it.
+  void _letGoOfOther(FreesoundHit? hit) {
+    if (_preview == null || _preview?.hit.id == hit?.id) return;
+    _preview?.cancel();
+    _preview = null;
   }
 
   @override
@@ -756,6 +1119,7 @@ class FreesoundFinder extends ChangeNotifier {
     _pause?.cancel();
     _turn++;
     _end?.cancel();
+    _letGoOfOther(null);
     unawaited(
       _step(() async {
         await _stop();

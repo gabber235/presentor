@@ -43,41 +43,76 @@ class _IoFreesound implements FreesoundTransport, FreesoundKeyStore {
     return key == null || key.isEmpty ? null : key;
   }
 
+  /// One client for every request, so the next one uses the connection of the
+  /// last instead of making its own.
+  static final _client = HttpClient()
+    ..connectionTimeout = 10.seconds
+    ..idleTimeout = 1.minutes;
+
+  Future<HttpClientResponse> _ask(
+    Uri uri,
+    Map<String, String> headers, {
+    int expected = HttpStatus.ok,
+  }) async {
+    if (uri.scheme != "https") {
+      throw const FreesoundFailure("Freesound is asked over HTTPS only");
+    }
+    final request = await _client.getUrl(uri)
+      ..followRedirects = false;
+    headers.forEach(request.headers.set);
+    final response = await request.close().timeout(20.seconds);
+    if (response.statusCode != expected) {
+      unawaited(response.listen(null).cancel());
+      throw FreesoundFailure(
+        response.statusCode == HttpStatus.unauthorized
+            ? "Freesound refused the API key"
+            : response.statusCode == HttpStatus.tooManyRequests
+            ? "Too many searches at once. Wait a minute and try again"
+            : "Freesound answered ${response.statusCode}",
+      );
+    }
+    return response;
+  }
+
+  static Stream<Uint8List> _bytes(
+    HttpClientResponse response,
+    int maxBytes,
+  ) async* {
+    var size = 0;
+    await for (final chunk in response.timeout(20.seconds)) {
+      size += chunk.length;
+      if (size > maxBytes) {
+        throw const FreesoundFailure("Freesound sent more than expected");
+      }
+      yield chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+    }
+  }
+
   @override
   Future<Uint8List> get(
     Uri uri, {
     required int maxBytes,
     Map<String, String> headers = const {},
   }) async {
-    if (uri.scheme != "https") {
-      throw const FreesoundFailure("Freesound is asked over HTTPS only");
-    }
-    final client = HttpClient()..connectionTimeout = 10.seconds;
-    try {
-      final request = await client.getUrl(uri)
-        ..followRedirects = false;
-      headers.forEach(request.headers.set);
-      final response = await request.close().timeout(20.seconds);
-      if (response.statusCode != HttpStatus.ok) {
-        throw FreesoundFailure(
-          response.statusCode == HttpStatus.unauthorized
-              ? "Freesound refused the API key"
-              : response.statusCode == HttpStatus.tooManyRequests
-              ? "Too many searches at once. Wait a minute and try again"
-              : "Freesound answered ${response.statusCode}",
-        );
-      }
-      final body = BytesBuilder(copy: false);
-      await for (final chunk in response.timeout(20.seconds)) {
-        if (body.length + chunk.length > maxBytes) {
-          throw const FreesoundFailure("Freesound sent more than expected");
-        }
-        body.add(chunk);
-      }
-      return body.takeBytes();
-    } finally {
-      client.close(force: true);
-    }
+    final body = BytesBuilder(copy: false);
+    await _bytes(await _ask(uri, headers), maxBytes).forEach(body.add);
+    return body.takeBytes();
+  }
+
+  @override
+  Future<({int? size, Stream<Uint8List> bytes})> open(
+    Uri uri, {
+    required int maxBytes,
+    int from = 0,
+  }) async {
+    final response = await _ask(uri, {
+      if (from > 0) HttpHeaders.rangeHeader: "bytes=$from-",
+    }, expected: from > 0 ? HttpStatus.partialContent : HttpStatus.ok);
+    final left = response.contentLength;
+    return (
+      size: left < 0 ? null : from + left,
+      bytes: _bytes(response, maxBytes),
+    );
   }
 
   @override

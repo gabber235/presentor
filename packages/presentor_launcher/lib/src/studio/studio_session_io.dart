@@ -39,6 +39,7 @@ StudioSession Function()? studioSessionOf(
       file: file,
       audio: audio,
       previewFile: audio.previewFile,
+      previewStream: audio.previewStream,
       filePeaks: audio.filePeaks,
       recorder: MicrophoneRecorder(),
     );
@@ -201,6 +202,80 @@ class SoloudStudioAudio implements StudioAudio {
       ..setPanAbsolute(handle, 1, 1)
       ..setPause(handle, false)
       ..scheduleStop(handle, length > 8.seconds ? 8.seconds : length);
+  }
+
+  /// How much of a stream has to be in before it sounds.
+  static final _ahead = 300.ms;
+
+  /// Auditions [length] of an audio file of which the [bytes] still come in,
+  /// [gain] decibels over how it was recorded, and returns once it sounds. It
+  /// takes no more of [bytes] than it plays.
+  ///
+  /// Throws what [bytes] throws before there is enough to hear.
+  Future<void> previewStream(
+    Stream<Uint8List> bytes,
+    Duration length,
+    double gain,
+  ) async {
+    final generation = ++_generation;
+    await _init();
+    if (generation != _generation) return;
+    _stopNow();
+    final sounds = Completer<void>();
+    unawaited(
+      _feed(bytes, length, gain, generation, sounds).then(
+        (_) {
+          if (!sounds.isCompleted) sounds.complete();
+        },
+        onError: (Object error) {
+          if (!sounds.isCompleted) return sounds.completeError(error);
+          debugPrint("studio: a preview stopped coming in: $error");
+        },
+      ),
+    );
+    await sounds.future;
+  }
+
+  Future<void> _feed(
+    Stream<Uint8List> bytes,
+    Duration length,
+    double gain,
+    int generation,
+    Completer<void> sounds,
+  ) async {
+    final source = _soloud.setBufferStream(
+      format: BufferType.auto,
+      bufferingTimeNeeds: _ahead.inMicroseconds / 1.seconds.inMicroseconds,
+      autoDispose: true,
+    );
+    void start() {
+      final handle = _soloud.play(
+        source,
+        paused: true,
+        volume: pow(10, gain / 20).toDouble(),
+      );
+      _playing.add(handle);
+      _soloud
+        ..setPanAbsolute(handle, 1, 1)
+        ..setPause(handle, false)
+        ..scheduleStop(handle, length);
+      sounds.complete();
+    }
+
+    try {
+      await for (final chunk in bytes) {
+        if (generation != _generation) return;
+        _soloud.addAudioDataStream(source, chunk);
+        final ready = _soloud.getLength(source);
+        if (!sounds.isCompleted && ready >= _ahead) start();
+        if (ready > length + _ahead) break;
+      }
+      if (generation != _generation) return;
+      _soloud.setDataIsEnded(source);
+      if (!sounds.isCompleted) start();
+    } finally {
+      if (!sounds.isCompleted) await _soloud.disposeSource(source);
+    }
   }
 
   /// Plays [plays] together. Each voice plays at unity on both sides
