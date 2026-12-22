@@ -6,7 +6,7 @@ import "package:presentor/presentor.dart";
 @immutable
 class ScriptNote {
   /// Creates a note of [text] said [at] into its stage.
-  const ScriptNote(this.text, {this.at = Duration.zero});
+  const ScriptNote(this.text, {this.at = Duration.zero, this.secret = false});
 
   /// What the presenter says.
   final String text;
@@ -14,12 +14,23 @@ class ScriptNote {
   /// How long after the press that started the stage the note is said.
   final Duration at;
 
-  @override
-  bool operator ==(Object other) =>
-      other is ScriptNote && other.text == text && other.at == at;
+  /// Whether the note gives an answer away, as a [Secret] on the slide does.
+  final bool secret;
+
+  /// This note as it may be read while the secrets are hidden: a [secret]
+  /// one says only that there is a note.
+  ScriptNote get covered =>
+      secret ? ScriptNote("A secret note", at: at, secret: true) : this;
 
   @override
-  int get hashCode => Object.hash(text, at);
+  bool operator ==(Object other) =>
+      other is ScriptNote &&
+      other.text == text &&
+      other.at == at &&
+      other.secret == secret;
+
+  @override
+  int get hashCode => Object.hash(text, at, secret);
 
   @override
   String toString() => "ScriptNote($text, $at)";

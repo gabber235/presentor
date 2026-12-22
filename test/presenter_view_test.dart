@@ -168,6 +168,26 @@ class _Progress extends ConsumerWidget {
       Text("progress ${ref.watch(_progress).round()}");
 }
 
+class _AnswerSlide extends Slide {
+  const _AnswerSlide();
+
+  @override
+  String get id => "_AnswerSlide";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("question", (ref) sync* {
+      ref.say("Where was this?");
+    });
+    yield* ref.stage("answer", (ref) sync* {
+      ref.say("It was Paris!", secret: true);
+    });
+  }
+}
+
 /// The intents the presenter view sent to the presentation around it.
 typedef _Sent = List<Intent>;
 
@@ -178,6 +198,7 @@ extension on WidgetTester {
     SlideInk? ink,
     TalkTiming Function(Presentor presentor)? timing,
     Clock? clock,
+    bool hidden = false,
   }) async {
     final presentor = Presentor(
       signals: Signals(),
@@ -213,11 +234,14 @@ extension on WidgetTester {
             presentor: presentor,
             signals: presentor.signals,
             talkTiming: timing?.call(presentor),
-            child: PresenterView(
-              presentor: presentor,
-              canvasSize: const Size(1920, 1080),
-              audience: audience,
-              ink: ink,
+            child: SecretMode(
+              hidden: hidden,
+              child: PresenterView(
+                presentor: presentor,
+                canvasSize: const Size(1920, 1080),
+                audience: audience,
+                ink: ink,
+              ),
             ),
           ),
         ),
@@ -733,6 +757,52 @@ void main() {
       tester.fontSizeOf("A frame starts at the left computer."),
       greaterThan(before),
       reason: "The presenter should be able to read the script from afar",
+    );
+  });
+
+  testWidgets("a secret note is covered while the secrets are hidden", (
+    tester,
+  ) async {
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_AnswerSlide()],
+      hidden: true,
+    );
+    await tester.next(presentor);
+
+    expect(
+      find.text("Where was this?"),
+      findsOneWidget,
+      reason: "a note that gives nothing away should stay readable",
+    );
+    expect(
+      find.text("It was Paris!"),
+      findsNothing,
+      reason: "the answer should stay covered even on its own step",
+    );
+    expect(
+      find.text("A secret note"),
+      findsOneWidget,
+      reason: "the presenter should see that there is something to say",
+    );
+  });
+
+  testWidgets("a revealed secret note waits for its step", (tester) async {
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_AnswerSlide()],
+    );
+
+    expect(
+      find.text("It was Paris!"),
+      findsNothing,
+      reason: "a presenter who plays along should not read the answer early",
+    );
+
+    await tester.next(presentor);
+
+    expect(
+      find.text("It was Paris!"),
+      findsOneWidget,
+      reason: "the note should show once its step is reached",
     );
   });
 }
