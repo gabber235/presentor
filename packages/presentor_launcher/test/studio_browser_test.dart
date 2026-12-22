@@ -706,6 +706,41 @@ void main() {
     );
   });
 
+  testWidgets("a press on a sound's waveform plays on from there", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_row(talk.jingle));
+    await tester.pumpAndSettle();
+    final wave = tester.getRect(_key("browser:wave:${talk.jingle.hash}"));
+    Future<({Duration from, Duration plays})> press(double part) async {
+      await tester.tapAt(wave.centerLeft + Offset(wave.width * part, 0));
+      await tester.pump();
+      final mix = talk.audio.played.last.single;
+      return (from: mix.seek, plays: mix.plays);
+    }
+
+    expect(await press(.25), (
+      from: 1.seconds,
+      plays: 3.seconds,
+    ), reason: "a quarter in, the four second sound should play its rest");
+    expect(await press(.5), (
+      from: 2.seconds,
+      plays: 2.seconds,
+    ), reason: "a press while it plays should jump on");
+    studio.markSource(talk.jingle, 1.seconds, 3.seconds);
+    expect(await press(.5), (
+      from: 2.seconds,
+      plays: 1.seconds,
+    ), reason: "inside the marks it should stop at their end");
+    expect(await press(.875), (
+      from: 3500.ms,
+      plays: 500.ms,
+    ), reason: "outside the marks it should play to the sound's own end");
+    studio.stopPreview();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets("the selected library waveform auditions without inserting", (
     tester,
   ) async {
@@ -735,9 +770,16 @@ void main() {
     await tester.tap(_key("browser:wave:${sound.hash}"));
     await tester.pump();
     expect(
+      studio.auditioning?.hash,
+      sound.hash,
+      reason: "A second waveform click should jump, not stop",
+    );
+    await tester.tap(_key("browser:editor:play"));
+    await tester.pump();
+    expect(
       studio.auditioning,
       isNull,
-      reason: "A second waveform click should stop playback",
+      reason: "The play button should stop playback",
     );
   });
 
@@ -1323,24 +1365,25 @@ void main() {
     );
   });
 
-  testWidgets("the Library's search goes on to Freesound in place, and only "
-      "once it is submitted", (tester) async {
+  testWidgets("typing searches Freesound in place, once it pauses", (
+    tester,
+  ) async {
     final freesound = _Freesound(talk.folder);
     await open(tester, freesound: freesound);
-    await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.pumpAndSettle();
+    for (final typed in ["ch", "chi", "chime"]) {
+      await tester.enterText(_key("browser:search"), typed);
+      await tester.pump(200.ms);
+    }
     expect(
       freesound.asked,
       isEmpty,
-      reason: "typing should send nothing to Freesound",
+      reason: "nothing should be asked while the presenter types on",
     );
-    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(
-      freesound.asked,
-      hasLength(1),
-      reason: "Enter in the Library's search should search Freesound",
+      [for (final uri in freesound.asked) uri.queryParameters["query"]],
+      ["chime"],
+      reason: "a pause should search once, for what is typed by then",
     );
     expect(
       find.descendant(
@@ -1350,25 +1393,146 @@ void main() {
       findsOneWidget,
       reason: "the results should be in the browser itself",
     );
+    await tester.enterText(_key("browser:search"), "");
+    await tester.pumpAndSettle();
     expect(
-      find.byType(Dialog),
+      freesound.asked,
+      hasLength(1),
+      reason: "an empty field should search for nothing",
+    );
+    expect(
+      _key("freesound:hit:7"),
       findsNothing,
-      reason: "a search should open no window over the studio",
+      reason: "an empty field should show no results",
     );
   });
 
-  testWidgets("Enter in the Talk tab's search sends nothing to Freesound", (
+  testWidgets("Enter in the Library's search does not wait for the pause", (
     tester,
   ) async {
     final freesound = _Freesound(talk.folder);
     await open(tester, freesound: freesound);
-    await tester.enterText(_key("browser:search"), "jingle");
+    await tester.tap(_key("browser:tab:library"));
+    await tester.enterText(_key("browser:search"), "chime");
     await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      freesound.asked,
+      hasLength(1),
+      reason: "Enter should search at once",
+    );
     await tester.pumpAndSettle();
     expect(
       freesound.asked,
-      isEmpty,
-      reason: "a search of the talk's own audio should stay on this device",
+      hasLength(1),
+      reason: "the pause after Enter should not search again",
+    );
+  });
+
+  Future<void> openMedia(WidgetTester tester, FreesoundTransport over) async {
+    tester.view.physicalSize = const Size(1200, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester, freesound: over);
+    await tester.tap(_key("browser:media"));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("Media searches the talk, the library and Freesound at once", (
+    tester,
+  ) async {
+    final freesound = _Freesound(talk.folder);
+    await openMedia(tester, freesound);
+    await tester.enterText(_key("media:search"), "whoosh");
+    await tester.pumpAndSettle();
+    expect(
+      [for (final uri in freesound.asked) uri.queryParameters["query"]],
+      ["whoosh"],
+      reason: "typing in Media should search Freesound once it pauses",
+    );
+    expect(
+      tester.getTopLeft(_key("media:row:${talk.whooshes.first.hash}")).dy,
+      lessThan(tester.getTopLeft(_key("media:hit:7")).dy),
+      reason: "sounds that are here should stand above those of Freesound",
+    );
+    await tester.tap(find.text("This talk"));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key("media:search"), "chime");
+    await tester.pumpAndSettle();
+    expect(
+      freesound.asked,
+      hasLength(1),
+      reason: "a search of this talk should stay on this device",
+    );
+    await tester.tap(find.text("Freesound"));
+    await tester.pumpAndSettle();
+    expect(
+      freesound.asked.last.queryParameters["query"],
+      "chime",
+      reason: "Freesound in the sidebar should search for what is typed",
+    );
+    await tester.tap(_key("media:hit:7"));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      talk.previews,
+      hasLength(1),
+      reason: "Space should play the chosen result",
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip("Close Media"));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets("Media saves a Freesound result in place, then inserts it", (
+    tester,
+  ) async {
+    await openMedia(tester, _Freesound(talk.folder));
+    await tester.enterText(_key("media:search"), "chime");
+    await tester.pumpAndSettle();
+    await tester.tap(_key("media:save:7"));
+    await tester.pumpAndSettle();
+    final chime = studio.layer.library.groupOf(Freesound.group).single;
+    expect(
+      _key("media:hit:7"),
+      findsNothing,
+      reason: "a saved result should no longer be offered to save",
+    );
+    expect(
+      _key("media:row:${chime.hash}"),
+      findsOneWidget,
+      reason: "a saved result should show once, as the library's sound",
+    );
+    await tester.tap(_key("media:insert"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.placedAtTime(chime),
+      hasLength(1),
+      reason: "the saved sound should be chosen, ready to insert",
+    );
+  });
+
+  testWidgets("Media saves and inserts a Freesound result in one press", (
+    tester,
+  ) async {
+    await openMedia(tester, _Freesound(talk.folder));
+    await tester.enterText(_key("media:search"), "chime");
+    await tester.pumpAndSettle();
+    await tester.tap(_key("media:insert"));
+    await tester.pumpAndSettle();
+    final chime = studio.layer.library.groupOf(Freesound.group).single;
+    expect(
+      studio.placedAtTime(chime).single.track,
+      ClipTrack.sound,
+      reason: "the result should be saved and stand on the Sounds track",
+    );
+    expect(
+      find.byType(Dialog),
+      findsNothing,
+      reason: "Media should close once the sound is placed",
     );
   });
 

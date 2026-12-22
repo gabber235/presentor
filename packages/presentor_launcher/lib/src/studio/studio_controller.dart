@@ -145,6 +145,7 @@ class StudioController extends ChangeNotifier {
   StudioRows _file;
   late StudioRows _shown = _file;
   StudioSound? _audition;
+  ({Duration start, Duration end, int turn})? _auditioned;
   String? _previewId;
 
   /// Whether a source or a clip is playing on its own.

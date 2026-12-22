@@ -62,6 +62,8 @@ class _IoFreesound implements FreesoundTransport, FreesoundKeyStore {
         throw FreesoundFailure(
           response.statusCode == HttpStatus.unauthorized
               ? "Freesound refused the API key"
+              : response.statusCode == HttpStatus.tooManyRequests
+              ? "Too many searches at once. Wait a minute and try again"
               : "Freesound answered ${response.statusCode}",
         );
       }

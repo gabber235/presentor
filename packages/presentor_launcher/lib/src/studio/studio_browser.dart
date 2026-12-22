@@ -138,7 +138,7 @@ extension on Iterable<StudioSound> {
 /// for the timeline to accept, or at the playhead
 /// ([StudioEditing.insert]): with the button its row shows under the mouse,
 /// on the track of the button below the list, which its menu changes, or on a track of the menu a secondary click
-/// opens. A search can go on to Freesound's CC0 sounds, only when asked to
+/// opens. A search goes on to Freesound's CC0 sounds once the typing pauses
 /// ([FreesoundResults]); a result is added to the sound library, which every
 /// talk of the folder shares. Once a sound is placed the keys are the
 /// studio's again: the focus goes to the [Focus] around the browser.
@@ -151,7 +151,7 @@ extension on Iterable<StudioSound> {
 /// | Up, Down | Choose the sound above or below |
 /// | Enter | Add the chosen sound at the playhead |
 /// | Down in the search | Move to the list |
-/// | Enter in the search | Search Freesound from Library, else move to the list |
+/// | Enter in the search | Search Freesound from Library at once, else move to the list |
 /// | Escape in the search | Clear the search, then leave it |
 class StudioBrowser extends StatefulWidget {
   /// Creates the browser of [studio]; [onImport] asks for audio files to
@@ -170,7 +170,7 @@ class StudioBrowser extends StatefulWidget {
   final VoidCallback onImport;
 
   /// What the Freesound search runs over, or null to offer none, as on the
-  /// web. Nothing is asked of it until the presenter submits a search.
+  /// web. Nothing is asked of it until the presenter types a search.
   final FreesoundTransport? freesound;
 
   @override
@@ -209,9 +209,14 @@ class _StudioBrowserState extends State<StudioBrowser> {
     super.initState();
     _read();
     _studio.addListener(_onStudio);
-    _query.addListener(_redraw);
+    _query.addListener(_onQuery);
     _listFocus.addListener(_redraw);
-    _finder = _finderOf();
+    _finder = _finderOf()?..addListener(_redraw);
+  }
+
+  void _onQuery() {
+    _finder?.type(_query.text);
+    _redraw();
   }
 
   FreesoundFinder? _finderOf() {
@@ -238,7 +243,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
           peaks: session.filePeaks ?? (_, _) async => null,
         ),
       },
-    )..addListener(_redraw);
+    );
   }
 
   @override
@@ -248,7 +253,9 @@ class _StudioBrowserState extends State<StudioBrowser> {
     old.studio.removeListener(_onStudio);
     widget.studio.addListener(_onStudio);
     _finder?.dispose();
-    _finder = _finderOf();
+    _finder = _finderOf()
+      ?..addListener(_redraw)
+      ..type(_query.text);
     _read();
     _tree = null;
   }
@@ -375,7 +382,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   /// which are rows among those results instead of in their own group.
   List<StudioSound> get _added {
     final finder = _finder;
-    if (finder == null || finder.words != _query.text.trim()) return const [];
+    if (finder == null || _search.isEmpty) return const [];
     return [for (final hit in finder.hits) ?_soundOf(hit)];
   }
 
@@ -409,13 +416,19 @@ class _StudioBrowserState extends State<StudioBrowser> {
           .orNarration;
 
   Future<void> _media() async {
+    unawaited(_finder?.silence());
     final hash = await showDialog<String>(
       context: context,
       barrierColor: const Color(0xED090B10),
-      builder: (_) =>
-          _Media(studio: _studio, initial: _chosenOf(_groups)?.sound.hash),
+      builder: (_) => _Media(
+        studio: _studio,
+        initial: _chosenOf(_groups)?.sound.hash,
+        words: _query.text.trim(),
+        finderOf: _finderOf,
+      ),
     );
     if (!mounted) return;
+    unawaited(_finder?.reloadKey());
     if (_studio.auditioning != null) _studio.stopPreview();
     _redraw();
     if (hash == null) return;
@@ -504,7 +517,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
 
   FreesoundHit? get _hit {
     final finder = _finder;
-    if (finder == null || finder.words != _query.text.trim()) return null;
+    if (finder == null || _search.isEmpty) return null;
     return finder.hits
         .where((hit) => hit.id == _hitId && _soundOf(hit) == null)
         .firstOrNull;
@@ -569,7 +582,11 @@ class _StudioBrowserState extends State<StudioBrowser> {
 
   void _submit() {
     final words = _query.text.trim();
-    if (_finder != null && _source == _Source.library && words.isNotEmpty) {
+    final finder = _finder;
+    if (finder != null &&
+        _source == _Source.library &&
+        words.isNotEmpty &&
+        (finder.words != words || finder.problem != null)) {
       return _searchFreesound(words);
     }
     _toList();
@@ -808,8 +825,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
                 isDense: true,
                 filled: true,
                 fillColor: const Color(0xFF101318),
-                hintText: _source == _Source.library && finder != null
-                    ? "Search library and Freesound"
+                hintText: finder != null
+                    ? "Search audio and Freesound"
                     : "Search audio",
                 suffixIconConstraints: const BoxConstraints(
                   minWidth: 34,

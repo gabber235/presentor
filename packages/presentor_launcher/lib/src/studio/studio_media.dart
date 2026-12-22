@@ -1,9 +1,24 @@
 part of "studio_browser.dart";
 
+/// One row of Media: a sound of the talk or the library, or a result of the
+/// Freesound search that is in neither.
+typedef _Item = ({StudioSound? sound, FreesoundHit? hit});
+
 class _Media extends StatefulWidget {
-  const _Media({required this.studio, this.initial});
+  const _Media({
+    required this.studio,
+    required this.words,
+    required this.finderOf,
+    this.initial,
+  });
   final StudioController studio;
   final String? initial;
+
+  /// What it searches for when it opens.
+  final String words;
+
+  /// Makes its own Freesound search, or gives null where there is none.
+  final FreesoundFinder? Function() finderOf;
   @override
   State<_Media> createState() => _MediaState();
 }
@@ -15,17 +30,26 @@ class _MediaState extends State<_Media> {
   final labels = <String, MediaLabels>{};
   final failed = <String>{};
   final checked = <String>{};
-  final search = TextEditingController();
-  late final local = {for (final s in studio.assets) s.hash};
-  late final library = studio.layer.library;
-  late final sounds = {
-    ...library.sounds,
-    for (final s in studio.assets) s.hash: s,
-  };
-  late final sorted = sounds.values.byName;
-  late final suggestions = {for (final s in sorted) s.hash: mediaWords(s.name)};
-  late final memberships = _memberships();
-  late final tracks = _tracks();
+  late final search = TextEditingController(text: widget.words);
+  final searchFocus = FocusNode(debugLabel: "studio media search");
+  late final FreesoundFinder? finder = widget.finderOf();
+  late Set<String> local;
+  late SoundLibrary library;
+  late Map<String, StudioSound> sounds;
+  late List<StudioSound> sorted;
+  late Map<String, Set<String>> suggestions;
+  late Map<String, Set<String>> memberships;
+  late Map<String, Set<ClipTrack>> tracks;
+
+  void _read() {
+    local = {for (final s in studio.assets) s.hash};
+    library = studio.layer.library;
+    sounds = {...library.sounds, for (final s in studio.assets) s.hash: s};
+    sorted = sounds.values.byName;
+    suggestions = {for (final s in sorted) s.hash: mediaWords(s.name)};
+    memberships = _memberships();
+    tracks = _tracks();
+  }
 
   Map<String, Set<String>> _memberships() {
     final groups = <String, Set<String>>{};
@@ -46,6 +70,10 @@ class _MediaState extends State<_Media> {
   }
 
   late String? current = widget.initial ?? sorted.firstOrNull?.hash;
+
+  /// The Freesound result at hand, over [current].
+  int? hitId;
+  static const _online = "Freesound";
   String filter = "All";
   String? similar;
   String? tag;
@@ -59,12 +87,89 @@ class _MediaState extends State<_Media> {
   @override
   void initState() {
     super.initState();
+    _read();
     studio.addListener(_previewChanged);
+    finder?.addListener(_found);
+    if (widget.words.isNotEmpty) unawaited(finder?.search(widget.words));
     _load();
+  }
+
+  void _found() => setState(() {});
+
+  /// Whether what is typed is searched for on Freesound too.
+  bool get asksOnline =>
+      finder != null &&
+      similar == null &&
+      tag == null &&
+      (filter == _online || filter == "All");
+
+  bool get showsOnline =>
+      asksOnline &&
+      !selecting &&
+      (filter == _online || search.text.trim().isNotEmpty);
+
+  void _typed() {
+    setState(() {});
+    finder?.type(asksOnline ? search.text : "");
+  }
+
+  StudioSound? _soundOf(FreesoundHit hit) => library.sounds.values
+      .where((sound) => sound.source == hit.source)
+      .firstOrNull;
+
+  /// What the search found on Freesound, a result that was saved as the sound
+  /// it became.
+  List<_Item> get online => [
+    if (showsOnline)
+      for (final hit in finder!.hits)
+        switch (_soundOf(hit)) {
+          null => (sound: null, hit: hit),
+          final sound => (sound: sound, hit: null),
+        },
+  ];
+
+  bool _isCurrent(_Item item) =>
+      hitId == null ? item.sound?.hash == current : item.hit?.id == hitId;
+
+  void _choose(_Item item) {
+    focus.requestFocus();
+    setState(() {
+      hitId = item.hit?.id;
+      current = item.sound?.hash ?? current;
+    });
+  }
+
+  void _play(_Item item, {Duration? from}) {
+    _choose(item);
+    if (item.sound case final sound?) {
+      return studio.audition(sound, from: from);
+    }
+    if (item.hit case final hit?) finder?.listen(hit, from: from);
+  }
+
+  /// Saves [hit] to the library and chooses the sound it became.
+  Future<StudioSound?> _keep(FreesoundHit hit) async {
+    final sound = await finder?.add(hit);
+    if (!mounted || sound == null) return null;
+    setState(() {
+      _read();
+      hitId = null;
+      current = sound.hash;
+    });
+    unawaited(_label(sound.hash).then((_) => _index(sound)));
+    return sound;
+  }
+
+  Future<void> _keepAndInsert(FreesoundHit hit, ClipTrack track) async {
+    final sound = await _keep(hit);
+    if (!mounted || sound == null) return;
+    studio.insert(sound, track, studio.playhead);
+    Navigator.pop(context);
   }
 
   String? playing;
   void _previewChanged() {
+    if (studio.playing || studio.listening) finder?.playedOver();
     final next = studio.auditioning?.hash;
     if (next != playing) setState(() => playing = next);
   }
@@ -72,7 +177,9 @@ class _MediaState extends State<_Media> {
   @override
   void dispose() {
     studio.removeListener(_previewChanged);
+    finder?.dispose();
     scroll.dispose();
+    searchFocus.dispose();
     focus.dispose();
     search.dispose();
     super.dispose();
@@ -81,33 +188,36 @@ class _MediaState extends State<_Media> {
   Future<void> _load() async {
     for (final h in sounds.keys) {
       if (!mounted) return;
-      try {
-        labels[h] = await readLabels(root, h);
-      } on Object {
-        failed.add(h);
-      }
+      await _label(h);
     }
     if (!mounted) return;
     setState(() {});
     for (final s in sounds.values) {
       if (!mounted) return;
-      final folder = local.contains(s.hash)
-          ? studio.session.file.folders.talk
-          : root;
-      if (s.length <= 60.seconds) {
-        try {
-          profiles[s.hash] = await indexAudio(
-            root,
-            s.hash,
-            "$folder/${s.file}",
-          );
-        } on Object {
-          unavailable.add(s.hash);
-        }
-      }
-      if (!mounted) return;
-      setState(() => done++);
+      await _index(s);
     }
+  }
+
+  Future<void> _label(String h) async {
+    try {
+      labels[h] = await readLabels(root, h);
+    } on Object {
+      failed.add(h);
+    }
+  }
+
+  Future<void> _index(StudioSound s) async {
+    final folder = local.contains(s.hash)
+        ? studio.session.file.folders.talk
+        : root;
+    if (s.length <= 60.seconds) {
+      try {
+        profiles[s.hash] = await indexAudio(root, s.hash, "$folder/${s.file}");
+      } on Object {
+        unavailable.add(s.hash);
+      }
+    }
+    if (mounted) setState(() => done++);
   }
 
   Set<String> kinds(String h) => memberships[h] ?? const {};
@@ -128,6 +238,7 @@ class _MediaState extends State<_Media> {
       final collections = labels[h]?.collections ?? <String>{};
       final match = switch (filter) {
         "All" => true,
+        _online => false,
         "Talk" => local.contains(h),
         "Library" => library.sounds.containsKey(h),
         "Unused" => tracks[h]!.isEmpty,
@@ -296,18 +407,23 @@ class _MediaState extends State<_Media> {
   static const _ink = Color(0xFF13161C);
   static const _surface = Color(0xFF1E222B);
 
-  void _browse(String name, {String? word}) => setState(() {
+  void _browse(String name, {String? word}) {
     filter = name;
     tag = word;
     similar = null;
-    search.clear();
-    focus.requestFocus();
-  });
+    if (name == _online) {
+      searchFocus.requestFocus();
+    } else {
+      search.clear();
+      focus.requestFocus();
+    }
+    _typed();
+  }
 
   Widget _nav(
     String name,
     IconData icon,
-    int count, {
+    int? count, {
     String? title,
     String? word,
   }) {
@@ -337,7 +453,7 @@ class _MediaState extends State<_Media> {
                     ),
                   ),
                 ),
-                if (word == null || count > 1)
+                if (count != null && (word == null || count > 1))
                   Text(
                     "$count",
                     style: 12.0.chrome(color: active ? _iris : _soft),
@@ -403,6 +519,7 @@ class _MediaState extends State<_Media> {
             library.sounds.length,
             title: "Library",
           ),
+          if (finder != null) _nav(_online, Icons.public_rounded, null),
           _nav(
             "Unused",
             Icons.layers_clear_outlined,
@@ -410,7 +527,7 @@ class _MediaState extends State<_Media> {
           ),
           if (collections.isNotEmpty) heading("Collections"),
           for (final c in collections.keys.toList()..sort())
-            _nav("★ $c", Icons.folder_outlined, collections[c]!, title: c),
+            _nav("★ $c", Icons.folder_outlined, collections[c], title: c),
           heading("Tags"),
           _nav(
             "Untagged",
@@ -457,6 +574,7 @@ class _MediaState extends State<_Media> {
                 "All",
                 "Talk",
                 "Library",
+                if (finder != null) _online,
                 "Unused",
                 "Untagged",
                 for (final l in labels.values)
@@ -521,8 +639,14 @@ class _MediaState extends State<_Media> {
                 child: SizedBox(
                   height: 36,
                   child: TextField(
+                    key: const ValueKey("media:search"),
                     controller: search,
-                    onChanged: (_) => setState(() {}),
+                    focusNode: searchFocus,
+                    onChanged: (_) => _typed(),
+                    onEditingComplete: () {},
+                    onSubmitted: (words) {
+                      if (asksOnline) unawaited(finder?.search(words));
+                    },
                     style: 14.0.chrome(),
                     textAlignVertical: TextAlignVertical.center,
                     decoration: InputDecoration(
@@ -539,15 +663,18 @@ class _MediaState extends State<_Media> {
                         size: 19,
                         color: _soft,
                       ),
-                      hintText: "Search audio, tags or collections",
+                      hintText: filter == _online
+                          ? "Search Freesound"
+                          : finder == null
+                          ? "Search audio, tags or collections"
+                          : "Search audio, tags or Freesound",
                       hintStyle: 13.0.chrome(color: _soft),
                       suffixIcon: search.text.isEmpty
                           ? null
-                          : _tool(
-                              "Clear search",
-                              Icons.close,
-                              () => setState(search.clear),
-                            ),
+                          : _tool("Clear search", Icons.close, () {
+                              search.clear();
+                              _typed();
+                            }),
                     ),
                   ),
                 ),
@@ -562,22 +689,229 @@ class _MediaState extends State<_Media> {
             ),
         ],
         const SizedBox(width: 10),
-        _action(
-          selecting ? "Done" : "Select",
-          () => setState(() {
-            selecting = !selecting;
-            checked.clear();
-          }),
-          active: selecting,
-        ),
+        if (filter != _online)
+          _action(
+            selecting ? "Done" : "Select",
+            () => setState(() {
+              selecting = !selecting;
+              checked.clear();
+            }),
+            active: selecting,
+          ),
         _tool("Close Media", Icons.close_rounded, () => Navigator.pop(context)),
         const SizedBox(width: 8),
       ],
     ),
   );
 
-  Widget _list(List<StudioSound> rows, String? selectedHash) {
-    if (rows.isEmpty) {
+  final onlineHead = GlobalKey();
+
+  /// Scrolls the row at [index], of which [mine] stand above the Freesound
+  /// results, into view.
+  void _reveal(int index, int mine) {
+    if (!scroll.hasClients) return;
+    final height = scroll.position.viewportDimension;
+    final extent = _rowHeight(height);
+    final head = index < mine
+        ? 0.0
+        : onlineHead.currentContext?.size?.height ?? 0.0;
+    final top = index * extent + head;
+    final bottom = top + extent - height;
+    if (top < scroll.offset) {
+      scroll.jumpTo(top);
+    } else if (bottom > scroll.offset) {
+      scroll.jumpTo(min(bottom, scroll.position.maxScrollExtent));
+    }
+  }
+
+  bool get _roomy => MediaQuery.sizeOf(context).width >= 660;
+
+  Widget _columns({
+    required Widget name,
+    required Widget preview,
+    required Widget track,
+    required Widget length,
+  }) => Row(
+    children: [
+      Expanded(flex: 5, child: name),
+      if (_roomy)
+        Expanded(
+          flex: 4,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 24),
+            child: preview,
+          ),
+        ),
+      if (_roomy) SizedBox(width: 104, child: track),
+      SizedBox(
+        width: 64,
+        child: Align(alignment: Alignment.centerRight, child: length),
+      ),
+      const SizedBox(width: 20),
+    ],
+  );
+
+  /// The frame of a row: its play button, its name over [detail], and the
+  /// other columns.
+  Widget _row({
+    required Key key,
+    required _Item item,
+    required bool selected,
+    required String name,
+    required SoundPlayback playback,
+    required Widget detail,
+    required Widget preview,
+    required Widget track,
+    required Duration length,
+    Widget? check,
+  }) => Material(
+    color: selected ? _chosen : Colors.transparent,
+    child: InkWell(
+      key: key,
+      onTap: () => _choose(item),
+      child: Row(
+        children: [
+          Container(width: 3, color: selected ? _iris : Colors.transparent),
+          const SizedBox(width: 7),
+          ?check,
+          IconButton(
+            tooltip: "Preview $name",
+            icon: _playIcon(
+              playback,
+              selected || playback != SoundPlayback.silent ? _iris : _soft,
+            ),
+            onPressed: () => _play(item),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _columns(
+              name: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: 14.0.chrome(weight: 600),
+                    ),
+                    const SizedBox(height: 2),
+                    detail,
+                  ],
+                ),
+              ),
+              preview: SizedBox(height: 28, child: preview),
+              track: track,
+              length: Text(
+                length.browserLabel,
+                style: 13.0.chrome(color: _soft),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  static Widget _playIcon(SoundPlayback playback, [Color? color]) =>
+      switch (playback) {
+        SoundPlayback.silent => Icon(
+          Icons.play_arrow_rounded,
+          size: 19,
+          color: color,
+        ),
+        SoundPlayback.loading => const SizedBox.square(
+          dimension: 15,
+          child: CircularProgressIndicator(strokeWidth: 2, color: _iris),
+        ),
+        SoundPlayback.sounding => Icon(
+          Icons.stop_rounded,
+          size: 19,
+          color: color,
+        ),
+      };
+
+  static const _unused = Color(0xFFD4C9FF);
+
+  Widget _hitRow(FreesoundHit hit, bool selected) {
+    final adding = finder!.adding == hit.id;
+    return _row(
+      key: ValueKey("media:hit:${hit.id}"),
+      item: (sound: null, hit: hit),
+      selected: selected,
+      name: audioTitle(hit.name),
+      playback: finder!.playbackOf(hit),
+      detail: Text(
+        hit.author,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: 12.0.chrome(color: _soft),
+      ),
+      preview: FutureBuilder(
+        key: ValueKey(hit.id),
+        future: finder!.waveOf(hit),
+        builder: (_, drawn) => switch (drawn.data) {
+          null => const Divider(color: _line),
+          final peaks => Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(
+                child: Container(
+                  height: 1,
+                  color: _unused.withValues(alpha: .25),
+                ),
+              ),
+              CustomPaint(
+                painter: StudioWavePainter(
+                  color: _unused,
+                  strokeWidth: 1.55,
+                  peaks: peaks,
+                  from: 0,
+                  to: 1,
+                ),
+              ),
+            ],
+          ),
+        },
+      ),
+      track: Align(
+        alignment: Alignment.centerLeft,
+        child: Tooltip(
+          message: "Save to Library",
+          child: InkWell(
+            key: ValueKey("media:save:${hit.id}"),
+            borderRadius: BorderRadius.circular(7),
+            canRequestFocus: false,
+            onTap: finder!.busy ? null : () => _keep(hit),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 7, 10, 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.bookmark_add_outlined,
+                    size: 17,
+                    color: _iris,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    adding ? "Saving" : "Save",
+                    style: 13.0.chrome(color: _iris),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      length: hit.length,
+    );
+  }
+
+  Widget _list(List<StudioSound> rows, List<_Item> online, _Item? chosen) {
+    if (rows.isEmpty && !showsOnline) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -596,7 +930,6 @@ class _MediaState extends State<_Media> {
         ),
       );
     }
-    final wave = MediaQuery.sizeOf(context).width >= 660;
     Widget title(String name) {
       final label = Text(name, style: 12.0.chrome(color: _soft));
       if (name == "Waveform" || similar != null) return label;
@@ -627,35 +960,11 @@ class _MediaState extends State<_Media> {
       );
     }
 
-    Widget columns({
-      required Widget name,
-      required Widget preview,
-      required Widget track,
-      required Widget length,
-    }) => Row(
-      children: [
-        Expanded(flex: 5, child: name),
-        if (wave)
-          Expanded(
-            flex: 4,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 24),
-              child: preview,
-            ),
-          ),
-        if (wave) SizedBox(width: 104, child: track),
-        SizedBox(
-          width: 64,
-          child: Align(alignment: Alignment.centerRight, child: length),
-        ),
-        const SizedBox(width: 20),
-      ],
-    );
     return Column(
       children: [
         Padding(
           padding: EdgeInsets.fromLTRB(selecting ? 112 : 68, 4, 0, 10),
-          child: columns(
+          child: _columns(
             name: title("Recording"),
             preview: title("Waveform"),
             track: title("Track"),
@@ -665,241 +974,212 @@ class _MediaState extends State<_Media> {
         const Divider(height: 1, color: _line),
         Expanded(
           child: LayoutBuilder(
-            builder: (_, box) => Scrollbar(
-              controller: scroll,
-              thumbVisibility: true,
-              thickness: 4,
-              child: ListView.builder(
+            builder: (_, box) {
+              final extent = _rowHeight(box.maxHeight);
+              return Scrollbar(
                 controller: scroll,
-                key: ValueKey((
-                  filter,
-                  similar,
-                  tag,
-                  search.text,
-                  order,
-                  descending,
-                )),
-                itemExtent: _rowHeight(box.maxHeight),
-                itemCount: rows.length,
-                itemBuilder: (context, index) {
-                  final s = rows[index];
-                  final h = s.hash;
-                  final selected = h == selectedHash;
-                  final mark = studio.sourceRange(s);
-                  final track = tracks[h]!.firstOrNull;
-                  final color = track?.tint ?? const Color(0xFFD4C9FF);
-                  final active = studio.auditioning?.hash == h;
-                  void choose() {
-                    focus.requestFocus();
-                    setState(() => current = h);
-                  }
-
-                  return Material(
-                    color: selected ? _chosen : Colors.transparent,
-                    child: InkWell(
-                      key: ValueKey("media:row:$h"),
-                      onTap: choose,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 3,
-                            color: selected ? _iris : Colors.transparent,
-                          ),
-                          const SizedBox(width: 7),
-                          if (selecting)
-                            SizedBox(
-                              width: 44,
-                              child: Checkbox(
-                                value: checked.contains(h),
-                                activeColor: _iris,
-                                checkColor: _panel,
-                                side: const BorderSide(color: _soft),
-                                onChanged: busy || labels[h] == null
-                                    ? null
-                                    : (v) => setState(() {
-                                        if (v ?? false) {
-                                          checked.add(h);
-                                        } else {
-                                          checked.remove(h);
-                                        }
-                                      }),
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: "Preview ${s.name}",
-                            icon: Icon(
-                              active
-                                  ? Icons.stop_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 19,
-                              color: selected || active ? _iris : _soft,
-                            ),
-                            onPressed: () {
-                              choose();
-                              studio.audition(s);
-                            },
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: columns(
-                              name: Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      s.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: 14.0.chrome(weight: 600),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Row(
-                                      children: [
-                                        Icon(
-                                          local.contains(h)
-                                              ? Icons.slideshow_rounded
-                                              : Icons.folder_open_rounded,
-                                          size: 13,
-                                          color: _soft,
-                                        ),
-                                        const SizedBox(width: 5),
-                                        Flexible(
-                                          child: Text(
-                                            location(h),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: 12.0.chrome(color: _soft),
-                                          ),
-                                        ),
-                                        if (tags(h).isNotEmpty) ...[
-                                          Container(
-                                            height: 11,
-                                            width: 1,
-                                            color: const Color(0xFF515563),
-                                            margin: const EdgeInsets.symmetric(
-                                              horizontal: 9,
-                                            ),
-                                          ),
-                                          Flexible(
-                                            flex: 3,
-                                            child: Text(
-                                              tags(h).join("  ·  "),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: 12.0.chrome(
-                                                color: _soft,
-                                                weight: 400,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              preview: SizedBox(
-                                height: 28,
-                                child: FutureBuilder(
-                                  key: ValueKey(h),
-                                  future: previews.putIfAbsent(
-                                    h,
-                                    () => studio.sourcePeaks(s),
-                                  ),
-                                  builder: (_, snapshot) {
-                                    final data = snapshot.data;
-                                    if (data == null || data.isEmpty) {
-                                      return const Divider(color: _line);
-                                    }
-                                    final bounds = mark == null && !selected
-                                        ? _audible.putIfAbsent(
-                                            h,
-                                            () => _bounds(data),
-                                          )
-                                        : (0.0, 1.0);
-                                    return Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        Center(
-                                          child: Container(
-                                            height: 1,
-                                            color: color.withValues(alpha: .14),
-                                          ),
-                                        ),
-                                        if (mark != null)
-                                          LayoutBuilder(
-                                            builder: (_, box) => Padding(
-                                              padding: EdgeInsets.only(
-                                                left:
-                                                    box.maxWidth *
-                                                    mark.start.inMicroseconds /
-                                                    s.length.inMicroseconds,
-                                                right:
-                                                    box.maxWidth *
-                                                    (1 -
-                                                        mark.end.inMicroseconds /
-                                                            s
-                                                                .length
-                                                                .inMicroseconds),
-                                              ),
-                                              child: DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  color: color.withValues(
-                                                    alpha: .17,
-                                                  ),
-                                                  border: Border.symmetric(
-                                                    vertical: BorderSide(
-                                                      color: color,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        CustomPaint(
-                                          painter: StudioWavePainter(
-                                            color: color,
-                                            strokeWidth: 1.55,
-                                            peaks: data,
-                                            from: bounds.$1,
-                                            to: bounds.$2,
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
-                              track: Text(
-                                track == null
-                                    ? "Unused"
-                                    : tracks[h]!.map((t) => t.label).join(", "),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: 13.0.chrome(
-                                  color: track == null
-                                      ? const Color(0xFFBBC1CF)
-                                      : color,
-                                ),
-                              ),
-                              length: Text(
-                                s.length.browserLabel,
-                                style: 13.0.chrome(color: _soft),
-                              ),
-                            ),
-                          ),
-                        ],
+                thumbVisibility: true,
+                thickness: 4,
+                child: CustomScrollView(
+                  controller: scroll,
+                  key: ValueKey((
+                    filter,
+                    similar,
+                    tag,
+                    search.text,
+                    order,
+                    descending,
+                  )),
+                  slivers: [
+                    SliverFixedExtentList.builder(
+                      itemExtent: extent,
+                      itemCount: rows.length,
+                      itemBuilder: (_, index) => _soundRow(
+                        rows[index],
+                        rows[index].hash == chosen?.sound?.hash,
                       ),
                     ),
-                  );
-                },
-              ),
-            ),
+                    if (showsOnline)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          key: onlineHead,
+                          padding: const EdgeInsets.fromLTRB(12, 6, 20, 0),
+                          child: FreesoundResults(
+                            finder: finder!,
+                            query: search.text.trim(),
+                            lists: false,
+                            onSearch: (words) {
+                              search.text = words;
+                              setState(() {});
+                              unawaited(finder!.search(words));
+                            },
+                            onListen: (_) {},
+                            onAdd: (_) {},
+                            added: (_) => null,
+                          ),
+                        ),
+                      ),
+                    SliverFixedExtentList.builder(
+                      itemExtent: extent,
+                      itemCount: online.length,
+                      itemBuilder: (_, index) => switch (online[index]) {
+                        (:final sound?, hit: _) => _soundRow(
+                          sound,
+                          sound.hash == chosen?.sound?.hash,
+                        ),
+                        (sound: _, :final hit?) => _hitRow(
+                          hit,
+                          hit.id == chosen?.hit?.id,
+                        ),
+                        _ => const SizedBox(),
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ],
+    );
+  }
+
+  Widget _soundRow(StudioSound s, bool selected) {
+    final h = s.hash;
+    final mark = studio.sourceRange(s);
+    final track = tracks[h]!.firstOrNull;
+    final color = track?.tint ?? _unused;
+    return _row(
+      key: ValueKey("media:row:$h"),
+      item: (sound: s, hit: null),
+      selected: selected,
+      name: s.name,
+      playback: studio.auditioning?.hash == h
+          ? SoundPlayback.sounding
+          : SoundPlayback.silent,
+      length: s.length,
+      check: !selecting
+          ? null
+          : SizedBox(
+              width: 44,
+              child: Checkbox(
+                value: checked.contains(h),
+                activeColor: _iris,
+                checkColor: _panel,
+                side: const BorderSide(color: _soft),
+                onChanged: busy || labels[h] == null
+                    ? null
+                    : (v) => setState(() {
+                        if (v ?? false) {
+                          checked.add(h);
+                        } else {
+                          checked.remove(h);
+                        }
+                      }),
+              ),
+            ),
+      detail: Row(
+        children: [
+          Icon(
+            local.contains(h)
+                ? Icons.slideshow_rounded
+                : Icons.folder_open_rounded,
+            size: 13,
+            color: _soft,
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              location(h),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: 12.0.chrome(color: _soft),
+            ),
+          ),
+          if (tags(h).isNotEmpty) ...[
+            Container(
+              height: 11,
+              width: 1,
+              color: const Color(0xFF515563),
+              margin: const EdgeInsets.symmetric(horizontal: 9),
+            ),
+            Flexible(
+              flex: 3,
+              child: Text(
+                tags(h).join("  ·  "),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: 12.0.chrome(color: _soft, weight: 400),
+              ),
+            ),
+          ],
+        ],
+      ),
+      preview: FutureBuilder(
+        key: ValueKey(h),
+        future: previews.putIfAbsent(h, () => studio.sourcePeaks(s)),
+        builder: (_, snapshot) {
+          final data = snapshot.data;
+          if (data == null || data.isEmpty) {
+            return const Divider(color: _line);
+          }
+          final bounds = mark == null && !selected
+              ? _audible.putIfAbsent(h, () => _bounds(data))
+              : (0.0, 1.0);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(
+                child: Container(
+                  height: 1,
+                  color: color.withValues(alpha: .14),
+                ),
+              ),
+              if (mark != null)
+                LayoutBuilder(
+                  builder: (_, box) => Padding(
+                    padding: EdgeInsets.only(
+                      left:
+                          box.maxWidth *
+                          mark.start.inMicroseconds /
+                          s.length.inMicroseconds,
+                      right:
+                          box.maxWidth *
+                          (1 -
+                              mark.end.inMicroseconds /
+                                  s.length.inMicroseconds),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: .17),
+                        border: Border.symmetric(
+                          vertical: BorderSide(color: color),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              CustomPaint(
+                painter: StudioWavePainter(
+                  color: color,
+                  strokeWidth: 1.55,
+                  peaks: data,
+                  from: bounds.$1,
+                  to: bounds.$2,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+      track: Text(
+        track == null ? "Unused" : tracks[h]!.map((t) => t.label).join(", "),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: 13.0.chrome(
+          color: track == null ? const Color(0xFFBBC1CF) : color,
+        ),
+      ),
     );
   }
 
@@ -951,12 +1231,14 @@ class _MediaState extends State<_Media> {
         (tracks[h]!.contains(ClipTrack.voice)
             ? ClipTrack.narration
             : ClipTrack.sound);
-    void findSimilar() => setState(() {
+    void findSimilar() {
       tag = null;
       similar = h;
       filter = "All";
       search.clear();
-    });
+      _typed();
+    }
+
     final more = PopupMenuButton<String>(
       tooltip: "Recording options",
       icon: const Icon(Icons.more_horiz, color: _soft),
@@ -1102,76 +1384,22 @@ class _MediaState extends State<_Media> {
           Text("Analysis unavailable", style: 12.0.chrome(color: _soft)),
       ],
     );
-    final insert = Material(
-      color: _iris,
-      borderRadius: BorderRadius.circular(7),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Tooltip(
-            message: "Add to ${track.label} at the playhead",
-            child: InkWell(
-              key: const ValueKey("media:insert"),
-              onTap: studio.recording
-                  ? null
-                  : () {
-                      studio.insert(s, track, studio.playhead);
-                      Navigator.pop(context);
-                    },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 10,
-                ),
-                child: Text(
-                  "Add to ${track.label}",
-                  style: 13.0.chrome(color: _ink, weight: 600),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(
-            width: 1,
-            height: 19,
-            child: ColoredBox(color: Color(0x44252439)),
-          ),
-          PopupMenuButton<ClipTrack>(
-            tooltip: "Choose destination track",
-            color: _field,
-            shape: _menuShape,
-            onSelected: (t) => setState(() => destinations[h] = t),
-            itemBuilder: (_) => [
-              for (final t in insertTracks)
-                PopupMenuItem(
-                  value: t,
-                  child: _MenuLine(icon: t.icon, color: t.tint, label: t.label),
-                ),
-            ],
-            child: const Padding(
-              padding: EdgeInsets.all(9),
-              child: Icon(Icons.expand_more, size: 17, color: _ink),
-            ),
-          ),
-        ],
-      ),
+    final insert = _insertButton(
+      track,
+      onInsert: () {
+        studio.insert(s, track, studio.playhead);
+        Navigator.pop(context);
+      },
+      onTrack: (t) => setState(() => destinations[h] = t),
     );
     final wave = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(
           children: [
-            IconButton.outlined(
-              tooltip: "Play selection",
-              style: IconButton.styleFrom(
-                shape: const CircleBorder(),
-                side: const BorderSide(color: _iris),
-                foregroundColor: _iris,
-              ),
-              onPressed: () => studio.audition(s),
-              icon: Icon(
-                playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-              ),
+            _playButton(
+              playing ? SoundPlayback.sounding : SoundPlayback.silent,
+              () => studio.audition(s),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1288,32 +1516,178 @@ class _MediaState extends State<_Media> {
           ),
       ],
     );
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: _surface,
-        border: Border(left: BorderSide(color: _iris, width: 3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-        child: MediaQuery.sizeOf(context).width >= 750
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: wide ? 275 : 268, child: info),
-                  SizedBox(width: wide ? 24 : 16),
-                  Expanded(child: wave),
-                ],
-              )
-            : Column(mainAxisSize: MainAxisSize.min, children: [info, wave]),
-      ),
-    );
+    return _frame(info, wave, wide);
   }
+
+  Widget _insertButton(
+    ClipTrack track, {
+    required VoidCallback? onInsert,
+    required ValueChanged<ClipTrack> onTrack,
+  }) => Material(
+    color: _iris,
+    borderRadius: BorderRadius.circular(7),
+    clipBehavior: Clip.antiAlias,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: "Add to ${track.label} at the playhead",
+          child: InkWell(
+            key: const ValueKey("media:insert"),
+            onTap: studio.recording ? null : onInsert,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              child: Text(
+                "Add to ${track.label}",
+                style: 13.0.chrome(color: _ink, weight: 600),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(
+          width: 1,
+          height: 19,
+          child: ColoredBox(color: Color(0x44252439)),
+        ),
+        PopupMenuButton<ClipTrack>(
+          tooltip: "Choose destination track",
+          color: _field,
+          shape: _menuShape,
+          onSelected: onTrack,
+          itemBuilder: (_) => [
+            for (final t in insertTracks)
+              PopupMenuItem(
+                value: t,
+                child: _MenuLine(icon: t.icon, color: t.tint, label: t.label),
+              ),
+          ],
+          child: const Padding(
+            padding: EdgeInsets.all(9),
+            child: Icon(Icons.expand_more, size: 17, color: _ink),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _playButton(SoundPlayback playback, VoidCallback? onTap) =>
+      IconButton.outlined(
+        tooltip: "Play selection",
+        style: IconButton.styleFrom(
+          shape: const CircleBorder(),
+          side: const BorderSide(color: _iris),
+          foregroundColor: _iris,
+        ),
+        onPressed: onTap,
+        icon: _playIcon(playback),
+      );
+
+  /// The details of a Freesound result: who made it, and its waveform to
+  /// listen from.
+  Widget _hitDetails(FreesoundHit hit, bool wide) {
+    final finder = this.finder!;
+    final track = destinations[hit.source] ?? ClipTrack.sound;
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          audioTitle(hit.name),
+          style: 19.0.chrome(weight: 600),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          "${hit.length.browserLabel} by ${hit.author}",
+          style: 12.0.chrome(color: _soft),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            const Icon(Icons.public_rounded, size: 15, color: _iris),
+            const SizedBox(width: 6),
+            Text("Freesound, CC0", style: 12.0.chrome(color: _soft)),
+          ],
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+    final wave = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            _playButton(
+              finder.playbackOf(hit),
+              finder.busy ? null : () => _play((sound: null, hit: hit)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                finder.problem ?? "",
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: 12.0.chrome(color: const Color(0xFFFFBDAE)),
+              ),
+            ),
+            _action("Save", finder.busy ? null : () => _keep(hit)),
+            const SizedBox(width: 8),
+            _insertButton(
+              track,
+              onInsert: finder.busy ? null : () => _keepAndInsert(hit, track),
+              onTrack: (t) => setState(() => destinations[hit.source] = t),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FreesoundWave(
+          hit: hit,
+          finder: finder,
+          onJump: (hit, from) => _play((sound: null, hit: hit), from: from),
+          height: wide ? 80 : 62,
+        ),
+        const SizedBox(height: 4),
+        SoundRuler(hit.length),
+        const SizedBox(height: 8),
+      ],
+    );
+    return _frame(info, wave, wide);
+  }
+
+  Widget _frame(Widget info, Widget wave, bool wide) => DecoratedBox(
+    decoration: const BoxDecoration(
+      color: _surface,
+      border: Border(left: BorderSide(color: _iris, width: 3)),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      child: MediaQuery.sizeOf(context).width >= 750
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: wide ? 275 : 268, child: info),
+                SizedBox(width: wide ? 24 : 16),
+                Expanded(child: wave),
+              ],
+            )
+          : Column(mainAxisSize: MainAxisSize.min, children: [info, wave]),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final rows = visible;
-    final s =
-        rows.where((r) => r.hash == current).firstOrNull ?? rows.firstOrNull;
+    final online = this.online;
+    final kept = {for (final item in online) ?item.sound?.hash};
+    final mine = [
+      for (final sound in visible)
+        if (!kept.contains(sound.hash)) sound,
+    ];
+    final rows = <_Item>[
+      for (final sound in mine) (sound: sound, hit: null),
+      ...online,
+    ];
+    final chosen = rows.where(_isCurrent).firstOrNull ?? rows.firstOrNull;
     return Dialog(
       backgroundColor: _panel,
       clipBehavior: Clip.antiAlias,
@@ -1328,12 +1702,12 @@ class _MediaState extends State<_Media> {
           focusNode: focus,
           autofocus: true,
           onKeyEvent: (_, e) {
-            if (!focus.hasPrimaryFocus || s == null || e is KeyUpEvent) {
+            if (!focus.hasPrimaryFocus || chosen == null || e is KeyUpEvent) {
               return KeyEventResult.ignored;
             }
             final key = e.logicalKey;
             if (key == LogicalKeyboardKey.space) {
-              if (e is KeyDownEvent) studio.audition(s);
+              if (e is KeyDownEvent) _play(chosen);
             } else if (key == LogicalKeyboardKey.keyI ||
                 key == LogicalKeyboardKey.keyO) {
               if (HardwareKeyboard.instance.isAltPressed &&
@@ -1347,20 +1721,11 @@ class _MediaState extends State<_Media> {
             } else if (key == LogicalKeyboardKey.arrowDown ||
                 key == LogicalKeyboardKey.arrowUp) {
               final index =
-                  (rows.indexOf(s) +
+                  (rows.indexOf(chosen) +
                           (key == LogicalKeyboardKey.arrowDown ? 1 : -1))
                       .clamp(0, rows.length - 1);
-              setState(() => current = rows[index].hash);
-              if (scroll.hasClients) {
-                final extent = _rowHeight(scroll.position.viewportDimension);
-                final top = index * extent;
-                final bottom = top + extent - scroll.position.viewportDimension;
-                if (top < scroll.offset) {
-                  scroll.jumpTo(top);
-                } else if (bottom > scroll.offset) {
-                  scroll.jumpTo(bottom);
-                }
-              }
+              _choose(rows[index]);
+              _reveal(index, mine.length);
             } else {
               return KeyEventResult.ignored;
             }
@@ -1396,20 +1761,26 @@ class _MediaState extends State<_Media> {
                                       )
                                     : null,
                               ),
-                              Expanded(child: _list(rows, s?.hash)),
+                              Expanded(child: _list(mine, online, chosen)),
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  if (s != null) ...[
+                  if (chosen != null) ...[
                     const Divider(height: 1, color: _line),
                     ConstrainedBox(
                       constraints: BoxConstraints(
                         maxHeight: size.maxHeight * .55,
                       ),
-                      child: SingleChildScrollView(child: _details(s, wide)),
+                      child: SingleChildScrollView(
+                        child: switch (chosen) {
+                          (:final sound?, hit: _) => _details(sound, wide),
+                          (sound: _, :final hit?) => _hitDetails(hit, wide),
+                          _ => null,
+                        },
+                      ),
                     ),
                   ],
                 ],

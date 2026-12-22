@@ -832,7 +832,7 @@ under its row when the panel is low. Drag a handle at either end to trim it,
 or drag across the waveform to choose a passage. The arrow beside the name
 folds the waveform away. With the list focused, I and O mark the
 pointer position. Click In or Out to enter exact times. Click the waveform
-to audition up to eight seconds of the passage. Drag the name onto a track,
+to listen from there, up to eight seconds. Drag the name onto a track,
 press Enter or use the insert menu to place it. Only the marked passage plays.
 The original file remains available. Marks belong to the recording for this
 Studio session. Reset clears them without changing earlier clips.
@@ -840,7 +840,9 @@ Each inserted clip saves its own cut in the talk.
 
 Open **Media** with the arrows beside Talk and Library. Each recording appears
 once, including a file shared by both tabs. Search by name, track, sound kind,
-tag or collection. The sidebar shows counts for tags shared by several recordings. In a narrow
+tag or collection. All audio lists what Freesound has below your own matches,
+and Freesound in the sidebar lists only that. Save keeps a result in the
+library; Add saves and inserts it. The sidebar shows counts for tags shared by several recordings. In a narrow
 window the menu beside search holds these filters. Click Recording, Track
 or Length to sort. Choose Select to add tags or collections to several rows
 together. Editing tags replaces the filename suggestions until you reset
@@ -856,7 +858,8 @@ beside Add chooses a track. Add inserts the selection at the playhead.
 The recording menu offers Show in sidebar for dragging to another time,
 Find similar and collection editing. With the list focused, Up and Down
 choose a recording and Space starts or stops its preview. Longer recordings
-still support manual marks and saved ranges. All these operations work offline.
+still support manual marks and saved ranges. All but the Freesound search work
+offline.
 
 Tags, collections and named selections live in the workspace under
 `sounds/media/<sha256>.json`. Copies of the same recording share these edits.
@@ -867,8 +870,9 @@ and the times below it jump to the clip edges. The headphones in
 the inspector play the edited clip from the playhead, or from the clip's
 start if the playhead is outside it. Press Space to stop either preview.
 
-A search can go on to Freesound. In Library press Enter, or press
-the Search button below the matches in either tab; only that sends the words.
+A search goes on to Freesound by itself: half a second after you stop typing,
+what you typed is sent there. In Library, Enter searches at once. In Media only
+All audio and Freesound do so, the other filters stay on this device.
 The results, CC0 sounds only, show in the panel. Play downloads an MP3 preview.
 Click its waveform to listen from there.
 The bookmark beside a result saves that preview to the folder's sound library, in the group

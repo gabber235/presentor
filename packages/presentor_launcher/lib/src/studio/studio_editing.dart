@@ -45,27 +45,59 @@ extension StudioEditing on StudioController {
   /// Sound currently previewing in the browser.
   StudioSound? get auditioning => _previewId == null ? _audition : null;
 
-  /// Previews up to eight seconds of a source without placing it.
-  void audition(StudioSound sound) {
+  /// The part of [auditioning] that plays, and a number that tells one start
+  /// of it from the next.
+  ({Duration start, Duration end, int turn})? get auditioned =>
+      auditioning == null ? null : _auditioned;
+
+  /// Previews up to eight seconds of a source without placing it, or stops
+  /// it when it plays. With [from] it plays from there on instead, also when
+  /// it plays already: to the end of its marks from inside them, else to its
+  /// own end.
+  void audition(StudioSound sound, {Duration? from}) {
     if (recording) return;
     if (playing) togglePlay();
-    if (auditioning?.hash == sound.hash) {
+    if (from == null && auditioning?.hash == sound.hash) {
       stopPreview();
       return;
     }
+    final part = _heardOf(sound, from);
+    _auditioned = (
+      start: part.start,
+      end: part.end - part.start > 8.seconds
+          ? part.start + 8.seconds
+          : part.end,
+      turn: (_auditioned?.turn ?? 0) + 1,
+    );
     unawaited(
       _sound(
-        [_previewSource(sound)].mixFrom(Duration.zero, until: 8.seconds),
+        [
+          _previewSource(sound, part: from == null ? null : part),
+        ].mixFrom(Duration.zero, until: 8.seconds),
         preview: sound,
       ),
     );
+  }
+
+  ({Duration start, Duration end}) _heardOf(StudioSound sound, Duration? from) {
+    final marks = sourceRange(sound);
+    final whole = (start: Duration.zero, end: sound.length.inMilliseconds.ms);
+    if (from == null) return marks ?? whole;
+    final inside = marks != null && from >= marks.start && from < marks.end;
+    final part = inside ? marks : whole;
+    final last = part.end - 100.ms;
+    final start = StudioController._rounded(from < last ? from : last);
+    return (start: start > part.start ? start : part.start, end: part.end);
   }
 
   /// Reads the selected file without inserting a clip or starting playback.
   Future<List<double>?> sourcePeaks(StudioSound sound) =>
       waveformPeaks(_previewSource(sound));
 
-  PlacedClip _previewSource(StudioSound sound) {
+  PlacedClip _previewSource(
+    StudioSound sound, {
+    ({Duration start, Duration end})? part,
+  }) {
     final local = _shown.sounds.containsKey(sound.hash);
     final clip = local
         ? StudioClip(
@@ -79,7 +111,10 @@ extension StudioEditing on StudioController {
             key: "Audio/preview/hit",
             sound: PinnedSound(sound.hash),
           );
-    return PlacedClip(_marked(clip, sound), sound, clip.key, Duration.zero);
+    final cut = part == null
+        ? _marked(clip, sound)
+        : clip.copyWith(cutIn: () => part.start, cutOut: () => part.end);
+    return PlacedClip(cut, sound, clip.key, Duration.zero);
   }
 
   StudioClip _placedSource(StudioSound sound, ClipTrack track, Duration time) =>
