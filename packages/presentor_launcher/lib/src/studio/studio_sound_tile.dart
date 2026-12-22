@@ -78,9 +78,21 @@ class SoundTile extends StatelessWidget {
   /// What stands at the end of the row.
   final Widget? trailing;
 
-  /// What the second line shows instead of [detail], such as the waveform
-  /// while it plays.
+  /// What the second line shows beside [detail], such as the waveform while
+  /// it plays.
   final Widget? wave;
+
+  Widget? get _second => switch ((_detail, wave)) {
+    (null, final wave) => wave,
+    (final detail, null) => detail,
+    (final detail?, final wave?) => Row(
+      children: [
+        Expanded(child: detail),
+        const SizedBox(width: 8),
+        SizedBox(width: 64, child: wave),
+      ],
+    ),
+  };
 
   Widget? get _detail => switch (detail) {
     null => null,
@@ -129,6 +141,7 @@ class SoundTile extends StatelessWidget {
                         title: title,
                         playback: playback,
                         selected: selected,
+                        size: wave == null && detail == null ? 28 : 32,
                         onTap: onPlay,
                       ),
                       const SizedBox(width: 10),
@@ -137,13 +150,8 @@ class SoundTile extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: 13.0.chrome(weight: 600),
-                          ),
-                          if (wave ?? _detail case final second?) ...[
+                          SoundTitle(title),
+                          if (_second case final second?) ...[
                             const SizedBox(height: 2),
                             SizedBox(height: 16, child: second),
                           ],
@@ -166,6 +174,56 @@ class SoundTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The name of a sound on one line. Where it does not fit, the number at its
+/// end stays, which is what tells the variants of a sound apart.
+class SoundTitle extends StatelessWidget {
+  /// Writes [title].
+  const SoundTitle(this.title, {super.key});
+
+  /// The name.
+  final String title;
+
+  static final _numbered = RegExp(r"^(.+?)( \d+)$");
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(
+      context,
+    ).style.merge(13.0.chrome(weight: 600));
+    Widget text(String words) => Text(
+      words,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final parts = _numbered.firstMatch(title);
+    if (parts == null) return text(title);
+    return LayoutBuilder(
+      builder: (context, size) {
+        final whole = TextPainter(
+          text: TextSpan(text: title, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final fits = whole.width <= size.maxWidth;
+        whole.dispose();
+        if (fits) return text(title);
+        return Semantics(
+          label: title,
+          excludeSemantics: true,
+          child: Row(
+            children: [
+              Flexible(child: text(parts[1]!)),
+              Text(parts[2]!, style: style),
+            ],
+          ),
+        );
+      },
     );
   }
 }

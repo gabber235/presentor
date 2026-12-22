@@ -12,6 +12,7 @@ import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -483,6 +484,26 @@ void main() {
     );
   });
 
+  testWidgets("a long name keeps the number at its end", (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(width: 90, child: SoundTitle("Powerful whooshes 12")),
+        ),
+      ),
+    );
+    expect(
+      find.text(" 12"),
+      findsOneWidget,
+      reason: "the number that tells variants apart should not be cut",
+    );
+    expect(
+      tester.getRect(find.text(" 12")).right,
+      lessThanOrEqualTo(90),
+      reason: "the number should stand within the room of the name",
+    );
+  });
+
   testWidgets("a row keeps its place while its sound is chosen", (
     tester,
   ) async {
@@ -524,6 +545,35 @@ void main() {
       studio.auditioning,
       isNull,
       reason: "the dock's button should stop the sound again",
+    );
+  });
+
+  testWidgets("the dock folds to its name and stays folded", (tester) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    await tester.tap(_row(talk.whooshes.first));
+    await tester.pumpAndSettle();
+    await tester.tap(_key("browser:editor:fold"));
+    await tester.pumpAndSettle();
+    await tester.tap(_row(talk.whooshes.last));
+    await tester.pumpAndSettle();
+    expect(
+      _key("browser:wave:${talk.whooshes.last.hash}"),
+      findsNothing,
+      reason: "a folded dock should leave the room to the list",
+    );
+    expect(
+      _key("browser:editor:play"),
+      findsOneWidget,
+      reason: "a folded dock should still name and play the sound",
+    );
+    await tester.tap(_key("browser:editor:fold"));
+    await tester.pumpAndSettle();
+    expect(
+      _key("browser:wave:${talk.whooshes.last.hash}"),
+      findsOneWidget,
+      reason: "the dock should open again",
     );
   });
 

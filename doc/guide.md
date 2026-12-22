@@ -829,12 +829,13 @@ upload. Use `presentor sounds starter` to install the bundled CC0 library.
 
 Select a source in either tab. Its waveform opens above the insert button, or
 under its row when the panel is low. Drag a handle at either end to trim it,
-or drag across the waveform to choose a passage. With the list focused, I and O mark the
+or drag across the waveform to choose a passage. The arrow beside the name
+folds the waveform away. With the list focused, I and O mark the
 pointer position. Click In or Out to enter exact times. Click the waveform
 to audition up to eight seconds of the passage. Drag the name onto a track,
 press Enter or use the insert menu to place it. Only the marked passage plays.
 The original file remains available. Marks belong to the recording for this
-Studio session. The reset arrow clears them without changing earlier clips.
+Studio session. Reset clears them without changing earlier clips.
 Each inserted clip saves its own cut in the talk.
 
 Open **Media** with the arrows beside Talk and Library. Each recording appears
@@ -869,7 +870,7 @@ start if the playhead is outside it. Press Space to stop either preview.
 A search can go on to Freesound. In Library press Enter, or press
 the Search button below the matches in either tab; only that sends the words.
 The results, CC0 sounds only, show in the panel. Play downloads an MP3 preview.
-The download arrow saves that preview to the folder's sound library, in the group
+The library button beside a result saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder
 has it. It is then chosen, ready to drag or insert. Inserting copies it into
 the talk as any library sound.

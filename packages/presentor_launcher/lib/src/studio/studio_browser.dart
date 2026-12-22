@@ -186,6 +186,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   _Source _source = _Source.talk;
   String? _chosenId;
   late bool _editingSource;
+  bool _dockFolded = false;
   ClipTrack? _track;
 
   late StudioLayer _layer;
@@ -624,13 +625,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
     ),
   );
 
-  Widget _editorOf(StudioSound sound, {bool named = false}) => _SourceEditor(
+  Widget _editorOf(StudioSound sound, {_Dock? dock}) => _SourceEditor(
     key: _sourceEditor,
     studio: _studio,
     sound: sound,
     onChanged: _redraw,
     onFocus: _listFocus.requestFocus,
-    named: named,
+    dock: dock,
   );
 
   Widget _body({required bool docked}) {
@@ -679,7 +680,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
               _ToolButton(
                 key: const ValueKey("browser:import"),
                 message: "Import audio into the talk",
-                icon: Icons.folder_open_rounded,
+                icon: Icons.audio_file_outlined,
                 onTap: () {
                   _redraw(() => _source = _Source.talk);
                   widget.onImport();
@@ -712,7 +713,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
                 filled: true,
                 fillColor: const Color(0xFF101318),
                 hintText: _source == _Source.library && finder != null
-                    ? "Search sounds"
+                    ? "Search library and Freesound"
                     : "Search audio",
                 suffixIconConstraints: const BoxConstraints(
                   minWidth: 34,
@@ -729,7 +730,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
                         ),
                       )
                     : null,
-                hintStyle: 13.0.chrome(color: _soft),
+                hintStyle: 13.0.chrome(weight: 450, color: _soft),
+                hintMaxLines: 1,
                 prefixIcon: const Icon(
                   Icons.search_rounded,
                   size: 18,
@@ -820,7 +822,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
           if (chosen != null && !_editingSource) ...[
             const SizedBox(height: 10),
             if (docked && chosen.sound.length >= 1.ms) ...[
-              _editorOf(chosen.sound, named: true),
+              _editorOf(
+                chosen.sound,
+                dock: (
+                  folded: _dockFolded,
+                  onFold: () => _redraw(() => _dockFolded = !_dockFolded),
+                ),
+              ),
               const SizedBox(height: 8),
             ],
             _InsertBar(
@@ -900,7 +908,7 @@ class _Tab extends StatelessWidget {
             label,
             textAlign: TextAlign.center,
             style: 13.0.chrome(
-              weight: 600,
+              weight: on ? 600 : 500,
               color: on ? ChromeColors.text : _soft,
             ),
           ),
@@ -916,6 +924,7 @@ class _IconAction extends StatelessWidget {
     required this.color,
     required this.onTap,
     required this.size,
+    super.key,
   });
 
   final IconData icon;
@@ -947,7 +956,7 @@ class _Fading extends StatelessWidget {
 
   final Widget child;
 
-  static const _height = 10.0;
+  static const _height = 6.0;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -1033,7 +1042,7 @@ class _GroupView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 6),
+      padding: EdgeInsets.only(top: first ? 0 : 3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1069,10 +1078,7 @@ class _GroupView extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: 12.0.chrome(
-                          weight: 600,
-                          color: open ? ChromeColors.text : _soft,
-                        ),
+                        style: 12.0.chrome(color: _soft),
                       ),
                     ),
                     Text(
@@ -1153,8 +1159,8 @@ class _SoundRow extends StatelessWidget {
           onSecondaryTapUp: (details) => onMenu(details.globalPosition),
           child: SoundTile(
             title: audioTitle(sound.name),
-            length: (markedLength ?? sound.length).listLabel,
-            lengthColor: markedLength == null ? const Color(0xFFC9CFDB) : _iris,
+            length: sound.length.listLabel,
+
             detail: sound.author,
             playback: auditioning
                 ? SoundPlayback.sounding
@@ -1186,7 +1192,7 @@ class _SoundRow extends StatelessWidget {
       child: const SizedBox.square(
         dimension: 32,
         child: Icon(
-          Icons.download_done_rounded,
+          Icons.library_add_check_rounded,
           size: 18,
           color: Color(0xFF7FD6A8),
         ),
