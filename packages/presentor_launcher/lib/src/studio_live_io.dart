@@ -205,6 +205,8 @@ class StudioFiles {
         :final format,
       ):
         _writers[by]?.measureFailed(asked, reason, format: format);
+      case _Shared(:final by, :final asked, :final failure):
+        _writers[by]?.shared(asked, failure);
     }
   }
 
@@ -242,7 +244,8 @@ void _run((SendPort, Map<String, String>, String?, Duration) job) {
 }
 
 /// The one store of each talk's file, which reads it and writes it, and
-/// the store of the folder's sound library, which it only reads.
+/// the store of the folder's sound library, which it writes only to add a
+/// sound the presenter chose to share.
 class _Owner {
   _Owner(Map<String, String> files, this.send, {String? library})
     : _paths = files,
@@ -250,6 +253,7 @@ class _Owner {
         for (final MapEntry(key: id, value: path) in files.entries)
           id: StudioStore.open(path),
       },
+      _libraryPath = library,
       _library = library == null
           ? null
           : StudioStore.open(library, schema: StudioSchema.library) {
@@ -261,7 +265,9 @@ class _Owner {
     }
   }
 
-  final StudioStore? _library;
+  final String? _libraryPath;
+  StudioStore? _library;
+  bool _libraryMade = false;
   SoundLibrary _sentLibrary = SoundLibrary.none;
 
   final Map<String, String> _paths;
@@ -315,6 +321,8 @@ class _Owner {
         send(_Happened(id, _apply(id, change, folder), by: by));
       case _Measure(:final by, :final asked, :final path, :final name):
         send(_measure(by, asked, path, name));
+      case _Share(:final by, :final asked, :final change):
+        send(_Shared(by, asked, failure: _share(change)));
     }
   }
 
@@ -328,6 +336,31 @@ class _Owner {
     } on Object catch (error) {
       return StudioFileFailed("$error");
     }
+  }
+
+  /// Writes [change] to the folder's sound library and tells every studio
+  /// what it then holds; returns why when it could not.
+  String? _share(StudioChange change) {
+    final path = _libraryPath;
+    if (path == null) return "This talk has no sound library";
+    try {
+      _writableLibrary(path).applyToLibrary(change);
+      _lookAtLibrary();
+      return null;
+    } on StudioFileException catch (error) {
+      return error.message;
+    } on Object catch (error) {
+      return "$error";
+    }
+  }
+
+  StudioStore _writableLibrary(String path) {
+    if (_libraryMade) return _library!;
+    File(path).parent.createSync(recursive: true);
+    final made = StudioStore.create(path, schema: StudioSchema.library);
+    _library?.close();
+    _libraryMade = true;
+    return _library = made;
   }
 
   _FromOwner _measure(int by, int asked, String path, String name) {
@@ -400,6 +433,7 @@ class _Writer implements StudioFile {
   final void Function() _closed;
   final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
   final _measuring = <int, Completer<StudioSound>>{};
+  final _sharing = <int, Completer<void>>{};
   int _asked = 0;
 
   @override
@@ -432,6 +466,35 @@ class _Writer implements StudioFile {
   void apply(StudioChange change) =>
       _send(_Apply(talk, number, change, folder));
 
+  /// The owner wrote the library change it was [asked] for, or could not,
+  /// for [failure].
+  void shared(int asked, String? failure) {
+    final sharing = _sharing.remove(asked);
+    if (failure == null) return sharing?.complete();
+    sharing?.completeError(StateError(failure));
+  }
+
+  @override
+  Future<void> addToLibrary(
+    StudioSound sound,
+    String path, {
+    required String group,
+  }) {
+    final asked = _asked++;
+    final sharing = _sharing[asked] = Completer<void>();
+    _send(
+      _Share(
+        number,
+        asked,
+        StudioChange(
+          [RowEdit.sound(sound.hash, sound), RowEdit.group(group, sound.hash)],
+          audio: {sound.hash: path},
+        ),
+      ),
+    );
+    return sharing.future;
+  }
+
   String get _takes => "$folder/build/studio_takes";
 
   @override
@@ -463,6 +526,10 @@ class _Writer implements StudioFile {
       measuring.completeError(StateError("the studio file was closed"));
     }
     _measuring.clear();
+    for (final sharing in _sharing.values) {
+      sharing.completeError(StateError("the studio file was closed"));
+    }
+    _sharing.clear();
   }
 }
 
@@ -494,6 +561,16 @@ final class _Measure extends _ToOwner {
   final String name;
 }
 
+/// Writes [change] to the folder's sound library, for the share [asked] of
+/// writer [by].
+final class _Share extends _ToOwner {
+  const _Share(this.by, this.asked, this.change);
+
+  final int by;
+  final int asked;
+  final StudioChange change;
+}
+
 /// What the owner of the files sends back.
 @immutable
 sealed class _FromOwner {
@@ -523,6 +600,16 @@ final class _Broken extends _FromOwner {
 
   final String id;
   final String error;
+}
+
+/// The library change writer [by] [asked] for was written, or was not, for
+/// [failure].
+final class _Shared extends _FromOwner {
+  const _Shared(this.by, this.asked, {this.failure});
+
+  final int by;
+  final int asked;
+  final String? failure;
 }
 
 /// The take writer [by] [asked] to measure is [sound].

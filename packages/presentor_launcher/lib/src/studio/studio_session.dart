@@ -123,6 +123,18 @@ abstract interface class StudioFile {
   /// A fresh path in the talk's folder to record a take into.
   String takePath();
 
+  /// Adds [sound], whose audio is at [path], to the sound library every talk
+  /// of the folder shares, in the group [group], with its credits.
+  /// [library] holds it once this completes.
+  ///
+  /// Throws a [StateError] saying why when it could not be written, such as
+  /// for a talk opened without a library.
+  Future<void> addToLibrary(
+    StudioSound sound,
+    String path, {
+    required String group,
+  });
+
   /// Removes the take at [path], once it was added, or once it turned out
   /// to be no take, such as no WAV.
   void discardTake(String path);

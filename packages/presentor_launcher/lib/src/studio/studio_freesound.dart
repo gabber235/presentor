@@ -1,8 +1,7 @@
 import "dart:async";
 import "dart:convert";
-import "dart:typed_data";
 
-import "package:material_ui/material_ui.dart";
+import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
 export "package:presentor_launcher/src/studio/studio_freesound_io.dart"
@@ -106,6 +105,10 @@ class Freesound {
 
   /// The license every result has, as a sound's credits name it.
   static const license = "CC0-1.0";
+
+  /// The group of the sound library an added sound goes in. A sound in a
+  /// group is kept by `presentor sounds prune`, and no beat hits this one.
+  static const group = "freesound";
 
   /// The hosts a preview may come from.
   static const previewHosts = {"cdn.freesound.org", "freesound.org"};
@@ -223,7 +226,7 @@ class Freesound {
     } on Object catch (error) {
       throw FreesoundFailure(
         "$error".contains("ffmpeg")
-            ? "Install ffmpeg to save MP3 sounds"
+            ? "Install ffmpeg to add MP3 sounds"
             : "That preview is no audio Presentor reads",
       );
     }
@@ -238,124 +241,49 @@ typedef FreesoundPlayer = ({
   Future<void> Function() stop,
 });
 
-/// Opens the Freesound search over [freesound] and gives the sound the
-/// presenter saved, or null. A saved sound went through [onSave] with the
-/// path of its temporary file. With a [player] each result has a play
-/// button, which downloads its preview only when pressed and plays at
-/// most [freesoundListen] of it. The search keeps one downloaded preview
-/// at a time, which a save of the same result uses again, and deletes it
-/// when it closes.
-Future<StudioSound?> showFreesound(
-  BuildContext context, {
-  required Freesound freesound,
-  required Future<bool> Function(StudioSound sound, String path) onSave,
-  FreesoundPlayer? player,
-}) => showDialog<StudioSound>(
-  context: context,
-  builder: (_) =>
-      _FreesoundDialog(freesound: freesound, onSave: onSave, player: player),
-);
-
 /// The most of a result the Freesound search plays.
 final freesoundListen = 8.seconds;
 
-const _panel = Color(0xFF1B1E26);
-const _well = Color(0xFF13161C);
-const _raised = Color(0xFF2C303A);
-const _chosen = Color(0xFF323047);
-const _ready = Color(0xFF7FD6A8);
-const _problem = Color(0xFFFFBDAE);
-const _soft = Color(0xFFAAB1C1);
-const _iris = Color(0xFFC4B8FF);
+/// The Freesound search of a studio while it is open: the API key it asks
+/// with, what it found for [words], and the one result that is heard or
+/// added.
+///
+/// It keeps one downloaded preview at a time, which adding the same result
+/// uses again, and deletes it when it is disposed.
+class FreesoundFinder extends ChangeNotifier {
+  /// Searches [freesound]. An added sound goes through [onAdd] with the path
+  /// of its temporary file. With a [player] a result can be heard, at most
+  /// [freesoundListen] of it.
+  FreesoundFinder(this.freesound, {required this.onAdd, this.player});
 
-const _ideas = ["whoosh", "click", "pop", "notification", "typing", "applause"];
-
-class _FreesoundDialog extends StatefulWidget {
-  const _FreesoundDialog({
-    required this.freesound,
-    required this.onSave,
-    required this.player,
-  });
-
+  /// What is searched.
   final Freesound freesound;
-  final Future<bool> Function(StudioSound sound, String path) onSave;
+
+  /// Keeps an added sound; its temporary file is deleted once this ends.
+  final Future<void> Function(StudioSound sound, String path) onAdd;
+
+  /// Plays a result, or null where the studio cannot play a file.
   final FreesoundPlayer? player;
 
-  @override
-  State<_FreesoundDialog> createState() => _FreesoundDialogState();
-}
-
-class _FreesoundDialogState extends State<_FreesoundDialog> {
-  final _query = TextEditingController();
-  final _input = TextEditingController();
-  String? _saved;
-  bool _loading = false;
-  Future<void> _keyRead = Future.value();
-  bool _editing = false;
-  bool _removing = false;
-  String? _keyError;
-  FreesoundKeyStore? get _store => switch (widget.freesound.transport) {
+  FreesoundKeyStore? get _store => switch (freesound.transport) {
     final FreesoundKeyStore store => store,
     _ => null,
   };
 
-  @override
-  void initState() {
-    super.initState();
-    if (_store != null) _keyRead = _loadKey();
-  }
+  Future<void>? _keyRead;
+  bool _readingKey = false;
+  String? _saved;
+  String? _keyProblem;
 
-  Future<void> _loadKey() async {
-    _loading = true;
-    try {
-      final key = await _store!.readKey();
-      if (!mounted) return;
-      _saved = key == null || key.trim().isEmpty ? null : key.trim();
-    } on Object {
-      _keyError = "Secure storage is unavailable. Unlock it and try again.";
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
+  String? _words;
+  List<FreesoundHit> _hits = const [];
+  String? _problem;
+  bool _searching = false;
+  int? _adding;
+  bool _savingKey = false;
+  bool _disposed = false;
 
-  Future<void> _changeKey({bool remove = false}) async {
-    if (_busy || _loading) return;
-    final value = _input.text.trim();
-    if (!remove && (value.isEmpty || RegExp("[^!-~]").hasMatch(value))) {
-      setState(() => _keyError = "Enter an API key without spaces.");
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _keyError = null;
-    });
-    try {
-      if (remove) {
-        await _store!.removeKey();
-      } else {
-        await _store!.saveKey(value);
-      }
-      if (!mounted) return;
-      _saved = remove ? null : value;
-      _input.clear();
-      _editing = false;
-      _removing = false;
-      _status = null;
-      _hits = null;
-    } on Object {
-      _keyError = remove
-          ? "Could not remove the key. Check secure storage."
-          : "Could not save the key. Unlock secure storage and try again.";
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  List<FreesoundHit>? _hits;
-  String? _status;
-  bool _busy = false;
-
-  /// One step at a time: a download, a start, a stop and a save never
+  /// One step at a time: a download, a start, a stop and an add never
   /// overlap, so there is one temporary file and one sound at most.
   Future<void> _steps = Future.value();
 
@@ -363,65 +291,152 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
   int _turn = 0;
   ({int id, String path})? _temp;
   int? _listening;
-
-  /// The result that sounds, once its preview is there.
   int? _heard;
   bool _sounding = false;
   Timer? _end;
 
-  @override
-  void dispose() {
-    _turn++;
-    _end?.cancel();
-    unawaited(
-      _step(() async {
-        await _silence();
-        await _dropTemp();
-      }),
+  /// Whether a key can be saved here.
+  bool get storesKey => _store != null;
+
+  /// Whether the key saved on this device is used, over the environment's.
+  bool get usesSavedKey => _saved != null;
+
+  /// Whether there is a key to search with.
+  bool get keyed => _saved != null || freesound.transport.apiKey != null;
+
+  /// Whether the saved key is still being read.
+  bool get readingKey => _readingKey;
+
+  /// Why the key could not be read, saved or removed, or null.
+  String? get keyProblem => _keyProblem;
+
+  /// The words of the last search, or null before the first.
+  String? get words => _words;
+
+  /// What the last search found, best first.
+  List<FreesoundHit> get hits => _hits;
+
+  /// Why the last search, preview or add did not work, or null.
+  String? get problem => _problem;
+
+  /// Whether a search is going.
+  bool get searching => _searching;
+
+  /// The id of the result being added, or null.
+  int? get adding => _adding;
+
+  /// The id of the result asked to be heard, or null.
+  int? get listening => _listening;
+
+  /// The id of the result that sounds, once its preview is there.
+  int? get heard => _heard;
+
+  /// Whether a search, an add or a key change is going.
+  bool get busy => _searching || _adding != null || _savingKey;
+
+  void _changed([VoidCallback? change]) {
+    if (_disposed) return;
+    change?.call();
+    notifyListeners();
+  }
+
+  /// Reads the saved key, once, without contacting Freesound.
+  Future<void> readKey() => _keyRead ??= _readKey();
+
+  Future<void> _readKey() async {
+    final store = _store;
+    if (store == null) return;
+    _readingKey = true;
+    try {
+      final key = (await store.readKey())?.trim() ?? "";
+      _saved = key.isEmpty ? null : key;
+    } on Object {
+      _keyProblem = "Unlock your system’s secure storage and try again";
+    }
+    _changed(() => _readingKey = false);
+  }
+
+  /// Saves [value] as the key for every Presentor project on this device;
+  /// false, with [keyProblem], when it could not.
+  Future<bool> saveKey(String value) async {
+    final key = value.trim();
+    if (key.isEmpty || RegExp("[^!-~]").hasMatch(key)) {
+      _changed(() => _keyProblem = "Enter an API key without spaces");
+      return false;
+    }
+    return _changeKey(
+      key,
+      (store) => store.saveKey(key),
+      "Could not save the key. Unlock secure storage and try again",
     );
-    _input.dispose();
-    _query.dispose();
-    super.dispose();
   }
 
-  Future<void> _step(Future<void> Function() work) =>
-      _steps = _steps.then((_) => work()).onError<Object>((_, _) {});
+  /// Forgets the saved key; false, with [keyProblem], when it could not.
+  Future<bool> removeKey() => _changeKey(
+    null,
+    (store) => store.removeKey(),
+    "Could not remove the key. Unlock secure storage and try again",
+  );
 
-  Future<void> _silence() async {
-    _end?.cancel();
-    if (!_sounding) return;
-    _sounding = false;
-    await widget.player?.stop();
+  Future<bool> _changeKey(
+    String? key,
+    Future<void> Function(FreesoundKeyStore store) write,
+    String problem,
+  ) async {
+    final store = _store;
+    if (store == null || busy) return false;
+    _changed(() {
+      _savingKey = true;
+      _keyProblem = null;
+    });
+    try {
+      await write(store);
+      _saved = key;
+      _words = null;
+      _hits = const [];
+      _problem = null;
+    } on Object {
+      _keyProblem = problem;
+    }
+    _changed(() => _savingKey = false);
+    return _keyProblem == null;
   }
 
-  Future<void> _dropTemp() async {
-    final temp = _temp;
-    _temp = null;
-    if (temp != null) await widget.freesound.transport.discard(temp.path);
-  }
-
-  Future<String> _downloaded(FreesoundHit hit) async {
-    if (_temp case (:final id, :final path) when id == hit.id) return path;
-    await _dropTemp();
-    final path = await widget.freesound.download(hit);
-    _temp = (id: hit.id, path: path);
-    return path;
+  /// Searches for [query], which is when it is sent to Freesound.
+  Future<void> search(String query) async {
+    final words = query.trim();
+    if (words.isEmpty || busy) return;
+    await readKey();
+    if (!keyed || busy || _disposed) return;
+    _changed(() {
+      _searching = true;
+      _words = words;
+      _hits = const [];
+      _problem = null;
+    });
+    await silence();
+    try {
+      _hits = await freesound.search(words, savedKey: _saved);
+    } on FreesoundFailure catch (failure) {
+      _problem = failure.message;
+    }
+    _changed(() => _searching = false);
   }
 
   /// Plays [hit], or stops it when it is the one playing.
-  void _listen(FreesoundHit hit) {
-    final player = widget.player;
-    if (player == null || _busy) return;
+  void listen(FreesoundHit hit) {
+    final player = this.player;
+    if (player == null || busy) return;
     final turn = ++_turn;
     final stops = _listening == hit.id;
-    setState(() {
+    _changed(() {
       _listening = stops ? null : hit.id;
       _heard = null;
-      _status = null;
+      _problem = null;
     });
     unawaited(
       _step(() async {
-        await _silence();
+        await _stop();
         if (stops || turn != _turn) return;
         try {
           final path = await _downloaded(hit);
@@ -432,17 +447,18 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
           _sounding = true;
           await player.play(path, length);
           if (turn != _turn) return;
-          setState(() => _heard = hit.id);
+          _changed(() => _heard = hit.id);
           _end = Timer(length, () {
             if (turn != _turn) return;
-            setState(() => _listening = null);
-            unawaited(_step(_silence));
+            _changed(() => _listening = _heard = null);
+            unawaited(_step(_stop));
           });
         } on Object catch (error) {
           if (turn != _turn) return;
-          setState(() {
+          _sounding = false;
+          _changed(() {
             _listening = null;
-            _status = error is FreesoundFailure
+            _problem = error is FreesoundFailure
                 ? error.message
                 : "That preview could not be played";
           });
@@ -451,494 +467,87 @@ class _FreesoundDialogState extends State<_FreesoundDialog> {
     );
   }
 
-  Future<void> _run(String doing, Future<void> Function() work) async {
-    if (_busy) return;
+  /// Stops the result that is heard.
+  Future<void> silence() {
     _turn++;
-    setState(() {
-      _busy = true;
-      _listening = null;
-      _status = doing;
+    if (_listening != null) _changed(() => _listening = _heard = null);
+    return _step(_stop);
+  }
+
+  /// Forgets the result that is heard without stopping the studio's audio,
+  /// which plays something else by now.
+  void playedOver() {
+    if (_listening == null) return;
+    _turn++;
+    _end?.cancel();
+    _sounding = false;
+    _changed(() => _listening = _heard = null);
+  }
+
+  /// Adds [hit] through [onAdd] and gives the sound it became, or null,
+  /// with [problem], when that did not work.
+  Future<StudioSound?> add(FreesoundHit hit) async {
+    if (busy || _disposed) return null;
+    _changed(() {
+      _adding = hit.id;
+      _problem = null;
     });
-    String? problem;
+    await silence();
+    StudioSound? added;
     await _step(() async {
-      await _silence();
       try {
-        await work();
+        final path = await _downloaded(hit);
+        final sound = await freesound.measure(hit, path);
+        await onAdd(sound, path);
+        added = sound;
       } on FreesoundFailure catch (failure) {
-        problem = failure.message;
-      } on Object {
-        problem = "That did not work";
+        _problem = failure.message;
+      } on Object catch (error) {
+        debugPrint("studio: cannot add a Freesound result: $error");
+        _problem = "The sound could not be added";
+      } finally {
+        await _dropTemp();
       }
     });
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _status = problem;
-    });
+    _changed(() => _adding = null);
+    return added;
   }
 
-  Future<void> _search() async {
-    if (_query.text.trim().isEmpty) return;
-    await _run("Searching…", () async {
-      await _keyRead;
-      final hits = await widget.freesound.search(_query.text, savedKey: _saved);
-      if (mounted) setState(() => _hits = hits);
-    });
+  Future<void> _step(Future<void> Function() work) =>
+      _steps = _steps.then((_) => work()).onError<Object>((_, _) {});
+
+  Future<void> _stop() async {
+    _end?.cancel();
+    if (!_sounding) return;
+    _sounding = false;
+    await player?.stop();
   }
 
-  Future<void> _save(FreesoundHit hit) => _run("Saving ${hit.name}…", () async {
-    final path = await _downloaded(hit);
-    final sound = await widget.freesound.measure(hit, path);
-    final bool saved;
-    try {
-      saved = await widget.onSave(sound, path);
-    } finally {
-      await _dropTemp();
-    }
-    if (!saved) throw const FreesoundFailure("The sound could not be saved");
-    if (mounted) Navigator.of(context).pop(sound);
-  });
-
-  Widget _header() => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Find a sound", style: 21.0.chrome(weight: 650)),
-            const SizedBox(height: 4),
-            Text(
-              "Free CC0 sounds from Freesound",
-              style: 13.0.chrome(color: _soft),
-            ),
-          ],
-        ),
-      ),
-      IconButton(
-        key: const ValueKey("freesound:close"),
-        tooltip: "Close",
-        visualDensity: VisualDensity.compact,
-        icon: const Icon(Icons.close_rounded, size: 18, color: _soft),
-        onPressed: () => Navigator.of(context).pop(),
-      ),
-    ],
-  );
-
-  Widget _searchBar() => Row(
-    children: [
-      Expanded(
-        child: TextField(
-          key: const ValueKey("freesound:query"),
-          controller: _query,
-          autofocus: true,
-          enabled: !_busy,
-          style: 15.0.chrome(),
-          cursorColor: _iris,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _search(),
-          decoration: _fieldLook(
-            hint: "Describe a sound, like door slam",
-            icon: Icons.search_rounded,
-          ),
-        ),
-      ),
-      const SizedBox(width: 10),
-      _Action(
-        key: const ValueKey("freesound:search"),
-        label: "Search",
-        primary: true,
-        onPressed: _busy ? null : _search,
-      ),
-    ],
-  );
-
-  Widget _suggestions() => Center(
-    child: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.graphic_eq_rounded, size: 34, color: _iris),
-          const SizedBox(height: 12),
-          Text("Start with one of these", style: 14.0.chrome(weight: 600)),
-          const SizedBox(height: 14),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final words in _ideas)
-                  _Action(
-                    label: words,
-                    onPressed: _busy
-                        ? null
-                        : () {
-                            _query.text = words;
-                            unawaited(_search());
-                          },
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _playButton(FreesoundHit hit) {
-    final on = _listening == hit.id;
-    return IconButton(
-      key: ValueKey("freesound:play:${hit.id}"),
-      tooltip: on ? "Stop" : "Listen (downloads the preview)",
-      style: IconButton.styleFrom(
-        shape: const CircleBorder(),
-        fixedSize: const Size.square(36),
-        minimumSize: const Size.square(36),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: on ? _iris : _raised,
-        foregroundColor: on ? _panel : _iris,
-        disabledBackgroundColor: _raised,
-      ),
-      iconSize: 20,
-      onPressed: _busy ? null : () => _listen(hit),
-      icon: on && _heard != hit.id
-          ? const SizedBox.square(
-              dimension: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: _panel),
-            )
-          : Icon(on ? Icons.stop_rounded : Icons.play_arrow_rounded),
-    );
+  Future<void> _dropTemp() async {
+    final temp = _temp;
+    _temp = null;
+    if (temp != null) await freesound.transport.discard(temp.path);
   }
 
-  Widget _result(FreesoundHit hit) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: _listening == hit.id ? _chosen : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Row(
-        children: [
-          if (widget.player != null) ...[
-            _playButton(hit),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  hit.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: 14.0.chrome(weight: 600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  "by ${hit.author}",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: 12.0.chrome(color: _soft),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            "${(hit.length.inMilliseconds / 1000).toStringAsFixed(1)} s",
-            style: 13.0.chrome(color: _soft),
-          ),
-          const SizedBox(width: 14),
-          _Action(
-            key: ValueKey("freesound:save:${hit.id}"),
-            label: "Add to talk",
-            onPressed: _busy ? null : () => _save(hit),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _results() => switch (_hits) {
-    null => _suggestions(),
-    [] => Center(
-      child: Text(
-        "No CC0 sounds found. Try fewer or different words.",
-        style: 14.0.chrome(color: _soft),
-      ),
-    ),
-    final hits => Material(
-      type: MaterialType.transparency,
-      child: ListView.separated(
-        itemCount: hits.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 2),
-        itemBuilder: (_, index) => _result(hits[index]),
-      ),
-    ),
-  };
-
-  Widget _statusLine(String status) => Row(
-    children: [
-      if (_busy)
-        const SizedBox.square(
-          dimension: 14,
-          child: CircularProgressIndicator(strokeWidth: 2, color: _iris),
-        )
-      else
-        const Icon(Icons.error_outline_rounded, size: 16, color: _problem),
-      const SizedBox(width: 8),
-      Expanded(
-        child: Text(
-          status,
-          key: const ValueKey("freesound:status"),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: 13.0.chrome(color: _busy ? _soft : _problem),
-        ),
-      ),
-    ],
-  );
-
-  Widget _about(String text) => Text(
-    text,
-    key: const ValueKey("freesound:about"),
-    style: 12.0.chrome(color: _soft, height: 1.45),
-  );
-
-  Widget _keyProblem(String problem) => Padding(
-    padding: const EdgeInsets.only(top: 10),
-    child: Text(problem, style: 13.0.chrome(color: _problem)),
-  );
-
-  Widget _keyStatus() => Row(
-    children: [
-      const Icon(Icons.check_circle_rounded, color: _ready, size: 16),
-      const SizedBox(width: 8),
-      Expanded(
-        child: Text(
-          _saved != null
-              ? "API key ready, saved on this device"
-              : "API key ready, loaded from your environment",
-          key: const ValueKey("freesound:ready"),
-          style: 13.0.chrome(),
-        ),
-      ),
-      if (_store != null)
-        _Action(
-          label: _saved == null ? "Use another key" : "Replace",
-          quiet: true,
-          onPressed: _busy || _loading
-              ? null
-              : () => setState(() {
-                  _editing = true;
-                  _keyError = null;
-                }),
-        ),
-      if (_saved != null)
-        _Action(
-          label: "Remove",
-          quiet: true,
-          onPressed: _busy ? null : () => setState(() => _removing = true),
-        ),
-    ],
-  );
-
-  void _cancelKey() => setState(() {
-    _editing = false;
-    _removing = false;
-    _input.clear();
-    _keyError = null;
-  });
-
-  List<Widget> _removal() => [
-    Text(
-      "Remove the saved key for all Presentor projects on this device?",
-      style: 14.0.chrome(height: 1.4),
-    ),
-    if (_keyError case final problem?) _keyProblem(problem),
-    const SizedBox(height: 20),
-    _buttons([
-      _Action(label: "Cancel", onPressed: _busy ? null : _cancelKey),
-      _Action(
-        label: "Remove key",
-        primary: true,
-        onPressed: _busy ? null : () => _changeKey(remove: true),
-      ),
-    ]),
-  ];
-
-  List<Widget> _keyEditor({required bool keyed}) => [
-    if (!keyed) ...[
-      _about(
-        "Get a free key for non-commercial use at freesound.org/apiv2/apply. "
-        "You can also set FREESOUND_API_KEY, or import local audio without "
-        "a key.",
-      ),
-      const SizedBox(height: 16),
-    ],
-    if (_store != null) ...[
-      TextField(
-        key: const ValueKey("freesound:key"),
-        controller: _input,
-        enabled: !_busy,
-        obscureText: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        enableIMEPersonalizedLearning: false,
-        autofillHints: null,
-        autofocus: true,
-        style: 15.0.chrome(),
-        cursorColor: _iris,
-        onSubmitted: (_) => _changeKey(),
-        decoration: _fieldLook(
-          hint: keyed ? "New Freesound API key" : "Freesound API key",
-          icon: Icons.key_rounded,
-        ),
-      ),
-      const SizedBox(height: 10),
-      Text(
-        "Saved in your system’s secure storage for all Presentor projects on "
-        "this device.",
-        style: 12.0.chrome(color: _soft, height: 1.45),
-      ),
-      if (_keyError case final problem?) _keyProblem(problem),
-      const SizedBox(height: 20),
-      _buttons([
-        if (keyed)
-          _Action(label: "Cancel", onPressed: _busy ? null : _cancelKey),
-        _Action(
-          label: "Save key",
-          primary: true,
-          onPressed: _busy ? null : _changeKey,
-        ),
-      ]),
-    ],
-  ];
-
-  Widget _buttons(List<Widget> buttons) => Row(
-    mainAxisAlignment: MainAxisAlignment.end,
-    spacing: 8,
-    children: buttons,
-  );
-
-  List<Widget> _finder() => [
-    _searchBar(),
-    if (_status case final status?) ...[
-      const SizedBox(height: 12),
-      _statusLine(status),
-    ],
-    const SizedBox(height: 12),
-    Expanded(child: _results()),
-    const SizedBox(height: 12),
-    const Divider(height: 1, color: ChromeColors.line),
-    const SizedBox(height: 10),
-    _keyStatus(),
-    if (_keyError case final problem?) _keyProblem(problem),
-    const SizedBox(height: 6),
-    _about(
-      "A search sends your words and API key to freesound.org, whose API is "
-      "for non-commercial use. Sounds are added as MP3 previews.",
-    ),
-  ];
+  Future<String> _downloaded(FreesoundHit hit) async {
+    if (_temp case (:final id, :final path) when id == hit.id) return path;
+    await _dropTemp();
+    final path = await freesound.download(hit);
+    _temp = (id: hit.id, path: path);
+    return path;
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final keyed = _saved != null || widget.freesound.transport.apiKey != null;
-    return Dialog(
-      insetPadding: const EdgeInsets.all(20),
-      backgroundColor: _panel,
-      surfaceTintColor: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        side: const BorderSide(color: ChromeColors.line),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(),
-              const SizedBox(height: 18),
-              if (_removing)
-                ..._removal()
-              else if (_editing)
-                ..._keyEditor(keyed: keyed)
-              else if (keyed)
-                ..._finder()
-              else if (_loading)
-                const LinearProgressIndicator(color: _iris)
-              else
-                ..._keyEditor(keyed: false),
-            ],
-          ),
-        ),
-      ),
+  void dispose() {
+    _disposed = true;
+    _turn++;
+    _end?.cancel();
+    unawaited(
+      _step(() async {
+        await _stop();
+        await _dropTemp();
+      }),
     );
+    super.dispose();
   }
-}
-
-InputDecoration _fieldLook({required String hint, required IconData icon}) {
-  OutlineInputBorder border(Color color) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(8),
-    borderSide: BorderSide(color: color),
-  );
-  return InputDecoration(
-    filled: true,
-    fillColor: _well,
-    hoverColor: Colors.transparent,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    hintText: hint,
-    hintStyle: 15.0.chrome(color: _soft),
-    prefixIcon: Icon(icon, color: _soft, size: 20),
-    border: border(ChromeColors.line),
-    enabledBorder: border(ChromeColors.line),
-    disabledBorder: border(ChromeColors.line),
-    focusedBorder: border(_iris),
-  );
-}
-
-class _Action extends StatelessWidget {
-  const _Action({
-    required this.label,
-    required this.onPressed,
-    this.primary = false,
-    this.quiet = false,
-    super.key,
-  });
-
-  final String label;
-  final VoidCallback? onPressed;
-  final bool primary;
-  final bool quiet;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: onPressed,
-    style: TextButton.styleFrom(
-      backgroundColor: primary
-          ? _iris
-          : quiet
-          ? Colors.transparent
-          : _raised,
-      disabledBackgroundColor: quiet ? Colors.transparent : _raised,
-      foregroundColor: primary
-          ? _panel
-          : quiet
-          ? _iris
-          : ChromeColors.text,
-      disabledForegroundColor: _soft,
-      minimumSize: Size(0, primary ? 44 : 34),
-      padding: EdgeInsets.symmetric(horizontal: primary ? 18 : 12),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      textStyle: 13.0.chrome(weight: 600),
-    ),
-    child: Text(label),
-  );
 }

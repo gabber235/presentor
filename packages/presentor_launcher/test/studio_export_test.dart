@@ -100,6 +100,13 @@ class _HeldFile implements StudioFile {
       _inner.measure(path, name: name);
 
   @override
+  Future<void> addToLibrary(
+    StudioSound sound,
+    String path, {
+    required String group,
+  }) => _inner.addToLibrary(sound, path, group: group);
+
+  @override
   String takePath() => _inner.takePath();
 
   @override

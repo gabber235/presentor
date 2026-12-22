@@ -235,7 +235,7 @@ class _SoundsCommand {
             in store.apply(pruning).undo.putsInto(StudioTable.sounds))
           StudioSound.ofRow(row),
       ];
-      _credit(store);
+      store.writeCredits();
     } finally {
       store.close();
     }
@@ -339,16 +339,11 @@ class _SoundsCommand {
         said: said,
         folder: folder.libraryFolder,
       );
-      if (applied != null) _credit(store);
+      if (applied != null) store.writeCredits();
     } finally {
       store.close();
     }
   }
-
-  /// Writes `CREDITS.md` from what [store] now holds.
-  void _credit(StudioStore store) => File(
-    p.join(folder.libraryFolder, SoundLibrary.creditsFile),
-  ).writeAsStringSync(store.library.credits);
 
   static String _level(StudioSound sound) => switch (sound.loudness) {
     final loudness? =>

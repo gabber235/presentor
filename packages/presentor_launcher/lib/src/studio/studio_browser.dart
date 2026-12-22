@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
@@ -8,6 +10,7 @@ import "package:presentor_launcher/src/studio/media_store_none.dart"
     if (dart.library.io) "package:presentor_launcher/src/studio/media_store_io.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
@@ -139,9 +142,10 @@ extension on Iterable<StudioSound> {
 /// for the timeline to accept, or at the playhead
 /// ([StudioEditing.insert]): on the track of the button below the list,
 /// which its menu changes, or on a track of the menu a secondary click
-/// opens. The Library tab can also search Freesound for CC0 sounds, only
-/// when asked to ([showFreesound]). Once a sound is placed the keys are the studio's again: the
-/// focus goes to the [Focus] around the browser.
+/// opens. A search can go on to Freesound's CC0 sounds, only when asked to
+/// ([FreesoundResults]); a result is added to the sound library, which every
+/// talk of the folder shares. Once a sound is placed the keys are the
+/// studio's again: the focus goes to the [Focus] around the browser.
 ///
 /// It draws again only when the studio's audio, clips or audition change,
 /// not while the playhead moves.
@@ -150,7 +154,8 @@ extension on Iterable<StudioSound> {
 /// | --- | --- |
 /// | Up, Down | Choose the sound above or below |
 /// | Enter | Add the chosen sound at the playhead |
-/// | Down, Enter in the search | Move to the list |
+/// | Down in the search | Move to the list |
+/// | Enter in the search | Search Freesound from Library, else move to the list |
 /// | Escape in the search | Clear the search, then leave it |
 class StudioBrowser extends StatefulWidget {
   /// Creates the browser of [studio]; [onImport] asks for audio files to
@@ -168,9 +173,8 @@ class StudioBrowser extends StatefulWidget {
   /// Asks for audio files to add to the talk.
   final VoidCallback onImport;
 
-  /// What the Library tab's Freesound search runs over, or null to offer
-  /// none, as on the web. Nothing is asked of it until the presenter opens
-  /// the search.
+  /// What the Freesound search runs over, or null to offer none, as on the
+  /// web. Nothing is asked of it until the presenter submits a search.
   final FreesoundTransport? freesound;
 
   @override
@@ -195,6 +199,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   late Map<String, ClipTrack> _playedOn;
   late Map<_Source, List<_Group>> _all;
   Widget? _tree;
+  FreesoundFinder? _finder;
 
   StudioController get _studio => widget.studio;
 
@@ -205,6 +210,33 @@ class _StudioBrowserState extends State<StudioBrowser> {
     _studio.addListener(_onStudio);
     _query.addListener(_redraw);
     _listFocus.addListener(_redraw);
+    _finder = _finderOf();
+  }
+
+  FreesoundFinder? _finderOf() {
+    final transport = widget.freesound;
+    final session = _studio.session;
+    final read = session.readAudio;
+    if (transport == null || read == null) return null;
+    return FreesoundFinder(
+      Freesound(transport, read),
+      onAdd: (sound, path) =>
+          session.file.addToLibrary(sound, path, group: Freesound.group),
+      player: switch (session.previewFile) {
+        null => null,
+        final preview => (
+          play: (path, length) {
+            if (_studio.recording) {
+              throw const FreesoundFailure("Stop recording to listen");
+            }
+            if (_studio.playing) _studio.togglePlay();
+            _studio.stopPreview();
+            return preview(path, length);
+          },
+          stop: session.audio.stop,
+        ),
+      },
+    )..addListener(_redraw);
   }
 
   @override
@@ -213,6 +245,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
     if (old.studio == widget.studio) return;
     old.studio.removeListener(_onStudio);
     widget.studio.addListener(_onStudio);
+    _finder?.dispose();
+    _finder = _finderOf();
     _read();
     _tree = null;
   }
@@ -226,6 +260,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   @override
   void dispose() {
     _studio.removeListener(_onStudio);
+    _finder?.dispose();
     _query.dispose();
     _searchFocus.dispose();
     _listFocus.dispose();
@@ -238,6 +273,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   });
 
   void _onStudio() {
+    if (_studio.playing || _studio.listening) _finder?.playedOver();
     final auditioning = _studio.auditioning?.hash;
     final same =
         identical(_studio.layer, _layer) && listEquals(_studio.assets, _assets);
@@ -313,19 +349,42 @@ class _StudioBrowserState extends State<StudioBrowser> {
   List<_Group> get _groups {
     final search = _search;
     if (search.isEmpty) return _all[_source]!;
+    final added = _added;
     return [
       for (final group in _all.values.expand((groups) => groups))
         if (group.sounds
                 .where(
                   (sound) =>
-                      sound.name.toLowerCase().contains(search) ||
-                      audioTitle(sound.name).toLowerCase().contains(search),
+                      !(group.source == _Source.library &&
+                          added.contains(sound)) &&
+                      (sound.name.toLowerCase().contains(search) ||
+                          audioTitle(
+                            sound.name,
+                          ).toLowerCase().contains(search)),
                 )
                 .toList()
             case final found when found.isNotEmpty)
           _Group(group.source, group.title, group.track, found),
+      if (added.isNotEmpty) _addedGroup(added),
     ];
   }
+
+  /// The sounds of the library that the Freesound results on show became,
+  /// which are rows among those results instead of in their own group.
+  List<StudioSound> get _added {
+    final finder = _finder;
+    if (finder == null || finder.words != _query.text.trim()) return const [];
+    return [for (final hit in finder.hits) ?_soundOf(hit)];
+  }
+
+  StudioSound? _soundOf(FreesoundHit hit) => _layer.library.sounds.values
+      .where((sound) => sound.source == hit.source)
+      .firstOrNull;
+
+  static const _results = "Freesound results";
+
+  _Group _addedGroup(List<StudioSound> sounds) =>
+      _Group(_Source.library, _results, ClipTrack.sound, sounds);
 
   bool _open(_Group group) => _search.isNotEmpty || !_folded.contains(group.id);
 
@@ -403,36 +462,28 @@ class _StudioBrowserState extends State<StudioBrowser> {
     _mark(entry);
   }
 
-  /// Opens the Freesound search and shows what it saved in the talk's
-  /// audio, chosen and placed nowhere.
-  Future<void> _find(Freesound freesound) async {
-    final saved = await showFreesound(
-      context,
-      freesound: freesound,
-      onSave: _studio.addSource,
-      player: switch (_studio.session.previewFile) {
-        null => null,
-        final preview => (
-          play: (path, length) {
-            if (_studio.playing) _studio.togglePlay();
-            _studio.stopPreview();
-            return preview(path, length);
-          },
-          stop: _studio.session.audio.stop,
-        ),
-      },
-    );
-    if (!mounted || saved == null) return;
-    _query.clear();
-    _read();
-    final group = _all[_Source.talk]!
-        .where((group) => group.sounds.any((s) => s.hash == saved.hash))
-        .firstOrNull;
-    _redraw(() {
-      _source = _Source.talk;
-      _folded.remove(group?.id);
-    });
-    if (group != null) _choose((group: group, sound: saved));
+  /// Searches Freesound for [words], as the search field then says.
+  void _searchFreesound(String words) {
+    if (_query.text.trim() != words) _query.text = words;
+    _searchFocus.requestFocus();
+    unawaited(_finder?.search(words));
+  }
+
+  /// Adds [hit] to the library and chooses it, ready to be placed.
+  Future<void> _add(FreesoundHit hit) async {
+    final sound = await _finder?.add(hit);
+    if (!mounted || sound == null) return;
+    _redraw(_read);
+    final entry = (group: _addedGroup([sound]), sound: sound);
+    if (_added.contains(sound)) _choose(entry);
+  }
+
+  void _submit() {
+    final words = _query.text.trim();
+    if (_finder != null && _source == _Source.library && words.isNotEmpty) {
+      return _searchFreesound(words);
+    }
+    _toList();
   }
 
   void _step(int by) {
@@ -570,8 +621,10 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final groups = _groups;
     final chosen = _chosenOf(groups);
     final searching = _search.isNotEmpty;
-    final transport = widget.freesound;
-    final read = _studio.session.readAudio;
+    final finder = _finder;
+    final offersFreesound =
+        finder != null &&
+        (searching || (_source == _Source.library && groups.isEmpty));
     return Material(
       key: const ValueKey("browser"),
       color: _panel,
@@ -628,7 +681,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
                 focusNode: _searchFocus,
                 style: 12.0.chrome(),
                 cursorColor: _iris,
-                onSubmitted: (_) => _toList(),
+                onEditingComplete: () {},
+                onSubmitted: (_) => _submit(),
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
@@ -675,14 +729,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
               child: Focus(
                 focusNode: _listFocus,
                 onKeyEvent: _onListKey,
-                child: groups.isEmpty
+                child: groups.isEmpty && !offersFreesound
                     ? _Empty(
                         message: searching
                             ? "No matches"
                             : switch (_source) {
                                 _Source.talk => "Drop audio here",
-                                _Source.library =>
-                                  "Shared sounds live in this workspace. Run presentor sounds starter to add the free CC0 pack.",
+                                _Source.library => "No shared sounds yet",
                               },
                         onImport: searching || _source == _Source.library
                             ? null
@@ -692,7 +745,10 @@ class _StudioBrowserState extends State<StudioBrowser> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final (index, group) in groups.indexed)
+                            for (final (index, group)
+                                in groups
+                                    .where((group) => group.title != _results)
+                                    .indexed)
                               _GroupView(
                                 key: ValueKey("browser:group:${group.id}"),
                                 title: searching
@@ -714,31 +770,25 @@ class _StudioBrowserState extends State<StudioBrowser> {
                                     _row((group: group, sound: sound)),
                                 ],
                               ),
+                            if (offersFreesound)
+                              FreesoundResults(
+                                finder: finder,
+                                query: _query.text.trim(),
+                                onSearch: _searchFreesound,
+                                onAdd: _add,
+                                added: (hit) => switch (_soundOf(hit)) {
+                                  null => null,
+                                  final sound => _row((
+                                    group: _addedGroup([sound]),
+                                    sound: sound,
+                                  )),
+                                },
+                              ),
                           ],
                         ),
                       ),
               ),
             ),
-            if (!searching &&
-                _source == _Source.library &&
-                transport != null &&
-                read != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: InkWell(
-                  key: const ValueKey("browser:freesound"),
-                  borderRadius: BorderRadius.circular(4),
-                  canRequestFocus: false,
-                  onTap: () => _find(Freesound(transport, read)),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(3, 8, 3, 2),
-                    child: Text(
-                      "Find sounds on Freesound…",
-                      style: 12.0.chrome(color: _soft),
-                    ),
-                  ),
-                ),
-              ),
             if (chosen != null && !_editingSource) ...[
               const SizedBox(height: 8),
               _InsertBar(
@@ -814,7 +864,7 @@ class _Tab extends StatelessWidget {
         child: Tooltip(
           message: label == "Talk"
               ? "Files imported or recorded for this talk"
-              : "Shared sounds in this workspace’s sounds folder",
+              : "Sounds every talk in this folder shares",
           child: InkWell(
             borderRadius: BorderRadius.circular(5),
             canRequestFocus: false,
@@ -1203,12 +1253,6 @@ class _Empty extends StatelessWidget {
               ),
             ),
             if (onImport != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                "Files are copied into this talk.",
-                textAlign: TextAlign.center,
-                style: 12.0.chrome(color: _soft, height: 1.4),
-              ),
               const SizedBox(height: 16),
               Material(
                 color: _iris,

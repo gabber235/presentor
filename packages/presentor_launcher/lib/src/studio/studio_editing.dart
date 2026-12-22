@@ -119,19 +119,6 @@ extension StudioEditing on StudioController {
     );
   }
 
-  /// Stores a measured source with its credits without placing a clip.
-  Future<bool> addSource(StudioSound sound, String path) async {
-    if (_closed || recording || importing) return false;
-    final local = _shown.sounds[sound.hash] ?? sound;
-    final result = await _edit(
-      StudioChange(
-        [RowEdit.sound(local.hash, local)],
-        audio: {local.hash: path},
-      ),
-    );
-    return result != null;
-  }
-
   /// Reports a failed system dialog without starting a file import.
   void pickerFailed() {
     _error =

@@ -407,6 +407,22 @@ class StudioStore {
   /// kind.
   SoundLibrary get library => SoundLibrary.of(_state.rows);
 
+  /// Writes [change] to the sound library this file holds, with the audio
+  /// it adds copied into the library's folder, and the credits of what the
+  /// library then holds ([SoundLibrary.creditsFile]).
+  ///
+  /// Throws what [apply] throws, and then leaves the credits alone.
+  AppliedChange applyToLibrary(StudioChange change) {
+    final applied = apply(change, folder: File(path).parent.path);
+    writeCredits();
+    return applied;
+  }
+
+  /// Writes the credits of every sound of the library beside its file.
+  void writeCredits() => File(
+    "${File(path).parent.path}/${SoundLibrary.creditsFile}",
+  ).writeAsStringSync(library.credits);
+
   /// Every clip in the file as last read, by id. A row that does not read,
   /// such as one whose sound is gone, is left out and reported ([broken]).
   List<StudioClip> get clips => _state.layer.clips;

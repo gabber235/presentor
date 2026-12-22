@@ -1122,28 +1122,52 @@ void main() {
     );
   });
 
-  testWidgets("the Freesound search is offered in the Library tab only, and "
-      "asks nothing by itself", (tester) async {
+  testWidgets("the Library's search goes on to Freesound in place, and only "
+      "once it is submitted", (tester) async {
     final freesound = _Freesound(talk.folder);
     await open(tester, freesound: freesound);
-    expect(
-      _key("browser:freesound"),
-      findsNothing,
-      reason: "the talk's own audio should show no online search",
-    );
     await tester.tap(_key("browser:tab:library"));
-    await tester.pump();
-    expect(
-      _key("browser:freesound"),
-      findsOneWidget,
-      reason: "the Library tab should offer the Freesound search",
-    );
-    await tester.tap(_key("browser:freesound"));
+    await tester.enterText(_key("browser:search"), "chime");
     await tester.pumpAndSettle();
     expect(
       freesound.asked,
       isEmpty,
-      reason: "opening the search should ask nothing of Freesound",
+      reason: "typing should send nothing to Freesound",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      freesound.asked,
+      hasLength(1),
+      reason: "Enter in the Library's search should search Freesound",
+    );
+    expect(
+      find.descendant(
+        of: find.byType(StudioBrowser),
+        matching: _key("freesound:hit:7"),
+      ),
+      findsOneWidget,
+      reason: "the results should be in the browser itself",
+    );
+    expect(
+      find.byType(Dialog),
+      findsNothing,
+      reason: "a search should open no window over the studio",
+    );
+  });
+
+  testWidgets("Enter in the Talk tab's search sends nothing to Freesound", (
+    tester,
+  ) async {
+    final freesound = _Freesound(talk.folder);
+    await open(tester, freesound: freesound);
+    await tester.enterText(_key("browser:search"), "jingle");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      freesound.asked,
+      isEmpty,
+      reason: "a search of the talk's own audio should stay on this device",
     );
   });
 
@@ -1152,8 +1176,8 @@ void main() {
   ) async {
     await open(tester);
     await tester.tap(_key("browser:tab:library"));
+    await tester.enterText(_key("browser:search"), "chime");
     await tester.pump();
-
     expect(
       _key("browser:freesound"),
       findsNothing,
@@ -1161,81 +1185,105 @@ void main() {
     );
   });
 
-  testWidgets("a sound saved from Freesound is kept as talk audio, chosen in "
-      "the Talk tab and placed nowhere", (tester) async {
-    await open(tester, freesound: _Freesound(talk.folder));
+  testWidgets("a Freesound result is added to the library every talk shares, "
+      "chosen in place and ready to insert", (tester) async {
+    await open(
+      tester,
+      freesound: _Freesound(talk.folder),
+      size: const Size(280, 560),
+    );
+    final before = studio.assets.length;
     await tester.tap(_key("browser:tab:library"));
-    await tester.pump();
-    await tester.tap(_key("browser:freesound"));
+    await tester.enterText(_key("browser:search"), "chime");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    await tester.enterText(_key("freesound:query"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-    await tester.tap(_key("freesound:save:7"));
-    for (var i = 0; i < 100; i++) {
-      await tester.pump(16.ms);
-      if (_key("freesound:query").evaluate().isEmpty) break;
-      await tester.runAsync(() => Future<void>.delayed(10.ms));
-    }
+    await tester.tap(_key("freesound:add:7"));
     await tester.pumpAndSettle();
 
-    final chime = studio.assets.singleWhere((sound) => sound.name == "Chime");
+    final library = StudioStore.open(
+      talk.libraryFile,
+      schema: StudioSchema.library,
+    );
+    addTearDown(library.close);
+    final chime = library.library.groupOf(Freesound.group).single;
     expect(
-      [chime.source, chime.license, chime.author],
-      ["https://freesound.org/s/7/", "CC0-1.0", "maker"],
-      reason: "the saved sound should keep its source, license and author",
+      [chime.name, chime.source, chime.license, chime.author],
+      ["Chime", "https://freesound.org/s/7/", "CC0-1.0", "maker"],
+      reason: "the library should hold the sound with its credits",
     );
     expect(
-      _key("freesound:query"),
+      File("${talk.folder}/sounds/${chime.file}").existsSync(),
+      isTrue,
+      reason: "the library should hold the sound's audio",
+    );
+    expect(
+      File(
+        "${talk.folder}/sounds/${SoundLibrary.creditsFile}",
+      ).readAsStringSync(),
+      contains("https://freesound.org/s/7/"),
+      reason: "the credits of the library should name the sound",
+    );
+    expect(
+      studio.assets,
+      hasLength(before),
+      reason: "a shared sound should not be copied into the talk by itself",
+    );
+    expect(
+      _key("freesound:hit:7"),
       findsNothing,
-      reason: "the search should close once the sound is saved",
+      reason: "an added result should turn into the library's own row",
     );
     expect(
-      find.descendant(
-        of: _key("browser:group:talk:Unused"),
-        matching: chosenRows(),
-      ),
+      _row(chime),
       findsOneWidget,
-      reason: "the Talk tab should show the saved sound, chosen",
+      reason: "the added sound should show once, in place",
     );
-    expect(
-      tester.widget<Semantics>(chosenRows()).properties.label,
-      startsWith("Chime"),
-      reason: "the chosen row should be the saved sound",
-    );
+
+    await tester.tap(_key("browser:insert"));
+    await tester.pumpAndSettle();
     expect(
       studio.placedAtTime(chime),
-      isEmpty,
-      reason: "a saved sound should not be placed on the timeline",
+      hasLength(1),
+      reason: "the added sound should be chosen, ready to insert",
     );
   });
 
-  testWidgets("listening to a Freesound result stops the audition of a talk "
-      "sound first", (tester) async {
+  testWidgets("a sound that cannot be shared is refused without a trace", (
+    tester,
+  ) async {
+    final file = studio.session.file;
+    final sound = _sound("missing", 1.seconds);
+    final sharing = expectLater(
+      file.addToLibrary(sound, "${talk.folder}/missing.wav", group: "x"),
+      throwsStateError,
+      reason: "audio that is not there should fail the add",
+    );
+    await tester.pumpAndSettle();
+    await sharing;
+    expect(
+      file.library.sounds,
+      isNot(contains(sound.hash)),
+      reason: "a failed add should leave no sound in the library",
+    );
+  });
+
+  testWidgets("listening to a Freesound result and to the talk's audio take "
+      "turns", (tester) async {
     await open(tester, freesound: _Freesound(talk.folder));
     await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
     await tester.pump();
-    expect(
-      studio.auditioning?.hash,
-      talk.jingle.hash,
-      reason: "the talk's sound should be auditioning before the search",
-    );
-
     await tester.tap(_key("browser:tab:library"));
-    await tester.pump();
-    await tester.tap(_key("browser:freesound"));
-    await tester.pumpAndSettle();
-    await tester.enterText(_key("freesound:query"), "chime");
+    await tester.enterText(_key("browser:search"), "chime");
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(
-      talk.previews,
-      isEmpty,
-      reason: "a search should play nothing by itself",
+      studio.auditioning?.hash,
+      talk.jingle.hash,
+      reason: "a search should not stop what is heard",
     );
     await tester.tap(_key("freesound:play:7"));
-    await tester.pumpAndSettle();
-
+    await tester.pump();
+    await tester.pump();
     expect(
       studio.auditioning,
       isNull,
@@ -1246,7 +1294,14 @@ void main() {
       hasLength(1),
       reason: "the pressed result should play through the studio's audio",
     );
-    await tester.tap(_key("freesound:close"));
+    studio.togglePlay();
+    await tester.pump();
+    expect(
+      tester.widget<IconButton>(_key("freesound:play:7")).tooltip,
+      "Listen",
+      reason: "a result should not look heard once the talk plays",
+    );
+    studio.togglePlay();
     await tester.pumpAndSettle();
   });
 }
