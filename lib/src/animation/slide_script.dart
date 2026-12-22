@@ -50,8 +50,8 @@ class ScriptBeat {
   /// How long the beat lasted: its length in code, or in the [Overrides].
   final Duration length;
 
-  /// How long the beat waited before its [start], as the [Overrides] say
-  /// ([StudioSetting.wait]).
+  /// How long the beat waited before its [start]: its wait in code, or
+  /// in the [Overrides].
   final Duration wait;
 
   /// When each mark of the beat lies, from the beat's start, by the mark's

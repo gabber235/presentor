@@ -254,9 +254,9 @@ enum StudioSetting {
   /// How long a beat lasts, in place of the length its code gives.
   length(StudioKind.beat, StudioValue.duration),
 
-  /// How long a beat waits before it starts, on top of when its code starts
-  /// it, such as after the beat before it. What comes after the beat moves
-  /// along. Without it, or at zero, the beat starts as its code says.
+  /// How long a beat waits before it starts, from when its script reaches
+  /// it, such as after the beat before it, in place of the wait its code
+  /// gives. What comes after the beat moves along.
   wait(StudioKind.beat, StudioValue.duration),
 
   /// When a mark lies within its beat, from the beat's start, in place of

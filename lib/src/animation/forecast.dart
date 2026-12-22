@@ -129,7 +129,7 @@ Duration _lengthOf(ScriptBeat beat, Overrides before, Overrides after) {
 Duration _waitOf(ScriptBeat beat, Overrides before, Overrides after) {
   final was = before.valueOf<Duration>(StudioSetting.wait, beat.key);
   final now = after.valueOf<Duration>(StudioSetting.wait, beat.key);
-  return now == was ? beat.wait : now ?? Duration.zero;
+  return now == was ? beat.wait : now ?? beat.wait;
 }
 
 /// [beat] with its times of [after], where what comes before it moved it [by].

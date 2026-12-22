@@ -446,6 +446,34 @@ void main() {
         1500.ms,
         reason: "What comes after the beat should move along",
       );
+      final paused = Launch((ref) sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
+          yield* ref.beat("climb", 1.seconds, _climb);
+          yield* ref.beat(
+            "hover",
+            100.ms,
+            (time) => _speed(1.0, time),
+            wait: 300.ms,
+          );
+        });
+      });
+      Duration startWith(Overrides overrides) =>
+          _steps(paused, overrides: overrides).single.beats.last.start;
+      expect(
+        startWith(Overrides.none),
+        1300.ms,
+        reason: "A beat should wait as its code says",
+      );
+      expect(
+        startWith(Overrides({StudioSetting.wait.on(hover): 100.ms})),
+        1100.ms,
+        reason: "The Overrides should be able to shorten the wait of the code",
+      );
+      expect(
+        () => Beat("hover", 1.seconds, _climb, wait: -1.ms),
+        throwsArgumentError,
+        reason: "Code should not be able to give a negative wait",
+      );
       expect(
         _steps(
           slide,
