@@ -213,7 +213,14 @@ class _LiveVideoState extends State<_LiveVideo> {
   /// from the first frame.
   void _follow() {
     final signals = _signals;
-    if (!_ready || signals == null) return;
+    if (signals == null) return;
+    if (_failed) {
+      if (!signals.read(_clip.playing) || signals.read(_clip.ended)) return;
+      _phase = _Phase.starting;
+      _report();
+      return;
+    }
+    if (!_ready) return;
     if (!signals.read(_clip.playing)) {
       if (_phase == _Phase.waiting) return;
       _phase = _Phase.waiting;
