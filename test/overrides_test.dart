@@ -295,4 +295,70 @@ void main() {
       );
     });
   });
+
+  group("the waits of the studio", () {
+    final studio = StudioLayer(
+      Overrides({
+        StudioSetting.wait.on("_Launch/liftoff/climb"): 3.seconds,
+        StudioSetting.length.on("_Launch/liftoff/climb"): 600.ms,
+      }),
+      const [],
+    );
+    const deck = Deck(title: "Launch", slides: [_Launch()]);
+
+    Future<double> heightAfterPlay(WidgetTester tester, Deck deck) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) =>
+                deck.build(context, start: PresentationPosition.start),
+          ),
+        ),
+      );
+      final below = tester.element(find.byType(PresentationView));
+      await tester.pump();
+      for (var frame = 0; frame < 90; frame++) {
+        await tester.pump(const Duration(microseconds: 16667));
+      }
+      return Presentation.signalsOf(below, listen: false).read(_height);
+    }
+
+    testWidgets("do not hold up a press of the presenter", (tester) async {
+      expect(
+        await heightAfterPlay(tester, deck.withStudio(studio)),
+        1.0,
+        reason: "The beat should play at once, not 3 s after the press",
+      );
+    });
+
+    testWidgets("play in a deck that paces itself", (tester) async {
+      final playing = deck.copyWith(autoplay: const Autoplay());
+      expect(
+        await heightAfterPlay(tester, playing.withStudio(studio)),
+        0.0,
+        reason: "The beat should still wait for the voice after 1.5 s",
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test("leave the studio's lengths and the code's waits alone", () {
+      final code = Overrides({
+        StudioSetting.wait.on("_Launch/liftoff/climb"): 1.seconds,
+      });
+      final live = deck
+          .copyWith(overrides: code)
+          .withStudio(studio)
+          .presentedOverrides;
+      expect(
+        live.valueOf<Duration>(StudioSetting.wait, "_Launch/liftoff/climb"),
+        1.seconds,
+        reason: "The wait the deck itself sets should stay",
+      );
+      expect(
+        live.valueOf<Duration>(StudioSetting.length, "_Launch/liftoff/climb"),
+        600.ms,
+        reason: "The studio's length should play live too",
+      );
+    });
+  });
 }

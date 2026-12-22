@@ -1024,7 +1024,10 @@ Drag a beat to the right to have it wait longer before it starts, without
 a stage of its own: a thin line shows the wait, and the beats after it, the
 clips that follow them and the end of the stage move along. Drag it to
 the left to shorten the wait. A stage held longer than its motion
-keeps its length while the wait fits.
+keeps its length while the wait fits. These waits line the motion up with
+the voice, so they play in the studio, in a film and in a deck with
+`Autoplay`. When the presenter presses next, a beat starts after the wait
+its code gives it, or at once without one.
 
 Drag a clip up onto a stage, a beat or a mark to link it, so it follows
 that moment from then on. Hold Shift to link it to another audio clip. A
