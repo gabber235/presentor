@@ -9,6 +9,7 @@ import "package:material_ui/material_ui.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 
@@ -308,56 +309,72 @@ void main() {
     );
   });
 
-  group("the dialog", () {
-    late List<({StudioSound sound, String path, bool there})> saves;
-    StudioSound? closedWith;
-
+  group("the search in the browser", () {
+    late List<({StudioSound sound, String path, bool there})> adds;
     late List<({String path, Duration length})> played;
     late int stops;
+    late FreesoundFinder finder;
 
     Future<void> open(
       WidgetTester tester,
       _Transport transport, {
       bool listens = true,
+      String query = "door",
+      StateError? refusing,
     }) async {
       played = [];
       stops = 0;
-      saves = [];
-      closedWith = null;
+      adds = [];
+      finder = FreesoundFinder(
+        Freesound(transport, _read),
+        onAdd: (sound, path) async {
+          if (refusing != null) throw refusing;
+          adds.add((sound: sound, path: path, there: File(path).existsSync()));
+        },
+        player: !listens
+            ? null
+            : (
+                play: (path, length) async =>
+                    played.add((path: path, length: length)),
+                stop: () async => stops++,
+              ),
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(Brightness.dark),
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                closedWith = await showFreesound(
-                  context,
-                  freesound: Freesound(transport, _read),
-                  onSave: (sound, path) async {
-                    saves.add((
-                      sound: sound,
-                      path: path,
-                      there: File(path).existsSync(),
-                    ));
-                    return true;
-                  },
-                  player: !listens
-                      ? null
-                      : (
-                          play: (path, length) async =>
-                              played.add((path: path, length: length)),
-                          stop: () async => stops++,
-                        ),
-                );
-              },
-              child: const Text("open"),
+          home: Scaffold(
+            body: SizedBox(
+              width: 240,
+              child: SingleChildScrollView(
+                child: FreesoundResults(
+                  finder: finder,
+                  query: query,
+                  onSearch: finder.search,
+                  onAdd: finder.add,
+                  added: (_) => null,
+                ),
+              ),
             ),
           ),
         ),
       );
-      await tester.tap(find.text("open"));
       await tester.pumpAndSettle();
     }
+
+    Future<void> press(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> search(WidgetTester tester) =>
+        press(tester, "freesound:search");
+
+    Finder play(int id) => find.byKey(ValueKey("freesound:play:$id"));
+
+    Iterable<Uri> previews() => [
+      for (final ask in transport.asked)
+        if (!ask.uri.path.startsWith("/apiv2/")) ask.uri,
+    ];
 
     testWidgets("saved credentials override the environment until removed", (
       tester,
@@ -365,12 +382,7 @@ void main() {
       final store = _Store(apiKey: "environment")..saved = "previous";
       addTearDown(store.delete);
       await open(tester, store);
-      Future<void> press(String label) async {
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-      }
-
-      await press("Replace");
+      await press(tester, "freesound:key:edit");
       final field = find.byKey(const ValueKey("freesound:key"));
       expect(
         tester.widget<TextField>(field).obscureText,
@@ -378,81 +390,32 @@ void main() {
         reason: "The editor must mask credentials",
       );
       await tester.enterText(field, "replacement");
-      await press("Save key");
+      await tester.tap(find.text("Save key"));
+      await tester.pumpAndSettle();
       expect(
         store.saved,
         "replacement",
         reason: "The replacement persists locally",
       );
       expect(store.asked, isEmpty, reason: "Saving never sends a request");
-      Future<void> search(String key) async {
-        await tester.enterText(
-          find.byKey(const ValueKey("freesound:query")),
-          "door",
-        );
-        await tester.testTextInput.receiveAction(TextInputAction.search);
-        await tester.pumpAndSettle();
-        expect(
-          store.asked.last.headers["Authorization"],
-          "Token $key",
-          reason: "Search uses the selected credential",
-        );
-      }
+      await search(tester);
+      expect(
+        store.asked.last.headers["Authorization"],
+        "Token replacement",
+        reason: "Search uses the saved credential",
+      );
 
-      await search("replacement");
-      await press("Remove");
-      await press("Remove key");
-      expect(
-        store.saved,
-        isNull,
-        reason: "Confirmation deletes the shared credential",
-      );
-      await search("environment");
-    });
-
-    testWidgets("a key of the environment reads as ready, with a search "
-        "field that has room for its text", (tester) async {
-      final store = _Store(apiKey: "environment");
-      addTearDown(store.delete);
-      await open(tester, store);
-
-      expect(
-        find.text("API key ready, loaded from your environment"),
-        findsOneWidget,
-        reason: "a key that was found should not look like one to add",
-      );
-      expect(
-        find.text("Add key"),
-        findsNothing,
-        reason: "nothing should ask for a key that is already there",
-      );
-      expect(
-        tester.getSize(find.byKey(const ValueKey("freesound:query"))).height,
-        greaterThanOrEqualTo(44),
-        reason: "the deck's theme should not squash the search field",
-      );
-    });
-
-    testWidgets("a suggestion searches for its words", (tester) async {
-      transport.results = [_result()];
-      await open(tester, transport);
-      expect(
-        transport.asked,
-        isEmpty,
-        reason: "showing suggestions should send nothing",
-      );
-      await tester.tap(find.text("whoosh"));
+      await press(tester, "freesound:key:edit");
+      await tester.tap(find.text("Remove key"));
       await tester.pumpAndSettle();
+      expect(store.saved, isNull, reason: "Removing deletes the credential");
+      await search(tester);
       expect(
-        transport.asked.single.uri.queryParameters["query"],
-        "whoosh",
-        reason: "a pressed suggestion should be what is searched for",
+        store.asked.last.headers["Authorization"],
+        "Token environment",
+        reason: "Without a saved key the environment's is used again",
       );
-      expect(
-        find.text("Door slam"),
-        findsOneWidget,
-        reason: "a suggestion should list what it found",
-      );
+      finder.dispose();
     });
 
     testWidgets("a locked store never echoes a key in the error", (
@@ -480,112 +443,115 @@ void main() {
         reason: "Errors may contain secrets",
       );
       expect(store.asked, isEmpty, reason: "A failed write stays offline");
+      finder.dispose();
     });
 
-    testWidgets("asks nothing until a search is submitted, and says what a "
-        "search sends", (tester) async {
-      await open(tester, transport);
-      await tester.enterText(
-        find.byKey(const ValueKey("freesound:query")),
-        "door",
-      );
-      await tester.pump();
-
+    testWidgets("a key of the environment asks for nothing", (tester) async {
+      final store = _Store(apiKey: "environment");
+      addTearDown(store.delete);
+      await open(tester, store);
       expect(
-        transport.asked,
-        isEmpty,
-        reason: "typing should send nothing: only a submit searches",
+        find.byKey(const ValueKey("freesound:key")),
+        findsNothing,
+        reason: "a key that is there should not be asked for",
       );
-      final about = tester.widget<Text>(
+      expect(
+        find.byKey(const ValueKey("freesound:search")),
+        findsOneWidget,
+        reason: "a key that is there should be ready to search with",
+      );
+      expect(
+        store.asked,
+        isEmpty,
+        reason: "nothing should be sent before a search is pressed",
+      );
+      final about = tester.widget<Tooltip>(
         find.byKey(const ValueKey("freesound:about")),
       );
       expect(
-        about.data,
+        about.message,
         allOf(contains("API key"), contains("non-commercial"), contains("MP3")),
-        reason:
-            "the dialog should say what is sent, the API's terms and what "
-            "is saved",
+        reason: "what a search sends and adds should be there to read",
       );
+      finder.dispose();
     });
 
-    testWidgets("saves a result through onSave, then deletes its temporary "
-        "file and closes with the sound", (tester) async {
-      transport.results = [_result()];
-      await open(tester, transport);
-      await tester.enterText(
-        find.byKey(const ValueKey("freesound:query")),
-        "door",
-      );
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
-      expect(
-        find.text("Door slam"),
-        findsOneWidget,
-        reason: "a submitted search should list what it found",
-      );
-
-      await tester.tap(find.byKey(const ValueKey("freesound:save:42")));
-      await tester.pumpAndSettle();
-
-      expect(
-        saves.single.there,
-        isTrue,
-        reason: "the temporary file should exist while onSave runs",
-      );
-      expect(transport.discarded, [
-        saves.single.path,
-      ], reason: "the temporary file should be deleted once onSave is done");
-      expect(
-        closedWith?.hash,
-        saves.single.sound.hash,
-        reason: "the dialog should close with the saved sound",
-      );
-    });
-
-    testWidgets("without a key explains the setup and the local import, and "
-        "offers no search", (tester) async {
+    testWidgets("without a key says where to get one and offers no search", (
+      tester,
+    ) async {
       final keyless = _Transport(apiKey: null);
       addTearDown(keyless.delete);
       await open(tester, keyless);
-
       expect(
-        find.byKey(const ValueKey("freesound:query")),
+        find.byKey(const ValueKey("freesound:search")),
         findsNothing,
         reason: "without a key there should be nothing to search with",
       );
-      final about = tester.widget<Text>(
-        find.byKey(const ValueKey("freesound:about")),
-      );
       expect(
-        about.data,
-        allOf(contains("FREESOUND_API_KEY"), contains("import")),
-        reason: "the dialog should name the variable and the local import",
+        find.textContaining("freesound.org/apiv2/apply"),
+        findsOneWidget,
+        reason: "the way to a key should be named",
       );
-      expect(
-        keyless.asked,
-        isEmpty,
-        reason: "without a key nothing should be asked of Freesound",
-      );
+      finder.dispose();
     });
 
-    Future<void> search(WidgetTester tester) async {
-      await tester.enterText(
-        find.byKey(const ValueKey("freesound:query")),
-        "door",
-      );
-      await tester.testTextInput.receiveAction(TextInputAction.done);
+    testWidgets("a suggestion searches for its words", (tester) async {
+      await open(tester, transport, query: "");
+      await tester.tap(find.text("whoosh"));
       await tester.pumpAndSettle();
-    }
+      expect(
+        transport.asked.single.uri.queryParameters["query"],
+        "whoosh",
+        reason: "a pressed suggestion should be what is searched for",
+      );
+      finder.dispose();
+    });
 
-    Finder play(int id) => find.byKey(ValueKey("freesound:play:$id"));
+    testWidgets("adds a result with its temporary file, then deletes it", (
+      tester,
+    ) async {
+      transport.results = [_result()];
+      await open(tester, transport);
+      await search(tester);
+      expect(
+        find.text("Door slam"),
+        findsOneWidget,
+        reason: "a search should list what it found",
+      );
+      await press(tester, "freesound:add:42");
+      expect(
+        adds.single.there,
+        isTrue,
+        reason: "the temporary file should exist while it is added",
+      );
+      expect(transport.discarded, [
+        adds.single.path,
+      ], reason: "the temporary file should be deleted once it is added");
+      finder.dispose();
+    });
 
-    Iterable<Uri> previews() => [
-      for (final ask in transport.asked)
-        if (!ask.uri.path.startsWith("/apiv2/")) ask.uri,
-    ];
+    testWidgets("a sound that could not be added says so and leaves no file", (
+      tester,
+    ) async {
+      transport.results = [_result()];
+      await open(tester, transport, refusing: StateError("locked"));
+      await search(tester);
+      await press(tester, "freesound:add:42");
+      expect(
+        find.text("The sound could not be added"),
+        findsOneWidget,
+        reason: "a failed add should be visible",
+      );
+      expect(
+        transport.live,
+        isEmpty,
+        reason: "a failed add should leave no temporary file",
+      );
+      finder.dispose();
+    });
 
     testWidgets("downloads a preview only when its play button is pressed, "
-        "plays at most eight seconds and saves from the same file", (
+        "plays at most eight seconds and adds from the same file", (
       tester,
     ) async {
       transport.results = [_result(duration: 30)];
@@ -597,45 +563,33 @@ void main() {
         reason: "listing results should download no preview",
       );
 
-      await tester.tap(play(42));
-      await tester.pumpAndSettle();
+      await press(tester, "freesound:play:42");
       expect(
         played.single.length,
         freesoundListen,
         reason: "a long sound should play for eight seconds at most",
       );
-      expect(
-        File(played.single.path).existsSync(),
-        isTrue,
-        reason: "the preview should play from its temporary file",
-      );
-
       await tester.pump(freesoundListen);
       await tester.pump();
       expect(stops, 1, reason: "the audio should be let go after it played");
       expect(
         tester.widget<IconButton>(play(42)).tooltip,
-        startsWith("Listen"),
+        "Listen",
         reason: "the button should offer to play again once it ended",
       );
 
-      await tester.tap(find.byKey(const ValueKey("freesound:save:42")));
-      await tester.pumpAndSettle();
+      await press(tester, "freesound:add:42");
       expect(
         previews(),
         hasLength(1),
-        reason: "a save should use the preview already downloaded",
+        reason: "an add should use the preview already downloaded",
       );
       expect(
-        saves.single.path,
+        adds.single.path,
         played.single.path,
-        reason: "the saved file should be the one that was heard",
+        reason: "the added file should be the one that was heard",
       );
-      expect(
-        transport.live,
-        isEmpty,
-        reason: "the temporary file should be deleted once it is saved",
-      );
+      finder.dispose();
     });
 
     testWidgets("playing another result stops the first and keeps one "
@@ -646,11 +600,8 @@ void main() {
       ];
       await open(tester, transport);
       await search(tester);
-      await tester.tap(play(42));
-      await tester.pumpAndSettle();
-      await tester.tap(play(43));
-      await tester.pumpAndSettle();
-
+      await press(tester, "freesound:play:42");
+      await press(tester, "freesound:play:43");
       expect(stops, 1, reason: "the first sound should stop for the second");
       expect(
         [for (final one in played) p.basename(one.path)],
@@ -663,12 +614,12 @@ void main() {
         reason: "there should never be two downloaded previews at once",
       );
 
-      await tester.tap(play(43));
-      await tester.pumpAndSettle();
+      await press(tester, "freesound:play:43");
       expect(stops, 2, reason: "the same button should stop what plays");
       expect(played, hasLength(2), reason: "a stop should start nothing");
 
-      await tester.tap(find.byKey(const ValueKey("freesound:close")));
+      await tester.pumpWidget(const SizedBox());
+      finder.dispose();
       await tester.pumpAndSettle();
       expect(
         transport.live,
@@ -685,9 +636,8 @@ void main() {
       transport.holding = Completer();
       await tester.tap(play(42));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey("freesound:close")));
-      await tester.pumpAndSettle();
-
+      await tester.pumpWidget(const SizedBox());
+      finder.dispose();
       transport.holding!.complete();
       await tester.pumpAndSettle();
       expect(
@@ -700,28 +650,23 @@ void main() {
         isEmpty,
         reason: "a download that ends after closing should leave no file",
       );
-      expect(
-        tester.takeException(),
-        isNull,
-        reason: "a late download should not touch the closed dialog",
-      );
     });
 
     testWidgets("without a player offers no play button", (tester) async {
       transport.results = [_result()];
       await open(tester, transport, listens: false);
       await search(tester);
-
       expect(
         play(42),
         findsNothing,
         reason: "a studio that cannot play a file should offer no button",
       );
       expect(
-        find.byKey(const ValueKey("freesound:save:42")),
+        find.byKey(const ValueKey("freesound:add:42")),
         findsOneWidget,
-        reason: "a result should still be saved without a player",
+        reason: "a result should still be added without a player",
       );
+      finder.dispose();
     });
   });
 }

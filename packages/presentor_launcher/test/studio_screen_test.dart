@@ -227,6 +227,13 @@ class _HeldFile implements StudioFile {
       _file.measure(path, name: name);
 
   @override
+  Future<void> addToLibrary(
+    StudioSound sound,
+    String path, {
+    required String group,
+  }) => _file.addToLibrary(sound, path, group: group);
+
+  @override
   String takePath() => _file.takePath();
 
   @override
@@ -557,49 +564,46 @@ void main() {
     );
   });
 
-  testWidgets("credit imports keep selection and reject missing files", (
-    tester,
-  ) async {
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedClip("tick"));
-    final wav = File("${talk.folder}/save.wav")
-      ..writeAsBytesSync(
-        wavOf([
-          for (var i = 0; i < 9600; i++)
-            if (i.isEven) 4000 else -4000,
-        ], rate: 48000),
+  testWidgets(
+    "importing a credited sound again keeps its credits and the selection",
+    (tester) async {
+      final studio = await _open(tester, talk);
+      studio.select(const SelectedClip("tick"));
+      final wav = File("${talk.folder}/save.wav")
+        ..writeAsBytesSync(
+          wavOf([
+            for (var i = 0; i < 9600; i++)
+              if (i.isEven) 4000 else -4000,
+          ], rate: 48000),
+        );
+      final sound = wav
+          .measuredWav(name: "Space")
+          .withCredits(source: "own", license: "CC0-1.0", author: "author");
+      StudioStore.create(talk.db)
+        ..apply(
+          StudioChange(
+            [RowEdit.sound(sound.hash, sound)],
+            audio: {sound.hash: wav.path},
+          ),
+          folder: talk.folder,
+        )
+        ..close();
+      talk.follow();
+      await tester.pumpAndSettle();
+      await studio.importAudio([wav.path]);
+      await tester.pumpAndSettle();
+      expect(
+        studio.assets.where((s) => s.hash == sound.hash).single,
+        sound,
+        reason: "The original name and credits survive reuse",
       );
-    final sound = wav
-        .measuredWav(name: "Space")
-        .withCredits(source: "own", license: "CC0-1.0", author: "author");
-    expect(
-      await studio.addSource(sound, "${wav.path}.missing"),
-      isFalse,
-      reason: "The missing input must fail the write",
-    );
-    expect(
-      studio.assets,
-      hasLength(2),
-      reason: "A failed copy leaves no asset",
-    );
-    expect(
-      await studio.addSource(sound, wav.path),
-      isTrue,
-      reason: "The complete source is accepted",
-    );
-    await studio.importAudio([wav.path]);
-    await tester.pumpAndSettle();
-    expect(
-      studio.assets.where((s) => s.hash == sound.hash).single,
-      sound,
-      reason: "The original name and credits survive reuse",
-    );
-    expect(
-      studio.selected,
-      const SelectedClip("tick"),
-      reason: "A source import does not take selection away from the editor",
-    );
-  });
+      expect(
+        studio.selected,
+        const SelectedClip("tick"),
+        reason: "A source import does not take selection away from the editor",
+      );
+    },
+  );
 
   testWidgets("placement search accepts a time and the fixed clock", (
     tester,

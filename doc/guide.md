@@ -865,15 +865,19 @@ and the times below it jump to the clip edges. The headphones in
 the inspector play the edited clip from the playhead, or from the clip's
 start if the playhead is outside it. Press Space to stop either preview.
 
-Library also offers an optional Freesound search. Enter a key in the
-Freesound dialog to save it in the system's secure storage. Replace or
-remove it there for all projects on this device. Without a saved key,
-Studio uses `FREESOUND_API_KEY` from the launcher's environment. The dialog
-shows when a key is ready and where it came from. Only an explicit search sends
-the query to Freesound. Results are limited to CC0 sounds. Listen downloads
-an MP3 preview and Add to talk adds that preview, its source, license and author to
-the talk. Freesound's API terms apply separately from the sound license.
-Check those terms for commercial use. Local editing and export need no key.
+A search can go on to Freesound. In Library press Enter, or press
+Search for below the matches in either tab; only that sends the words. The
+results, CC0 sounds only, show in the panel. Listen downloads an MP3 preview.
+The plus adds that preview to the folder's sound library, in the group
+`freesound` with its source, license and author, so every talk of the folder
+has it. It is then chosen, ready to drag or insert. Inserting copies it into
+the talk as any library sound.
+
+Studio uses `FREESOUND_API_KEY` from the launcher's environment. The key
+button beside Freesound saves another one in the system's secure storage,
+which then goes first in every project on this device, or removes it.
+Freesound's API terms apply separately from the sound license. Check those
+terms for commercial use. Local editing and export need no key.
 
 Click a Voice, Sounds or Music label to mute that lane in the preview.
 Option or Alt click to solo it. Repeat to restore the previous mix, or
