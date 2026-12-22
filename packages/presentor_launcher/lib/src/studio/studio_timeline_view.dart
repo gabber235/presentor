@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:math";
 
 import "package:desktop_drop/desktop_drop.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
@@ -244,6 +245,8 @@ class _TimelineViewState extends State<StudioTimelineView> {
       time.inMicroseconds / 1000000 * _perSecond - _scroll;
 
   Duration _time(double x) => ((x + _scroll) / _perSecond).seconds;
+
+  double _wide(Duration length) => length.inMicroseconds / 1000000 * _perSecond;
 
   Duration _span(double dx) => (dx / _perSecond).seconds;
 
@@ -778,7 +781,15 @@ class _TimelineViewState extends State<StudioTimelineView> {
                 top: top,
                 width: _labels,
                 height: height,
-                child: _LaneLabel(_studio, track),
+                child: StudioWatch(
+                  shows: (
+                    _studio,
+                    track.clips.isEmpty ||
+                        _studio.monitors(StudioAudioLane.of(track.clips.first)),
+                    _studio.soloLane,
+                  ),
+                  builder: () => _LaneLabel(_studio, track),
+                ),
               ),
             );
             final items = switch (track) {
@@ -892,10 +903,12 @@ class _TimelineViewState extends State<StudioTimelineView> {
                         _scrubbing ? _stopScrub() : _rangeEnd(),
                     onHorizontalDragCancel: () =>
                         _scrubbing ? _stopScrub() : _rangeCancel(),
-                    child: CustomPaint(
-                      painter: _RulerPainter(
-                        perSecond: _perSecond,
-                        scroll: _scroll,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _RulerPainter(
+                          perSecond: _perSecond,
+                          scroll: _scroll,
+                        ),
                       ),
                     ),
                   ),
@@ -1029,10 +1042,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
   Widget _stageBlock(TimelineStage stage) {
     final rests = stage.rests < stage.length ? stage.rests : stage.length;
     final selected = _studio.selected == SelectedStage(stage.key);
+    final fromStudio = stage.holdFrom != StudioSource.code;
     return _TimedBlock(
       key: ValueKey("stage:${stage.key}"),
       left: _x(stage.start),
-      width: _x(stage.end) - _x(stage.start),
+      width: _wide(stage.end - stage.start),
       item: SelectedStage(stage.key),
       onEdge: _edge,
       scroll: () => _scroll,
@@ -1040,10 +1054,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
       studio: _studio,
       edit: (dx) =>
           _studio.holdEdit(stage.key, (stage.hold ?? stage.length) + _span(dx)),
+      shows: [rests, _perSecond, fromStudio],
       builder: (width) => _StageBody(
         name: stage.key.split("/").last.replaceAll("_", " "),
-        solid: min(width, rests.inMicroseconds / 1000000 * _perSecond),
-        fromStudio: stage.holdFrom != StudioSource.code,
+        solid: min(width, _wide(rests)),
+        fromStudio: fromStudio,
         selected: selected,
       ),
     );
@@ -1054,12 +1069,13 @@ class _TimelineViewState extends State<StudioTimelineView> {
     return _TimedBlock(
       key: ValueKey("beat:${beat.key}"),
       left: _x(beat.start),
-      width: max(2, _x(beat.end) - _x(beat.start)),
+      width: max(2, _wide(beat.end - beat.start)),
       item: SelectedBeat(beat.key),
       onEdge: _edge,
       scroll: () => _scroll,
       studio: _studio,
       edit: (dx) => _studio.lengthEdit(beat.key, beat.length + _span(dx)),
+      shows: [_perSecond, for (final mark in beat.marks) (mark.key, mark.at)],
       builder: (width) => Stack(
         fit: StackFit.expand,
         children: [
@@ -1181,7 +1197,13 @@ class _TimelineViewState extends State<StudioTimelineView> {
     final clip = placed.clip;
     final selected = _studio.selected == SelectedClip(clip.id);
     final left = _x(placed.start);
-    final width = max(3.0, _x(placed.end) - left);
+    final width = max(3.0, _wide(placed.end - placed.start));
+    final inset = max(0.0, -left);
+    final peaks = _studio.waveformPeaks(placed);
+    final fade = placed.fadeAt == null
+        ? null
+        : (placed.fadeAt! - placed.start).inMicroseconds /
+              max(1, (placed.end - placed.start).inMicroseconds);
     return _TimedBlock(
       key: ValueKey("clip:${clip.id}:${placed.key}"),
       left: left,
@@ -1219,18 +1241,19 @@ class _TimelineViewState extends State<StudioTimelineView> {
           : (at) => unawaited(_pickMenu(placed, at)),
       studio: _studio,
       edit: (dx) => _studio.movedClip(clip, _move(placed, dx)),
+      shows: [clip, placed.sound, placed.kind?.name, peaks, inset, fade],
       builder: (width) => switch (track) {
         _Track.voice => _VoiceBody(
-          inset: max(0, -left),
+          inset: inset,
           clip: clip,
           sound: placed.sound,
-          peaks: _studio.waveformPeaks(placed),
+          peaks: peaks,
           selected: selected,
         ),
         _Track.sounds => _Waveform(
           clip: clip,
           sound: placed.sound,
-          peaks: _studio.waveformPeaks(placed),
+          peaks: peaks,
           color: const Color(0x77FFBF78),
           child: _SoundTick(
             showName: width >= 44,
@@ -1242,15 +1265,12 @@ class _TimelineViewState extends State<StudioTimelineView> {
           ),
         ),
         _ => _MusicBar(
-          inset: max(0, -left),
+          inset: inset,
           name: placed.sound.name,
-          peaks: _studio.waveformPeaks(placed),
+          peaks: peaks,
           clip: clip,
           sound: placed.sound,
-          fade: placed.fadeAt == null
-              ? null
-              : (placed.fadeAt! - placed.start).inMicroseconds /
-                    max(1, (placed.end - placed.start).inMicroseconds),
+          fade: fade,
           selected: selected,
         ),
       },

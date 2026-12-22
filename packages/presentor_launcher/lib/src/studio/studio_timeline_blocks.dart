@@ -3,6 +3,10 @@ part of "studio_timeline_view.dart";
 /// A block on a track at [left], [width] wide, that drags: by its right
 /// edge, or when it [moves] by its body, previewing [edit] until release; a
 /// secondary tap opens its menu ([onMenu]) where it has one.
+///
+/// It keeps its content while its width and what it [shows] stay the same,
+/// so a block that only shifts along with a drag elsewhere costs next to
+/// nothing.
 class _TimedBlock extends StatefulWidget {
   const _TimedBlock({
     required this.left,
@@ -10,6 +14,7 @@ class _TimedBlock extends StatefulWidget {
     required this.item,
     required this.studio,
     required this.edit,
+    required this.shows,
     required this.builder,
     this.onTap,
     this.onMenu,
@@ -41,6 +46,9 @@ class _TimedBlock extends StatefulWidget {
   final ValueChanged<Offset>? onMenu;
   final StudioController studio;
   final RowEdit Function(double dx) edit;
+
+  /// Everything [builder] draws besides the width, compared by value.
+  final List<Object?> shows;
   final Widget Function(double width) builder;
 
   @override
@@ -193,121 +201,146 @@ class _TimedBlockState extends State<_TimedBlock> {
     super.dispose();
   }
 
+  List<Object?>? _shown;
+  late Widget _content;
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _shown = null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final shows = [
+      widget.width,
+      widget.studio.selected == widget.item,
+      widget.placed?.clip.muted,
+      ...widget.shows,
+    ];
+    if (!listEquals(_shown, shows)) {
+      _shown = shows;
+      _content = _build();
+    }
     return Positioned(
       left: widget.left,
       width: widget.width,
       top: widget.top,
       bottom: widget.bottom,
-      child: Listener(
-        onPointerDown: (event) => _down = event.timeStamp,
-        onPointerCancel: (_) => _cancel(),
-        child: GestureDetector(
-          supportedDevices: _dragDevices,
-          dragStartBehavior: DragStartBehavior.down,
-          onTapUp: (details) {
-            if (widget.placed case final p?) {
-              widget.studio.selectPlacement(p);
-              final now = _down;
-              if (widget.trim != null &&
-                  _lastTap != null &&
-                  now - _lastTap! <= kDoubleTapTimeout &&
-                  (details.globalPosition - _tapPosition).distance <
-                      kDoubleTapSlop) {
-                _lastTap = null;
-                final fraction = (details.localPosition.dx / widget.width)
-                    .clamp(0.0, 1.0);
-                widget.studio.openWaveform(
-                  at: p.start + (p.end - p.start) * fraction,
-                );
-              } else {
-                _lastTap = now;
-                _tapPosition = details.globalPosition;
-              }
+      child: _content,
+    );
+  }
+
+  Widget _build() {
+    return Listener(
+      onPointerDown: (event) => _down = event.timeStamp,
+      onPointerCancel: (_) => _cancel(),
+      child: GestureDetector(
+        supportedDevices: _dragDevices,
+        dragStartBehavior: DragStartBehavior.down,
+        onTapUp: (details) {
+          if (widget.placed case final p?) {
+            widget.studio.selectPlacement(p);
+            final now = _down;
+            if (widget.trim != null &&
+                _lastTap != null &&
+                now - _lastTap! <= kDoubleTapTimeout &&
+                (details.globalPosition - _tapPosition).distance <
+                    kDoubleTapSlop) {
+              _lastTap = null;
+              final fraction = (details.localPosition.dx / widget.width).clamp(
+                0.0,
+                1.0,
+              );
+              widget.studio.openWaveform(
+                at: p.start + (p.end - p.start) * fraction,
+              );
             } else {
-              widget.studio.select(widget.item);
+              _lastTap = now;
+              _tapPosition = details.globalPosition;
             }
-            widget.onTap?.call();
-          },
-          onSecondaryTapUp: widget.onMenu == null
-              ? null
-              : (details) => widget.onMenu!(details.globalPosition),
-          onPanStart: widget.moves ? _start : null,
-          onPanCancel: widget.moves ? _cancel : null,
-          onPanUpdate: widget.moves ? _update : null,
-          onPanEnd: widget.moves ? _end : null,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                child: Opacity(
-                  opacity: (widget.placed?.clip.muted ?? false) ? .38 : 1,
-                  child: widget.builder(widget.width),
+          } else {
+            widget.studio.select(widget.item);
+          }
+          widget.onTap?.call();
+        },
+        onSecondaryTapUp: widget.onMenu == null
+            ? null
+            : (details) => widget.onMenu!(details.globalPosition),
+        onPanStart: widget.moves ? _start : null,
+        onPanCancel: widget.moves ? _cancel : null,
+        onPanUpdate: widget.moves ? _update : null,
+        onPanEnd: widget.moves ? _end : null,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: Opacity(
+                opacity: (widget.placed?.clip.muted ?? false) ? .38 : 1,
+                child: widget.builder(widget.width),
+              ),
+            ),
+            if (widget.placed?.clip.muted ?? false)
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: Center(
+                    child: ColoredBox(
+                      color: Color(0xB0C7CCD8),
+                      child: SizedBox(height: 1, width: double.infinity),
+                    ),
+                  ),
                 ),
               ),
-              if (widget.placed?.clip.muted ?? false)
-                const Positioned.fill(
-                  child: IgnorePointer(
-                    child: Center(
-                      child: ColoredBox(
-                        color: Color(0xB0C7CCD8),
-                        child: SizedBox(height: 1, width: double.infinity),
-                      ),
-                    ),
-                  ),
-                ),
-              if (widget.trim != null &&
-                  widget.width >= 38 &&
-                  widget.studio.selected == widget.item)
-                for (final edge in [ClipField.cutIn, ClipField.cutOut])
-                  Positioned(
-                    left: edge == ClipField.cutIn ? 0 : null,
-                    right: edge == ClipField.cutOut ? 0 : null,
-                    top: 0,
-                    bottom: 0,
-                    width: 9,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.resizeLeftRight,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        dragStartBehavior: DragStartBehavior.down,
-                        supportedDevices: _dragDevices,
-                        onHorizontalDragStart: (d) => _start(d, edge),
-                        onHorizontalDragUpdate: _update,
-                        onHorizontalDragEnd: _end,
-                        onHorizontalDragCancel: _cancel,
-                        child: const Center(
-                          child: ColoredBox(
-                            color: Color(0xCCFFFFFF),
-                            child: SizedBox(width: 2, height: 14),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              if (!widget.moves)
+            if (widget.trim != null &&
+                widget.width >= 38 &&
+                widget.studio.selected == widget.item)
+              for (final edge in [ClipField.cutIn, ClipField.cutOut])
                 Positioned(
-                  key: const ValueKey("edge"),
-                  right: -4,
+                  left: edge == ClipField.cutIn ? 0 : null,
+                  right: edge == ClipField.cutOut ? 0 : null,
                   top: 0,
                   bottom: 0,
-                  width: 10,
+                  width: 9,
                   child: MouseRegion(
                     cursor: SystemMouseCursors.resizeLeftRight,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      supportedDevices: _dragDevices,
                       dragStartBehavior: DragStartBehavior.down,
-                      onHorizontalDragStart: _start,
-                      onHorizontalDragCancel: _cancel,
+                      supportedDevices: _dragDevices,
+                      onHorizontalDragStart: (d) => _start(d, edge),
                       onHorizontalDragUpdate: _update,
                       onHorizontalDragEnd: _end,
+                      onHorizontalDragCancel: _cancel,
+                      child: const Center(
+                        child: ColoredBox(
+                          color: Color(0xCCFFFFFF),
+                          child: SizedBox(width: 2, height: 14),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-            ],
-          ),
+            if (!widget.moves)
+              Positioned(
+                key: const ValueKey("edge"),
+                right: -4,
+                top: 0,
+                bottom: 0,
+                width: 10,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    supportedDevices: _dragDevices,
+                    dragStartBehavior: DragStartBehavior.down,
+                    onHorizontalDragStart: _start,
+                    onHorizontalDragCancel: _cancel,
+                    onHorizontalDragUpdate: _update,
+                    onHorizontalDragEnd: _end,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

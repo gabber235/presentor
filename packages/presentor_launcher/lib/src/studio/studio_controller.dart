@@ -703,15 +703,14 @@ class StudioController extends ChangeNotifier {
     _targets = null;
     final overrides = deck.withStudio(_layer).playedOverrides;
     if ((_ahead ?? _play).overrides != overrides) {
-      // A drag that a play cannot keep up with only plays once it rests.
-      final behind = _ahead != null && _preview != null;
+      final dragged = _preview != null;
       _cancelAhead();
       final next = _play.withOverrides(overrides);
-      if (!behind && _playSlice(next)) {
+      if (!dragged && _playSlice(next)) {
         _play = next;
       } else {
         _ahead = next;
-        _playAhead(after: behind ? _restFrames : 0);
+        _playAhead(after: dragged ? _restFrames : 0);
       }
     }
     _draw();
