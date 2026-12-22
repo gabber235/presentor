@@ -31,10 +31,10 @@ Flooding _pushing(int flow, {double pressure = 0, int? dropEvery}) =>
 /// reaches the sender.
 const _loop = Sawtooth(
   flow: cubicFlow,
-  tempo: 3,
-  rest: Duration(milliseconds: 2600),
-  hold: Duration(milliseconds: 700),
-  lull: Duration(milliseconds: 1750),
+  tempo: 4,
+  rest: Duration(milliseconds: 1200),
+  hold: Duration(milliseconds: 500),
+  lull: Duration(milliseconds: 900),
 );
 
 /// The clock's pace while it waits for the tap to open, the time it takes
