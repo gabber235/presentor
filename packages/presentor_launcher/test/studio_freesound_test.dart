@@ -326,6 +326,7 @@ void main() {
       closedWith = null;
       await tester.pumpWidget(
         MaterialApp(
+          theme: buildTheme(Brightness.dark),
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () async {
@@ -409,6 +410,51 @@ void main() {
       await search("environment");
     });
 
+    testWidgets("a key of the environment reads as ready, with a search "
+        "field that has room for its text", (tester) async {
+      final store = _Store(apiKey: "environment");
+      addTearDown(store.delete);
+      await open(tester, store);
+
+      expect(
+        find.text("API key ready, loaded from your environment"),
+        findsOneWidget,
+        reason: "a key that was found should not look like one to add",
+      );
+      expect(
+        find.text("Add key"),
+        findsNothing,
+        reason: "nothing should ask for a key that is already there",
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey("freesound:query"))).height,
+        greaterThanOrEqualTo(44),
+        reason: "the deck's theme should not squash the search field",
+      );
+    });
+
+    testWidgets("a suggestion searches for its words", (tester) async {
+      transport.results = [_result()];
+      await open(tester, transport);
+      expect(
+        transport.asked,
+        isEmpty,
+        reason: "showing suggestions should send nothing",
+      );
+      await tester.tap(find.text("whoosh"));
+      await tester.pumpAndSettle();
+      expect(
+        transport.asked.single.uri.queryParameters["query"],
+        "whoosh",
+        reason: "a pressed suggestion should be what is searched for",
+      );
+      expect(
+        find.text("Door slam"),
+        findsOneWidget,
+        reason: "a suggestion should list what it found",
+      );
+    });
+
     testWidgets("a locked store never echoes a key in the error", (
       tester,
     ) async {
@@ -470,10 +516,7 @@ void main() {
         find.byKey(const ValueKey("freesound:query")),
         "door",
       );
-      await tester.runAsync(() async {
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
+      await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       expect(
         find.text("Door slam"),
@@ -481,10 +524,7 @@ void main() {
         reason: "a submitted search should list what it found",
       );
 
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey("freesound:save:42")));
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
+      await tester.tap(find.byKey(const ValueKey("freesound:save:42")));
       await tester.pumpAndSettle();
 
       expect(

@@ -1169,15 +1169,14 @@ void main() {
     await tester.tap(_key("browser:freesound"));
     await tester.pumpAndSettle();
     await tester.enterText(_key("freesound:query"), "chime");
-    await tester.runAsync(() async {
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(_key("freesound:save:7"));
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-    });
+    await tester.tap(_key("freesound:save:7"));
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(16.ms);
+      if (_key("freesound:query").evaluate().isEmpty) break;
+      await tester.runAsync(() => Future<void>.delayed(10.ms));
+    }
     await tester.pumpAndSettle();
 
     final chime = studio.assets.singleWhere((sound) => sound.name == "Chime");
