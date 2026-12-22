@@ -262,8 +262,10 @@ Finder _row(StudioSound sound) =>
     find.byKey(ValueKey("browser:sound:${sound.hash}"));
 
 /// The track menu of the insert button while it says [track].
-Finder _insertsOn(String track) =>
-    find.descendant(of: _key("browser:track"), matching: find.text(track));
+Finder _insertsOn(String track) => find.descendant(
+  of: _key("browser:track"),
+  matching: find.text("To $track"),
+);
 
 Finder _key(String key) => find.byKey(ValueKey(key));
 

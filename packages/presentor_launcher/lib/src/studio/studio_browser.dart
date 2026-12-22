@@ -459,26 +459,48 @@ class _StudioBrowserState extends State<StudioBrowser> {
     if (row == null) return;
     final position = Scrollable.of(row).position;
     final box = row.findRenderObject()! as RenderBox;
-    final group = row
-        .findAncestorRenderObjectOfType<RenderSliverToBoxAdapter>();
-    if (group == null) return;
-    final top =
-        group.constraints.precedingScrollExtent +
-        box.localToGlobal(Offset.zero, ancestor: group.child).dy -
-        position.pixels;
+    final offset = _offsetOf(row);
+    if (offset == null) return;
+    final top = offset - position.pixels;
     final editor = _docked ? null : _sourceEditor.currentContext;
     final below = editor == null ? 0.0 : editor.size!.height + _Fading.edge;
     final bottom = top + box.size.height + below + _Fading.edge;
     final down = max(0.0, bottom - position.viewportDimension);
     final by = min(down, _docked ? top - _GroupView.heading : top);
     if (by == 0) return;
+    final to = position.pixels + by;
     position.jumpTo(
-      (position.pixels + by).clamp(
+      (_docked && by > 0 ? _clearOf(to, offset) : to).clamp(
         position.minScrollExtent,
         position.maxScrollExtent,
       ),
     );
   });
+
+  /// The first offset from [to] on at which the heading that stays above the
+  /// list cuts no row, up to where the row at [last] stands under it.
+  double _clearOf(double to, double last) {
+    var clear = last - _GroupView.heading;
+    void visit(Element element) {
+      if (element.widget is! _SoundRow) return element.visitChildren(visit);
+      final at = _offsetOf(element);
+      if (at == null || at - _GroupView.heading < to) return;
+      clear = min(clear, at - _GroupView.heading);
+    }
+
+    context.visitChildElements(visit);
+    return clear;
+  }
+
+  /// How far [row] is from the start of the list, seen or not.
+  static double? _offsetOf(BuildContext row) {
+    final group = row
+        .findAncestorRenderObjectOfType<RenderSliverToBoxAdapter>();
+    final box = row.findRenderObject();
+    if (group == null || box is! RenderBox) return null;
+    return group.constraints.precedingScrollExtent +
+        box.localToGlobal(Offset.zero, ancestor: group.child).dy;
+  }
 
   FreesoundHit? get _hit {
     final finder = _finder;
@@ -738,7 +760,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
               _ToolButton(
                 key: const ValueKey("browser:import"),
                 message: "Import audio into the talk",
-                icon: Icons.audio_file_outlined,
+                icon: Icons.file_download_outlined,
                 onTap: () {
                   _redraw(() => _source = _Source.talk);
                   widget.onImport();
@@ -842,6 +864,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
                             open: _open(group),
                             first: index == 0,
                             pinned: docked,
+                            apart: group.track == null,
                             onToggle: searching
                                 ? null
                                 : () => _redraw(() {
@@ -904,7 +927,6 @@ class _StudioBrowserState extends State<StudioBrowser> {
                 hit: hit,
                 finder: finder,
                 onListen: () => _listenTo(hit),
-                onAdd: () => _add(hit),
                 folded: _dockFolded,
                 onFold: fold,
               ),
@@ -1112,6 +1134,7 @@ class _GroupView extends StatelessWidget {
     required this.track,
     required this.first,
     required this.pinned,
+    required this.apart,
     required this.onToggle,
     required this.children,
     super.key,
@@ -1128,6 +1151,9 @@ class _GroupView extends StatelessWidget {
 
   /// Whether its heading stays while its sounds scroll.
   final bool pinned;
+
+  /// Whether a line sets it apart from the groups above.
+  final bool apart;
   final VoidCallback? onToggle;
   final List<Widget> children;
 
@@ -1183,7 +1209,15 @@ class _GroupView extends StatelessWidget {
     );
     return SliverMainAxisGroup(
       slivers: [
-        if (!first) const SliverToBoxAdapter(child: SizedBox(height: 3)),
+        if (apart && !first)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(8, 8, 8, 5),
+              child: Divider(height: 1, thickness: 1, color: _line),
+            ),
+          )
+        else if (!first)
+          const SliverToBoxAdapter(child: SizedBox(height: 3)),
         if (pinned)
           PinnedHeaderSliver(child: header)
         else
@@ -1294,7 +1328,7 @@ class _SoundRow extends StatelessWidget {
       child: const SizedBox.square(
         dimension: 32,
         child: Icon(
-          Icons.library_add_check_rounded,
+          Icons.bookmark_added_rounded,
           size: 18,
           color: Color(0xFF7FD6A8),
         ),
@@ -1457,77 +1491,88 @@ class _InsertBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      spacing: 6,
-      children: [
-        Expanded(
-          child: Material(
-            color: _iris,
-            borderRadius: BorderRadius.circular(9),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const ValueKey("browser:insert"),
-              canRequestFocus: false,
-              onTap: onInsert,
-              child: SizedBox(
-                height: 40,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        style: 13.0.chrome(weight: 600, color: _panel),
+    return LayoutBuilder(
+      builder: (context, size) {
+        final roomy = size.maxWidth >= 260;
+        return Row(
+          spacing: 6,
+          children: [
+            Expanded(
+              child: Material(
+                color: _iris,
+                borderRadius: BorderRadius.circular(9),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey("browser:insert"),
+                  canRequestFocus: false,
+                  onTap: onInsert,
+                  child: SizedBox(
+                    height: 40,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            style: 13.0.chrome(weight: 600, color: _panel),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        Material(
-          color: _button,
-          borderRadius: BorderRadius.circular(9),
-          clipBehavior: Clip.antiAlias,
-          child: PopupMenuButton<ClipTrack>(
-            key: const ValueKey("browser:track"),
-            tooltip: "Choose the track",
-            padding: EdgeInsets.zero,
-            color: _field,
-            shape: _menuShape,
-            onSelected: onTrack,
-            itemBuilder: (_) => [
-              for (final option in insertTracks)
-                PopupMenuItem(
-                  key: ValueKey("browser:track:${option.name}"),
-                  value: option,
-                  child: _MenuLine(
-                    icon: option.icon,
-                    color: option.tint,
-                    label: option == track
-                        ? "${option.label} (now)"
-                        : option.label,
+            Material(
+              color: _button,
+              borderRadius: BorderRadius.circular(9),
+              clipBehavior: Clip.antiAlias,
+              child: PopupMenuButton<ClipTrack>(
+                key: const ValueKey("browser:track"),
+                tooltip: "Choose the track",
+                padding: EdgeInsets.zero,
+                color: _field,
+                shape: _menuShape,
+                onSelected: onTrack,
+                itemBuilder: (_) => [
+                  for (final option in insertTracks)
+                    PopupMenuItem(
+                      key: ValueKey("browser:track:${option.name}"),
+                      value: option,
+                      child: _MenuLine(
+                        icon: option.icon,
+                        color: option.tint,
+                        label: option == track
+                            ? "${option.label} (now)"
+                            : option.label,
+                      ),
+                    ),
+                ],
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.fromLTRB(10, 0, 6, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (roomy) ...[
+                        Icon(track.icon, size: 15, color: track.tint),
+                        const SizedBox(width: 6),
+                      ],
+                      Text("To ${track.label}", style: 13.0.chrome()),
+                      const Icon(
+                        Icons.expand_more_rounded,
+                        size: 16,
+                        color: _soft,
+                      ),
+                    ],
                   ),
                 ),
-            ],
-            child: Container(
-              height: 40,
-              padding: const EdgeInsets.fromLTRB(10, 0, 6, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(track.icon, size: 15, color: track.tint),
-                  const SizedBox(width: 6),
-                  Text(track.label, style: 13.0.chrome()),
-                  const Icon(Icons.expand_more_rounded, size: 16, color: _soft),
-                ],
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

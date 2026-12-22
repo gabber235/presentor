@@ -870,7 +870,7 @@ start if the playhead is outside it. Press Space to stop either preview.
 A search can go on to Freesound. In Library press Enter, or press
 the Search button below the matches in either tab; only that sends the words.
 The results, CC0 sounds only, show in the panel. Play downloads an MP3 preview.
-The library button beside a result saves that preview to the folder's sound library, in the group
+The bookmark beside a result saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder
 has it. It is then chosen, ready to drag or insert. Inserting copies it into
 the talk as any library sound. Save and insert, below a result that was played,

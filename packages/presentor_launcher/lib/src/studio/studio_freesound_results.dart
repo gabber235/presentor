@@ -479,14 +479,13 @@ extension on FreesoundFinder {
 }
 
 /// The dock of a result of [finder] that is not in the library yet: its
-/// waveform, filled while it is heard, and a button that saves it.
+/// waveform, filled while it is heard.
 class FreesoundDock extends StatelessWidget {
   /// Shows [hit].
   const FreesoundDock({
     required this.hit,
     required this.finder,
     required this.onListen,
-    required this.onAdd,
     required this.folded,
     required this.onFold,
     super.key,
@@ -500,9 +499,6 @@ class FreesoundDock extends StatelessWidget {
 
   /// Plays or stops it.
   final VoidCallback onListen;
-
-  /// Adds it to the library.
-  final VoidCallback onAdd;
 
   /// Whether its waveform is folded away.
   final bool folded;
@@ -518,18 +514,6 @@ class FreesoundDock extends StatelessWidget {
     onPlay: finder.busy ? null : onListen,
     folded: folded,
     onFold: onFold,
-    actions: [
-      InkWell(
-        key: const ValueKey("freesound:save"),
-        borderRadius: BorderRadius.circular(6),
-        canRequestFocus: false,
-        onTap: finder.busy ? null : onAdd,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-          child: Text("Save", style: 12.0.chrome(color: _iris)),
-        ),
-      ),
-    ],
     child: _HitWave(hit: hit, finder: finder, height: 42),
   );
 }
@@ -565,7 +549,7 @@ class _SaveButton extends StatelessWidget {
             child: adding
                 ? const _Spinner()
                 : Icon(
-                    Icons.library_add_outlined,
+                    Icons.bookmark_add_outlined,
                     size: 18,
                     color: strong ? _iris : _soft,
                   ),
