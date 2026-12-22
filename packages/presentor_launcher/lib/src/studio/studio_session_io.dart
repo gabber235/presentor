@@ -175,47 +175,77 @@ class SoloudStudioAudio implements StudioAudio {
 
   /// Auditions [length] of a temporary download from [from] on, [gain]
   /// decibels over how it was recorded, without adding it to the source
-  /// cache.
+  /// cache, alone or with [talk].
   Future<void> previewFile(
     String path,
     Duration from,
     Duration length,
     double gain,
+    StudioBackdrop? talk,
   ) async {
     final generation = ++_generation;
     await _init();
     if (generation != _generation) return;
     _stopNow();
     final source = await _soloud.loadFile(path, autoDispose: true);
-    if (generation != _generation) {
-      await _soloud.disposeSource(source);
-      return;
+    if (generation == _generation) {
+      await _over(
+        talk,
+        source,
+        generation,
+        from: from,
+        length: length > 8.seconds ? 8.seconds : length,
+        gain: gain,
+      );
     }
-    final handle = _soloud.play(
-      source,
-      paused: true,
-      volume: pow(10, gain / 20).toDouble(),
-    );
+    if (generation != _generation) await _soloud.disposeSource(source);
+  }
+
+  /// Plays [length] of [source] from [from] on, over [talk] when it is given,
+  /// on the clock of its clips.
+  Future<void> _over(
+    StudioBackdrop? talk,
+    AudioSource source,
+    int generation, {
+    required Duration length,
+    required double gain,
+    Duration from = Duration.zero,
+  }) async {
+    final start = talk == null
+        ? null
+        : (await _begin(talk.clips, generation, spare: 1)).origin + talk.lead;
+    if (generation != _generation) return;
+    final volume = pow(10, gain / 20).toDouble();
+    final handle = start == null
+        ? _soloud.play(source, paused: true, volume: volume)
+        : _soloud.playScheduled(
+            source,
+            start,
+            duration: length,
+            volume: volume,
+          );
     _playing.add(handle);
     if (from > Duration.zero) _soloud.seek(handle, from);
+    _soloud.setPanAbsolute(handle, 1, 1);
+    if (start != null) return;
     _soloud
-      ..setPanAbsolute(handle, 1, 1)
       ..setPause(handle, false)
-      ..scheduleStop(handle, length > 8.seconds ? 8.seconds : length);
+      ..scheduleStop(handle, length);
   }
 
   /// How much of a stream has to be in before it sounds.
   static final _ahead = 300.ms;
 
   /// Auditions [length] of an audio file of which the [bytes] still come in,
-  /// [gain] decibels over how it was recorded, and returns once it sounds. It
-  /// takes no more of [bytes] than it plays.
+  /// [gain] decibels over how it was recorded, alone or with [talk], and
+  /// returns once that plays. It takes no more of [bytes] than it plays.
   ///
   /// Throws what [bytes] throws before there is enough to hear.
   Future<void> previewStream(
     Stream<Uint8List> bytes,
     Duration length,
     double gain,
+    StudioBackdrop? talk,
   ) async {
     final generation = ++_generation;
     await _init();
@@ -223,7 +253,7 @@ class SoloudStudioAudio implements StudioAudio {
     _stopNow();
     final sounds = Completer<void>();
     unawaited(
-      _feed(bytes, length, gain, generation, sounds).then(
+      _feed(bytes, length, gain, talk, generation, sounds).then(
         (_) {
           if (!sounds.isCompleted) sounds.complete();
         },
@@ -240,6 +270,7 @@ class SoloudStudioAudio implements StudioAudio {
     Stream<Uint8List> bytes,
     Duration length,
     double gain,
+    StudioBackdrop? talk,
     int generation,
     Completer<void> sounds,
   ) async {
@@ -248,18 +279,9 @@ class SoloudStudioAudio implements StudioAudio {
       bufferingTimeNeeds: _ahead.inMicroseconds / 1.seconds.inMicroseconds,
       autoDispose: true,
     );
-    void start() {
-      final handle = _soloud.play(
-        source,
-        paused: true,
-        volume: pow(10, gain / 20).toDouble(),
-      );
-      _playing.add(handle);
-      _soloud
-        ..setPanAbsolute(handle, 1, 1)
-        ..setPause(handle, false)
-        ..scheduleStop(handle, length);
-      sounds.complete();
+    Future<void> start() async {
+      await _over(talk, source, generation, length: length, gain: gain);
+      if (generation == _generation) sounds.complete();
     }
 
     try {
@@ -267,12 +289,13 @@ class SoloudStudioAudio implements StudioAudio {
         if (generation != _generation) return;
         _soloud.addAudioDataStream(source, chunk);
         final ready = _soloud.getLength(source);
-        if (!sounds.isCompleted && ready >= _ahead) start();
+        if (!sounds.isCompleted && ready >= _ahead) await start();
+        if (generation != _generation) return;
         if (ready > length + _ahead) break;
       }
       if (generation != _generation) return;
       _soloud.setDataIsEnded(source);
-      if (!sounds.isCompleted) start();
+      if (!sounds.isCompleted) await start();
     } finally {
       if (!sounds.isCompleted) await _soloud.disposeSource(source);
     }
@@ -290,10 +313,27 @@ class SoloudStudioAudio implements StudioAudio {
     if (plays.isEmpty) return const [];
     await _init();
     if (generation != _generation) return const [];
+    return (await _begin(plays, generation)).missing;
+  }
+
+  /// Starts [plays] together and gives when that was on the engine's clock,
+  /// with the sounds that could not be loaded. It leaves room for [spare]
+  /// voices beside them.
+  Future<({List<StudioSound> missing, Duration origin})> _begin(
+    List<ClipMix> plays,
+    int generation, {
+    int spare = 0,
+  }) async {
+    ({List<StudioSound> missing, Duration origin}) begun([
+      Iterable<StudioSound> missing = const [],
+      Duration? origin,
+    ]) =>
+        (missing: missing.toList(), origin: origin ?? _soloud.getEngineTime());
+    if (plays.isEmpty) return begun();
     final loaded = await Future.wait([
       for (final play in plays) _sources.of(play.placed),
     ]);
-    if (generation != _generation) return const [];
+    if (generation != _generation) return begun();
     final missing = <StudioSound>{};
     final sources = <ClipMix, AudioSource>{};
     for (final (index, play) in plays.indexed) {
@@ -305,7 +345,7 @@ class SoloudStudioAudio implements StudioAudio {
       }
     }
     final queue = StudioPlaybackQueue(sources.keys);
-    final capacity = queue.capacity;
+    final capacity = queue.capacity + spare;
     if (capacity > 1023) {
       throw StateError("Too many overlapping audio clips to preview.");
     }
@@ -331,7 +371,7 @@ class SoloudStudioAudio implements StudioAudio {
         ..setDelaySamples(handle, play.delayIn(rate));
       first[play] = handle;
     }
-    if (_playing.isEmpty) return missing.toList();
+    if (_playing.isEmpty) return begun(missing);
     final group = _soloud.createVoiceGroup();
     _soloud.addVoicesToGroup(group, _playing);
     final origin = _soloud.getEngineTime();
@@ -367,7 +407,7 @@ class SoloudStudioAudio implements StudioAudio {
     if (queue.refillAfter(Duration.zero) case final wait?) {
       _refill = Timer(wait, refill);
     }
-    return missing.toList();
+    return begun(missing, origin);
   }
 
   void _schedule(

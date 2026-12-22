@@ -187,6 +187,11 @@ class StudioController extends ChangeNotifier {
   Duration _playhead = Duration.zero;
   bool _playing = false;
   int _playRequest = 0;
+  bool _tries = false;
+
+  /// What is left of a sound that is tried, and where the playhead goes back
+  /// to after it.
+  ({Duration left, Duration back})? _try;
   bool _preparingAudio = false;
 
   /// Whether the transport is waiting for its current mix to start.
@@ -492,6 +497,7 @@ class StudioController extends ChangeNotifier {
 
   /// Stops a solo preview without starting timeline playback.
   void stopPreview() {
+    if (trying) return endTry();
     if (!listening) return;
     unawaited(_stopAudio());
     _notify();
@@ -905,6 +911,7 @@ class StudioController extends ChangeNotifier {
     List<ClipMix> mix, {
     StudioSound? preview,
     String? previewId,
+    Duration? lasts,
   }) async {
     final request = ++_playRequest;
     _clearAudition();
@@ -934,7 +941,7 @@ class StudioController extends ChangeNotifier {
         _clearAudition();
         _notify();
       } else {
-        _auditionTimer = Timer(mix.first.plays, () {
+        _auditionTimer = Timer(lasts ?? mix.first.plays, () {
           _clearAudition();
           _notify();
         });
@@ -962,6 +969,7 @@ class StudioController extends ChangeNotifier {
   /// under it for a moment when [sound] is set and the studio is not
   /// playing.
   void seek(Duration time, {bool sound = true}) {
+    if (trying) endTry();
     if (waveform case final p?) {
       _playhead = time < p.start
           ? p.start
@@ -986,6 +994,7 @@ class StudioController extends ChangeNotifier {
 
   /// Plays from the playhead, or stops playing.
   void togglePlay() {
+    if (trying) return endTry();
     _playing = !_playing;
     if (waveform case final p?) {
       if (_playing && (_playhead < p.start || _playhead >= p.end)) {
@@ -1005,16 +1014,25 @@ class StudioController extends ChangeNotifier {
     return session.audio.stop();
   }
 
-  Future<void> _startAudio() => _sound(
-    waveform != null
-        ? [_solo(waveform!)].mixFrom(_playhead, until: waveform!.end)
-        : _monitored.mixFrom(_playhead, until: _looping ? _range?.end : null),
-  );
+  Future<void> _startAudio() async {
+    if (trying) return endTry();
+    await _sound(
+      waveform != null
+          ? [_solo(waveform!)].mixFrom(_playhead, until: waveform!.end)
+          : _monitored.mixFrom(_playhead, until: _looping ? _range?.end : null),
+    );
+  }
 
   /// Moves the playhead on by [elapsed] while playing, and stops at the
   /// end of the talk.
   void advance(Duration elapsed) {
     if (!_playing || _preparingAudio) return;
+    if (_try case (:final left, :final back)) {
+      if (left <= elapsed) return endTry();
+      _try = (left: left - elapsed, back: back);
+      _playhead = _bounded(_playhead + elapsed);
+      return notifyListeners();
+    }
     _playhead += elapsed;
     if (waveform case final p?) {
       if (_playhead >= p.end) {
@@ -1286,6 +1304,7 @@ class StudioController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closed = true;
+    _try = null;
     _clearAudition();
     _playing = false;
     try {

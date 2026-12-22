@@ -906,6 +906,11 @@ like it.
 Play streams an MP3 preview, so a long one starts at once, at about the level
 it will have in the talk. Click its waveform to listen from there, also where
 it has not come in yet.
+
+Turn on the slide button above the search to hear sounds with the slide. Play
+then runs the talk from a second before the playhead, and the sound, yours or
+a Freesound result, starts at the playhead. Afterwards the playhead goes back.
+Nothing is placed or saved.
 The bookmark beside a result saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder
 has it. It is then chosen, ready to drag or insert. Inserting copies it into

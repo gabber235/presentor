@@ -193,15 +193,19 @@ class _Talk {
   final previews = <String>[];
   final gains = <double>[];
 
+  /// What of the talk played with each of [previews].
+  final backdrops = <StudioBackdrop?>[];
+
   StudioController studio() => StudioController(
     deck: _deck,
     session: StudioSession(
       readAudio: (path) async => File(path).measuredWav(name: "download"),
-      previewFile: (path, from, length, gain) async {
+      previewFile: (path, from, length, gain, talk) async {
         previews.add(path);
         gains.add(gain);
+        backdrops.add(talk);
       },
-      previewStream: (bytes, length, gain) async => gains.add(gain),
+      previewStream: (bytes, length, gain, talk) async => gains.add(gain),
       file: files.writerOf("launch"),
       audio: audio,
       recorder: _Recorder(),
@@ -1761,6 +1765,123 @@ void main() {
       talk.gains.single,
       closeTo(placed.gain, 1e-9),
       reason: "hearing a result should tell how loud it plays in the talk",
+    );
+  });
+
+  testWidgets("a sound of the talk is heard with the slide, from a second "
+      "before the playhead, which then goes back", (tester) async {
+    await open(tester);
+    studio.seek(3.seconds, sound: false);
+    await tester.tap(_key("browser:try"));
+    await tester.pump();
+    await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
+    await tester.pump();
+    expect(
+      [studio.playing, studio.playhead, studio.auditioning?.hash],
+      [true, 2.seconds, talk.jingle.hash],
+      reason: "the slide should play from a second before the sound",
+    );
+    final heard = {
+      for (final play in talk.audio.played.last)
+        play.placed.sound.name: play.delay,
+    };
+    expect(
+      heard,
+      allOf(containsPair("jingle", 1.seconds), contains("story")),
+      reason: "the talk should play under the sound at the playhead",
+    );
+    studio.advance(1500.ms);
+    expect(
+      studio.playhead,
+      3500.ms,
+      reason: "the slide should move on while the sound plays",
+    );
+    studio.advance(3600.ms);
+    await tester.pump();
+    expect(
+      [studio.playing, studio.playhead, studio.auditioning],
+      [false, 3.seconds, null],
+      reason: "the playhead should be back once the sound ended",
+    );
+    expect(
+      studio.placedAtTime(talk.jingle),
+      isEmpty,
+      reason: "trying a sound should place nothing",
+    );
+
+    await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
+    await tester.pump();
+    await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
+    await tester.pump();
+    expect(
+      [studio.playing, studio.playhead, studio.auditioning],
+      [false, 3.seconds, null],
+      reason: "the same button should stop it and put the playhead back",
+    );
+  });
+
+  testWidgets("a Freesound result is heard with the slide, and Space stops "
+      "both", (tester) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    studio.seek(400.ms, sound: false);
+    await tester.tap(_key("browser:try"));
+    await tester.tap(_key("browser:tab:library"));
+    await tester.enterText(_key("browser:search"), "chime");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(_key("freesound:play:7"));
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(16.ms);
+    }
+    expect(
+      [talk.backdrops.single?.lead, studio.playing, studio.playhead],
+      [400.ms, true, Duration.zero],
+      reason: "near the start the talk should play from its start",
+    );
+    expect(
+      talk.backdrops.single?.clips.map((clip) => clip.placed.sound.name),
+      contains("story"),
+      reason: "the talk should be heard under the result",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("^Stop")),
+      findsWidgets,
+      reason: "the result should show that it is being heard",
+    );
+    studio.togglePlay();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      [studio.playing, studio.playhead],
+      [false, 400.ms],
+      reason: "stopping the talk should put the playhead back",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("^Stop")),
+      findsNothing,
+      reason: "the result should not seem to play on",
+    );
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets("Media, which hides the slide, plays sounds alone", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:try"));
+    await tester.tap(_key("browser:media"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.triesSounds,
+      isFalse,
+      reason: "the talk should not play where nobody sees it",
+    );
+    Navigator.of(tester.element(find.byType(Dialog))).pop();
+    await tester.pumpAndSettle();
+    expect(
+      studio.triesSounds,
+      isTrue,
+      reason: "closing Media should leave the switch as it was",
     );
   });
 
