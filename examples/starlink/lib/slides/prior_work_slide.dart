@@ -109,28 +109,27 @@ class PriorWorkSlide extends Slide {
       // ones before it to the left; once all three are asked they move up
       // into the question row.
       yield* ref.beat(
-        "ask",
-        11700.ms,
-        (time) => [
-          priorAsk(1, time * (9 / 117), curve: Curves.easeInOut),
-          for (final (index, drop) in questionDrops.indexed)
-            drop(
-              1,
-              time * (7 / 117),
-              curve: Curves.linear,
-            ).delayed(time * ((48 + 21 * index) / 117)),
-          questionSettle(
-            1,
-            time * (11 / 117),
-            curve: Curves.linear,
-          ).delayed(time * (106 / 117)),
-        ].all(),
-        marks: {
-          "first": 48 / 117,
-          "second": 69 / 117,
-          "third": 90 / 117,
-          "settle": 106 / 117,
-        },
+        "step_back",
+        900.ms,
+        (time) => priorAsk(1, time, curve: Curves.easeInOut),
+      );
+      for (final (index, (name, wait)) in [
+        ("first", 3900.ms),
+        ("second", 1400.ms),
+        ("third", 1400.ms),
+      ].indexed) {
+        yield* ref.beat(
+          name,
+          700.ms,
+          (time) => questionDrops[index](1, time, curve: Curves.linear),
+          wait: wait,
+        );
+      }
+      yield* ref.beat(
+        "settle",
+        1100.ms,
+        (time) => questionSettle(1, time, curve: Curves.linear),
+        wait: 900.ms,
       );
     });
     // Scene 3's world is gone after this scene, so its clocks stop.

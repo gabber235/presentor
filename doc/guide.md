@@ -350,6 +350,11 @@ What the script plays after its last stage block, such as a slide leaving,
 is the slide's exit: it plays when the presenter presses next on that
 stage.
 
+A pause before a beat is its `wait`:
+`ref.beat("land", 200.ms, land, wait: 1.5.seconds)`. The studio can then make
+it longer or shorter, where a pause of the script itself (`ref.waitFor`)
+stays as it is.
+
 A beat's `marks` name moments of it as a share of its length:
 `ref.beat("climb", 1.2.seconds, fly, marks: {"arrive": 0.42})`. Moving a mark
 to another time (see `Overrides` below) plays the whole beat on a bent clock: a
@@ -985,10 +990,10 @@ in place and the other tracks keep their timing.
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
 
-Drag a beat to the right to have it wait before it starts, without a
-stage of its own: a thin line shows the wait, and the beats after it, the
-clips that follow them and the end of the stage move along. Drag it back
-to have it start as its code says. A stage held longer than its motion
+Drag a beat to the right to have it wait longer before it starts, without
+a stage of its own: a thin line shows the wait, and the beats after it, the
+clips that follow them and the end of the stage move along. Drag it to
+the left to shorten the wait. A stage held longer than its motion
 keeps its length while the wait fits.
 
 Drag a clip up onto a stage, a beat or a mark to link it, so it follows

@@ -2855,9 +2855,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
+      (wait(), beat().start),
+      (Duration.zero, before.start),
+      reason: "dragging back past the start should leave no wait",
+    );
+    studio.unset(StudioSetting.wait.on(rise));
+    await tester.pumpAndSettle();
+    expect(
       (wait(), beat()),
       (null, before),
-      reason: "dragging back past the start should leave the code's timing",
+      reason: "giving the wait back should leave the code's timing",
     );
 
     studio.setWait(rise, 300.ms);

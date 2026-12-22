@@ -8,7 +8,8 @@ typedef BeatBody = Choreographer Function(Duration time);
 /// Beat blocks from an animation script.
 extension BeatExtension on AnimationRef {
   /// The beat [name]: [body], given the beat's length, plays for exactly
-  /// that long, hitting the sound kinds of [sounds]. See [Beat].
+  /// that long, after a [wait], hitting the sound kinds of [sounds]. See
+  /// [Beat].
   ///
   /// ```dart
   /// yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
@@ -18,9 +19,17 @@ extension BeatExtension on AnimationRef {
     String name,
     Duration length,
     BeatBody body, {
+    Duration wait = Duration.zero,
     Map<String, double> marks = const {},
     List<SoundHit> sounds = const [],
-  }) => Beat(name, length, body, marks: marks, sounds: sounds).generate(this);
+  }) => Beat(
+    name,
+    length,
+    body,
+    wait: wait,
+    marks: marks,
+    sounds: sounds,
+  ).generate(this);
 }
 
 /// A named stretch of time: [body], given the beat's length, plays for
@@ -40,9 +49,11 @@ extension BeatExtension on AnimationRef {
 /// ref without a scope has no key: it plays the times of its code and is
 /// not listed in [ScriptStep.beats].
 ///
-/// A [Overrides] can also have the beat wait before it starts
-/// ([StudioSetting.wait]): the stage goes on as it was for that long, and
-/// the beat, its cues and all that comes after it follow later.
+/// With a [wait] the beat starts that long after the script reaches it: the
+/// stage goes on as it was, and the beat, its cues and all that comes after
+/// it follow later. A [Overrides] sets it too ([StudioSetting.wait]), so
+/// give a pause before a beat as its wait rather than as a wait of the
+/// script: only then can the studio also make it shorter.
 ///
 /// [marks] name moments of the beat as a share of its length in code,
 /// such as `{"arrive": 0.42}`; their keys are the beat's key, `@` and the
@@ -75,12 +86,14 @@ class Beat extends Choreographer {
   /// Creates the beat [name] of [length] that plays [body].
   ///
   /// Throws an [ArgumentError] for a sound at a mark the beat does not
-  /// have, two sounds at one moment and a mark named `end`, and a
+  /// have, two sounds at one moment, a mark named `end`, no length and a
+  /// negative [wait], and a
   /// [FormatException] for a kind with no name of one word.
   Beat(
     this.name,
     this.length,
     this.body, {
+    this.wait = Duration.zero,
     this.marks = const {},
     this.sounds = const [],
   }) {
@@ -126,6 +139,7 @@ class Beat extends Choreographer {
     if (length <= Duration.zero) {
       throw ArgumentError.value(length, "length", "A beat must take time");
     }
+    _checkWait(wait, "wait");
     for (final MapEntry(key: mark, value: share) in marks.entries) {
       if (share > 0 && share < 1) continue;
       throw ArgumentError.value(
@@ -154,8 +168,20 @@ class Beat extends Choreographer {
   /// How long the beat lasts in code.
   final Duration length;
 
+  /// How long the beat waits in code before it starts.
+  final Duration wait;
+
   /// Makes what the beat plays, given how long the beat lasts.
   final BeatBody body;
+
+  static void _checkWait(Duration wait, String name) {
+    if (!wait.isNegative) return;
+    throw ArgumentError.value(
+      wait,
+      name,
+      "A beat cannot wait less than nothing",
+    );
+  }
 
   /// Named moments of the beat, as a share of its length in code.
   final Map<String, double> marks;
@@ -210,13 +236,9 @@ class _BeatSteps implements TimedPerformer {
   Duration _waitOf() {
     final wait =
         ref.signals.overrides.valueOf<Duration>(StudioSetting.wait, key) ??
-        Duration.zero;
-    if (!wait.isNegative) return wait;
-    throw ArgumentError.value(
-      wait,
-      key,
-      "A beat cannot wait less than nothing",
-    );
+        beat.wait;
+    Beat._checkWait(wait, key);
+    return wait;
   }
 
   AnimatorTime get _time => ref.animator.animatorTime;

@@ -81,6 +81,36 @@ void main() {
     expect(presentor.read(questionSettle), 1);
   });
 
+  test("each question keeps its own time in the studio", () {
+    List<ScriptBeat> asked([Overrides overrides = Overrides.none]) =>
+        Playthrough(const [
+          PacketPathSlide(),
+          PriorWorkSlide(),
+        ], overrides: overrides).steps(1).last.beats;
+    const stage = "PriorWorkSlide/three_questions";
+    expect(
+      {for (final beat in asked()) beat.key: beat.start},
+      {
+        "$stage/step_back": Duration.zero,
+        "$stage/first": 4800.ms,
+        "$stage/second": 6900.ms,
+        "$stage/third": 9.seconds,
+        "$stage/settle": 10600.ms,
+      },
+      reason: "Each question should be a beat at the moment it is asked",
+    );
+    expect(
+      asked(
+        Overrides({
+          StudioSetting.wait.on("$stage/first"): 1.seconds,
+          StudioSetting.wait.on("$stage/second"): 3.seconds,
+        }),
+      ).map((beat) => beat.start),
+      [Duration.zero, 1900.ms, 5600.ms, 7700.ms, 9300.ms],
+      reason: "A question should come sooner or later by its wait alone",
+    );
+  });
+
   test("going back from every step lands on the step before", () {
     for (var step = 1; step <= 2; step++) {
       final presentor = _scene();
