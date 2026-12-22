@@ -873,7 +873,8 @@ The results, CC0 sounds only, show in the panel. Play downloads an MP3 preview.
 The library button beside a result saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder
 has it. It is then chosen, ready to drag or insert. Inserting copies it into
-the talk as any library sound.
+the talk as any library sound. Save and insert, below a result that was played,
+does both in one press.
 
 The menu beside Freesound keeps the results short. Studio uses
 `FREESOUND_API_KEY` from the launcher's environment. API key in that menu

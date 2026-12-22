@@ -3,6 +3,7 @@ import "dart:math";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -185,8 +186,12 @@ class _StudioBrowserState extends State<StudioBrowser> {
   final _folded = <String>{};
   _Source _source = _Source.talk;
   String? _chosenId;
+
+  /// The Freesound result at hand, which is no sound to choose until saved.
+  int? _hitId;
   late bool _editingSource;
   bool _dockFolded = false;
+  bool _docked = true;
   ClipTrack? _track;
 
   late StudioLayer _layer;
@@ -441,16 +446,65 @@ class _StudioBrowserState extends State<StudioBrowser> {
     if (_chosenId == entry.id) return;
     _redraw(() {
       _chosenId = entry.id;
+      _hitId = null;
       _track = null;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final row = _chosenRow.currentContext;
-      if (row == null) return;
-      for (final shown in [row, ?_sourceEditor.currentContext]) {
-        Scrollable.ensureVisible(shown, alignmentPolicy: .keepVisibleAtEnd);
-      }
-      Scrollable.ensureVisible(row, alignmentPolicy: .keepVisibleAtStart);
-    });
+    _reveal();
+  }
+
+  /// Scrolls the row at hand clear of the edges of the list, and of the
+  /// heading that stays above it.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final row = _chosenRow.currentContext;
+    if (row == null) return;
+    final position = Scrollable.of(row).position;
+    final box = row.findRenderObject()! as RenderBox;
+    final group = row
+        .findAncestorRenderObjectOfType<RenderSliverToBoxAdapter>();
+    if (group == null) return;
+    final top =
+        group.constraints.precedingScrollExtent +
+        box.localToGlobal(Offset.zero, ancestor: group.child).dy -
+        position.pixels;
+    final editor = _docked ? null : _sourceEditor.currentContext;
+    final below = editor == null ? 0.0 : editor.size!.height + _Fading.edge;
+    final bottom = top + box.size.height + below + _Fading.edge;
+    final down = max(0.0, bottom - position.viewportDimension);
+    final by = min(down, _docked ? top - _GroupView.heading : top);
+    if (by == 0) return;
+    position.jumpTo(
+      (position.pixels + by).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  });
+
+  FreesoundHit? get _hit {
+    final finder = _finder;
+    if (finder == null || finder.words != _query.text.trim()) return null;
+    return finder.hits
+        .where((hit) => hit.id == _hitId && _soundOf(hit) == null)
+        .firstOrNull;
+  }
+
+  void _listenTo(FreesoundHit hit) {
+    if (_hitId != hit.id) {
+      _redraw(() {
+        _hitId = hit.id;
+        _chosenId = null;
+        _track = null;
+      });
+      _reveal();
+    }
+    _finder?.listen(hit);
+  }
+
+  /// Saves [hit] to the library and puts it on [track] at the playhead.
+  Future<void> _saveAndInsert(FreesoundHit hit, ClipTrack track) async {
+    final sound = await _add(hit);
+    if (!mounted || sound == null) return;
+    _insert((group: _addedGroup([sound]), sound: sound), track);
   }
 
   void _choose(_Entry entry) {
@@ -466,12 +520,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
   }
 
   /// Adds [hit] to the library and chooses it, ready to be placed.
-  Future<void> _add(FreesoundHit hit) async {
+  Future<StudioSound?> _add(FreesoundHit hit) async {
     final sound = await _finder?.add(hit);
-    if (!mounted || sound == null) return;
+    if (!mounted || sound == null) return null;
     _redraw(_read);
     final entry = (group: _addedGroup([sound]), sound: sound);
     if (_added.contains(sound)) _choose(entry);
+    return sound;
   }
 
   void _submit() {
@@ -621,7 +676,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
     key: const ValueKey("browser"),
     color: _panel,
     child: LayoutBuilder(
-      builder: (context, size) => _body(docked: size.maxHeight >= _roomy),
+      builder: (context, size) =>
+          _body(docked: _docked = size.maxHeight >= _roomy),
     ),
   );
 
@@ -637,6 +693,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
   Widget _body({required bool docked}) {
     final groups = _groups;
     final chosen = _chosenOf(groups);
+    final hit = _hit;
+    void fold() => _redraw(() => _dockFolded = !_dockFolded);
     final searching = _search.isNotEmpty;
     final finder = _finder;
     final offersFreesound =
@@ -769,40 +827,44 @@ class _StudioBrowserState extends State<StudioBrowser> {
                           : () => widget.onImport(),
                     )
                   : _Fading(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (index, group)
-                              in groups
-                                  .where((group) => group.title != _results)
-                                  .indexed)
-                            _GroupView(
-                              key: ValueKey("browser:group:${group.id}"),
-                              title: searching
-                                  ? "${group.source.label}: ${group.label}"
-                                  : group.label,
-                              track: group.track,
-                              count: group.sounds.length,
-                              open: _open(group),
-                              first: index == 0,
-                              onToggle: searching
-                                  ? null
-                                  : () => _redraw(() {
-                                      if (!_folded.remove(group.id)) {
-                                        _folded.add(group.id);
-                                      }
-                                    }),
-                              children: [
-                                for (final sound in group.sounds)
-                                  _row((
-                                    group: group,
-                                    sound: sound,
-                                  ), docked: docked),
-                              ],
-                            ),
-                          if (offersFreesound)
-                            FreesoundResults(
+                      slivers: [
+                        for (final (index, group)
+                            in groups
+                                .where((group) => group.title != _results)
+                                .indexed)
+                          _GroupView(
+                            key: ValueKey("browser:group:${group.id}"),
+                            title: searching
+                                ? "${group.source.label}: ${group.label}"
+                                : group.label,
+                            track: group.track,
+                            count: group.sounds.length,
+                            open: _open(group),
+                            first: index == 0,
+                            pinned: docked,
+                            onToggle: searching
+                                ? null
+                                : () => _redraw(() {
+                                    if (!_folded.remove(group.id)) {
+                                      _folded.add(group.id);
+                                    }
+                                  }),
+                            children: [
+                              for (final sound in group.sounds)
+                                _row((
+                                  group: group,
+                                  sound: sound,
+                                ), docked: docked),
+                            ],
+                          ),
+                        if (offersFreesound)
+                          SliverToBoxAdapter(
+                            child: FreesoundResults(
                               finder: finder,
+                              onListen: _listenTo,
+                              active: hit,
+                              activeKey: _chosenRow,
+                              waves: !docked,
                               query: _query.text.trim(),
                               onSearch: _searchFreesound,
                               onAdd: _add,
@@ -814,8 +876,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
                                 ), docked: docked),
                               },
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
             ),
           ),
@@ -824,16 +886,36 @@ class _StudioBrowserState extends State<StudioBrowser> {
             if (docked && chosen.sound.length >= 1.ms) ...[
               _editorOf(
                 chosen.sound,
-                dock: (
-                  folded: _dockFolded,
-                  onFold: () => _redraw(() => _dockFolded = !_dockFolded),
-                ),
+                dock: (folded: _dockFolded, onFold: fold),
               ),
               const SizedBox(height: 8),
             ],
             _InsertBar(
+              label: "Insert at playhead",
               track: _trackOf(chosen),
               onInsert: () => _insert(chosen, _trackOf(chosen)),
+              onTrack: (track) => _redraw(() => _track = track),
+            ),
+          ],
+          if (hit != null && finder != null && !_editingSource) ...[
+            const SizedBox(height: 10),
+            if (docked) ...[
+              FreesoundDock(
+                hit: hit,
+                finder: finder,
+                onListen: () => _listenTo(hit),
+                onAdd: () => _add(hit),
+                folded: _dockFolded,
+                onFold: fold,
+              ),
+              const SizedBox(height: 8),
+            ],
+            _InsertBar(
+              label: "Save and insert",
+              track: _track ?? ClipTrack.sound,
+              onInsert: finder.busy
+                  ? null
+                  : () => _saveAndInsert(hit, _track ?? ClipTrack.sound),
               onTrack: (track) => _redraw(() => _track = track),
             ),
           ],
@@ -924,7 +1006,6 @@ class _IconAction extends StatelessWidget {
     required this.color,
     required this.onTap,
     required this.size,
-    super.key,
   });
 
   final IconData icon;
@@ -952,25 +1033,29 @@ class _IconAction extends StatelessWidget {
 
 /// A list that scrolls and fades out at its bottom edge.
 class _Fading extends StatelessWidget {
-  const _Fading({required this.child});
+  const _Fading({required this.slivers});
 
-  final Widget child;
+  final List<Widget> slivers;
 
-  static const _height = 6.0;
+  /// How far a row at hand keeps from the edges of the list.
+  static const edge = 6.0;
 
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: _height),
-        child: child,
+      CustomScrollView(
+        scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
+        slivers: [
+          ...slivers,
+          const SliverToBoxAdapter(child: SizedBox(height: edge)),
+        ],
       ),
       const Align(
         alignment: Alignment.bottomCenter,
         child: IgnorePointer(
           child: SizedBox(
-            height: _height,
+            height: edge,
             width: double.infinity,
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -1026,74 +1111,91 @@ class _GroupView extends StatelessWidget {
     required this.open,
     required this.track,
     required this.first,
+    required this.pinned,
     required this.onToggle,
     required this.children,
     super.key,
   });
+
+  /// How high its heading is.
+  static const heading = 28.0;
 
   final String title;
   final int count;
   final bool open;
   final ClipTrack? track;
   final bool first;
+
+  /// Whether its heading stays while its sounds scroll.
+  final bool pinned;
   final VoidCallback? onToggle;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : 3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            button: true,
-            expanded: open,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(4),
-              canRequestFocus: false,
-              onTap: onToggle,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Row(
-                  children: [
-                    AnimatedRotation(
-                      turns: open ? 0.25 : 0,
-                      duration: 120.ms,
-                      child: const Icon(
-                        Icons.chevron_right_rounded,
-                        size: 14,
-                        color: _soft,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      track?.icon ?? Icons.folder_outlined,
-                      size: 15,
-                      color: track?.tint ?? _iris,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: 12.0.chrome(color: _soft),
-                      ),
-                    ),
-                    Text(
-                      "$count",
-                      style: 11.0.chrome(color: const Color(0xFF969EB0)),
-                    ),
-                  ],
+    final header = Material(
+      color: _panel,
+      child: Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(4),
+          canRequestFocus: false,
+          onTap: onToggle,
+          child: Container(
+            height: heading,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                AnimatedRotation(
+                  turns: open ? 0.25 : 0,
+                  duration: 120.ms,
+                  child: const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 14,
+                    color: _soft,
+                  ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                Icon(
+                  track?.icon ?? Icons.folder_outlined,
+                  size: 15,
+                  color: track?.tint ?? _iris,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: 12.0.chrome(color: _soft),
+                  ),
+                ),
+                Text(
+                  "$count",
+                  style: 11.0.chrome(color: const Color(0xFF969EB0)),
+                ),
+              ],
             ),
           ),
-          if (open) ...children,
-          if (open) const SizedBox(height: 2),
-        ],
+        ),
       ),
+    );
+    return SliverMainAxisGroup(
+      slivers: [
+        if (!first) const SliverToBoxAdapter(child: SizedBox(height: 3)),
+        if (pinned)
+          PinnedHeaderSliver(child: header)
+        else
+          SliverToBoxAdapter(child: header),
+        if (open)
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [...children, const SizedBox(height: 2)],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1342,13 +1444,15 @@ class _Empty extends StatelessWidget {
 
 class _InsertBar extends StatelessWidget {
   const _InsertBar({
+    required this.label,
     required this.track,
     required this.onInsert,
     required this.onTrack,
   });
 
   final ClipTrack track;
-  final VoidCallback onInsert;
+  final String label;
+  final VoidCallback? onInsert;
   final ValueChanged<ClipTrack> onTrack;
 
   @override
@@ -1373,7 +1477,7 @@ class _InsertBar extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        "Insert at playhead",
+                        label,
                         style: 13.0.chrome(weight: 600, color: _panel),
                       ),
                     ),

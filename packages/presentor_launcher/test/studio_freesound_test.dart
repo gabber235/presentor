@@ -353,6 +353,7 @@ void main() {
                   onSearch: finder.search,
                   onAdd: finder.add,
                   added: (_) => null,
+                  onListen: finder.listen,
                 ),
               ),
             ),

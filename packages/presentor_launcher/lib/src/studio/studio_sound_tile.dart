@@ -141,7 +141,7 @@ class SoundTile extends StatelessWidget {
                         title: title,
                         playback: playback,
                         selected: selected,
-                        size: wave == null && detail == null ? 28 : 32,
+
                         onTap: onPlay,
                       ),
                       const SizedBox(width: 10),
@@ -228,6 +228,119 @@ class SoundTitle extends StatelessWidget {
   }
 }
 
+/// The dock below the list for the sound at hand: a play button beside its
+/// [title] and [detail], [actions], and [child], its waveform and what it can
+/// be cut with, which [onFold] folds away.
+class SoundDock extends StatelessWidget {
+  /// Creates the dock of the sound called [title].
+  const SoundDock({
+    required this.title,
+    required this.detail,
+    required this.playback,
+    required this.onPlay,
+    required this.folded,
+    required this.onFold,
+    required this.child,
+    this.marked = false,
+    this.actions = const [],
+    super.key,
+  });
+
+  /// The name of the sound.
+  final String title;
+
+  /// What stands under the name, such as its length.
+  final String detail;
+
+  /// Whether [detail] speaks of a marked part.
+  final bool marked;
+
+  /// Whether the sound plays.
+  final SoundPlayback playback;
+
+  /// Plays or stops it, or null while it cannot be heard.
+  final VoidCallback? onPlay;
+
+  /// What else can be done with it.
+  final List<Widget> actions;
+
+  /// Whether [child] is folded away.
+  final bool folded;
+
+  /// Folds [child] away or shows it again.
+  final VoidCallback onFold;
+
+  /// What shows while it is open.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xFF14161D),
+    borderRadius: BorderRadius.circular(8),
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SoundPlayButton(
+                key: const ValueKey("browser:editor:play"),
+                title: title,
+                playback: playback,
+                selected: true,
+                onTap: onPlay,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SoundTitle(title),
+                    const SizedBox(height: 1),
+                    Text(
+                      detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: 12.0.chrome(
+                        weight: 450,
+                        color: marked ? _iris : _soft,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ...actions,
+              Semantics(
+                button: true,
+                expanded: !folded,
+                label: "Waveform",
+                child: InkWell(
+                  key: const ValueKey("browser:editor:fold"),
+                  borderRadius: BorderRadius.circular(6),
+                  canRequestFocus: false,
+                  onTap: onFold,
+                  child: Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: Icon(
+                      folded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                      color: _soft,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (!folded) ...[const SizedBox(height: 8), child],
+        ],
+      ),
+    ),
+  );
+}
+
 /// The round button that plays or stops the sound called [title].
 class SoundPlayButton extends StatelessWidget {
   /// Creates the button; it does nothing without [onTap].
@@ -236,7 +349,7 @@ class SoundPlayButton extends StatelessWidget {
     required this.playback,
     required this.selected,
     required this.onTap,
-    this.size = 32,
+    this.size = 28,
     super.key,
   });
 
@@ -307,6 +420,7 @@ class PlayingWave extends StatelessWidget {
     required this.sounding,
     required this.plays,
     required this.until,
+    this.height = 16,
     super.key,
   });
 
@@ -322,13 +436,16 @@ class PlayingWave extends StatelessWidget {
   /// The fraction of it that plays.
   final double until;
 
+  /// How high it is.
+  final double height;
+
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     key: ValueKey(sounding),
     tween: Tween(begin: 0, end: sounding ? until : 0),
     duration: sounding ? plays : Duration.zero,
     builder: (context, at, _) => CustomPaint(
-      size: const Size(double.infinity, 16),
+      size: Size(double.infinity, height),
       painter: _PlayingWavePainter(peaks ?? const [], at),
     ),
   );
