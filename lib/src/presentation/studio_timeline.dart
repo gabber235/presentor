@@ -70,6 +70,9 @@ class StudioTimeline {
   /// what the studio file gives: its settings, and its clips, which are
   /// placed on the stage or beat they play with. [json] and [text] show
   /// the [slides] given (by index from 0), or every slide.
+  ///
+  /// A chapter that [play] has not played yet stands as it is expected
+  /// ([Playthrough.expectedSteps]).
   factory StudioTimeline.of(
     Playthrough play, {
     required StudioLayer studio,
@@ -80,9 +83,11 @@ class StudioTimeline {
     final kinds = <String, SoundKind>{};
     final keys = <StudioKind, Set<String>>{};
     final shapes = <_SlideShape>[];
+    var nextFrame = 0;
     for (var chapter = 0; chapter < play.slides.length; chapter++) {
-      final steps = play.steps(chapter);
-      final slideFrame = play.startFrameOf(chapter);
+      final steps = play.expectedSteps(chapter);
+      final slideFrame = nextFrame;
+      if (steps.isNotEmpty) nextFrame += steps.last.endFrame;
       final slideStart = Animator.timeOf(slideFrame);
       shapes.add((
         chapter: chapter,

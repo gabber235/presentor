@@ -273,4 +273,132 @@ void main() {
       reason: "Going back should restore the world the deck started from",
     );
   });
+
+  group("with other overrides", () {
+    Iterable<Performer> climbs(AnimationRef ref) sync* {
+      yield* ref.stage("climb", (ref) sync* {
+        yield* ref.beat("rise", 400.ms, (time) => _height(10, time));
+        yield* ref.beat("settle", 200.ms, (time) => _height(8, time));
+      });
+      yield* ref.stage("rest", (ref) sync* {
+        yield* ref.beat("fall", 300.ms, (time) => _height(0, time));
+      });
+      yield* ref(_height(20, 500.ms));
+    }
+
+    final slides = [
+      const _Chapter(_counts, id: "before"),
+      _Chapter(climbs, id: "climbs"),
+      const _Chapter(_counts, id: "after"),
+      const _Chapter(_rolls, id: "rolls"),
+    ];
+    final changes = {
+      "a hold": Overrides({StudioSetting.hold.on("climbs/climb"): 3.seconds}),
+      "a hold of the last stage": Overrides({
+        StudioSetting.hold.on("climbs/rest"): 2.seconds,
+      }),
+      "a beat": Overrides({
+        StudioSetting.length.on("climbs/climb/rise"): 900.ms,
+      }),
+    };
+
+    for (final MapEntry(key: name, value: overrides) in changes.entries) {
+      test("$name plays as a play of its own does, in slices too", () {
+        final before = Playthrough(slides)..playAhead(() => true);
+        final whole = Playthrough(slides, overrides: overrides);
+        final sliced = before.withOverrides(overrides);
+
+        expect(
+          [for (var i = 0; i < 4; i++) sliced.expectedSteps(i)],
+          [
+            for (var i = 0; i < 4; i++) whole.steps(i),
+          ].map((steps) => hasLength(steps.length)),
+          reason: "A forecast should have every stage",
+        );
+        for (final (index, step) in sliced.expectedSteps(1).indexed) {
+          final played = whole.steps(1)[index];
+          expect(
+            (step.startFrame, step.lengthFrames, step.restFrames),
+            (played.startFrame, played.lengthFrames, played.restFrames),
+            reason: "The forecast of ${step.key} should come true",
+          );
+        }
+        expect(
+          sliced.isPlayed,
+          isFalse,
+          reason: "A forecast should not play the changed chapters",
+        );
+
+        var slices = 0;
+        while (!sliced.isPlayed) {
+          var looks = 0;
+          sliced.playAhead(() => looks++ == 0);
+          slices++;
+        }
+        expect(
+          slices,
+          greaterThan(3),
+          reason: "Playing ahead should stop between two slices",
+        );
+        for (var chapter = 0; chapter < slides.length; chapter++) {
+          expect(
+            sliced.steps(chapter),
+            whole.steps(chapter),
+            reason: "Chapter $chapter should play the same in slices",
+          );
+          for (final signal in [_height, _rounds, _dice]) {
+            expect(
+              sliced.worldAt(chapter)[signal]?.value,
+              whole.worldAt(chapter)[signal]?.value,
+              reason: "Chapter $chapter should start from the same world",
+            );
+          }
+        }
+        expect(
+          [for (var i = 0; i < 4; i++) sliced.shares(i, before)],
+          [true, false, false, false],
+          reason: "Only the chapters before the change should be kept",
+        );
+      });
+    }
+
+    test("a knob can change every chapter", () {
+      final before = Playthrough(slides)..playAhead(() => true);
+      final after = before.withOverrides(
+        Overrides({StudioSetting.knob.on("size"): 2.0}),
+      );
+      expect(
+        after.shares(0, before),
+        isFalse,
+        reason: "Any script can read a knob, so no chapter can be kept",
+      );
+    });
+  });
+
+  test("a jump to a later stage plays on to what a jump there shows", () {
+    final slides = [
+      _Chapter((ref) sync* {
+        yield* _counts(ref);
+        yield* _raiseFurther(ref);
+      }),
+    ];
+    Presentor open() => present(slides);
+    final near = open()..jumpTo(PresentationPosition.start, time: 200.ms);
+    const later = PresentationPosition(0, 2);
+    expect(
+      near.playsOnTo(later, 100.ms),
+      isTrue,
+      reason:
+          "A later stage of the slide should not need a play from its start",
+    );
+    near.jumpTo(later, time: 100.ms);
+    final fresh = open()..jumpTo(later, time: 100.ms);
+    for (final signal in [_height, _rounds]) {
+      expect(
+        near.signals.read(signal),
+        fresh.signals.read(signal),
+        reason: "Both ways should lead to the same world",
+      );
+    }
+  });
 }

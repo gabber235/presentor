@@ -440,19 +440,38 @@ class Animator {
     Duration limit = maxStageTime,
     void Function()? onRest,
   }) {
-    void playStage() {
+    late List<ScriptStep> steps;
+    playingThrough(
+      ref,
+      limit: limit,
+      onRest: onRest,
+      onEnd: (played) => steps = played,
+    ).play();
+    return steps;
+  }
+
+  /// Plays as [playThrough] does, a frame per step of the result, so
+  /// whoever reads it can stop between two frames and go on later. [onEnd]
+  /// is called with what [playThrough] returns.
+  Iterable<void> playingThrough(
+    AnimationRef ref, {
+    required void Function(List<ScriptStep> steps) onEnd,
+    Duration limit = maxStageTime,
+    void Function()? onRest,
+  }) sync* {
+    Iterable<void> playStage() sync* {
       final before = ref.signals.debugValues;
-      finishStage(ref, limit: limit);
+      yield* _finishing(ref, limit: limit);
       _record(_stage)
         ..restFrames = stageFrames
         ..moves = _moved(ref.signals, before);
       if (_lastResult is Waiting) onRest?.call();
     }
 
-    playStage();
+    yield* playStage();
     while (_lastResult is Waiting) {
-      _holdAndPressNext(ref);
-      playStage();
+      yield* _holdingAndPressingNext(ref);
+      yield* playStage();
     }
     // A slide without a script has one stage, keyed by the slide, which
     // [skipTo] shows at the end of the script.
@@ -462,10 +481,10 @@ class Animator {
     }
     final count = _reading < 1 ? 1 : _reading;
     final exit = count < _stages.length ? _stages[count] : null;
-    return [
+    onEnd([
       for (var stage = 0; stage < count; stage++)
         _stepOf(ref.signals, stage, exit: stage == count - 1 ? exit : null),
-    ];
+    ]);
   }
 
   /// The step of [stage] as it played, with the slide's [exit], the part
@@ -983,7 +1002,7 @@ class Animator {
   /// Plays the script from its start through every stage up to [stage],
   /// each to its end, with next pressed as [pacing] says.
   void _replayTo(AnimationRef ref, int stage) {
-    _pressOnTo(ref, stage);
+    _pressingOnTo(ref, stage).play();
     if (_stage == stage) _finish(ref);
   }
 
@@ -991,10 +1010,12 @@ class Animator {
   /// [stage]: every stage before it to its end and on until next is
   /// pressed as [pacing] says. Stops early at a stage that does not wait
   /// for input.
-  void _pressOnTo(AnimationRef ref, int stage) {
+  Iterable<void> _pressingOnTo(AnimationRef ref, int stage) sync* {
     _startStage(ref, 0);
-    while (_stage < stage && _finish(ref) is Waiting) {
-      _holdAndPressNext(ref);
+    while (_stage < stage) {
+      yield* _finishing(ref);
+      if (_lastResult is! Waiting) return;
+      yield* _holdingAndPressingNext(ref);
     }
   }
 
@@ -1005,13 +1026,24 @@ class Animator {
   /// Next is pressed a whole number of frames after the stage began, on
   /// the talk's frame grid ([origin]), where a presentation and a film
   /// press it. The clock never runs back at a press.
-  void _holdAndPressNext(AnimationRef ref) {
+  ///
+  /// [length] is how many frames the stage stays up, or null to work it out
+  /// from the moment shown, when that is where the stage came to rest.
+  Iterable<void> _holdingAndPressingNext(
+    AnimationRef ref, {
+    int? length,
+  }) sync* {
     final press = _momentOf(
       _stage,
-      _lengthOf(ref.signals, _stage, stageFrames),
+      length ?? _lengthOf(ref.signals, _stage, stageFrames),
     );
     final began = _momentOf(_stage, 0);
-    _playStage(ref, until: press - began, throughWait: true, resume: true);
+    yield* _playingStage(
+      ref,
+      until: press - began,
+      throughWait: true,
+      resume: true,
+    );
     // A stage that settled early changes nothing while it waits, so its
     // clock runs on to the press without playing.
     if (animatorTime.elapsed < press) animatorTime.elapsed = press;
@@ -1102,12 +1134,21 @@ class Animator {
   /// whatever plays next to the script, such as a loop in the background,
   /// and every [ClockSignal] that runs play on to [time], the way they do
   /// while the presenter talks.
-  void seek(AnimationRef ref, {required int stage, required Duration time}) {
+  void seek(AnimationRef ref, {required int stage, required Duration time}) =>
+      seeking(ref, stage: stage, time: time).play();
+
+  /// Shows what [seek] shows, a frame per step of the result, so whoever
+  /// reads it can stop between two frames and go on later.
+  Iterable<void> seeking(
+    AnimationRef ref, {
+    required int stage,
+    required Duration time,
+  }) sync* {
     _restart(ref);
     _forgetStagesAfter(stage);
-    _pressOnTo(ref, stage);
+    yield* _pressingOnTo(ref, stage);
     _startStage(ref, stage);
-    _playStage(ref, until: _sinceStage(time), throughWait: true);
+    yield* _playingStage(ref, until: _sinceStage(time), throughWait: true);
   }
 
   /// [time] after the stage began, as the nearest whole frame of the
@@ -1152,12 +1193,41 @@ class Animator {
   /// than the moment shown, both as their nearest whole frame ([frameOf]),
   /// at a cost that grows with the time played on instead of with the time
   /// since the start.
-  void playOn(AnimationRef ref, Duration time) => _playStage(
+  void playOn(AnimationRef ref, Duration time) => _playingStage(
     ref,
     until: _sinceStage(time),
     throughWait: true,
     resume: true,
-  );
+  ).play();
+
+  /// Plays on from the moment the last [seek] showed to [time] after next is
+  /// pressed for [stage], the one shown or a later one, a frame per step of
+  /// the result and without playing the animation again from its start. It shows what seeking there shows. [lengths] are how
+  /// many frames each stage stays up ([ScriptStep.lengthFrames]), of which
+  /// the stage shown must have played no more.
+  Iterable<void> playingOnTo(
+    AnimationRef ref, {
+    required int stage,
+    required Duration time,
+    required List<int> lengths,
+  }) sync* {
+    if (stage == _stage) {
+      yield* _playingStage(
+        ref,
+        until: _sinceStage(time),
+        throughWait: true,
+        resume: true,
+      );
+      return;
+    }
+    yield* _playingStage(ref, until: maxStageTime, resume: true);
+    while (_stage < stage && _lastResult is Waiting) {
+      yield* _holdingAndPressingNext(ref, length: lengths[_stage]);
+      if (_stage < stage) yield* _finishing(ref);
+    }
+    if (_stage < stage) _startStage(ref, stage);
+    yield* _playingStage(ref, until: _sinceStage(time), throughWait: true);
+  }
 
   /// The longest a stage may play before it waits for input or the
   /// animation ends.
@@ -1186,7 +1256,16 @@ class Animator {
     Duration limit = maxStageTime,
     Duration? frame,
   }) {
-    _playStage(ref, until: limit, frame: frame);
+    _finishing(ref, limit: limit, frame: frame).play();
+    return _stageTime;
+  }
+
+  Iterable<void> _finishing(
+    AnimationRef ref, {
+    Duration limit = maxStageTime,
+    Duration? frame,
+  }) sync* {
+    yield* _playingStage(ref, until: limit, frame: frame);
     if (_lastResult is Running) {
       throw StateError(
         "Stage ${_stage + 1} still plays after $limit without waiting for "
@@ -1194,7 +1273,6 @@ class Animator {
         "(yield ref.loop(...)) instead of in its own thread.",
       );
     }
-    return _stageTime;
   }
 
   /// Plays the current stage a frame at a time until [until], or until it
@@ -1205,13 +1283,13 @@ class Animator {
   /// With [throughWait], it plays on past the wait until it [isSettled].
   /// With [resume], it goes on from the last tick instead of starting with
   /// a tick of its own.
-  void _playStage(
+  Iterable<void> _playingStage(
     AnimationRef ref, {
     required Duration until,
     Duration? frame,
     bool throughWait = false,
     bool resume = false,
-  }) {
+  }) sync* {
     var result = (resume ? _lastResult : null) ?? tick(ref, Duration.zero);
     bool playing() => switch (result) {
       Running() => true,
@@ -1225,6 +1303,7 @@ class Animator {
                 _stageTime
           : frame * (_stageTime.inMicroseconds ~/ frame.inMicroseconds + 1);
       result = tick(ref, (next < until ? next : until) - _stageTime);
+      yield null;
     }
   }
 
@@ -1247,12 +1326,19 @@ class Animator {
   int? _skip(AnimationRef ref, int? stage) {
     var result = _finish(ref);
     while (result is Waiting && (stage == null || _stage < stage)) {
-      _holdAndPressNext(ref);
+      _holdingAndPressingNext(ref).play();
       result = _finish(ref);
     }
     if (result is! Finished) return null;
     previousStage(ref);
     return _stage + 1;
+  }
+}
+
+extension on Iterable<void> {
+  /// Plays every frame of this at once.
+  void play() {
+    for (final _ in this) {}
   }
 }
 

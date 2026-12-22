@@ -202,8 +202,8 @@ class Deck {
 
   /// Builds slide [slide] on its own, the way the presentation shows it at
   /// [stage], or at its last stage when [stage] is `null`. See
-  /// [SlideAtStage] for [time], [playthrough], [onSettled] and
-  /// [errorBuilder]. Without a [playthrough], the slide plays with the
+  /// [SlideAtStage] for [time], [playthrough], [onSettled], [errorBuilder]
+  /// and [slice]. Without a [playthrough], the slide plays with the
   /// deck's [playedOverrides] and those of [overrides] merged over them
   /// ([Overrides.merge]), such as a knob to try.
   ///
@@ -222,6 +222,7 @@ class Deck {
     Brightness? brightness,
     ValueChanged<int>? onSettled,
     Widget Function(BuildContext context, Exception error)? errorBuilder,
+    Duration? slice,
   }) {
     final still = SlideAtStage(
       slides: slides,
@@ -235,6 +236,7 @@ class Deck {
       title: title,
       onSettled: onSettled,
       errorBuilder: errorBuilder,
+      slice: slice,
     );
     final builder = this.builder;
     return SizedBox.fromSize(

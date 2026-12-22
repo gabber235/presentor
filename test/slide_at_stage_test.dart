@@ -25,6 +25,32 @@ class _ThreeStageSlide extends Slide {
   }
 }
 
+final _ticks = Signal.constant(0.0, debugLabel: "ticks");
+
+/// Shows "first" for two minutes and then "second" for ten seconds, with a
+/// count that says how far it is.
+class _LongSlide extends Slide {
+  const _LongSlide();
+
+  @override
+  String get id => "_LongSlide";
+
+  @override
+  Widget build(BuildContext context) => Center(child: SignaledText(_label));
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("first", (ref) sync* {
+      yield* ref(_label.set("first"));
+      yield* ref(_ticks(120, 2.minutes));
+    });
+    yield* ref.stage("second", (ref) sync* {
+      yield* ref(_label.set("second"));
+      yield* ref(_ticks(130, 10.seconds));
+    });
+  }
+}
+
 class _BrokenSlide extends Slide {
   const _BrokenSlide();
 
@@ -41,6 +67,10 @@ class _BrokenSlide extends Slide {
 }
 
 extension on WidgetTester {
+  /// The signals the slide shows.
+  Signals get signals =>
+      widget<PresentationData>(find.byType(PresentationData)).signals;
+
   /// Shows [slide] at [stage] until it settled, and returns the stage counts
   /// it reported.
   Future<List<int?>> pumpSlideAtStage(Slide slide, {int? stage}) async {
@@ -259,6 +289,56 @@ void main() {
       find.text("fallback for FormatException: broken"),
       findsOneWidget,
       reason: "A slide that throws should be replaced by the error builder",
+    );
+  });
+
+  testWidgets("keeps what it shows while it plays to another time in slices", (
+    tester,
+  ) async {
+    final slides = [const _LongSlide()];
+    Future<void> show(int stage, Duration time, {Duration? slice}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: SlideAtStage(
+              slides: slides,
+              stage: stage,
+              time: time,
+              slice: slice,
+            ),
+          ),
+        );
+    Future<void> settle() async {
+      for (var frame = 0; frame < 2000; frame++) {
+        if (tester.binding.transientCallbackCount == 0) return;
+        await tester.pump(16.ms);
+      }
+    }
+
+    await show(1, 5.seconds);
+    expect(tester.label, "second", reason: "It should open at its stage");
+
+    await show(0, 90.seconds, slice: 1.microseconds);
+    expect(
+      tester.label,
+      "second",
+      reason: "The slide should not hold up the frame to play to the moment",
+    );
+
+    await show(0, 30.seconds, slice: 1.microseconds);
+    await settle();
+    expect(
+      tester.label,
+      "first",
+      reason: "It should show the moment asked for once it got there",
+    );
+    final sliced = tester.signals.read(_ticks);
+
+    await tester.pumpWidget(const SizedBox());
+    await show(0, 30.seconds);
+    expect(
+      sliced,
+      tester.signals.read(_ticks),
+      reason: "The last moment asked for should win, as if shown at once",
     );
   });
 }

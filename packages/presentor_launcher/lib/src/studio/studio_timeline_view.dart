@@ -11,6 +11,7 @@ import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
+import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
 part "studio_drop.dart";
@@ -549,16 +550,25 @@ class _TimelineViewState extends State<StudioTimelineView> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Transport(
-          clockFocus: widget.clockFocus,
-          studio: _studio,
-          zoomed: _zoomed,
-          visible: widget.visible,
-          onZoom: _zoom,
-          onFit: _studio.waveform == null
-              ? _fit
-              : () => _source.currentState?._fit(),
-          onRange: () => _fit(range: true),
+        StudioWatch(
+          shows: (
+            _studio,
+            (_studio.playhead, _studio.waveform, _studio.range),
+            (_studio.playing, _studio.preparingAudio, _studio.listening),
+            (_studio.looping, _studio.snapping),
+            (_zoomed, widget.visible, widget.clockFocus),
+          ),
+          builder: () => _Transport(
+            clockFocus: widget.clockFocus,
+            studio: _studio,
+            zoomed: _zoomed,
+            visible: widget.visible,
+            onZoom: _zoom,
+            onFit: _studio.waveform == null
+                ? _fit
+                : () => _source.currentState?._fit(),
+            onRange: () => _fit(range: true),
+          ),
         ),
         if (widget.visible || _studio.waveform != null)
           SizedBox(

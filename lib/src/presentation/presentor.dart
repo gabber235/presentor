@@ -426,20 +426,75 @@ class Presentor with ChangeNotifier {
       return;
     }
 
-    if (_playsOnFrom(slide, stage, time)) {
+    final steps = jumpingTo(PresentationPosition(slide, stage), time: time);
+    for (final _ in steps) {}
+  }
+
+  /// Makes the [jumpTo] of [target] at [time] a few frames of the talk per
+  /// step of the result, so whoever reads it can stop in between and go on
+  /// later. The jump is made once the result ends; until then the
+  /// presentation stands somewhere on the way.
+  Iterable<void> jumpingTo(
+    PresentationPosition target, {
+    required Duration time,
+  }) sync* {
+    _restingCues.clear();
+    final slide = target.slide.clamp(0, slides.length - 1);
+    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
+    final Iterator<void> frames;
+    if (_playsOnFrom(slide, stage, time) || _playsOnTo(slide, stage)) {
       final animator = _activeAnimator!;
-      _seeded(() => animator.playOn(_refFor(animator), time));
+      frames = animator
+          .playingOnTo(
+            _refFor(animator),
+            stage: stage,
+            time: time,
+            lengths: [
+              for (final step in playthrough.steps(slide)) step.lengthFrames,
+            ],
+          )
+          .iterator;
     } else {
       _currentSlideIndex = slide;
       _animators.removeWhere((index, _) => index != slide);
       final animator = _rewind(slide);
-      _seeded(() => animator.seek(_refFor(animator), stage: stage, time: time));
+      frames = animator
+          .seeking(_refFor(animator), stage: stage, time: time)
+          .iterator;
+    }
+    _soughtTime = null;
+    while (_seeded(() => _playSome(frames))) {
+      yield null;
     }
     _soughtTime = time;
 
     _updatePosition();
     wake();
     notifyListeners();
+  }
+
+  /// Plays a few of [frames], and returns whether there may be more.
+  static bool _playSome(Iterator<void> frames) {
+    for (var frame = 0; frame < 16; frame++) {
+      if (!frames.moveNext()) return false;
+    }
+    return true;
+  }
+
+  /// Whether [jumpTo] gets to [time] in [stage] of [slide] by playing on
+  /// from the moment shown, which costs only the time in between.
+  bool playsOnTo(PresentationPosition target, Duration time) =>
+      _playsOnFrom(target.slide, target.stage, time) ||
+      _playsOnTo(target.slide, target.stage);
+
+  /// Whether a later [stage] of [slide] is reached by playing on from the
+  /// moment shown: one the last [jumpTo] showed before next is pressed.
+  bool _playsOnTo(int slide, int stage) {
+    if (_soughtTime == null || slide != _currentSlideIndex) return false;
+    final animator = _activeAnimator;
+    if (animator == null || stage <= animator.stage) return false;
+    final shown = playthrough.steps(slide)[animator.stage];
+    return animator.stageFrames <= shown.lengthFrames;
   }
 
   /// Whether [time] in [stage] of [slide] is reached by playing on from the
