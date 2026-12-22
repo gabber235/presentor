@@ -631,7 +631,7 @@ audio.
 ```sh
 presentor studio clip add starlink /time narration.mp3 track=narration id=main
 presentor studio clip add starlink /clip/main chime.wav track=sound id=ding offset=12s
-presentor studio clip add starlink /time score.mp3 track=music gain=-15dB
+presentor studio clip add starlink /time score.mp3 track=music
 presentor studio clip add starlink TcpSlide/drops drops.wav
                                           # the voice of a stage
 presentor studio clip add starlink BackOnThePlaneSlide/thanks chime.wav track=sound offset=-40ms
@@ -687,6 +687,26 @@ timeline` list the clips of each stage and beat with their start, and a
 hold a voice gives as from `voice`; `check` fails on clips whose key no
 play reaches.
 
+#### Automatic levels
+
+Sounds, music and picks find their own level (`SoundBalance`), worked out from
+what was measured, never a fixed gain: how loud the sound itself is, how loud
+the talk's voice is, how long the sound lasts and what else plays with it. An
+effect of half a second or less plays 7 LU below the voice, one of 3 s or
+more 10 LU, and one between somewhere between. Music plays 6 LU below it.
+Effects that play over each other share that room: two that sound as one
+lose 3 dB each. The voice is the recordings on the voice and narration
+tracks, which play as recorded; their own gain and mute move nothing else. A
+talk without a voice evens its sounds to -18 LUFS.
+
+A level is one value for the whole clip: nothing ducks while the talk plays.
+The `gain` of a sound or music clip is a change on top of it, so 0 dB leaves it
+automatic. The studio, its previews and a film use the same levels, and
+`levelDb` in the JSON of a timeline says what each came to. Loudness is
+measured on import for every format, of the loudest 3 s or the whole of a
+shorter sound; opening the studio measures sounds that have none yet. A
+sound without a loudness plays as recorded.
+
 #### Sound kinds
 
 A beat can hit sound kinds in place of clips: a kind names what a sound
@@ -733,8 +753,8 @@ twice in a row. A kind that plays again within 300 ms shifts its pitch by
 is rendered once in Dart, by resampling the sound, and kept in the talk's
 `build/pitched` folder by the sound's hash and the cents, out of git; the
 studio and the film play the same rendered samples at their own speed.
-Each pick plays at the gain that evens its loudness to the others (to
--18 LUFS) plus its importance: low -6 dB, normal 0, high +3 dB. That whole
+Each pick plays at the level of an effect ([Automatic levels](#automatic-levels))
+plus its importance: low -6 dB, normal 0, high +3 dB. That whole
 level never lifts the sound's peak above -1 dBFS, so a quiet sound with a
 loud peak, or an important one, stays a little under. The studio and the
 film also limit their whole mix to -1 dBFS, so sounds that play together
@@ -940,8 +960,10 @@ inspect a short passage at the playhead. The waveform ruler uses time
 within the original file, as do the clock and G. Comma and Period slip by
 10 ms in this view. Fit source reveals audio outside the cut.
 In the waveform, the outer playback arrows jump to the clip edges.
-Click the gain value to enter an exact number of dB. The reset button
-beside it restores 0 dB. Use the scissors to split at the playhead.
+A sound or music plays at its automatic level while Volume says Auto; the
+slider makes it louder or softer than that. Click the value to enter an
+exact number of dB. The reset button beside it goes back to Auto, or to
+0 dB for a voice. Use the scissors to split at the playhead.
 Press Enter to apply a typed time or gain, or Escape to discard it.
 
 Export renders locally with ffmpeg. Wide windows show a still using the

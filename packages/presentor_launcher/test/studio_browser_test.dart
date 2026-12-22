@@ -189,14 +189,18 @@ class _Talk {
 
   final audio = _Audio();
 
-  /// The files the studio was asked to play as a preview.
+  /// The files the studio was asked to play as a preview, and their gains.
   final previews = <String>[];
+  final gains = <double>[];
 
   StudioController studio() => StudioController(
     deck: _deck,
     session: StudioSession(
       readAudio: (path) async => File(path).measuredWav(name: "download"),
-      previewFile: (path, from, length) async => previews.add(path),
+      previewFile: (path, from, length, gain) async {
+        previews.add(path);
+        gains.add(gain);
+      },
       file: files.writerOf("launch"),
       audio: audio,
       recorder: _Recorder(),
@@ -1717,6 +1721,34 @@ void main() {
       talk.previews,
       isEmpty,
       reason: "inserting from the row should play nothing",
+    );
+  });
+
+  testWidgets("a result is heard as loud as it will be once placed", (
+    tester,
+  ) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    await tester.tap(_key("browser:tab:library"));
+    await tester.enterText(_key("browser:search"), "chime");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(_key("freesound:play:7"));
+    await tester.pumpAndSettle();
+    await hover(tester, _key("freesound:hit:7"));
+    await tester.tap(_key("freesound:insert:7"));
+    await tester.pumpAndSettle();
+    final placed = studio.timeline.clips.singleWhere(
+      (clip) => clip.sound.name == "Chime",
+    );
+    expect(
+      placed.level,
+      isNot(0),
+      reason: "the placed result should have a level of its own",
+    );
+    expect(
+      talk.gains.single,
+      closeTo(placed.gain, 1e-9),
+      reason: "hearing a result should tell how loud it plays in the talk",
     );
   });
 

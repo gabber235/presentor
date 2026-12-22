@@ -338,6 +338,7 @@ class _Inspector extends StatelessWidget {
       _Gain(
         key: ValueKey(clip.id),
         value: clip.gain,
+        level: clip.track.levelled ? placed?.level : null,
         onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
       ),
       const SizedBox(height: 4),
@@ -562,6 +563,7 @@ class _ClipStrip extends StatelessWidget {
                 child: _Gain(
                   key: ValueKey(clip.id),
                   value: clip.gain,
+                  level: clip.track.levelled ? placed.level : null,
                   onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
                 ),
               ),
@@ -838,9 +840,18 @@ class _TargetPickerState extends State<_TargetPicker> {
 }
 
 class _Gain extends StatefulWidget {
-  const _Gain({required this.value, required this.onSet, super.key});
+  const _Gain({
+    required this.value,
+    required this.level,
+    required this.onSet,
+    super.key,
+  });
 
   final double value;
+
+  /// What Presentor plays it at by itself, or null for a voice, which plays
+  /// as recorded.
+  final double? level;
   final ValueChanged<double> onSet;
 
   @override
@@ -858,6 +869,17 @@ class _GainState extends State<_Gain> {
     super.dispose();
   }
 
+  String get _hint => switch (widget.level) {
+    null => "Enter gain in dB",
+    final level => "Automatic: ${level.toStringAsFixed(1)} dB. Enter a change",
+  };
+
+  String _shown(double gain) => switch (widget.level) {
+    null => "${gain.toStringAsFixed(1)} dB",
+    _ when gain == 0 => "Auto",
+    _ => "${gain > 0 ? "+" : ""}${gain.toStringAsFixed(1)} dB",
+  };
+
   void _finish() {
     setState(() {
       _typing = false;
@@ -873,7 +895,10 @@ class _GainState extends State<_Gain> {
       children: [
         SizedBox(
           width: 59,
-          child: Text("Gain", style: 12.0.chrome(color: ChromeColors.muted)),
+          child: Text(
+            widget.level == null ? "Gain" : "Volume",
+            style: 12.0.chrome(color: ChromeColors.muted),
+          ),
         ),
         Expanded(
           child: SliderTheme(
@@ -937,7 +962,7 @@ class _GainState extends State<_Gain> {
           )
         else
           Tooltip(
-            message: "Enter gain in dB",
+            message: _hint,
             child: InkWell(
               onTap: () => setState(() => _typing = true),
               borderRadius: BorderRadius.circular(6),
@@ -950,7 +975,7 @@ class _GainState extends State<_Gain> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  "${gain.toStringAsFixed(1)} dB",
+                  _shown(gain),
                   style: 13.0.chrome().copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -960,7 +985,9 @@ class _GainState extends State<_Gain> {
           ),
         IconButton(
           visualDensity: VisualDensity.compact,
-          tooltip: "Reset gain to 0 dB",
+          tooltip: widget.level == null
+              ? "Reset gain to 0 dB"
+              : "Back to automatic",
           icon: const Icon(Icons.restart_alt_rounded, size: 17),
           color: const Color(0xFFC4B8FF),
           disabledColor: ChromeColors.line,

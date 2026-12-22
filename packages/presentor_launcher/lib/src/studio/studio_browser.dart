@@ -231,13 +231,18 @@ class _StudioBrowserState extends State<StudioBrowser> {
       player: switch (session.previewFile) {
         null => null,
         final preview => (
-          play: (path, from, length) {
+          play: (path, from, length, sound) {
             if (_studio.recording) {
               throw const FreesoundFailure("Stop recording to listen");
             }
             if (_studio.playing) _studio.togglePlay();
             _studio.stopPreview();
-            return preview(path, from, length);
+            return preview(
+              path,
+              from,
+              length,
+              sound == null ? 0 : _studio.previewLevel(sound),
+            );
           },
           stop: session.audio.stop,
           peaks: session.filePeaks ?? (_, _) async => null,

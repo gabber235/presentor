@@ -10,6 +10,7 @@
 library;
 
 export "src/audio_probe.dart";
+export "src/sound_metering.dart";
 export "src/studio_conflict.dart";
 export "src/studio_file_exception.dart";
 export "src/studio_schema.dart";

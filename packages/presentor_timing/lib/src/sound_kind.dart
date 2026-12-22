@@ -2,13 +2,13 @@ import "package:meta/meta.dart";
 import "package:presentor_timing/src/script_key.dart";
 
 /// How much a [SoundKind] stands out: only its level, in decibels on top of
-/// the evened loudness of the sound picked for it
-/// ([StudioSound.evenedGain]).
+/// what brings the sound picked for it to the loudness of an effect
+/// ([SoundBalance]).
 enum SoundImportance {
   /// In the background, 6 dB under a normal sound, such as a whoosh.
   low(-6),
 
-  /// As loud as every sound of the library is evened to.
+  /// As loud as an effect is by itself.
   normal(0),
 
   /// Up front, 3 dB over a normal sound, such as an impact.

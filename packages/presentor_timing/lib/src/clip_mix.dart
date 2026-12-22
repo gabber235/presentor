@@ -63,7 +63,7 @@ class ClipMix {
   /// Where in its sound it stops.
   Duration get seekEnd => seek + plays;
 
-  /// Its gain, in decibels: its clip's and, for a pick, its level
+  /// Its gain, in decibels: its clip's and its automatic level
   /// ([PlacedClip.gain]).
   double get gain => placed.gain;
 

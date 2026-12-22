@@ -399,7 +399,7 @@ extension StudioLayerDiff on StudioLayer {
               were: RowEdit.cellWas(cell, settings.cells[cell]),
             ),
         for (final id in {...before.keys, ...now.keys})
-          if (before[id] != now[id])
+          if (!RowEdit.same(before[id]?.toRow(), now[id]?.toRow()))
             RowEdit.clip(id, now[id], were: (row: before[id]?.toRow())),
       ],
       brings: {...sounds, ...after.sounds},
