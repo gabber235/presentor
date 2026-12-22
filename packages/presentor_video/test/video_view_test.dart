@@ -88,6 +88,9 @@ class _FakeVideos extends VideoPlayerPlatform {
       _events[playerId]!.add(VideoEvent(eventType: VideoEventType.completed));
 }
 
+/// A platform that has no video player.
+class _NoVideos extends VideoPlayerPlatform {}
+
 final _clip = VideoClip.file("/movies/party.mov", name: "party");
 final _poster = VideoClip.file(
   "/movies/party.mov",
@@ -327,6 +330,44 @@ void main() {
       find.text("party could not play"),
       findsOneWidget,
       reason: "a broken clip should say so in its stand-in",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip ends at once on a platform without a video player", (
+    tester,
+  ) async {
+    VideoPlayerPlatform.instance = _NoVideos();
+    final signals = await tester.showVideo(_clip);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a script should not wait where no video can play, as on Linux",
+    );
+    expect(
+      find.text("party could not play"),
+      findsOneWidget,
+      reason: "the clip should say so in its stand-in",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("the poster stays under a video that has no frame yet", (
+    tester,
+  ) async {
+    await tester.showVideo(_poster);
+    expect(
+      find.text("frame 0"),
+      findsOneWidget,
+      reason: "the video should be open",
+    );
+    expect(
+      find.image(_poster.poster!),
+      findsOneWidget,
+      reason: "an open video can still be blank, so its poster should show",
     );
 
     await tester.pumpWidget(const SizedBox());

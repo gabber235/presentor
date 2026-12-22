@@ -12,7 +12,8 @@ import "package:video_player/video_player.dart";
 /// Live it opens the video, shows its first frame and plays it, with sound,
 /// whenever the script plays the clip; it sets [VideoClip.ended] when the
 /// clip played to its end or cannot play. It needs a [Presentation] around
-/// it. Wherever live content is off ([LiveMode]), such as in a thumbnail,
+/// it. The clip's poster stays under the video, so nothing blank shows until
+/// its first frame is there. Wherever live content is off ([LiveMode]), such as in a thumbnail,
 /// the presenter view, a golden test or `presentor deck shoot`, it shows
 /// the clip's poster or a plain stand-in and opens no video.
 ///
@@ -155,9 +156,10 @@ class _LiveVideoState extends State<_LiveVideo> {
       await controller.setLooping(_clip.loop);
       await controller.setVolume(_volume);
     } on Exception {
-      if (!mounted || controller != _controller) return;
-      setState(() => _failed = true);
-      _report();
+      _fail(controller);
+      return;
+    } on UnimplementedError {
+      _fail(controller);
       return;
     }
     if (!mounted || controller != _controller) return;
@@ -166,6 +168,12 @@ class _LiveVideoState extends State<_LiveVideo> {
     }
     setState(() => _ready = true);
     _follow();
+  }
+
+  void _fail(VideoPlayerController controller) {
+    if (!mounted || controller != _controller) return;
+    setState(() => _failed = true);
+    _report();
   }
 
   @override
@@ -285,12 +293,16 @@ class _LiveVideoState extends State<_LiveVideo> {
           ? const SizedBox.expand()
           : _Still(clip: _clip, fit: widget.fit);
     }
-    return SizedBox.expand(
-      child: FittedBox(
-        fit: widget.fit,
-        clipBehavior: Clip.hardEdge,
-        child: SizedBox.fromSize(size: size, child: VideoPlayer(_controller)),
-      ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_clip.poster != null) _Still(clip: _clip, fit: widget.fit),
+        FittedBox(
+          fit: widget.fit,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox.fromSize(size: size, child: VideoPlayer(_controller)),
+        ),
+      ],
     );
   }
 }
