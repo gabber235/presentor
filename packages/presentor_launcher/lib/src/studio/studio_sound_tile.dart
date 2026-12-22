@@ -117,11 +117,14 @@ class SoundTile extends StatelessWidget {
               mouseCursor: cursor,
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: wave == null && detail == null ? 5 : 7,
+                ),
                 child: Row(
                   children: [
                     if (playKey case final key?) ...[
-                      _PlayButton(
+                      SoundPlayButton(
                         key: key,
                         title: title,
                         playback: playback,
@@ -167,19 +170,32 @@ class SoundTile extends StatelessWidget {
   }
 }
 
-class _PlayButton extends StatelessWidget {
-  const _PlayButton({
+/// The round button that plays or stops the sound called [title].
+class SoundPlayButton extends StatelessWidget {
+  /// Creates the button; it does nothing without [onTap].
+  const SoundPlayButton({
     required this.title,
     required this.playback,
     required this.selected,
     required this.onTap,
+    this.size = 32,
     super.key,
   });
 
+  /// The name of the sound.
   final String title;
+
+  /// Whether it plays.
   final SoundPlayback playback;
+
+  /// Whether it stands on a highlight.
   final bool selected;
+
+  /// Plays or stops the sound.
   final VoidCallback? onTap;
+
+  /// How wide and high it is.
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -199,7 +215,7 @@ class _PlayButton extends StatelessWidget {
           canRequestFocus: false,
           onTap: onTap,
           child: SizedBox.square(
-            dimension: 32,
+            dimension: size,
             child: switch (playback) {
               SoundPlayback.silent => const Icon(
                 Icons.play_arrow_rounded,

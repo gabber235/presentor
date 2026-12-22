@@ -7,6 +7,7 @@ class _SourceEditor extends StatefulWidget {
     required this.onChanged,
     required this.onFocus,
     this.waveHeight = 42,
+    this.named = false,
     super.key,
   });
   final StudioController studio;
@@ -14,6 +15,9 @@ class _SourceEditor extends StatefulWidget {
   final VoidCallback onChanged;
   final VoidCallback onFocus;
   final double waveHeight;
+
+  /// Whether it says which sound it is of, away from the sound's row.
+  final bool named;
   @override
   State<_SourceEditor> createState() => _SourceEditorState();
 }
@@ -123,6 +127,54 @@ class _SourceEditorState extends State<_SourceEditor> {
     _save(draft.start, draft.end);
   }
 
+  static const _heard = 8000;
+
+  Widget _reset() => Tooltip(
+    message: "Clear source marks (Alt I)",
+    child: _IconAction(
+      icon: Icons.restart_alt_rounded,
+      color: _iris,
+      size: 16,
+      onTap: clear,
+    ),
+  );
+
+  Widget _name(bool marked, Duration length) => SizedBox(
+    height: 28,
+    child: Row(
+      children: [
+        SoundPlayButton(
+          key: const ValueKey("browser:editor:play"),
+          title: audioTitle(widget.sound.name),
+          playback: widget.studio.auditioning?.hash == widget.sound.hash
+              ? SoundPlayback.sounding
+              : SoundPlayback.silent,
+          selected: true,
+          size: 28,
+          onTap: () => widget.studio.audition(widget.sound),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Text(
+            audioTitle(widget.sound.name),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: 13.0.chrome(weight: 600),
+          ),
+        ),
+        if (marked) _reset(),
+        const SizedBox(width: 6),
+        Text(
+          length.listLabel,
+          style: 12.0.chrome(
+            weight: marked ? 600 : 450,
+            color: marked ? _iris : _soft,
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final sound = widget.sound;
@@ -137,12 +189,16 @@ class _SourceEditorState extends State<_SourceEditor> {
           padding: const EdgeInsets.all(8),
           child: Column(
             children: [
+              if (widget.named) ...[
+                _name(marked, (b.end - b.start).ms),
+                const SizedBox(height: 8),
+              ],
               LayoutBuilder(
                 builder: (context, size) {
                   final width = size.maxWidth;
                   final left = width * b.start / _length;
                   final right = width * b.end / _length;
-                  final grip = ((right - left) / 2).clamp(1.0, 9.0);
+                  final grip = ((right - left) / 2).clamp(1.0, 10.0);
                   return MouseRegion(
                     cursor: switch (_cursor) {
                       final at?
@@ -229,8 +285,7 @@ class _SourceEditorState extends State<_SourceEditor> {
                                   bottom: 0,
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: const Color(0x25C4B8FF),
-                                      border: Border.all(color: _iris),
+                                      color: const Color(0x30C4B8FF),
                                     ),
                                   ),
                                 ),
@@ -243,7 +298,14 @@ class _SourceEditorState extends State<_SourceEditor> {
                                   bottom: 0,
                                   child: _Grip(start: start, on: marked),
                                 ),
-                              if (_cursor case final cursor?)
+                              if (widget.studio.auditioning?.hash == sound.hash)
+                                _Playhead(
+                                  key: ValueKey((b.start, b.end)),
+                                  from: b.start / _length,
+                                  to: min(b.start + _heard, b.end) / _length,
+                                  plays: min(b.end - b.start, _heard).ms,
+                                )
+                              else if (_cursor case final cursor?)
                                 Positioned(
                                   left: cursor * width / _length,
                                   top: 0,
@@ -310,16 +372,8 @@ class _SourceEditorState extends State<_SourceEditor> {
                         ),
                       ),
                     )
-                  else if (widget.waveHeight == 42 && marked)
-                    Tooltip(
-                      message: "Clear source marks (Alt I)",
-                      child: _IconAction(
-                        icon: Icons.restart_alt_rounded,
-                        color: _iris,
-                        size: 16,
-                        onTap: clear,
-                      ),
-                    ),
+                  else if (widget.waveHeight == 42 && marked && !widget.named)
+                    _reset(),
                 ],
               ),
             ],
@@ -328,6 +382,34 @@ class _SourceEditorState extends State<_SourceEditor> {
       ),
     );
   }
+}
+
+/// The line that crosses the waveform from [from] to [to] while it plays.
+class _Playhead extends StatelessWidget {
+  const _Playhead({
+    required this.from,
+    required this.to,
+    required this.plays,
+    super.key,
+  });
+
+  final double from;
+  final double to;
+  final Duration plays;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: from, end: to),
+    duration: plays,
+    builder: (context, at, _) => Align(
+      alignment: Alignment(at * 2 - 1, 0),
+      child: const SizedBox(
+        width: 2,
+        height: double.infinity,
+        child: ColoredBox(color: ChromeColors.text),
+      ),
+    ),
+  );
 }
 
 class _Grip extends StatelessWidget {

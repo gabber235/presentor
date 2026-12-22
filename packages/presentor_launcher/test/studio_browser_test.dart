@@ -499,6 +499,34 @@ void main() {
     );
   });
 
+  testWidgets("the dock names the chosen sound and plays it", (tester) async {
+    await open(tester);
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pump();
+    final sound = talk.whooshes.first;
+    await tester.tap(_row(sound));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(audioTitle(sound.name)),
+      findsNWidgets(2),
+      reason: "the dock should name the sound its row names",
+    );
+    await tester.tap(_key("browser:editor:play"));
+    await tester.pump();
+    expect(
+      studio.auditioning,
+      sound,
+      reason: "the dock's button should play the chosen sound",
+    );
+    await tester.tap(_key("browser:editor:play"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.auditioning,
+      isNull,
+      reason: "the dock's button should stop the sound again",
+    );
+  });
+
   testWidgets("a handle at the end of an unmarked source trims it", (
     tester,
   ) async {
@@ -760,7 +788,7 @@ void main() {
       reason: "a search from the talk tab should find a library sound",
     );
     expect(
-      find.text("Library: whoosh"),
+      find.text("Library: Whoosh"),
       findsOneWidget,
       reason: "a found group should say which source it is of",
     );

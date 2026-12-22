@@ -88,6 +88,26 @@ class FreesoundHit {
   String get source => "https://freesound.org/s/$id/";
 }
 
+/// How long the results of a search may be.
+enum FreesoundLength {
+  /// Any length.
+  any("Any length", null),
+
+  /// A hit, such as a click.
+  hit("Up to 2s", 2),
+
+  /// An effect, such as a whoosh.
+  effect("Up to 10s", 10);
+
+  const FreesoundLength(this.label, this.seconds);
+
+  /// What the panel calls it.
+  final String label;
+
+  /// The most seconds a result lasts, or null for no limit.
+  final int? seconds;
+}
+
 /// The search of Freesound for CC0 sounds and the download of a preview,
 /// over [transport]. It asks nothing until [search] or [fetch] is called,
 /// sends the API key to `freesound.org/apiv2` only, and trusts no text or
@@ -174,33 +194,40 @@ class Freesound {
     }
   }
 
-  /// The CC0 sounds that match [query], best first.
+  /// The CC0 sounds that match [query] and are no longer than [length], best
+  /// first.
   ///
   /// Throws a [FreesoundFailure] without an API key or when the search
   /// fails.
-  Future<List<FreesoundHit>> search(String query, {String? savedKey}) =>
-      _guarded(() async {
-        final key = savedKey ?? transport.apiKey;
-        if (key == null) {
-          throw const FreesoundFailure("No Freesound API key is set");
-        }
-        final words = query.trim();
-        final body = await transport.get(
-          Uri.https("freesound.org", "/apiv2/search/", {
-            "query": words.length > 100 ? words.substring(0, 100) : words,
-            "filter": 'license:"Creative Commons 0"',
-            "fields": "id,name,username,license,duration,previews",
-            "page_size": "20",
-          }),
-          maxBytes: searchBytes,
-          headers: {"Authorization": "Token $key"},
-        );
-        final answer = jsonDecode(utf8.decode(body));
-        if (answer is! Map || answer["results"] is! List) {
-          throw const FormatException("no results");
-        }
-        return [for (final result in answer["results"] as List) ?_hit(result)];
-      });
+  Future<List<FreesoundHit>> search(
+    String query, {
+    String? savedKey,
+    FreesoundLength length = FreesoundLength.any,
+  }) => _guarded(() async {
+    final key = savedKey ?? transport.apiKey;
+    if (key == null) {
+      throw const FreesoundFailure("No Freesound API key is set");
+    }
+    final words = query.trim();
+    final body = await transport.get(
+      Uri.https("freesound.org", "/apiv2/search/", {
+        "query": words.length > 100 ? words.substring(0, 100) : words,
+        "filter": [
+          'license:"Creative Commons 0"',
+          if (length.seconds case final most?) "duration:[0 TO $most]",
+        ].join(" "),
+        "fields": "id,name,username,license,duration,previews",
+        "page_size": "20",
+      }),
+      maxBytes: searchBytes,
+      headers: {"Authorization": "Token $key"},
+    );
+    final answer = jsonDecode(utf8.decode(body));
+    if (answer is! Map || answer["results"] is! List) {
+      throw const FormatException("no results");
+    }
+    return [for (final result in answer["results"] as List) ?_hit(result)];
+  });
 
   /// Downloads the preview of [hit] to a temporary file and gives its
   /// path, for the caller to discard.
@@ -278,6 +305,7 @@ class FreesoundFinder extends ChangeNotifier {
   String? _keyProblem;
 
   String? _words;
+  FreesoundLength _length = FreesoundLength.any;
   List<FreesoundHit> _hits = const [];
   String? _problem;
   bool _searching = false;
@@ -315,6 +343,9 @@ class FreesoundFinder extends ChangeNotifier {
 
   /// The words of the last search, or null before the first.
   String? get words => _words;
+
+  /// How long a result may be.
+  FreesoundLength get length => _length;
 
   /// What the last search found, best first.
   List<FreesoundHit> get hits => _hits;
@@ -423,11 +454,18 @@ class FreesoundFinder extends ChangeNotifier {
     });
     await silence();
     try {
-      _hits = await freesound.search(words, savedKey: _saved);
+      _hits = await freesound.search(words, savedKey: _saved, length: _length);
     } on FreesoundFailure catch (failure) {
       _problem = failure.message;
     }
     _changed(() => _searching = false);
+  }
+
+  /// Keeps the results to [length], and runs the last search again with it.
+  Future<void> limit(FreesoundLength length) async {
+    if (length == _length || busy) return;
+    _changed(() => _length = length);
+    if (_words case final words?) await search(words);
   }
 
   /// Plays [hit], or stops it when it is the one playing.
