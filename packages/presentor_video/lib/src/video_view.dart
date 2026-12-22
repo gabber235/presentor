@@ -17,8 +17,8 @@ import "package:video_player/video_player.dart";
 /// the clip's poster or a plain stand-in and opens no video.
 ///
 /// A [secret] clip is a [Secret]: while the secrets of a deck with
-/// [Deck.secrets] are hidden, it plays on behind a heavy blur, so the
-/// presenter feels its length without seeing it.
+/// [Deck.secrets] are hidden, it plays on silently behind a heavy blur, so
+/// the presenter feels its length without seeing or hearing it.
 class VideoView extends StatelessWidget {
   /// Shows [clip], fitted by [fit].
   const VideoView(
@@ -28,7 +28,8 @@ class VideoView extends StatelessWidget {
     super.key,
   });
 
-  /// Whether the clip is blurred while secrets are hidden ([Secret.blurred]).
+  /// Whether the clip is blurred ([Secret.blurred]) and silent while secrets
+  /// are hidden.
   final bool secret;
 
   /// The clip to show.
@@ -40,7 +41,11 @@ class VideoView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final video = LiveMode.of(context)
-        ? _LiveVideo(clip: clip, fit: fit)
+        ? _LiveVideo(
+            clip: clip,
+            fit: fit,
+            muted: secret && SecretMode.hiddenOf(context),
+          )
         : _Still(clip: clip, fit: fit);
     if (!secret) return video;
     return Secret.blurred(child: video);
@@ -83,10 +88,15 @@ class _Still extends StatelessWidget {
 }
 
 class _LiveVideo extends StatefulWidget {
-  const _LiveVideo({required this.clip, required this.fit});
+  const _LiveVideo({
+    required this.clip,
+    required this.fit,
+    required this.muted,
+  });
 
   final VideoClip clip;
   final BoxFit fit;
+  final bool muted;
 
   @override
   State<_LiveVideo> createState() => _LiveVideoState();
@@ -117,6 +127,8 @@ class _LiveVideoState extends State<_LiveVideo> {
 
   VideoClip get _clip => widget.clip;
 
+  double get _volume => widget.muted ? 0 : _clip.volume;
+
   @override
   void initState() {
     super.initState();
@@ -141,7 +153,7 @@ class _LiveVideoState extends State<_LiveVideo> {
     try {
       await controller.initialize();
       await controller.setLooping(_clip.loop);
-      await controller.setVolume(_clip.volume);
+      await controller.setVolume(_volume);
     } on Exception {
       if (!mounted || controller != _controller) return;
       setState(() => _failed = true);
@@ -149,6 +161,9 @@ class _LiveVideoState extends State<_LiveVideo> {
       return;
     }
     if (!mounted || controller != _controller) return;
+    if (controller.value.volume != _volume) {
+      unawaited(controller.setVolume(_volume));
+    }
     setState(() => _ready = true);
     _follow();
   }
@@ -169,7 +184,12 @@ class _LiveVideoState extends State<_LiveVideo> {
   @override
   void didUpdateWidget(_LiveVideo oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (identical(oldWidget.clip, _clip)) return;
+    if (identical(oldWidget.clip, _clip)) {
+      if (oldWidget.muted != widget.muted && _ready) {
+        unawaited(_controller.setVolume(_volume));
+      }
+      return;
+    }
     _controller
       ..removeListener(_onVideo)
       ..dispose();
