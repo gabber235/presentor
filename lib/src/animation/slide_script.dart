@@ -29,12 +29,13 @@ class ScriptNote {
 @immutable
 class ScriptBeat {
   /// Creates the record of the beat [key], which started [start] into its
-  /// stage and lasted [length], with [marks] at their times in it, hitting
+  /// stage, after a [wait], and lasted [length], with [marks] at their times in it, hitting
   /// the sound kinds of [sounds].
   const ScriptBeat({
     required this.key,
     required this.start,
     required this.length,
+    this.wait = Duration.zero,
     this.marks = const {},
     this.sounds = const {},
   });
@@ -48,6 +49,10 @@ class ScriptBeat {
 
   /// How long the beat lasted: its length in code, or in the [Overrides].
   final Duration length;
+
+  /// How long the beat waited before its [start], as the [Overrides] say
+  /// ([StudioSetting.wait]).
+  final Duration wait;
 
   /// When each mark of the beat lies, from the beat's start, by the mark's
   /// key, such as `Launch/liftoff/climb@arrive`.
@@ -78,6 +83,7 @@ class ScriptBeat {
       other.key == key &&
       other.start == start &&
       other.length == length &&
+      other.wait == wait &&
       mapEquals(other.sounds, sounds) &&
       mapEquals(other.marks, marks);
 
@@ -86,6 +92,7 @@ class ScriptBeat {
     key,
     start,
     length,
+    wait,
     Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
   );

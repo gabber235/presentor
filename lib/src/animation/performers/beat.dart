@@ -40,6 +40,10 @@ extension BeatExtension on AnimationRef {
 /// ref without a scope has no key: it plays the times of its code and is
 /// not listed in [ScriptStep.beats].
 ///
+/// A [Overrides] can also have the beat wait before it starts
+/// ([StudioSetting.wait]): the stage goes on as it was for that long, and
+/// the beat, its cues and all that comes after it follow later.
+///
 /// [marks] name moments of the beat as a share of its length in code,
 /// such as `{"arrive": 0.42}`; their keys are the beat's key, `@` and the
 /// mark's name. When a [Overrides] moves a mark to another time, the beat
@@ -176,8 +180,8 @@ class BeatPerformerFactory extends PerformerFactory {
   Iterator<Performer> get iterator => _BeatSteps(_ref, _beat, _key);
 }
 
-/// Starts the body of a beat as a thread of its own, then waits for the
-/// beat's length.
+/// Sits out the wait before a beat, starts its body as a thread of its own,
+/// then waits for the beat's length.
 class _BeatSteps implements TimedPerformer {
   _BeatSteps(this.ref, this.beat, this.key);
 
@@ -192,11 +196,36 @@ class _BeatSteps implements TimedPerformer {
   ({Performer body, Duration length})? _begun;
   WaitPerformer? _wait;
 
+  /// The wait before the beat, or null for a beat that starts at once.
+  late final WaitPerformer? _lead = switch (_waits) {
+    Duration.zero => null,
+    final waits => WaitPerformer(
+      animatorTime: _time,
+      duration: waits,
+    )..startAt(_start!),
+  };
+
+  late final Duration _waits = _waitOf();
+
+  Duration _waitOf() {
+    final wait =
+        ref.signals.overrides.valueOf<Duration>(StudioSetting.wait, key) ??
+        Duration.zero;
+    if (!wait.isNegative) return wait;
+    throw ArgumentError.value(
+      wait,
+      key,
+      "A beat cannot wait less than nothing",
+    );
+  }
+
   AnimatorTime get _time => ref.animator.animatorTime;
 
   @override
-  Performer get current =>
-      _wait == null ? _begun!.body : const EmptyPerformer();
+  Performer get current => switch (_begun) {
+    (:final body, length: _) when _wait == null => body,
+    _ => const EmptyPerformer(),
+  };
 
   @override
   Duration? get finishedAt => _wait?.finishedAt;
@@ -214,7 +243,9 @@ class _BeatSteps implements TimedPerformer {
       return wait.moveNext();
     }
 
-    final start = _start ??= _time.nextStart;
+    final asked = _start ??= _time.nextStart;
+    if (_lead?.moveNext() ?? false) return true;
+    final start = _start = asked + _waits;
     _begun = _begin();
     // Starting the body takes no time: the wait starts in the same tick.
     _time.endedAt(start);
@@ -258,6 +289,7 @@ class _BeatSteps implements TimedPerformer {
     ref.animator.beginBeat(
       key,
       length: length,
+      wait: _waits,
       marks: marks,
       sounds: {for (final sound in beat.sounds) sound.keyIn(key): sound.kind},
     );

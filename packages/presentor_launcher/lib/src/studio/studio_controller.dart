@@ -1101,6 +1101,21 @@ class StudioController extends ChangeNotifier {
     _length(length),
   );
 
+  /// Sets how long the beat of [key] waits before it starts, in every round
+  /// of its loop.
+  void setWait(String key, Duration wait) =>
+      _cell(StudioSetting.wait.on(ScriptKey.withoutRounds(key)), _wait(wait));
+
+  /// The wait to write: none at all for a beat that starts as its code says.
+  Duration? _wait(Duration wait) =>
+      wait <= Duration.zero ? null : _rounded(wait);
+
+  /// The same wait for a drag preview and a saved edit.
+  RowEdit waitEdit(String key, Duration wait) => RowEdit.cell(
+    StudioSetting.wait.on(ScriptKey.withoutRounds(key)),
+    _wait(wait),
+  );
+
   /// Puts back the value the code gives for [cell].
   void unset(StudioCell cell) => _cell(cell, null);
 

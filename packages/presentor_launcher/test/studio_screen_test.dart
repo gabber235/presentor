@@ -284,6 +284,8 @@ StudioSound _sound(String name, Duration length) => StudioSound(
 /// tick on the drift, owned as the launcher owns it ([StudioFiles]) on
 /// this isolate and followed by hand: [follow] reads the file again, as
 /// the owner does every frame after another process wrote it.
+const _halfSecond = Offset(40, 0);
+
 class _Talk {
   _Talk({bool library = false})
     : folder = Directory.systemTemp.createTempSync("studio_ui").path {
@@ -2766,6 +2768,107 @@ void main() {
       );
     },
   );
+
+  testWidgets("a plain drag onto the stages or beats links a sound", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    Finder tick() => find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith("clip:tick:"),
+    );
+    final before = studio.timeline.clips
+        .firstWhere((p) => p.clip.id == "tick")
+        .start;
+    for (final (block, key) in [
+      ("stage:Launch/orbit", "Launch/orbit"),
+      ("beat:Launch/intro/rise", "Launch/intro/rise"),
+    ]) {
+      final target = tester.getRect(find.byKey(ValueKey(block)));
+      final gesture = await tester.startGesture(
+        tester.getCenter(tick()),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(0, -20));
+      await gesture.moveTo(target.centerLeft + const Offset(4, 0));
+      await tester.pump();
+      expect(
+        find.textContaining("Link to "),
+        findsOneWidget,
+        reason: "the drag should say what it will link to at $block",
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        studio.selectedClip?.key,
+        key,
+        reason: "letting go on $block should have the sound follow it",
+      );
+      expect(
+        studio.placement?.start,
+        before,
+        reason: "linking should keep when the sound is heard",
+      );
+    }
+  });
+
+  testWidgets("dragging a beat makes it wait and the inspector undoes it", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    const rise = "Launch/intro/rise";
+    Duration? wait() =>
+        talk.read().settings.valueOf<Duration>(StudioSetting.wait, rise);
+    TimelineBeat beat() => studio.timeline.stages
+        .expand((stage) => stage.beats)
+        .firstWhere((beat) => beat.key == rise);
+    final before = beat();
+    final next = studio.timeline.stageOf(0, 1)!.start;
+
+    await tester.drag(find.byKey(const ValueKey("beat:$rise")), _halfSecond);
+    await tester.pumpAndSettle();
+    expect(
+      (wait()! - 500.ms).inMilliseconds.abs(),
+      lessThan(17),
+      reason: "40 px at 80 px a second should be half a second of wait",
+    );
+    expect(
+      (beat().start, beat().length),
+      (before.start + wait()!, before.length),
+      reason: "the beat should start later and last as long as it did",
+    );
+    expect(
+      find.byKey(const ValueKey("wait:$rise")),
+      findsOneWidget,
+      reason: "the timeline should show the wait",
+    );
+    expect(
+      studio.timeline.stageOf(0, 1)!.start,
+      greaterThanOrEqualTo(next),
+      reason: "the next stage should never come sooner for a wait",
+    );
+
+    await tester.drag(
+      find.byKey(const ValueKey("beat:$rise")),
+      -_halfSecond * 4,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      (wait(), beat()),
+      (null, before),
+      reason: "dragging back past the start should leave the code's timing",
+    );
+
+    studio.setWait(rise, 300.ms);
+    await tester.pumpAndSettle();
+    expect(wait(), 300.ms, reason: "a wait set by value should be written");
+    expect(
+      find.byKey(const ValueKey("inspector_wait")),
+      findsOneWidget,
+      reason: "the inspector of the beat should show its wait",
+    );
+  });
 
   testWidgets("snap catches the playhead and N releases it without rebinding", (
     tester,

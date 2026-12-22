@@ -347,7 +347,7 @@ class Animator {
   );
 
   /// Records that the beat [key] starts now, in the stage being played,
-  /// lasting [length], with its [marks] at their times in it, by key, and
+  /// after it waited for [wait], lasting [length], with its [marks] at their times in it, by key, and
   /// the sound kinds it hits by the key of the cue each plays at; and cues
   /// its start, its marks and its end.
   ///
@@ -355,6 +355,7 @@ class Animator {
   void beginBeat(
     String key, {
     required Duration length,
+    Duration wait = Duration.zero,
     Map<String, Duration> marks = const {},
     Map<String, SoundKind> sounds = const {},
   }) {
@@ -367,6 +368,7 @@ class Animator {
       key: key,
       start: start,
       length: length,
+      wait: wait,
       marks: marks,
       sounds: sounds,
     );
@@ -535,6 +537,7 @@ class Animator {
             key: beat.key,
             start: start + beat.start,
             length: beat.length,
+            wait: beat.wait,
             marks: beat.marks,
           ),
       ],

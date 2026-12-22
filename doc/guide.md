@@ -415,7 +415,8 @@ The steps of a play list the keys it reached with their times:
 `ScriptStep.key`, `start` (from the start of the slide's animation),
 `duration` (when it comes to rest), `length` and `end` (when the next press
 comes as the slide plays by itself), `hold`, and `beats`, each a
-`ScriptBeat` with its `key`, `start` in the stage, `length` and `marks`.
+`ScriptBeat` with its `key`, `start` in the stage, `length`, `wait` and
+`marks`.
 The last step also has the slide's `exit`, a `ScriptExit` with its `start`
 (the press on the last stage), `duration`, `notes`, `beats` and `moves`.
 Every time of the exit is on the clock of the last stage, from the press
@@ -440,7 +441,7 @@ Deck(title: "Launch", overrides: overrides, slides: [...]);
 ```
 
 `knob` sets a `Knob` by its name in place of its fallback, `length` how long
-a beat lasts, `at` when a mark lies within its beat, and `hold` how long a
+a beat lasts, `wait` how long it waits before it starts, `at` when a mark lies within its beat, and `hold` how long a
 stage stays up, from its press to the next, when the deck plays by itself;
 a stage whose motion takes longer stays up until it rests. A cell that is
 missing keeps the value of its code. `ref.plan` stays a rehearsal budget;
@@ -485,7 +486,7 @@ a plain SQLite file, committed to git, with one table of settings, a row
 `(key, setting) -> value` each: the cells of the deck's studio layer. The
 key names a stage, a beat or a mark; the setting says what is set: `hold`
 for a stage (how long it stays up when the deck plays by itself), `length`
-for a beat, `at` for a mark (its time within its beat). The package
+for a beat, `wait` for the time before a beat starts, `at` for a mark (its time within its beat). The package
 `presentor_studio` reads and writes it (`StudioStore`); `ScriptKey`,
 `StudioSetting` and `Overrides` come from the pure Dart package
 `presentor_timing`, which `presentor` exports.
@@ -506,7 +507,7 @@ presentor studio check starlink           # settings no play reaches and merge
 ```
 
 `set` takes a key, then one or more `setting=value` for it, then the next
-key: `hold` for a stage key, `length` for a beat key, `at` for a key ending
+key: `hold` for a stage key, `length` and `wait` for a beat key, `at` for a key ending
 in `@mark`, such as `Launch/liftoff/climb length=1.4s` or
 `Launch/liftoff/climb@arrive at=500ms`. A key without the `#round` of its
 loops, such as `Launch/fall/bounce/drop` for `Launch/fall/bounce#2/drop`,
@@ -514,7 +515,7 @@ sets every round. An unknown key is refused with the nearest keys of the
 talk, a setting its kind does not take with the settings it does, and then
 nothing of the call is written. `unset` takes a key, for every setting of
 it, or `key:setting` for one. `show --json` gives the same timeline as JSON,
-with `holdFrom`, `lengthFrom` and `atFrom` per stage, beat and mark, and
+with `holdFrom`, `lengthFrom`, `waitFrom` and `atFrom` per stage, beat and mark, and
 the settings no play reaches under `unreached`, by setting.
 
 The open launcher (`presentor run`) reads each talk's `studio.db` itself,
@@ -984,9 +985,15 @@ in place and the other tracks keep their timing.
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
 
-Hold Shift and drag a clip onto a stage start, beat boundary, mark or
-another audio clip to change what it follows. A chain of clips moves
-together. Placement in the inspector offers the same choices and Fixed
+Drag a beat to the right to have it wait before it starts, without a
+stage of its own: a thin line shows the wait, and the beats after it, the
+clips that follow them and the end of the stage move along. Drag it back
+to have it start as its code says. A stage held longer than its motion
+keeps its length while the wait fits.
+
+Drag a clip up onto a stage, a beat or a mark to link it, so it follows
+that moment from then on. Hold Shift to link it to another audio clip. A
+chain of clips moves together. Placement in the inspector offers the same choices and Fixed
 time. Search longer lists by name or time. Changing the attachment keeps
 the current start time. Reset offset aligns the clip with its attachment.
 A horizontal drag changes only the offset. The magnet catches nearby cue times, clip edges and
@@ -1030,15 +1037,15 @@ round the selection to output frames. A short selection always gets at
 least one frame. A full export keeps the last partial frame. Voice includes
 stage takes and continuous narration, and Sounds includes automatic picks.
 
-Dragging a stage edge, beat edge or clip previews the timing of the
+Dragging a stage edge, beat, beat edge or clip previews the timing of the
 whole talk. Release to save it as one undoable change. Cancelling the
 gesture discards the preview.
 
 Every committed edit writes `studio.db` at once, as the `presentor studio` commands
 do, so `presentor studio show` sees it and the open launcher plays it:
 dragging the end of a stage sets its `hold`, the end of a beat its
-`length` (for every round of a loop), and a clip its `offset`; the
-inspector sets a hold or a length by value or gives it back to the code,
+`length` (for every round of a loop), the beat itself its `wait`, and a
+clip its `offset`; the inspector sets a hold, a length or a wait by value or gives it back to the code,
 and a clip's offset, volume, fades and cut (`in` and `out`). Each edit is one
 change written in one transaction (`StudioStore.update`, the one way
 anything writes the file: every `presentor studio` command writes through

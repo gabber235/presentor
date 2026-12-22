@@ -1,10 +1,11 @@
 import "dart:math";
 
+import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 
 /// What [steps], the stages of a chapter played with [before], come to with
 /// [after], worked out from their times alone: stages held or beats that
-/// last longer or shorter push back what comes after them.
+/// last or wait longer or shorter push back what comes after them.
 ///
 /// It costs no play, so it can follow a drag. A changed hold comes out as a
 /// play does. A changed beat is taken to move what starts where it ended;
@@ -26,8 +27,8 @@ List<ScriptStep> forecastSteps(
   return forecast;
 }
 
-/// A beat that lasts [by] longer than it did, when it ended at [ended], and
-/// whether something waited for that end.
+/// A beat that ends [by] later than it did for its own wait and length, when
+/// it ended at [ended], and whether something waited for that end.
 typedef _Stretch = ({Duration ended, Duration by, bool awaited});
 
 ScriptStep _forecast(
@@ -41,14 +42,17 @@ ScriptStep _forecast(
   final own = step.beats.sublist(0, step.beats.length - exitBeats);
   final stretches = <_Stretch>[
     for (final beat in own)
-      if (_lengthOf(beat, before, after) - beat.length case final by
-          when by != Duration.zero)
+      if (_lengthOf(beat, before, after) -
+              beat.length +
+              _waitOf(beat, before, after) -
+              beat.wait
+          case final by when by != Duration.zero)
         (
           ended: beat.end,
           by: by,
           awaited:
               _meet(beat.end, step.duration) ||
-              own.any((other) => _meet(beat.end, other.start)),
+              own.any((other) => _meet(beat.end, other.start - other.wait)),
         ),
   ];
   Duration movedBy(Duration time) => stretches
@@ -57,13 +61,14 @@ ScriptStep _forecast(
 
   final beats = [
     for (final beat in own)
-      _retimed(beat, before, after, start: beat.start + movedBy(beat.start)),
+      _retimed(beat, before, after, by: movedBy(beat.start - beat.wait)),
   ];
   var rest = step.restFrames;
-  if (stretches.isNotEmpty) {
+  if (!listEquals(beats, own)) {
     rest = max(0, rest + Animator.frameOf(movedBy(step.duration)));
     for (final (index, beat) in beats.indexed) {
-      if (beat.length == own[index].length) continue;
+      final was = own[index];
+      if (beat.length == was.length && beat.wait == was.wait) continue;
       rest = max(rest, Animator.frameOf(beat.end));
     }
   }
@@ -88,7 +93,7 @@ ScriptStep _forecast(
           ],
           beats: [
             for (final beat in exit.beats)
-              _retimed(beat, before, after, start: beat.start + later),
+              _retimed(beat, before, after, by: later),
           ],
           moves: exit.moves,
         );
@@ -121,13 +126,21 @@ Duration _lengthOf(ScriptBeat beat, Overrides before, Overrides after) {
   return now == was ? beat.length : now ?? beat.length;
 }
 
+Duration _waitOf(ScriptBeat beat, Overrides before, Overrides after) {
+  final was = before.valueOf<Duration>(StudioSetting.wait, beat.key);
+  final now = after.valueOf<Duration>(StudioSetting.wait, beat.key);
+  return now == was ? beat.wait : now ?? Duration.zero;
+}
+
+/// [beat] with its times of [after], where what comes before it moved it [by].
 ScriptBeat _retimed(
   ScriptBeat beat,
   Overrides before,
   Overrides after, {
-  required Duration start,
+  required Duration by,
 }) {
   final length = _lengthOf(beat, before, after);
+  final wait = _waitOf(beat, before, after);
   Duration markAt(String mark, Duration at) =>
       after.valueOf<Duration>(StudioSetting.at, mark) ??
       (length == beat.length || beat.length == Duration.zero
@@ -135,8 +148,9 @@ ScriptBeat _retimed(
           : at * (length.inMicroseconds / beat.length.inMicroseconds));
   return ScriptBeat(
     key: beat.key,
-    start: start,
+    start: beat.start + by + wait - beat.wait,
     length: length,
+    wait: wait,
     marks: {
       for (final MapEntry(key: mark, value: at) in beat.marks.entries)
         mark: markAt(mark, at),
