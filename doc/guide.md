@@ -1707,7 +1707,7 @@ so a waiting presentation draws nothing. A few more highlights:
   erases then types, `overwrite` writes each changed letter over in place)
 - `RisingText("Merry Christmas", shown: ref.watch(wish))`: a text whose words
   rise from behind their line one by one as `shown` runs from 0 to 1, and
-  leave upwards as it runs on to 2
+  leave upwards as it runs on to 2; `stagger: 0` moves them as one line
 - `RollingNumber(ref.watch(year), style: context.slide.numbers)`: a whole
   number whose digits roll like the counter of an old car, for a year or a
   score that runs to its end
