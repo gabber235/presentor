@@ -2,6 +2,7 @@ import "dart:math" as math;
 import "dart:ui" as ui;
 
 import "package:flutter/rendering.dart";
+import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
@@ -125,7 +126,7 @@ class Secret extends StatelessWidget {
     final hidden = SecretMode.hiddenOf(context);
     final content = switch (look) {
       SecretLook.block => Opacity(opacity: hidden ? 0 : 1, child: child),
-      SecretLook.blur => _Blurred(blurred: hidden, child: child),
+      SecretLook.blur => _Blur(enabled: hidden, child: child),
     };
     return Semantics(
       label: hidden ? "Hidden" : null,
@@ -149,23 +150,13 @@ class Secret extends StatelessWidget {
   }
 }
 
-class _Blurred extends StatelessWidget {
-  const _Blurred({required this.blurred, required this.child});
-
-  final bool blurred;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRect(
-      clipBehavior: blurred ? Clip.hardEdge : Clip.none,
-      child: _Blur(enabled: blurred, child: child),
-    );
-  }
-}
-
 /// Blurs its child by a share of its own size, so a small face and a large
 /// photo both lose every detail.
+///
+/// The child is drawn into a tiny picture, blurred there and stretched back
+/// over its place. The blur therefore never depends on where the picture is
+/// on the screen: one that moves, turns or fades keeps exactly the same
+/// colours in every frame.
 class _Blur extends SingleChildRenderObjectWidget {
   const _Blur({required this.enabled, super.child});
 
@@ -183,6 +174,9 @@ class _Blur extends SingleChildRenderObjectWidget {
 class _RenderBlur extends RenderProxyBox {
   _RenderBlur(this._enabled);
 
+  static const _shortSide = 32.0;
+  static const _sigma = _shortSide / 5;
+
   bool get enabled => _enabled;
   bool _enabled;
   set enabled(bool value) {
@@ -194,29 +188,101 @@ class _RenderBlur extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => child != null && _enabled;
+  bool get isRepaintBoundary => child != null && _enabled;
+
+  int? _nextFrame;
 
   @override
-  bool get isRepaintBoundary => alwaysNeedsCompositing;
-
-  @override
-  void performLayout() {
-    final before = hasSize ? size : null;
-    super.performLayout();
-    if (size != before && isRepaintBoundary) markNeedsCompositedLayerUpdate();
+  void detach() {
+    _stopFollowing();
+    super.detach();
   }
 
   @override
-  OffsetLayer updateCompositedLayer({
-    required covariant ImageFilterLayer? oldLayer,
-  }) {
-    final sigma = math.max(size.shortestSide / 10, 6.0);
-    return (oldLayer ?? ImageFilterLayer())
-      ..imageFilter = ui.ImageFilter.blur(
-        sigmaX: sigma,
-        sigmaY: sigma,
-        tileMode: TileMode.clamp,
+  void paint(PaintingContext context, Offset offset) {
+    _stopFollowing();
+    if (!_enabled) return super.paint(context, offset);
+    if (child == null || size.isEmpty) return;
+    final layer = OffsetLayer();
+    _paintChildInto(layer);
+    if (!layer.supportsRasterization()) {
+      layer.dispose();
+      context.canvas.drawRect(
+        offset & size,
+        Paint()..color = const Color(0xFF808080),
       );
+      return;
+    }
+    final scale = _shortSide / size.shortestSide;
+    final small = layer.toImageSync(Offset.zero & size, pixelRatio: scale);
+    if (_showsVideo(layer)) _followVideo();
+    layer.dispose();
+    final blurred = _blur(small);
+    small.dispose();
+    context.canvas.drawImageRect(
+      blurred,
+      Offset.zero & Size(blurred.width * 1.0, blurred.height * 1.0),
+      offset & size,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    blurred.dispose();
+  }
+
+  void _paintChildInto(OffsetLayer layer) {
+    final context = PaintingContext(layer, Offset.zero & size);
+    super.paint(context, Offset.zero);
+    // ignore: invalid_use_of_protected_member
+    context.stopRecordingIfNeeded();
+  }
+
+  /// Blurs [picture], mirrored past its edges so they keep their colour.
+  ui.Image _blur(ui.Image picture) {
+    final area = Offset.zero & Size(picture.width * 1.0, picture.height * 1.0);
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawRect(
+      area.inflate(_sigma * 4),
+      Paint()
+        ..shader = ui.ImageShader(
+          picture,
+          TileMode.mirror,
+          TileMode.mirror,
+          Matrix4.identity().storage,
+          filterQuality: FilterQuality.low,
+        )
+        ..imageFilter = ui.ImageFilter.blur(sigmaX: _sigma, sigmaY: _sigma),
+    );
+    final recording = recorder.endRecording();
+    final blurred = recording.toImageSync(picture.width, picture.height);
+    recording.dispose();
+    return blurred;
+  }
+
+  /// A video draws new frames without a repaint, so its blur is drawn again
+  /// on every frame.
+  void _followVideo() {
+    _nextFrame = SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _nextFrame = null;
+      if (attached) markNeedsPaint();
+    });
+  }
+
+  void _stopFollowing() {
+    final next = _nextFrame;
+    if (next == null) return;
+    SchedulerBinding.instance.cancelFrameCallbackWithId(next);
+    _nextFrame = null;
+  }
+
+  static bool _showsVideo(ContainerLayer layer) {
+    for (
+      var child = layer.firstChild;
+      child != null;
+      child = child.nextSibling
+    ) {
+      if (child is TextureLayer) return true;
+      if (child is ContainerLayer && _showsVideo(child)) return true;
+    }
+    return false;
   }
 }
 
