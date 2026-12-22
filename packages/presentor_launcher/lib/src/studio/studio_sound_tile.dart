@@ -1,5 +1,8 @@
+import "dart:math";
+
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
 
 const _raised = Color(0xFF2A2E38);
 const _soft = Color(0xFFA3ABBC);
@@ -23,7 +26,10 @@ enum SoundPlayback {
 /// what else is worth knowing ([detail]), its [length], and [trailing], such
 /// as a button that saves it. Its height stays the same while it plays and
 /// while it is chosen, so that the rows below it stay under the mouse.
-class SoundTile extends StatelessWidget {
+///
+/// With [insert] a button to place the sound takes the spot of its length
+/// while the mouse is over the row.
+class SoundTile extends StatefulWidget {
   /// Creates the row of a sound.
   const SoundTile({
     required this.title,
@@ -39,6 +45,7 @@ class SoundTile extends StatelessWidget {
     this.cursor = SystemMouseCursors.click,
     this.trailing,
     this.wave,
+    this.insert,
     super.key,
   });
 
@@ -82,6 +89,12 @@ class SoundTile extends StatelessWidget {
   /// it plays.
   final Widget? wave;
 
+  /// The button that places the sound, or null while it cannot be placed.
+  final SoundInsert? insert;
+
+  @override
+  State<SoundTile> createState() => _SoundTileState();
+
   Widget? get _second => switch ((_detail, wave)) {
     (null, final wave) => wave,
     (final detail, null) => detail,
@@ -103,9 +116,50 @@ class SoundTile extends StatelessWidget {
       style: 12.0.chrome(weight: 450, color: _soft),
     ),
   };
+}
+
+class _SoundTileState extends State<SoundTile> {
+  bool _hovered = false;
+
+  Widget _length() {
+    final insert = _hovered ? widget.insert : null;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: SoundInsert.size),
+      child: Stack(
+        alignment: Alignment.centerRight,
+        children: [
+          Opacity(
+            opacity: insert == null ? 1 : 0,
+            child: Text(
+              widget.length,
+              style: 12.0.chrome(weight: 450, color: widget.lengthColor),
+            ),
+          ),
+          ?insert,
+        ],
+      ),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: _tile(),
+  );
+
+  Widget _tile() {
+    final SoundTile(
+      :title,
+      :playback,
+      :playKey,
+      :onPlay,
+      :onTap,
+      :selected,
+      :focused,
+      :cursor,
+      :trailing,
+    ) = widget;
     final radius = BorderRadius.circular(10);
     final active = selected || playback != SoundPlayback.silent;
     return Padding(
@@ -138,7 +192,6 @@ class SoundTile extends StatelessWidget {
                         title: title,
                         playback: playback,
                         selected: selected,
-
                         onTap: onPlay,
                       ),
                       const SizedBox(width: 10),
@@ -148,7 +201,7 @@ class SoundTile extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SoundTitle(title),
-                          if (_second case final second?) ...[
+                          if (widget._second case final second?) ...[
                             const SizedBox(height: 2),
                             SizedBox(height: 16, child: second),
                           ],
@@ -156,10 +209,7 @@ class SoundTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      length,
-                      style: 12.0.chrome(weight: 450, color: lengthColor),
-                    ),
+                    _length(),
                     if (trailing case final trailing?) ...[
                       const SizedBox(width: 6),
                       trailing,
@@ -173,6 +223,39 @@ class SoundTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The button of a [SoundTile] that places its sound at the playhead.
+class SoundInsert extends StatelessWidget {
+  /// Creates the button, which says what it does in [message].
+  const SoundInsert({required this.message, required this.onTap, super.key});
+
+  /// How wide and high it is.
+  static const size = 28.0;
+
+  /// What it does.
+  final String message;
+
+  /// Places the sound.
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: message,
+    child: Material(
+      color: _iris,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        canRequestFocus: false,
+        onTap: onTap,
+        child: const SizedBox.square(
+          dimension: size,
+          child: Icon(Icons.add_rounded, size: 19, color: _ink),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The name of a sound on one line. Where it does not fit, the number at its
@@ -408,15 +491,18 @@ class SoundPlayButton extends StatelessWidget {
 }
 
 /// The waveform of a sound that is heard, filled as it plays: [peaks] in
-/// bars, or a quiet line of dots until they are read. It fills up to [until]
-/// of its width over [plays], from when [sounding].
+/// bars, or a quiet line of dots until they are read. It fills from [from] to
+/// [until] of its width over [plays], once [sounding], and starts again when
+/// [turn] changes.
 class PlayingWave extends StatelessWidget {
   /// Draws [peaks] as they are heard.
   const PlayingWave({
     required this.peaks,
     required this.sounding,
     required this.plays,
+    required this.from,
     required this.until,
+    required this.turn,
     this.height = 16,
     super.key,
   });
@@ -430,16 +516,22 @@ class PlayingWave extends StatelessWidget {
   /// How long of it plays.
   final Duration plays;
 
-  /// The fraction of it that plays.
+  /// The fraction of it at which it starts.
+  final double from;
+
+  /// The fraction of it at which it ends.
   final double until;
+
+  /// Tells one start of it from the next.
+  final int turn;
 
   /// How high it is.
   final double height;
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    key: ValueKey(sounding),
-    tween: Tween(begin: 0, end: sounding ? until : 0),
+    key: ValueKey((turn, sounding)),
+    tween: Tween(begin: from, end: sounding ? until : from),
     duration: sounding ? plays : Duration.zero,
     builder: (context, at, _) => CustomPaint(
       size: Size(double.infinity, height),
@@ -481,4 +573,68 @@ class _PlayingWavePainter extends CustomPainter {
   @override
   bool shouldRepaint(_PlayingWavePainter old) =>
       old.at != at || old.peaks != peaks;
+}
+
+/// The seconds of a sound of [length] below its waveform, a mark at each
+/// round step.
+class SoundRuler extends StatelessWidget {
+  /// Draws the ruler of a sound that lasts [length].
+  const SoundRuler(this.length, {super.key});
+
+  /// How long the sound is.
+  final Duration length;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 15,
+    width: double.infinity,
+    child: CustomPaint(painter: _RulerPainter(max(1, length.inMilliseconds))),
+  );
+}
+
+class _RulerPainter extends CustomPainter {
+  const _RulerPainter(this.length);
+
+  /// How long the source is, in milliseconds.
+  final int length;
+
+  static const _steps = [
+    50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, //
+    120000, 300000, 600000,
+  ];
+
+  static String _label(int ms) => switch (ms) {
+    0 => "0s",
+    >= 60000 => ms.ms.browserLabel,
+    _ =>
+      "${(ms / 1000).toStringAsFixed(2).replaceFirst(RegExp(r"\.?0+$"), "")}s",
+  };
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final step = _steps.firstWhere(
+      (step) => step * size.width / length >= 44,
+      orElse: () => length,
+    );
+    final line = Paint()..color = const Color(0xFF4A4F5D);
+    for (var at = 0; at <= length; at += step) {
+      final x = at * size.width / length;
+      canvas.drawRect(Rect.fromLTWH(x.clamp(0, size.width - 1), 2, 1, 3), line);
+      final label = TextPainter(
+        text: TextSpan(
+          text: _label(at),
+          style: 10.0.chrome(weight: 450, color: const Color(0xFF8B93A5)),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final left = at == 0 ? 0.0 : x - label.width / 2;
+      if (left + label.width <= size.width) {
+        label.paint(canvas, Offset(left, 5));
+      }
+      label.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RulerPainter old) => old.length != length;
 }

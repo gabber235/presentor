@@ -136,8 +136,8 @@ extension on Iterable<StudioSound> {
 /// it, or stops it ([StudioEditing.audition]). A sound goes to the
 /// timeline by a drag, as a [Draggable] whose data is its [StudioSound]
 /// for the timeline to accept, or at the playhead
-/// ([StudioEditing.insert]): on the track of the button below the list,
-/// which its menu changes, or on a track of the menu a secondary click
+/// ([StudioEditing.insert]): with the button its row shows under the mouse,
+/// on the track of the button below the list, which its menu changes, or on a track of the menu a secondary click
 /// opens. A search can go on to Freesound's CC0 sounds, only when asked to
 /// ([FreesoundResults]); a result is added to the sound library, which every
 /// talk of the folder shares. Once a sound is placed the keys are the
@@ -226,13 +226,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
       player: switch (session.previewFile) {
         null => null,
         final preview => (
-          play: (path, length) {
+          play: (path, from, length) {
             if (_studio.recording) {
               throw const FreesoundFailure("Stop recording to listen");
             }
             if (_studio.playing) _studio.togglePlay();
             _studio.stopPreview();
-            return preview(path, length);
+            return preview(path, from, length);
           },
           stop: session.audio.stop,
           peaks: session.filePeaks ?? (_, _) async => null,
@@ -510,16 +510,32 @@ class _StudioBrowserState extends State<StudioBrowser> {
         .firstOrNull;
   }
 
-  void _listenTo(FreesoundHit hit) {
-    if (_hitId != hit.id) {
-      _redraw(() {
-        _hitId = hit.id;
-        _chosenId = null;
-        _track = null;
-      });
-      _reveal();
-    }
-    _finder?.listen(hit);
+  void _take(FreesoundHit hit) {
+    if (_hitId == hit.id) return;
+    _redraw(() {
+      _hitId = hit.id;
+      _chosenId = null;
+      _track = null;
+    });
+    _reveal();
+  }
+
+  void _listenTo(FreesoundHit hit, {Duration? from}) {
+    _take(hit);
+    _finder?.listen(hit, from: from);
+  }
+
+  void _jumpTo(FreesoundHit hit, Duration from) => _listenTo(hit, from: from);
+
+  /// Places [entry] from its own row, which it then is the chosen one of.
+  void _insertRow(_Entry entry) {
+    _mark(entry);
+    _insert(entry, _trackOf(entry));
+  }
+
+  void _insertHit(FreesoundHit hit) {
+    _take(hit);
+    unawaited(_saveAndInsert(hit, _track ?? ClipTrack.sound));
   }
 
   /// Saves [hit] to the library and puts it on [track] at the playhead.
@@ -885,6 +901,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
                             child: FreesoundResults(
                               finder: finder,
                               onListen: _listenTo,
+                              onJump: _jumpTo,
+                              onInsert: _editingSource ? null : _insertHit,
                               active: hit,
                               activeKey: _chosenRow,
                               waves: !docked,
@@ -927,6 +945,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
                 hit: hit,
                 finder: finder,
                 onListen: () => _listenTo(hit),
+                onJump: _jumpTo,
                 folded: _dockFolded,
                 onFold: fold,
               ),
@@ -967,6 +986,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
       onDropped: _toStudio,
       onAudition: () => _studio.audition(sound),
       onMenu: (at) => _menu(entry, at),
+      onInsert: _editingSource ? null : () => _insertRow(entry),
       added: entry.group.title == _results,
     );
     if (docked || !chosen || _editingSource || sound.length < 1.ms) return row;
@@ -1246,6 +1266,7 @@ class _SoundRow extends StatelessWidget {
     required this.onDropped,
     required this.onAudition,
     required this.onMenu,
+    required this.onInsert,
     required this.rowKey,
     required this.markedLength,
     required this.added,
@@ -1270,6 +1291,7 @@ class _SoundRow extends StatelessWidget {
   final VoidCallback onDropped;
   final VoidCallback onAudition;
   final ValueChanged<Offset> onMenu;
+  final VoidCallback? onInsert;
   final GlobalKey? rowKey;
   final Duration? markedLength;
 
@@ -1296,7 +1318,6 @@ class _SoundRow extends StatelessWidget {
           child: SoundTile(
             title: audioTitle(sound.name),
             length: sound.length.listLabel,
-
             detail: sound.author,
             playback: auditioning
                 ? SoundPlayback.sounding
@@ -1308,6 +1329,14 @@ class _SoundRow extends StatelessWidget {
             focused: focused,
             cursor: SystemMouseCursors.grab,
             trailing: _mark(track),
+            insert: switch (onInsert) {
+              null => null,
+              final insert => SoundInsert(
+                key: ValueKey("browser:insert:${sound.hash}"),
+                message: "Insert at playhead",
+                onTap: insert,
+              ),
+            },
           ),
         ),
       ),

@@ -159,8 +159,9 @@ class SoloudStudioAudio implements StudioAudio {
     limiter.outputCeiling.value = StudioSound.peakCeiling;
   }
 
-  /// Auditions a temporary download without adding it to the source cache.
-  Future<void> previewFile(String path, Duration length) async {
+  /// Auditions [length] of a temporary download from [from] on, without
+  /// adding it to the source cache.
+  Future<void> previewFile(String path, Duration from, Duration length) async {
     final generation = ++_generation;
     await _init();
     if (generation != _generation) return;
@@ -170,9 +171,12 @@ class SoloudStudioAudio implements StudioAudio {
       await _soloud.disposeSource(source);
       return;
     }
-    final handle = _soloud.play(source);
+    final handle = _soloud.play(source, paused: true);
     _playing.add(handle);
-    _soloud.scheduleStop(handle, length > 8.seconds ? 8.seconds : length);
+    if (from > Duration.zero) _soloud.seek(handle, from);
+    _soloud
+      ..setPause(handle, false)
+      ..scheduleStop(handle, length > 8.seconds ? 8.seconds : length);
   }
 
   /// Plays [plays] together. Each voice plays at unity on both sides

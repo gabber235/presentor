@@ -196,7 +196,7 @@ class _Talk {
     deck: _deck,
     session: StudioSession(
       readAudio: (path) async => File(path).measuredWav(name: "download"),
-      previewFile: (path, length) async => previews.add(path),
+      previewFile: (path, from, length) async => previews.add(path),
       file: files.writerOf("launch"),
       audio: audio,
       recorder: _Recorder(),
@@ -1485,6 +1485,74 @@ void main() {
       studio.placedAtTime(chime).single.track,
       ClipTrack.music,
       reason: "the saved sound should stand on the track that was chosen",
+    );
+  });
+
+  Future<void> hover(WidgetTester tester, Finder row) async {
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(row));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("a row under the mouse inserts its sound at the playhead", (
+    tester,
+  ) async {
+    await open(tester);
+    final insert = _key("browser:insert:${talk.jingle.hash}");
+    expect(
+      insert,
+      findsNothing,
+      reason: "a row should offer to insert only under the mouse",
+    );
+    final height = tester.getSize(_row(talk.jingle)).height;
+    await hover(tester, _row(talk.jingle));
+    expect(
+      tester.getSize(_row(talk.jingle)).height,
+      height,
+      reason: "the button should not make its row higher",
+    );
+    await tester.tap(insert);
+    await tester.pumpAndSettle();
+    expect(
+      studio.placedAtTime(talk.jingle),
+      hasLength(1),
+      reason: "the row's button should place its sound once",
+    );
+    expect(
+      around.hasPrimaryFocus,
+      isTrue,
+      reason: "the keys should be the studio's again after an insert",
+    );
+  });
+
+  testWidgets("a Freesound row under the mouse saves and inserts", (
+    tester,
+  ) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    await tester.tap(_key("browser:tab:library"));
+    await tester.enterText(_key("browser:search"), "chime");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await hover(tester, _key("freesound:hit:7"));
+    await tester.tap(_key("freesound:insert:7"));
+    await tester.pumpAndSettle();
+    final library = StudioStore.open(
+      talk.libraryFile,
+      schema: StudioSchema.library,
+    );
+    addTearDown(library.close);
+    final chime = library.library.groupOf(Freesound.group).single;
+    expect(
+      studio.placedAtTime(chime).single.track,
+      ClipTrack.sound,
+      reason: "the result should be saved and stand on the Sounds track",
+    );
+    expect(
+      talk.previews,
+      isEmpty,
+      reason: "inserting from the row should play nothing",
     );
   });
 

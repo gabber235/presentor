@@ -271,12 +271,7 @@ class _SourceEditorState extends State<_SourceEditor> {
             );
           },
         ),
-        if (widget.waveHeight == 42)
-          SizedBox(
-            height: 15,
-            width: double.infinity,
-            child: CustomPaint(painter: _RulerPainter(_length)),
-          ),
+        if (widget.waveHeight == 42) SoundRuler(widget.sound.length),
         const SizedBox(height: 8),
         Row(
           spacing: 8,
@@ -368,54 +363,6 @@ class _SourceEditorState extends State<_SourceEditor> {
       child: tools,
     );
   }
-}
-
-/// The seconds of a source below its waveform, a mark at each round step.
-class _RulerPainter extends CustomPainter {
-  const _RulerPainter(this.length);
-
-  /// How long the source is, in milliseconds.
-  final int length;
-
-  static const _steps = [
-    50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, //
-    120000, 300000, 600000,
-  ];
-
-  static String _label(int ms) => switch (ms) {
-    0 => "0s",
-    >= 60000 => ms.ms.browserLabel,
-    _ =>
-      "${(ms / 1000).toStringAsFixed(2).replaceFirst(RegExp(r"\.?0+$"), "")}s",
-  };
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final step = _steps.firstWhere(
-      (step) => step * size.width / length >= 44,
-      orElse: () => length,
-    );
-    final line = Paint()..color = const Color(0xFF4A4F5D);
-    for (var at = 0; at <= length; at += step) {
-      final x = at * size.width / length;
-      canvas.drawRect(Rect.fromLTWH(x.clamp(0, size.width - 1), 2, 1, 3), line);
-      final label = TextPainter(
-        text: TextSpan(
-          text: _label(at),
-          style: 10.0.chrome(weight: 450, color: const Color(0xFF8B93A5)),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final left = at == 0 ? 0.0 : x - label.width / 2;
-      if (left + label.width <= size.width) {
-        label.paint(canvas, Offset(left, 5));
-      }
-      label.dispose();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RulerPainter old) => old.length != length;
 }
 
 /// The line that crosses the waveform from [from] to [to] while it plays.

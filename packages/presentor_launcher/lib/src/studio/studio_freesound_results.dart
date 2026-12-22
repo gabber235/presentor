@@ -13,6 +13,9 @@ const _soft = Color(0xFFA3ABBC);
 const _iris = Color(0xFFC4B8FF);
 const _problem = Color(0xFFFFBDAE);
 
+/// Plays a result of a search from a time in it.
+typedef FreesoundJump = void Function(FreesoundHit hit, Duration from);
+
 /// What a search can start from while nothing is typed.
 const _ideas = ["whoosh", "click", "pop", "notification", "typing", "applause"];
 
@@ -32,6 +35,8 @@ class FreesoundResults extends StatefulWidget {
     required this.onAdd,
     required this.added,
     required this.onListen,
+    this.onJump,
+    this.onInsert,
     this.active,
     this.activeKey,
     this.waves = true,
@@ -52,6 +57,12 @@ class FreesoundResults extends StatefulWidget {
 
   /// Plays or stops a result, or null where none can be heard.
   final ValueChanged<FreesoundHit> onListen;
+
+  /// Plays a result from a time in it.
+  final FreesoundJump? onJump;
+
+  /// Adds a result and places it, or null while nothing can be placed.
+  final ValueChanged<FreesoundHit>? onInsert;
 
   /// The result at hand, or null.
   final FreesoundHit? active;
@@ -313,6 +324,11 @@ class _FreesoundResultsState extends State<FreesoundResults> {
                 waves: widget.waves,
                 onListen: () => widget.onListen(hit),
                 onAdd: () => widget.onAdd(hit),
+                onJump: widget.onJump,
+                onInsert: switch (widget.onInsert) {
+                  null => null,
+                  final insert => () => insert(hit),
+                },
               ),
             ),
     ];
@@ -412,6 +428,8 @@ class _HitRow extends StatelessWidget {
     required this.waves,
     required this.onListen,
     required this.onAdd,
+    required this.onJump,
+    required this.onInsert,
     super.key,
   });
 
@@ -421,6 +439,8 @@ class _HitRow extends StatelessWidget {
   final bool waves;
   final VoidCallback onListen;
   final VoidCallback onAdd;
+  final FreesoundJump? onJump;
+  final VoidCallback? onInsert;
 
   @override
   Widget build(BuildContext context) {
@@ -444,28 +464,110 @@ class _HitRow extends StatelessWidget {
         onTap: finder.busy ? null : onAdd,
       ),
       wave: waves && finder.listening == hit.id
-          ? _HitWave(hit: hit, finder: finder)
+          ? _HitWave(hit: hit, finder: finder, onJump: onJump)
           : null,
+      insert: switch (onInsert) {
+        final insert? when !finder.busy => SoundInsert(
+          key: ValueKey("freesound:insert:${hit.id}"),
+          message: "Save and insert",
+          onTap: insert,
+        ),
+        _ => null,
+      },
     );
   }
 }
 
-class _HitWave extends StatelessWidget {
-  const _HitWave({required this.hit, required this.finder, this.height = 16});
+class _HitWave extends StatefulWidget {
+  const _HitWave({
+    required this.hit,
+    required this.finder,
+    required this.onJump,
+    this.height = 16,
+  });
 
   final FreesoundHit hit;
   final FreesoundFinder finder;
+  final FreesoundJump? onJump;
   final double height;
 
   @override
-  Widget build(BuildContext context) {
-    final plays = hit.length < freesoundListen ? hit.length : freesoundListen;
+  State<_HitWave> createState() => _HitWaveState();
+}
+
+class _HitWaveState extends State<_HitWave> {
+  /// Where the mouse is, as a fraction of the sound.
+  double? _at;
+
+  void _point(double x, double width) =>
+      setState(() => _at = (x / width).clamp(0.0, 1.0));
+
+  void _jump() {
+    final at = _at;
+    if (at == null || widget.finder.busy) return;
+    widget.onJump?.call(widget.hit, widget.hit.length * at);
+  }
+
+  Widget _wave() {
+    final hit = widget.hit;
+    final finder = widget.finder;
+    final from = finder.listening == hit.id ? finder.from : Duration.zero;
+    final plays = finder.heardOf(hit, from);
+    double part(Duration time) =>
+        time.inMicroseconds / hit.length.inMicroseconds;
     return PlayingWave(
       peaks: finder.peaks,
       sounding: finder.heard == hit.id,
       plays: plays,
-      until: plays.inMicroseconds / hit.length.inMicroseconds,
-      height: height,
+      from: part(from),
+      until: part(from + plays),
+      turn: finder.turn,
+      height: widget.height,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.onJump == null || widget.finder.player == null) return _wave();
+    return LayoutBuilder(
+      builder: (context, size) {
+        final width = size.maxWidth;
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onHover: (event) => _point(event.localPosition.dx, width),
+          onExit: (_) => setState(() => _at = null),
+          child: GestureDetector(
+            key: ValueKey("freesound:wave:${widget.hit.id}"),
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapUp: (details) {
+              _point(details.localPosition.dx, width);
+              _jump();
+            },
+            onHorizontalDragUpdate: (details) =>
+                _point(details.localPosition.dx, width),
+            onHorizontalDragEnd: (_) => _jump(),
+            child: SizedBox(
+              height: widget.height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _wave(),
+                  if (_at case final at?)
+                    Align(
+                      alignment: Alignment(at * 2 - 1, 0),
+                      child: const SizedBox(
+                        width: 1,
+                        height: double.infinity,
+                        child: ColoredBox(color: ChromeColors.text),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -479,13 +581,14 @@ extension on FreesoundFinder {
 }
 
 /// The dock of a result of [finder] that is not in the library yet: its
-/// waveform, filled while it is heard.
+/// waveform, filled while it is heard, which plays from where it is pressed.
 class FreesoundDock extends StatelessWidget {
   /// Shows [hit].
   const FreesoundDock({
     required this.hit,
     required this.finder,
     required this.onListen,
+    required this.onJump,
     required this.folded,
     required this.onFold,
     super.key,
@@ -499,6 +602,9 @@ class FreesoundDock extends StatelessWidget {
 
   /// Plays or stops it.
   final VoidCallback onListen;
+
+  /// Plays it from a time in it.
+  final FreesoundJump onJump;
 
   /// Whether its waveform is folded away.
   final bool folded;
@@ -514,7 +620,12 @@ class FreesoundDock extends StatelessWidget {
     onPlay: finder.busy ? null : onListen,
     folded: folded,
     onFold: onFold,
-    child: _HitWave(hit: hit, finder: finder, height: 42),
+    child: Column(
+      children: [
+        _HitWave(hit: hit, finder: finder, onJump: onJump, height: 42),
+        SoundRuler(hit.length),
+      ],
+    ),
   );
 }
 
