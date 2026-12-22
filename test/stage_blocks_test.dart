@@ -408,6 +408,62 @@ void main() {
       );
     });
 
+    test("a beat waits before it starts when the Overrides say so", () {
+      final slide = Launch((ref) sync* {
+        yield* ref.stage("liftoff", (ref) sync* {
+          yield* ref.beat("climb", 1.seconds, _climb);
+          yield* ref.beat(
+            "hover",
+            100.ms,
+            (time) => _speed(1.0, time),
+            marks: {"still": 0.5},
+          );
+          yield* ref.beat("land", 200.ms, (time) => _speed(0, time));
+        });
+      });
+      const hover = "Launch/liftoff/hover";
+      final [climb, waited, land] = _steps(
+        slide,
+        overrides: Overrides({StudioSetting.wait.on(hover): 400.ms}),
+      ).single.beats;
+      expect(
+        (climb.start, climb.length, climb.wait),
+        (Duration.zero, 1.seconds, Duration.zero),
+        reason: "The beat before the wait should stay as it was",
+      );
+      expect(
+        (waited.start, waited.length, waited.wait),
+        (1400.ms, 100.ms, 400.ms),
+        reason: "The beat should start later and keep its length",
+      );
+      expect(
+        waited.marks["$hover@still"],
+        50.ms,
+        reason: "A mark should stay in its place within the beat",
+      );
+      expect(
+        land.start,
+        1500.ms,
+        reason: "What comes after the beat should move along",
+      );
+      expect(
+        _steps(
+          slide,
+          overrides: Overrides({StudioSetting.wait.on(hover): Duration.zero}),
+        ),
+        _steps(slide),
+        reason: "A wait of nothing should play as the code does",
+      );
+      expect(
+        () => _steps(
+          slide,
+          overrides: Overrides({StudioSetting.wait.on(hover): -1.ms}),
+        ),
+        throwsArgumentError,
+        reason: "A beat cannot start before its code reaches it",
+      );
+    });
+
     test(
       "a mark's time is overridden by Overrides and the body follows it",
       () {

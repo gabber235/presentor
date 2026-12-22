@@ -147,7 +147,8 @@ presentor studio <command> [arguments]
 
 The settings a talk's studio file (studio.db in the talk's folder) gives
 over its code, one row per key and setting: the hold of a stage, the
-length of a beat, the time (at) of a mark, the value of a knob. It also
+length of a beat, the wait before it, the time (at) of a mark, the value
+of a knob. It also
 holds the talk's sounds, the audio files in the audio folder of the
 talk's folder (kept in Git LFS), each named by the sha256 of its bytes,
 with their measured length and where they sound, and its clips, which
@@ -168,9 +169,10 @@ For people and agents
                                 clips, and any conflicts a merge left
   set <talk> <key> <setting>=<value> [<setting>=<value>]... [<key> ...]
                                 sets each named setting of each key: hold
-                                of a stage, length of a beat, at of a mark
-                                (beat@mark); a loop key without #round sets
-                                every round. Values: 6s, 1.5s, 1500ms. One
+                                of a stage, length of a beat, wait before a
+                                beat starts, at of a mark (beat@mark); a
+                                loop key without #round sets every round.
+                                Values: 6s, 1.5s, 1500ms. One
                                 play checks every key, and all are written
                                 at once or none
   unset <talk> <key>[:<setting>]...

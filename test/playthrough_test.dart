@@ -300,6 +300,16 @@ void main() {
       "a beat": Overrides({
         StudioSetting.length.on("climbs/climb/rise"): 900.ms,
       }),
+      "a wait before a beat": Overrides({
+        StudioSetting.wait.on("climbs/climb/rise"): 300.ms,
+      }),
+      "a wait between two beats": Overrides({
+        StudioSetting.wait.on("climbs/climb/settle"): 700.ms,
+      }),
+      "a wait and a length together": Overrides({
+        StudioSetting.wait.on("climbs/climb/settle"): 250.ms,
+        StudioSetting.length.on("climbs/climb/settle"): 100.ms,
+      }),
     };
 
     for (final MapEntry(key: name, value: overrides) in changes.entries) {

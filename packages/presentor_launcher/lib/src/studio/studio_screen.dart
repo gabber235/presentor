@@ -934,7 +934,10 @@ class _KeyHints extends StatelessWidget {
             const ChromeKeyHint(keys: ["Space"], label: "play / stop"),
             if (studio.placement case final p?) ...[
               if (studio.waveform == null && !p.clip.track.onePerKey)
-                const ChromeKeyHint(keys: ["Shift", "drag"], label: "attach"),
+                const ChromeKeyHint(
+                  keys: ["Shift", "drag"],
+                  label: "link to a sound",
+                ),
               if (studio.canSplit)
                 ChromeKeyHint(
                   keys: [

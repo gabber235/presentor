@@ -153,6 +153,8 @@ class StudioTimeline {
                       length: beat.length,
                       sounds: beat.sounds,
                       lengthFrom: from(StudioSetting.length, beat.key),
+                      wait: beat.wait,
+                      waitFrom: from(StudioSetting.wait, beat.key),
                       marks: [
                         for (final MapEntry(key: mark, value: at)
                             in beat.marks.entries)
@@ -583,6 +585,8 @@ class TimelineBeat {
     required this.start,
     required this.length,
     required this.lengthFrom,
+    required this.wait,
+    required this.waitFrom,
     required this.marks,
     required this.clips,
     required this.sounds,
@@ -604,6 +608,12 @@ class TimelineBeat {
   /// Where its length comes from.
   final StudioSource lengthFrom;
 
+  /// How long it waits before its [start].
+  final Duration wait;
+
+  /// Where its wait comes from.
+  final StudioSource waitFrom;
+
   /// Its marks, in order.
   final List<TimelineMark> marks;
 
@@ -619,6 +629,8 @@ class TimelineBeat {
     "startMs": start.inMilliseconds,
     "lengthMs": length.inMilliseconds,
     "lengthFrom": lengthFrom.name,
+    "waitMs": wait.inMilliseconds,
+    "waitFrom": waitFrom.name,
     if (sounds.isNotEmpty)
       "sounds": {
         for (final MapEntry(key: cue, value: kind) in sounds.entries)
@@ -638,6 +650,7 @@ class TimelineBeat {
   Iterable<String> get _lines => [
     "       beat $key  start ${_seconds(start)}  length ${_seconds(length)} "
         "(${lengthFrom.name})"
+        "${wait == Duration.zero ? "" : "  wait ${_seconds(wait)} (${waitFrom.name})"}"
         "${sounds.isEmpty ? "" : "  sounds ${[for (final MapEntry(key: cue, value: kind) in sounds.entries) "${kind.name} at ${cue == key ? "start" : cue.substring(key.length + 1)}"].join(", ")}"}",
     for (final mark in marks)
       "         mark ${mark.key}  at ${_seconds(mark.at)} (${mark.atFrom.name})",
@@ -651,6 +664,8 @@ class TimelineBeat {
       other.start == start &&
       other.length == length &&
       other.lengthFrom == lengthFrom &&
+      other.wait == wait &&
+      other.waitFrom == waitFrom &&
       mapEquals(other.sounds, sounds) &&
       listEquals(other.marks, marks) &&
       listEquals(other.clips, clips);
@@ -661,6 +676,8 @@ class TimelineBeat {
     start,
     length,
     lengthFrom,
+    wait,
+    waitFrom,
     Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAll(marks),
     Object.hashAll(clips),

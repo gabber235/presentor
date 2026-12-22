@@ -851,6 +851,14 @@ class _TimelineViewState extends State<StudioTimelineView> {
     }
   }
 
+  /// Whether [global] lies on the stages or beats, which hold no clips, so a
+  /// clip dragged there can only mean to follow one of them.
+  bool _overCues(Offset global) {
+    final box = _surface.currentContext?.findRenderObject() as RenderBox?;
+    final track = box == null ? null : _trackAt(box.globalToLocal(global));
+    return track?.clips.isEmpty ?? false;
+  }
+
   void _drop(PlacedClip placed, Offset? global, bool end) {
     if (global == null) {
       final target = _hover;
@@ -1178,7 +1186,10 @@ class _TimelineViewState extends State<StudioTimelineView> {
                           borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(
-                          _hover?.label ?? "Drop on audio or a cue",
+                          switch (_hover) {
+                            final target? => "Link to ${target.label}",
+                            null => "Drop on a stage, beat or sound to link",
+                          },
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: 12.0.chrome(color: const Color(0xFFFFBF78)),
@@ -1238,9 +1249,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
                 _Track.beats => [
                   for (final stage in _studio.timeline.stages)
                     for (final beat in stage.beats)
-                      if (seen(beat.start, beat.end) ||
-                          _studio.selected == SelectedBeat(beat.key))
+                      if (seen(beat.start - beat.wait, beat.end) ||
+                          _studio.selected == SelectedBeat(beat.key)) ...[
+                        if (beat.wait > Duration.zero) _waitLine(beat),
                         _beatBlock(beat),
+                      ],
                 ],
                 _ => _audioBlocks(track, seen),
               },
@@ -1309,7 +1322,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
       scroll: () => _scroll,
       onTap: () => _studio.seek(stage.start, sound: false),
       studio: _studio,
-      edit: (dx) =>
+      stretch: (dx) =>
           _studio.holdEdit(stage.key, (stage.hold ?? stage.length) + _span(dx)),
       shows: [rests, _perSecond, fromStudio],
       builder: (width) => _StageBody(
@@ -1317,6 +1330,33 @@ class _TimelineViewState extends State<StudioTimelineView> {
         solid: min(width, _wide(rests)),
         fromStudio: fromStudio,
         selected: selected,
+      ),
+    );
+  }
+
+  /// The time [beat] waits, as a thin line up to its block.
+  Widget _waitLine(TimelineBeat beat) {
+    final width = _wide(beat.wait);
+    return Positioned(
+      key: ValueKey("wait:${beat.key}"),
+      left: _x(beat.start) - width,
+      width: width,
+      top: 0,
+      bottom: 0,
+      child: const IgnorePointer(
+        child: Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            ColoredBox(
+              color: Color(0xFF8F86C4),
+              child: SizedBox(width: 2, height: 10),
+            ),
+            ColoredBox(
+              color: Color(0xFF8F86C4),
+              child: SizedBox(width: double.infinity, height: 2),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1331,7 +1371,8 @@ class _TimelineViewState extends State<StudioTimelineView> {
       onEdge: _edge,
       scroll: () => _scroll,
       studio: _studio,
-      edit: (dx) => _studio.lengthEdit(beat.key, beat.length + _span(dx)),
+      move: (dx) => _studio.waitEdit(beat.key, beat.wait + _span(dx)),
+      stretch: (dx) => _studio.lengthEdit(beat.key, beat.length + _span(dx)),
       shows: [_perSecond, for (final mark in beat.marks) (mark.key, mark.at)],
       builder: (width) => Stack(
         fit: StackFit.expand,
@@ -1464,7 +1505,6 @@ class _TimelineViewState extends State<StudioTimelineView> {
       key: ValueKey("clip:${clip.id}:${placed.key}"),
       left: left,
       width: width,
-      moves: true,
       top: top,
       bottom: bottom,
       placed: placed,
@@ -1476,6 +1516,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
       onDrop: clip.track.onePerKey
           ? null
           : (pos, end) => _drop(placed, pos, end),
+      linksAt: _overCues,
       trim: placed.kind == null
           ? (edge, dx) {
               final original = edge == ClipField.cutIn
@@ -1499,7 +1540,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
           ? (at) => unawaited(showClipMenu(context, _studio, placed, at))
           : (at) => unawaited(_pickMenu(placed, at)),
       studio: _studio,
-      edit: (dx) => _studio.movedClip(clip, _move(placed, dx)),
+      move: (dx) => _studio.movedClip(clip, _move(placed, dx)),
       shows: [
         clip,
         placed.sound,

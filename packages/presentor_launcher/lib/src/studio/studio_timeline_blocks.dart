@@ -1,8 +1,8 @@
 part of "studio_timeline_view.dart";
 
-/// A block on a track at [left], [width] wide, that drags: by its right
-/// edge, or when it [moves] by its body, previewing [edit] until release; a
-/// secondary tap opens its menu ([onMenu]) where it has one.
+/// A block on a track at [left], [width] wide, that drags by its body
+/// ([move]) or its right edge ([stretch]), previewing the edit until release;
+/// a secondary tap opens its menu ([onMenu]) where it has one.
 ///
 /// It keeps its content while its width and what it [shows] stay the same,
 /// so a block that only shifts along with a drag elsewhere costs next to
@@ -13,14 +13,15 @@ class _TimedBlock extends StatefulWidget {
     required this.width,
     required this.item,
     required this.studio,
-    required this.edit,
     required this.shows,
     required this.builder,
     this.onTap,
     this.onMenu,
-    this.moves = false,
+    this.move,
+    this.stretch,
     this.placed,
     this.onDrop,
+    this.linksAt,
     this.onCross,
     this.scroll,
     this.onEdge,
@@ -33,11 +34,13 @@ class _TimedBlock extends StatefulWidget {
 
   final double left;
   final double width;
-  final bool moves;
   final double top;
   final double bottom;
   final PlacedClip? placed;
   final void Function(Offset?, bool)? onDrop;
+
+  /// Whether a drag to there links the block without Shift held.
+  final bool Function(Offset)? linksAt;
   final bool Function(Offset?, double, bool)? onCross;
   final double Function()? scroll;
   final void Function(Offset?, [Offset, VoidCallback?])? onEdge;
@@ -50,7 +53,12 @@ class _TimedBlock extends StatefulWidget {
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onMenu;
   final StudioController studio;
-  final RowEdit Function(double dx) edit;
+
+  /// The edit of the body dragged so far, for a block that moves.
+  final RowEdit Function(double dx)? move;
+
+  /// The edit of the right edge dragged so far, for a block whose end moves.
+  final RowEdit Function(double dx)? stretch;
 
   /// Everything [builder] draws besides the width, compared by value.
   final List<Object?> shows;
@@ -73,20 +81,31 @@ class _TimedBlockState extends State<_TimedBlock> {
   double _scrollAt = 0;
   bool _linking = false;
   bool _trimming = false;
-  void _start(DragStartDetails details, [ClipField? edge]) {
+  void _start(DragStartDetails details, RowEdit Function(double) edit) {
+    _begin(details, edit, trims: false);
+  }
+
+  void _startEdge(DragStartDetails details, ClipField edge) {
+    final (trim, fade) = (widget.trim, widget.fade);
+    _begin(details, switch (edge) {
+      ClipField.fadeIn || ClipField.fadeOut => (dx) => fade!(edge, dx),
+      _ => (dx) => trim!(edge, dx),
+    }, trims: true);
+  }
+
+  void _begin(
+    DragStartDetails details,
+    RowEdit Function(double) edit, {
+    required bool trims,
+  }) {
     widget.studio.cancelGesture = _cancel;
     _lastTap = null;
     _startAt = details.globalPosition;
     _pointerAt = details.globalPosition;
     _scrollAt = widget.scroll?.call() ?? 0;
-    _trimming = edge != null;
+    _trimming = trims;
     _crossAtStart = widget.onCross;
-    final (trim, fade) = (widget.trim, widget.fade);
-    _edit = switch (edge) {
-      null => widget.edit,
-      ClipField.fadeIn || ClipField.fadeOut => (dx) => fade!(edge, dx),
-      _ => (dx) => trim!(edge, dx),
-    };
+    _edit = edit;
     _drag = 0;
     if (widget.placed case final p?) {
       widget.studio.selectPlacement(p);
@@ -103,7 +122,8 @@ class _TimedBlockState extends State<_TimedBlock> {
     final by = _pointerAt - _startAt!;
     if (!_trimming &&
         widget.onDrop != null &&
-        HardwareKeyboard.instance.isShiftPressed) {
+        (HardwareKeyboard.instance.isShiftPressed ||
+            (widget.linksAt?.call(_pointerAt) ?? false))) {
       _crossAtStart?.call(null, 0, false);
       widget.onEdge?.call(_pointerAt, by, _scrolled);
       _linking = true;
@@ -276,10 +296,13 @@ class _TimedBlockState extends State<_TimedBlock> {
         onSecondaryTapUp: widget.onMenu == null
             ? null
             : (details) => widget.onMenu!(details.globalPosition),
-        onPanStart: widget.moves ? _start : null,
-        onPanCancel: widget.moves ? _cancel : null,
-        onPanUpdate: widget.moves ? _update : null,
-        onPanEnd: widget.moves ? _end : null,
+        onPanStart: switch (widget.move) {
+          final move? => (d) => _start(d, move),
+          null => null,
+        },
+        onPanCancel: widget.move == null ? null : _cancel,
+        onPanUpdate: widget.move == null ? null : _update,
+        onPanEnd: widget.move == null ? null : _end,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -316,7 +339,7 @@ class _TimedBlockState extends State<_TimedBlock> {
                       behavior: HitTestBehavior.opaque,
                       dragStartBehavior: DragStartBehavior.down,
                       supportedDevices: _dragDevices,
-                      onHorizontalDragStart: (d) => _start(d, edge),
+                      onHorizontalDragStart: (d) => _startEdge(d, edge),
                       onHorizontalDragUpdate: _update,
                       onHorizontalDragEnd: _end,
                       onHorizontalDragCancel: _cancel,
@@ -334,7 +357,7 @@ class _TimedBlockState extends State<_TimedBlock> {
               _fadeHandle(placed, ClipField.fadeIn),
               if (placed.fadeAt == null) _fadeHandle(placed, ClipField.fadeOut),
             ],
-            if (!widget.moves)
+            if (widget.stretch case final stretch?)
               Positioned(
                 key: const ValueKey("edge"),
                 right: -4,
@@ -347,7 +370,7 @@ class _TimedBlockState extends State<_TimedBlock> {
                     behavior: HitTestBehavior.opaque,
                     supportedDevices: _dragDevices,
                     dragStartBehavior: DragStartBehavior.down,
-                    onHorizontalDragStart: _start,
+                    onHorizontalDragStart: (d) => _start(d, stretch),
                     onHorizontalDragCancel: _cancel,
                     onHorizontalDragUpdate: _update,
                     onHorizontalDragEnd: _end,
@@ -389,7 +412,7 @@ extension on _TimedBlockState {
             behavior: HitTestBehavior.opaque,
             dragStartBehavior: DragStartBehavior.down,
             supportedDevices: _dragDevices,
-            onHorizontalDragStart: (details) => _start(details, edge),
+            onHorizontalDragStart: (details) => _startEdge(details, edge),
             onHorizontalDragUpdate: _update,
             onHorizontalDragEnd: _end,
             onHorizontalDragCancel: _cancel,

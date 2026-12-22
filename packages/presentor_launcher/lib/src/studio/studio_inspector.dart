@@ -186,21 +186,28 @@ class _Inspector extends StatelessWidget {
   List<Widget> _beat(TimelineBeat? beat) {
     if (beat == null) return _atPlayhead();
     final key = ScriptKey.withoutRounds(beat.key);
+    VoidCallback? reset(StudioSetting setting) =>
+        studio.layer.settings.cells.containsKey(setting.on(key))
+        ? () => studio.unset(setting.on(key))
+        : null;
     return [
       _Heading("Beat", studioName(beat.key), color: const Color(0xFFC6BAFF)),
       _TimingSpan(studio, beat.start, beat.end),
+      _TimeField(
+        key: const ValueKey("inspector_wait"),
+        label: "Wait before",
+        value: beat.wait,
+        from: beat.waitFrom,
+        onSet: (wait) => studio.setWait(beat.key, wait),
+        onReset: reset(StudioSetting.wait),
+      ),
       _TimeField(
         key: const ValueKey("inspector_length"),
         label: "Length",
         value: beat.length,
         from: beat.lengthFrom,
         onSet: (length) => studio.setLength(beat.key, length),
-        onReset:
-            studio.layer.settings.cells.containsKey(
-              StudioSetting.length.on(key),
-            )
-            ? () => studio.unset(StudioSetting.length.on(key))
-            : null,
+        onReset: reset(StudioSetting.length),
       ),
     ];
   }
