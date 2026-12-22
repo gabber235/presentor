@@ -311,7 +311,7 @@ void main() {
 
   group("the search in the browser", () {
     late List<({StudioSound sound, String path, bool there})> adds;
-    late List<({String path, Duration length})> played;
+    late List<({String path, Duration from, Duration length})> played;
     late int stops;
     late FreesoundFinder finder;
 
@@ -334,8 +334,8 @@ void main() {
         player: !listens
             ? null
             : (
-                play: (path, length) async =>
-                    played.add((path: path, length: length)),
+                play: (path, from, length) async =>
+                    played.add((path: path, from: from, length: length)),
                 stop: () async => stops++,
                 peaks: (path, count) async => List.filled(count, 0.5),
               ),
@@ -354,6 +354,7 @@ void main() {
                   onAdd: finder.add,
                   added: (_) => null,
                   onListen: finder.listen,
+                  onJump: (hit, from) => finder.listen(hit, from: from),
                 ),
               ),
             ),
@@ -657,6 +658,60 @@ void main() {
         isEmpty,
         reason: "closing should delete the downloaded preview",
       );
+    });
+
+    testWidgets("a press on the waveform plays on from there", (tester) async {
+      transport.results = [_result(duration: 30)];
+      await open(tester, transport);
+      await search(tester);
+      await listen(tester, 42);
+      final wave = find.byKey(const ValueKey("freesound:wave:42"));
+      Future<void> jump(double part) async {
+        final box = tester.getRect(wave);
+        await tester.tapAt(box.centerLeft + Offset(box.width * part, 0));
+        for (var frame = 0; frame < 5; frame++) {
+          await tester.pump(16.ms);
+        }
+      }
+
+      await jump(.5);
+      expect(played.last, (
+        path: played.first.path,
+        from: 15.seconds,
+        length: freesoundListen,
+      ), reason: "half way the waveform should play on from half way");
+      expect(
+        finder.heard,
+        42,
+        reason: "a jump should keep the result playing, not stop it",
+      );
+      await tester.pump(7.seconds);
+      await jump(.9);
+      expect(
+        played.last.length.inMilliseconds,
+        closeTo(3000, 1),
+        reason: "a jump near the end should play what is left",
+      );
+      await tester.pump(2.seconds);
+      expect(
+        finder.heard,
+        42,
+        reason: "the end of the earlier start should not end the jump",
+      );
+      expect(
+        previews(),
+        hasLength(1),
+        reason: "a jump should use the preview already downloaded",
+      );
+      await tester.pump(1100.ms);
+      expect(
+        finder.listening,
+        isNull,
+        reason: "the preview should end when its sound does",
+      );
+      await tester.pumpWidget(const SizedBox());
+      finder.dispose();
+      await tester.pumpAndSettle();
     });
 
     testWidgets("closing while a preview downloads plays nothing and leaves "

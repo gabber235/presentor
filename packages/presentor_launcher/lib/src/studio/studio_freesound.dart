@@ -261,17 +261,20 @@ class Freesound {
 }
 
 /// How the Freesound search lets a result be heard: [play] starts the
-/// audio file at a path for a length and returns once it sounds, [stop]
-/// ends it and lets go of the file, and [peaks] reads how loud a number of
-/// equal parts of it are, from 0 to 1, or null when it cannot.
+/// audio file at a path from a time in it for a length and returns once it
+/// sounds, [stop] ends it and lets go of the file, and [peaks] reads how loud
+/// a number of equal parts of it are, from 0 to 1, or null when it cannot.
 typedef FreesoundPlayer = ({
-  Future<void> Function(String path, Duration length) play,
+  Future<void> Function(String path, Duration from, Duration length) play,
   Future<void> Function() stop,
   Future<List<double>?> Function(String path, int count) peaks,
 });
 
-/// The most of a result the Freesound search plays.
+/// The most of a result the Freesound search plays at once.
 final freesoundListen = 8.seconds;
+
+/// The least of a result that is left to hear after a jump to its end.
+final _leastHeard = 100.ms;
 
 /// The Freesound search of a studio while it is open: the API key it asks
 /// with, what it found for [words], and the one result that is heard or
@@ -322,6 +325,7 @@ class FreesoundFinder extends ChangeNotifier {
   ({int id, String path})? _temp;
   int? _listening;
   int? _heard;
+  Duration _from = Duration.zero;
   List<double>? _peaks;
   bool _sounding = false;
   Timer? _end;
@@ -364,6 +368,18 @@ class FreesoundFinder extends ChangeNotifier {
 
   /// The id of the result that sounds, once its preview is there.
   int? get heard => _heard;
+
+  /// Where in the result asked to be heard its sound starts.
+  Duration get from => _listening == null ? Duration.zero : _from;
+
+  /// Tells one press to listen from the next, also of the same result.
+  int get turn => _turn;
+
+  /// How long [hit] sounds when it starts at [from].
+  Duration heardOf(FreesoundHit hit, Duration from) {
+    final left = hit.length - from;
+    return left < freesoundListen ? left : freesoundListen;
+  }
 
   /// How loud the parts of the result asked to be heard are, from 0 to 1,
   /// or null until its preview is there.
@@ -468,16 +484,24 @@ class FreesoundFinder extends ChangeNotifier {
     if (_words case final words?) await search(words);
   }
 
-  /// Plays [hit], or stops it when it is the one playing.
-  void listen(FreesoundHit hit) {
+  /// Plays [hit], or stops it when it is the one playing. With [from] it
+  /// plays from there on instead, also when it plays already.
+  void listen(FreesoundHit hit, {Duration? from}) {
     final player = this.player;
     if (player == null || busy) return;
     final turn = ++_turn;
-    final stops = _listening == hit.id;
+    final stops = from == null && _listening == hit.id;
+    final last = hit.length - _leastHeard;
+    final start = switch (from) {
+      final from? when from > Duration.zero && last > Duration.zero =>
+        from < last ? from : last,
+      _ => Duration.zero,
+    };
     _changed(() {
       _listening = stops ? null : hit.id;
       _heard = null;
-      _peaks = null;
+      _from = start;
+      if (_temp?.id != hit.id) _peaks = null;
       _problem = null;
     });
     unawaited(
@@ -487,12 +511,10 @@ class FreesoundFinder extends ChangeNotifier {
         try {
           final path = await _downloaded(hit);
           if (turn != _turn) return;
-          final length = hit.length < freesoundListen
-              ? hit.length
-              : freesoundListen;
-          unawaited(_readPeaks(player, path, turn));
+          final length = heardOf(hit, start);
+          if (_peaks == null) unawaited(_readPeaks(player, path, turn));
           _sounding = true;
-          await player.play(path, length);
+          await player.play(path, start, length);
           if (turn != _turn) return;
           _changed(() => _heard = hit.id);
           _end = Timer(length, () {
