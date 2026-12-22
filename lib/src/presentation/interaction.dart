@@ -555,7 +555,8 @@ class Interaction extends HookWidget {
           ),
           ToggleDebugHud: CallbackAction<ToggleDebugHud>(
             onInvoke: (intent) {
-              if (!kReleaseMode) showHud.value = !showHud.value;
+              if (kReleaseMode || (secrets?.hidden ?? false)) return null;
+              showHud.value = !showHud.value;
               return null;
             },
           ),

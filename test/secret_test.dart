@@ -302,6 +302,36 @@ void main() {
       );
     });
 
+    testWidgets("keeps them hidden in the overview once revealed", (
+      tester,
+    ) async {
+      await tester.present();
+      await tester.pressShiftH();
+      await tester.pressShiftH();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump(1.seconds);
+
+      expect(
+        find.descendant(of: find.byType(SlidePicture), matching: _block),
+        findsOneWidget,
+        reason: "the overview shows slides the room has not reached yet",
+      );
+    });
+
+    testWidgets("keeps the signal values away while hidden", (tester) async {
+      await tester.present();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.pump(1.seconds);
+
+      expect(
+        find.byType(DebugHud),
+        findsNothing,
+        reason: "a signal can hold an answer, and H is one Shift away",
+      );
+    });
+
     testWidgets("draws them hidden in a still", (tester) async {
       const deck = Deck(title: "Quiz", slides: [_Quiz()], secrets: true);
       await tester.pumpWidget(

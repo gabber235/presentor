@@ -1108,7 +1108,9 @@ presenter view a "Hidden" pill. Shift + H reveals them after asking: the
 dock and the presenter view ask to press it again, and only a second
 press within three seconds shows them, since what is seen cannot be
 unseen. One more press hides them again. Nothing remembers a reveal, so
-the next start hides them again.
+the next start hides them again. The overview and the pictures of what
+comes next in the presenter view stay hidden after a reveal too, so a
+presenter who plays along does not see an answer before the room does.
 
 Stills draw the secrets hidden: thumbnails, the launcher, golden tests,
 `tester.take` and `presentor deck`. `presentor deck shoot <talk> --reveal`
