@@ -3,6 +3,7 @@ import "package:presentor/presentor.dart";
 import "package:starlink/queue/closing_cast.dart";
 import "package:starlink/queue/queue_actor.dart";
 import "package:starlink/queue/reconfig_cast.dart";
+import "package:starlink/queue/reconfiguration.dart";
 import "package:starlink/queue/shared_cast.dart";
 import "package:starlink/queue/sky_cast.dart";
 import "package:starlink/queue/tcp_cast.dart";
@@ -20,6 +21,9 @@ const _onBoard = Flooding(
 /// The clock's pace as it runs: fast between reconfigurations, slow round
 /// each one, so the call's drop out stays up long enough to read.
 const _lingering = Lingering();
+
+/// The time the clock takes from rest to its first reconfiguration.
+const _sweep = Duration(milliseconds: 1100);
 
 /// The first reconfiguration of the constellation once the view is out:
 /// when the first link has grown, 3.9 s in, and the wait of a round has
@@ -138,14 +142,25 @@ class BackOnThePlaneSlide extends Slide {
         marks: const {"lands": .3},
         sounds: [Sounds.call.at("lands")],
       );
-      // From rest the clock picks up to its pace in 1200 ms.
-      final pace = _lingering.paceAt(now());
+      // The clock sweeps from rest to its next reconfiguration, so the call
+      // freezes as soon as it is up, wherever the clock stood.
+      yield cueReconfigurations(ref, times: 2, sound: Sounds.glitch);
+      final from = now();
+      var to = ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(from) + 1);
+      // A sweep too short for its paces would run backwards on the way.
+      if (to - from < 3) to += reconfigurationInterval;
       yield* reconfigClockTo(
         ref,
-        Gliding(now() + pace * 1.2 / 2, 1200.ms, curve: const Hermite(0, 2)),
+        Gliding(
+          to,
+          _sweep,
+          curve: Hermite(
+            0,
+            _lingering.paceAt(to) * (_sweep.inMicroseconds / 1e6) / (to - from),
+          ),
+        ),
       );
       ref.set(reconfigCourse, _lingering);
-      yield cueReconfigurations(ref, times: 2, sound: Sounds.glitch);
     });
 
     yield* ref.stage("thanks", (ref) sync* {
