@@ -41,6 +41,7 @@ class StudioSession {
     this.workspacePath,
     this.readAudio,
     this.previewFile,
+    this.previewStream,
     this.filePeaks,
   });
 
@@ -62,6 +63,15 @@ class StudioSession {
     double gain,
   )?
   previewFile;
+
+  /// Plays an audio file that is still coming in, as [previewFile] plays one
+  /// that is there, and returns once it sounds.
+  final Future<void> Function(
+    Stream<Uint8List> bytes,
+    Duration length,
+    double gain,
+  )?
+  previewStream;
 
   /// How loud a number of equal parts of a local file are, from 0 to 1, or
   /// null when it cannot be read.

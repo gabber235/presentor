@@ -13,6 +13,7 @@ import "package:presentor_launcher/src/studio/media_store_none.dart"
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
+import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
@@ -160,6 +161,7 @@ class StudioBrowser extends StatefulWidget {
     required this.studio,
     required this.onImport,
     this.freesound = platformFreesound,
+    this.ideas = systemSoundIdeas,
     super.key,
   });
 
@@ -172,6 +174,9 @@ class StudioBrowser extends StatefulWidget {
   /// What the Freesound search runs over, or null to offer none, as on the
   /// web. Nothing is asked of it until the presenter types a search.
   final FreesoundTransport? freesound;
+
+  /// Names sounds for words that say what happens on a slide.
+  final SoundIdeas ideas;
 
   @override
   State<StudioBrowser> createState() => _StudioBrowserState();
@@ -226,29 +231,32 @@ class _StudioBrowserState extends State<StudioBrowser> {
     if (transport == null || read == null) return null;
     return FreesoundFinder(
       Freesound(transport, read),
+      ideas: widget.ideas,
       onAdd: (sound, path) =>
           session.file.addToLibrary(sound, path, group: Freesound.group),
-      player: switch (session.previewFile) {
-        null => null,
-        final preview => (
-          play: (path, from, length, sound) {
-            if (_studio.recording) {
-              throw const FreesoundFailure("Stop recording to listen");
-            }
-            if (_studio.playing) _studio.togglePlay();
-            _studio.stopPreview();
-            return preview(
-              path,
-              from,
-              length,
-              sound == null ? 0 : _studio.previewLevel(sound),
-            );
-          },
+      player: switch ((session.previewFile, session.previewStream)) {
+        (final file?, final stream?) => (
+          play: (path, from, length, sound) =>
+              file(path, from, length, _readied(sound)),
+          stream: (bytes, length, sound) =>
+              stream(bytes, length, _readied(sound)),
           stop: session.audio.stop,
           peaks: session.filePeaks ?? (_, _) async => null,
         ),
+        _ => null,
       },
     );
+  }
+
+  /// Makes the studio quiet for a result of Freesound, and gives the level
+  /// [sound] would play at once placed.
+  double _readied(StudioSound? sound) {
+    if (_studio.recording) {
+      throw const FreesoundFailure("Stop recording to listen");
+    }
+    if (_studio.playing) _studio.togglePlay();
+    _studio.stopPreview();
+    return sound == null ? 0 : _studio.previewLevel(sound);
   }
 
   @override

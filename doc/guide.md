@@ -893,8 +893,19 @@ start if the playhead is outside it. Press Space to stop either preview.
 A search goes on to Freesound by itself: half a second after you stop typing,
 what you typed is sent there. In Library, Enter searches at once. In Media only
 All audio and Freesound do so, the other filters stay on this device.
-The results, CC0 sounds only, show in the panel. Play downloads an MP3 preview.
-Click its waveform to listen from there.
+The results, CC0 sounds only, show in the panel, best first: how well they
+match, how well they are rated and how often they were downloaded. Sounds many
+people rated poorly are left out. You can also type what happens on the slide,
+such as `queue fills up`. When that finds little, Studio searches for sounds
+that fit it too and shows their names above the results: choose one to see only
+its sounds. On a Mac with Apple Intelligence the system's own language model
+names them, on the device. Everywhere else Studio searches for each word by
+itself. More like this, on a result you play, lists the sounds that sound most
+like it.
+
+Play streams an MP3 preview, so a long one starts at once, at about the level
+it will have in the talk. Click its waveform to listen from there, also where
+it has not come in yet.
 The bookmark beside a result saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder
 has it. It is then chosen, ready to drag or insert. Inserting copies it into

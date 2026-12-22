@@ -10,9 +10,15 @@ import "package:material_ui/material_ui.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_freesound_preview.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
+import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
+
+final _tone = wavOf([
+  for (var i = 0; i < 9600; i++) (sin(i / 8) * 8000).round(),
+], rate: 48000);
 
 /// A transport that reaches no network: it answers a search with [results]
 /// and a preview with a short tone, and remembers what it was asked.
@@ -23,6 +29,20 @@ class _Transport implements FreesoundTransport {
   final String? apiKey;
 
   List<Object?> results = [];
+
+  /// What it answers to a query or a sound to be like, over [results].
+  final answers = <String, List<Object?>>{};
+
+  /// The queries and sounds it was asked for.
+  List<String> get searched => [
+    for (final ask in asked)
+      if (ask.uri.path.startsWith("/apiv2/")) _about(ask.uri),
+  ];
+
+  static String _about(Uri uri) => switch (uri.queryParameters) {
+    {"similar_to": final id} => "like $id",
+    final asks => "${asks["query"]}",
+  };
   final asked = <({Uri uri, Map<String, String> headers, int maxBytes})>[];
   final discarded = <String>[];
 
@@ -47,15 +67,40 @@ class _Transport implements FreesoundTransport {
   }) async {
     asked.add((uri: uri, headers: headers, maxBytes: maxBytes));
     if (uri.path.startsWith("/apiv2/")) {
-      return utf8.encode(jsonEncode({"count": 1, "results": results}));
+      return utf8.encode(
+        jsonEncode({"count": 1, "results": answers[_about(uri)] ?? results}),
+      );
     }
     if (picture case final picture? when uri.path.endsWith(".png")) {
       return picture;
     }
     await holding?.future;
-    return wavOf([
-      for (var i = 0; i < 9600; i++) (sin(i / 8) * 8000).round(),
-    ], rate: 48000);
+    return _tone;
+  }
+
+  /// When set, a preview comes in through it, and one from later on is a
+  /// single byte.
+  StreamController<Uint8List>? coming;
+
+  /// The first bytes the previews were asked from.
+  final opened = <int>[];
+
+  @override
+  Future<({int? size, Stream<Uint8List> bytes})> open(
+    Uri uri, {
+    required int maxBytes,
+    int from = 0,
+  }) async {
+    opened.add(from);
+    if (coming case final coming?) {
+      asked.add((uri: uri, headers: const {}, maxBytes: maxBytes));
+      return (
+        size: 1000,
+        bytes: from == 0 ? coming.stream : Stream.value(Uint8List(1)),
+      );
+    }
+    final all = await get(uri, maxBytes: maxBytes);
+    return (size: all.length, bytes: Stream.value(all.sublist(from)));
   }
 
   @override
@@ -93,7 +138,15 @@ Map<String, Object?> _result({
   String preview = "https://cdn.freesound.org/previews/0/42_1-hq.mp3",
   num duration = 0.2,
   String? wave,
+  num? rating,
+  int? votes,
+  int? saves,
+  num? loudness,
 }) => {
+  "loudness": ?loudness,
+  "avg_rating": ?rating,
+  "num_ratings": ?votes,
+  "num_downloads": ?saves,
   "id": id,
   "name": name ?? "Door  slam${String.fromCharCode(0x202E)}\n",
   "username": "maker",
@@ -203,6 +256,146 @@ void main() {
     );
   });
 
+  test("results come best first by match, rating and downloads", () async {
+    transport.results = [
+      _result(id: 1),
+      _result(id: 2, rating: 5, votes: 1, saves: 3),
+      _result(id: 3, rating: 4.4, votes: 1676, saves: 211304),
+      _result(id: 4, rating: 2.1, votes: 40, saves: 90000),
+      _result(id: 5, rating: 3, votes: -2),
+    ];
+    expect(
+      [for (final hit in await freesound.search("whoosh")) hit.id],
+      [3, 2, 1, 5],
+      reason:
+          "a sound many liked should come first, one high rating should count "
+          "for little, and one many disliked should be gone",
+    );
+  });
+
+  test("an answer of a language model is read as names of sounds", () {
+    expect(
+      soundIdeasIn("1. Whoosh, riser\n- pop, whoosh, C4!, a b c d e, Thud."),
+      ["whoosh", "riser", "pop", "thud"],
+      reason: "only plain names should be searched for, once each",
+    );
+  });
+
+  group("words that find little", () {
+    FreesoundFinder finderWith(SoundIdeas? ideas) {
+      final finder = FreesoundFinder(
+        freesound,
+        onAdd: (_, _) async {},
+        ideas: ideas,
+      );
+      addTearDown(finder.dispose);
+      return finder;
+    }
+
+    List<int> ids(FreesoundFinder finder) => [
+      for (final hit in finder.hits) hit.id,
+    ];
+
+    setUp(() {
+      transport.answers.addAll({
+        "queue fills up": [],
+        "bubble": [_result(id: 1), _result(id: 2)],
+        "riser": [_result(id: 3), _result(id: 1)],
+        "gravity": [],
+        "like 3": [_result(id: 3), _result(id: 9)],
+      });
+    });
+
+    test("are searched for as the sounds they call for", () async {
+      final finder = finderWith((_) async => ["bubble", "riser", "gravity"]);
+      await finder.search("queue fills up");
+      expect(ids(finder), [
+        1,
+        3,
+        2,
+      ], reason: "each idea should give its best before its second best");
+      expect(finder.ideas, [
+        "bubble",
+        "riser",
+      ], reason: "an idea that finds nothing should not be offered");
+      final asks = transport.asked.length;
+      await finder.choose("riser");
+      expect(ids(finder), [
+        3,
+        1,
+      ], reason: "a chosen idea should show only what it found");
+      await finder.choose(null);
+      expect(
+        (ids(finder).length, transport.asked.length),
+        (3, asks),
+        reason: "narrowing should ask Freesound nothing again",
+      );
+    });
+
+    test("are searched for word by word where nothing names sounds", () async {
+      final finder = finderWith(null);
+      await finder.search("queue fills up");
+      expect(transport.searched, [
+        "queue fills up",
+        "queue",
+        "fills",
+      ], reason: "a machine without a language model should still find sounds");
+    });
+
+    test("stop at the words that were typed last", () async {
+      final slow = Completer<List<String>>();
+      final finder = finderWith(
+        (words) => words == "door" ? Future.value([]) : slow.future,
+      );
+      final first = finder.search("queue fills up");
+      await finder.search("door");
+      slow.complete(["bubble"]);
+      await first;
+      expect(
+        (finder.words, transport.searched.contains("bubble")),
+        ("door", false),
+        reason: "late ideas should not take over a newer search",
+      );
+    });
+
+    test("a result leads to the sounds like it, and back", () async {
+      final finder = finderWith((_) async => ["bubble", "riser"]);
+      await finder.search("queue fills up");
+      await finder.like(finder.hits[1]);
+      expect(
+        [transport.searched.last, ids(finder)],
+        ["like 3", isNot(contains(3))],
+        reason: "the sounds like it should show without itself",
+      );
+      expect(ids(finder), [9], reason: "Freesound names what is alike");
+      await finder.like(null);
+      expect(ids(finder), [
+        1,
+        3,
+        2,
+      ], reason: "closing it should show the search again");
+    });
+  });
+
+  test("a search with plenty of results only offers its ideas", () async {
+    transport.results = [for (var id = 1; id < 20; id++) _result(id: id)];
+    final finder = FreesoundFinder(
+      freesound,
+      onAdd: (_, _) async {},
+      ideas: (_) async => ["whoosh", "swish"],
+    );
+    addTearDown(finder.dispose);
+    await finder.search("whoosh");
+    expect(
+      [transport.searched.length, finder.ideas],
+      [
+        1,
+        ["swish"],
+      ],
+      reason: "a good word should be searched for alone",
+    );
+  });
+
   test("a search without a key fails before asking anything", () async {
     final keyless = _Transport(apiKey: null);
     addTearDown(keyless.delete);
@@ -232,7 +425,7 @@ void main() {
       "temporary file", () async {
     transport.results = [_result()];
     final hit = (await freesound.search("door")).single;
-    final path = await freesound.download(hit);
+    final path = await freesound.download(FreesoundPreview(transport, hit));
     final sound = await freesound.measure(hit, path);
 
     final asked = transport.asked.last;
@@ -362,6 +555,7 @@ void main() {
   group("the search in the browser", () {
     late List<({StudioSound sound, String path, bool there})> adds;
     late List<({String path, Duration from, Duration length})> played;
+    late List<({int first, Duration length, double? loudness})> streamed;
     late int stops;
     late FreesoundFinder finder;
 
@@ -373,6 +567,7 @@ void main() {
       StateError? refusing,
     }) async {
       played = [];
+      streamed = [];
       stops = 0;
       adds = [];
       finder = FreesoundFinder(
@@ -386,6 +581,16 @@ void main() {
             : (
                 play: (path, from, length, _) async =>
                     played.add((path: path, from: from, length: length)),
+                stream: (bytes, length, sound) async {
+                  final pieces = StreamIterator(bytes);
+                  if (!await pieces.moveNext()) return;
+                  streamed.add((
+                    first: pieces.current.length,
+                    length: length,
+                    loudness: sound?.loudness,
+                  ));
+                  unawaited(pieces.cancel());
+                },
                 stop: () async => stops++,
                 peaks: (path, count) async => List.filled(count, 0.5),
               ),
@@ -758,6 +963,119 @@ void main() {
         reason: "the preview should end when its sound does",
       );
       await tester.pumpWidget(const SizedBox());
+      finder.dispose();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("a long result is heard while it still comes in, jumps ahead "
+        "of what is in, and is added once it is whole", (tester) async {
+      transport.results = [_result(duration: 100, loudness: -24)];
+      final coming = transport.coming = StreamController();
+      await open(tester, transport);
+      await search(tester);
+      await listen(tester, 42);
+      expect(
+        [finder.listening, finder.heard],
+        [42, null],
+        reason: "nothing should be said to sound before a byte is in",
+      );
+      coming.add(Uint8List.sublistView(_tone, 0, 200));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        [finder.heard, streamed.single.first, played],
+        [42, 200, isEmpty],
+        reason: "the first bytes should be heard without the rest",
+      );
+      expect(
+        streamed.single.loudness,
+        -20,
+        reason: "it should be levelled by what Freesound says of it",
+      );
+
+      finder.listen(finder.hits.single, from: 10.seconds);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        [streamed.last.first, transport.opened],
+        [
+          100,
+          [0],
+        ],
+        reason: "a jump to what is in should ask for nothing",
+      );
+      finder.listen(finder.hits.single, from: 80.seconds);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        [streamed.last.first, transport.opened],
+        [
+          1,
+          [0, 800],
+        ],
+        reason: "a jump ahead should ask for the part from there on",
+      );
+
+      unawaited(finder.add(finder.hits.single));
+      await tester.pump();
+      expect(adds, isEmpty, reason: "half a sound should not be added");
+      coming.add(Uint8List.sublistView(_tone, 200));
+      unawaited(coming.close());
+      await tester.pumpAndSettle();
+      expect(
+        [adds.length, transport.opened.length],
+        [1, 2],
+        reason: "an add should wait for the preview that is coming in",
+      );
+      finder.dispose();
+    });
+
+    testWidgets("another result does not wait for a long one to come in", (
+      tester,
+    ) async {
+      transport.results = [
+        _result(duration: 100, loudness: -24),
+        _result(id: 43),
+      ];
+      final coming = transport.coming = StreamController();
+      await open(tester, transport);
+      await search(tester);
+      await listen(tester, 42);
+      coming.add(Uint8List(200));
+      await tester.pump();
+      transport.coming = null;
+      await listen(tester, 43);
+      expect(
+        [finder.heard, coming.hasListener],
+        [43, false],
+        reason: "the long one should stop coming in for the next",
+      );
+      finder.dispose();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("a preview that breaks off says so and can be tried again", (
+      tester,
+    ) async {
+      transport.results = [_result(duration: 100, loudness: -24)];
+      final broken = transport.coming = StreamController();
+      await open(tester, transport);
+      await search(tester);
+      await listen(tester, 42);
+      broken.addError(const SocketException("gone"));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        [finder.problem, finder.listening],
+        ["Freesound could not be reached", null],
+        reason: "a failure before any sound should be told",
+      );
+      final again = transport.coming = StreamController();
+      await listen(tester, 42);
+      again.add(Uint8List(200));
+      await tester.pump();
+      await tester.pump();
+      expect(finder.heard, 42, reason: "a second press should fetch it anew");
       finder.dispose();
       await tester.pumpAndSettle();
     });

@@ -275,7 +275,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
         Text("Find a sound", style: 15.0.chrome(weight: 600)),
         const SizedBox(height: 4),
         Text(
-          "Search, listen and save. Your library keeps it for every talk.",
+          "Type a sound, or what happens on the slide.",
           style: 12.0.chrome(weight: 450, color: _soft, height: 1.45),
         ),
         const SizedBox(height: 16),
@@ -294,6 +294,44 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     ),
   );
 
+  /// The words a search can be narrowed to, or the result whose likes are on
+  /// show.
+  Widget _narrowed() {
+    final liked = _finder.liked;
+    if (liked == null && _finder.ideas.isEmpty) return const SizedBox();
+    final free = !_finder.busy;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
+      child: Wrap(
+        key: const ValueKey("freesound:ideas"),
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (liked != null)
+            _Chip(
+              key: const ValueKey("freesound:liked"),
+              label: "Like ${audioTitle(liked.name)}",
+              icon: Icons.close_rounded,
+              strong: true,
+              small: true,
+              onTap: free ? () => _finder.like(null) : null,
+            )
+          else
+            for (final idea in _finder.ideas)
+              _Chip(
+                key: ValueKey("freesound:idea:$idea"),
+                label: idea,
+                strong: idea == _finder.idea,
+                small: true,
+                onTap: free
+                    ? () => _finder.choose(idea == _finder.idea ? null : idea)
+                    : null,
+              ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _found() {
     if (widget.query.isEmpty) return [_starts()];
     final none = _finder.hits.isEmpty && _finder.problem == null;
@@ -306,6 +344,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
       ];
     }
     return [
+      _narrowed(),
       if (_finder.problem case final problem?) _said(problem, _problem),
       if (none && _finder.words != null)
         _said("Nothing found. Try fewer words.", _soft),
@@ -368,8 +407,17 @@ class _Spinner extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.onTap, this.strong = false});
+  const _Chip({
+    required this.label,
+    required this.onTap,
+    this.strong = false,
+    this.small = false,
+    this.icon,
+    super.key,
+  });
 
+  final bool small;
+  final IconData? icon;
   final String label;
   final VoidCallback? onTap;
   final bool strong;
@@ -383,15 +431,28 @@ class _Chip extends StatelessWidget {
       canRequestFocus: false,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: 13.0.chrome(
-            weight: strong ? 600 : 500,
-            color: strong ? _panel : ChromeColors.text,
-          ),
+        padding: small
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: 13.0.chrome(
+                  weight: strong ? 600 : 500,
+                  color: strong ? _panel : ChromeColors.text,
+                ),
+              ),
+            ),
+            if (icon case final icon?) ...[
+              const SizedBox(width: 5),
+              Icon(icon, size: 15, color: strong ? _panel : _soft),
+            ],
+          ],
         ),
       ),
     ),
@@ -434,12 +495,19 @@ class _HitRow extends StatelessWidget {
           : ValueKey("freesound:play:${hit.id}"),
       onPlay: listen,
       onTap: listen,
-      trailing: _SaveButton(
-        key: ValueKey("freesound:add:${hit.id}"),
-        title: hit.name,
-        adding: finder.adding == hit.id,
-        strong: active,
-        onTap: finder.busy ? null : onAdd,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (active || finder.listening == hit.id)
+            MoreLikeButton(hit: hit, finder: finder),
+          _SaveButton(
+            key: ValueKey("freesound:add:${hit.id}"),
+            title: hit.name,
+            adding: finder.adding == hit.id,
+            strong: active,
+            onTap: finder.busy ? null : onAdd,
+          ),
+        ],
       ),
       wave: waves && finder.listening == hit.id
           ? FreesoundWave(hit: hit, finder: finder, onJump: onJump)
@@ -620,6 +688,38 @@ class FreesoundDock extends StatelessWidget {
         FreesoundWave(hit: hit, finder: finder, onJump: onJump, height: 42),
         SoundRuler(hit.length),
       ],
+    ),
+  );
+}
+
+/// Shows the sounds that sound like [hit] in its search.
+class MoreLikeButton extends StatelessWidget {
+  /// The button of [hit], a result of [finder].
+  const MoreLikeButton({required this.hit, required this.finder, super.key});
+
+  /// The result.
+  final FreesoundHit hit;
+
+  /// The search it is of.
+  final FreesoundFinder finder;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: "More like ${hit.name}",
+    child: Tooltip(
+      message: "More like this",
+      excludeFromSemantics: true,
+      child: InkWell(
+        key: ValueKey("freesound:like:${hit.id}"),
+        borderRadius: BorderRadius.circular(8),
+        canRequestFocus: false,
+        onTap: finder.busy ? null : () => finder.like(hit),
+        child: const SizedBox.square(
+          dimension: 32,
+          child: Icon(Icons.manage_search_rounded, size: 19, color: _iris),
+        ),
+      ),
     ),
   );
 }
