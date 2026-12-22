@@ -680,6 +680,7 @@ class QueueActor extends PlacedActor<RailPlace> {
     "hop",
     Sounds.swish,
     times: times,
+    after: 150.ms,
     count: (ref) => switch (ref.read(stage.queue).packets) {
       [final front, final next, ...] when front.id > next.id => front.id,
       _ => 0,

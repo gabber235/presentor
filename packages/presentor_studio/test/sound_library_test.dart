@@ -69,6 +69,33 @@ void main() {
       );
     });
 
+    test("a sound hits where it first is about as loud as it gets", () {
+      const rate = 48000;
+      Uint8List shaped(double Function(double seconds) level) => wavOf([
+        for (var i = 0; i < rate; i++)
+          (sin(2 * pi * 1000 * i / rate) * level(i / rate) * 20000).round(),
+      ], rate: rate);
+      final swell = write(
+        "swell.wav",
+        shaped((at) => at < 0.4 ? at / 0.4 : max(0, 1 - (at - 0.4) / 0.3)),
+      ).measuredWav(name: "swell");
+      final knock = write(
+        "knock.wav",
+        shaped((at) => at < 0.1 ? 0 : exp(-(at - 0.1) * 20)),
+      ).measuredWav(name: "knock");
+      expect(
+        swell.hit!.inMilliseconds,
+        closeTo(356, 6),
+        reason:
+            "a sound that swells for 400 ms should hit within 1 dB of its top",
+      );
+      expect(
+        knock.hit!.inMilliseconds,
+        closeTo(105, 4),
+        reason: "a knock after 100 ms of silence should hit as it is struck",
+      );
+    });
+
     test("a sound's peak is measured in dBFS over where it sounds", () {
       final sound = write(
         "half.wav",

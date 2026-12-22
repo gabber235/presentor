@@ -195,7 +195,8 @@ class AqmSlide extends Slide {
               "whole_queue",
               1800.ms,
               _whole.call,
-              sounds: [Sounds.whoosh, Sounds.fill.atEnd],
+              marks: const {"fastest": .5},
+              sounds: [Sounds.whoosh.at("fastest"), Sounds.fill.atEnd],
             ),
           ].sequence().delayed(500.ms),
         ].all(),
@@ -227,7 +228,8 @@ class AqmSlide extends Slide {
         "project_growth",
         2600.ms,
         (time) => aqmGhost(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .2},
+        sounds: [Sounds.draw.at("starts")],
       );
     });
 
@@ -247,7 +249,7 @@ class AqmSlide extends Slide {
           time * (8 / 26),
           curve: Curves.easeOut,
         ).delayed(time * (18 / 26)),
-        marks: {"label": 18 / 26},
+        marks: {"label": 20.5 / 26},
         sounds: [Sounds.pop.at("label")],
       );
     });
@@ -269,20 +271,23 @@ class AqmSlide extends Slide {
           aqmChartZoom(1, time * .6, curve: Curves.easeInOutCubic),
           aqmDropChart.fadeIn(duration: time * .6),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .35},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       yield up.cueDrops(ref, times: 3);
       yield* ref.beat(
         "upload_curve",
         1100.ms,
         (time) => aqmUpCurve(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .12},
+        sounds: [Sounds.draw.at("starts")],
       );
       yield* ref.beat(
         "upload_dot",
         400.ms,
         (time) => aqmUpDot(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .3},
+        sounds: [Sounds.pop.at("lands")],
       );
     });
 
@@ -299,7 +304,8 @@ class AqmSlide extends Slide {
           aqmLabel.fadeIn(duration: time, curve: Curves.easeOut),
           aqmLabel.to(Place.rect(_aqmLabelAt), time, curve: Curves.easeOut),
         ].all(),
-        sounds: const [Sounds.impact],
+        marks: const {"lands": .35},
+        sounds: [Sounds.impact.at("lands")],
       );
     });
 
@@ -319,7 +325,8 @@ class AqmSlide extends Slide {
             "two_queues",
             1100.ms,
             _twoQueues.call,
-            sounds: const [Sounds.whoosh],
+            marks: const {"fastest": .5},
+            sounds: [Sounds.whoosh.at("fastest")],
           ),
           up.presence(dimmedOpacity, 900.ms, curve: Curves.easeInOut),
           aqmUpGraphs(
@@ -342,13 +349,15 @@ class AqmSlide extends Slide {
         "download_curve",
         1100.ms,
         (time) => aqmDownCurve(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .12},
+        sounds: [Sounds.draw.at("starts")],
       );
       yield* ref.beat(
         "download_dot",
         400.ms,
         (time) => aqmDownDot(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .3},
+        sounds: [Sounds.pop.at("lands")],
       );
       // It breathes from here on without a rest, so the step waits for its
       // packets only.
@@ -379,14 +388,16 @@ class AqmSlide extends Slide {
           uploadTap.rate(60, time, curve: Curves.easeInOut),
           farDownTap.rate(340, time, curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.open],
+        marks: const {"starts": .12},
+        sounds: [Sounds.open.at("starts")],
       );
       // Marker 2 of the one second chart is the spike this scene explains.
       yield* ref.beat(
         "check_spike",
         600.ms,
         (time) => cornerChartChecks[1](1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.check],
+        marks: const {"ticked": .5},
+        sounds: [Sounds.check.at("ticked")],
       );
     });
   }

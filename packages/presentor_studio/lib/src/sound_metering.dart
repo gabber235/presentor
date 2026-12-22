@@ -5,11 +5,12 @@ import "package:presentor_studio/src/studio_schema.dart";
 import "package:presentor_studio/src/studio_store.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// Measuring the sounds a studio file holds without a loudness, such as
-/// those imported before every format was measured.
+/// Measuring the sounds a studio file holds without a loudness or, in the
+/// library, a hit, such as those imported before these were measured.
 extension SoundMetering on AudioFolders {
   /// Measures every sound of the talk in the studio file [file], and of the
-  /// sound library, whose loudness is not known and whose audio is there,
+  /// sound library, whose loudness is not known, or whose hit is not and
+  /// picks land by it (those of the library), and whose audio is there,
   /// and writes what it finds onto their rows. Nothing else of a row
   /// changes, and a file that is not there is not made. Gives how many it
   /// measured. A sound that cannot be read stays as it is.
@@ -22,7 +23,9 @@ extension SoundMetering on AudioFolders {
     final missing = StudioStore.read(file, (store) {
       return [
         for (final sound in store.sounds.values)
-          if (sound.loudness == null) sound,
+          if (sound.loudness == null ||
+              (schema == StudioSchema.library && sound.hit == null))
+            sound,
       ];
     }, schema: schema);
     final edits = [for (final sound in missing) ?_metered(sound, folder)];
@@ -47,6 +50,7 @@ extension SoundMetering on AudioFolders {
         {
           SoundField.loudness.columnName: measured.loudness,
           SoundField.peak.columnName: measured.peak,
+          SoundField.hit.columnName: measured.hit?.inMilliseconds,
         },
       );
     } on FormatException {

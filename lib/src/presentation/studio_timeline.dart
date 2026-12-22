@@ -746,7 +746,8 @@ String _clipLine(PlacedClip placed) {
     null => "",
   };
   return "         clip ${clip.id}  ${clip.track.name} ${placed.sound.name}$pick  "
-      "start ${_seconds(placed.start)}  plays "
+      "start ${_seconds(placed.start)}  "
+      "${placed.kind == null ? "" : "lands ${_seconds(placed.lands)}  "}plays "
       "${_seconds(placed.end - placed.start)}"
       "${placed.fadeAt == null ? "" : "  fades out at ${_seconds(placed.fadeAt!)}"}"
       "  offset ${clip.offset.inMilliseconds}ms  gain ${clip.gain}dB"

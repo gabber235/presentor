@@ -142,6 +142,10 @@ enum SoundField with StudioColumn {
   /// when it was added; nothing for a sound measured before.
   peak("peak_dbfs", "peak", StudioValue.decibels, optional: true),
 
+  /// Where it hits: the moment of its audio the ear places it at, as
+  /// measured when it was added; nothing for a sound measured before.
+  hit("hit_ms", "hit", StudioValue.duration, optional: true),
+
   /// Where it is from, such as the page of the pack it came in.
   source("source", "source", StudioValue.label, optional: true),
 

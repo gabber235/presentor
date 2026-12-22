@@ -1,5 +1,6 @@
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/script_key.dart";
+import "package:presentor_timing/src/studio_clip.dart";
 
 /// How much a [SoundKind] stands out: only its level, in decibels on top of
 /// what brings the sound picked for it to the loudness of an effect
@@ -18,6 +19,18 @@ enum SoundImportance {
 
   /// What it adds to the level of a sound, in decibels.
   final double level;
+}
+
+/// Which moment of a sound falls on the moment a [SoundKind] is cued for.
+enum SoundLanding {
+  /// Where it hits ([StudioSound.hit]), so it starts before its cue: a
+  /// sound with one moment, such as a whoosh, a pop or an impact. A cue of
+  /// one is the moment to hear it, not the start of what leads up to it.
+  hit,
+
+  /// Its start: a sound that goes along with something, such as a line
+  /// that draws or a tank that fills.
+  start,
 }
 
 /// A [SoundKind] a beat hits, and the cue it hits it on: the beat's own
@@ -55,9 +68,14 @@ abstract interface class SoundHit {
 /// ```
 @immutable
 class SoundKind implements SoundHit {
-  /// The kind [name], of [importance]. Its name is one word of letters,
+  /// The kind [name], of [importance], whose sounds land on their cue by
+  /// their hit or their start ([landing]). Its name is one word of letters,
   /// digits, `_` and `-` ([check]).
-  const SoundKind(this.name, {this.importance = SoundImportance.normal});
+  const SoundKind(
+    this.name, {
+    this.importance = SoundImportance.normal,
+    this.landing = SoundLanding.hit,
+  });
 
   /// The name of the kind, and of its group in the library, such as
   /// `whoosh`.
@@ -65,6 +83,9 @@ class SoundKind implements SoundHit {
 
   /// How much it stands out, which sets its level.
   final SoundImportance importance;
+
+  /// Which moment of its sounds falls on the moment it is cued for.
+  final SoundLanding landing;
 
   @override
   SoundKind get kind => this;

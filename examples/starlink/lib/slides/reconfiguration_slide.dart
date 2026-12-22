@@ -259,8 +259,8 @@ class ReconfigurationSlide extends Slide {
             curve: Curves.easeInOut,
           ).delayed(time * (9 / 33)),
         ].all(),
-        marks: {"dips": 9 / 33},
-        sounds: [Sounds.whoosh, Sounds.draw.at("dips")],
+        marks: {"fastest": 9 / 33, "dips": 11 / 33},
+        sounds: [Sounds.whoosh.at("fastest"), Sounds.draw.at("dips")],
       );
       // The four dips swell together as the cliff is named.
       yield* ref.beat(
@@ -285,7 +285,8 @@ class ReconfigurationSlide extends Slide {
           "links_flash",
           300.ms,
           Choreographer.wait,
-          sounds: const [Sounds.pulse],
+          marks: const {"lit": .7},
+          sounds: [Sounds.pulse.at("lit")],
         ).delayed(1800.ms),
       );
 
@@ -295,7 +296,8 @@ class ReconfigurationSlide extends Slide {
             "move_studies",
             1400.ms,
             (time) => reconfigStudies.to(Place.rect(_studiesLeft), time),
-            sounds: const [Sounds.whoosh],
+            marks: const {"fastest": .5},
+            sounds: [Sounds.whoosh.at("fastest")],
           ),
           reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
           reconfigPlanet.slideIn(
@@ -343,7 +345,8 @@ class ReconfigurationSlide extends Slide {
                   time,
                   curve: Curves.easeOutBack,
                 ),
-                sounds: const [Sounds.whoosh],
+                marks: const {"fastest": .1},
+                sounds: [Sounds.whoosh.at("fastest")],
               ),
             ].all(),
           ].sequence().delayed(400.ms),
@@ -390,7 +393,8 @@ class ReconfigurationSlide extends Slide {
                 offset: const Offset(0, 30),
                 curve: Curves.easeOut,
               ),
-              sounds: const [Sounds.swish],
+              marks: const {"fastest": .4},
+              sounds: [Sounds.swish.at("fastest")],
             ).delayed(1100.ms),
           ].all().delayed(_clockDelay),
         ].all(),
@@ -402,7 +406,8 @@ class ReconfigurationSlide extends Slide {
         "show_break",
         500.ms,
         (time) => reconfigBreakNote(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .3},
+        sounds: [Sounds.pop.at("lands")],
       );
     });
 
@@ -440,7 +445,8 @@ class ReconfigurationSlide extends Slide {
         "bracket",
         800.ms,
         (time) => reconfigBracket(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .5},
+        sounds: [Sounds.click.at("lit")],
       );
     });
 
@@ -459,13 +465,15 @@ class ReconfigurationSlide extends Slide {
         "relabel",
         600.ms,
         (time) => reconfigRelabel(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .75},
+        sounds: [Sounds.click.at("lit")],
       );
       yield* ref.beat(
         "compare",
         2200.ms,
         (time) => reconfigSame(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .12},
+        sounds: [Sounds.draw.at("starts")],
       );
     });
 
@@ -487,7 +495,8 @@ class ReconfigurationSlide extends Slide {
         "zoom",
         2200.ms,
         (time) => reconfigZoom(1, time, curve: Curves.easeInOutCubic),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .6},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       // From rest the clock picks up evenly to its fast pace in a second and
       // a half, and runs on at it while the question is ticked off. The tick
@@ -511,7 +520,8 @@ class ReconfigurationSlide extends Slide {
         "check_answer",
         900.ms,
         (time) => questionAnswered(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.check],
+        marks: const {"ticked": .65},
+        sounds: [Sounds.check.at("ticked")],
       );
       yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
 

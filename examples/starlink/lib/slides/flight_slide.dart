@@ -88,13 +88,15 @@ class FlightSlide extends Slide {
           flightSatellite(1, time, curve: Curves.easeOutCubic),
           flightGlow(1, time * (5 / 18), curve: Curves.easeOut),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .15},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       yield* ref.beat(
         "uplink",
         600.ms,
         (time) => flightUplink(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.connect],
+        marks: const {"linked": .65},
+        sounds: [Sounds.connect.at("linked")],
       );
     });
 
@@ -108,13 +110,15 @@ class FlightSlide extends Slide {
         "downlink",
         700.ms,
         (time) => flightDownlink(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.connect],
+        marks: const {"linked": .6},
+        sounds: [Sounds.connect.at("linked")],
       );
       yield* ref.beat(
         "internet",
         600.ms,
         (time) => flightInternet(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .3},
+        sounds: [Sounds.pop.at("lands")],
       );
     });
 
@@ -131,7 +135,8 @@ class FlightSlide extends Slide {
           flightZoom(1, time * .8, curve: Curves.easeInOutCubic),
           flightFleet(1, time, curve: Curves.easeOutCubic),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .4},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       for (final (name, part) in [
         ("house", flightHouse),
@@ -142,7 +147,8 @@ class FlightSlide extends Slide {
           name,
           600.ms,
           (time) => part(1, time, curve: Curves.easeOut),
-          sounds: const [Sounds.pop],
+          marks: const {"lands": .3},
+          sounds: [Sounds.pop.at("lands")],
         );
       }
     });
@@ -157,7 +163,8 @@ class FlightSlide extends Slide {
         "focus",
         800.ms,
         (time) => flightFocus(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .5},
+        sounds: [Sounds.click.at("lit")],
       );
       // The house's whole path to the Internet stays lit while the rest
       // fades. The view keeps drifting towards the house, so the click lands right

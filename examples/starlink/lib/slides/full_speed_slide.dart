@@ -129,7 +129,8 @@ class FullSpeedSlide extends Slide {
               "light_question",
               600.ms,
               (time) => questionLight(1, time, curve: Curves.easeOut),
-              sounds: const [Sounds.click],
+              marks: const {"lit": .3},
+              sounds: [Sounds.click.at("lit")],
             ),
             questionLight(0, 1600.ms, curve: Curves.easeInOut),
           ].sequence(),
@@ -143,7 +144,8 @@ class FullSpeedSlide extends Slide {
             "arrive",
             2200.ms,
             (time) => fullSpeedArrive(1, time, curve: Curves.linear),
-            sounds: const [Sounds.whoosh],
+            marks: const {"fastest": .1},
+            sounds: [Sounds.whoosh.at("fastest")],
           ).delayed(2300.ms),
           satellite
               .fadeIn(duration: 990.ms, curve: Curves.linear)
@@ -163,7 +165,8 @@ class FullSpeedSlide extends Slide {
         "send",
         1100.ms,
         (time) => fullSpeedSent(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.swish],
+        marks: const {"fastest": .55},
+        sounds: [Sounds.swish.at("fastest")],
       );
     });
 
@@ -179,13 +182,15 @@ class FullSpeedSlide extends Slide {
         "rate_limit",
         1100.ms,
         (time) => fullSpeedExpected(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.draw],
+        marks: const {"starts": .25},
+        sounds: [Sounds.draw.at("starts")],
       );
       yield* ref.beat(
         "fill_queue",
         2600.ms,
         (time) => fullSpeedNormal(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.fill],
+        marks: const {"starts": .2},
+        sounds: [Sounds.fill.at("starts")],
       );
     });
 
@@ -204,7 +209,8 @@ class FullSpeedSlide extends Slide {
           fullSpeedGhost(0, time * (7 / 9), curve: Curves.easeInOut),
           satellite.wired(0, time, curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.connect],
+        marks: const {"linked": .4},
+        sounds: [Sounds.connect.at("linked")],
       );
       // Delay and loss play along faintly, so time only ever runs forward.
       yield* ref.beat(
@@ -220,7 +226,8 @@ class FullSpeedSlide extends Slide {
         "mark_climb",
         500.ms,
         (time) => fullSpeedMarks[0](1, time, curve: Curves.linear),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .35},
+        sounds: [Sounds.pop.at("lands")],
       );
     });
 
@@ -234,13 +241,15 @@ class FullSpeedSlide extends Slide {
         "spike",
         700.ms,
         (time) => fullSpeedSpike(1, time, curve: Curves.easeInOut),
-        sounds: const [Sounds.impact],
+        marks: const {"lands": .5},
+        sounds: [Sounds.impact.at("lands")],
       );
       yield* ref.beat(
         "mark_spike",
         500.ms,
         (time) => fullSpeedMarks[1](1, time, curve: Curves.linear),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .35},
+        sounds: [Sounds.pop.at("lands")],
       );
       yield* ref.beat(
         "recovery",
@@ -266,7 +275,8 @@ class FullSpeedSlide extends Slide {
         "mark_line",
         500.ms,
         (time) => fullSpeedMarks[2](1, time, curve: Curves.linear),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .35},
+        sounds: [Sounds.pop.at("lands")],
       );
     });
 
@@ -287,7 +297,8 @@ class FullSpeedSlide extends Slide {
         "dock_chart",
         1190.ms,
         (time) => fullSpeedChart.to(const Place.rect(cornerChartSlot), time),
-        sounds: const [Sounds.swish],
+        marks: const {"fastest": .35},
+        sounds: [Sounds.swish.at("fastest")],
       );
     });
     ref.set(skyClock.speed, 0.0);

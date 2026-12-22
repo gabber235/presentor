@@ -218,6 +218,7 @@ class StudioSound {
     Duration? end,
     double? loudness,
     double? peak,
+    Duration? hit,
     String? source,
     String? license,
     String? author,
@@ -230,6 +231,7 @@ class StudioSound {
          SoundField.end: end ?? length,
          SoundField.loudness: loudness,
          SoundField.peak: peak,
+         SoundField.hit: hit,
          SoundField.source: source,
          SoundField.license: license,
          SoundField.author: author,
@@ -265,6 +267,12 @@ class StudioSound {
     if ((loudness == null) != (peak == null)) {
       throw FormatException(
         "The sound $name needs its loudness and its peak, measured together",
+      );
+    }
+    if (hit case final hit? when hit.isNegative || hit > length) {
+      throw FormatException(
+        "The sound $name hits at ${hit.inMilliseconds}ms, outside its "
+        "${length.inMilliseconds}ms",
       );
     }
     if (start.isNegative || end > length || start >= end) {
@@ -317,6 +325,13 @@ class StudioSound {
   /// Its highest sample where it sounds, in dB of full scale, as measured
   /// with its [loudness], or null when that is null.
   double? get peak => values[SoundField.peak] as double?;
+
+  /// Where in the audio it hits: the first moment about as loud as its
+  /// loudest, which is when the ear says it happened, such as 360 ms into a
+  /// whoosh that swells. Null for a sound never measured for it. A pick of
+  /// a kind that lands on its hit ([SoundLanding.hit]) starts this much
+  /// before the moment it is for ([PlacedClip.lead]).
+  Duration? get hit => values[SoundField.hit] as Duration?;
 
   /// Where it is from, such as the page of its pack, or null.
   String? get source => values[SoundField.source] as String?;
@@ -748,6 +763,18 @@ class StudioClip {
         "from ${(cutIn ?? from).inMilliseconds}ms to ${to.inMilliseconds}ms";
   }
 
+  /// How long before its moment it starts to land on it as a pick of a kind
+  /// that lands [landing], playing [played]: from where it starts playing to
+  /// where [played] hits ([StudioSound.hit]). Nothing for a kind that lands
+  /// by its start, a sound whose hit is not known and a cut that starts
+  /// after the hit.
+  Duration leadIn(StudioSound played, SoundLanding landing) {
+    final hit = played.hit;
+    if (landing == SoundLanding.start || hit == null) return Duration.zero;
+    final lead = hit - fromIn(played);
+    return lead.isNegative ? Duration.zero : lead;
+  }
+
   /// When it ends from the start of its key, playing [played].
   Duration endIn(StudioSound played) => offset + toIn(played) - fromIn(played);
 
@@ -1099,8 +1126,10 @@ class ClipFade {
 }
 
 /// A [clip] placed in a play, playing [sound]: it plays for the cue of
-/// [key], which started [at], from [start], its offset after that, until
-/// it ends, or until a later clip of its track takes over ([until]).
+/// [key], which started [at], from [start] until it ends, or until a later
+/// clip of its track takes over ([until]). It [lands] its offset after [at]:
+/// a pick whose kind lands on its hit starts its [lead] before that, so
+/// what is heard falls on what is seen, and every other clip starts then.
 @immutable
 class PlacedClip {
   /// Places [clip], playing [sound], for the cue of [key] at [at], playing
@@ -1118,7 +1147,7 @@ class PlacedClip {
     this.cents = 0,
     Duration? rootAt,
   }) : rootAt = rootAt ?? at,
-       start = at + clip.offset;
+       start = at + clip.offset - _leadOf(clip, sound, kind, _speedOf(cents));
 
   /// The original presentation cue, used when exporting a selection.
   final Duration rootAt;
@@ -1149,7 +1178,20 @@ class PlacedClip {
   /// How much faster than recorded its shift plays for its [cents], such
   /// as 1.0174 for 30 cents up: the file it plays ([AudioFolders.pathOf])
   /// is rendered that much shorter.
-  double get speed => pow(2, cents / 1200).toDouble();
+  double get speed => _speedOf(cents);
+
+  static double _speedOf(int cents) => pow(2, cents / 1200).toDouble();
+
+  static Duration _leadOf(
+    StudioClip clip,
+    StudioSound sound,
+    SoundKind? kind,
+    double speed,
+  ) {
+    if (kind == null) return Duration.zero;
+    final lead = clip.leadIn(sound, kind.landing);
+    return speed == 1 ? lead : (lead.inMicroseconds / speed).microseconds;
+  }
 
   /// Where in the file it plays it starts: its clip's cut in, on the clock
   /// of its shift.
@@ -1168,8 +1210,16 @@ class PlacedClip {
   /// When [key] started.
   final Duration at;
 
-  /// When the clip starts: [at] moved by its offset.
+  /// When the clip starts: its [lead] before it [lands].
   final Duration start;
+
+  /// The moment it is for: [at] moved by its clip's offset.
+  Duration get lands => at + clip.offset;
+
+  /// How long before it [lands] it starts, on the clock of its shift: what
+  /// a pick needs to hit on its moment ([StudioClip.leadIn]), and nothing
+  /// for a clip that is no pick.
+  Duration get lead => lands - start;
 
   /// When a later clip of its track starts and takes over, for a clip that
   /// plays on ([ClipTrack.playsOn]), or null.
@@ -1308,6 +1358,7 @@ class PlacedClip {
     "parent": ?clip.parentId,
     "atMs": at.inMilliseconds,
     "startMs": start.inMilliseconds,
+    if (kind != null) "landsMs": lands.inMilliseconds,
     "fromMs": from.inMilliseconds,
     "playsMs": (end - start).inMilliseconds,
     "fadeAtMs": ?fadeAt?.inMilliseconds,
@@ -1327,6 +1378,7 @@ class PlacedClip {
       other.sound == sound &&
       other.key == key &&
       other.at == at &&
+      other.start == start &&
       other.until == until &&
       other.kind == kind &&
       other.level == level &&
@@ -1367,6 +1419,11 @@ class PlacedClip {
 /// sounds, and a pin the library does not hold, play nothing.
 /// [includeMuted] keeps muted talk clips editable without letting them take
 /// over from audible music.
+///
+/// A pick lands on its cue as its kind says ([SoundKind.landing]): a hit
+/// starts before the cue, so its loudest moment falls on it, also when that
+/// is before the talk starts. A clip of any other track starts where its
+/// row puts it.
 ///
 /// Every clip plays at the level its sound needs against the voice of
 /// [clips] ([SoundBalance]), a pick with its kind's importance on top, so

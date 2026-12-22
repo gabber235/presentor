@@ -5,7 +5,9 @@ import "package:presentor/presentor.dart";
 /// sounds without placing one.
 ///
 /// Give a kind to what the audience sees happen, and leave a beat that
-/// only fades or dims without one.
+/// only fades or dims without one. Cue it at the moment it is seen: where a
+/// move is `fastest`, where a label `lands`, where a light is `lit`. A
+/// sound that runs along with the picture is cued where that `starts`.
 abstract final class Sounds {
   /// The camera or the whole stage moves, or a chart slides in.
   static const whoosh = SoundKind("whoosh", importance: SoundImportance.low);
@@ -32,19 +34,35 @@ abstract final class Sounds {
   static const drop = SoundKind("drop", importance: SoundImportance.low);
 
   /// Packets stack up until a queue is full.
-  static const fill = SoundKind("fill", importance: SoundImportance.low);
+  static const fill = SoundKind(
+    "fill",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
 
   /// A tap opens wide.
-  static const open = SoundKind("open", importance: SoundImportance.low);
+  static const open = SoundKind(
+    "open",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
 
   /// A tap closes.
   static const close = SoundKind("close", importance: SoundImportance.low);
 
   /// A line of a chart draws itself.
-  static const draw = SoundKind("draw", importance: SoundImportance.low);
+  static const draw = SoundKind(
+    "draw",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
 
   /// A line keeps climbing.
-  static const rise = SoundKind("rise", importance: SoundImportance.low);
+  static const rise = SoundKind(
+    "rise",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
 
   /// Something hits hard: the loss, a conclusion.
   static const impact = SoundKind("impact");
@@ -62,8 +80,12 @@ abstract final class Sounds {
   static const call = SoundKind("call");
 
   /// The airliner glides in or flies off.
-  static const plane = SoundKind("plane", importance: SoundImportance.low);
+  static const plane = SoundKind(
+    "plane",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
 
   /// The view pulls out over the earth for the thanks.
-  static const swell = SoundKind("swell");
+  static const swell = SoundKind("swell", landing: SoundLanding.start);
 }

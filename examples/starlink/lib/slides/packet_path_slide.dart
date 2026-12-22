@@ -65,7 +65,8 @@ class PacketPathSlide extends Slide {
         "open_path",
         2400.ms,
         (time) => pathOpen(1, time, curve: Curves.easeInOutCubic),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .5},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
     });
 
@@ -79,7 +80,8 @@ class PacketPathSlide extends Slide {
         "trace_upload",
         900.ms,
         (time) => pathUpload(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.swish],
+        marks: const {"fastest": .15},
+        sounds: [Sounds.swish.at("fastest")],
       );
     });
 
@@ -93,7 +95,8 @@ class PacketPathSlide extends Slide {
         "trace_download",
         900.ms,
         (time) => pathDownload(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.swish],
+        marks: const {"fastest": .15},
+        sounds: [Sounds.swish.at("fastest")],
       );
     });
 

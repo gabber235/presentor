@@ -50,6 +50,10 @@ extension StudioAudioFile on File {
   /// short hit is measured over itself and silence never makes a sound
   /// measure quieter.
   ///
+  /// It hits ([StudioSound.hit]) at the first moment within 1 dB of its
+  /// loudest, over windows of 10 ms weighted the same way: where the ear
+  /// places it, however long it swells before or rings after.
+  ///
   /// Reads integer PCM of 8, 16, 24 or 32 bits and 32 bit float. Throws a
   /// [FormatException] for anything else, and for bytes that are no WAV.
   StudioSound measuredWav({required String name}) {
@@ -65,6 +69,7 @@ extension StudioAudioFile on File {
       end: sounding?.end,
       loudness: sounding == null ? null : wav.loudness(sounding),
       peak: sounding == null ? null : wav.peak(sounding),
+      hit: sounding == null ? null : wav.hit(sounding),
     );
   }
 }
@@ -183,6 +188,12 @@ Uint8List _floatWav(List<Float64List> channels, int rate) {
 
 /// The window of short term loudness: 3 s.
 final _shortTerm = 3.seconds;
+
+/// The window a sound's hit is found over: 10 ms.
+final _hitWindow = 10.ms;
+
+/// How much of the power of the loudest window a hit has: within 1 dB.
+final _hitShare = pow(10, -1 / 10).toDouble();
 
 /// The K weighting of ITU-R BS.1770 at a sample rate: a high shelf that
 /// models the head, then a high pass, as two biquad filters.
@@ -359,17 +370,8 @@ class _Wav {
   /// on both sides, in the studio and the film alike, so it is summed as
   /// those two channels (ITU-R BS.1770 dual mono), 3 dB over one.
   double? loudness(({Duration start, Duration end}) part) {
-    final first = (part.start.inMicroseconds * rate / 1000000).floor();
-    final last = min(frames, (part.end.inMicroseconds * rate / 1000000).ceil());
-    if (last <= first) return null;
-    final power = Float64List(last - first);
-    for (var channel = 0; channel < channels; channel++) {
-      final weigh = _KWeighting(rate);
-      for (var frame = 0; frame < last; frame++) {
-        final weighed = weigh(_sample(frame, channel));
-        if (frame >= first) power[frame - first] += weighed * weighed;
-      }
-    }
+    final power = _power(part);
+    if (power.isEmpty) return null;
     final window = min(power.length, rate * _shortTerm.inMilliseconds ~/ 1000);
     final step = max(1, window ~/ 10);
     var sum = 0.0;
@@ -389,6 +391,46 @@ class _Wav {
     if (loudest <= 0) return null;
     final sides = channels == 1 ? 2 : 1;
     return -0.691 + 10 * log(sides * loudest / window) / ln10;
+  }
+
+  /// The K weighted power of each frame of [part], its channels summed.
+  Float64List _power(({Duration start, Duration end}) part) {
+    final first = (part.start.inMicroseconds * rate / 1000000).floor();
+    final last = min(frames, (part.end.inMicroseconds * rate / 1000000).ceil());
+    if (last <= first) return Float64List(0);
+    final power = Float64List(last - first);
+    for (var channel = 0; channel < channels; channel++) {
+      final weigh = _KWeighting(rate);
+      for (var frame = 0; frame < last; frame++) {
+        final weighed = weigh(_sample(frame, channel));
+        if (frame >= first) power[frame - first] += weighed * weighed;
+      }
+    }
+    return power;
+  }
+
+  /// Where [part] hits, from the start of the file: the middle of the first
+  /// window of [_hitWindow] with [_hitShare] of the power of the loudest,
+  /// or null for a part with no power.
+  Duration? hit(({Duration start, Duration end}) part) {
+    final power = _power(part);
+    if (power.isEmpty) return null;
+    final window = min(
+      power.length,
+      max(1, rate * _hitWindow.inMicroseconds ~/ 1000000),
+    );
+    final sums = Float64List(power.length - window + 1);
+    var sum = 0.0;
+    for (var index = 0; index < power.length; index++) {
+      sum += power[index];
+      if (index >= window) sum -= power[index - window];
+      if (index >= window - 1) sums[index - window + 1] = sum;
+    }
+    final loudest = sums.reduce(max);
+    if (loudest <= 0) return null;
+    final from = sums.indexWhere((sum) => sum >= loudest * _hitShare);
+    final at = part.start + ((from + window / 2) * 1000 / rate).round().ms;
+    return at > length ? length : at;
   }
 
   ({Duration start, Duration end})? sounding() {

@@ -132,7 +132,8 @@ class SharedQueueSlide extends Slide {
         "question",
         700.ms,
         (time) => questionSharing(1, time, curve: Curves.linear),
-        sounds: const [Sounds.pop],
+        marks: const {"lands": .42},
+        sounds: [Sounds.pop.at("lands")],
       );
       yield* ref.beat(
         "zoom_queue",
@@ -146,7 +147,8 @@ class SharedQueueSlide extends Slide {
               .fadeIn(duration: time * (6 / 17), curve: Curves.easeOut)
               .delayed(time * (11 / 17)),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": 10 / 17},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
     });
 
@@ -162,7 +164,7 @@ class SharedQueueSlide extends Slide {
         (time) => reconfigTap
             .owner(1, time * (7 / 32), curve: Curves.easeOut)
             .delayed(time * (25 / 32)),
-        marks: {"dish": 25 / 32},
+        marks: {"dish": 27 / 32},
         sounds: [Sounds.pop.at("dish")],
       );
     });
@@ -185,7 +187,8 @@ class SharedQueueSlide extends Slide {
               .fadeIn(duration: time * .6, curve: Curves.easeOut)
               .delayed(time * .4),
         ].all(),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .6},
+        sounds: [Sounds.click.at("lit")],
       );
       yield* ref.waitUntil(() => down.isDownTo(ref, 1));
       ref.set(down.traffic, _light);
@@ -207,7 +210,7 @@ class SharedQueueSlide extends Slide {
           time * (6 / 14),
           curve: Curves.easeOut,
         ).delayed(time * (8 / 14)),
-        marks: {"labels": 8 / 14},
+        marks: {"labels": 10 / 14},
         sounds: [Sounds.pop.at("labels")],
       );
     });
@@ -244,7 +247,8 @@ class SharedQueueSlide extends Slide {
           sharedUploadIn(time * .75).delayed(time * .25),
           down.presence(_dimmed, time * .75, curve: Curves.easeInOut),
         ].all(),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .33},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
     });
 
@@ -291,7 +295,7 @@ class SharedQueueSlide extends Slide {
           time * .375,
           curve: Curves.easeInOut,
         ).delayed(time * .625),
-        marks: {"check": .625},
+        marks: {"check": .87},
         sounds: [Sounds.check.at("check")],
       );
     });

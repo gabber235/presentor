@@ -8,7 +8,7 @@ import "package:presentor_timing/presentor_timing.dart";
 /// The shared measurement used by Studio and the command line.
 extension AudioProbe on File {
   /// Names the original file by its hash and measures its audible bounds and
-  /// how loud it is there. Short WAV files use the same local meter as
+  /// how loud it is there and where it hits. Short WAV files use the same local meter as
   /// recorded takes. Other files stream through ffmpeg, using the decoded
   /// sample clock so container padding does not shift a cut, and are metered
   /// to the same rule: the loudest 3 s, or the whole of a shorter sound. No
@@ -94,7 +94,15 @@ extension AudioProbe on File {
       end: audible ? to : null,
       loudness: heard?.loudness,
       peak: heard?.peak,
+      hit: heard == null ? null : _hit(from, to),
     );
+  }
+
+  /// Where a sound of another format hits, by the rule of a WAV
+  /// ([StudioAudioFile.measuredWav]).
+  Duration? _hit(Duration from, Duration to) {
+    final hit = _rendered(from, to, args: ["-ac", "1", "-ar", "16000"])?.hit;
+    return hit == null ? null : from + hit;
   }
 
   static final _window = 3.seconds;
@@ -134,6 +142,19 @@ extension AudioProbe on File {
 
   /// A sound shorter than the window of a loudness meter, metered whole.
   ({double loudness, double peak})? _shortMetered(Duration from, Duration to) {
+    final sound = _rendered(from, to);
+    final (loudness, peak) = (sound?.loudness, sound?.peak);
+    if (loudness == null || peak == null) return null;
+    return (loudness: loudness, peak: peak);
+  }
+
+  /// The part between [from] and [to], rendered to WAV with [args] and
+  /// measured, or null when ffmpeg cannot render it.
+  StudioSound? _rendered(
+    Duration from,
+    Duration to, {
+    List<String> args = const [],
+  }) {
     final folder = Directory.systemTemp.createTempSync("presentor_meter_");
     try {
       final wav = File(p.join(folder.path, "sound.wav"));
@@ -149,15 +170,13 @@ extension AudioProbe on File {
         "0:a:0",
         "-af",
         "asetpts=N/SR/TB,atrim=${_seconds(from)}:${_seconds(to)}",
+        ...args,
         "-c:a",
         "pcm_f32le",
         wav.path,
       ]);
       if (result.exitCode != 0) return null;
-      final sound = wav.measuredWav(name: "sound");
-      final (loudness, peak) = (sound.loudness, sound.peak);
-      if (loudness == null || peak == null) return null;
-      return (loudness: loudness, peak: peak);
+      return wav.measuredWav(name: "sound");
     } on FormatException {
       return null;
     } finally {

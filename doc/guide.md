@@ -735,10 +735,36 @@ abstract final class Sounds {
 }
 
 yield* ref.beat("rise", 600.ms, (time) => _height(1.0, time),
-    sounds: [Sounds.whoosh]);                    // at the beat's start
+    marks: {"fastest": 0.5},
+    sounds: [Sounds.whoosh.at("fastest")]);      // when it moves the most
 yield* ref.beat("land", 400.ms, body, marks: {"touch": 0.25},
     sounds: [Sounds.pop.at("touch"), Sounds.impact.atEnd]); // a mark, the end
 ```
+
+Cue the moment the audience should hear, which is when they see it happen.
+That is seldom the start of the beat: a move that eases in and out is
+fastest halfway, a label that drops in lands near its end, and a light is on
+only once it has faded in most of the way. Give such a beat a mark there and
+hit that; the mark stays a handle in the studio's timeline. A bare kind, at
+the beat's start, is for what shows at once.
+
+The sound then lands on that moment by itself. Each sound has a hit
+(`StudioSound.hit`), measured on import: the first moment within 1 dB of its
+loudest, such as 360 ms into a whoosh that swells. A pick starts that much
+before its cue, so the two fall together whichever sound of the group plays,
+and swapping it needs no new offset. A kind that goes along with something,
+such as a line that draws or a queue that fills, starts with it instead:
+
+```dart
+static const draw = SoundKind("draw", landing: SoundLanding.start);
+```
+
+An offset moves the moment a pick lands on, and the timeline draws a line in
+the clip there; `landsMs` in the JSON of a timeline is that moment and
+`startMs` when the sound starts. Only picks move to their hit: a voice, a
+sound or music the presenter places starts where they put it. A sound added
+before hits were measured starts on its cue until the studio opens, which
+measures it.
 
 Each sound of `sounds:` is a clip the code declares on the `pick` track,
 keyed by the cue it plays at: the beat's key for its start, a mark's key,

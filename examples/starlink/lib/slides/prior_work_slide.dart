@@ -72,8 +72,8 @@ class PriorWorkSlide extends Slide {
             priorTitle(1, time * (6 / 39), curve: Curves.easeOut),
           ].sequence(),
         ].all(),
-        marks: {"draw": 9 / 39, "title": 33 / 39},
-        sounds: [Sounds.whoosh, Sounds.draw.at("draw")],
+        marks: {"fastest": .15, "draw": 11 / 39, "title": 33 / 39},
+        sounds: [Sounds.whoosh.at("fastest"), Sounds.draw.at("draw")],
       );
     });
 
@@ -87,7 +87,8 @@ class PriorWorkSlide extends Slide {
         "box",
         400.ms,
         (time) => priorBox(1, time, curve: Curves.easeOut),
-        sounds: const [Sounds.click],
+        marks: const {"lit": .3},
+        sounds: [Sounds.click.at("lit")],
       );
       yield ref.loopScript("breath", (ref) sync* {
         yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
@@ -99,7 +100,8 @@ class PriorWorkSlide extends Slide {
         "zoom",
         1700.ms,
         (time) => priorZoom(1, time, curve: Curves.linear),
-        sounds: const [Sounds.whoosh],
+        marks: const {"fastest": .33},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
     });
 
@@ -127,7 +129,8 @@ class PriorWorkSlide extends Slide {
           700.ms,
           (time) => questionDrops[index](1, time, curve: Curves.linear),
           wait: wait,
-          sounds: const [Sounds.pop],
+          marks: const {"lands": .42},
+          sounds: [Sounds.pop.at("lands")],
         );
       }
       yield* ref.beat(
@@ -135,7 +138,8 @@ class PriorWorkSlide extends Slide {
         1100.ms,
         (time) => questionSettle(1, time, curve: Curves.linear),
         wait: 900.ms,
-        sounds: const [Sounds.swish],
+        marks: const {"fastest": .5},
+        sounds: [Sounds.swish.at("fastest")],
       );
     });
     // Scene 3's world is gone after this scene, so its clocks stop.

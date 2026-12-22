@@ -8,19 +8,21 @@ String _hashOf(String name) => [
   for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
 ].join().padRight(64, "0").substring(0, 64);
 
-StudioSound _sound(String name, {double loudness = -18}) => StudioSound(
-  hash: _hashOf(name),
-  name: name,
-  format: "wav",
-  length: 400.ms,
-  start: 20.ms,
-  end: 300.ms,
-  loudness: loudness,
-  peak: -10,
-  source: "https://kenney.nl/assets/interface-sounds",
-  license: "CC0-1.0",
-  author: "Kenney",
-);
+StudioSound _sound(String name, {double loudness = -18, Duration? hit}) =>
+    StudioSound(
+      hash: _hashOf(name),
+      name: name,
+      format: "wav",
+      length: 400.ms,
+      start: 20.ms,
+      end: 300.ms,
+      loudness: loudness,
+      peak: -10,
+      hit: hit,
+      source: "https://kenney.nl/assets/interface-sounds",
+      license: "CC0-1.0",
+      author: "Kenney",
+    );
 
 const _whoosh = SoundKind("whoosh", importance: SoundImportance.low);
 const _pop = SoundKind("pop");
@@ -477,6 +479,129 @@ void main() {
         unorderedEquals([ClipTrack.sound, ClipTrack.pick]),
         reason:
             "the sound clip should play once, on the beat, and the pick once",
+      );
+    });
+  });
+
+  group("landing", () {
+    final swell = _sound("swell_a", hit: 220.ms);
+    final library = SoundLibrary(
+      {swell.hash: swell},
+      {
+        for (final kind in ["whoosh", "draw"]) kind: [swell.hash],
+      },
+    );
+    const draw = SoundKind("draw", landing: SoundLanding.start);
+
+    test("a pick starts early so its hit falls on its cue", () {
+      final placed = _place(
+        [_cue("S/move", 1.seconds, _whoosh)],
+        const [],
+        library: library,
+      ).single;
+      expect(
+        (placed.start, placed.lead, placed.lands),
+        (800.ms, 200.ms, 1.seconds),
+        reason: "it plays from 20 ms and hits at 220 ms, so 200 ms before it",
+      );
+    });
+
+    test("a kind that lands by its start starts on its cue", () {
+      final placed = _place(
+        [_cue("S/line", 1.seconds, draw)],
+        const [],
+        library: library,
+      ).single;
+      expect(
+        (placed.start, placed.lands),
+        (1.seconds, 1.seconds),
+        reason: "a sound that goes along with a line starts with the line",
+      );
+    });
+
+    test("a sound without a hit starts on its cue", () {
+      final placed = _place(
+        [_cue("S/move", 1.seconds, _whoosh)],
+        const [],
+        library: _library(),
+      ).single;
+      expect(
+        placed.start,
+        1.seconds,
+        reason: "a sound measured before hits were should not move",
+      );
+    });
+
+    test("a cut and an offset keep the hit where the presenter put it", () {
+      PlacedClip placed({Duration? cutIn, Duration offset = Duration.zero}) =>
+          _place(
+            [_cue("S/move", 1.seconds, _whoosh)],
+            [
+              StudioClip(
+                track: ClipTrack.pick,
+                key: "S/move",
+                sound: const AutoSound(),
+                offset: offset,
+                cutIn: cutIn,
+              ),
+            ],
+            library: library,
+          ).single;
+      expect(
+        placed(cutIn: 120.ms).start,
+        900.ms,
+        reason: "100 ms cut off the start leaves 100 ms before the hit",
+      );
+      expect(
+        placed(cutIn: 250.ms).start,
+        1.seconds,
+        reason: "what is left after the hit should start on the cue",
+      );
+      expect(
+        (placed(offset: 50.ms).start, placed(offset: 50.ms).lands),
+        (850.ms, 1050.ms),
+        reason: "an offset moves the moment the sound lands on",
+      );
+    });
+
+    test("a pick with a shifted pitch still hits on its cue", () {
+      final placed = _place(
+        [_cue("S/a", 1.seconds, _whoosh), _cue("S/b", 1200.ms, _whoosh)],
+        const [],
+        library: library,
+      ).last;
+      expect(placed.cents, isNot(0), reason: "a close repeat should shift");
+      expect(
+        placed.lead.inMicroseconds,
+        closeTo(200000 / placed.speed, 1),
+        reason: "a shifted sound reaches its hit sooner or later",
+      );
+    });
+
+    test("a clip of the talk starts where its row puts it", () {
+      final placed = _place(
+        [_cue("S/move", 1.seconds, _whoosh)],
+        [
+          StudioClip(
+            id: "own",
+            track: ClipTrack.sound,
+            key: "S/move",
+            sound: TalkSound(swell),
+          ),
+        ],
+      ).single;
+      expect(
+        placed.start,
+        1.seconds,
+        reason: "only a pick should be moved to its hit",
+      );
+    });
+
+    test("a hit outside its sound is refused", () {
+      expect(
+        () => _sound("late", hit: 500.ms),
+        throwsFormatException,
+        reason: "a sound of 400 ms cannot hit at 500 ms",
       );
     });
   });
