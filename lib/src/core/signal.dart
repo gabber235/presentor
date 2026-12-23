@@ -547,9 +547,10 @@ class Signals {
   void _notifyListeners<T>(Signal<T> signal, T oldValue, T newValue) {
     _notifySubscribers(signal, oldValue, newValue);
 
-    final dependencies = _dependents[signal];
-    if (dependencies == null || dependencies.isEmpty) return;
-    for (final dependency in dependencies) {
+    final dependents = _dependents[signal];
+    if (dependents == null || dependents.isEmpty) return;
+    for (final dependency in dependents.toList()) {
+      if (!dependents.contains(dependency)) continue;
       final data = signalData(dependency);
 
       switch (data) {
@@ -558,12 +559,25 @@ class Signals {
             "A dependent data cannot be a constant. Something went wrong with the cleanup",
           );
         case DerivedSignalData(value: final oldValue):
-          final newValue = data.recompute(this).value;
-          _notifyListeners(dependency, oldValue, newValue);
+          final result = data.recompute(this);
+          _follow(dependency, result);
+          _notifyListeners(dependency, oldValue, result.value);
         case ComputedSignalData(value: final oldValue):
-          final newValue = data.recompute(this, force: true).value;
-          _notifyListeners(dependency, oldValue, newValue);
+          final result = data.recompute(this, force: true);
+          _follow(dependency, result);
+          _notifyListeners(dependency, oldValue, result.value);
       }
+    }
+  }
+
+  /// Has [signal] follow the signals it read in [result] and no others, since
+  /// what it reads can depend on what it finds.
+  void _follow(Signal signal, ComputeResult<Object?> result) {
+    for (final dependency in result.removedDependencies) {
+      _dependents[dependency]?.remove(signal);
+    }
+    for (final dependency in result.additionalDependencies) {
+      _dependents.putIfAbsent(dependency, () => <Signal>{}).add(signal);
     }
   }
 
@@ -714,6 +728,7 @@ class Signals {
   ) {
     final oldValue = data.value;
     final result = data.recompute(this, delta: delta);
+    _follow(signal, result);
     final newValue = result.value;
 
     if (oldValue != newValue) {
