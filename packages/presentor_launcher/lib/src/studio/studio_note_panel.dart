@@ -16,10 +16,24 @@ Future<void> _writeNote(
   final plays = studio.playing && !studio.trying;
   if (studio.playing) studio.togglePlay();
   studio.stopPreview();
+  final screen = switch (context) {
+    StatefulElement(state: final _StudioScreenState state) => state,
+    _ => context.findAncestorStateOfType<_StudioScreenState>(),
+  };
+  final timeline = screen?._timeline;
   final written = await showDialog<({NoteSpot spot, String text})>(
     context: context,
-    barrierColor: const Color(0x55000000),
-    builder: (_) => _NoteComposer(studio: studio, spot: spot, note: note),
+    barrierColor: const Color(0x33000000),
+    barrierDismissible: false,
+    useSafeArea: false,
+    builder: (_) => _NoteComposer(
+      studio: studio,
+      spot: spot,
+      note: note,
+      pointAt: (start, end) => timeline == null
+          ? null
+          : StudioTimelineView.pointAt(timeline, start, end),
+    ),
   );
   if (written != null) {
     if (note == null) {
@@ -33,23 +47,12 @@ Future<void> _writeNote(
   if (plays && !studio.playing) studio.togglePlay();
 }
 
-/// What a note is about, in a line: the name of its sound, or else its time.
-String _aboutNote(
-  StudioController studio, {
-  required Duration start,
-  required Duration? end,
-  required PlacedClip? sound,
-}) => [
-  if (sound != null) audioTitle(sound.sound.name),
-  if (sound == null || end != null) studioTime(start),
-  if (end != null) "to ${studioTime(end)}",
-].join(" ");
-
 class _NoteComposer extends StatefulWidget {
   const _NoteComposer({
     required this.studio,
     required this.spot,
     required this.note,
+    required this.pointAt,
   });
 
   final StudioController studio;
@@ -58,13 +61,19 @@ class _NoteComposer extends StatefulWidget {
   /// The selected note that is written on, or null for the note of [spot].
   final PlacedNote? note;
 
+  /// Where on the screen a part of the timeline is, or null while the
+  /// timeline is hidden.
+  final Offset? Function(Duration start, Duration end) pointAt;
+
   @override
   State<_NoteComposer> createState() => _NoteComposerState();
 }
 
 class _NoteComposerState extends State<_NoteComposer> {
+  static const _edge = 12.0;
+
   late NoteSpot _spot = widget.spot;
-  late final _text = TextEditingController(text: _known);
+  late final _text = _NoteWords(_known);
 
   StudioNote? get _on => widget.note?.note ?? widget.studio.noteOn(_spot);
 
@@ -75,6 +84,19 @@ class _NoteComposerState extends State<_NoteComposer> {
 
   bool get _sendsBack => _on?.state == NoteState.check;
 
+  PlacedClip? get _sound =>
+      widget.note == null ? _spot.sound : widget.note!.sound;
+
+  /// The part of the talk the note covers, or null for a moment or a sound.
+  ({Duration start, Duration end})? get _part => switch (widget.note) {
+    final placed? when placed.note.length != null => (
+      start: placed.start,
+      end: placed.end,
+    ),
+    null => _spot.range,
+    _ => null,
+  };
+
   @override
   void dispose() {
     _text.dispose();
@@ -84,111 +106,223 @@ class _NoteComposerState extends State<_NoteComposer> {
   void _save() =>
       Navigator.of(context).pop((spot: _spot, text: _text.text.trim()));
 
+  void _cancel() => Navigator.of(context).pop();
+
+  /// Keeps what was written when the presenter clicks away from it.
+  void _leave() {
+    final text = _text.text.trim();
+    text.isEmpty || text == _known ? _cancel() : _save();
+  }
+
   void _leaveSound() {
     final known = _known;
     setState(() => _spot = (at: _spot.at, range: _spot.range, sound: null));
-    if (_text.text == known) _text.text = _known;
+    if (_text.text == known) _text.write(_known);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final sound = widget.note == null ? _spot.sound : widget.note!.sound;
-    final range = _spot.range;
-    final about = switch (widget.note) {
-      final placed? => _aboutNote(
-        widget.studio,
-        start: placed.start,
-        end: placed.note.length == null ? null : placed.end,
-        sound: sound,
-      ),
-      null => _aboutNote(
-        widget.studio,
-        start: range?.start ?? _spot.at,
-        end: range?.end,
-        sound: sound,
-      ),
-    };
-    return Dialog(
-      key: const ValueKey("note_composer"),
-      alignment: const Alignment(0, .3),
-      backgroundColor: Colors.transparent,
-      child: ChromeSurface(
-        padding: const EdgeInsets.all(16),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    sound == null
-                        ? Icons.flag_rounded
-                        : Icons.graphic_eq_rounded,
-                    size: 17,
-                    color: NoteLook.open,
+  Widget _header() {
+    final part = _part;
+    final at = widget.note?.start ?? _spot.at;
+    final time = part == null
+        ? studioTime(at)
+        : "${studioTime(part.start)} to ${studioTime(part.end)}";
+    final sound = _sound;
+    return Row(
+      children: [
+        const Icon(Icons.flag_rounded, size: 14, color: NoteLook.open),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              text: sound == null ? null : audioTitle(sound.sound.name),
+              children: [
+                if (sound == null || part != null)
+                  TextSpan(
+                    text: sound == null ? time : "  $time",
+                    style: 12.0.chrome(color: ChromeColors.muted),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      about,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: 15.0.chrome(weight: 650),
-                    ),
-                  ),
-                  if (widget.note == null && _spot.sound != null)
-                    _ChromeButton(
-                      key: const ValueKey("note_leave_sound"),
-                      label: range == null
-                          ? "Not this sound"
-                          : "Only the selection",
-                      dense: true,
-                      onPressed: _leaveSound,
-                    ),
-                ],
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: 12.0.chrome(weight: 600),
+          ),
+        ),
+        if (widget.note == null && _spot.sound != null)
+          InkWell(
+            key: const ValueKey("note_leave_sound"),
+            borderRadius: BorderRadius.circular(5),
+            onTap: _leaveSound,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Text(
+                part == null ? "Not this sound" : "Only the selection",
+                style: 12.0.chrome(color: const Color(0xFFB9AFFF)),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey("note_text"),
-                controller: _text,
-                autofocus: true,
-                minLines: 1,
-                maxLines: 6,
-                keyboardType: TextInputType.text,
-                textInputAction: TextInputAction.done,
-                style: 14.0.chrome(height: 1.35),
-                cursorColor: NoteLook.open,
-                onEditingComplete: () {},
-                onSubmitted: (_) => _save(),
-                decoration: _noteField(
-                  _sendsBack
-                      ? "What should change?"
-                      : sound != null
-                      ? "What is wrong? Empty means replace it"
-                      : "What should be heard here?",
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _card() => Material(
+    type: MaterialType.transparency,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 13, 12, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(),
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 14, right: 4),
+            child: TextField(
+              key: const ValueKey("note_text"),
+              controller: _text,
+              autofocus: true,
+              selectAllOnFocus: false,
+              minLines: 2,
+              maxLines: 8,
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.done,
+              style: 15.0.chrome(weight: 450, height: 1.45),
+              cursorColor: NoteLook.open,
+              onEditingComplete: () {},
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration.collapsed(
+                hintText: _sendsBack
+                    ? "What should change?"
+                    : _sound != null
+                    ? "What is wrong? Leave empty to just replace it"
+                    : "What should be heard here?",
+                hintStyle: 15.0.chrome(
+                  weight: 450,
+                  color: const Color(0xFF7F8797),
+                  height: 1.45,
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const ChromeKeyHint(keys: ["Esc"], label: "cancel"),
-                  const Spacer(),
-                  _ChromeButton(
-                    key: const ValueKey("note_save"),
-                    label: _sendsBack ? "Send back" : "Save",
-                    on: true,
-                    onPressed: _save,
-                  ),
-                ],
+            ),
+          ),
+          Row(
+            children: [
+              const ChromeKeyHint(keys: ["Esc"], label: "cancel"),
+              const Spacer(),
+              _ChromeButton(
+                key: const ValueKey("note_save"),
+                label: _sendsBack ? "Send back" : "Save",
+                on: true,
+                onPressed: _save,
               ),
             ],
           ),
-        ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final part = _part;
+    final sound = _sound;
+    final start = part?.start ?? sound?.start ?? widget.note?.start ?? _spot.at;
+    final end = part?.end ?? sound?.end ?? start;
+    final screen = MediaQuery.sizeOf(context);
+    final pointed = widget.pointAt(start, end);
+    final at = pointed ?? Offset(screen.width / 2, screen.height * .8);
+    final width = min(400.0, screen.width - 2 * _edge);
+    final left = (at.dx - width / 2).clamp(_edge, screen.width - width - _edge);
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(behavior: HitTestBehavior.opaque, onTap: _leave),
+          Positioned(
+            left: left,
+            width: width,
+            top: _edge,
+            bottom: screen.height - at.dy + _BubblePainter.tail,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: CustomPaint(
+                key: const ValueKey("note_composer"),
+                painter: _BubblePainter(pointed == null ? null : at.dx - left),
+                child: _card(),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+/// The words of a note, with the caret after them.
+class _NoteWords extends TextEditingController {
+  _NoteWords(String text)
+    : super.fromValue(
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        ),
+      );
+
+  void write(String text) => value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
+}
+
+/// A card with a tail below it at [pointer] from its left, or without one
+/// where that is null.
+class _BubblePainter extends CustomPainter {
+  const _BubblePainter(this.pointer);
+
+  static const tail = 9.0;
+  static const _radius = 12.0;
+
+  final double? pointer;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    var shape = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Offset.zero & size,
+          const Radius.circular(_radius),
+        ),
+      );
+    if (pointer case final pointer?) {
+      final x = pointer.clamp(_radius + tail, size.width - _radius - tail);
+      shape = Path.combine(
+        PathOperation.union,
+        shape,
+        Path()
+          ..moveTo(x - tail, size.height - 1)
+          ..lineTo(x, size.height + tail - 2)
+          ..lineTo(x + tail, size.height - 1)
+          ..close(),
+      );
+    }
+    canvas
+      ..drawPath(
+        shape.shift(const Offset(0, 8)),
+        Paint()
+          ..color = const Color(0x80000000)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
+      )
+      ..drawPath(shape, Paint()..color = const Color(0xFF262A34))
+      ..drawPath(
+        shape,
+        Paint()
+          ..color = const Color(0xFF414754)
+          ..style = PaintingStyle.stroke,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_BubblePainter oldDelegate) =>
+      oldDelegate.pointer != pointer;
 }
 
 InputDecoration _noteField(String hint) => InputDecoration(
@@ -417,6 +551,7 @@ class _NoteTextState extends State<_NoteText> {
     child: TextField(
       controller: _text,
       focusNode: _focus,
+      selectAllOnFocus: false,
       minLines: 1,
       maxLines: 8,
       keyboardType: TextInputType.text,
@@ -517,6 +652,7 @@ class _NoteList extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
                     Icons.flag_rounded,
@@ -534,9 +670,9 @@ class _NoteList extends StatelessWidget {
                   Expanded(
                     child: Text(
                       studio.noteLine(placed),
-                      maxLines: 1,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: 13.0.chrome(),
+                      style: 13.0.chrome(weight: 450, height: 1.35),
                     ),
                   ),
                 ],

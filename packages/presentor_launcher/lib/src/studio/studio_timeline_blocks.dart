@@ -796,6 +796,8 @@ class _NoteFlag extends StatelessWidget {
   const _NoteFlag({
     required this.id,
     required this.text,
+    required this.words,
+    required this.part,
     required this.color,
     required this.inset,
     required this.selected,
@@ -804,6 +806,13 @@ class _NoteFlag extends StatelessWidget {
 
   final String id;
   final String text;
+
+  /// All the note says, for the card shown while the mouse is on it.
+  final String words;
+
+  /// Whether it covers a part of the talk. Else it is on one moment and runs
+  /// out behind its words.
+  final bool part;
   final Color color;
 
   /// How much of it lies left of the tracks, so its number stays in sight.
@@ -812,48 +821,133 @@ class _NoteFlag extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: text,
-    child: MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          alignment: Alignment.centerLeft,
-          padding: EdgeInsets.only(left: inset + 4),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: selected ? .55 : .26),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(
-              color: selected ? ChromeColors.text : color,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Text.rich(
-            TextSpan(
-              text: id,
-              style: 12.0.chrome(
-                color: selected ? ChromeColors.text : color,
-                weight: 700,
+  Widget build(BuildContext context) {
+    final fill = Color.alphaBlend(
+      color.withValues(alpha: selected ? .42 : .2),
+      const Color(0xFF14171D),
+    );
+    return Tooltip(
+      richMessage: WidgetSpan(child: _NoteCard(id, words, color)),
+      waitDuration: 250.ms,
+      preferBelow: false,
+      verticalOffset: 16,
+      padding: EdgeInsets.zero,
+      decoration: const BoxDecoration(),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            alignment: Alignment.centerLeft,
+            padding: EdgeInsets.only(left: inset + 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(5),
+              gradient: LinearGradient(
+                colors: [
+                  fill,
+                  fill.withValues(alpha: part ? 1 : 0),
+                ],
+                stops: const [.25, 1],
               ),
-              children: [
-                TextSpan(
-                  text: "  $text",
-                  style: 12.0.chrome(color: ChromeColors.text),
-                ),
-              ],
             ),
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.clip,
+            foregroundDecoration: selected && part
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: color, width: 1.5),
+                  )
+                : null,
+            child: _FadedEnd(
+              child: (wordy) => Text.rich(
+                TextSpan(
+                  text: id,
+                  style: 12.0.chrome(color: color, weight: 700),
+                  children: [
+                    if (wordy)
+                      TextSpan(
+                        text: "  $text",
+                        style: 12.0.chrome(
+                          weight: 450,
+                          color: selected
+                              ? ChromeColors.text
+                              : const Color(0xFFD3D7DF),
+                        ),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.clip,
+              ),
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Lets what runs past the end of its room fade away. Where there is no room
+/// for words, [child] is told so and nothing fades.
+class _FadedEnd extends StatelessWidget {
+  const _FadedEnd({required this.child});
+
+  static const _length = 36.0;
+
+  final Widget Function(bool wordy) child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, room) {
+      final width = room.maxWidth;
+      if (width < 2 * _length) return child(false);
+      return ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (_) => LinearGradient(
+          colors: const [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+          stops: [1 - _length / width, 1],
+        ).createShader(Offset.zero & Size(width, 1)),
+        child: child(true),
+      );
+    },
+  );
+}
+
+/// A whole note on a card, on as many lines as it takes.
+class _NoteCard extends StatelessWidget {
+  const _NoteCard(this.id, this.words, this.color);
+
+  final String id;
+  final String words;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 340),
+    padding: const EdgeInsets.fromLTRB(12, 10, 14, 11),
+    decoration: BoxDecoration(
+      color: const Color(0xFF262A34),
+      borderRadius: BorderRadius.circular(9),
+      border: Border.all(color: const Color(0xFF414754)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x66000000),
+          blurRadius: 18,
+          offset: Offset(0, 6),
+        ),
+      ],
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(id, style: 13.0.chrome(color: color, weight: 700, height: 1.45)),
+        const SizedBox(width: 9),
+        Flexible(
+          child: Text(words, style: 13.0.chrome(weight: 450, height: 1.45)),
+        ),
+      ],
     ),
   );
 }

@@ -203,6 +203,14 @@ class StudioTimelineView extends StatefulWidget {
   /// The single playback clock and edit session for this talk.
   final StudioController studio;
 
+  /// Where on the screen the part from [start] to [end] is on the timeline
+  /// with [key], or null while it is hidden.
+  static Offset? pointAt(GlobalKey key, Duration start, Duration end) =>
+      switch (key.currentState) {
+        final _TimelineViewState view => view.pointAt(start, end),
+        _ => null,
+      };
+
   @override
   State<StudioTimelineView> createState() => _TimelineViewState();
 }
@@ -262,6 +270,17 @@ class _TimelineViewState extends State<StudioTimelineView>
   }
 
   StudioController get _studio => widget.studio;
+
+  /// Where on the screen the part from [start] to [end] is, or as much of it
+  /// as is in sight: the middle of it at the top of the ruler. Null while
+  /// the timeline is hidden.
+  Offset? pointAt(Duration start, Duration end) {
+    final box = _surface.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    final left = _x(start).clamp(0.0, _width);
+    final right = _x(end).clamp(0.0, _width);
+    return box.localToGlobal(Offset(_labels + (left + right) / 2, 0));
+  }
 
   double _x(Duration time) =>
       time.inMicroseconds / 1000000 * _perSecond - _scroll;
@@ -646,6 +665,9 @@ class _TimelineViewState extends State<StudioTimelineView>
 
   /// The least width of a note, so its number fits.
   static const _noteWidth = 30.0;
+
+  /// The most room the words of a note on a moment take beside it.
+  static const _noteRoom = 200.0;
 
   /// The notes on each row, none over another.
   var _noteRows = const <List<PlacedNote>>[];
@@ -1377,9 +1399,9 @@ class _TimelineViewState extends State<StudioTimelineView>
               children: switch (track) {
                 _Track.notes => [
                   for (final (row, notes) in _noteRows.indexed)
-                    for (final placed in notes)
-                      if (seen(placed.start, placed.end + _span(_noteWidth)))
-                        _noteBlock(placed, row),
+                    for (final (at, placed) in notes.indexed)
+                      if (seen(placed.start, placed.end + _span(_noteRoom)))
+                        _noteBlock(placed, row, notes.elementAtOrNull(at + 1)),
                 ],
                 _Track.stages => [
                   for (final stage in _studio.timeline.stages)
@@ -1476,18 +1498,27 @@ class _TimelineViewState extends State<StudioTimelineView>
     );
   }
 
-  Widget _noteBlock(PlacedNote placed, int row) {
+  /// A note on a moment or a sound lets its words run on up to [next], the
+  /// note after it on its row.
+  Widget _noteBlock(PlacedNote placed, int row, PlacedNote? next) {
     final note = placed.note;
     final left = _x(placed.start);
+    final least = max(_noteWidth, _wide(placed.end - placed.start));
+    final room = next == null
+        ? _noteRoom
+        : min(_noteRoom, _x(next.start) - left - 3);
+    final part = note.length != null;
     return Positioned(
       key: ValueKey("note:${note.id}"),
       left: left,
-      width: max(_noteWidth, _wide(placed.end - placed.start)),
+      width: part ? least : max(least, room),
       top: row * (_rowHeight(_Track.notes) + _rowGap),
       height: _rowHeight(_Track.notes),
       child: _NoteFlag(
         id: note.id,
         text: _studio.noteLine(placed),
+        words: _studio.noteWords(placed),
+        part: part,
         color: note.state.look,
         inset: max(0.0, -left),
         selected: _studio.selected == SelectedNote(note.id),

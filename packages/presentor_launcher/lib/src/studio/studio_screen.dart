@@ -191,6 +191,8 @@ class _StudioScreenState extends State<StudioScreen>
     await _studio.startRecording(stage.key);
   }
 
+  final _timeline = GlobalKey();
+
   Future<void> _note() async {
     await _writeNote(context, _studio);
     if (mounted) _focus.requestFocus();
@@ -451,6 +453,7 @@ class _StudioScreenState extends State<StudioScreen>
             onReset: () => setState(() => _timelineHeight = null),
           ),
         StudioTimelineView(
+          key: _timeline,
           clockFocus: _clockFocus,
           studio: _studio,
           height: height(),

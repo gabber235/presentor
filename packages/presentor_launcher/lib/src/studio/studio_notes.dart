@@ -273,6 +273,9 @@ extension StudioNoting on StudioController {
     return note.onPick ? "Before: the automatic one" : "No sound";
   }
 
+  /// All that [placed] says, or else what it is about.
+  String noteWords(PlacedNote placed) => placed.note.text ?? noteLine(placed);
+
   /// [placed] in one line: what it says, or else what it is about.
   String noteLine(PlacedNote placed) =>
       placed.note.text?.split("\n").last ??
