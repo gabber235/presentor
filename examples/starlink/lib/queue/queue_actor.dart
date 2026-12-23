@@ -664,19 +664,16 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// Yield it next to the scene; it moves nothing.
   ///
   /// With [note] every flow has a note of its own instead. With [times] it
-  /// cues only the first ones, and with [stride] only one in so many, for
-  /// a queue that fills too fast to count.
+  /// cues only the first ones.
   LoopPerformerFactory cueJoins(
     AnimationRef ref, {
     int Function(int flow)? note,
     int? times,
-    int stride = 1,
   }) => _cue(
     ref,
     "arrivals",
     "join",
     times: times,
-    stride: stride,
     events: (ref) => [
       for (final (slot, packet) in ref.read(stage.queue).packets.indexed)
         if (_tileOf(ref, packet.id) case final tile?
@@ -724,7 +721,6 @@ class QueueActor extends PlacedActor<RailPlace> {
     AnimationRef ref, {
     int Function(int flow)? note,
     int? times,
-    int stride = 1,
     Duration after = const Duration(milliseconds: 120),
     SoundKind Function(int note)? sound,
   }) => _cue(
@@ -732,7 +728,6 @@ class QueueActor extends PlacedActor<RailPlace> {
     "transmissions",
     "send",
     times: times,
-    stride: stride,
     after: after,
     // The packets behind it on the rail tell how full the queue was: the
     // next one may be out of the queue already, on its way to the tap.
@@ -769,7 +764,6 @@ class QueueActor extends PlacedActor<RailPlace> {
     int Function(int flow)? note,
     int? full,
     int? times,
-    int stride = 1,
     bool byStep = false,
     SoundKind Function(int note)? sound,
   }) => _cue(
@@ -777,7 +771,6 @@ class QueueActor extends PlacedActor<RailPlace> {
     "drops",
     "fall",
     times: times,
-    stride: stride,
     events: (ref) => [
       for (final tile in stage.sprites)
         if (ref.read(tile.packet) case final packet
@@ -822,20 +815,18 @@ class QueueActor extends PlacedActor<RailPlace> {
     required SoundKind Function(int note) sound,
     List<int> before = const [],
     int? times,
-    int stride = 1,
     Duration after = Duration.zero,
   }) {
     final playing = ref.read(traffic);
     final seen = {...before, for (final (packet, _) in events(ref)) packet};
     final waiting = <int>[];
-    var counted = 0;
     var over = false;
     return ref.loopScript(name, (ref) sync* {
       yield* ref.waitUntil(() {
         over = over || ref.read(traffic) != playing;
         if (over) return false;
         for (final (packet, note) in events(ref)) {
-          if (seen.add(packet) && counted++ % stride == 0) waiting.add(note);
+          if (seen.add(packet)) waiting.add(note);
         }
         return waiting.isNotEmpty;
       });

@@ -28,8 +28,12 @@ abstract final class Sounds {
   /// A [drop] short enough for a queue that throws out many in a second.
   static const spill = NotedSound("spill");
 
-  /// A packet is knocked off the front of a queue that stays full.
-  static const eject = _Soft("eject");
+  /// A burst runs a queue full at once and pours out at its front: one sound
+  /// for the whole of it, as its packets are too quick to tell apart.
+  static const burst = _Soft("burst");
+
+  /// The number of packets in a queue counts up or down by one.
+  static const count = NotedSound("count");
 
   /// A long queue sinks a step.
   static const sink = NotedSound("sink");

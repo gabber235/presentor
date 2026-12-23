@@ -253,12 +253,9 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _dropping);
-      yield* hear([
-        down.cueJoins(ref, note: _noteOf),
-        down.cueSends(ref, note: _noteOf, after: 210.ms),
-        down.cueDrops(ref, note: _noteOf),
-        down.cueHops(ref),
-      ]);
+      // Only what the words are about sounds: a packet that jumps the line,
+      // and the front one that drops all the same.
+      yield* hear([down.cueHops(ref), down.cueDrops(ref, note: _noteOf)]);
     });
 
     yield* ref.stage("uplink", (ref) sync* {
@@ -273,12 +270,7 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 2)
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
-      yield* hear([
-        up.cueJoins(ref, note: _noteOf),
-        up.cueSends(ref, note: _noteOf),
-        up.cueDrops(ref, note: _noteOf),
-        up.cueHops(ref),
-      ]);
+      yield* hear([up.cueHops(ref), up.cueDrops(ref, note: _noteOf)]);
       yield* ref.beat(
         "show_upload",
         1200.ms,

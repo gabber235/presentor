@@ -75,6 +75,7 @@ class TimestampSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     late final LoopPerformerFactory drift;
     late final LoopPerformerFactory arrivals;
+    late final LoopPerformerFactory counting;
     yield* ref.stage("both_ends", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
@@ -269,9 +270,39 @@ class TimestampSlide extends Slide {
         marks: const {"fastest": .5},
         sounds: [Sounds.whoosh.at("fastest")],
       );
+      int inQueue() {
+        final now = ref.read(probeTime);
+        return waitingAt(probeQueue(probesUntil(now)), now);
+      }
+
+      // A packet that comes in as another leaves makes the number flicker.
+      // Only a step further the way it is going sounds, or one of two back.
+      var counted = inQueue();
+      var way = -1;
+      bool moved() {
+        final step = inQueue() - counted;
+        return step.sign == way || step.abs() > 1;
+      }
+
+      counting = ref.loopScript("counting", (ref) sync* {
+        yield* ref.waitUntil(moved);
+        final now = inQueue();
+        way = (now - counted).sign;
+        counted = now;
+        yield ref(
+          Beat(
+            "count",
+            100.ms,
+            Choreographer.wait,
+            sounds: [Sounds.count.on((counted * NotedSound.full / 12).round())],
+          ),
+        );
+      });
+      yield counting;
     });
 
     yield* ref.stage("chart", (ref) sync* {
+      ref.cancel(counting);
       ref.plan(const Duration(seconds: 8));
       ref.say(
         "Put all of that together, and you get a chart like this: how full the queue is, moment by moment.",
