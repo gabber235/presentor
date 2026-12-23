@@ -79,6 +79,43 @@ void main() {
     expect(presentor.read(fullSpeedArrive), 1);
   });
 
+  test("the stage waits for scene 5's picture, however late that leaves", () {
+    for (final wait in [Duration.zero, 1600.ms]) {
+      final presentor = Presentor(
+        signals: Signals(
+          overrides: Overrides({
+            StudioSetting.wait.on("FullSpeedSlide/full_speed/arrive"): wait,
+          }),
+        ),
+        slides: const [FullSpeedSlide()],
+      )..tick(Duration.zero);
+      while (presentor.read(fullSpeedArrive) < 1) {
+        presentor.playFor(0.01);
+        final left = presentor.read(fullSpeedArrive);
+        if (left < 0.3) {
+          expect(
+            presentor.read(satellite.presence),
+            0,
+            reason: "The router should wait until the old picture is out",
+          );
+        }
+        if (left < 0.75) {
+          expect(
+            presentor.read(skyCard.presence),
+            0,
+            reason: "The card should wait until the box has turned into it",
+          );
+        }
+      }
+      presentor.playFor(0.05);
+      expect(
+        (presentor.read(satellite.presence), presentor.read(skyCard.presence)),
+        (1, 1),
+        reason: "The stage should be there once the picture has left",
+      );
+    }
+  });
+
   test("the stage comes in on the router, which turns into the satellite "
       "only for Starlink's second", () {
     final presentor = _scene();
