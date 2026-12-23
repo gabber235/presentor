@@ -80,8 +80,8 @@ class _Ear {
 
   /// Lets [start] play a result at the level [sound] would play at once
   /// placed, with the slide when the studio tries sounds and else alone.
-  /// Gives how long it still takes to sound.
-  Future<Duration> hear(
+  /// Gives how long the talk plays before and after it.
+  Future<TalkAround> hear(
     StudioSound? sound,
     Duration length,
     Future<void> Function(double gain, StudioBackdrop? talk) start,
@@ -99,7 +99,7 @@ class _Ear {
       });
     }
     await start(gain, null);
-    return Duration.zero;
+    return (lead: Duration.zero, tail: Duration.zero);
   }
 
   Future<void> stop() async {

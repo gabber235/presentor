@@ -7,6 +7,7 @@ import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_preview.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 
 export "package:presentor_launcher/src/studio/studio_freesound_io.dart"
@@ -449,18 +450,18 @@ class Freesound {
 /// audio file at a path from a time in it for a length, as loud as `sound`,
 /// what is known of it, calls for, and returns once it sounds. [stream] does
 /// so for audio that is still coming in, from its first byte. Both give how
-/// long it still takes to sound, as when the talk plays first. [stop] ends
+/// long the talk plays before and after it. [stop] ends
 /// either and lets go of the file, and [peaks] reads how loud a number of
 /// equal parts of a file are, from 0 to 1, or null when it cannot.
 typedef FreesoundPlayer = ({
-  Future<Duration> Function(
+  Future<TalkAround> Function(
     String path,
     Duration from,
     Duration length,
     StudioSound? sound,
   )
   play,
-  Future<Duration> Function(
+  Future<TalkAround> Function(
     Stream<Uint8List> bytes,
     Duration length,
     StudioSound? sound,
@@ -944,12 +945,12 @@ class FreesoundFinder extends ChangeNotifier {
         if (stops || turn != _turn) return;
         try {
           final length = heardOf(hit, start);
-          final Duration lead;
+          final TalkAround talk;
           if (_streams(hit)) {
             final preview = _previewOf(hit);
             unawaited(_readPeaksLater(player, preview, turn));
             _sounding = true;
-            lead = await player.stream(
+            talk = await player.stream(
               preview.from(start.inMicroseconds / hit.length.inMicroseconds),
               length,
               hit.expected,
@@ -962,14 +963,14 @@ class FreesoundFinder extends ChangeNotifier {
             if (turn != _turn) return;
             if (_peaks == null) unawaited(_readPeaks(player, path, turn));
             _sounding = true;
-            lead = await player.play(path, start, length, sound);
+            talk = await player.play(path, start, length, sound);
           }
           if (turn != _turn) return;
           _changed(() {
             _heard = hit.id;
-            _lead = lead;
+            _lead = talk.lead;
           });
-          _end = Timer(lead + length, () {
+          _end = Timer(talk.lead + length + talk.tail, () {
             if (turn != _turn) return;
             _changed(() => _listening = _heard = null);
             unawaited(_step(_stop));

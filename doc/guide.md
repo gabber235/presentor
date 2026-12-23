@@ -1001,7 +1001,9 @@ it has not come in yet.
 
 Turn on the slide button above the search to hear sounds with the slide. Play
 then runs the talk from a second before the playhead, and the sound, yours or
-a Freesound result, starts at the playhead. Afterwards the playhead goes back.
+a Freesound result, starts at the playhead. The talk plays on for a second
+after the sound, and then the playhead goes back. Where a sound is chosen for a
+moment of a slide, it first plays the movement there to its end.
 Nothing is placed or saved.
 The bookmark beside a result saves that preview to the folder's sound library, in the group
 `freesound` with its source, license and author, so every talk of the folder

@@ -191,7 +191,7 @@ class StudioController extends ChangeNotifier {
   bool _tries = false;
   String? _choosing;
 
-  /// What is left of a sound that is tried, and where the playhead goes back
+  /// What is left of the talk around a sound that is tried, and where the playhead goes back
   /// to after it.
   ({Duration left, Duration back})? _try;
   bool _preparingAudio = false;

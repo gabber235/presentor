@@ -12,6 +12,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_preview.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
@@ -176,6 +177,8 @@ class _Store extends _Transport implements FreesoundKeyStore {
     saved = null;
   }
 }
+
+const TalkAround alone = (lead: Duration.zero, tail: Duration.zero);
 
 void main() {
   late _Transport transport;
@@ -581,18 +584,18 @@ void main() {
             : (
                 play: (path, from, length, _) async {
                   played.add((path: path, from: from, length: length));
-                  return Duration.zero;
+                  return alone;
                 },
                 stream: (bytes, length, sound) async {
                   final pieces = StreamIterator(bytes);
-                  if (!await pieces.moveNext()) return Duration.zero;
+                  if (!await pieces.moveNext()) return alone;
                   streamed.add((
                     first: pieces.current.length,
                     length: length,
                     loudness: sound?.loudness,
                   ));
                   unawaited(pieces.cancel());
-                  return Duration.zero;
+                  return alone;
                 },
                 stop: () async => stops++,
                 peaks: (path, count) async => List.filled(count, 0.5),

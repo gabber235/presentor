@@ -79,6 +79,7 @@ extension StudioEditing on StudioController {
     final length = part.end - part.start;
     final tried = triesSounds ? _beginTry(length) : null;
     final lead = tried?.lead ?? Duration.zero;
+    final tail = tried?.tail ?? Duration.zero;
     final at = tried == null ? Duration.zero : tried.from + lead;
     _auditioned = (
       start: part.start - lead,
@@ -90,9 +91,9 @@ extension StudioEditing on StudioController {
         [
           if (tried != null) ..._monitored,
           _previewSource(sound, part: from == null ? null : part, at: at),
-        ].mixFrom(tried?.from ?? Duration.zero, until: at + length),
+        ].mixFrom(tried?.from ?? Duration.zero, until: at + length + tail),
         preview: sound,
-        lasts: lead + length,
+        lasts: lead + length + tail,
       ),
     );
   }
@@ -147,7 +148,7 @@ extension StudioEditing on StudioController {
 
   void _auditionPlaced(PlacedClip placed) {
     final length = placed.end - placed.start;
-    final (:from, :lead) = _beginTry(length, at: placed.start);
+    final (:from, :lead, :tail) = _beginTry(length, at: placed.start);
     _auditioned = (
       start: placed.from - lead,
       end: placed.from + length,
@@ -155,9 +156,9 @@ extension StudioEditing on StudioController {
     );
     unawaited(
       _sound(
-        [..._monitored, placed].mixFrom(from, until: placed.end),
+        [..._monitored, placed].mixFrom(from, until: placed.end + tail),
         preview: placed.sound,
-        lasts: lead + length,
+        lasts: lead + length + tail,
       ),
     );
   }
@@ -165,8 +166,13 @@ extension StudioEditing on StudioController {
   /// How long before a sound that is tried the talk starts playing.
   static final tryLead = 1.seconds;
 
+  /// How long the talk plays on after a sound that is tried, or after the
+  /// movement it is chosen for where that ends later.
+  static final tryTail = 1.seconds;
+
   /// Whether a sound from the browser is heard with the slide: the talk plays
-  /// from a second before the playhead and the sound starts at the playhead.
+  /// from a second before the playhead, the sound starts at the playhead, and
+  /// the talk plays on for a second after it.
   bool get triesSounds => _tries && waveform == null;
 
   /// Turns [triesSounds] on or off.
@@ -179,45 +185,65 @@ extension StudioEditing on StudioController {
   /// Whether a sound is being tried with the slide.
   bool get trying => _try != null;
 
-  ({Duration from, Duration lead}) _beginTry(Duration length, {Duration? at}) {
+  Duration? get _choosingEnds {
+    final key = _choosing;
+    if (key == null) return null;
+    final beat = ScriptKey.isMark(key)
+        ? key.substring(0, key.lastIndexOf("@"))
+        : key;
+    return timeline.stages
+        .expand((stage) => stage.beats)
+        .where((played) => played.key == beat)
+        .firstOrNull
+        ?.end;
+  }
+
+  ({Duration from, Duration lead, Duration tail}) _beginTry(
+    Duration length, {
+    Duration? at,
+  }) {
     final back = _playhead;
     final starts = _bounded(at ?? back);
     final lead = starts < tryLead ? starts : tryLead;
-    _try = (left: lead + length, back: back);
+    final ends = starts + length;
+    final moves = _choosingEnds ?? ends;
+    final until = _bounded((moves > ends ? moves : ends) + tryTail);
+    final tail = until > ends ? until - ends : Duration.zero;
+    _try = (left: lead + length + tail, back: back);
     _playhead = starts - lead;
     _playing = true;
-    return (from: _playhead, lead: lead);
+    return (from: _playhead, lead: lead, tail: tail);
   }
 
   /// Plays the talk from [tryLead] before the playhead, at most, for [start]
-  /// to play a sound of [length] with, which starts at the playhead. Gives how
-  /// long after the talk the sound starts. The playhead goes back once the
-  /// sound ended ([endTry]).
+  /// to play a sound of [length] with, which starts at the playhead, and on
+  /// for [tryTail] after it. Gives how long the talk plays before and after
+  /// the sound. The playhead goes back once the talk stops ([endTry]).
   ///
   /// Throws what [start] throws.
-  Future<Duration> tryWith(
+  Future<TalkAround> tryWith(
     Duration length,
     Future<void> Function(StudioBackdrop talk) start,
   ) async {
     if (playing) togglePlay();
     stopPreview();
-    final (:from, :lead) = _beginTry(length);
+    final (:from, :lead, :tail) = _beginTry(length);
     final request = ++_playRequest;
     _preparingAudio = true;
     _notify();
     try {
       await start((
-        clips: _monitored.mixFrom(from, until: from + lead + length),
+        clips: _monitored.mixFrom(from, until: from + lead + length + tail),
         lead: lead,
       ));
     } on Object {
       if (request == _playRequest) endTry();
       rethrow;
     }
-    if (request != _playRequest) return lead;
+    if (request != _playRequest) return (lead: lead, tail: tail);
     _preparingAudio = false;
     _notify();
-    return lead;
+    return (lead: lead, tail: tail);
   }
 
   /// Stops the sound that is tried and the talk under it, and puts the
