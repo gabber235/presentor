@@ -61,6 +61,31 @@ Future<VoidCallback?> _showActions(
   );
 }
 
+/// What can be done with all the selected clips at once.
+Future<void> showClipsMenu(
+  BuildContext context,
+  StudioController studio,
+  Offset point,
+) async {
+  final selected = studio.selected;
+  final muted = studio.placements.every((p) => p.clip.muted);
+  final chosen = await _showActions(context, point, [
+    _action(
+      muted ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+      muted ? "Unmute all" : "Mute all",
+      () => studio.mutePlacements(muted: !muted),
+    ),
+    _action(
+      Icons.delete_outline_rounded,
+      "Remove all",
+      studio.removePlacement,
+      hint: "Del",
+    ),
+  ]);
+  if (!context.mounted || studio.selected != selected) return;
+  chosen?.call();
+}
+
 /// The same actions from a timeline block and its inspector.
 Future<void> showClipMenu(
   BuildContext context,

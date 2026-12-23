@@ -561,6 +561,7 @@ class _TimelineViewState extends State<StudioTimelineView>
   void dispose() {
     if (_studio.cancelGesture == _rangeCancel) _studio.cancelGesture = null;
     if (_studio.cancelGesture == _stopScrub) _studio.cancelGesture = null;
+    if (_studio.cancelGesture == _boxCancel) _studio.cancelGesture = null;
     _edgeTicker?.dispose();
     _edgeTicker = null;
     _beatRows.dispose();
@@ -1035,12 +1036,104 @@ class _TimelineViewState extends State<StudioTimelineView>
     });
   }
 
-  Duration _move(PlacedClip p, double dx) {
-    final lands = _snap(p.lands + _span(dx), except: p.clip.id);
+  Duration _move(PlacedClip p, double dx, {Set<String>? among}) {
+    final lands = _snap(p.lands + _span(dx), except: among ?? {p.clip.id});
     return (lands.isNegative ? Duration.zero : lands) - p.at;
   }
 
-  Duration _snap(Duration desired, {String? except}) {
+  /// How a drag of [grabbed], one of the selected clips, moves them all: the
+  /// one that is held snaps, to none of the others.
+  List<RowEdit> Function(double)? _together(PlacedClip grabbed) {
+    if (_studio.selected is! SelectedClips ||
+        !_studio.isSelected(SelectedClip(grabbed.clip.id))) {
+      return null;
+    }
+    final clips = _studio.placements;
+    final among = {for (final p in clips) p.clip.id};
+    return (dx) => _studio.movedTogether(
+      clips,
+      _move(grabbed, dx, among: among) - (grabbed.lands - grabbed.at),
+    );
+  }
+
+  /// Where a box over the tracks started, in the time and the rows scrolled
+  /// so far, and what was selected before it.
+  ({Offset from, List<PlacedClip> had})? _box;
+  Offset _boxFrom = Offset.zero;
+  Offset _boxAt = Offset.zero;
+
+  /// The box in the tracks' own space.
+  Rect? get _boxed => switch ((_box, _surface.currentContext)) {
+    (final box?, final context?) => Rect.fromPoints(
+      box.from - Offset(_scroll, _rowScroll),
+      (context.findRenderObject()! as RenderBox).globalToLocal(_boxAt),
+    ),
+    _ => null,
+  };
+
+  void _boxStart(DragStartDetails details) {
+    if (!_addsToSelection) return;
+    final box = _surface.currentContext!.findRenderObject()! as RenderBox;
+    _boxFrom = details.globalPosition;
+    _boxAt = _boxFrom;
+    _box = (
+      from: box.globalToLocal(_boxFrom) + Offset(_scroll, _rowScroll),
+      had: _studio.placements,
+    );
+    _studio.cancelGesture = _boxCancel;
+  }
+
+  void _boxUpdate(DragUpdateDetails details) {
+    if (_box == null) {
+      _navigate(_labels, pan: -details.delta.dx);
+      _scrollRows(-details.delta.dy);
+      return;
+    }
+    _boxAt = details.globalPosition;
+    _boxSelect();
+    _edge(_boxAt, _boxAt - _boxFrom, _boxSelect);
+  }
+
+  void _boxSelect() {
+    final rect = _boxed;
+    if (rect == null) return;
+    setState(() {});
+    _studio.selectPlacements([..._box!.had, ..._clipsIn(rect)]);
+  }
+
+  /// The clips that [rect] touches where they are in sight.
+  Iterable<PlacedClip> _clipsIn(Rect rect) sync* {
+    for (final track in _Track.values) {
+      if (track.clips.isEmpty) continue;
+      final seen = _inSight(track).intersect(rect);
+      if (seen.width <= 0 || seen.height <= 0) continue;
+      final height = _rowHeight(track);
+      for (final (placed, row) in _layoutOf(track).items) {
+        final top = _bands[track]!.top + row * (height + _rowGap);
+        final left = _labels + _x(placed.start);
+        final right = max(left + 3, _labels + _x(placed.end));
+        if (Rect.fromLTRB(left, top, right, top + height).overlaps(seen)) {
+          yield placed;
+        }
+      }
+    }
+  }
+
+  void _boxEnd() {
+    if (_box == null) return;
+    _edge(null);
+    if (_studio.cancelGesture == _boxCancel) _studio.cancelGesture = null;
+    if (mounted) setState(() => _box = null);
+  }
+
+  void _boxCancel() {
+    final had = _box?.had;
+    if (had == null) return;
+    _boxEnd();
+    _studio.selectPlacements(had);
+  }
+
+  Duration _snap(Duration desired, {Set<String>? except}) {
     if (!_studio.snapping || HardwareKeyboard.instance.isAltPressed) {
       return desired;
     }
@@ -1048,7 +1141,7 @@ class _TimelineViewState extends State<StudioTimelineView>
         ? null
         : {
             for (final clip in _studio.layer.clips)
-              if (clip.id != except) clip.id: clip,
+              if (!except.contains(clip.id)) clip.id: clip,
           };
     final times = [
       _studio.playhead,
@@ -1062,7 +1155,7 @@ class _TimelineViewState extends State<StudioTimelineView>
         ],
       ],
       for (final other in _studio.timeline.clips)
-        if (other.clip.id != except &&
+        if (!(except?.contains(other.clip.id) ?? false) &&
             (independent == null ||
                 other.clip.rootIn(independent) != null)) ...[
           other.start,
@@ -1238,13 +1331,13 @@ class _TimelineViewState extends State<StudioTimelineView>
                         supportedDevices: _dragDevices,
                         dragStartBehavior: DragStartBehavior.down,
                         onTapUp: (details) {
-                          _studio.select(null);
+                          if (!_addsToSelection) _studio.select(null);
                           _studio.seek(_time(details.localPosition.dx));
                         },
-                        onPanUpdate: (details) {
-                          _navigate(_labels, pan: -details.delta.dx);
-                          _scrollRows(-details.delta.dy);
-                        },
+                        onPanStart: _boxStart,
+                        onPanUpdate: _boxUpdate,
+                        onPanEnd: (_) => _boxEnd(),
+                        onPanCancel: _boxCancel,
                       ),
                     ),
                   ),
@@ -1327,6 +1420,21 @@ class _TimelineViewState extends State<StudioTimelineView>
                     if (_x(r.end) >= 0 && _x(r.end) <= _width)
                       _handle(r.end, r.start, start: false),
                   ],
+                  if (_boxed case final box?)
+                    Positioned.fromRect(
+                      key: const ValueKey("studio_box"),
+                      rect: box,
+                      child: const IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Color(0x22B9AFFF),
+                            border: Border.fromBorderSide(
+                              BorderSide(color: Color(0xFFB9AFFF)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_ghost case final ghost?) ..._feedback(ghost),
                   if (_pointer case final point?)
                     Positioned(
@@ -1657,7 +1765,7 @@ class _TimelineViewState extends State<StudioTimelineView>
       (layout.count - 1 - item.$2) * step,
     );
     bool chosen((PlacedClip, int) item) =>
-        _studio.selected == SelectedClip(item.$1.clip.id);
+        _studio.isSelected(SelectedClip(item.$1.clip.id));
     return [
       for (final item in layout.items)
         if (!chosen(item) && seen(item.$1.start, item.$1.end)) block(item),
@@ -1781,7 +1889,7 @@ class _TimelineViewState extends State<StudioTimelineView>
     double bottom,
   ) {
     final clip = placed.clip;
-    final selected = _studio.selected == SelectedClip(clip.id);
+    final selected = _studio.isSelected(SelectedClip(clip.id));
     final noted = _studio.selectedNote;
     final outline = noted != null && noted.note.isAbout(placed)
         ? noted.note.state.look
@@ -1811,7 +1919,7 @@ class _TimelineViewState extends State<StudioTimelineView>
         placed,
         _snap(
           (edge == ClipField.cutIn ? placed.start : placed.end) + _span(dx),
-          except: placed.clip.id,
+          except: {placed.clip.id},
         ),
         edge,
       ),
@@ -1824,11 +1932,16 @@ class _TimelineViewState extends State<StudioTimelineView>
           ? null
           : (edge, dx) => _fadeEdit(placed, edge, dx),
       item: SelectedClip(clip.id),
-      onMenu: placed.kind == null
-          ? (at) => unawaited(showClipMenu(context, _studio, placed, at))
-          : (_) => unawaited(showSoundChooser(context, _studio, placed.key)),
+      onMenu: (at) => unawaited(
+        selected && _studio.selected is SelectedClips
+            ? showClipsMenu(context, _studio, at)
+            : placed.kind == null
+            ? showClipMenu(context, _studio, placed, at)
+            : showSoundChooser(context, _studio, placed.key),
+      ),
       studio: _studio,
       move: (dx) => _studio.movedClip(clip, _move(placed, dx)),
+      together: () => _together(placed),
       shows: [
         clip,
         placed.fit,
@@ -1863,7 +1976,7 @@ class _TimelineViewState extends State<StudioTimelineView>
     final from = rises
         ? placed.start + placed.fadeIn
         : placed.start + placed.played - placed.fadeOut;
-    final at = _snap(from + _span(dx), except: placed.clip.id);
+    final at = _snap(from + _span(dx), except: {placed.clip.id});
     final length = rises
         ? at - placed.start
         : placed.start + placed.played - at;

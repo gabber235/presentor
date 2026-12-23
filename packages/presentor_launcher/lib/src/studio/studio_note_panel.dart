@@ -75,17 +75,21 @@ class _NoteComposerState extends State<_NoteComposer> {
   late NoteSpot _spot = widget.spot;
   late final _text = _NoteWords(_known);
 
-  StudioNote? get _on => widget.note?.note ?? widget.studio.noteOn(_spot);
-
-  String get _known => switch (_on) {
-    final note? when note.state == NoteState.open => note.text ?? "",
-    _ => "",
+  ({String words, bool answered}) get _said => switch (widget.note?.note) {
+    null => widget.studio.saidOn(_spot),
+    final note when note.state == NoteState.open => (
+      words: note.text ?? "",
+      answered: false,
+    ),
+    _ => (words: "", answered: true),
   };
 
-  bool get _sendsBack => _on?.state == NoteState.check;
+  String get _known => _said.words;
 
-  PlacedClip? get _sound =>
-      widget.note == null ? _spot.sound : widget.note!.sound;
+  bool get _sendsBack => _said.answered;
+
+  List<PlacedClip> get _sounds =>
+      widget.note == null ? _spot.sounds : [?widget.note!.sound];
 
   /// The part of the talk the note covers, or null for a moment or a sound.
   ({Duration start, Duration end})? get _part => switch (widget.note) {
@@ -116,7 +120,9 @@ class _NoteComposerState extends State<_NoteComposer> {
 
   void _leaveSound() {
     final known = _known;
-    setState(() => _spot = (at: _spot.at, range: _spot.range, sound: null));
+    setState(
+      () => _spot = (at: _spot.at, range: _spot.range, sounds: const []),
+    );
     if (_text.text == known) _text.write(_known);
   }
 
@@ -126,7 +132,12 @@ class _NoteComposerState extends State<_NoteComposer> {
     final time = part == null
         ? studioTime(at)
         : "${studioTime(part.start)} to ${studioTime(part.end)}";
-    final sound = _sound;
+    final sounds = _sounds;
+    final about = switch (sounds) {
+      [] => null,
+      [final sound] => audioTitle(sound.sound.name),
+      _ => "${sounds.length} sounds",
+    };
     return Row(
       children: [
         const Icon(Icons.flag_rounded, size: 14, color: NoteLook.open),
@@ -134,11 +145,11 @@ class _NoteComposerState extends State<_NoteComposer> {
         Expanded(
           child: Text.rich(
             TextSpan(
-              text: sound == null ? null : audioTitle(sound.sound.name),
+              text: about,
               children: [
-                if (sound == null || part != null)
+                if (about == null || part != null)
                   TextSpan(
-                    text: sound == null ? time : "  $time",
+                    text: about == null ? time : "  $time",
                     style: 12.0.chrome(color: ChromeColors.muted),
                   ),
               ],
@@ -148,7 +159,7 @@ class _NoteComposerState extends State<_NoteComposer> {
             style: 12.0.chrome(weight: 600),
           ),
         ),
-        if (widget.note == null && _spot.sound != null)
+        if (widget.note == null && _spot.sounds.isNotEmpty)
           InkWell(
             key: const ValueKey("note_leave_sound"),
             borderRadius: BorderRadius.circular(5),
@@ -156,7 +167,11 @@ class _NoteComposerState extends State<_NoteComposer> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
               child: Text(
-                part == null ? "Not this sound" : "Only the selection",
+                part != null
+                    ? "Only the selection"
+                    : sounds.length == 1
+                    ? "Not this sound"
+                    : "Not these sounds",
                 style: 12.0.chrome(color: const Color(0xFFB9AFFF)),
               ),
             ),
@@ -192,7 +207,9 @@ class _NoteComposerState extends State<_NoteComposer> {
               decoration: InputDecoration.collapsed(
                 hintText: _sendsBack
                     ? "What should change?"
-                    : _sound != null
+                    : _sounds.length > 1
+                    ? "What is wrong? Leave empty to just replace them"
+                    : _sounds.isNotEmpty
                     ? "What is wrong? Leave empty to just replace it"
                     : "What should be heard here?",
                 hintStyle: 15.0.chrome(
@@ -223,9 +240,18 @@ class _NoteComposerState extends State<_NoteComposer> {
   @override
   Widget build(BuildContext context) {
     final part = _part;
-    final sound = _sound;
-    final start = part?.start ?? sound?.start ?? widget.note?.start ?? _spot.at;
-    final end = part?.end ?? sound?.end ?? start;
+    final sounds = _sounds;
+    final start =
+        part?.start ??
+        sounds.firstOrNull?.start ??
+        widget.note?.start ??
+        _spot.at;
+    final end =
+        part?.end ??
+        sounds.fold<Duration>(
+          start,
+          (end, sound) => sound.end > end ? sound.end : end,
+        );
     final screen = MediaQuery.sizeOf(context);
     final pointed = widget.pointAt(start, end);
     final at = pointed ?? Offset(screen.width / 2, screen.height * .8);

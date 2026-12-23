@@ -18,6 +18,7 @@ class _TimedBlock extends StatefulWidget {
     this.onTap,
     this.onMenu,
     this.move,
+    this.together,
     this.stretch,
     this.placed,
     this.onDrop,
@@ -74,6 +75,10 @@ class _TimedBlock extends StatefulWidget {
   /// The edit of the body dragged so far, for a block that moves.
   final RowEdit Function(double dx)? move;
 
+  /// Gives the edits of the body dragged so far for all that is selected with
+  /// this block, as a drag starts, or null where it moves on its own.
+  final List<RowEdit> Function(double dx)? Function()? together;
+
   /// The edit of the right edge dragged so far, for a block whose end moves.
   final List<RowEdit> Function(double dx)? stretch;
 
@@ -84,6 +89,12 @@ class _TimedBlock extends StatefulWidget {
   @override
   State<_TimedBlock> createState() => _TimedBlockState();
 }
+
+/// Whether a click or a drag adds to what is selected.
+bool get _addsToSelection =>
+    HardwareKeyboard.instance.isShiftPressed ||
+    HardwareKeyboard.instance.isMetaPressed ||
+    HardwareKeyboard.instance.isControlPressed;
 
 class _TimedBlockState extends State<_TimedBlock> {
   double _drag = 0;
@@ -98,6 +109,10 @@ class _TimedBlockState extends State<_TimedBlock> {
   double _scrollAt = 0;
   bool _linking = false;
   bool _trimming = false;
+
+  /// Whether the drag moves the clips selected with this one too, which stay
+  /// on their tracks and keep what they follow.
+  bool _together = false;
 
   /// The side or fade being dragged, which says beside the pointer what it
   /// makes.
@@ -132,9 +147,14 @@ class _TimedBlockState extends State<_TimedBlock> {
     _pointerAt = details.globalPosition;
     _scrollAt = widget.scroll?.call() ?? 0;
     _trimming = trims;
-    _crossAtStart = widget.onCross;
+    _together =
+        !trims &&
+        widget.studio.selected is SelectedClips &&
+        widget.studio.isSelected(widget.item);
+    _crossAtStart = _together ? null : widget.onCross;
     _edit = edit;
     _drag = 0;
+    if (_together) return;
     if (widget.placed case final p?) {
       widget.studio.selectPlacement(p);
     } else {
@@ -149,6 +169,7 @@ class _TimedBlockState extends State<_TimedBlock> {
     _pointerAt = details.globalPosition;
     final by = _pointerAt - _startAt!;
     if (!_trimming &&
+        !_together &&
         widget.onDrop != null &&
         (HardwareKeyboard.instance.isShiftPressed ||
             (widget.linksAt?.call(_pointerAt) ?? false))) {
@@ -297,6 +318,7 @@ class _TimedBlockState extends State<_TimedBlock> {
     final shows = [
       widget.width,
       widget.studio.selected == widget.item,
+      widget.studio.isSelected(widget.item),
       widget.placed?.clip.muted,
       _hovered,
       _edge,
@@ -435,6 +457,10 @@ class _TimedBlockState extends State<_TimedBlock> {
         dragStartBehavior: DragStartBehavior.down,
         onTapUp: (details) {
           if (widget.placed case final p?) {
+            if (_addsToSelection) {
+              _lastTap = null;
+              return widget.studio.togglePlacement(p);
+            }
             widget.studio.selectPlacement(p);
             final now = _down;
             if (widget.onOpen != null &&
@@ -461,7 +487,10 @@ class _TimedBlockState extends State<_TimedBlock> {
             ? null
             : (details) => widget.onMenu!(details.globalPosition),
         onPanStart: switch (widget.move) {
-          final move? => (d) => _start(d, (dx) => [move(dx)]),
+          final move? => (d) => _start(
+            d,
+            widget.together?.call() ?? (dx) => [move(dx)],
+          ),
           null => null,
         },
         onPanCancel: widget.move == null ? null : _cancel,

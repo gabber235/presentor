@@ -935,11 +935,21 @@ Scroll to pan, pinch to zoom, or hold Command or Control while scrolling
 to zoom around the pointer. The selection and zoom belong to this session.
 Export uses the whole talk unless you choose Selection.
 
+Hold Shift, Command or Control and click sounds, voice or music to select
+several, or drag a box around them from an empty part of the tracks.
+Command or Control + A selects every clip, or those that start in the selected
+interval. Drag one of them to move all: they keep the time between them, and
+the one you hold does the snapping. Comma, Period, mute and Delete work on all
+of them too, each as one undo. Automatic sounds move and mute along, but stay
+on Delete.
+
 Press M to leave a note, also while the talk plays: it waits while you
 write and plays on once you press Enter. A note is about the selected sound
 (without words it asks to replace it), else about the selected interval while
 the playhead is in it or has not moved since you selected it, else about the
-moment at the playhead. It hangs on its
+moment at the playhead. With several sounds selected you write once and each
+gets a note of its own with those words, so each is answered, checked and kept
+on its own. A note hangs on its
 beat or sound, so it moves along when timings change. Notes have a row of
 their own above the stages, and the inspector lists them when nothing is
 selected. Drag a note to move it, or one of its edges to change the part it
@@ -1110,16 +1120,17 @@ in place and the other tracks keep their timing.
 | Left, Right | Pause and step back or forward one animation frame |
 | G | Go to a time |
 | I, O | Mark the start or end of a selection, including during playback |
-| M | Leave a note on the selected sound, the selection or the playhead |
+| Command or Control + A | Select every clip, or those of the selection |
+| M | Leave a note on the selected sounds, the selection or the playhead |
 | Shift + M | Go to the next answer to check, or else the next note |
 | Command or Control + I | Import audio into the talk |
 | Command or Control + B | Split the selected clip at the playhead |
 | Command or Control + D | Duplicate the selected clip |
-| Delete or Backspace | Remove the selected note, lift a selected interval or remove the selected clip |
+| Delete or Backspace | Remove the selected note, lift a selected interval or remove the selected clips |
 | Home, End | Seek to the start or end |
 | N | Toggle snapping. Hold Option or Alt while dragging to bypass it |
 | Escape | Return from the waveform, clear the range, or deselect an item when there is no range |
-| Comma, Period | Nudge the selected stage's end, beat's end, clip or note by 10 ms |
+| Comma, Period | Nudge the selected stage's end, beat's end, clips or note by 10 ms |
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
 
