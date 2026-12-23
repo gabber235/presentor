@@ -68,6 +68,10 @@ final fullSpeedChart = BoxActor(
 /// playback, in step with the chart's end ramp.
 const _drainFrom = oneSecond - 40;
 
+/// The share of [fullSpeedArrive] after which scene 5's box lies where the
+/// small card comes in.
+const _boxLands = 0.75;
+
 /// The share of a normal link's lines drawn by the time its queue is full.
 const _wiredFill = 0.6;
 
@@ -120,8 +124,9 @@ class FullSpeedSlide extends Slide {
       );
 
       // The first question lights up and settles into its open card while
-      // the other two step aside; then scene 5's picture leaves as the
-      // satellite, the card and the chart come in over it.
+      // the other two step aside; then scene 5's picture leaves, the
+      // satellite and the chart come in once it has, and the card comes in
+      // on the box once that has turned into it.
       yield* ref(
         [
           [
@@ -143,19 +148,21 @@ class FullSpeedSlide extends Slide {
           Beat(
             "arrive",
             2200.ms,
-            (time) => fullSpeedArrive(1, time, curve: Curves.linear),
+            (time) => [
+              fullSpeedArrive(1, time, curve: Curves.linear),
+              satellite
+                  .fadeIn(duration: time * .45, curve: Curves.linear)
+                  .delayed(time * .35),
+              fullSpeedChart
+                  .fadeIn(duration: time * .6, curve: Curves.linear)
+                  .delayed(time * .4),
+              skyCard
+                  .fadeIn(duration: time * .25, curve: Curves.linear)
+                  .delayed(time * _boxLands),
+            ].all(),
             marks: const {"fastest": .1},
             sounds: [Sounds.whoosh.at("fastest")],
           ).delayed(2300.ms),
-          satellite
-              .fadeIn(duration: 990.ms, curve: Curves.linear)
-              .delayed(3070.ms),
-          fullSpeedChart
-              .fadeIn(duration: 1320.ms, curve: Curves.linear)
-              .delayed(3180.ms),
-          skyCard
-              .fadeIn(duration: 660.ms, curve: Curves.linear)
-              .delayed(3840.ms),
         ].all(),
       );
       yield* ref(sky.fadeIn(duration: Duration.zero));
@@ -319,7 +326,7 @@ class FullSpeedSlide extends Slide {
     builder: (context, ref) {
       final arrive = ref.watch(fullSpeedArrive);
       if (arrive >= 1) return const SizedBox.shrink();
-      return TimestampView(leave: (arrive / 0.75).clamp(0.0, 1.0));
+      return TimestampView(leave: (arrive / _boxLands).clamp(0.0, 1.0));
     },
   );
 }

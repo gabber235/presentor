@@ -319,28 +319,26 @@ class AqmSlide extends Slide {
       // back and the charts make room for the downlink's numbers. The
       // downlink only shows once the card has grown enough to hold it.
       yield* ref(_downBelow(Duration.zero));
-      yield* ref(
-        [
-          Beat(
-            "two_queues",
-            1100.ms,
-            _twoQueues.call,
-            marks: const {"fastest": .5},
-            sounds: [Sounds.whoosh.at("fastest")],
-          ),
-          up.presence(dimmedOpacity, 900.ms, curve: Curves.easeInOut),
-          aqmUpGraphs(
-            ref.read(_upGraphsAfter),
-            900.ms,
-            curve: Curves.easeInOut,
-          ),
-          aqmToDownlink(1, 1100.ms, curve: Curves.easeInOut),
+      final upGraphsAfter = ref.read(_upGraphsAfter);
+      yield* ref.beat(
+        "two_queues",
+        1100.ms,
+        (time) => [
+          _twoQueues(time),
+          up.presence(dimmedOpacity, time * (9 / 11), curve: Curves.easeInOut),
+          aqmUpGraphs(upGraphsAfter, time * (9 / 11), curve: Curves.easeInOut),
+          aqmToDownlink(1, time, curve: Curves.easeInOut),
           [
-            down.fadeIn(duration: 590.ms, curve: Curves.easeOut),
-            cardLabel.fadeIn(duration: 590.ms, curve: Curves.easeOut),
-            _down(590.ms, curve: Curves.easeOut),
-          ].all().delayed(510.ms),
+            down.fadeIn(duration: time * (59 / 110), curve: Curves.easeOut),
+            cardLabel.fadeIn(
+              duration: time * (59 / 110),
+              curve: Curves.easeOut,
+            ),
+            _down(time * (59 / 110), curve: Curves.easeOut),
+          ].all().delayed(time * (51 / 110)),
         ].all(),
+        marks: const {"fastest": .5},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       ref.set(down.traffic, _managedDown);
       // The downlink's curve draws while its queue fills, and its dot rides
