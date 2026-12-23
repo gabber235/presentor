@@ -3294,6 +3294,94 @@ void main() {
     expect(talk.audio.stops, greaterThan(0), reason: "space again stops");
   });
 
+  testWidgets("Shift moves the border of two stages and nothing after it", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    final (intro, orbit) = (
+      studio.timeline.stages.elementAt(0),
+      studio.timeline.stages.elementAt(1),
+    );
+    final end = studio.timeline.length;
+    final edge = find.descendant(
+      of: find.byKey(const ValueKey("stage:Launch/intro")),
+      matching: find.byKey(const ValueKey("edge")),
+    );
+
+    final hand = await tester.startGesture(
+      tester.getCenter(edge),
+      kind: PointerDeviceKind.mouse,
+    );
+    await hand.moveBy(const Offset(20, 0));
+    await hand.moveBy(const Offset(20, 0));
+    await tester.pump();
+    expect(
+      studio.timeline.length,
+      end + 500.ms,
+      reason: "without Shift everything after it moves along",
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(
+      (studio.timeline.stages.elementAt(1).start, studio.timeline.length),
+      (orbit.start + 500.ms, end),
+      reason: "pressing Shift during the drag keeps the end in place",
+    );
+    await hand.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      studio.timeline.stages.elementAt(1).speed,
+      1,
+      reason: "the next stage gives what it was held, not its motion",
+    );
+    expect(
+      studio.timeline.length,
+      end,
+      reason: "letting go keeps what the drag showed",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      (studio.timeline.stages.elementAt(0).end, studio.timeline.length),
+      (intro.end, end),
+      reason: "one undo takes both stages back",
+    );
+  });
+
+  testWidgets("no border drag moves what comes after the next stage", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    final (intro, orbit) = (
+      studio.timeline.stages.elementAt(0),
+      studio.timeline.stages.elementAt(1),
+    );
+    for (final by in [-9000, -1003, -217, -8, 9, 333, 1711, 3500, 9000]) {
+      studio
+        ..previewAll(studio.borderEdit(intro, orbit, intro.length + by.ms))
+        ..commitPreview();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        studio.timeline.stages.elementAt(1).end,
+        orbit.end,
+        reason: "the end of the next stage should stay for a move of $by ms",
+      );
+      expect(
+        studio.timeline.stages.elementAt(1).start,
+        allOf(greaterThan(intro.start), lessThan(orbit.end)),
+        reason: "both stages should be left with some time",
+      );
+      await studio.undo();
+      await tester.pump();
+    }
+  });
+
   testWidgets("dragging a hold, a length or an offset writes studio.db", (
     tester,
   ) async {

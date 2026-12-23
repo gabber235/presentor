@@ -1474,6 +1474,7 @@ class _TimelineViewState extends State<StudioTimelineView>
   }
 
   Widget _stageBlock(TimelineStage stage) {
+    final timeline = _studio.timeline;
     final rests = stage.rests < stage.length ? stage.rests : stage.length;
     final selected = _studio.selected == SelectedStage(stage.key);
     final fromStudio = stage.holdFrom != StudioSource.code;
@@ -1486,8 +1487,18 @@ class _TimelineViewState extends State<StudioTimelineView>
       scroll: () => _scroll,
       onTap: () => _studio.seek(stage.start, sound: false),
       studio: _studio,
-      stretch: (dx) =>
-          _studio.endEdit(stage, StudioController.lengthOf(stage) + _span(dx)),
+      stretch: (dx) {
+        final length = StudioController.lengthOf(stage) + _span(dx);
+        if (!HardwareKeyboard.instance.isShiftPressed) {
+          return _studio.endEdit(stage, length);
+        }
+        final next = timeline.stages
+            .where((other) => other.start >= stage.end && other != stage)
+            .firstOrNull;
+        return next == null
+            ? _studio.endEdit(stage, length)
+            : _studio.borderEdit(stage, next, length);
+      },
       shows: [rests, _perSecond, fromStudio, stage.speed],
       builder: (width) => _StageBody(
         name: stage.key.split("/").last.replaceAll("_", " "),
