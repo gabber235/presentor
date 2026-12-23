@@ -2748,6 +2748,100 @@ void main() {
       );
     });
 
+    testWidgets("it plays slower or faster on its moment", (tester) async {
+      await open(tester, _kindDeck);
+      final before = pick();
+      final slider = find.byKey(const ValueKey("inspector_speed"));
+      await tester.ensureVisible(slider);
+      final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(20, 0));
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      expect(
+        (pick().stretch > 1, pick().played < before.played, studio.canUndo),
+        (true, true, false),
+        reason: "the clip should show its new length before the drag ends",
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(
+        (pick().stretch > 1, studio.canUndo),
+        (true, true),
+        reason: "the end of the drag should keep the speed as one edit",
+      );
+
+      await tester.tap(find.text("${pick().stretch.toStringAsFixed(2)}×"));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), "9");
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        find.text("0.25 to 4×"),
+        findsOneWidget,
+        reason: "a speed out of reach should say what is possible",
+      );
+      await tester.enterText(find.byType(TextFormField), "0,5");
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final slow = pick();
+      expect(
+        (slow.stretch, slow.lands, slow.part, slow.clip.sound),
+        (.5, before.lands, before.part, PinnedSound(before.sound.hash)),
+        reason: "half the speed should play the same part on the same moment",
+      );
+      expect(
+        (slow.played - before.played * 2).abs(),
+        lessThan(3.ms),
+        reason: "half the speed should take twice as long",
+      );
+
+      studio.setPart(slow, ClipField.cutOut, slow.part.end - 40.ms);
+      await tester.pumpAndSettle();
+      expect(
+        (
+          (pick().stretch - .5).abs() < .01,
+          (slow.played - pick().played - 80.ms).abs() < 3.ms,
+        ),
+        (true, true),
+        reason: "a part chosen later should keep the speed",
+      );
+
+      studio.setSpeed(pick(), 1);
+      await tester.pumpAndSettle();
+      expect(
+        (pick().stretch, pick().clip.fit, pick().clip.length),
+        (1.0, null, null),
+        reason: "a speed of one should play the sound as recorded",
+      );
+    });
+
+    testWidgets("a sound cut by its beat keeps its part at another speed", (
+      tester,
+    ) async {
+      await open(tester, _strokeDeck);
+      final before = pick();
+      studio.setSpeed(before, 2);
+      await tester.pumpAndSettle();
+      final fast = pick();
+      expect(
+        (
+          (fast.part.end - before.part.end).abs() < 2.ms,
+          (fast.played * 2 - before.played).abs() < 4.ms,
+          fast.lands,
+          fast.fadeOut,
+        ),
+        (true, true, before.lands, before.fadeOut * .5),
+        reason: "what was heard should play in half the time",
+      );
+      studio.setSpeed(fast, 1);
+      await tester.pumpAndSettle();
+      expect(
+        ((pick().played - before.played).abs() < 2.ms, pick().stretch),
+        (true, 1.0),
+        reason: "as recorded, the same part should last as long as before",
+      );
+    });
+
     testWidgets("it stretches to its beat", (tester) async {
       await open(tester, _slideDeck);
       final before = pick();
@@ -2829,6 +2923,16 @@ void main() {
       findsNothing,
       reason: "a loop has no end of its own to drag",
     );
+    final round = music().kept;
+    studio.setSpeed(music(), 2);
+    await tester.pumpAndSettle();
+    expect(
+      (music().loops, (music().kept * 2 - round).abs() < 3.ms, music().end),
+      (true, true, studio.timeline.length),
+      reason: "a faster loop should play shorter rounds until the talk ends",
+    );
+    studio.setSpeed(music(), 1);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey("inspector_until")));
     await tester.pumpAndSettle();
