@@ -135,7 +135,7 @@ void main() {
     expect(presentor.signals.read(uploadLabel.place), stageWideHeading);
     expect(
       presentor.signals.read(aqmQueueChart.place),
-      Place.rect(aqmChartsAt(0)),
+      Place.rect(aqmChartAt(0)),
     );
   });
 
@@ -157,9 +157,14 @@ void main() {
     );
     expect(
       presentor.signals.read(aqmQueueChart.place),
-      Place.rect(aqmQueueChartAt(0)),
+      Place.rect(aqmChartAt(0)),
+      reason: "The chart should keep its width: the drops show on the queue",
     );
-    expect(presentor.read(aqmDropChart.presence), 1);
+    expect(
+      presentor.read(aqmUpHill.presence),
+      1,
+      reason: "The drops should show as a hill on the uplink's rail",
+    );
     expect(presentor.read(aqmChartZoom), 1);
   });
 
@@ -216,7 +221,6 @@ void main() {
     final presentor = _scene()
       ..clickThrough(3)
       ..playTo(46.seconds);
-    expect(presentor.read(aqmDropChart.presence), 1);
     expect(presentor.read(aqmUpCurve), 1);
     expect(presentor.read(aqmUpDot), 1);
     final time = presentor.read(aqmTime);
@@ -256,6 +260,11 @@ void main() {
     expect(presentor.read(aqmUpRate.presence), 1);
     expect(presentor.read(aqmDownRate.presence), 1);
     expect(presentor.read(cornerChartChecks[1]), 1);
+    expect(
+      presentor.read(aqmDropping),
+      lessThan(0.2),
+      reason: "The hills should sink as the open taps end the drops",
+    );
     presentor.playTo(82.seconds);
     final drops = presentor.sample(8, () {
       return presentor.falling(farUplink) + presentor.falling(farDownlink);

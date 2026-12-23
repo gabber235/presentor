@@ -74,7 +74,7 @@ class TimestampSlide extends Slide {
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
     late final LoopPerformerFactory drift;
-    late final LoopPerformerFactory losses;
+    late final LoopPerformerFactory arrivals;
     yield* ref.stage("both_ends", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
@@ -185,29 +185,34 @@ class TimestampSlide extends Slide {
         "At the server, we line the packets up as they come in, one after another. And see those gaps? Some packets never show up at all. Those are the ones that got lost.",
       );
 
-      losses = ref.loopScript("losses", (ref) sync* {
+      var heard = -1;
+      arrivals = ref.loopScript("arrivals", (ref) sync* {
         yield* ref.waitUntil(() => ref.read(probeLine) >= .8);
         final now = ref.read(probeTime);
         final probes = probesUntil(now + 12 * probeGap);
         final known = _ProbePainter._known(probes);
         final next = probes
-            .where((probe) => probe.lost)
-            .map((probe) => known[probe.id] + _Row.push)
-            .where((at) => at.isFinite && at > now)
+            .where((probe) => probe.id > heard)
+            .map((probe) => (probe, known[probe.id] + _Row.push))
+            .where((place) => place.$2.isFinite && place.$2 > now - .05)
             .firstOrNull;
         if (next == null) {
           yield* ref.waitFor(250.ms);
           return;
         }
-        yield* ref.waitUntil(() => ref.read(probeTime) >= next);
-        yield* ref.beat(
-          "gap",
-          150.ms,
-          Choreographer.wait,
-          sounds: const [Sounds.loss],
+        final (probe, at) = next;
+        heard = probe.id;
+        yield* ref.waitUntil(() => ref.read(probeTime) >= at);
+        yield ref(
+          Beat(
+            probe.lost ? "gap" : "land",
+            100.ms,
+            Choreographer.wait,
+            sounds: [if (probe.lost) Sounds.missing else Sounds.arrive],
+          ),
         );
       });
-      yield losses;
+      yield arrivals;
       // The path shrinks out of the way to the top as the arrivals row comes
       // in big under it; it is the point of this step.
       yield* ref.beat(
@@ -232,7 +237,7 @@ class TimestampSlide extends Slide {
     });
 
     yield* ref.stage("queue_level", (ref) sync* {
-      ref.cancel(losses);
+      ref.cancel(arrivals);
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "Now if you count how many packets went in, and how many came out or got lost, you know how full the queue is at any moment.",

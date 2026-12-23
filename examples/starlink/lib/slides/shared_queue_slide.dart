@@ -6,6 +6,8 @@ import "package:starlink/queue/queue_director.dart";
 import "package:starlink/queue/reconfig_cast.dart";
 import "package:starlink/queue/shared_cast.dart";
 import "package:starlink/queue/sky_cast.dart";
+import "package:starlink/queue/sky_stage.dart";
+import "package:starlink/queue/tcp_cast.dart";
 import "package:starlink/sounds.dart";
 
 /// The wide tap both connections share, in Mbps: what scene 7 earned.
@@ -79,6 +81,10 @@ const _upload = Sharing(
 /// packet in its seat's colour.
 const _plane = Flooding(tempo: 1.25, pressure: 0);
 
+/// The note of each flow's packets, so the ear tells them apart as the
+/// colours do.
+int _noteOf(int flow) => flow == callFlow ? 7 : 4;
+
 /// How far the download queue shows while the upload queue is the story.
 const _dimmed = dimmedOpacity;
 
@@ -116,7 +122,13 @@ class SharedQueueSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     final down = reconfigQueue;
     final up = sharedUpQueue;
-    late LoopPerformerFactory sends;
+    var sounding = <LoopPerformerFactory>[];
+    Iterable<Performer> hear(List<LoopPerformerFactory> cues) sync* {
+      sounding.forEach(ref.cancel);
+      sounding = cues;
+      yield* cues;
+    }
+
     yield* ref.stage("taking_turns", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
@@ -136,6 +148,10 @@ class SharedQueueSlide extends Slide {
         marks: const {"lands": .42},
         sounds: [Sounds.pop.at("lands")],
       );
+      yield* hear([
+        down.cueJoins(ref, note: _noteOf),
+        down.cueSends(ref, note: _noteOf),
+      ]);
       yield* ref.beat(
         "zoom_queue",
         1700.ms,
@@ -151,24 +167,26 @@ class SharedQueueSlide extends Slide {
         marks: const {"fastest": 10 / 17},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      sends = down.cueSends(ref, stride: 2);
-      yield sends;
     });
 
     yield* ref.stage("dish_tap", (ref) sync* {
-      ref.cancel(sends);
+      yield* hear(const []);
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
       );
 
+      yield* ref(
+        tcpTapGlow.to(tcpTapGlowAt(SkyZoom.queue, SkyZoom.card), Duration.zero),
+      );
       yield ref(
-        [
-          reconfigTap.focus(1, 450.ms, curve: Curves.easeOut),
-          reconfigTap
-              .focus(0, 600.ms, curve: Curves.easeInOut)
-              .delayed(1600.ms),
-        ].sequence(),
+        Beat(
+          "highlight_tap",
+          600.ms,
+          (time) => tcpTapGlow.fadeIn(duration: time, curve: Curves.easeOut),
+          marks: const {"glow": .33},
+          sounds: [Sounds.click.at("glow")],
+        ),
       );
       yield* ref.beat(
         "owner",
@@ -194,6 +212,7 @@ class SharedQueueSlide extends Slide {
         "flow_names",
         1.seconds,
         (time) => [
+          tcpTapGlow.leave(duration: time * .7, curve: Curves.easeInOut),
           sharedTurnNames.leave(duration: time * .4, curve: Curves.easeIn),
           sharedFlowNames
               .fadeIn(duration: time * .6, curve: Curves.easeOut)
@@ -234,13 +253,14 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _dropping);
-      yield down.cueDrops(ref);
-      sends = down.cueSends(ref);
-      yield sends;
+      yield* hear([
+        down.cueJoins(ref, note: _noteOf),
+        down.cueSends(ref, note: _noteOf),
+        down.cueDrops(ref, note: _noteOf),
+      ]);
     });
 
     yield* ref.stage("uplink", (ref) sync* {
-      ref.cancel(sends);
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
@@ -252,9 +272,11 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 2)
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
-      yield up.cueDrops(ref);
-      sends = up.cueSends(ref);
-      yield sends;
+      yield* hear([
+        up.cueJoins(ref, note: _noteOf),
+        up.cueSends(ref, note: _noteOf),
+        up.cueDrops(ref, note: _noteOf),
+      ]);
       yield* ref.beat(
         "show_upload",
         1200.ms,
@@ -270,7 +292,7 @@ class SharedQueueSlide extends Slide {
     });
 
     yield* ref.stage("one_buffer", (ref) sync* {
-      ref.cancel(sends);
+      yield* hear(const []);
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So back on that plane, every passenger shares one dish, one tap, and one buffer.",

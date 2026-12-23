@@ -523,6 +523,17 @@ extension SpeedDialCanvas on Canvas {
 final tcpTapGlow = _glow("tap glow", TcpAt.tap);
 final tcpRailGlow = _glow("rail glow", TcpAt.rail);
 
+/// Where [tcpTapGlow] stands round the tap of [reconfigQueue] while that
+/// queue is at [rail], given on the sky canvas, on the card at [card].
+Place tcpTapGlowAt(RailPlace rail, Rect card) {
+  final room = TcpAt.tap.inflate(TcpAt.glowRoom);
+  final scale = rail.pitch / _queue.pitch;
+  return _placeOn(
+    rail.head + (room.topLeft - _queue.head) * scale & room.size * scale,
+    card,
+  );
+}
+
 BoxActor _glow(String name, Rect rect) {
   late final BoxActor glow;
   return glow = BoxActor(

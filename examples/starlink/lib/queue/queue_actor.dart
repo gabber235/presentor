@@ -649,63 +649,108 @@ class QueueActor extends PlacedActor<RailPlace> {
   bool hasDropped(AnimationRef ref, int packets) =>
       ref.read(stage.queue).dropped >= packets && !ref.read(moving);
 
-  /// Cues every packet the queue drops for as long as it keeps the traffic
-  /// it has now, for their sounds: each a beat `drops/fall` in the scope of
-  /// [ref], [after] the packet comes off the line. Yield it next to the
-  /// scene; it moves nothing. With [times] it cues only the first ones, for
-  /// a queue that drops too fast to follow each packet.
-  LoopPerformerFactory cueDrops(
-    AnimationRef ref, {
-    int? times,
-    Duration after = Duration.zero,
-    SoundKind sound = Sounds.front,
-  }) {
-    int dropped(AnimationRef ref) => ref.read(stage.queue).dropped;
-    return _cue(
-      ref,
-      "drops",
-      "fall",
-      sound,
-      times: times,
-      after: after,
-      count: dropped,
-    );
-  }
+  /// The note of a queue of [packets] ([Sounds.join]): a step for each
+  /// packet of a queue of eight, and as high when full however long it is.
+  /// A rail that goes on out of sight counts as full at [full] packets.
+  int noteOf(int packets, {int? full}) =>
+      (packets / (full ?? stage.capacity) * NotedSound.full).round().clamp(
+        packets > 0 ? 1 : 0,
+        NotedSound.full,
+      );
 
-  /// The touch at the end of the glide onto the rail.
-  LoopPerformerFactory cueArrivals(AnimationRef ref, Duration glide) => _cue(
+  /// Cues every packet that lands in its slot from now on, for as long as
+  /// the queue keeps the traffic it has now: a beat `arrivals/join` in the
+  /// scope of [ref] as it touches its slot, on the note of that slot.
+  /// Yield it next to the scene; it moves nothing.
+  ///
+  /// With [note] every flow has a note of its own instead. With [times] it
+  /// cues only the first ones, and with [stride] only one in so many, for
+  /// a queue that fills too fast to count.
+  LoopPerformerFactory cueJoins(
+    AnimationRef ref, {
+    int Function(int flow)? note,
+    int? times,
+    int stride = 1,
+  }) => _cue(
     ref,
     "arrivals",
     "join",
-    Sounds.packet,
-    after: glide,
-    count: (ref) => ref.read(stage.queue).nextId,
+    times: times,
+    stride: stride,
+    events: (ref) => [
+      for (final (slot, packet) in ref.read(stage.queue).packets.indexed)
+        if (_tileOf(ref, packet.id) case final tile?
+            when (ref.read(tile.x) - slot).abs() < 0.02)
+          (packet.id, note?.call(packet.flow) ?? noteOf(slot + 1)),
+    ],
+    // The line moves up as the front leaves, by at most a slot or so; only
+    // a packet further out is still on its way in.
+    before: [
+      for (final (slot, packet) in ref.read(stage.queue).packets.indexed)
+        if (_tileOf(ref, packet.id) case final tile?
+            when ref.read(tile.x) - slot < 1.5)
+          packet.id,
+    ],
+    sound: Sounds.join.on,
   );
 
-  /// A passing sound as the first dot of a transmission leaves the tap.
-  LoopPerformerFactory cueSends(AnimationRef ref, {int stride = 1}) {
-    final seen = <Transmission, int>{};
-    var sent = 0;
-    return _cue(
-      ref,
-      "transmissions",
-      "send",
-      Sounds.dispatch,
-      count: (ref) {
-        for (final link in stage.transmissions) {
-          final packet = ref.read(link.packet);
-          if (packet == 0 ||
-              seen[link] == packet ||
-              ref.read(link.progress) <= 0) {
-            continue;
-          }
-          seen[link] = packet;
-          sent++;
-        }
-        return sent ~/ stride;
-      },
-    );
-  }
+  /// Cues every packet that leaves through the tap from now on, as
+  /// [cueJoins] cues the ones that land: a beat `transmissions/send` as its
+  /// first dot leaves, on the note of how full the queue was.
+  LoopPerformerFactory cueSends(
+    AnimationRef ref, {
+    int Function(int flow)? note,
+    int? times,
+    int stride = 1,
+  }) => _cue(
+    ref,
+    "transmissions",
+    "send",
+    times: times,
+    stride: stride,
+    events: (ref) => [
+      for (final link in stage.transmissions)
+        if (ref.read(link.packet) case final packet
+            when packet != 0 && ref.read(link.progress) > 0)
+          (
+            packet,
+            note?.call(ref.read(link.flow)) ??
+                noteOf(ref.read(stage.queue).packets.length + 1),
+          ),
+    ],
+    sound: Sounds.send.on,
+  );
+
+  /// Cues every packet the queue drops from now on, as [cueJoins] cues the
+  /// ones that land: a beat `drops/fall` as the packet starts to fall, on
+  /// the note of how full the queue was, or as it hits the back of a full
+  /// queue when that turns it away. [full] is where a long queue counts as
+  /// full ([noteOf]), [sound] what a drop sounds like.
+  LoopPerformerFactory cueDrops(
+    AnimationRef ref, {
+    int Function(int flow)? note,
+    int? full,
+    int? times,
+    int stride = 1,
+    SoundKind Function(int note)? sound,
+  }) => _cue(
+    ref,
+    "drops",
+    "fall",
+    times: times,
+    stride: stride,
+    events: (ref) => [
+      for (final tile in stage.sprites)
+        if (ref.read(tile.packet) case final packet
+            when packet != 0 && ref.read(tile.grey) > 0)
+          (
+            packet,
+            note?.call(ref.read(tile.flow)) ??
+                noteOf(ref.read(stage.queue).packets.length + 1, full: full),
+          ),
+    ],
+    sound: sound ?? Sounds.drop.on,
+  );
 
   /// Cues every packet that skips ahead to the front for as long as the
   /// queue keeps the traffic it has now, for their sounds: each a beat
@@ -715,34 +760,55 @@ class QueueActor extends PlacedActor<RailPlace> {
     ref,
     "hops",
     "hop",
-    Sounds.swish,
     after: 150.ms,
-    count: (ref) => switch (ref.read(stage.queue).packets) {
-      [final front, final next, ...] when front.id > next.id => front.id,
-      _ => 0,
+    events: (ref) => switch (ref.read(stage.queue).packets) {
+      [final front, final next, ...] when front.id > next.id => [(front.id, 0)],
+      _ => const [],
     },
+    sound: (_) => Sounds.swish,
   );
 
+  PacketSprite? _tileOf(AnimationRef ref, int packet) => stage.sprites
+      .where((tile) => ref.read(tile.packet) == packet)
+      .firstOrNull;
+
+  /// A beat [beat] for every packet that [events] names, with its note,
+  /// and did not name before, until the queue's traffic changes. The packets
+  /// of [before] count as named. Rounds never wait for the beat of the one
+  /// before, so packets that follow each other closely all sound.
   LoopPerformerFactory _cue(
     AnimationRef ref,
     String name,
-    String beat,
-    SoundKind sound, {
-    required int Function(AnimationRef ref) count,
+    String beat, {
+    required List<(int, int)> Function(AnimationRef ref) events,
+    required SoundKind Function(int note) sound,
+    List<int> before = const [],
     int? times,
+    int stride = 1,
     Duration after = Duration.zero,
   }) {
     final playing = ref.read(traffic);
-    var before = count(ref);
+    final seen = {...before, for (final (packet, _) in events(ref)) packet};
+    final waiting = <int>[];
+    var counted = 0;
     var over = false;
     return ref.loopScript(name, (ref) sync* {
       yield* ref.waitUntil(() {
         over = over || ref.read(traffic) != playing;
-        return !over && count(ref) > before;
+        if (over) return false;
+        for (final (packet, note) in events(ref)) {
+          if (seen.add(packet) && counted++ % stride == 0) waiting.add(note);
+        }
+        return waiting.isNotEmpty;
       });
-      yield* ref.waitFor(after);
-      yield* ref.beat(beat, 300.ms, Choreographer.wait, sounds: [sound]);
-      before = count(ref);
+      yield ref(
+        Beat(
+          beat,
+          100.ms,
+          Choreographer.wait,
+          sounds: [sound(waiting.removeAt(0))],
+        ).delayed(after),
+      );
     }, times: times);
   }
 
