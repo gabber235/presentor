@@ -10,13 +10,14 @@ import "package:starlink/queue/sky_stage.dart";
 import "package:starlink/queue/tap.dart";
 import "package:starlink/sounds.dart";
 
-/// The name of what drops the packets, over the front of the uplink. It
-/// comes in from a little below its place.
+/// The name of what drops the packets, on the card under the uplink. It
+/// comes in from a little below its place. Both queues do it, so it stays
+/// lit between them when the uplink fades back.
 final aqmLabel = BoxActor(
   "aqm label",
   Place.rect(_aqmLabelAt.translate(0, 12)),
   (context) => const _AqmLabel(),
-  parent: farUpQueue,
+  parent: skyCard,
 );
 
 /// The rate each tap gets, above the far end of its link, in a size that
@@ -34,13 +35,14 @@ final aqmDownRate = BoxActor(
   parent: farDownQueue,
 );
 
-/// Where the label stands on the card: on the high part of the uplink's
-/// hill, which it names.
+/// Where the label stands on the card: in the free room under the uplink's
+/// rail, in line with the names of the queues, and above the downlink's name
+/// once the card has grown.
 final _aqmLabelAt = Rect.fromLTWH(
-  FarPlaces.up.slotX(14) - 200,
-  FarPlaces.up.head.dy - 94,
-  400,
-  50,
+  FarPlaces.downLabel.dx,
+  FarPlaces.up.head.dy + 50,
+  520,
+  60,
 ).shift(-SkyStage.card.topLeft);
 
 /// A box on the card whose bottom right corner is where the rate of the
@@ -429,17 +431,18 @@ class _AqmLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final slide = context.slide;
-    return Center(
+    return Align(
+      alignment: Alignment.centerLeft,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
-        spacing: 16,
+        spacing: 18,
         children: [
           Text(
             "AQM",
             style: slide.caption.copyWith(
-              fontSize: 32,
+              fontSize: 42,
               fontWeight: FontWeight.w700,
               color: slide.ink,
             ),
@@ -447,7 +450,7 @@ class _AqmLabel extends StatelessWidget {
           Text(
             "RED, CoDel, …",
             style: slide.code.copyWith(
-              fontSize: 20,
+              fontSize: 26,
               fontWeight: FontWeight.w700,
               color: slide.muted,
             ),

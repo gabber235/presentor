@@ -72,8 +72,26 @@ class PriorWorkSlide extends Slide {
             priorTitle(1, time * (6 / 39), curve: Curves.easeOut),
           ].sequence(),
         ].all(),
-        marks: {"fastest": .15, "draw": 11 / 39, "title": 33 / 39},
-        sounds: [Sounds.whoosh.at("fastest"), Sounds.draw.at("draw")],
+        marks: {
+          "fastest": .15,
+          "draw": 11 / 39,
+          "twelve": 1643 / 3900,
+          "twenty_seven": 2030 / 3900,
+          "forty_two": 2389 / 3900,
+          "fifty_seven": 2922 / 3900,
+          "title": 33 / 39,
+        },
+        sounds: [
+          Sounds.whoosh.at("fastest"),
+          Sounds.draw.at("draw"),
+          for (final mark in [
+            "twelve",
+            "twenty_seven",
+            "forty_two",
+            "fifty_seven",
+          ])
+            Sounds.dip.at(mark),
+        ],
       );
     });
 

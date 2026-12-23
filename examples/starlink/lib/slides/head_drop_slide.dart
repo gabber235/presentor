@@ -504,8 +504,9 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(burst.traffic, _burst);
-      yield burst.cueJoins(ref, times: 5, stride: 3);
-      yield burst.cueDrops(ref, stride: 2, sound: (_) => Sounds.eject);
+      yield ref(
+        Beat("pour", 2.seconds, Choreographer.wait, sounds: [Sounds.burst]),
+      );
       yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
     });
 
