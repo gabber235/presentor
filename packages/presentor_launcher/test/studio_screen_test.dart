@@ -5866,6 +5866,56 @@ void main() {
       );
     });
 
+    testWidgets("the box hangs from its spot and keeps words on a click away", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.seek(1.seconds, sound: false);
+      await press(tester, LogicalKeyboardKey.keyM);
+      final box = tester.getRect(find.byKey(const ValueKey("note_composer")));
+      final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
+      expect(
+        box.bottom,
+        lessThanOrEqualTo(ruler.top),
+        reason: "the tracks stay in sight below it",
+      );
+      expect(
+        box.left,
+        lessThan(ruler.left + 80),
+        reason: "it is over the moment it is about, a second in",
+      );
+
+      await tester.enterText(find.byKey(const ValueKey("note_text")), "a pop");
+      await tester.tapAt(const Offset(790, 20));
+      await tester.pump();
+      await tester.pump(300.ms);
+      expect(
+        held().notes.single.text,
+        "a pop",
+        reason: "a click away should not lose what was written",
+      );
+    });
+
+    testWidgets("the mouse on a note shows all it says", (tester) async {
+      final studio = await _open(tester, talk);
+      studio.leaveNote(studio.noteSpot, "first remark\nand a second one");
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(
+        tester.getTopLeft(find.byKey(const ValueKey("note:1"))) +
+            const Offset(10, 8),
+      );
+      await tester.pump();
+      await tester.pump(400.ms);
+      expect(
+        find.text("first remark\nand a second one"),
+        findsOne,
+        reason: "the card holds every line of the note",
+      );
+    });
+
     testWidgets("every row keeps its name once notes come in", (tester) async {
       await _open(tester, talk);
       await write(tester, "a pop");
