@@ -186,13 +186,72 @@ extension StudioNoting on StudioController {
         : (key: beat.key, at: beat.start);
   }
 
-  void _writeNote(StudioNote note) => unawaited(
-    _edit(
-      StudioChange([
-        RowEdit(StudioTable.notes, [note.id], note.toRow()),
-      ]),
-    ),
-  );
+  /// Whether [placed] can be dragged. One on a sound that was answered stays
+  /// with it, since its answers take the place of that sound.
+  bool movesNote(PlacedNote placed) => !_onSound(placed) || !_answered(placed);
+
+  bool _onSound(PlacedNote placed) =>
+      placed.sound != null && placed.note.length == null;
+
+  bool _answered(PlacedNote placed) => placed.note.before != null;
+
+  /// The edit that has [placed] start at [start]. One on a sound goes to the
+  /// sound that plays there, or else to that moment. Without words it only
+  /// goes to another sound, since it asks to replace one.
+  RowEdit moveNoteEdit(PlacedNote placed, Duration start) {
+    final note = placed.note;
+    final length = note.length ?? Duration.zero;
+    final last = timeline.length - length;
+    final at = _bounded(start > last ? last : start);
+    if (!_onSound(placed)) return _noteEdit(_noteAt(note, at));
+    final over = timeline.clips
+        .where(
+          (clip) =>
+              StudioAudioLane.of(clip.clip.track) == StudioAudioLane.sounds &&
+              clip.start <= at &&
+              clip.end > at,
+        )
+        .firstOrNull;
+    if (over != null) {
+      return _noteEdit(
+        _noteAt(note, over.start).copyWith(clip: () => _rowIdOf(over)),
+      );
+    }
+    if (note.text == null) return _noteEdit(note);
+    return _noteEdit(_noteAt(note, at).copyWith(clip: () => null));
+  }
+
+  /// The edit that has [placed] cover the talk from [start] to [end], or be
+  /// on one moment again where that is shorter than [least].
+  RowEdit noteSpanEdit(
+    PlacedNote placed, {
+    required Duration start,
+    required Duration end,
+    required Duration least,
+  }) {
+    final from = _bounded(start);
+    final to = _bounded(end);
+    final length = to - from;
+    return _noteEdit(
+      _noteAt(placed.note, from > to ? to : from).copyWith(
+        length: () => length < least ? null : StudioController._rounded(length),
+      ),
+    );
+  }
+
+  StudioNote _noteAt(StudioNote note, Duration start) {
+    final (:key, :at) = _anchorOf(start);
+    return note.copyWith(
+      key: key,
+      offset: StudioController._rounded(start - at),
+    );
+  }
+
+  RowEdit _noteEdit(StudioNote note) =>
+      RowEdit(StudioTable.notes, [note.id], note.toRow());
+
+  void _writeNote(StudioNote note) =>
+      unawaited(_edit(StudioChange([_noteEdit(note)])));
 
   /// Has the note [id] say [text].
   void setNoteText(String id, String text) {

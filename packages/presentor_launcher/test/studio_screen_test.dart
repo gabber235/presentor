@@ -5916,6 +5916,158 @@ void main() {
       );
     });
 
+    /// Drags with the mouse from [from] by [dx], past every snap.
+    Future<void> drag(WidgetTester tester, Offset from, double dx) async {
+      final hand = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await hand.moveBy(Offset(dx / 2, 0));
+      await hand.moveBy(Offset(dx / 2, 0));
+      await tester.pump();
+      await hand.up();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets("a note drags along the talk and by its edges", (tester) async {
+      final studio = await _open(tester, talk);
+      if (studio.snapping) studio.toggleSnap();
+      studio.selectRange(200.ms, 1200.ms);
+      await write(tester, "rain here");
+      studio.clearRange();
+      final note = find.byKey(const ValueKey("note:1"));
+
+      await drag(tester, tester.getCenter(note), 80);
+      expect(
+        (studio.notes.single.start, studio.notes.single.end),
+        (1200.ms, 2200.ms),
+        reason: "80 pixels are a second and it stays as long",
+      );
+      expect(
+        held().notes.single.length,
+        1.seconds,
+        reason: "the move is kept in the file",
+      );
+
+      await drag(
+        tester,
+        tester.getCenter(
+          find.descendant(
+            of: note,
+            matching: find.byKey(const ValueKey("grip:out_ms")),
+          ),
+        ),
+        40,
+      );
+      expect(
+        (studio.notes.single.start, studio.notes.single.end),
+        (1200.ms, 2700.ms),
+        reason: "the right edge only changes the end",
+      );
+      await drag(
+        tester,
+        tester.getCenter(
+          find.descendant(
+            of: note,
+            matching: find.byKey(const ValueKey("grip:in_ms")),
+          ),
+        ),
+        -40,
+      );
+      expect(
+        (studio.notes.single.start, studio.notes.single.end),
+        (700.ms, 2700.ms),
+        reason: "the left edge only changes the start",
+      );
+
+      await press(tester, LogicalKeyboardKey.period);
+      expect(
+        studio.notes.single.start,
+        710.ms,
+        reason: "period nudges a note as it does a clip",
+      );
+      await press(tester, LogicalKeyboardKey.keyZ);
+      await press(tester, LogicalKeyboardKey.keyZ);
+      expect(
+        studio.notes.single.start,
+        1200.ms,
+        reason: "undo takes back one drag at a time",
+      );
+      await press(tester, LogicalKeyboardKey.backspace);
+      expect(held().notes, isEmpty, reason: "Backspace removes the note");
+    });
+
+    testWidgets("a note on a moment gets a length and loses it again", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      if (studio.snapping) studio.toggleSnap();
+      studio.leaveNote((at: 300.ms, range: null, sound: null), "a pop");
+      await tester.pump();
+      final placed = studio.notes.single;
+      studio
+        ..preview(
+          studio.noteSpanEdit(
+            placed,
+            start: placed.start,
+            end: 900.ms,
+            least: 50.ms,
+          ),
+        )
+        ..commitPreview();
+      await tester.pump();
+      expect(held().notes.single.length, 600.ms, reason: "it covers a part");
+      studio
+        ..preview(
+          studio.noteSpanEdit(
+            studio.notes.single,
+            start: placed.start,
+            end: 320.ms,
+            least: 50.ms,
+          ),
+        )
+        ..commitPreview();
+      await tester.pump();
+      expect(
+        held().notes.single.length,
+        isNull,
+        reason: "dragged all but shut it is about one moment again",
+      );
+    });
+
+    testWidgets("a note leaves its sound only with words to say", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.selectPlacement(
+        studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
+      );
+      await write(tester, "");
+      RowEdit moved() => studio.moveNoteEdit(studio.notes.single, 300.ms);
+      studio
+        ..preview(moved())
+        ..commitPreview();
+      await tester.pump();
+      expect(
+        held().notes.single.clip,
+        "tick",
+        reason: "asking to replace nothing would say nothing",
+      );
+
+      studio.setNoteText("1", "a pop");
+      await tester.pump();
+      studio
+        ..preview(moved())
+        ..commitPreview();
+      await tester.pump();
+      expect(
+        (held().notes.single.clip, studio.notes.single.start),
+        (null, 300.ms),
+        reason: "with words it can ask for a sound somewhere else",
+      );
+    });
+
     testWidgets("every row keeps its name once notes come in", (tester) async {
       await _open(tester, talk);
       await write(tester, "a pop");

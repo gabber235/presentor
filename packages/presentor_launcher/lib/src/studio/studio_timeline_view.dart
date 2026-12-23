@@ -1400,7 +1400,8 @@ class _TimelineViewState extends State<StudioTimelineView>
                 _Track.notes => [
                   for (final (row, notes) in _noteRows.indexed)
                     for (final (at, placed) in notes.indexed)
-                      if (seen(placed.start, placed.end + _span(_noteRoom)))
+                      if (seen(placed.start, placed.end + _span(_noteRoom)) ||
+                          _studio.selected == SelectedNote(placed.note.id))
                         _noteBlock(placed, row, notes.elementAtOrNull(at + 1)),
                 ],
                 _Track.stages => [
@@ -1508,21 +1509,47 @@ class _TimelineViewState extends State<StudioTimelineView>
         ? _noteRoom
         : min(_noteRoom, _x(next.start) - left - 3);
     final part = note.length != null;
-    return Positioned(
+    final width = part ? least : max(least, room);
+    final top = row * (_rowHeight(_Track.notes) + _rowGap);
+    final end = part ? placed.end : placed.start + _span(width);
+    final selected = _studio.selected == SelectedNote(note.id);
+    return _TimedBlock(
       key: ValueKey("note:${note.id}"),
       left: left,
-      width: part ? least : max(least, room),
-      top: row * (_rowHeight(_Track.notes) + _rowGap),
-      height: _rowHeight(_Track.notes),
-      child: _NoteFlag(
+      width: width,
+      top: top,
+      bottom: _trackHeight(_Track.notes) - top - _rowHeight(_Track.notes),
+      item: SelectedNote(note.id),
+      studio: _studio,
+      onEdge: _edge,
+      scroll: () => _scroll,
+      onTap: () => _studio.goToNote(note.id),
+      move: _studio.movesNote(placed)
+          ? (dx) =>
+                _studio.moveNoteEdit(placed, _snap(placed.start + _span(dx)))
+          : null,
+      trims: [if (part) ClipField.cutIn, ClipField.cutOut],
+      trim: (edge, dx) => _studio.noteSpanEdit(
+        placed,
+        start: edge == ClipField.cutIn
+            ? _snap(placed.start + _span(dx))
+            : placed.start,
+        end: edge == ClipField.cutIn ? placed.end : _snap(end + _span(dx)),
+        least: _span(6),
+      ),
+      gripColor: note.state.look,
+      tells: part
+          ? "${((placed.end - placed.start).inMilliseconds / 1000).toStringAsFixed(2)} s"
+          : null,
+      shows: [note, max(0.0, -left), _studio.noteLine(placed)],
+      builder: (_) => _NoteFlag(
         id: note.id,
         text: _studio.noteLine(placed),
         words: _studio.noteWords(placed),
         part: part,
         color: note.state.look,
         inset: max(0.0, -left),
-        selected: _studio.selected == SelectedNote(note.id),
-        onTap: () => _studio.goToNote(note.id),
+        selected: selected,
       ),
     );
   }

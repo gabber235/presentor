@@ -31,6 +31,8 @@ class _TimedBlock extends StatefulWidget {
     this.trims = const [ClipField.cutIn, ClipField.cutOut],
     this.fade,
     this.onOpen,
+    this.gripColor,
+    this.tells,
     super.key,
   });
 
@@ -50,6 +52,13 @@ class _TimedBlock extends StatefulWidget {
 
   /// The sides [trim] moves.
   final List<ClipField> trims;
+
+  /// The colour of the grips of [trim] while the block is selected.
+  final Color? gripColor;
+
+  /// What a drag of a side makes of a block that is no clip, to say beside
+  /// the pointer.
+  final String? tells;
 
   /// What a double tap opens, at the share of the block it was made.
   final ValueChanged<double>? onOpen;
@@ -318,18 +327,21 @@ class _TimedBlockState extends State<_TimedBlock> {
                     start: edge == ClipField.cutIn,
                     strong: selected,
                     stretches: widget.placed?.fit == ClipFit.stretch,
+                    color: widget.gripColor ?? ChromeColors.text,
                   ),
                 ),
                 cursor: SystemMouseCursors.resizeLeftRight,
               ),
             ),
-        if ((widget.placed, _edge) case (final placed?, final edge?))
+        if (_telling case final told?)
           OverlayPortal(
             controller: _told,
             overlayChildBuilder: (context) => _DragNote(
               at: _pointerAt,
-              text: _noteOf(placed, edge),
-              fits: placed.beatEnd == placed.end,
+              text: told,
+              fits:
+                  widget.placed != null &&
+                  widget.placed!.beatEnd == widget.placed!.end,
             ),
           ),
       ],
@@ -374,6 +386,13 @@ class _TimedBlockState extends State<_TimedBlock> {
   void _hover(bool over) {
     if (mounted && _hovered != over) setState(() => _hovered = over);
   }
+
+  /// What the side being dragged makes of the block, or null for nothing.
+  String? get _telling => switch ((widget.placed, _edge)) {
+    (_, null) => null,
+    (final placed?, final edge?) => _noteOf(placed, edge),
+    _ => widget.tells,
+  };
 
   static String _noteOf(PlacedClip placed, ClipField edge) {
     String seconds(Duration time) =>
@@ -558,6 +577,7 @@ class _Grip extends StatelessWidget {
     required this.start,
     required this.strong,
     required this.stretches,
+    required this.color,
   });
 
   static const width = 10.0;
@@ -568,6 +588,9 @@ class _Grip extends StatelessWidget {
   /// Whether the clip is selected, rather than under the mouse.
   final bool strong;
 
+  /// Its colour when [strong].
+  final Color color;
+
   /// Whether it plays the sound slower or faster instead of cutting it.
   final bool stretches;
 
@@ -576,7 +599,7 @@ class _Grip extends StatelessWidget {
     const round = Radius.circular(5);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: strong ? ChromeColors.text : const Color(0xFF9BA2B2),
+        color: strong ? color : const Color(0xFF9BA2B2),
         borderRadius: start
             ? const BorderRadius.horizontal(left: round)
             : const BorderRadius.horizontal(right: round),
@@ -801,7 +824,6 @@ class _NoteFlag extends StatelessWidget {
     required this.color,
     required this.inset,
     required this.selected,
-    required this.onTap,
   });
 
   final String id;
@@ -818,7 +840,6 @@ class _NoteFlag extends StatelessWidget {
   /// How much of it lies left of the tracks, so its number stays in sight.
   final double inset;
   final bool selected;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -835,51 +856,47 @@ class _NoteFlag extends StatelessWidget {
       decoration: const BoxDecoration(),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            clipBehavior: Clip.antiAlias,
-            alignment: Alignment.centerLeft,
-            padding: EdgeInsets.only(left: inset + 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(5),
-              gradient: LinearGradient(
-                colors: [
-                  fill,
-                  fill.withValues(alpha: part ? 1 : 0),
-                ],
-                stops: const [.25, 1],
-              ),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          alignment: Alignment.centerLeft,
+          padding: EdgeInsets.only(left: inset + 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: LinearGradient(
+              colors: [
+                fill,
+                fill.withValues(alpha: part ? 1 : 0),
+              ],
+              stops: const [.25, 1],
             ),
-            foregroundDecoration: selected && part
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: color, width: 1.5),
-                  )
-                : null,
-            child: _FadedEnd(
-              child: (wordy) => Text.rich(
-                TextSpan(
-                  text: id,
-                  style: 12.0.chrome(color: color, weight: 700),
-                  children: [
-                    if (wordy)
-                      TextSpan(
-                        text: "  $text",
-                        style: 12.0.chrome(
-                          weight: 450,
-                          color: selected
-                              ? ChromeColors.text
-                              : const Color(0xFFD3D7DF),
-                        ),
+          ),
+          foregroundDecoration: selected && part
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: color, width: 1.5),
+                )
+              : null,
+          child: _FadedEnd(
+            child: (wordy) => Text.rich(
+              TextSpan(
+                text: id,
+                style: 12.0.chrome(color: color, weight: 700),
+                children: [
+                  if (wordy)
+                    TextSpan(
+                      text: "  $text",
+                      style: 12.0.chrome(
+                        weight: 450,
+                        color: selected
+                            ? ChromeColors.text
+                            : const Color(0xFFD3D7DF),
                       ),
-                  ],
-                ),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.clip,
+                    ),
+                ],
               ),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
             ),
           ),
         ),
