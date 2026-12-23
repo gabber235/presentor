@@ -9,106 +9,83 @@ import "package:presentor/presentor.dart";
 /// move is `fastest`, where a label `lands`, where a light is `lit`. A
 /// sound that runs along with the picture is cued where that `starts`.
 abstract final class Sounds {
+  /// A packet lands in its slot: one clear note, higher the fuller its
+  /// queue, so a queue that fills climbs to the note of a full one.
+  static const join = NotedSound("join");
+
+  /// A packet leaves through the tap: a soft scrap of dial up on the note of
+  /// how full its queue was, so a queue that empties sinks.
+  static const send = NotedSound("send");
+
+  /// A packet is thrown off the front of its queue and falls away from the
+  /// note of how full the queue was.
+  static const drop = NotedSound("fall");
+
+  /// A [drop] short enough for a queue that throws out many in a second.
+  static const spill = NotedSound("spill");
+
+  /// A point lands on a chart, higher the higher it lands.
+  static const plot = NotedSound("plot");
+
+  /// A packet knocks on a full queue and is turned away.
+  static const bounce = _Soft("bounce");
+
+  /// A packet joins the row of arrivals, and the place of one that never
+  /// came.
+  static const arrive = _Soft("arrive");
+  static const missing = _Soft("missing");
+
+  /// A packet reaches the receiver in both rows at once, or in only the
+  /// upper or the lower one.
+  static const pairBoth = _Soft("pair_both");
+  static const pairUpper = _Soft("pair_upper");
+  static const pairLower = _Soft("pair_lower");
+
+  /// The receiver spots that a packet is missing.
+  static const notice = _Soft("notice");
+
+  /// A word, a name or a number takes its place.
+  static const mark = _Soft("mark");
+
+  /// The rate of a tap counts up as it opens or down as it closes, for the
+  /// wide download tap and the smaller upload one. They follow the number,
+  /// so they start with it.
+  static const openDownload = _Soft("open_download");
+  static const openUpload = _Soft("open_upload");
+  static const closeDownload = _Soft("close_download");
+  static const closeUpload = _Soft("close_upload");
+
+  /// The clock snaps the tap back to narrow.
+  static const snap = _Soft("snap");
+
+  /// A radio link reaches up to a satellite or down to earth, and on to
+  /// the Internet: points along the line as it draws.
+  static const linkUp = _Soft("link_up");
+  static const linkDown = _Soft("link_down");
+  static const cloud = _Soft("internet");
+
+  /// The subscribers, each by a sound of its own.
+  static const house = _Soft("doorbell");
+  static const ship = _Soft("horn");
+  static const office = _Soft("phone");
+
+  /// A packet of the path scene leaves, lands in a queue or is sent on.
   static const packet = SoundKind("packet", importance: SoundImportance.low);
   static const dispatch = SoundKind(
     "dispatch",
     importance: SoundImportance.low,
   );
-  static const settle = SoundKind("settle", importance: SoundImportance.low);
-  static const front = SoundKind("front", importance: SoundImportance.low);
-  static const tail = SoundKind(
-    "rebound",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const loss = SoundKind("loss", importance: SoundImportance.low);
-  static const rapid = SoundKind("scatter", importance: SoundImportance.low);
+
+  /// A card slides, a clock crosses the slide, a rate dips.
   static const shift = SoundKind("shift", importance: SoundImportance.low);
   static const turn = SoundKind("turn", importance: SoundImportance.low);
   static const dip = SoundKind("notch", importance: SoundImportance.low);
-  static const sketch = SoundKind(
-    "sketch",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const linkUp = SoundKind(
-    "uplink",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-    ending: SoundEnding.beat,
-  );
-  static const linkDown = SoundKind(
-    "downlink",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-    ending: SoundEnding.beat,
-  );
-  static const cloud = SoundKind(
-    "cloud",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-    ending: SoundEnding.beat,
-  );
-  static const stack = SoundKind(
-    "stacking",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const lift = SoundKind(
-    "lift",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const shut = SoundKind(
-    "shut",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const narrow = SoundKind(
-    "narrow",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const drain = SoundKind(
-    "drain",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const recede = SoundKind(
-    "recede",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const burst = SoundKind(
-    "burst",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const reset = SoundKind(
-    "reset",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const roll = SoundKind(
-    "roll",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
-  static const fold = SoundKind(
-    "fold",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-  );
+
+  /// A highlight goes back to ink.
   static const erase = SoundKind(
     "erase",
     importance: SoundImportance.low,
     landing: SoundLanding.start,
-  );
-  static const arrows = SoundKind(
-    "arrows",
-    importance: SoundImportance.low,
-    landing: SoundLanding.start,
-    ending: SoundEnding.beat,
   );
 
   /// The camera or the whole stage moves, or a chart slides in.
@@ -132,9 +109,6 @@ abstract final class Sounds {
   /// A clock's hand passes a mark.
   static const tick = SoundKind("tick", importance: SoundImportance.low);
 
-  /// A packet is thrown out of its queue.
-  static const drop = SoundKind("drop", importance: SoundImportance.low);
-
   /// Packets stack up until a queue is full.
   static const fill = SoundKind(
     "fill",
@@ -148,9 +122,6 @@ abstract final class Sounds {
     importance: SoundImportance.low,
     landing: SoundLanding.start,
   );
-
-  /// A tap closes.
-  static const close = SoundKind("close", importance: SoundImportance.low);
 
   /// A line of a chart draws itself: one stroke, over once the line is
   /// there.
@@ -192,4 +163,26 @@ abstract final class Sounds {
 
   /// The view pulls out over the earth for the credit.
   static const swell = SoundKind("swell", landing: SoundLanding.start);
+}
+
+/// A quiet sound on nine notes, each a kind of its own (`join0` to `join8`),
+/// so what the ear hears goes up and down with what the eye sees:
+/// `Sounds.join.on(3)`.
+class NotedSound {
+  const NotedSound(this.name);
+
+  final String name;
+
+  /// The highest note: that of a full queue, a note above the one before
+  /// for each packet of a queue of eight.
+  static const full = 8;
+
+  /// The kind on [note], from 0, an empty queue, to [full].
+  SoundKind on(int note) => _Soft("$name${note.clamp(0, full)}");
+}
+
+/// A quiet kind whose sounds start on their cue.
+class _Soft extends SoundKind {
+  const _Soft(super.name)
+    : super(importance: SoundImportance.low, landing: SoundLanding.start);
 }

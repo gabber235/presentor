@@ -198,7 +198,7 @@ class TcpSlide extends Slide {
         1050.ms,
         (time) => cubicSender.backOff(cubicLow, time),
         marks: {"flash": 1 / 7},
-        sounds: [Sounds.settle.at("flash")],
+        sounds: [Sounds.notice.at("flash")],
       );
     });
 
@@ -213,6 +213,8 @@ class TcpSlide extends Slide {
       // round. The stage rises to make room for the loop.
       ref.set(queue.traffic, _loop);
       yield queue.cueDrops(ref);
+      yield queue.cueJoins(ref);
+      yield queue.cueSends(ref);
       yield ref.loopScript("cycle", (ref) sync* {
         yield* ref.waitUntil(() => queue.isEmpty(ref));
         if (ref.read(queue.traffic) != _loop) return;
@@ -220,17 +222,10 @@ class TcpSlide extends Slide {
           "narrow",
           1.seconds,
           Choreographer.wait,
-          sounds: const [Sounds.fold],
+          sounds: const [Sounds.closeDownload],
         );
         yield* ref.waitUntil(
           () => ref.read(queue.stage.queue).packets.isNotEmpty,
-        );
-        if (ref.read(queue.traffic) != _loop) return;
-        yield* ref.beat(
-          "refill",
-          1360.ms,
-          Choreographer.wait,
-          sounds: const [Sounds.roll],
         );
       }, times: 2);
       yield* ref.beat(
@@ -240,13 +235,8 @@ class TcpSlide extends Slide {
           tcpGrown(time * (12 / 39)),
           tcpLoopIn(time * (24 / 39)).delayed(time * (15 / 39)),
         ].all(),
-        marks: {"rises": .14, "loop": 17 / 39, "arrows": 2940 / 3900},
-        sounds: [
-          Sounds.drain,
-          Sounds.shift.at("rises"),
-          Sounds.settle.at("loop"),
-          Sounds.arrows.at("arrows"),
-        ],
+        marks: {"rises": .14, "arrows": 2940 / 3900},
+        sounds: [Sounds.whoosh.at("rises"), Sounds.draw.at("arrows")],
       );
     });
 
@@ -260,7 +250,7 @@ class TcpSlide extends Slide {
       // Once the rail is full again, it sweeps on to the next
       // reconfiguration, which snaps the tap back to narrow mid loop, and
       // keeps ticking from there.
-      yield cueReconfigurations(ref, times: 1, sound: Sounds.reset);
+      yield cueReconfigurations(ref, times: 1, sound: Sounds.snap);
       final rest = now();
       final since =
           rest - ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(rest));
@@ -271,7 +261,7 @@ class TcpSlide extends Slide {
         900.ms,
         (time) => reconfigClock.fadeIn(duration: time, curve: Curves.easeInOut),
         marks: const {"fastest": .5},
-        sounds: [Sounds.packet.at("fastest")],
+        sounds: [Sounds.tick.at("fastest")],
       );
       // From rest the clock picks up to its crawl in 600 ms.
       yield* reconfigClockTo(
@@ -319,8 +309,8 @@ class TcpSlide extends Slide {
           tcpLoopOut(time * (7 / 17)),
           tcpHandOver(time * (14 / 17)).delayed(time * (3 / 17)),
         ].all(),
-        marks: const {"fastest": 10 / 17, "rewind": .08},
-        sounds: [Sounds.shift.at("fastest"), Sounds.sketch.at("rewind")],
+        marks: const {"fastest": 10 / 17},
+        sounds: [Sounds.whoosh.at("fastest")],
       );
     });
 

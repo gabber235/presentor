@@ -113,7 +113,8 @@ const _upHold = 1.05;
 
 /// [tap]'s rate steps forward as it starts to change and back once it has
 /// changed for [seconds], so the eye follows its digits while they roll. The
-/// step forward is the beat [name], which hits [sound].
+/// step forward is the beat [name]; [sound] counts along with the rate, so
+/// it starts with it.
 Choreographer _focusWhileChanging(
   Tap tap,
   double seconds,
@@ -124,7 +125,7 @@ Choreographer _focusWhileChanging(
     name,
     500.ms,
     (time) => tap.focus(1, time, curve: Curves.easeOut),
-    marks: const {"turns": .4},
+    marks: const {"turns": .02},
     sounds: [sound.at("turns")],
   ),
   tap
@@ -194,10 +195,7 @@ class BandwidthSlide extends Slide {
       );
 
       ref.set(down.traffic, _gentle);
-      final arrivals = down.cueArrivals(
-        ref,
-        _gentle.glide * (1 / _gentle.tempo),
-      );
+      final arrivals = down.cueJoins(ref);
       final departures = down.cueSends(ref);
       yield arrivals;
       yield departures;
@@ -227,13 +225,14 @@ class BandwidthSlide extends Slide {
       );
 
       ref.set(down.traffic, _hard);
+      yield down.cueJoins(ref, times: down.stage.capacity);
       glide(bandwidthDownReceived, 100, seconds: 1.2);
       yield* ref.beat(
         "label_rate",
         500.ms,
         (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.settle.at("lands"), Sounds.stack.atEnd],
+        sounds: [Sounds.mark.at("lands")],
       );
       yield* ref.waitUntil(() => down.isFull(ref));
     });
@@ -251,7 +250,12 @@ class BandwidthSlide extends Slide {
       glide(bandwidthDownReceived, 340, seconds: _ramp);
       yield* ref(
         [
-          _focusWhileChanging(bandwidthDownTap, _ramp, "open_tap", Sounds.lift),
+          _focusWhileChanging(
+            bandwidthDownTap,
+            _ramp,
+            "open_tap",
+            Sounds.openDownload,
+          ),
           [
             bandwidthDownTap.noted.set(1),
             Beat(
@@ -259,7 +263,7 @@ class BandwidthSlide extends Slide {
               1.seconds,
               bandwidthDownTap.noteReveal.play,
               marks: const {"lands": .3},
-              sounds: [Sounds.settle.at("lands")],
+              sounds: [Sounds.mark.at("lands")],
             ),
           ].all().delayed((_ramp * 1000 + 300).round().ms),
         ].all(),
@@ -288,15 +292,21 @@ class BandwidthSlide extends Slide {
               .delayed(time * (7 / 12)),
         ].all(),
         marks: const {"fastest": .375},
-        sounds: [Sounds.whoosh.at("fastest"), Sounds.stack.atEnd],
+        sounds: [Sounds.whoosh.at("fastest")],
       );
       glide(bandwidthUpReceived, 30);
       ref.set(up.traffic, _hardUp);
+      yield up.cueJoins(ref, times: up.stage.capacity);
       yield* ref.waitUntil(() => up.isFull(ref));
       glide(bandwidthUpAllocation, 60, seconds: _ramp);
       glide(bandwidthUpReceived, 60, seconds: _ramp);
       yield* ref(
-        _focusWhileChanging(uploadTap, _ramp, "open_upload_tap", Sounds.lift),
+        _focusWhileChanging(
+          uploadTap,
+          _ramp,
+          "open_upload_tap",
+          Sounds.openUpload,
+        ),
       );
     });
 
@@ -312,6 +322,7 @@ class BandwidthSlide extends Slide {
       ref
         ..set(down.traffic, _stopped)
         ..set(up.traffic, _stopped);
+      yield down.cueSends(ref);
       // Each rate steps forward again as its tap turns and closes.
       yield* ref.waitUntil(() => up.isEmpty(ref));
       glide(bandwidthUpReceived, 0, seconds: 0.4);
@@ -328,7 +339,7 @@ class BandwidthSlide extends Slide {
             uploadTap,
             _decay,
             "close_upload_tap",
-            Sounds.narrow,
+            Sounds.closeUpload,
           ).delayed((_upHold * 1000).round().ms),
         ),
       );
@@ -346,7 +357,7 @@ class BandwidthSlide extends Slide {
             bandwidthDownTap,
             _decay,
             "close_tap",
-            Sounds.shut,
+            Sounds.closeDownload,
           ),
         ),
       );

@@ -1,7 +1,8 @@
-/// The two charts of the queue management scene as actors below the
-/// stage's card: the queue lengths on screen over scene time, and the
-/// share of frames with a drop against that length. First the uplink in
-/// its orange, then, once the downlink comes, the downlink in its blue.
+/// The graphs of the queue management scene as actors: the queue lengths on
+/// screen over scene time, on a chart below the stage's card, and the share
+/// of frames with a drop at each length, as a hill on each queue's rail.
+/// First the uplink in its orange, then, once the downlink comes, the
+/// downlink in its blue.
 ///
 /// The queue chart follows the far queues' rails by itself for as long as
 /// it is on stage, and runs its own time while a sender pushes a queue or
@@ -19,6 +20,7 @@ import "dart:ui" show lerpDouble;
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:starlink/burst/rail_zoom.dart";
 import "package:starlink/queue/far_queues.dart";
 import "package:starlink/queue/queue_actor.dart";
 import "package:starlink/queue/queue_director.dart";
@@ -119,7 +121,7 @@ class Trace {
 // The charts.
 // ---------------------------------------------------------------------------
 
-/// Scene seconds, which both charts follow. They run while a sender pushes
+/// Scene seconds, which the graphs follow. They run while a sender pushes
 /// a queue or a rail still moves, so a pause in the talk never shows as a
 /// flat queue.
 final aqmTime = ClockSignal(debugLabel: "aqm_time");
@@ -142,66 +144,49 @@ final aqmGhost = Signal.constant(0.0, debugLabel: "aqm_ghost");
 /// How far the queue chart has zoomed in from 2,000 packets to 1,200.
 final aqmChartZoom = Signal.constant(0.0, debugLabel: "aqm_chart_zoom");
 
-/// How far the uplink's drop curve has drawn and its dot shows.
+/// How far the uplink's hill has drawn, from the front of the queue back,
+/// and its marker shows.
 final aqmUpCurve = Signal.constant(0.0, debugLabel: "aqm_up_curve");
 final aqmUpDot = Signal.constant(0.0, debugLabel: "aqm_up_dot");
 
-/// How far the charts have turned to the downlink: the uplink's graphs
-/// fade back, the queue chart grows to 1,600 packets with the downlink's
-/// full mark, and the drop chart's axis widens from 500 to 1,500.
+/// How far the queue chart has turned to the downlink: it grows to 1,600
+/// packets with the downlink's full mark.
 final aqmToDownlink = Signal.constant(0.0, debugLabel: "aqm_to_down");
 
-/// How visible the uplink's graphs are; they fade back with the uplink.
+/// How visible the uplink's line is; it fades back with the uplink.
 final aqmUpGraphs = Signal.constant(1.0, debugLabel: "aqm_up_graphs");
 
-/// How far the downlink's drop curve has drawn and its dot shows.
+/// How far the downlink's hill has drawn and its marker shows.
 final aqmDownCurve = Signal.constant(0.0, debugLabel: "aqm_down_curve");
 final aqmDownDot = Signal.constant(0.0, debugLabel: "aqm_down_dot");
 
-/// The room below the card that the two charts share.
-final _width = SkyZoom.pairRight - SkyZoom.pairPlot.left;
+/// How often both queues drop, from 1 to nothing at 0: it lowers the hills
+/// as the taps open.
+final aqmDropping = Signal.constant(1.0, debugLabel: "aqm_dropping");
 
 /// Room right of the queue chart's plot, as scene 7's rate chart keeps it.
 const _labelRoom = 300.0;
 
-Rect _plotAt(double low, double right) => Rect.fromLTRB(
+Rect _plotAt(double low) => Rect.fromLTRB(
   SkyZoom.pairPlot.left,
   SkyZoom.pairPlot.top - 100 + 130 * low,
-  right,
+  SkyZoom.pairPlot.right,
   SkyZoom.pairPlot.bottom,
 );
 
 EdgeInsets _queueMargin([double zoom = 0]) =>
     RateChart.room(labelRoom: _labelRoom - (_labelRoom - 150) * zoom);
 
-/// Where the queue chart stands alone below the card, [low] from 0 under
-/// a card of one queue to 1 under a card grown for two.
-Rect aqmChartsAt(double low) =>
-    Plot.around(_plotAt(low, SkyZoom.pairPlot.right), _queueMargin()).box;
-
-/// Where the queue chart stands beside the drop chart.
-Rect aqmQueueChartAt(double low) => Plot.around(
-  _plotAt(low, SkyZoom.pairPlot.left + _width * 0.58 - _labelRoom),
-  _queueMargin(),
-).box;
-
-/// Where the drop chart stands, level with the queue chart.
-Rect aqmDropChartAt(double low) => Plot.around(
-  Rect.fromLTRB(
-    SkyZoom.pairRight - _width * 0.34,
-    aqmChartsAt(low).top + _dropMargin.top,
-    SkyZoom.pairRight - _dropMargin.right,
-    SkyZoom.pairPlot.bottom,
-  ),
-  _dropMargin,
-).box;
+/// Where the queue chart stands below the card, [low] from 0 under a card
+/// of one queue to 1 under a card grown for two.
+Rect aqmChartAt(double low) => Plot.around(_plotAt(low), _queueMargin()).box;
 
 /// The queue lengths over scene time. It samples the rails while it is on
 /// stage: the uplink from the start, the downlink once its first tile
 /// shows.
 final aqmQueueChart = BoxActor(
   "queue chart",
-  Place.rect(aqmChartsAt(1)),
+  Place.rect(aqmChartAt(1)),
   (context) => const _QueueChart(),
   clocks: [aqmTime],
   behaviour: (ref) sync* {
@@ -224,11 +209,35 @@ final aqmQueueChart = BoxActor(
   },
 );
 
-/// The share of frames with a drop against queue length.
-final aqmDropChart = BoxActor(
-  "drop chart",
-  Place.rect(aqmDropChartAt(0)),
-  (context) => const _DropChart(),
+/// How often each queue drops a frame at the length it has, as a hill that
+/// stands on its rail and follows it.
+final aqmUpHill = BoxActor(
+  "upload drop hill",
+  Place.fill,
+  (context) => _DropHill(
+    queue: farUpQueue,
+    share: upDropShare,
+    span: _upSpan,
+    drawn: aqmUpCurve,
+    dot: aqmUpDot,
+    trace: aqmUpTrace,
+    color: 4,
+  ),
+  parent: farUpQueue,
+);
+final aqmDownHill = BoxActor(
+  "download drop hill",
+  Place.fill,
+  (context) => _DropHill(
+    queue: farDownQueue,
+    share: downDropShare,
+    span: _downSpan,
+    drawn: aqmDownCurve,
+    dot: aqmDownDot,
+    trace: aqmDownTrace,
+    color: 0,
+  ),
+  parent: farDownQueue,
 );
 
 /// Whether the uplink's line has caught up with a queue that holds still.
@@ -484,207 +493,149 @@ class _QueueChartPainter extends CustomPainter {
       old.upColor != upColor;
 }
 
-class _DropChart extends ConsumerWidget {
-  const _DropChart();
+/// The packets the hill of the uplink reaches back to, a little past the
+/// front its card shows, and those of the full downlink.
+const _upSpan = 600.0;
+const _downSpan = 1500.0;
+
+/// How high a hill stands per share of frames with a drop, on the canvas.
+const _hillScale = 128.0;
+
+/// The share of frames with a drop as a hill on the rail of [queue]: it
+/// rises over the slots as [share] rises with the packets that wait there.
+/// Dropping less often lowers it. A marker rides it at the back of the
+/// queue, so the fuller the queue, the higher it climbs.
+class _DropHill extends ConsumerWidget {
+  const _DropHill({
+    required this.queue,
+    required this.share,
+    required this.span,
+    required this.drawn,
+    required this.dot,
+    required this.trace,
+    required this.color,
+  });
+
+  final QueueActor queue;
+  final double Function(double packets) share;
+  final double span;
+  final Signal<double> drawn;
+  final Signal<double> dot;
+  final Signal<Trace> trace;
+  final int color;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final slide = context.slide;
-    final time = ref.watch(aqmTime);
     return CustomPaint(
       size: Size.infinite,
-      painter: _DropChartPainter(
-        toDown: ref.watch(aqmToDownlink),
-        upOpacity: ref.watch(aqmUpGraphs),
-        upDrawn: ref.watch(aqmUpCurve),
-        upDot: ref.watch(aqmUpDot),
-        upPackets: ref.watch(aqmUpTrace).valueAt(time),
-        downDrawn: ref.watch(aqmDownCurve),
-        downDot: ref.watch(aqmDownDot),
-        downPackets: ref.watch(aqmDownTrace).valueAt(time),
-        upColor: slide.shape(4),
-        downColor: slide.shape(0),
-        axis: Theme.of(context).colorScheme.outlineVariant,
+      painter: _DropHillPainter(
+        name: "${queue.name} drops",
+        rail: ref.watch(queue.place),
+        unit: queue.stage.unit,
+        share: share,
+        span: span,
+        drawn: ref.watch(drawn),
+        dot: ref.watch(dot),
+        height: ref.watch(aqmDropping),
+        packets: ref.watch(trace).valueAt(ref.watch(aqmTime)),
+        color: slide.shape(color),
         surface: slide.surface,
-        muted: slide.muted,
-        label: slide.caption.copyWith(
-          fontSize: 28,
-          fontWeight: FontWeight.w700,
-        ),
       ),
     );
   }
 }
 
-/// The queue length at the right end of the drop chart: the uplink's 500,
-/// then the downlink's 1,500.
-const _upSpan = 500.0;
-const _downSpan = 1500.0;
-
-/// Room round the drop curve: above its top, a dot on the left (a queue
-/// that empties takes its dot to the left edge), its name right, and its
-/// axis caption below.
-const _dropMargin = EdgeInsets.fromLTRB(_dotRadius, 33, 110, 48);
-
-/// The radius of a dot on a drop curve, with its ring.
-const _dotRadius = 15.0;
-
-class _DropChartPainter extends CustomPainter {
-  _DropChartPainter({
-    required this.toDown,
-    required this.upOpacity,
-    required this.upDrawn,
-    required this.upDot,
-    required this.upPackets,
-    required this.downDrawn,
-    required this.downDot,
-    required this.downPackets,
-    required this.upColor,
-    required this.downColor,
-    required this.axis,
+class _DropHillPainter extends CustomPainter {
+  _DropHillPainter({
+    required this.name,
+    required this.rail,
+    required this.unit,
+    required this.share,
+    required this.span,
+    required this.drawn,
+    required this.dot,
+    required this.height,
+    required this.packets,
+    required this.color,
     required this.surface,
-    required this.muted,
-    required this.label,
   });
 
-  final double toDown;
-  final double upOpacity;
-  final double upDrawn;
-  final double upDot;
-  final double upPackets;
-  final double downDrawn;
-  final double downDot;
-  final double downPackets;
-  final Color upColor;
-  final Color downColor;
-  final Color axis;
+  final String name;
+  final RailPlace rail;
+  final int unit;
+  final double Function(double packets) share;
+  final double span;
+  final double drawn;
+  final double dot;
+  final double height;
+  final double packets;
+  final Color color;
   final Color surface;
-  final Color muted;
-  final TextStyle label;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final plot = Plot(Offset.zero & size, _dropMargin)..drawAxis(canvas, axis);
-    final span = lerpDouble(
-      _upSpan,
-      _downSpan,
-      Curves.easeInOut.transform(toDown),
-    )!;
-    final rounded = (span / 100).round() * 100;
-    canvas.drawText(
-      "queue length to ${rounded == 1500 ? "1,500" : rounded}",
-      label.copyWith(
-        fontSize: 22,
-        color: muted,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-      // Under the axis, clear of a curve that ends low.
-      plot.area.bottomRight + const Offset(0, 14),
-      anchor: Alignment.topRight,
+    if (drawn <= 0) return;
+    final foot = rail.head.dy - rail.pitch * 0.62;
+    Offset at(double packets) => Offset(
+      rail.slotX(packets / unit - 0.5),
+      foot - share(packets) * _hillScale * height,
     );
-    // While the axis widens the uplink's curve keeps its shape in packets,
-    // so it squeezes to the left.
-    _curve(
-      canvas,
-      plot,
-      "upload drops",
-      span,
-      upDropShare,
-      upDrawn,
-      upPackets,
-      upDot,
-      upColor,
-      upOpacity,
-      1 - toDown,
-    );
-    _curve(
-      canvas,
-      plot,
-      "download drops",
-      span,
-      downDropShare,
-      downDrawn,
-      downPackets,
-      downDot,
-      downColor,
-      1,
-      downDrawn,
-    );
-  }
-
-  /// The curve of [share] called [name] drawn in [drawn] of the axis, named
-  /// "drops" with [naming] of its opacity, with a dot at [packets] that
-  /// shows [dot].
-  void _curve(
-    Canvas canvas,
-    Plot plot,
-    String name,
-    double span,
-    double Function(double) share,
-    double drawn,
-    double packets,
-    double dot,
-    Color color,
-    double opacity,
-    double naming,
-  ) {
-    if (drawn <= 0 || opacity <= 0) return;
-    double up(double across) => share(across * span) / 0.8;
-    Offset at(double p) => plot.at(p / span, up(p / span));
-    final faded = color.withValues(alpha: color.a * opacity);
-    plot.drawSeries(
-      canvas,
-      plot.trace(0, drawn, up, step: 5 / span),
-      faded,
-      name: name,
-    );
-    if (naming > 0) {
-      plot.drawNames(canvas, [
-        PlotName(
-          "drops",
-          label.copyWith(color: faded.withValues(alpha: faded.a * naming)),
-          at(span * drawn),
-        ),
-      ]);
+    final reach = span * drawn;
+    final ridge = Path()..moveTo(at(0).dx, at(0).dy);
+    for (var packets = 5.0; packets < reach; packets += 5) {
+      ridge.lineTo(at(packets).dx, at(packets).dy);
     }
-    final shown = dot * opacity;
-    if (drawn < 1) {
-      canvas.drawCircle(at(span * drawn), 6, Paint()..color = faded);
-    }
-    if (shown <= 0) return;
-    final centre = at(packets.clamp(0.0, span * drawn));
-    if (dot < 1) {
-      canvas.drawCircle(
-        centre,
-        12 + 19 * dot,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = color.withValues(alpha: (1 - dot) * opacity),
-      );
-    }
+    ridge.lineTo(at(reach).dx, at(reach).dy);
+    final hill = Path.from(ridge)
+      ..lineTo(at(reach).dx, foot)
+      ..lineTo(at(0).dx, foot)
+      ..close();
+    final top = foot - share(span) * _hillScale;
     canvas
-      ..drawCircle(
-        centre,
-        _dotRadius * dot,
-        Paint()..color = surface.withValues(alpha: shown),
+      ..inspectAs(name)
+      ..drawPath(
+        hill,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: 0.42 * color.a),
+              color.withValues(alpha: 0.12 * color.a),
+            ],
+          ).createShader(Rect.fromLTRB(at(span).dx, top, at(0).dx, foot)),
       )
-      ..drawCircle(
-        centre,
-        11 * dot,
-        Paint()..color = color.withValues(alpha: shown),
+      ..drawPath(
+        ridge,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
       );
+    if (dot <= 0) return;
+    final marker = at(packets.clamp(0.0, reach));
+    canvas
+      ..drawLine(
+        Offset(marker.dx, foot),
+        marker,
+        Paint()
+          ..color = color.withValues(alpha: color.a * dot)
+          ..strokeWidth = 4,
+      )
+      ..drawCircle(marker, 15 * dot, Paint()..color = surface)
+      ..drawCircle(marker, 11 * dot, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_DropChartPainter old) =>
-      old.toDown != toDown ||
-      old.upOpacity != upOpacity ||
-      old.upDrawn != upDrawn ||
-      old.upDot != upDot ||
-      old.upPackets != upPackets ||
-      old.downDrawn != downDrawn ||
-      old.downDot != downDot ||
-      old.downPackets != downPackets ||
-      old.upColor != upColor;
+  bool shouldRepaint(_DropHillPainter old) =>
+      old.rail != rail ||
+      old.drawn != drawn ||
+      old.dot != dot ||
+      old.height != height ||
+      old.packets != packets ||
+      old.color != color ||
+      old.surface != surface;
 }

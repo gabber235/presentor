@@ -34,13 +34,13 @@ final aqmDownRate = BoxActor(
   parent: farDownQueue,
 );
 
-/// Where the label stands on the card: centred over the eighth slot of the
-/// uplink's front.
+/// Where the label stands on the card: on the high part of the uplink's
+/// hill, which it names.
 final _aqmLabelAt = Rect.fromLTWH(
-  FarPlaces.up.slotX(7) - 200,
-  FarPlaces.up.head.dy - 108,
+  FarPlaces.up.slotX(14) - 200,
+  FarPlaces.up.head.dy - 94,
   400,
-  90,
+  50,
 ).shift(-SkyStage.card.topLeft);
 
 /// A box on the card whose bottom right corner is where the rate of the
@@ -58,22 +58,16 @@ final _whole = stageWide.and(
   Pose([
     uploadLabel.at(stageWideHeading),
     farUpQueue.at(FarPlaces.whole.on(SkyStage.card)),
-    aqmQueueChart.at(Place.rect(aqmChartsAt(0))),
+    aqmQueueChart.at(Place.rect(aqmChartAt(0))),
   ]),
 );
 
 /// The view on the front of the uplink, where the drops are.
 final _front = Pose([farUpQueue.at(FarPlaces.up.on(SkyStage.card))]);
 
-/// The queue chart with room for the drop chart beside it.
-final _twoCharts = Pose([aqmQueueChart.at(Place.rect(aqmQueueChartAt(0)))]);
-
-/// The card grown for the downlink under the uplink, the charts lower.
+/// The card grown for the downlink under the uplink, the chart lower.
 final _twoQueues = stageWideOfTwo.and(
-  Pose([
-    aqmQueueChart.at(Place.rect(aqmQueueChartAt(1))),
-    aqmDropChart.at(Place.rect(aqmDropChartAt(1))),
-  ]),
+  Pose([aqmQueueChart.at(Place.rect(aqmChartAt(1)))]),
 );
 
 /// The downlink and its name on the grown card. They come in from a
@@ -99,12 +93,15 @@ final _down = Pose([
   ),
 ]);
 
-/// How visible the uplink's graphs stay once the charts turn to the
+/// How visible the uplink's line stays once the chart turns to the
 /// downlink: dimmed with the uplink, or gone.
 final _upGraphsAfter = Knob.number("upload graphs after", dimmedOpacity);
 
 /// The uplink tiles of the 1,000 packets the queue first grows to.
 const _thousand = 40;
+
+/// How far the hills sink once the open taps carry what arrives.
+const _drained = 0.1;
 
 /// Four packets arrive for every one the narrow link sends: the paper's
 /// 140 Mbps against a link that starts near 30 Mbps. It plays fast, so
@@ -139,9 +136,11 @@ const _carried = Steady(tempo: 3);
 /// do on dequeue, which the paper finds consistent with Starlink's head
 /// drop. The downlink lets its queue come close to full.
 ///
-/// Its charts follow the queues on screen: orange for the uplink, then,
-/// once the downlink comes, the uplink and its graphs fade back and blue
-/// graphs follow the downlink.
+/// Its graphs follow the queues on screen. How often a queue drops is a
+/// hill on its own rail, which its length climbs: orange for the uplink,
+/// then, once the downlink comes, the uplink fades back and a blue hill
+/// rises only near the end of the downlink's rail. The hills sink as the
+/// taps open.
 class AqmSlide extends Slide {
   const AqmSlide();
 
@@ -240,14 +239,12 @@ class AqmSlide extends Slide {
       );
 
       ref.set(up.traffic, _managedUp);
-      yield up.cueDrops(ref, times: 3, sound: Sounds.rapid);
-      yield ref(
-        Beat(
-          "recede",
-          1440.ms,
-          Choreographer.wait,
-          sounds: const [Sounds.recede],
-        ),
+      yield up.cueDrops(
+        ref,
+        full: _thousand,
+        times: (_thousand - _managedUp.low) ~/ 2,
+        stride: 2,
+        sound: Sounds.spill.on,
       );
       yield* ref.beat(
         "half_full",
@@ -258,7 +255,7 @@ class AqmSlide extends Slide {
           curve: Curves.easeOut,
         ).delayed(time * (18 / 26)),
         marks: {"label": 20.5 / 26},
-        sounds: [Sounds.settle.at("label")],
+        sounds: [Sounds.mark.at("label")],
       );
     });
 
@@ -268,21 +265,24 @@ class AqmSlide extends Slide {
         "So something is throwing packets away on purpose. And the fuller the queue gets, the more it throws away.",
       );
 
-      // The view zooms in on the front of the queue, where the drops are,
-      // while the chart makes room for the drop chart.
+      // The view zooms in on the front of the queue, where the drops are.
       yield* ref.beat(
         "zoom_front",
         1500.ms,
         (time) => [
           _front(time),
-          _twoCharts(time * .6),
           aqmChartZoom(1, time * .6, curve: Curves.easeInOutCubic),
-          aqmDropChart.fadeIn(duration: time * .6),
+          aqmUpHill.fadeIn(duration: Duration.zero),
         ].all(),
         marks: const {"fastest": .35},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      yield up.cueDrops(ref, times: 3, sound: Sounds.rapid);
+      yield up.cueDrops(
+        ref,
+        full: _managedUp.high,
+        times: 12,
+        sound: Sounds.spill.on,
+      );
       yield* ref.beat(
         "upload_curve",
         1100.ms,
@@ -295,7 +295,7 @@ class AqmSlide extends Slide {
         400.ms,
         (time) => aqmUpDot(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.packet.at("lands")],
+        sounds: [Sounds.mark.at("lands")],
       );
     });
 
@@ -317,7 +317,7 @@ class AqmSlide extends Slide {
           ),
         ].all(),
         marks: const {"lands": .35},
-        sounds: [Sounds.settle.at("lands")],
+        sounds: [Sounds.mark.at("lands")],
       );
     });
 
@@ -327,10 +327,15 @@ class AqmSlide extends Slide {
         "The downlink does it too, just more gently. There, the queue gets almost full before the drops really kick in.",
       );
 
-      // The card grows for the downlink while the uplink and its graphs fade
-      // back and the charts make room for the downlink's numbers. The
-      // downlink only shows once the card has grown enough to hold it.
-      yield* ref(_downBelow(Duration.zero));
+      // The card grows for the downlink while the uplink fades back and the
+      // chart makes room for the downlink's numbers. The downlink only shows
+      // once the card has grown enough to hold it.
+      yield* ref(
+        [
+          _downBelow(Duration.zero),
+          aqmDownHill.fadeIn(duration: Duration.zero),
+        ].all(),
+      );
       final upGraphsAfter = ref.read(_upGraphsAfter);
       yield* ref.beat(
         "two_queues",
@@ -353,15 +358,8 @@ class AqmSlide extends Slide {
         sounds: [Sounds.whoosh.at("fastest")],
       );
       ref.set(down.traffic, _managedDown);
-      yield ref(
-        Beat(
-          "fill_downlink",
-          1360.ms,
-          Choreographer.wait,
-          sounds: const [Sounds.roll],
-        ),
-      );
-      // The downlink's curve draws while its queue fills, and its dot rides
+      yield down.cueJoins(ref, times: _managedDown.low);
+      // The downlink's hill draws while its queue fills, and its marker rides
       // up it with the queue.
       yield* ref.beat(
         "download_curve",
@@ -375,7 +373,7 @@ class AqmSlide extends Slide {
         400.ms,
         (time) => aqmDownDot(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.packet.at("lands")],
+        sounds: [Sounds.mark.at("lands")],
       );
       // It breathes from here on without a rest, so the step waits for its
       // packets only.
@@ -405,9 +403,11 @@ class AqmSlide extends Slide {
           aqmDownRate.fadeIn(duration: time * (1 / 6), curve: Curves.easeOut),
           uploadTap.rate(60, time, curve: Curves.easeInOut),
           farDownTap.rate(340, time, curve: Curves.easeInOut),
+          aqmDropping(_drained, time, curve: Curves.easeInOut),
+          aqmLabel.leave(duration: time * (1 / 3), curve: Curves.easeInOut),
         ].all(),
         marks: const {"starts": .12},
-        sounds: const [Sounds.lift],
+        sounds: const [Sounds.openDownload],
       );
       // Marker 2 of the one second chart is the spike this scene explains.
       yield* ref.beat(
@@ -428,10 +428,12 @@ class _AqmLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final slide = context.slide;
-    return Align(
-      alignment: Alignment.topCenter,
-      child: Column(
+    return Center(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        spacing: 16,
         children: [
           Text(
             "AQM",

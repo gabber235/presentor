@@ -38,7 +38,8 @@ final _stageActors = <Actor>[
   farUpQueue,
   farDownQueue,
   aqmQueueChart,
-  aqmDropChart,
+  aqmUpHill,
+  aqmDownHill,
   aqmLabel,
   aqmUpRate,
   aqmDownRate,
@@ -110,7 +111,6 @@ extension on Presentor {
     "far down traffic": signals.read(farDownQueue.traffic),
     "upload label": signals.read(uploadLabel.place),
     "queue chart": signals.read(aqmQueueChart.place),
-    "drop chart": signals.read(aqmDropChart.place),
   };
 }
 
@@ -149,8 +149,7 @@ void main() {
       "far up traffic": const Resting(),
       "far down traffic": const Resting(),
       "upload label": played.signals.read(uploadLabel.place),
-      "queue chart": Place.rect(aqmChartsAt(1)),
-      "drop chart": Place.rect(aqmDropChartAt(0)),
+      "queue chart": Place.rect(aqmChartAt(1)),
     });
     for (final presentor in [played, jumped]) {
       expect(

@@ -1,3 +1,5 @@
+import "dart:ui" show lerpDouble;
+
 import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -108,6 +110,13 @@ class RateChart extends StatelessWidget {
   }
 }
 
+/// The dot at the tip of a line that draws. The line's name rides along with
+/// it, all there once [_named] of the line is, and from [_settles] on the dot
+/// shrinks into the round end of the line.
+const _tipRadius = 6.0;
+const _named = 0.3;
+const _settles = 0.7;
+
 class _RateChartPainter extends CustomPainter {
   _RateChartPainter({
     required this.lines,
@@ -152,19 +161,23 @@ class _RateChartPainter extends CustomPainter {
         color,
         name: line.label,
       );
-      if (line.drawn < 1) {
-        canvas.drawCircle(
-          Offset(frame.x(until), frame.y(line.track.valueAt(until))),
-          6,
-          Paint()..color = color,
-        );
-        continue;
-      }
+      final tip = Offset(frame.x(until), frame.y(line.track.valueAt(until)));
+      final settled = Curves.easeInOut.transform(
+        ((line.drawn - _settles) / (1 - _settles)).clamp(0.0, 1.0),
+      );
+      canvas.drawCircle(
+        tip,
+        lerpDouble(_tipRadius, plot.stroke / 2, settled)!,
+        Paint()..color = color,
+      );
+      final named = Curves.easeOut.transform(
+        (line.drawn / _named).clamp(0.0, 1.0),
+      );
       names.add(
         PlotName(
           line.label,
-          label.copyWith(color: color),
-          Offset(plot.x(1), frame.y(line.track.valueAt(now))),
+          label.copyWith(color: color.withValues(alpha: color.a * named)),
+          tip,
         ),
       );
     }

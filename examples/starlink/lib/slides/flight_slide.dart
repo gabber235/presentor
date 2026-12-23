@@ -95,8 +95,7 @@ class FlightSlide extends Slide {
         "uplink",
         600.ms,
         (time) => flightUplink(1, time, curve: Curves.easeOut),
-        marks: const {"linked": .65},
-        sounds: [Sounds.linkUp.at("linked")],
+        sounds: const [Sounds.linkUp],
       );
     });
 
@@ -110,15 +109,14 @@ class FlightSlide extends Slide {
         "downlink",
         700.ms,
         (time) => flightDownlink(1, time, curve: Curves.easeOut),
-        marks: const {"linked": .6},
-        sounds: [Sounds.linkDown.at("linked")],
+        sounds: const [Sounds.linkDown],
       );
       yield* ref.beat(
         "internet",
         600.ms,
         (time) => flightInternet(1, time, curve: Curves.easeOut),
-        marks: const {"lands": .3},
-        sounds: [Sounds.cloud.at("lands")],
+        marks: const {"starts": .02},
+        sounds: [Sounds.cloud.at("starts")],
       );
     });
 
@@ -138,17 +136,17 @@ class FlightSlide extends Slide {
         marks: const {"fastest": .4},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      for (final (name, part) in [
-        ("house", flightHouse),
-        ("ship", flightShip),
-        ("office", flightOffice),
+      for (final (name, part, sound) in [
+        ("house", flightHouse, Sounds.house),
+        ("ship", flightShip, Sounds.ship),
+        ("office", flightOffice, Sounds.office),
       ]) {
         yield* ref.beat(
           name,
           600.ms,
           (time) => part(1, time, curve: Curves.easeOut),
           marks: const {"lands": .3},
-          sounds: [Sounds.settle.at("lands")],
+          sounds: [sound.at("lands")],
         );
       }
     });
