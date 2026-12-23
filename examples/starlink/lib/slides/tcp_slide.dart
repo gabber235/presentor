@@ -184,6 +184,7 @@ class TcpSlide extends Slide {
       // drop, and the queue rests.
       final dropped = ref.read(queue.stage.queue).dropped;
       ref.set(queue.traffic, _loop);
+      yield queue.cueDrops(ref, times: 1);
       // The round of drops in flight may still drop one and refill the
       // queue; the loop's drop is the one that leaves a slot free.
       yield* ref.waitUntil(
@@ -197,7 +198,7 @@ class TcpSlide extends Slide {
         1050.ms,
         (time) => cubicSender.backOff(cubicLow, time),
         marks: {"flash": 1 / 7},
-        sounds: [Sounds.impact.at("flash")],
+        sounds: [Sounds.settle.at("flash")],
       );
     });
 
@@ -211,6 +212,27 @@ class TcpSlide extends Slide {
       // steps join into a loop under the card that the sender keeps going
       // round. The stage rises to make room for the loop.
       ref.set(queue.traffic, _loop);
+      yield queue.cueDrops(ref);
+      yield ref.loopScript("cycle", (ref) sync* {
+        yield* ref.waitUntil(() => queue.isEmpty(ref));
+        if (ref.read(queue.traffic) != _loop) return;
+        yield* ref.beat(
+          "narrow",
+          1.seconds,
+          Choreographer.wait,
+          sounds: const [Sounds.fold],
+        );
+        yield* ref.waitUntil(
+          () => ref.read(queue.stage.queue).packets.isNotEmpty,
+        );
+        if (ref.read(queue.traffic) != _loop) return;
+        yield* ref.beat(
+          "refill",
+          1360.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.roll],
+        );
+      }, times: 2);
       yield* ref.beat(
         "show_cycle",
         3900.ms,
@@ -218,8 +240,13 @@ class TcpSlide extends Slide {
           tcpGrown(time * (12 / 39)),
           tcpLoopIn(time * (24 / 39)).delayed(time * (15 / 39)),
         ].all(),
-        marks: {"rises": .14, "loop": 17 / 39},
-        sounds: [Sounds.whoosh.at("rises"), Sounds.draw.at("loop")],
+        marks: {"rises": .14, "loop": 17 / 39, "arrows": 2940 / 3900},
+        sounds: [
+          Sounds.drain,
+          Sounds.shift.at("rises"),
+          Sounds.settle.at("loop"),
+          Sounds.arrows.at("arrows"),
+        ],
       );
     });
 
@@ -233,7 +260,7 @@ class TcpSlide extends Slide {
       // Once the rail is full again, it sweeps on to the next
       // reconfiguration, which snaps the tap back to narrow mid loop, and
       // keeps ticking from there.
-      yield cueReconfigurations(ref, times: 1, sound: Sounds.close);
+      yield cueReconfigurations(ref, times: 1, sound: Sounds.reset);
       final rest = now();
       final since =
           rest - ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(rest));
@@ -244,7 +271,7 @@ class TcpSlide extends Slide {
         900.ms,
         (time) => reconfigClock.fadeIn(duration: time, curve: Curves.easeInOut),
         marks: const {"fastest": .5},
-        sounds: [Sounds.swish.at("fastest")],
+        sounds: [Sounds.packet.at("fastest")],
       );
       // From rest the clock picks up to its crawl in 600 ms.
       yield* reconfigClockTo(
@@ -292,8 +319,8 @@ class TcpSlide extends Slide {
           tcpLoopOut(time * (7 / 17)),
           tcpHandOver(time * (14 / 17)).delayed(time * (3 / 17)),
         ].all(),
-        marks: const {"fastest": 10 / 17},
-        sounds: [Sounds.whoosh.at("fastest")],
+        marks: const {"fastest": 10 / 17, "rewind": .08},
+        sounds: [Sounds.shift.at("fastest"), Sounds.sketch.at("rewind")],
       );
     });
 
@@ -328,8 +355,8 @@ class TcpSlide extends Slide {
         "draw_rates",
         2600.ms,
         (time) => tcpDraw(1, time, curve: Curves.easeInOut),
-        marks: const {"starts": .2},
-        sounds: [Sounds.draw.at("starts")],
+        marks: const {"starts": .2, "reset": .5},
+        sounds: [Sounds.draw.at("starts"), Sounds.dip.at("reset")],
       );
     });
 
@@ -364,9 +391,9 @@ class TcpSlide extends Slide {
           tcpChart.leave(duration: time * .28, curve: Curves.easeIn),
           [
             tcpLesson.fadeIn(duration: Duration.zero),
-            tcpLessonDrift.start(fade: Duration.zero),
             tcpLessonReveal.play(time * .6),
           ].all().delayed(time * .2),
+          tcpLessonDrift.start(fade: time * .08).delayed(time * .5),
           questionTcpAnswered(
             1,
             time * .36,
@@ -377,7 +404,12 @@ class TcpSlide extends Slide {
         sounds: [Sounds.impact.at("lesson"), Sounds.check.at("check")],
       );
       yield* ref.waitFor(2200.ms);
-      yield* ref.beat("ink", 1100.ms, tcpLessonInk.play);
+      yield* ref.beat(
+        "ink",
+        1100.ms,
+        tcpLessonInk.play,
+        sounds: const [Sounds.erase],
+      );
       yield* ref(tcpLessonDrift.stop(fade: Duration.zero));
     });
   }

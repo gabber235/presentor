@@ -503,8 +503,19 @@ class _ChartPaint {
     );
     final check = chart.checks[mark.index].clamp(0.0, 1.0);
     final pop = Curves.easeOutCubic.transform(shown.clamp(0.0, 1.0));
-    final radius = _lerp(20, _ring) * (0.6 + 0.4 * pop);
+    final pulse = math.sin(math.pi * check);
+    final radius = _lerp(20, _ring) * (0.6 + 0.4 * pop) * (1 + .48 * pulse);
     final color = colors.mark.withValues(alpha: pop);
+    if (pulse > 0) {
+      canvas.drawCircle(
+        center,
+        radius + 24 * check,
+        Paint()
+          ..color = colors.mark.withValues(alpha: .64 * pulse)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5 * pulse,
+      );
+    }
     canvas
       ..drawCircle(
         center,
@@ -547,7 +558,7 @@ class _ChartPaint {
       Paint()
         ..color = Colors.white
         ..style = PaintingStyle.stroke
-        ..strokeWidth = _lerp(3, 6)
+        ..strokeWidth = _lerp(4, 6) * (1 + .35 * pulse)
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );

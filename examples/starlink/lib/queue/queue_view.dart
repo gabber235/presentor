@@ -323,13 +323,18 @@ class _PacketTile extends ConsumerWidget {
     final side = pitch * _tileFill;
     final x = left(slot);
     final y = centerY + ref.watch(sprite.y) * pitch;
-    final color = Color.lerp(
-      colours.of(slide, flow: ref.watch(sprite.flow), packet: packet),
-      slide.muted,
-      ref.watch(sprite.grey),
-    )!;
+    final tint = colours.of(
+      slide,
+      flow: ref.watch(sprite.flow),
+      packet: packet,
+    );
+    final fall = ref.watch(sprite.grey);
+    final color = Color.lerp(tint, slide.muted, numbered ? fall : fall * .55)!;
     final waited = clock - ref.watch(sprite.since);
-    final label = labels * ref.watch(sprite.label).clamp(0.0, 1.0);
+    final delay = slot.clamp(0.0, 7.0) * .075;
+    final label =
+        Curves.easeOut.transform(((labels - delay) / .475).clamp(0.0, 1.0)) *
+        ref.watch(sprite.label).clamp(0.0, 1.0);
 
     // A tile in the head's rows that has passed the head's back rides into
     // the head: only what is still in front of it is drawn, in a box that
@@ -343,11 +348,32 @@ class _PacketTile extends ConsumerWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
+          if (!numbered && fall > 0 && y > centerY + side)
+            Positioned(
+              bottom: side * .8,
+              left: side * .42,
+              width: side * .18,
+              height: y - centerY - side,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      tint.withValues(alpha: 0),
+                      tint.withValues(alpha: .64),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Transform.rotate(
             angle: ref.watch(sprite.turn),
             child: Transform.scale(
-              scaleX: ref.watch(sprite.stretchX),
-              scaleY: ref.watch(sprite.stretchY),
+              scaleX:
+                  ref.watch(sprite.stretchX) * (numbered ? 1 : 1 + .25 * fall),
+              scaleY:
+                  ref.watch(sprite.stretchY) * (numbered ? 1 : 1 + .25 * fall),
               child: _Tile(
                 packet: packet,
                 color: color,

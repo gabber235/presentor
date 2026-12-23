@@ -658,16 +658,52 @@ class QueueActor extends PlacedActor<RailPlace> {
     AnimationRef ref, {
     int? times,
     Duration after = Duration.zero,
+    SoundKind sound = Sounds.front,
   }) {
     int dropped(AnimationRef ref) => ref.read(stage.queue).dropped;
     return _cue(
       ref,
       "drops",
       "fall",
-      Sounds.drop,
+      sound,
       times: times,
       after: after,
       count: dropped,
+    );
+  }
+
+  /// The touch at the end of the glide onto the rail.
+  LoopPerformerFactory cueArrivals(AnimationRef ref, Duration glide) => _cue(
+    ref,
+    "arrivals",
+    "join",
+    Sounds.packet,
+    after: glide,
+    count: (ref) => ref.read(stage.queue).nextId,
+  );
+
+  /// A passing sound as the first dot of a transmission leaves the tap.
+  LoopPerformerFactory cueSends(AnimationRef ref, {int stride = 1}) {
+    final seen = <Transmission, int>{};
+    var sent = 0;
+    return _cue(
+      ref,
+      "transmissions",
+      "send",
+      Sounds.dispatch,
+      count: (ref) {
+        for (final link in stage.transmissions) {
+          final packet = ref.read(link.packet);
+          if (packet == 0 ||
+              seen[link] == packet ||
+              ref.read(link.progress) <= 0) {
+            continue;
+          }
+          seen[link] = packet;
+          sent++;
+        }
+        return sent ~/ stride;
+      },
     );
   }
 

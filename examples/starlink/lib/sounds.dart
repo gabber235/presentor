@@ -9,6 +9,108 @@ import "package:presentor/presentor.dart";
 /// move is `fastest`, where a label `lands`, where a light is `lit`. A
 /// sound that runs along with the picture is cued where that `starts`.
 abstract final class Sounds {
+  static const packet = SoundKind("packet", importance: SoundImportance.low);
+  static const dispatch = SoundKind(
+    "dispatch",
+    importance: SoundImportance.low,
+  );
+  static const settle = SoundKind("settle", importance: SoundImportance.low);
+  static const front = SoundKind("front", importance: SoundImportance.low);
+  static const tail = SoundKind(
+    "rebound",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const loss = SoundKind("loss", importance: SoundImportance.low);
+  static const rapid = SoundKind("scatter", importance: SoundImportance.low);
+  static const shift = SoundKind("shift", importance: SoundImportance.low);
+  static const turn = SoundKind("turn", importance: SoundImportance.low);
+  static const dip = SoundKind("notch", importance: SoundImportance.low);
+  static const sketch = SoundKind(
+    "sketch",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const linkUp = SoundKind(
+    "uplink",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+    ending: SoundEnding.beat,
+  );
+  static const linkDown = SoundKind(
+    "downlink",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+    ending: SoundEnding.beat,
+  );
+  static const cloud = SoundKind(
+    "cloud",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+    ending: SoundEnding.beat,
+  );
+  static const stack = SoundKind(
+    "stacking",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const lift = SoundKind(
+    "lift",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const shut = SoundKind(
+    "shut",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const narrow = SoundKind(
+    "narrow",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const drain = SoundKind(
+    "drain",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const recede = SoundKind(
+    "recede",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const burst = SoundKind(
+    "burst",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const reset = SoundKind(
+    "reset",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const roll = SoundKind(
+    "roll",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const fold = SoundKind(
+    "fold",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const erase = SoundKind(
+    "erase",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+  );
+  static const arrows = SoundKind(
+    "arrows",
+    importance: SoundImportance.low,
+    landing: SoundLanding.start,
+    ending: SoundEnding.beat,
+  );
+
   /// The camera or the whole stage moves, or a chart slides in.
   static const whoosh = SoundKind("whoosh", importance: SoundImportance.low);
 

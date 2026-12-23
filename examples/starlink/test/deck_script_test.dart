@@ -122,5 +122,27 @@ void main() {
         reason: "A mark the hand passes should be able to tick",
       );
     });
+
+    test("the four clock marks follow the score one second apart", () {
+      final clock = scripts
+          .expand((steps) => steps)
+          .singleWhere((step) => step.key == "ReconfigurationSlide/clock");
+      final passes = clock.beats
+          .where((beat) => beat.key.endsWith("/pass"))
+          .toList();
+      expect(
+        passes,
+        hasLength(4),
+        reason: "Each beep should have one crossing",
+      );
+      for (final (index, beat) in passes.indexed) {
+        expect(
+          (beat.start - (1084.ms + index.seconds)).abs(),
+          lessThanOrEqualTo(17.ms),
+          reason:
+              "Crossing ${index + 1} should be within one frame of its beep",
+        );
+      }
+    });
   });
 }

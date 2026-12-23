@@ -389,6 +389,17 @@ class _QueueChartPainter extends CustomPainter {
     final faded = color.withValues(alpha: color.a * opacity);
     plot.drawSeries(canvas, path, faded, name: name);
     final end = y(trace.valueAt(now));
+    if (opacity > .5) {
+      final tip = Offset(x(now), end);
+      final radius = math.min(13.0, tip.dx - plot.area.left);
+      canvas
+        ..drawCircle(
+          tip,
+          radius,
+          Paint()..color = faded.withValues(alpha: .18 * opacity),
+        )
+        ..drawCircle(tip, math.min(6.0, radius), Paint()..color = faded);
+    }
     canvas.drawText(
       name,
       label.copyWith(color: faded),
@@ -637,8 +648,21 @@ class _DropChartPainter extends CustomPainter {
       ]);
     }
     final shown = dot * opacity;
+    if (drawn < 1) {
+      canvas.drawCircle(at(span * drawn), 6, Paint()..color = faded);
+    }
     if (shown <= 0) return;
     final centre = at(packets.clamp(0.0, span * drawn));
+    if (dot < 1) {
+      canvas.drawCircle(
+        centre,
+        12 + 19 * dot,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = color.withValues(alpha: (1 - dot) * opacity),
+      );
+    }
     canvas
       ..drawCircle(
         centre,

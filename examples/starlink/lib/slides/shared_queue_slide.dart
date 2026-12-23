@@ -116,6 +116,7 @@ class SharedQueueSlide extends Slide {
   Iterable<Performer> animation(AnimationRef ref) sync* {
     final down = reconfigQueue;
     final up = sharedUpQueue;
+    late LoopPerformerFactory sends;
     yield* ref.stage("taking_turns", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
@@ -150,14 +151,25 @@ class SharedQueueSlide extends Slide {
         marks: const {"fastest": 10 / 17},
         sounds: [Sounds.whoosh.at("fastest")],
       );
+      sends = down.cueSends(ref, stride: 2);
+      yield sends;
     });
 
     yield* ref.stage("dish_tap", (ref) sync* {
+      ref.cancel(sends);
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
       );
 
+      yield ref(
+        [
+          reconfigTap.focus(1, 450.ms, curve: Curves.easeOut),
+          reconfigTap
+              .focus(0, 600.ms, curve: Curves.easeInOut)
+              .delayed(1600.ms),
+        ].sequence(),
+      );
       yield* ref.beat(
         "owner",
         3200.ms,
@@ -223,9 +235,12 @@ class SharedQueueSlide extends Slide {
 
       ref.set(down.traffic, _dropping);
       yield down.cueDrops(ref);
+      sends = down.cueSends(ref);
+      yield sends;
     });
 
     yield* ref.stage("uplink", (ref) sync* {
+      ref.cancel(sends);
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
@@ -238,6 +253,8 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
       yield up.cueDrops(ref);
+      sends = up.cueSends(ref);
+      yield sends;
       yield* ref.beat(
         "show_upload",
         1200.ms,
@@ -253,6 +270,7 @@ class SharedQueueSlide extends Slide {
     });
 
     yield* ref.stage("one_buffer", (ref) sync* {
+      ref.cancel(sends);
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So back on that plane, every passenger shares one dish, one tap, and one buffer.",

@@ -357,7 +357,15 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(queue.traffic, _tailDrop);
-      yield queue.cueDrops(ref, after: _hitsBackWall);
+      yield ref(
+        Beat(
+          "fill_slots",
+          2300.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.stack],
+        ),
+      );
+      yield queue.cueDrops(ref, after: _hitsBackWall, sound: Sounds.tail);
       yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
     });
 
@@ -412,6 +420,17 @@ class HeadDropSlide extends Slide {
               .delayed(500.ms),
         ].all(),
       );
+      var index = 0;
+      yield ref.loopScript("pairs", (ref) sync* {
+        final at = index++ * _laneBeat + .13;
+        yield* ref.waitUntil(() => ref.read(headDropLaneTime) >= at);
+        yield* ref.beat(
+          "arrive",
+          100.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.packet],
+        );
+      }, times: _laneTiles);
       // The receiver spots the gap of one lane long before the other's.
       yield ref.loopScript("notices", (ref) sync* {
         for (final (name, lost) in [
@@ -426,7 +445,7 @@ class HeadDropSlide extends Slide {
             300.ms,
             Choreographer.wait,
             marks: const {"lands": .4},
-            sounds: [Sounds.pop.at("lands")],
+            sounds: [Sounds.settle.at("lands")],
           );
         }
         yield* ref.waitUntil(() => ref.read(headDropLaneTime) >= _laneSeconds);
@@ -457,6 +476,8 @@ class HeadDropSlide extends Slide {
           ),
           stageLow(time * (10 / 13)).delayed(time * (3 / 13)),
         ].all(),
+        marks: {"slide": 8 / 13},
+        sounds: [Sounds.shift.at("slide")],
       );
       // The queue empties quickly while it zooms out to the burst's scale;
       // empty, the longer burst queue takes over and its rail opens up to
@@ -465,9 +486,9 @@ class HeadDropSlide extends Slide {
       yield* ref.beat(
         "zoom_out",
         1300.ms,
-        (time) => queue.to(_burstWideShort, time, curve: Curves.easeInOut),
-        marks: const {"fastest": .3},
-        sounds: [Sounds.whoosh.at("fastest")],
+        (time) => queue.to(_burstWideShort, time, curve: Curves.easeInOutCubic),
+        marks: const {"fastest": .3, "zoom": .5},
+        sounds: [Sounds.whoosh.at("zoom")],
       );
       yield* ref.waitUntil(() => queue.isClear(ref));
       yield* ref(
@@ -485,11 +506,11 @@ class HeadDropSlide extends Slide {
           headDropBurstRow.fadeIn(duration: time * .8, curve: Curves.easeOut),
         ].all(),
         marks: const {"lit": .3},
-        sounds: [Sounds.click.at("lit"), Sounds.fill.atEnd],
+        sounds: [Sounds.dispatch.at("lit"), Sounds.burst.atEnd],
       );
 
       ref.set(burst.traffic, _burst);
-      yield burst.cueDrops(ref);
+      yield burst.cueDrops(ref, sound: Sounds.rapid);
       yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
     });
 
@@ -505,7 +526,7 @@ class HeadDropSlide extends Slide {
           "survivors_arrive",
           300.ms,
           Choreographer.wait,
-          sounds: const [Sounds.fill],
+          sounds: const [Sounds.recede],
         ),
       );
       yield* ref.waitUntil(() => burst.isEmpty(ref));
@@ -628,6 +649,20 @@ class HeadDropSlide extends Slide {
       ref
         ..set(headDropDrainFrom, ref.read(queue.stage.pickedUp).length)
         ..set(queue.traffic, _stopped);
+      yield queue.cueSends(ref);
+      var plotted = ref.read(headDropDrainFrom);
+      yield ref.loopScript("points", (ref) sync* {
+        yield* ref.waitUntil(
+          () => ref.read(queue.stage.pickedUp).length > plotted,
+        );
+        plotted = ref.read(queue.stage.pickedUp).length;
+        yield* ref.beat(
+          "trace",
+          170.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.sketch],
+        );
+      }, times: queue.stage.capacity);
       yield* ref.beat(
         "wait_chart",
         500.ms,

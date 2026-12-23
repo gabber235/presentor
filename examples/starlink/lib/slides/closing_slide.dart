@@ -111,8 +111,12 @@ class BackOnThePlaneSlide extends Slide {
               .fadeIn(duration: time * (9 / 32), curve: Curves.easeOut)
               .delayed(time * (23 / 32)),
         ].all(),
-        marks: {"plane": .25, "seats": 27 / 32},
-        sounds: [Sounds.plane.at("plane"), Sounds.connect.at("seats")],
+        marks: {"plane": .25, "seats": 27 / 32, "raise": 7 / 32},
+        sounds: [
+          Sounds.shift.at("raise"),
+          Sounds.plane.at("plane"),
+          Sounds.connect.at("seats"),
+        ],
       );
     });
 
