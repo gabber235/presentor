@@ -1506,6 +1506,11 @@ class StudioController extends ChangeNotifier {
   /// [nudgeStep].
   void nudge(int steps) {
     final by = nudgeStep * steps;
+    if (selectedNote case final placed?) {
+      if (!movesNote(placed)) return;
+      preview(moveNoteEdit(placed, placed.start + by));
+      return commitPreview();
+    }
     if (selectedStage case final stage?) {
       return setHold(stage.key, lengthOf(stage) + by);
     }

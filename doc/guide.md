@@ -940,7 +940,11 @@ write and plays on once you press Enter. A note is about the selected sound
 the playhead is in it, else about the moment at the playhead. It hangs on its
 beat or sound, so it moves along when timings change. Notes have a row of
 their own above the stages, and the inspector lists them when nothing is
-selected. An agent reads them with `presentor studio notes <talk>` and answers
+selected. Drag a note to move it, or one of its edges to change the part it
+covers, with the snapping of clips. A note on one moment gets a length that
+way, and is about one moment again once dragged shut. A note on a sound goes
+to the sound it is dragged over, or to that moment, and stays put once it was
+answered. Delete removes the selected note. An agent reads them with `presentor studio notes <talk>` and answers
 with sounds of the library:
 
 ```sh
@@ -1109,11 +1113,11 @@ in place and the other tracks keep their timing.
 | Command or Control + I | Import audio into the talk |
 | Command or Control + B | Split the selected clip at the playhead |
 | Command or Control + D | Duplicate the selected clip |
-| Delete or Backspace | Lift a selected interval or remove the selected clip |
+| Delete or Backspace | Remove the selected note, lift a selected interval or remove the selected clip |
 | Home, End | Seek to the start or end |
 | N | Toggle snapping. Hold Option or Alt while dragging to bypass it |
 | Escape | Return from the waveform, clear the range, or deselect an item when there is no range |
-| Comma, Period | Nudge the selected stage's end, beat's end or clip by 10 ms |
+| Comma, Period | Nudge the selected stage's end, beat's end, clip or note by 10 ms |
 | Z, Shift Z | Undo, redo |
 | R | Record a voice take on the selected stage, or stop |
 

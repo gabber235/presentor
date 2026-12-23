@@ -258,7 +258,9 @@ class _StudioScreenState extends State<StudioScreen>
         unawaited(_import());
       case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace
           when event is KeyDownEvent && _studio.waveform == null:
-        if (_studio.range != null) {
+        if (_studio.selectedNote case final placed?) {
+          _studio.finishNote(placed.note.id);
+        } else if (_studio.range != null) {
           _studio.lift();
         } else {
           _studio.removePlacement();
