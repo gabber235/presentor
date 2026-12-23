@@ -1184,7 +1184,10 @@ Every committed edit writes `studio.db` at once, as the `presentor studio` comma
 do, so `presentor studio show` sees it and the open launcher plays it:
 dragging the end of a stage sets its `hold`, and shorter than its motion
 also its `speed`, so all that moves in it plays faster and still ends with
-the stage; dragging it out again first slows it back to its own speed. The
+the stage; dragging it out again first slows it back to its own speed. With
+Shift held only the border with the next stage moves and everything after that
+one stays in place: the next stage gives up what it is held at rest first and
+then plays faster, or is held longer. The
 end of a beat sets its
 `length` (for every round of a loop), the beat itself its `wait`, and a
 clip its `offset`; the inspector sets a hold, a speed, a length or a wait by value or gives it back to the code,

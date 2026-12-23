@@ -983,9 +983,13 @@ class _KeyHints extends StatelessWidget {
                 const ChromeKeyHint(keys: ["Del"], label: "lift range"),
               if (studio.waveform != null)
                 const ChromeKeyHint(keys: ["Esc"], label: "back"),
-            ] else if (studio.selectedStage != null)
-              const ChromeKeyHint(keys: ["R"], label: "record")
-            else ...[
+            ] else if (studio.selectedStage != null) ...const [
+              ChromeKeyHint(
+                keys: ["Shift", "drag end"],
+                label: "keep the rest in place",
+              ),
+              ChromeKeyHint(keys: ["R"], label: "record"),
+            ] else ...[
               const ChromeKeyHint(keys: ["G"], label: "go to time"),
               const ChromeKeyHint(keys: ["I", "O"], label: "mark range"),
               ChromeKeyHint(

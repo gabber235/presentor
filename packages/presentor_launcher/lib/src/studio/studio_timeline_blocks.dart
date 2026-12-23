@@ -124,6 +124,9 @@ class _TimedBlockState extends State<_TimedBlock> {
     required bool trims,
   }) {
     widget.studio.cancelGesture = _cancel;
+    HardwareKeyboard.instance
+      ..removeHandler(_shifted)
+      ..addHandler(_shifted);
     _lastTap = null;
     _startAt = details.globalPosition;
     _pointerAt = details.globalPosition;
@@ -194,6 +197,19 @@ class _TimedBlockState extends State<_TimedBlock> {
     _preview();
   }
 
+  /// Shows what a drag of an edge makes with Shift held or let go, without
+  /// waiting for the pointer to move.
+  bool _shifted(KeyEvent event) {
+    final shift =
+        event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+        event.logicalKey == LogicalKeyboardKey.shiftRight;
+    if (shift && _edit != null && widget.stretch != null && !_linking) {
+      _unschedule();
+      _preview();
+    }
+    return false;
+  }
+
   void _preview() =>
       widget.studio.previewAll(_drag == 0 ? const [] : _edit!(_drag));
 
@@ -204,6 +220,7 @@ class _TimedBlockState extends State<_TimedBlock> {
   }
 
   void _end(DragEndDetails details) {
+    HardwareKeyboard.instance.removeHandler(_shifted);
     widget.onEdge?.call(null);
     _untell();
     if (_edit == null) return;
@@ -234,6 +251,7 @@ class _TimedBlockState extends State<_TimedBlock> {
   }
 
   void _cancel() {
+    HardwareKeyboard.instance.removeHandler(_shifted);
     _startAt = null;
     _untell();
     widget.studio.cancelGesture = null;
@@ -251,6 +269,7 @@ class _TimedBlockState extends State<_TimedBlock> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_shifted);
     if (widget.studio.cancelGesture == _cancel) {
       widget.onEdge?.call(null);
       final studio = widget.studio..cancelGesture = null;

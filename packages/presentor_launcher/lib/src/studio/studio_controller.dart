@@ -1386,6 +1386,34 @@ class StudioController extends ChangeNotifier {
     return [edit, ?_paceEdit(stage, eases ? max(1, fits) : fits)];
   }
 
+  /// The edits that have [stage] last [length] and [next], the stage after
+  /// it, make up for it, so everything after [next] stays where it is.
+  ///
+  /// [next] gives what it is held at rest first and then plays its motion
+  /// faster, and is held longer where [stage] gets shorter, as [endEdit] has
+  /// it. The border stops where either would have to play faster than a
+  /// stage can.
+  List<RowEdit> borderEdit(
+    TimelineStage stage,
+    TimelineStage next,
+    Duration length,
+  ) {
+    final both = next.end - stage.start;
+    final least = _shortestOf(stage);
+    final most = both - _shortestOf(next);
+    if (most < least) return const [];
+    final bounded = length < least
+        ? least
+        : length > most
+        ? most
+        : length;
+    final lasts = Animator.onFrame(_hold(bounded));
+    return [...endEdit(stage, lasts), ...endEdit(next, both - lasts)];
+  }
+
+  static Duration _shortestOf(TimelineStage stage) =>
+      stage.rests * (stage.speed / StudioValue.fastest) + Animator.timeOf(2);
+
   /// The edits that play the motion of [stage] at [speed] times as written.
   /// A stage that is not held past its motion keeps ending with it.
   List<RowEdit> stageSpeedEdit(TimelineStage stage, double speed) {
