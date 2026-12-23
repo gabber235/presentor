@@ -29,7 +29,8 @@ class _SourceViewState extends State<_SourceView> {
     final original = _base;
     if (original == null || _edge != null) return _viewStart;
     final current = widget.studio.placement ?? widget.placed;
-    return _viewStart + (current.from - original.from).inMicroseconds;
+    return _viewStart +
+        (current.part.start - original.part.start).inMicroseconds;
   }
 
   @override
@@ -41,9 +42,10 @@ class _SourceViewState extends State<_SourceView> {
   void _resetView() {
     _lastHead = widget.studio.playhead;
     final clip = widget.placed;
-    _span = min(_full, max(100000.0, clip.played.inMicroseconds * 1.2));
-    _viewStart =
-        clip.from.inMicroseconds + (clip.played.inMicroseconds - _span) / 2;
+    final (:start, :end) = clip.part;
+    final kept = (end - start).inMicroseconds;
+    _span = min(_full, max(100000.0, kept * 1.2));
+    _viewStart = start.inMicroseconds + (kept - _span) / 2;
   }
 
   @override
@@ -55,7 +57,7 @@ class _SourceViewState extends State<_SourceView> {
     _lastHead = head;
     if (_base != null || _panOrigin != null) return;
     final clip = widget.placed;
-    final cursor = (clip.from + head - clip.start).inMicroseconds;
+    final cursor = clip.sourceAt(head).inMicroseconds;
     if (cursor >= _viewStart && cursor < _viewStart + _span) return;
     final anchor = widget.studio.playing ? .15 : .5;
     _viewStart = _boundedStart(cursor - _span * anchor, _span);
@@ -83,8 +85,7 @@ class _SourceViewState extends State<_SourceView> {
 
   void _zoom(double factor) {
     final clip = widget.placed;
-    final cursor =
-        (clip.from + widget.studio.playhead - clip.start).inMicroseconds;
+    final cursor = clip.sourceAt(widget.studio.playhead).inMicroseconds;
     final anchor = (cursor - _from) / _span;
     _navigate(anchor: anchor >= 0 && anchor <= 1 ? anchor : .5, zoom: factor);
   }
@@ -110,6 +111,7 @@ class _SourceViewState extends State<_SourceView> {
   @override
   Widget build(BuildContext context) {
     final p = widget.placed;
+    final part = p.part;
     final studio = widget.studio;
     final color = switch (p.clip.track) {
       ClipTrack.narration || ClipTrack.voice => const Color(0xFF75DFCA),
@@ -154,9 +156,7 @@ class _SourceViewState extends State<_SourceView> {
               child: LayoutBuilder(
                 builder: (context, size) {
                   void seek(double dx) => studio.seek(
-                    p.start +
-                        (_from + dx / size.maxWidth * _span).microseconds -
-                        p.from,
+                    p.timeAt((_from + dx / size.maxWidth * _span).microseconds),
                     sound: false,
                   );
                   return GestureDetector(
@@ -187,9 +187,9 @@ class _SourceViewState extends State<_SourceView> {
                   final span = _span;
                   double x(Duration t) =>
                       (t.inMicroseconds - from) / span * width;
-                  final left = x(p.from);
-                  final right = x(p.from + p.played);
-                  final cursor = x(p.from + studio.playhead - p.start);
+                  final left = x(part.start);
+                  final right = x(part.end);
+                  final cursor = x(p.sourceAt(studio.playhead));
                   return Listener(
                     onPointerSignal: (event) {
                       if (event is! PointerScrollEvent) return;
@@ -218,10 +218,10 @@ class _SourceViewState extends State<_SourceView> {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTapUp: (d) => studio.seek(
-                        p.start +
-                            (from + d.localPosition.dx / width * span)
-                                .microseconds -
-                            p.from,
+                        p.timeAt(
+                          (from + d.localPosition.dx / width * span)
+                              .microseconds,
+                        ),
                         sound: false,
                       ),
                       dragStartBehavior: DragStartBehavior.down,
@@ -367,7 +367,7 @@ class _SourceViewState extends State<_SourceView> {
             const SizedBox(height: 8),
             Row(
               children: [
-                Text(studioTime(p.from), style: 12.0.chrome(color: color)),
+                Text(studioTime(part.start), style: 12.0.chrome(color: color)),
                 Expanded(
                   child: Text(
                     "Drag edges to trim   ·   Drag inside to slip   ·   Esc to return",
@@ -377,10 +377,7 @@ class _SourceViewState extends State<_SourceView> {
                     style: 12.0.chrome(color: ChromeColors.muted),
                   ),
                 ),
-                Text(
-                  studioTime(p.from + p.played),
-                  style: 12.0.chrome(color: color),
-                ),
+                Text(studioTime(part.end), style: 12.0.chrome(color: color)),
               ],
             ),
           ],

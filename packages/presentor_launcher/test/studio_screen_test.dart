@@ -2614,6 +2614,140 @@ void main() {
       );
     });
 
+    testWidgets("a part of it is chosen in its waveform", (tester) async {
+      await open(tester, _strokeDeck);
+      final before = pick();
+      final heard = before.part;
+      await tester.tap(find.text("Edit waveform"));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey("source_view")),
+        findsOneWidget,
+        reason: "an automatic sound should open in the waveform editor",
+      );
+
+      final out = tester.getCenter(find.byKey(const ValueKey("source_out")));
+      await tester.dragFrom(out, const Offset(40, 0));
+      await tester.pumpAndSettle();
+      final longer = pick();
+      expect(
+        (longer.part.start, longer.part.end > heard.end, longer.isCut),
+        (heard.start, true, false),
+        reason: "the side should follow the pointer past the end of the beat",
+      );
+      expect(
+        longer.clip.sound,
+        PinnedSound(before.sound.hash),
+        reason: "a part should stay with the sound it was chosen in",
+      );
+
+      final into = tester.getCenter(find.byKey(const ValueKey("source_in")));
+      await tester.dragFrom(into, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      final later = pick();
+      expect(
+        (later.part.start > heard.start, later.part.end, later.lands),
+        (true, longer.part.end, before.lands),
+        reason: "the part should play at the moment of the sound",
+      );
+
+      final sides = [
+        for (final side in ["source_in", "source_out"])
+          tester.getCenter(find.byKey(ValueKey(side))),
+      ];
+      await tester.dragFrom(
+        (sides.first + sides.last) / 2,
+        const Offset(30, 0),
+      );
+      await tester.pumpAndSettle();
+      final slipped = pick();
+      expect(
+        (
+          slipped.part.start < later.part.start,
+          slipped.part.end - slipped.part.start,
+        ),
+        (true, later.part.end - later.part.start),
+        reason: "a drag inside should choose another part as long",
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey("inspector_fit_cut")));
+      await tester.pumpAndSettle();
+      expect(
+        pick().end,
+        before.beatEnd,
+        reason: "cut should have it stop with its beat again",
+      );
+    });
+
+    testWidgets("a part of a stretched sound still fills its beat", (
+      tester,
+    ) async {
+      await open(tester, _slideDeck);
+      studio.setFit(pick(), ClipFit.stretch);
+      await tester.pumpAndSettle();
+      final before = pick();
+      final source = before.part;
+      expect(
+        (source.start, source.end),
+        (before.clip.fromIn(before.sound), before.clip.toIn(before.sound)),
+        reason: "a stretched sound should show all it plays of the recording",
+      );
+      expect(
+        (before.timeAt(before.sourceAt(before.lands)) - before.lands).abs(),
+        lessThan(1.ms),
+        reason: "the talk and the recording should agree on a moment",
+      );
+      studio.setPart(before, ClipField.cutOut, source.end - 30.ms);
+      await tester.pumpAndSettle();
+      expect(
+        (pick().fit, (pick().end - pick().beatEnd!).abs() < 5.ms),
+        (ClipFit.stretch, true),
+        reason: "the part should be stretched to the beat",
+      );
+    });
+
+    testWidgets("a part that leaves out the hit starts at its moment", (
+      tester,
+    ) async {
+      await open(tester, _kindDeck);
+      final before = pick();
+      expect(
+        before.lead,
+        greaterThan(50.ms),
+        reason: "the whole sound should start before its moment",
+      );
+      studio.setPart(before, ClipField.cutOut, 40.ms);
+      await tester.pumpAndSettle();
+      expect(
+        (pick().start, pick().lands),
+        (before.lands, before.lands),
+        reason: "without its hit it should start on the moment",
+      );
+    });
+
+    testWidgets("the chooser goes on to the waveform", (tester) async {
+      await open(tester, _kindDeck);
+      final other = kinds.whooshes.firstWhere(
+        (sound) => sound.hash != pick().sound.hash,
+      );
+      await tester.tap(find.byKey(const ValueKey("inspector_choose")));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey("choose:${other.hash}")));
+      await tester.pump(100.ms);
+      await tester.tap(find.byKey(const ValueKey("choose:edit")));
+      await tester.pumpAndSettle();
+      expect(
+        (
+          find.byKey(const ValueKey("sound_chooser")).evaluate().length,
+          studio.waveform?.sound.hash,
+        ),
+        (0, other.hash),
+        reason: "the sound just chosen should open in the waveform editor",
+      );
+    });
+
     testWidgets("it stretches to its beat", (tester) async {
       await open(tester, _slideDeck);
       final before = pick();
