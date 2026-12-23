@@ -63,3 +63,6 @@ String audioTitle(String name) {
   if (words.isEmpty) return name;
   return words.replaceFirstMapped(RegExp("^[a-z]"), (m) => m[0]!.toUpperCase());
 }
+
+/// A speed as the studio writes it, such as "1.40×".
+String speedText(double speed) => "${speed.toStringAsFixed(2)}×";

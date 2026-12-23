@@ -214,7 +214,8 @@ typedef _RowLayout = ({
   List<(SilentHit, int)> silent,
 });
 
-class _TimelineViewState extends State<StudioTimelineView> {
+class _TimelineViewState extends State<StudioTimelineView>
+    with SingleTickerProviderStateMixin {
   static const _labels = 84.0;
   static const _ruler = 34.0;
   static const _gap = 4.0;
@@ -533,6 +534,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
     if (_studio.cancelGesture == _stopScrub) _studio.cancelGesture = null;
     _edgeTicker?.dispose();
     _edgeTicker = null;
+    _beatRows.dispose();
     super.dispose();
   }
 
@@ -562,6 +564,67 @@ class _TimelineViewState extends State<StudioTimelineView> {
   }
 
   final _heights = <_Track, double>{};
+
+  /// How many rows of beats show, part of one while they open or close.
+  late final _beatRows = AnimationController.unbounded(vsync: this, value: 1)
+    ..addListener(() => setState(() {}));
+  int _beatRowsTo = 1;
+
+  /// Opens a row for every beat in sight that overlaps another, and closes
+  /// the rows again once those beats have left.
+  void _openBeatRows(bool Function(Duration, Duration) seen) {
+    final rows = _beatRowOf;
+    var to = 1;
+    for (final stage in _studio.timeline.stages) {
+      for (final beat in stage.beats) {
+        if (seen(beat.start - beat.wait, beat.end)) {
+          to = max(to, rows[beat.key]! + 1);
+        }
+      }
+    }
+    if (to == _beatRowsTo) return;
+    _beatRowsTo = to;
+    unawaited(
+      _beatRows.animateTo(
+        to.toDouble(),
+        duration: 220.ms,
+        curve: Curves.easeInOutCubic,
+      ),
+    );
+  }
+
+  /// The row of every beat, by key: the first one that is free from where
+  /// its wait starts, so no block or wait line runs through another.
+  Map<String, int> get _beatRowOf {
+    if (identical(_beatTimeline, _studio.timeline)) return _beatRowsByKey;
+    _beatTimeline = _studio.timeline;
+    final beats = [for (final stage in _studio.timeline.stages) ...stage.beats]
+      ..sort((a, b) => (a.start - a.wait).compareTo(b.start - b.wait));
+    final ends = <Duration>[];
+    return _beatRowsByKey = {
+      for (final beat in beats)
+        beat.key: _freeRow(ends, beat.start - beat.wait, beat.end),
+    };
+  }
+
+  StudioTimeline? _beatTimeline;
+  Map<String, int> _beatRowsByKey = const {};
+
+  /// Where the stage or beat [key] names, or a mark of it, lies in the
+  /// tracks' own space.
+  Rect _cueBand(_Track track, String key) {
+    final band = _inSight(track);
+    if (track != _Track.beats) return band;
+    final row = _beatRowOf[key.split("@").first] ?? 0;
+    final height = _rowHeight(track);
+    return Rect.fromLTWH(
+      band.left,
+      band.top + row * (height + _rowGap),
+      band.width,
+      height + _gap,
+    );
+  }
+
   double _rowScroll = 0;
   double _mostRowScroll = 0;
   double _pinnedEnd = 0;
@@ -573,7 +636,11 @@ class _TimelineViewState extends State<StudioTimelineView> {
 
   /// How tall [track] is with a row for each of its clips that overlap.
   double _trackHeight(_Track track) {
-    final rows = track.pinned ? 1 : max(1, _layoutOf(track).count);
+    final rows = switch (track) {
+      _Track.stages => 1,
+      _Track.beats => _beatRows.value,
+      _ => max(1, _layoutOf(track).count),
+    };
     return rows * _rowHeight(track) + (rows - 1) * _rowGap;
   }
 
@@ -825,7 +892,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
     for (final ref in _studio.targets(active.clip)) {
       if (ref.key == StudioClip.fixed) continue;
       final x = _x(ref.at);
-      final band = _inSight(_lane(ref));
+      final band = _cueBand(_lane(ref), ref.key);
       final chosen = ref == _hover;
       if (ref.audio != null && !chosen) continue;
       if (x < 0 || x > _width) continue;
@@ -887,6 +954,10 @@ class _TimelineViewState extends State<StudioTimelineView> {
     var best = 12.0;
     for (final ref in _studio.targets(placed.clip)) {
       if (ref.key == StudioClip.fixed || track != _lane(ref)) continue;
+      if (track == _Track.beats) {
+        final band = _cueBand(_Track.beats, ref.key);
+        if (point.dy < band.top || point.dy >= band.bottom) continue;
+      }
       final distance = (_x(ref.at) - x).abs();
       if (distance < best) {
         best = distance;
@@ -982,6 +1053,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
           final from = _time(0);
           final to = _time(_width);
           bool seen(Duration start, Duration end) => end >= from && start <= to;
+          _openBeatRows(seen);
           _layoutRows(constraints.maxHeight);
           final rows = <Widget>[
             Positioned(
@@ -1023,7 +1095,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
             final dest = _Track.values.firstWhere(
               (tr) => tr.clips.contains(active.clip.track),
             );
-            final src = _inSight(source);
+            final src = _cueBand(source, active.key);
             final row = _rowOf(active, dest);
             final to = src.top <= row.top ? row.top : row.bottom - _gap;
             rows.add(
@@ -1333,13 +1405,14 @@ class _TimelineViewState extends State<StudioTimelineView> {
       onTap: () => _studio.seek(stage.start, sound: false),
       studio: _studio,
       stretch: (dx) =>
-          _studio.holdEdit(stage.key, (stage.hold ?? stage.length) + _span(dx)),
-      shows: [rests, _perSecond, fromStudio],
+          _studio.endEdit(stage, StudioController.lengthOf(stage) + _span(dx)),
+      shows: [rests, _perSecond, fromStudio, stage.speed],
       builder: (width) => _StageBody(
         name: stage.key.split("/").last.replaceAll("_", " "),
         solid: min(width, _wide(rests)),
         fromStudio: fromStudio,
         selected: selected,
+        speed: stage.speed,
       ),
     );
   }
@@ -1351,8 +1424,8 @@ class _TimelineViewState extends State<StudioTimelineView> {
       key: ValueKey("wait:${beat.key}"),
       left: _x(beat.start) - width,
       width: width,
-      top: 0,
-      bottom: 0,
+      top: _beatTop(beat),
+      height: _rowHeight(_Track.beats),
       child: const IgnorePointer(
         child: Stack(
           alignment: Alignment.centerLeft,
@@ -1371,18 +1444,26 @@ class _TimelineViewState extends State<StudioTimelineView> {
     );
   }
 
+  double _beatTop(TimelineBeat beat) =>
+      _beatRowOf[beat.key]! * (_rowHeight(_Track.beats) + _rowGap);
+
   Widget _beatBlock(TimelineBeat beat) {
     final selected = _studio.selected == SelectedBeat(beat.key);
     return _TimedBlock(
       key: ValueKey("beat:${beat.key}"),
       left: _x(beat.start),
       width: max(2, _wide(beat.end - beat.start)),
+      top: _beatTop(beat),
+      bottom:
+          _trackHeight(_Track.beats) -
+          _beatTop(beat) -
+          _rowHeight(_Track.beats),
       item: SelectedBeat(beat.key),
       onEdge: _edge,
       scroll: () => _scroll,
       studio: _studio,
       move: (dx) => _studio.waitEdit(beat.key, beat.wait + _span(dx)),
-      stretch: (dx) => _studio.lengthEdit(beat.key, beat.length + _span(dx)),
+      stretch: (dx) => [_studio.lengthEdit(beat.key, beat.length + _span(dx))],
       shows: [_perSecond, for (final mark in beat.marks) (mark.key, mark.at)],
       builder: (width) => Stack(
         fit: StackFit.expand,
@@ -1498,6 +1579,18 @@ class _TimelineViewState extends State<StudioTimelineView> {
   StudioTimeline? _packedTimeline;
   final _packed = <_Track, _RowLayout>{};
 
+  /// The first row that is free at [start], taken until [end]. [ends] holds
+  /// when each row is free again.
+  static int _freeRow(List<Duration> ends, Duration start, Duration end) {
+    final free = ends.indexWhere((taken) => taken <= start);
+    if (free < 0) {
+      ends.add(end);
+      return ends.length - 1;
+    }
+    ends[free] = end;
+    return free;
+  }
+
   _RowLayout _pack(_Track track) {
     final clips =
         [
@@ -1508,15 +1601,7 @@ class _TimelineViewState extends State<StudioTimelineView> {
           return order == 0 ? a.clip.id.compareTo(b.clip.id) : order;
         });
     final ends = <Duration>[];
-    int rowFor(Duration start, Duration end) {
-      final free = ends.indexWhere((taken) => taken <= start);
-      if (free < 0) {
-        ends.add(end);
-        return ends.length - 1;
-      }
-      ends[free] = end;
-      return free;
-    }
+    int rowFor(Duration start, Duration end) => _freeRow(ends, start, end);
 
     final silent = track == _Track.sounds
         ? _studio.timeline.silentHits

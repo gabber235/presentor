@@ -135,6 +135,37 @@ class _LongSlide extends Slide {
   }
 }
 
+class _Overlaps extends Slide {
+  const _Overlaps();
+
+  @override
+  String get id => "Overlaps";
+
+  @override
+  Widget build(BuildContext context) => const Center(child: Text("both"));
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("both", (ref) sync* {
+      yield* ref(
+        [
+          Beat("long", 2.seconds, (time) => _height(1, time)),
+          Beat("short", 500.ms, Choreographer.wait).delayed(500.ms),
+        ].all(),
+      );
+    });
+    yield* ref.stage("alone", (ref) sync* {
+      yield* ref.beat("later", 40.seconds, (time) => _height(2, time));
+    });
+  }
+}
+
+const _overlapDeck = Deck(
+  title: "Overlaps",
+  slides: [_Overlaps()],
+  designSize: Size(320, 180),
+);
+
 const _longDeck = Deck(
   title: "Long",
   slides: [_LongSlide()],
@@ -3629,6 +3660,182 @@ void main() {
     }
   }
 
+  group("the speed of a stage", () {
+    Finder edge(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)),
+      matching: find.byKey(const ValueKey("edge")),
+    );
+
+    double? speedOf(_Talk talk) =>
+        talk.read().settings.valueOf<double>(StudioSetting.speed, _orbit);
+
+    testWidgets("dragging a stage below its motion plays it faster, and "
+        "dragging it out again slows it before it holds", (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1600, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final studio = await _open(tester, talk);
+      TimelineStage orbit() => studio.timeline.stageOf(0, 1)!;
+      studio.setHold(_orbit, orbit().rests);
+      await tester.pumpAndSettle();
+      final beat = orbit().beats.single.length;
+
+      await tester.drag(edge("stage:$_orbit"), const Offset(-20, 0));
+      await tester.pumpAndSettle();
+      expect(
+        speedOf(talk),
+        closeTo(2, .1),
+        reason: "half the time should need twice the speed",
+      );
+      expect(
+        orbit().length,
+        lessThan(300.ms),
+        reason: "the stage should end where it was dragged",
+      );
+      expect(
+        orbit().beats.single.length,
+        lessThan(beat * .6),
+        reason: "the beats should shrink along",
+      );
+      expect(
+        find.textContaining("orbit  "),
+        findsOneWidget,
+        reason: "the block should say how fast it plays",
+      );
+
+      await tester.drag(edge("stage:$_orbit"), const Offset(80, 0));
+      await tester.pumpAndSettle();
+      expect(
+        speedOf(talk),
+        isNull,
+        reason: "a stage with room again should play as written",
+      );
+      expect(
+        orbit().beats.single.length,
+        beat,
+        reason: "the beats should be back at their own length",
+      );
+      expect(
+        orbit().length,
+        greaterThan(orbit().rests + 500.ms),
+        reason: "the rest of the drag should hold the stage",
+      );
+    });
+
+    testWidgets("undo puts back the hold and the speed of one drag at once", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final before = talk.read().settings;
+      studio.setHold(_orbit, 250.ms);
+      await tester.pumpAndSettle();
+      expect(speedOf(talk), 2, reason: "the stage should play faster");
+      await studio.undo();
+      await tester.pumpAndSettle();
+      expect(
+        talk.read().settings,
+        before,
+        reason: "one undo should take back the whole drag",
+      );
+    });
+
+    testWidgets("the inspector sets it and keeps a held stage as long", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio
+        ..setHold(_orbit, 3.seconds)
+        ..select(const SelectedStage(_orbit));
+      await tester.pumpAndSettle();
+      studio.setStageSpeed(studio.timeline.stageOf(0, 1)!, 2);
+      await tester.pumpAndSettle();
+      final orbit = studio.timeline.stageOf(0, 1)!;
+      expect(
+        (orbit.speed, orbit.length),
+        (2, 3.seconds),
+        reason: "the motion should be faster in a stage as long as before",
+      );
+      expect(
+        find.byKey(const ValueKey("inspector_speed")),
+        findsOneWidget,
+        reason: "a selected stage should offer its speed",
+      );
+      await tester.tap(find.byTooltip("Back to its own speed"));
+      await tester.pumpAndSettle();
+      expect(speedOf(talk), isNull, reason: "the reset should clear the speed");
+    });
+
+    testWidgets("a beat of a faster stage takes the length it is dragged to", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.setHold(_orbit, 250.ms);
+      await tester.pumpAndSettle();
+      studio.setLength(_drift, 400.ms);
+      await tester.pumpAndSettle();
+      expect(
+        studio.timeline.stageOf(0, 1)!.beats.single.length,
+        400.ms,
+        reason: "the block should be as long as it was made",
+      );
+    });
+  });
+
+  testWidgets("overlapping beats take a row each while they are in sight", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk, deck: _overlapDeck);
+    await tester.pumpAndSettle();
+    Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
+    double height() => rect("track:Beats").height;
+    final open = height();
+    final long = rect("beat:Overlaps/both/long");
+    final short = rect("beat:Overlaps/both/short");
+    expect(
+      short.top,
+      greaterThanOrEqualTo(long.bottom),
+      reason: "a beat that plays along with another should lie below it",
+    );
+    expect(
+      rect("track:Beats").bottom,
+      greaterThanOrEqualTo(short.bottom),
+      reason: "the track should be tall enough for both",
+    );
+    final voice = rect("track:Voice").top;
+
+    Future<void> pan(double dx) => tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(find.byKey(const ValueKey("track:Voice"))),
+        scrollDelta: Offset(dx, 0),
+      ),
+    );
+    await pan(900);
+    await tester.pump();
+    await tester.pump(110.ms);
+    expect(
+      height(),
+      allOf(lessThan(open), greaterThan(22)),
+      reason: "the rows should close smoothly, not in a jump",
+    );
+    await tester.pumpAndSettle();
+    expect(
+      height(),
+      22,
+      reason: "one row is enough once the overlap is out of sight",
+    );
+    expect(
+      rect("track:Voice").top,
+      lessThan(voice),
+      reason: "the tracks below should move up",
+    );
+
+    await pan(-900);
+    await tester.pumpAndSettle();
+    expect(height(), open, reason: "the rows should open again in sight");
+    expect(studio.playhead, Duration.zero, reason: "panning should not seek");
+  });
+
   testWidgets("dragging a stage follows the pointer before the talk is "
       "played again", (tester) async {
     final studio = await _open(tester, talk, deck: _longDeck);
@@ -5362,6 +5569,7 @@ void main() {
     await tester.pump();
     final released = studio.range;
     await tester.pump(1.seconds);
+    await tester.pumpAndSettle();
     expect(
       studio.range,
       released,

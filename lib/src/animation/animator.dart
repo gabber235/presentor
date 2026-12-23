@@ -268,6 +268,14 @@ class Animator {
   Duration _stageTime = Duration.zero;
   AnimatorResult? _lastResult;
 
+  /// How much time of the talk the animation has played. [animatorTime] is
+  /// what its script plays against, which runs ahead of or behind it once a
+  /// stage played at another speed ([StudioSetting.speed]).
+  Duration _now = Duration.zero;
+
+  /// How fast [animatorTime] runs in the tick being played.
+  double _pace = 1;
+
   Map<Signal, SignalData>? _startingSignals;
 
   /// One record per stage, by stage, and after the last one the record of
@@ -338,18 +346,36 @@ class Animator {
     String key,
     StudioKind kind, {
     Duration after = Duration.zero,
-  }) => ref?.presentor.cue(
-    key,
-    kind,
-    animatorTime.steady(animatorTime.elapsed) -
-        animatorTime.steady(animatorTime.nextStart) -
-        after,
-  );
+  }) => ref?.presentor.cue(key, kind, _now - _nextStart - after);
+
+  /// When the step after this one starts, in time of the talk.
+  Duration get _nextStart =>
+      _now -
+      (animatorTime.steady(animatorTime.elapsed) -
+              animatorTime.steady(animatorTime.nextStart))
+          .at(_pace);
+
+  /// How fast what starts now plays: at the speed of the stage while its
+  /// script plays, and as written once it is at rest.
+  double _paceAhead(Signals signals) =>
+      _playing?.key == null || _lastResult is Running
+      ? _speedOf(signals, _stage)
+      : 1;
+
+  /// How many times as fast as written the [Overrides] in [signals] plays
+  /// [stage].
+  double _speedOf(Signals signals, int stage) {
+    final key = _record(stage).key;
+    if (key == null) return 1;
+    return signals.overrides.valueOf<double>(StudioSetting.speed, key) ?? 1;
+  }
 
   /// Records that the beat [key] starts now, in the stage being played,
   /// after it waited for [wait], lasting [length], with its [marks] at their times in it, by key, and
   /// the sound kinds it hits by the key of the cue each plays at; and cues
-  /// its start, its marks and its end.
+  /// its start, its marks and its end. The times are those of the script;
+  /// they are recorded and cued as the talk plays them, at the speed of the
+  /// stage.
   ///
   /// Throws a [StateError] when the key was reached before.
   void beginBeat(
@@ -361,16 +387,19 @@ class Animator {
   }) {
     claim(key);
     final stage = _record(_stage);
-    final start =
-        animatorTime.steady(animatorTime.nextStart) -
-        _timeAt(stage.pressFrame ?? 0);
+    final world = _world;
+    final speed = world == null ? 1.0 : _paceAhead(world.signals);
     final beat = ScriptBeat(
       key: key,
-      start: start,
-      length: length,
-      wait: wait,
-      marks: marks,
+      start: _nextStart - _timeAt(stage.pressFrame ?? 0),
+      length: length.at(speed),
+      wait: wait.at(speed),
+      marks: {
+        for (final MapEntry(key: mark, :value) in marks.entries)
+          mark: value.at(speed),
+      },
       sounds: sounds,
+      speed: speed,
     );
     stage.beats.add(beat);
     for (final cue in beat.cues) {
@@ -514,6 +543,7 @@ class Animator {
       startFrame: record.pressFrame ?? 0,
       lengthFrames: _lengthOf(signals, stage, rest),
       hold: _holdOf(signals, stage),
+      speed: _speedOf(signals, stage),
       beats: [...record.beats, ...?phase?.beats],
       exit: phase,
     );
@@ -540,6 +570,7 @@ class Animator {
             wait: beat.wait,
             marks: beat.marks,
             sounds: beat.sounds,
+            speed: beat.speed,
           ),
       ],
       moves: [...exit.moves]..sort(),
@@ -649,12 +680,19 @@ class Animator {
   /// would never end a tick, so a tick gives at most a thousand such turns;
   /// a wait that ends after those plays on in the next tick, still from the
   /// moment it ended.
+  ///
+  /// [deltaTime] is time of the talk. A stage that plays at another speed
+  /// ([StudioSetting.speed]) plays more or less of its script in it, until
+  /// it comes to rest.
   AnimatorResult tick(AnimationRef ref, Duration deltaTime) {
-    animatorTime.elapsed += deltaTime;
+    _pace = _lastResult is Running ? _speedOf(ref.signals, _stage) : 1;
+    final played = deltaTime.at(1 / _pace);
+    animatorTime.elapsed += played;
+    _now += deltaTime;
     _stageTime += deltaTime;
 
     if (start == null) _startingSignals ??= ref.signals.clone();
-    ref.signals.tick(deltaTime);
+    ref.signals.tick(played);
     _record(0).startedAt ??= ref.presentor.elapsed;
 
     _world = ref;
@@ -958,10 +996,8 @@ class Animator {
     var result = tick(ref, Duration.zero);
     if (result is Running) return _finish(ref) is! Finished;
 
-    final press = _timeAt(_frameFrom(animatorTime.elapsed));
-    if (press > animatorTime.elapsed) {
-      tick(ref, press - animatorTime.elapsed);
-    }
+    final press = _timeAt(_frameFrom(_now));
+    if (press > _now) tick(ref, press - _now);
     _startStage(ref, _stage + 1);
 
     result = tick(ref, Duration.zero);
@@ -974,7 +1010,7 @@ class Animator {
     for (var index = 0; index <= stage; index++) {
       _record(index).startedAt ??= ref.presentor.elapsed;
     }
-    _record(stage).pressFrame = _frameFrom(animatorTime.elapsed);
+    _record(stage).pressFrame = _frameFrom(_now);
   }
 
   void _forgetStagesAfter(int stage) {
@@ -1050,21 +1086,24 @@ class Animator {
     );
     // A stage that settled early changes nothing while it waits, so its
     // clock runs on to the press without playing.
-    if (animatorTime.elapsed < press) animatorTime.elapsed = press;
+    if (_now < press) {
+      animatorTime.elapsed += press - _now;
+      _now = press;
+    }
     _startStage(ref, _stage + 1);
   }
 
-  /// The moment [frames] frames after [stage] began, in [animatorTime]: on
+  /// The moment [frames] frames after [stage] began, in time of the talk: on
   /// that frame of the talk ([origin]), since every stage begins on one.
   Duration _momentOf(int stage, int frames) =>
       _timeAt((_record(stage).pressFrame ?? 0) + frames);
 
-  /// The moment of [frame] frames after this animation's start, in
-  /// [animatorTime], on the talk's frame grid ([origin]).
+  /// The moment of [frame] frames after this animation's start, on the
+  /// talk's frame grid ([origin]).
   Duration _timeAt(int frame) => timeOf(origin + frame) - timeOf(origin);
 
   /// The first frame on the talk's frame grid ([origin]) at or after
-  /// [time] of [animatorTime], counted from this animation's start.
+  /// [time], both counted from this animation's start.
   int _frameFrom(Duration time) =>
       ((timeOf(origin) + time).inMicroseconds * framesPerSecond + 999999) ~/
           1000000 -
@@ -1072,19 +1111,18 @@ class Animator {
 
   /// How many whole frames of the talk the current stage has played since
   /// its press.
-  int get stageFrames =>
-      _frameFrom(animatorTime.elapsed) - (_record(_stage).pressFrame ?? 0);
+  int get stageFrames => _frameFrom(_now) - (_record(_stage).pressFrame ?? 0);
 
   /// Plays [frames] whole frames of the talk on, as [tick] does: what a
   /// presentation plays, so its clock stays on the talk's frame grid
   /// ([origin]) and a stage pressed live begins on a frame of it.
   AnimatorResult tickFrames(AnimationRef ref, int frames) {
-    final to = _timeAt(_frameFrom(animatorTime.elapsed) + frames);
-    return tick(ref, to - animatorTime.elapsed);
+    final to = _timeAt(_frameFrom(_now) + frames);
+    return tick(ref, to - _now);
   }
 
-  /// The first moment on the talk's frame grid ([origin]) after [time], in
-  /// [animatorTime].
+  /// The first moment on the talk's frame grid ([origin]) after [time],
+  /// counted from this animation's start.
   Duration _frameAfter(Duration time) {
     final talk = timeOf(origin);
     return frameAfter(talk + time) - talk;
@@ -1116,6 +1154,7 @@ class Animator {
     if (world != null) ref.signals.patchAll(world);
     _lastResult = null;
     animatorTime.elapsed = Duration.zero;
+    _now = Duration.zero;
     _stageTime = Duration.zero;
     _reading = 0;
     _rememberIndex = 0;
@@ -1302,9 +1341,7 @@ class Animator {
     };
     while (playing() && _stageTime < until) {
       final next = frame == null
-          ? _frameAfter(animatorTime.elapsed) -
-                animatorTime.elapsed +
-                _stageTime
+          ? _frameAfter(_now) - _now + _stageTime
           : frame * (_stageTime.inMicroseconds ~/ frame.inMicroseconds + 1);
       result = tick(ref, (next < until ? next : until) - _stageTime);
       yield null;
@@ -1337,6 +1374,13 @@ class Animator {
     previousStage(ref);
     return _stage + 1;
   }
+}
+
+extension on Duration {
+  /// How long this takes at [speed] times the pace.
+  Duration at(double speed) => speed == 1
+      ? this
+      : Duration(microseconds: (inMicroseconds / speed).round());
 }
 
 extension on Iterable<void> {

@@ -372,7 +372,7 @@ class AqmSlide extends Slide {
 
       // The drops go on while the note recalls the narrow tap, and die down
       // as the taps open.
-      yield down.cueDrops(ref, times: 3);
+      yield down.cueDrops(ref);
       yield* ref.waitFor(4500.ms);
       ref
         ..set(up.traffic, _carried)

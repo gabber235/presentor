@@ -90,6 +90,7 @@ void main() {
     final samples = <StudioValue, (String, Object)>{
       StudioValue.duration: ("1.5s", 1500.ms),
       StudioValue.json: ("0.8", 0.8),
+      StudioValue.factor: ("1.5x", 1.5),
     };
     for (final setting in StudioSetting.values) {
       final (text, value) = samples[setting.value]!;

@@ -649,13 +649,14 @@ class QueueActor extends PlacedActor<RailPlace> {
   bool hasDropped(AnimationRef ref, int packets) =>
       ref.read(stage.queue).dropped >= packets && !ref.read(moving);
 
-  /// Cues the next [times] packets the queue drops while it keeps the
-  /// traffic it has now, for their sounds: each a beat `drops/fall` in the
-  /// scope of [ref], [after] the packet comes off the line. Yield it next to
-  /// the scene; it moves nothing.
+  /// Cues every packet the queue drops for as long as it keeps the traffic
+  /// it has now, for their sounds: each a beat `drops/fall` in the scope of
+  /// [ref], [after] the packet comes off the line. Yield it next to the
+  /// scene; it moves nothing. With [times] it cues only the first ones, for
+  /// a queue that drops too fast to follow each packet.
   LoopPerformerFactory cueDrops(
     AnimationRef ref, {
-    required int times,
+    int? times,
     Duration after = Duration.zero,
   }) {
     int dropped(AnimationRef ref) => ref.read(stage.queue).dropped;
@@ -670,16 +671,15 @@ class QueueActor extends PlacedActor<RailPlace> {
     );
   }
 
-  /// Cues the next [times] packets that skip ahead to the front while the
+  /// Cues every packet that skips ahead to the front for as long as the
   /// queue keeps the traffic it has now, for their sounds: each a beat
   /// `hops/hop` in the scope of [ref]. Yield it next to the scene; it moves
   /// nothing.
-  LoopPerformerFactory cueHops(AnimationRef ref, {required int times}) => _cue(
+  LoopPerformerFactory cueHops(AnimationRef ref) => _cue(
     ref,
     "hops",
     "hop",
     Sounds.swish,
-    times: times,
     after: 150.ms,
     count: (ref) => switch (ref.read(stage.queue).packets) {
       [final front, final next, ...] when front.id > next.id => front.id,
@@ -692,17 +692,18 @@ class QueueActor extends PlacedActor<RailPlace> {
     String name,
     String beat,
     SoundKind sound, {
-    required int times,
     required int Function(AnimationRef ref) count,
+    int? times,
     Duration after = Duration.zero,
   }) {
     final playing = ref.read(traffic);
     var before = count(ref);
+    var over = false;
     return ref.loopScript(name, (ref) sync* {
-      yield* ref.waitUntil(
-        () => count(ref) > before || ref.read(traffic) != playing,
-      );
-      if (ref.read(traffic) != playing) return;
+      yield* ref.waitUntil(() {
+        over = over || ref.read(traffic) != playing;
+        return !over && count(ref) > before;
+      });
       yield* ref.waitFor(after);
       yield* ref.beat(beat, 300.ms, Choreographer.wait, sounds: [sound]);
       before = count(ref);

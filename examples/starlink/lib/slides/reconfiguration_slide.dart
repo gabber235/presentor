@@ -180,11 +180,6 @@ const _toTheTick = Gliding(
     curve: Hermite(0, _breakPace * 2.4 / (_hit - _swept)),
   ),
 );
-const _intoTheBreak = Gliding(
-  _halt,
-  Duration(milliseconds: 3360),
-  curve: Hermite(_breakPace * _crawl / (_halt - _hit), 0),
-);
 
 /// From rest, time picks up to six times slower through the climb, then
 /// eases to a stop with the new level drawn out after it.
@@ -196,11 +191,26 @@ const _outOfTheBreak = Gliding(
   Duration(milliseconds: 700),
   curve: Hermite(0, _climbPace * 0.7 / (_quick - _halt)),
 );
-const _settling = Gliding(
-  _settled,
-  Duration(seconds: 2),
-  curve: Hermite(_climbPace * 2 / (_settled - _climbed), 0),
-);
+final _climbing = _paced(_climbed - _quick, _climbPace);
+const _settling = Duration(seconds: 2);
+
+/// The clock's way from [_quick] to [_settled]: evenly through the climb,
+/// then slowing to a stop.
+class _ClimbAndSettle extends Curve {
+  const _ClimbAndSettle();
+
+  static const _slowing = Hermite(_climbPace * 2 / (_settled - _climbed), 0);
+
+  @override
+  double transformInternal(double t) {
+    final climb =
+        _climbing.inMicroseconds / (_climbing + _settling).inMicroseconds;
+    const climbed = (_climbed - _quick) / (_settled - _quick);
+    if (t < climb) return climbed * t / climb;
+    return climbed +
+        (1 - climbed) * _slowing.transform((t - climb) / (1 - climb));
+  }
+}
 
 /// Scene 10: every 15 seconds Starlink's clock takes the earned tap away
 /// again, whether the satellite changes or not (§4.4, Figure 9), which
@@ -401,7 +411,18 @@ class ReconfigurationSlide extends Slide {
       );
       yield cueReconfigurations(ref, times: 1, sound: Sounds.glitch);
       yield* ref.waitUntil(() => reconfigClockShows(ref, _hit));
-      yield* reconfigClockTo(ref, _intoTheBreak);
+      yield* ref.beat(
+        "clock_slows",
+        3360.ms,
+        (time) => reconfigClockGlide(
+          ref,
+          Gliding(
+            _halt,
+            time,
+            curve: const Hermite(_breakPace * _crawl / (_halt - _hit), 0),
+          ),
+        ),
+      );
       yield* ref.beat(
         "show_break",
         500.ms,
@@ -424,23 +445,15 @@ class ReconfigurationSlide extends Slide {
         (time) => reconfigBreakNote(0, time),
       );
       yield* ref.waitUntil(() => reconfigClockShows(ref, _quick));
-      yield ref(
-        Beat(
-          "rate_returns",
-          300.ms,
-          Choreographer.wait,
-          sounds: const [Sounds.open],
+      yield* ref.beat(
+        "rate_returns",
+        _climbing + _settling,
+        (time) => reconfigClockGlide(
+          ref,
+          Gliding(_settled, time, curve: const _ClimbAndSettle()),
         ),
+        sounds: const [Sounds.open],
       );
-      yield* reconfigClockTo(
-        ref,
-        Gliding(
-          _climbed,
-          _paced(_climbed - _quick, _climbPace),
-          curve: Curves.linear,
-        ),
-      );
-      yield* reconfigClockTo(ref, _settling);
       yield* ref.beat(
         "bracket",
         800.ms,
@@ -502,9 +515,13 @@ class ReconfigurationSlide extends Slide {
       // a half, and runs on at it while the question is ticked off. The tick
       // at second 12 is long past by then, so the longer flash that suits
       // the faster clock does not light it up again.
-      yield* reconfigClockTo(
-        ref,
-        Gliding(now() + _fast * 1.5 / 2, 1500.ms, curve: const Hermite(0, 2)),
+      yield* ref.beat(
+        "clock_picks_up",
+        1500.ms,
+        (time) => reconfigClockGlide(
+          ref,
+          Gliding(now() + _fast * 1.5 / 2, time, curve: const Hermite(0, 2)),
+        ),
       );
       final running = Gliding(
         now() + _fast * 4.9,
@@ -529,12 +546,12 @@ class ReconfigurationSlide extends Slide {
       // on a settled level, and the queue stops full after its last round.
       ref.set(queue.traffic, const Resting());
       final stop = _settledAfter(now() + _fast);
-      yield* reconfigClockTo(
-        ref,
-        Gliding(
-          stop,
-          _paced(2 * (stop - now()), _fast),
-          curve: const Hermite(2, 0),
+      yield* ref.beat(
+        "clock_stops",
+        _paced(2 * (stop - now()), _fast),
+        (time) => reconfigClockGlide(
+          ref,
+          Gliding(stop, time, curve: const Hermite(2, 0)),
         ),
       );
       yield* ref.waitUntil(() => queue.isFull(ref));

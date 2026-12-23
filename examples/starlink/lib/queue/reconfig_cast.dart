@@ -156,6 +156,13 @@ Iterable<Performer> reconfigClockTo(AnimationRef ref, Gliding course) sync* {
   yield* ref.waitUntil(() => reconfigClockShows(ref, course.second));
 }
 
+/// Sets Starlink's clock on [course], as the movement of a beat as long as
+/// the glide.
+Choreographer reconfigClockGlide(AnimationRef ref, Gliding course) {
+  ref.set(reconfigCourse, course);
+  return Choreographer.wait(course.duration);
+}
+
 /// Cues the next [times] reconfigurations Starlink's clock passes, for their
 /// sounds: each a beat `reconfigurations/pass` in the scope of [ref] that
 /// hits [sound]. Yield it next to the scene; it moves nothing.

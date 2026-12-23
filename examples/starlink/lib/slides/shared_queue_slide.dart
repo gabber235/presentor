@@ -39,12 +39,12 @@ const _light = Sharing(
   lull: Duration(milliseconds: 700),
 );
 
-/// The smaller flow sends a little more on a longer line, and with flow
-/// queuing its packets hop ahead, often enough to be seen while the line
-/// is spoken. The busy steps play faster: at the base tempo a round takes
-/// too long to show a hop or a drop.
+/// The same mix on a longer line, so the download always shows more packets
+/// than the smaller flow, whose packets hop ahead with flow queuing. The
+/// busy steps play faster: at the base tempo a round takes too long to show
+/// a hop or a drop.
 const _hopping = Sharing(
-  flows: [callFlow, bigFlow],
+  flows: [callFlow, bigFlow, bigFlow],
   line: 5,
   hops: callFlow,
   tempo: 2.5,
@@ -201,7 +201,7 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _hopping);
-      yield down.cueHops(ref, times: 3);
+      yield down.cueHops(ref);
       yield* ref.beat(
         "show_delays",
         1400.ms,
@@ -222,7 +222,7 @@ class SharedQueueSlide extends Slide {
       );
 
       ref.set(down.traffic, _dropping);
-      yield down.cueDrops(ref, times: 4);
+      yield down.cueDrops(ref);
     });
 
     yield* ref.stage("uplink", (ref) sync* {
@@ -237,7 +237,7 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 2)
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
-      yield up.cueDrops(ref, times: 3);
+      yield up.cueDrops(ref);
       yield* ref.beat(
         "show_upload",
         1200.ms,

@@ -357,7 +357,7 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(queue.traffic, _tailDrop);
-      yield queue.cueDrops(ref, times: 2, after: _hitsBackWall);
+      yield queue.cueDrops(ref, after: _hitsBackWall);
       yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
     });
 
@@ -369,7 +369,7 @@ class HeadDropSlide extends Slide {
 
       final bounced = dropped();
       ref.set(queue.traffic, _headDrop);
-      yield queue.cueDrops(ref, times: 4);
+      yield queue.cueDrops(ref);
       yield* ref.waitUntil(() => queue.hasDropped(ref, bounced + 1));
     });
 
@@ -489,7 +489,7 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(burst.traffic, _burst);
-      yield burst.cueDrops(ref, times: 3);
+      yield burst.cueDrops(ref);
       yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
     });
 
@@ -622,7 +622,7 @@ class HeadDropSlide extends Slide {
       // below plots how long each packet that leaves had waited.
       final pushed = dropped();
       ref.set(queue.traffic, _lastPush);
-      yield queue.cueDrops(ref, times: 1);
+      yield queue.cueDrops(ref);
       yield* ref.waitUntil(() => queue.hasDropped(ref, pushed + 1));
       yield* ref.waitFor(500.ms);
       ref

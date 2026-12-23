@@ -297,6 +297,42 @@ void main() {
     expect(presentor.read(sharedDelays), 1);
   });
 
+  test("the fourth step always shows more of the download than of the "
+      "smaller flow, and cues every hop", () {
+    final hops = <Duration>[];
+    final presentor = _scene()..clickThrough(3);
+    presentor.addCueListener((cue) {
+      if (cue.key.endsWith("/hop")) hops.add(cue.at);
+    });
+    final end = presentor.elapsed + 14.seconds;
+    var seen = 0;
+    var high = false;
+    while (presentor.elapsed < end) {
+      presentor.tick(presentor.elapsed + 20.ms);
+      final rises = _down.stage.sprites.any(
+        (sprite) =>
+            presentor.signals.read(sprite.opacity) > 0.5 &&
+            presentor.signals.read(sprite.y) < -0.05,
+      );
+      if (rises && !high) seen++;
+      high = rises;
+      final packets = presentor.queueOf(_down).packets;
+      if (packets.length < 5) continue;
+      final small = packets.where((packet) => packet.flow == callFlow).length;
+      expect(
+        small,
+        lessThan(packets.length - small),
+        reason: "the smaller flow should have fewer packets in $packets",
+      );
+    }
+    expect(seen, greaterThan(3), reason: "the step should go on hopping");
+    expect(
+      hops,
+      hasLength(seen),
+      reason: "every hop on screen should have its beat, not only the first",
+    );
+  });
+
   test("the fifth step drops packets of both flows", () {
     final presentor = _scene();
     final start = presentor.elapsed;
@@ -340,7 +376,17 @@ void main() {
     expect(presentor.read(sharedSeatStreams.presence), 1);
     expect(presentor.read(questionSharingAnswered), 1);
     expect(presentor.signals.read(_down.colours), PacketColours.numbered);
-    expect(presentor.queueOf(_down).isFull, isTrue);
+    final fills = {
+      for (var frame = 0; frame < 50; frame++)
+        (presentor..tick(presentor.elapsed + 20.ms))
+            .queueOf(_down)
+            .packets
+            .length,
+    };
+    expect(fills, {
+      7,
+      8,
+    }, reason: "the queue should fill up again after every packet it sends");
     expect(presentor.read(sharedSeatFlow.speed), 1);
   });
 
