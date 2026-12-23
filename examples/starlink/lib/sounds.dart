@@ -88,6 +88,6 @@ abstract final class Sounds {
     landing: SoundLanding.start,
   );
 
-  /// The view pulls out over the earth for the thanks.
+  /// The view pulls out over the earth for the credit.
   static const swell = SoundKind("swell", landing: SoundLanding.start);
 }

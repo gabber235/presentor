@@ -1,7 +1,7 @@
 /// The cast of scene 13, back on the plane: the stage raised into the
 /// room the questions leave, the video call on board, and scene 2's world
 /// that the view pulls back out to, with the constellation over it and the
-/// thanks.
+/// credit.
 ///
 /// The view pulls back as one move of every actor in it: scene 2's world
 /// shrinks from around the stage's plane to the whole slide while the
@@ -44,8 +44,8 @@ abstract final class ClosingAt {
   /// window at nine tenths, so it clears the nose.
   static const call = Rect.fromLTWH(1410, 540, 468, 324);
 
-  /// The thanks, where the title's words stood.
-  static const thanks = Rect.fromLTWH(134, 210, 700, 200);
+  /// The credit, in the open sky above the plane and its cloud.
+  static const credit = Rect.fromLTWH(134, 84, 700, 250);
 }
 
 /// The stage raised into the room the questions leave: the card narrowed
@@ -235,11 +235,20 @@ final closingCall = BoxActor(
   },
 );
 
-/// The thanks and the call for questions, where the title's words stood.
-final closingThanks = BoxActor(
-  "thanks",
-  const Place.rect(ClosingAt.thanks),
-  (context) => const _Thanks(),
+/// What the slides were made with and where to find it.
+final closingCredit = BoxActor(
+  "credit",
+  const Place.rect(ClosingAt.credit),
+  (context) => const _Credit(),
+);
+
+/// The black the talk ends on, over the whole canvas and everything on it.
+final closingBlack = BoxActor(
+  "black",
+  Place.rect(Offset.zero & skyCanvas),
+  (context) => const ColoredBox(color: Colors.black),
+  order: 1000,
+  opaque: true,
 );
 
 /// The view pulls back out to scene 2's flight in [duration]: everything
@@ -256,7 +265,7 @@ Choreographer closingPullBack(Duration duration) => [
       sharedSeatStreams,
       closingWorld,
       closingConstellation,
-      closingThanks,
+      closingCredit,
     ].leaveOthers(duration: duration),
     closingWorld.fadeIn(duration: duration),
     closingWorld.to(Place.rect(closingWorldAt(1)), duration),
@@ -314,7 +323,7 @@ class _Orbit {
   final int color;
 }
 
-/// The constellation over the thanks: a low ring drifting left and a high
+/// The constellation over the credit: a low ring drifting left and a high
 /// one drifting right, so four or five satellites are always in view.
 const _orbits = [_Orbit(3600, 0.135, -0.0045, 3), _Orbit(3730, 0.16, 0.003, 1)];
 
@@ -333,7 +342,7 @@ Offset closingSatelliteAt(int id, double time) {
 }
 
 /// How far a satellite at horizontal position [x] shows: it fades out
-/// left of the plane, so the thanks stay clear.
+/// left of the plane, so the credit stays clear.
 double _fade(double x) {
   final t = ((x - 700) / 200).clamp(0.0, 1.0);
   return t * t * (3 - 2 * t);
@@ -625,9 +634,9 @@ class _VideoCall extends ConsumerWidget {
   );
 }
 
-/// The picture of [closingThanks].
-class _Thanks extends StatelessWidget {
-  const _Thanks();
+/// The picture of [closingCredit].
+class _Credit extends StatelessWidget {
+  const _Credit();
 
   @override
   Widget build(BuildContext context) {
@@ -637,10 +646,17 @@ class _Thanks extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
         children: [
           Text(
-            "Thank you.",
+            "These slides were made with",
+            style: slide.body.copyWith(
+              fontSize: 44,
+              fontWeight: FontWeight.w500,
+              color: slide.ink,
+            ),
+          ),
+          Text(
+            "Presentor",
             style: slide.body.copyWith(
               fontSize: 96,
               fontWeight: FontWeight.w700,
@@ -648,10 +664,11 @@ class _Thanks extends StatelessWidget {
               height: 1.1,
             ),
           ),
+          const SizedBox(height: 12),
           Text(
-            "Any questions?",
+            "github.com/gabber235/presentor",
             style: slide.body.copyWith(
-              fontSize: 48,
+              fontSize: 36,
               fontWeight: FontWeight.w600,
               color: slide.shape(0),
             ),
