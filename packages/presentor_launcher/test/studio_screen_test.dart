@@ -2748,6 +2748,40 @@ void main() {
       );
     });
 
+    testWidgets("a sound tried here plays its movement to the end", (
+      tester,
+    ) async {
+      await open(tester, _slideDeck);
+      final before = pick();
+      final beat = studio.timeline.stages.single.beats.single;
+      studio
+        ..triesSounds = true
+        ..choosing = before.key
+        ..audition(before.sound);
+      await tester.pump();
+      final last = [before.end, beat.end].reduce((a, b) => a > b ? a : b);
+      expect(
+        beat.end > before.end,
+        isTrue,
+        reason: "the movement should outlast its sound here",
+      );
+      studio.advance(last + 900.ms - studio.playhead);
+      expect(
+        (studio.trying, studio.playhead),
+        (true, last + 900.ms),
+        reason: "the slide should show the whole movement and a moment more",
+      );
+      studio.advance(200.ms);
+      await tester.pumpAndSettle();
+      expect(
+        (studio.trying, studio.playhead),
+        (false, before.lands),
+        reason: "the playhead should then go back to the moment",
+      );
+      studio.choosing = null;
+      await tester.pumpAndSettle();
+    });
+
     testWidgets("it plays slower or faster on its moment", (tester) async {
       await open(tester, _kindDeck);
       final before = pick();

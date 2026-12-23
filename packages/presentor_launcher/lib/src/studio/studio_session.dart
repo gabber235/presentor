@@ -37,6 +37,10 @@ class TalkStudio {
 /// after them the sound starts.
 typedef StudioBackdrop = ({List<ClipMix> clips, Duration lead});
 
+/// How long the talk plays before a sound that is tried with it ([lead]) and
+/// after it ([tail]), both zero for a sound heard alone.
+typedef TalkAround = ({Duration lead, Duration tail});
+
 /// What the launcher's studio needs to write one talk: the file it writes,
 /// the audio it plays and the recorder it records a voice take with.
 ///

@@ -1824,7 +1824,7 @@ void main() {
     expect(
       [studio.playing, studio.playhead, studio.auditioning],
       [false, 3.seconds, null],
-      reason: "the playhead should be back once the sound ended",
+      reason: "the playhead should be back once the talk stops",
     );
     expect(
       studio.placedAtTime(talk.jingle),
@@ -1840,6 +1840,37 @@ void main() {
       [studio.playing, studio.playhead, studio.auditioning],
       [false, 3.seconds, null],
       reason: "the same button should stop it and put the playhead back",
+    );
+  });
+
+  testWidgets("the talk plays on for a second after a sound that is tried", (
+    tester,
+  ) async {
+    await open(tester);
+    studio
+      ..seek(2.seconds, sound: false)
+      ..triesSounds = true
+      ..audition(talk.tick);
+    await tester.pump();
+    expect(
+      talk.audio.played.last
+          .firstWhere((play) => play.placed.sound.name == "story")
+          .plays,
+      2200.ms,
+      reason: "the talk should be heard before, under and after the sound",
+    );
+    studio.advance(2100.ms);
+    expect(
+      (studio.playing, studio.playhead, studio.auditioning?.hash),
+      (true, 3100.ms, talk.tick.hash),
+      reason: "the slide should not stop with the sound",
+    );
+    studio.advance(100.ms);
+    await tester.pumpAndSettle();
+    expect(
+      (studio.playing, studio.playhead, studio.auditioning),
+      (false, 2.seconds, null),
+      reason: "the playhead should go back a second after the sound",
     );
   });
 
