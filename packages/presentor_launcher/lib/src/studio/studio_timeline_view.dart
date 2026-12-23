@@ -32,6 +32,7 @@ const _dragDevices = {
 /// The tracks of the timeline, each with the height one of its rows starts
 /// at.
 enum _Track {
+  notes("Notes", 20),
   stages("Stages", 26),
   beats("Beats", 22),
   voice("Voice", 58, {ClipTrack.voice, ClipTrack.narration}),
@@ -480,6 +481,13 @@ class _TimelineViewState extends State<StudioTimelineView>
     _studio.cancelGesture = _rangeCancel;
   }
 
+  /// Starts a range at the pointer, anywhere on the tracks.
+  void _rangeDrag(DragStartDetails details) {
+    _rangeStart(details);
+    final at = _time(max(0, details.localPosition.dx - _labels));
+    _anchor = at.isNegative ? Duration.zero : at;
+  }
+
   void _rangeUpdate(DragUpdateDetails details) {
     if (_anchor == null) return;
     _rangeAt = details.globalPosition;
@@ -503,6 +511,7 @@ class _TimelineViewState extends State<StudioTimelineView>
   }
 
   void _rangeEnd() {
+    if (_rangeMoved) _studio.turnToRange();
     _adjustStart = null;
     _grabOffset = 0;
     _anchor = null;
@@ -631,12 +640,39 @@ class _TimelineViewState extends State<StudioTimelineView>
   double _panel = 0;
   StudioItem? _revealed;
 
+  /// Whether [track] is there: the notes only once there are any.
+  bool _shows(_Track track) =>
+      track != _Track.notes || _studio.notes.isNotEmpty;
+
+  /// The least width of a note, so its number fits.
+  static const _noteWidth = 30.0;
+
+  /// The notes on each row, none over another.
+  var _noteRows = const <List<PlacedNote>>[];
+
+  void _packNotes() {
+    final ends = <Duration>[];
+    final rows = <List<PlacedNote>>[];
+    for (final placed in _studio.notes) {
+      final least = placed.start + _span(_noteWidth + 2);
+      final row = _freeRow(
+        ends,
+        placed.start,
+        placed.end > least ? placed.end : least,
+      );
+      if (row == rows.length) rows.add([]);
+      rows[row].add(placed);
+    }
+    _noteRows = rows;
+  }
+
   /// How tall one row of [track] is, which the presenter may change.
   double _rowHeight(_Track track) => _heights[track] ?? track.height;
 
   /// How tall [track] is with a row for each of its clips that overlap.
   double _trackHeight(_Track track) {
     final rows = switch (track) {
+      _Track.notes => max(1, _noteRows.length),
       _Track.stages => 1,
       _Track.beats => _beatRows.value,
       _ => max(1, _layoutOf(track).count),
@@ -692,8 +728,9 @@ class _TimelineViewState extends State<StudioTimelineView>
   void _layoutRows(double panel) {
     _panel = panel;
     var top = _ruler;
+    _packNotes();
     for (final track in _Track.values) {
-      final height = _trackHeight(track) + _gap;
+      final height = _shows(track) ? _trackHeight(track) + _gap : 0.0;
       _bands[track] = Rect.fromLTWH(_labels, top, _width, height);
       top += height;
       if (track.pinned) _pinnedEnd = top;
@@ -933,7 +970,7 @@ class _TimelineViewState extends State<StudioTimelineView>
   bool _overCues(Offset global) {
     final box = _surface.currentContext?.findRenderObject() as RenderBox?;
     final track = box == null ? null : _trackAt(box.globalToLocal(global));
-    return track?.clips.isEmpty ?? false;
+    return track == _Track.stages || track == _Track.beats;
   }
 
   void _drop(PlacedClip placed, Offset? global, bool end) {
@@ -1072,7 +1109,7 @@ class _TimelineViewState extends State<StudioTimelineView>
               ),
             ),
             for (final track in _Track.values)
-              if (track.pinned) ..._row(track, seen, 0),
+              if (track.pinned && _shows(track)) ..._row(track, seen, 0),
             if (_mostRowScroll > 0) _scrollbar(),
           ];
           final playhead = _x(_studio.playhead);
@@ -1123,163 +1160,179 @@ class _TimelineViewState extends State<StudioTimelineView>
               ),
             );
           }
-          return ColoredBox(
-            key: _surface,
-            color: const Color(0xFF14171D),
-            child: Stack(
-              children: [
-                Positioned(
-                  left: _labels,
-                  right: 0,
-                  top: 0,
-                  height: _ruler,
-                  child: GestureDetector(
-                    key: const ValueKey("studio_ruler"),
-                    behavior: HitTestBehavior.opaque,
-                    supportedDevices: _dragDevices,
-                    dragStartBehavior: DragStartBehavior.down,
-                    onTapUp: (details) =>
-                        _studio.seek(_time(details.localPosition.dx)),
-                    onHorizontalDragStart: _rulerStart,
-                    onHorizontalDragUpdate: _rulerUpdate,
-                    onHorizontalDragEnd: (_) =>
-                        _scrubbing ? _stopScrub() : _rangeEnd(),
-                    onHorizontalDragCancel: () =>
-                        _scrubbing ? _stopScrub() : _rangeCancel(),
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _RulerPainter(
-                          perSecond: _perSecond,
-                          scroll: _scroll,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  left: _labels,
-                  top: _ruler,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.grab,
+          return RawGestureDetector(
+            gestures: {
+              _RangeDrag: GestureRecognizerFactoryWithHandlers<_RangeDrag>(
+                _RangeDrag.new,
+                (drag) => drag
+                  ..dragStartBehavior = DragStartBehavior.down
+                  ..onStart = _rangeDrag
+                  ..onUpdate = _rangeUpdate
+                  ..onEnd = ((_) => _rangeEnd())
+                  ..onCancel = _rangeCancel,
+              ),
+            },
+            child: ColoredBox(
+              key: _surface,
+              color: const Color(0xFF14171D),
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: _labels,
+                    right: 0,
+                    top: 0,
+                    height: _ruler,
                     child: GestureDetector(
+                      key: const ValueKey("studio_ruler"),
                       behavior: HitTestBehavior.opaque,
                       supportedDevices: _dragDevices,
                       dragStartBehavior: DragStartBehavior.down,
-                      onTapUp: (details) {
-                        _studio.select(null);
-                        _studio.seek(_time(details.localPosition.dx));
-                      },
-                      onPanUpdate: (details) {
-                        _navigate(_labels, pan: -details.delta.dx);
-                        _scrollRows(-details.delta.dy);
-                      },
-                    ),
-                  ),
-                ),
-                ...rows,
-                if (_studio.range case final r?)
-                  Positioned(
-                    key: const ValueKey("studio_range"),
-                    left: _labels + _x(r.start).clamp(0.0, _width),
-                    right: _width - _x(r.end).clamp(0.0, _width),
-                    top: 0,
-                    bottom: 0,
-                    child: const IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Color(0x14B9AFFF),
-                          border: Border(
-                            top: BorderSide(width: 5, color: Color(0xFFB9AFFF)),
+                      onTapUp: (details) =>
+                          _studio.seek(_time(details.localPosition.dx)),
+                      onHorizontalDragStart: _rulerStart,
+                      onHorizontalDragUpdate: _rulerUpdate,
+                      onHorizontalDragEnd: (_) =>
+                          _scrubbing ? _stopScrub() : _rangeEnd(),
+                      onHorizontalDragCancel: () =>
+                          _scrubbing ? _stopScrub() : _rangeCancel(),
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _RulerPainter(
+                            perSecond: _perSecond,
+                            scroll: _scroll,
                           ),
                         ),
                       ),
                     ),
                   ),
-                if (playhead >= 0 && playhead <= _width)
-                  Positioned(
-                    key: const ValueKey("studio_playhead"),
-                    left: _labels + playhead - 7,
-                    top: 0,
-                    bottom: 0,
-                    width: 14,
-                    child: Stack(
-                      children: [
-                        const Center(
-                          child: IgnorePointer(
-                            child: SizedBox(
-                              width: 2,
-                              height: double.infinity,
-                              child: ColoredBox(color: ChromeColors.ink),
-                            ),
-                          ),
-                        ),
-                        MouseRegion(
-                          cursor: SystemMouseCursors.resizeLeftRight,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            supportedDevices: _dragDevices,
-                            dragStartBehavior: DragStartBehavior.down,
-                            onHorizontalDragStart: (_) {
-                              if (_studio.playing) _studio.togglePlay();
-                            },
-                            onHorizontalDragUpdate: (details) => _studio.seek(
-                              _studio.playhead + _span(details.delta.dx),
-                            ),
-                            child: const SizedBox(
-                              width: 14,
-                              height: _ruler,
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: ChromeColors.ink,
-                                    borderRadius: BorderRadius.vertical(
-                                      bottom: Radius.circular(5),
-                                    ),
-                                  ),
-                                  child: SizedBox(width: 10, height: 12),
-                                ),
+                  Positioned.fill(
+                    left: _labels,
+                    top: _ruler,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.grab,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        supportedDevices: _dragDevices,
+                        dragStartBehavior: DragStartBehavior.down,
+                        onTapUp: (details) {
+                          _studio.select(null);
+                          _studio.seek(_time(details.localPosition.dx));
+                        },
+                        onPanUpdate: (details) {
+                          _navigate(_labels, pan: -details.delta.dx);
+                          _scrollRows(-details.delta.dy);
+                        },
+                      ),
+                    ),
+                  ),
+                  ...rows,
+                  if (_studio.range case final r?)
+                    Positioned(
+                      key: const ValueKey("studio_range"),
+                      left: _labels + _x(r.start).clamp(0.0, _width),
+                      right: _width - _x(r.end).clamp(0.0, _width),
+                      top: 0,
+                      bottom: 0,
+                      child: const IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Color(0x14B9AFFF),
+                            border: Border(
+                              top: BorderSide(
+                                width: 5,
+                                color: Color(0xFFB9AFFF),
                               ),
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                if (_studio.range case final r?) ...[
-                  if (_x(r.start) >= 0 && _x(r.start) < _width)
-                    _handle(r.start, r.end, start: true),
-                  if (_x(r.end) >= 0 && _x(r.end) <= _width)
-                    _handle(r.end, r.start, start: false),
-                ],
-                if (_ghost case final ghost?) ..._feedback(ghost),
-                if (_pointer case final point?)
-                  Positioned(
-                    left: point.dx
-                        .clamp(0, max(0.0, constraints.maxWidth - 235))
-                        .toDouble(),
-                    top: max(0, point.dy - 32),
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 230,
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF191C23),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          switch (_hover) {
-                            final target? => "Link to ${target.label}",
-                            null => "Drop on a stage, beat or sound to link",
-                          },
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: 12.0.chrome(color: const Color(0xFFFFBF78)),
+                  if (playhead >= 0 && playhead <= _width)
+                    Positioned(
+                      key: const ValueKey("studio_playhead"),
+                      left: _labels + playhead - 7,
+                      top: 0,
+                      bottom: 0,
+                      width: 14,
+                      child: Stack(
+                        children: [
+                          const Center(
+                            child: IgnorePointer(
+                              child: SizedBox(
+                                width: 2,
+                                height: double.infinity,
+                                child: ColoredBox(color: ChromeColors.ink),
+                              ),
+                            ),
+                          ),
+                          MouseRegion(
+                            cursor: SystemMouseCursors.resizeLeftRight,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              supportedDevices: _dragDevices,
+                              dragStartBehavior: DragStartBehavior.down,
+                              onHorizontalDragStart: (_) {
+                                if (_studio.playing) _studio.togglePlay();
+                              },
+                              onHorizontalDragUpdate: (details) => _studio.seek(
+                                _studio.playhead + _span(details.delta.dx),
+                              ),
+                              child: const SizedBox(
+                                width: 14,
+                                height: _ruler,
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: ChromeColors.ink,
+                                      borderRadius: BorderRadius.vertical(
+                                        bottom: Radius.circular(5),
+                                      ),
+                                    ),
+                                    child: SizedBox(width: 10, height: 12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_studio.range case final r?) ...[
+                    if (_x(r.start) >= 0 && _x(r.start) < _width)
+                      _handle(r.start, r.end, start: true),
+                    if (_x(r.end) >= 0 && _x(r.end) <= _width)
+                      _handle(r.end, r.start, start: false),
+                  ],
+                  if (_ghost case final ghost?) ..._feedback(ghost),
+                  if (_pointer case final point?)
+                    Positioned(
+                      left: point.dx
+                          .clamp(0, max(0.0, constraints.maxWidth - 235))
+                          .toDouble(),
+                      top: max(0, point.dy - 32),
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 230,
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF191C23),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            switch (_hover) {
+                              final target? => "Link to ${target.label}",
+                              null => "Drop on a stage, beat or sound to link",
+                            },
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: 12.0.chrome(color: const Color(0xFFFFBF78)),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -1306,7 +1359,7 @@ class _TimelineViewState extends State<StudioTimelineView>
         width: _labels,
         height: tall,
         child: StudioWatch(
-          shows: (_studio, heard, _studio.soloLane),
+          shows: (_studio, track, heard, _studio.soloLane),
           builder: () => _LaneLabel(_studio, track),
         ),
       ),
@@ -1322,6 +1375,12 @@ class _TimelineViewState extends State<StudioTimelineView>
             child: Stack(
               clipBehavior: Clip.none,
               children: switch (track) {
+                _Track.notes => [
+                  for (final (row, notes) in _noteRows.indexed)
+                    for (final placed in notes)
+                      if (seen(placed.start, placed.end + _span(_noteWidth)))
+                        _noteBlock(placed, row),
+                ],
                 _Track.stages => [
                   for (final stage in _studio.timeline.stages)
                     if (seen(stage.start, stage.end) ||
@@ -1413,6 +1472,26 @@ class _TimelineViewState extends State<StudioTimelineView>
         fromStudio: fromStudio,
         selected: selected,
         speed: stage.speed,
+      ),
+    );
+  }
+
+  Widget _noteBlock(PlacedNote placed, int row) {
+    final note = placed.note;
+    final left = _x(placed.start);
+    return Positioned(
+      key: ValueKey("note:${note.id}"),
+      left: left,
+      width: max(_noteWidth, _wide(placed.end - placed.start)),
+      top: row * (_rowHeight(_Track.notes) + _rowGap),
+      height: _rowHeight(_Track.notes),
+      child: _NoteFlag(
+        id: note.id,
+        text: _studio.noteLine(placed),
+        color: note.state.look,
+        inset: max(0.0, -left),
+        selected: _studio.selected == SelectedNote(note.id),
+        onTap: () => _studio.goToNote(note.id),
       ),
     );
   }
@@ -1633,6 +1712,10 @@ class _TimelineViewState extends State<StudioTimelineView>
   ) {
     final clip = placed.clip;
     final selected = _studio.selected == SelectedClip(clip.id);
+    final noted = _studio.selectedNote;
+    final outline = noted != null && noted.note.isAbout(placed)
+        ? noted.note.state.look
+        : null;
     final left = _x(placed.start);
     final width = max(3.0, _wide(placed.end - placed.start));
     final inset = max(0.0, -left);
@@ -1686,6 +1769,7 @@ class _TimelineViewState extends State<StudioTimelineView>
         peaks,
         inset,
         placed.lead,
+        outline,
         ...placed.fades,
       ],
       builder: (width) => _ClipBody(
@@ -1696,6 +1780,7 @@ class _TimelineViewState extends State<StudioTimelineView>
         inset: inset,
         peaks: peaks,
         selected: selected,
+        outline: outline,
         named: width - inset >= 40,
       ),
     );
@@ -1718,6 +1803,24 @@ class _TimelineViewState extends State<StudioTimelineView>
       _wide(length) < 6 ? Duration.zero : length,
     );
   }
+}
+
+/// Drags out a range with the right mouse button. It takes over only once
+/// the pointer clearly moved, so a right click still opens a menu.
+class _RangeDrag extends HorizontalDragGestureRecognizer {
+  _RangeDrag()
+    : super(
+        supportedDevices: _dragDevices,
+        allowedButtonsFilter: (buttons) => buttons == kSecondaryButton,
+      );
+
+  static const _slop = 4.0;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) => globalDistanceMoved.abs() > _slop;
 }
 
 /// The bottom of a track's label, dragged to make its rows taller; a double

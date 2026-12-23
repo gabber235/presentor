@@ -924,13 +924,38 @@ Click the clock or press G to enter a time such as `02:13.480`, `4s` or
 audio at the playhead. Click a row to edit it. Select a stage to jump to
 either boundary or set its end at the playhead while listening to narration.
 
-Hold Shift and drag along the ruler to select an interval. Drag a grip
+Drag with the right mouse button anywhere on the timeline to select an
+interval, or hold Shift and drag along the ruler. A right click without a drag
+still opens the menu of a clip. Drag a grip
 to change just one end, or press Escape during the drag to cancel. Loop starts
 playing at its beginning and repeats it until you switch looping off.
 Range fits the selection to the window. Fit shows the entire talk.
 Scroll to pan, pinch to zoom, or hold Command or Control while scrolling
 to zoom around the pointer. The selection and zoom belong to this session.
 Export uses the whole talk unless you choose Selection.
+
+Press M to leave a note, also while the talk plays: it waits while you
+write and plays on once you press Enter. A note is about the selected sound
+(without words it asks to replace it), else about the selected interval while
+the playhead is in it, else about the moment at the playhead. It hangs on its
+beat or sound, so it moves along when timings change. Notes have a row of
+their own above the stages, and the inspector lists them when nothing is
+selected. An agent reads them with `presentor studio notes <talk>` and answers
+with sounds of the library:
+
+```sh
+presentor studio notes starlink           # every note, with its slide, beats and sound
+presentor sounds add - tap.wav source=https://example.org/tap license=CC0-1.0 author=Example
+                                          # a library sound for one place, in no kind's group
+presentor studio note offer starlink 3 tap knock reply="Softer, less high end"
+                                          # the first plays in place at once
+presentor studio note done starlink 4 5   # these are done: they go
+```
+
+An answered note turns blue, to check. Shift M goes to the next one and plays
+it with its slide. Choose another of the offered sounds or the one from before
+to hear it in place, then keep it, which removes the note, or send it back
+with what is still wrong. The sound from before stays in the talk until then.
 
 Drop files on the audio browser to keep them in the talk, or on Voice,
 Sounds or Music to place them immediately. Several files dropped together
@@ -1079,6 +1104,8 @@ in place and the other tracks keep their timing.
 | Left, Right | Pause and step back or forward one animation frame |
 | G | Go to a time |
 | I, O | Mark the start or end of a selection, including during playback |
+| M | Leave a note on the selected sound, the selection or the playhead |
+| Shift + M | Go to the next answer to check, or else the next note |
 | Command or Control + I | Import audio into the talk |
 | Command or Control + B | Split the selected clip at the playhead |
 | Command or Control + D | Duplicate the selected clip |

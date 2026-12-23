@@ -27,15 +27,18 @@ Commands
                                 copies its audio, measures its loudness
                                 over the part that sounds and evens it with
                                 the others. name defaults to the file's
-                                name
+                                name. A kind of - puts it in no group: no
+                                beat picks it by itself, and a pin or an
+                                answer to a note of the presenter
+                                (presentor studio note offer) can name it
   list                          every kind with its sounds and their credits
   rm <kind> <sound>             takes a sound, by name or hash, out of the
                                 group of the kind. The sound stays in the
                                 library until a prune: sounds only grow, so
                                 a merge never loses one a talk pinned
   prune                         removes the sounds in no group that no talk
-                                pins (presentor studio pin), and their
-                                audio. It refuses while a talk's studio
+                                pins (presentor studio pin) or offers for a
+                                note, and their audio. It refuses while a talk's studio
                                 file holds a merge conflict of its clips or
                                 a row it cannot read, either of which may
                                 pin a sound
@@ -48,6 +51,9 @@ Examples
   presentor sounds add whoosh swoosh.wav source=https://example.org/swoosh license=CC0-1.0 author=Example
   presentor sounds rm whoosh swoosh
 """;
+
+/// What `presentor sounds add` takes for a sound in no group.
+const noKind = "-";
 
 /// `presentor sounds`; see [soundsUsage]. [folder] stands in for the talks
 /// folder found from the working folder, such as in a test.
@@ -120,7 +126,7 @@ class _SoundsCommand {
     credits;
     final StudioSound sound;
     try {
-      SoundKind.check(kind);
+      if (kind != noKind) SoundKind.check(kind);
       credits = parseSoundCredits(words);
       final file = File(path);
       if (!file.existsSync()) throw FormatException("No audio file at $path");
@@ -137,11 +143,14 @@ class _SoundsCommand {
     }
     _write(
       (held) => StudioChange(
-        [RowEdit.sound(sound.hash, sound), RowEdit.group(kind, sound.hash)],
+        [
+          RowEdit.sound(sound.hash, sound),
+          if (kind != noKind) RowEdit.group(kind, sound.hash),
+        ],
         audio: {sound.hash: path},
       ),
       said: (_) => [
-        "Added ${sound.name} to $kind: ${_level(sound)}, audio "
+        "Added ${sound.name} to ${kind == noKind ? "the library" : kind}: ${_level(sound)}, audio "
             "${p.join(SoundLibrary.folder, sound.file)}.",
       ],
     );
@@ -309,13 +318,17 @@ class _SoundsCommand {
           line,
   ];
 
-  /// The hashes of the library sounds the talks of the folder pin, which a
-  /// prune keeps.
+  /// The hashes of the library sounds the talks of the folder pin or name in
+  /// a note, which a prune keeps.
   Set<String> _pinned() => {
     for (final talk in folder.talks)
       if (StudioStore.exists(talk.studioFile))
         for (final clip in talk.readStudio((store) => store.clips))
           if (clip.sound case PinnedSound(:final hash)) hash,
+    for (final talk in folder.talks)
+      if (StudioStore.exists(talk.studioFile))
+        for (final note in talk.readStudio((store) => store.rows.notes))
+          ...note.keeps,
   };
 
   SoundLibrary _read() => StudioStore.exists(folder.libraryFile)

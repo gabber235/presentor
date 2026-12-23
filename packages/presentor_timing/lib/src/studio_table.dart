@@ -299,6 +299,72 @@ enum ClipField with StudioColumn {
       this == sound ? (column: track, value: "pick") : null;
 }
 
+/// The columns of the notes table: one row per note of the presenter by its
+/// id ([StudioNote]).
+enum NoteField with StudioColumn {
+  /// Its id ([StudioNote.id]).
+  id("id", StudioValue.label, isKey: true),
+
+  /// The key it hangs on ([StudioNote.key]).
+  key("key", StudioValue.label),
+
+  /// When it is from its key ([StudioNote.offset]).
+  offset("offset", StudioValue.offset, fallback: Duration.zero),
+
+  /// How long the part is that it is about ([StudioNote.length]).
+  length("length", StudioValue.duration, optional: true),
+
+  /// The clip it is about ([StudioNote.clip]).
+  clip("clip", StudioValue.label, optional: true),
+
+  /// What the presenter wrote ([StudioNote.text]).
+  text("text", StudioValue.label, optional: true),
+
+  /// Whose turn it is ([StudioNote.state]), written as `open` or `check`.
+  state("state", StudioValue.label, fallback: "open"),
+
+  /// What whoever answered it wrote ([StudioNote.reply]).
+  reply("reply", StudioValue.label, optional: true),
+
+  /// The clip before the first answer ([StudioNote.before]).
+  before("before", StudioValue.label, optional: true),
+
+  /// The sounds offered for it ([StudioNote.sounds]), by hash.
+  sounds("sounds", StudioValue.label, optional: true);
+
+  const NoteField(
+    this.word,
+    this.kind, {
+    this.isKey = false,
+    this.optional = false,
+    this.fallback,
+  });
+
+  @override
+  String get columnName => switch (this) {
+    offset || length => "${word}_ms",
+    _ => word,
+  };
+
+  @override
+  final String word;
+
+  @override
+  final StudioValue kind;
+
+  @override
+  final bool isKey;
+
+  @override
+  final bool optional;
+
+  @override
+  final Object? fallback;
+
+  @override
+  String? get references => null;
+}
+
 /// The columns of the groups table of the folder's sound library: one row
 /// per sound of a kind's group, by the kind's name and the sound's hash.
 enum GroupField with StudioColumn {
@@ -429,6 +495,13 @@ class StudioTable<F extends StudioColumn> {
     commands: NounCommands("clip"),
   );
 
+  /// The notes of the presenter, one per id ([StudioNote]).
+  static const notes = StudioTable<NoteField>(
+    "notes",
+    NoteField.values,
+    commands: NounCommands("note", removal: "done"),
+  );
+
   /// What a git merge left in conflict: merge state, never merged itself.
   static const conflicts = StudioTable<ConflictField>(
     "conflicts",
@@ -441,7 +514,13 @@ class StudioTable<F extends StudioColumn> {
   static const groups = StudioTable<GroupField>("groups", GroupField.values);
 
   /// Every table of a talk's studio file, in the order a file is made.
-  static const List<StudioTable> all = [settings, sounds, clips, conflicts];
+  static const List<StudioTable> all = [
+    settings,
+    sounds,
+    clips,
+    notes,
+    conflicts,
+  ];
 
   /// Every table of the folder's sound library file, in the order a file
   /// is made.
@@ -701,11 +780,14 @@ sealed class StudioCommands {
 /// The commands of a table whose rows are named by a [noun], such as
 /// `presentor studio clip set`, `clip put` and `clip rm`.
 class NounCommands extends StudioCommands {
-  /// The commands `presentor studio <noun> set`, `put` and `rm`.
-  const NounCommands(this.noun);
+  /// The commands `presentor studio <noun> set`, `put` and [removal].
+  const NounCommands(this.noun, {this.removal = "rm"});
 
   /// The word of `presentor studio` that writes the rows, such as `clip`.
   final String noun;
+
+  /// The word that removes a row, such as `rm`.
+  final String removal;
 
   @override
   List<String> set(String talk, List<Object?> key, String word, String shown) =>
@@ -724,7 +806,7 @@ class NounCommands extends StudioCommands {
   @override
   List<String> remove(String talk, List<Object?> key) => [
     noun,
-    "rm",
+    removal,
     talk,
     ...key.map(_word),
   ];

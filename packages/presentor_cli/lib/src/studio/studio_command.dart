@@ -9,6 +9,7 @@ import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_git.dart";
 import "package:presentor_cli/src/studio/studio_keys.dart";
+import "package:presentor_cli/src/studio/studio_notes.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -244,6 +245,32 @@ Clips and sounds
                                 on purpose, such as on the main branch;
                                 check names what it would remove
 
+Notes of the presenter
+  notes <talk> [--json]         what the presenter asks for on the timeline
+                                (M in the studio): each note with its
+                                number, time, slide and beats, the sound it
+                                is about, what the presenter wrote, and the
+                                command that draws what is on screen there.
+                                An open note waits for an answer; one to
+                                check waits for the presenter
+  note offer <talk> <note> <sound>... [reply=..]
+                                answers a note with sounds of the library
+                                (presentor sounds add), by name or hash, the
+                                best first. The first plays in place right
+                                away, or is added where a sound was missing;
+                                the presenter hears it with the slide and
+                                keeps it, tries another or sends the note
+                                back. What was there before is kept until
+                                then
+  note done <talk> <note>...    removes notes that are done, such as one
+                                answered without a new sound. git keeps them
+  note set <talk> <note> <field>=<value>...
+                                changes a note: text, reply, state (open or
+                                check), key, offset, length, clip
+  note put <talk> <note> key=.. [<field>=<value>]...
+                                writes a whole note, as a merge conflict
+                                prints it
+
 For merges
   resolve <talk> <table> <row key as JSON> [<column>]
                                 keeps ours: clears one conflict on a value
@@ -325,6 +352,19 @@ Future<void> runStudio(
       await command.clipPut(rest[1], rest[2], rest.skip(3).toList());
     case ("clip", >= 3) when rest.first == "rm":
       await command.clipRm(rest[1], rest.skip(2).toList());
+    case ("notes", 1 || 2):
+      await command.notes(rest);
+    case ("note", >= 4) when rest.first == "offer":
+      await command.noteOffer(rest[1], rest[2], rest.skip(3).toList());
+    case ("note", >= 4) when rest.first == "set" || rest.first == "put":
+      await command.noteWrite(
+        rest[1],
+        rest[2],
+        rest.skip(3).toList(),
+        whole: rest.first == "put",
+      );
+    case ("note", >= 3) when rest.first == "done":
+      await command.noteDone(rest[1], rest.skip(2).toList());
     case ("pin", 3):
       await command.pin(rest[0], rest[1], rest[2]);
     case ("unpin", 2):
@@ -1038,6 +1078,101 @@ extension on _StudioCommand {
         _ => "The clip $clipId was gone already; cleared the conflicts on it.",
       });
     }
+  }
+
+  StudioNote _note(StudioHeld held, String note) =>
+      held.rows.note(note) ??
+      (throw FormatException(
+        "The talk has no note $note; its notes are "
+        "${held.rows.notes.isEmpty ? "none" : held.rows.notes.map((note) => note.id).join(", ")}",
+      ));
+
+  Future<void> notes(List<String> arguments) async {
+    final id = arguments.first;
+    final talk = await _talk(id);
+    final rows = talk.readStudio((store) => store.rows);
+    final library = await _library();
+    final out = await _timeline([id]);
+    if (out == null) return;
+    final notes = StudioNotes(id, rows, _json(out), library);
+    if (arguments.contains("--json")) {
+      stdout.writeln(const JsonEncoder.withIndent("  ").convert(notes));
+      return;
+    }
+    stdout.write(notes);
+  }
+
+  Future<void> noteOffer(String id, String note, List<String> words) async {
+    final talk = await _talk(id);
+    final folder = await _found();
+    final library = await _library();
+    final List<StudioSound> sounds;
+    final String? reply;
+    try {
+      final offer = parseNoteOffer(words);
+      sounds = [for (final word in offer.sounds) library.named(word)];
+      reply = offer.reply;
+    } on FormatException catch (error) {
+      refuseChange(error);
+      return;
+    }
+    talk.upgradeStudio();
+    _update(
+      talk,
+      folder: talk.package.path,
+      (held) => held.rows.offering(
+        _note(held, note),
+        sounds,
+        library: library,
+        audio: (sound) => p.join(folder.libraryFolder, sound.file),
+        reply: reply,
+      ),
+      said: (_) => [
+        "Note $note plays ${sounds.first.name} now, for the presenter to "
+            "check"
+            "${sounds.length == 1 ? "" : "; ${sounds.skip(1).map((sound) => sound.name).join(" and ")} can be tried too"}.",
+      ],
+    );
+  }
+
+  Future<void> noteWrite(
+    String id,
+    String note,
+    List<String> words, {
+    required bool whole,
+  }) async {
+    final talk = await _talk(id);
+    talk.upgradeStudio();
+    _update(talk, (held) {
+      final written = StudioNote.ofRow({
+        if (!whole) ..._note(held, note).toRow(),
+        ...parseNoteFields(words),
+        NoteField.id.columnName: note,
+      });
+      return StudioChange([
+        RowEdit(StudioTable.notes, [note], written.toRow()),
+      ]);
+    }, said: (_) => ["Wrote the note $note."]);
+  }
+
+  Future<void> noteDone(String id, List<String> notes) async {
+    final talk = await _talk(id);
+    talk.upgradeStudio();
+    _update(
+      talk,
+      (held) {
+        for (final note in notes) {
+          if (!held.rows.holds(StudioTable.notes, [note])) _note(held, note);
+        }
+        return StudioChange([
+          for (final note in notes) RowEdit(StudioTable.notes, [note], null),
+        ]);
+      },
+      said: (applied) => [
+        "Done: ${notes.map((note) => "note $note").join(", ")}. "
+            "${applied.rows.notes.length} left.",
+      ],
+    );
   }
 
   Future<void> soundPrune(String id) async {

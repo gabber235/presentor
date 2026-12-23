@@ -1,6 +1,7 @@
 import "dart:async";
 import "dart:collection";
 import "dart:math";
+import "dart:ui" show Color;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
@@ -10,6 +11,7 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 
 part "studio_editing.dart";
+part "studio_notes.dart";
 
 /// What is selected on the studio's timeline.
 sealed class StudioItem {
@@ -56,6 +58,21 @@ final class SelectedClip extends StudioItem {
 
   @override
   bool operator ==(Object other) => other is SelectedClip && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// The note of [id] is selected.
+final class SelectedNote extends StudioItem {
+  /// Selects the note of [id].
+  const SelectedNote(this.id);
+
+  /// The note's id.
+  final String id;
+
+  @override
+  bool operator ==(Object other) => other is SelectedNote && other.id == id;
 
   @override
   int get hashCode => id.hashCode;
@@ -147,6 +164,9 @@ class StudioController extends ChangeNotifier {
 
   StudioRows _file;
   late StudioRows _shown = _file;
+  StudioRows? _notesRows;
+  StudioTimeline? _notesTimeline;
+  List<PlacedNote> _notes = const [];
   StudioSound? _audition;
   ({Duration start, Duration end, int turn})? _auditioned;
   String? _previewId;
@@ -286,10 +306,20 @@ class StudioController extends ChangeNotifier {
         : timeline.length;
     if (right - left < frame) return;
     _range = (start: left, end: right);
+    turnToRange();
     final loop = _looping;
     _looping = false;
     if (loop && playing) unawaited(_startAudio());
     _notify();
+  }
+
+  /// Lets go of the selected sound when none of it plays in the marked
+  /// range: the presenter is with the range now.
+  void turnToRange() {
+    final sound = placement;
+    final range = _range;
+    if (sound == null || range == null || range.holds(sound)) return;
+    select(null);
   }
 
   /// Restores the selection and transport after an abandoned ruler drag.
@@ -1044,15 +1074,17 @@ class StudioController extends ChangeNotifier {
   void _onFile(StudioFileEvent event) {
     switch (event) {
       case StudioFileRead(:final rows):
-        final change = _file.layer.changeTo(rows.layer);
+        final before = _file;
+        final change = before.layer.changeTo(rows.layer);
         _file = rows;
         _show();
-        if (change.isEmpty) return;
+        if (_sayAnswered(before) || change.isEmpty) return;
         _say(describeChange(change));
       case StudioFileWrote(:final applied):
         if (_pending.isEmpty) return;
         final sent = _pending.removeFirst();
-        final outside = _file.layer
+        final before = _file;
+        final outside = before.layer
             .changeTo(applied.layer)
             .outside(sent.change);
         _file = applied.rows;
@@ -1067,7 +1099,9 @@ class StudioController extends ChangeNotifier {
             if (!applied.undo.isEmpty) _undo.add(applied.undo);
         }
         _show();
-        if (!outside.isEmpty) _say(describeChange(outside));
+        if (!_sayAnswered(before) && !outside.isEmpty) {
+          _say(describeChange(outside));
+        }
         if (sent.kind != _Kind.edit && !applied.skipped.isEmpty) {
           _say(
             "${sent.kind == _Kind.undo ? "Undo" : "Redo"} skipped "
@@ -1933,4 +1967,9 @@ extension PlacedSource on PlacedClip {
   /// When it plays the moment [source] of its sound, in its first round.
   Duration timeAt(Duration source) =>
       start + (source - part.start) * (1 / speed);
+}
+
+extension on ({Duration start, Duration end}) {
+  /// Whether some of [sound] plays in this range.
+  bool holds(PlacedClip sound) => sound.start < end && sound.end > start;
 }

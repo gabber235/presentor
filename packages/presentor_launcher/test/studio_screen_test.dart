@@ -5692,6 +5692,350 @@ void main() {
     );
   });
 
+  group("notes", () {
+    Future<void> press(
+      WidgetTester tester,
+      LogicalKeyboardKey key, {
+      bool shift = false,
+    }) async {
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(key);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      await tester.pump(300.ms);
+    }
+
+    Future<void> write(WidgetTester tester, String text) async {
+      await press(tester, LogicalKeyboardKey.keyM);
+      await tester.enterText(find.byKey(const ValueKey("note_text")), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(300.ms);
+    }
+
+    StudioRows held() => StudioStore.read(talk.db, (store) => store.rows);
+
+    /// Another process answers the note [id] with the library's whooshes.
+    void answer(String id) {
+      StudioStore.open(talk.db)
+        ..update(
+          (held) => held.rows.offering(
+            held.rows.note(id)!,
+            talk.whooshes,
+            library: StudioStore.read(
+              talk.libraryFile,
+              (store) => store.library,
+              schema: StudioSchema.library,
+            ),
+            audio: (sound) => "${talk.folder}/sounds/${sound.file}",
+            reply: "Softer",
+          ),
+          folder: talk.folder,
+        )
+        ..close();
+      talk.follow();
+    }
+
+    testWidgets("M while playing notes the moment and plays on", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.seek(300.ms, sound: false);
+      await press(tester, LogicalKeyboardKey.space);
+      expect(studio.playing, isTrue, reason: "the talk should play");
+
+      await press(tester, LogicalKeyboardKey.keyM);
+      final at = studio.playhead;
+      expect(studio.playing, isFalse, reason: "the talk waits for the note");
+      await tester.enterText(
+        find.byKey(const ValueKey("note_text")),
+        "a pop when it lands",
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+
+      expect(studio.playing, isTrue, reason: "it plays on once saved");
+      await press(tester, LogicalKeyboardKey.space);
+      final note = held().notes.single;
+      expect(note.text, "a pop when it lands", reason: "the words are kept");
+      expect(note.clip, isNull, reason: "nothing was selected");
+      expect(
+        studio.notes.single.start,
+        at.inMilliseconds.ms,
+        reason: "the note is where the playhead was",
+      );
+      expect(
+        find.byKey(const ValueKey("note:1")),
+        findsOne,
+        reason: "the timeline shows the note",
+      );
+    });
+
+    testWidgets("Escape leaves no note", (tester) async {
+      await _open(tester, talk);
+      await press(tester, LogicalKeyboardKey.keyM);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(
+        find.byKey(const ValueKey("note_composer")),
+        findsNothing,
+        reason: "Escape closes the box",
+      );
+      expect(held().notes, isEmpty, reason: "nothing should be written");
+      expect(
+        find.byKey(const ValueKey("track:Notes")),
+        findsNothing,
+        reason: "without notes there is no row for them",
+      );
+    });
+
+    testWidgets("M on a selected sound asks to replace it, once", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.selectPlacement(
+        studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
+      );
+      await tester.pump();
+
+      await write(tester, "");
+      final empty = held().notes.single;
+      expect(empty.clip, "tick", reason: "the note sticks to the sound");
+      expect(empty.text, isNull, reason: "no words mean just replace it");
+
+      await write(tester, "too dry");
+      expect(
+        held().notes.single.text,
+        "too dry",
+        reason: "a second remark on a sound goes on in its note",
+      );
+
+      studio.setClip(studio.selectedClip!.copyWith(offset: 400.ms));
+      await tester.pump();
+      expect(
+        studio.notes.single.start,
+        studio.placement!.start,
+        reason: "the note moves along with its sound",
+      );
+    });
+
+    testWidgets("the range counts only while the playhead is in it", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      studio.selectRange(200.ms, 900.ms);
+      await write(tester, "rain here");
+      final region = held().notes.single;
+      expect(region.length, 700.ms, reason: "the note covers the range");
+      expect(studio.notes.single.start, 200.ms, reason: "from its start");
+
+      studio.seek(1200.ms, sound: false);
+      await write(tester, "and here");
+      final moment = held().notes.last;
+      expect(moment.length, isNull, reason: "the playhead left the range");
+      expect(
+        studio.notes.last.start,
+        1200.ms,
+        reason: "the note is at the playhead",
+      );
+      expect(studio.range, (
+        start: 200.ms,
+        end: 900.ms,
+      ), reason: "the range stays marked");
+    });
+
+    testWidgets("the last thing pointed at is what the note is about", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final tick = studio.timeline.clips.firstWhere(
+        (placed) => placed.clip.id == "tick",
+      );
+      studio
+        ..selectRange(Duration.zero, 1.seconds)
+        ..selectPlacement(tick);
+      expect(
+        (studio.noteSpot.sound, studio.noteSpot.range),
+        (tick, null),
+        reason: "a sound chosen outside the range goes before the range",
+      );
+      studio.turnToRange();
+      expect(
+        (studio.noteSpot.sound, studio.noteSpot.range),
+        (null, (start: Duration.zero, end: 1.seconds)),
+        reason: "a range marked away from the sound lets go of the sound",
+      );
+    });
+
+    testWidgets("every row keeps its name once notes come in", (tester) async {
+      await _open(tester, talk);
+      await write(tester, "a pop");
+      final named = [
+        for (final name in ["Notes", "Stages", "Beats", "Voice"])
+          tester.getTopLeft(find.text(name).last).dy,
+      ];
+      expect(
+        named,
+        [...named]..sort(),
+        reason: "the names should be there, in the order of the rows",
+      );
+    });
+
+    testWidgets("right drag marks a range and right click still opens a menu", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final track = tester.getRect(find.byKey(const ValueKey("track:Voice")));
+      final from = track.centerLeft + const Offset(16, 0);
+      final drag = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      await drag.moveBy(const Offset(20, 0));
+      await drag.moveBy(const Offset(60, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      expect(studio.range, (
+        start: 200.ms,
+        end: 1200.ms,
+      ), reason: "80 pixels a second from 16 to 96 pixels");
+      expect(
+        studio.playhead,
+        200.ms,
+        reason: "the playhead goes to the start of the range",
+      );
+
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const ValueKey("clip:tick:$_drift"))),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Remove clip"),
+        findsOne,
+        reason: "a right click without a drag is for the menu",
+      );
+      expect(
+        studio.range,
+        isNotNull,
+        reason: "opening the menu leaves the range",
+      );
+    });
+
+    testWidgets("an answer is heard, swapped, and kept", (tester) async {
+      talk.delete();
+      talk = _Talk(library: true);
+      tester.view.physicalSize = const Size(1440, 900) * 3;
+      addTearDown(tester.view.reset);
+      final studio = await _open(tester, talk);
+      studio.selectPlacement(
+        studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
+      );
+      await write(tester, "softer");
+      studio.select(null);
+
+      answer("1");
+      await tester.pump();
+      expect(
+        studio.toast,
+        "Note 1 has an answer to check",
+        reason: "the presenter should hear of the answer",
+      );
+      await press(tester, LogicalKeyboardKey.keyM, shift: true);
+      expect(
+        studio.selected,
+        const SelectedNote("1"),
+        reason: "Shift M goes to the answer",
+      );
+      expect(studio.trying, isTrue, reason: "it plays with the slide");
+      expect(find.text("Softer"), findsOne, reason: "the reply is shown");
+      expect(
+        studio.chosenFor(studio.selectedNote!),
+        talk.whooshes.first,
+        reason: "the best sound is in place already",
+      );
+
+      await tester.tap(
+        find.byKey(ValueKey("note_choice:${talk.whooshes.last.name}")),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        studio.placement ?? studio.selectedNote!.sound!.sound,
+        talk.whooshes.last,
+        reason: "the runner up takes its place",
+      );
+      expect(studio.trying, isTrue, reason: "it plays right away");
+
+      await tester.tap(find.byKey(const ValueKey("note_before")));
+      await tester.pump();
+      await tester.pump();
+      expect(
+        studio.selectedNote!.sound!.sound.name,
+        "tick",
+        reason: "the sound from before can be heard again",
+      );
+
+      await tester.tap(
+        find.byKey(ValueKey("note_choice:${talk.whooshes.first.name}")),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey("note_keep")));
+      await tester.pump();
+      expect(held().notes, isEmpty, reason: "a kept answer needs no note");
+      expect(
+        held().layer.clips.firstWhere((clip) => clip.id == "tick").played,
+        talk.whooshes.first,
+        reason: "the sound that was chosen stays",
+      );
+
+      await press(tester, LogicalKeyboardKey.keyZ);
+      await tester.pump();
+      expect(held().notes, hasLength(1), reason: "undo brings the note back");
+      studio.stopPreview();
+      await tester.pump(5.seconds);
+    });
+
+    testWidgets("an answer is sent back with what is wrong", (tester) async {
+      talk.delete();
+      talk = _Talk(library: true);
+      tester.view.physicalSize = const Size(1440, 900) * 3;
+      addTearDown(tester.view.reset);
+      final studio = await _open(tester, talk);
+      studio.selectPlacement(
+        studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
+      );
+      await write(tester, "softer");
+      answer("1");
+      await tester.pump();
+      studio.goToNote("1");
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey("note_back")));
+      await tester.pump(300.ms);
+      await tester.enterText(
+        find.byKey(const ValueKey("note_text")),
+        "still too loud",
+      );
+      await tester.tap(find.byKey(const ValueKey("note_save")));
+      await tester.pump();
+      await tester.pump(300.ms);
+
+      final note = held().notes.single;
+      expect(note.state, NoteState.open, reason: "it waits for an answer");
+      expect(
+        note.text,
+        "softer\nstill too loud",
+        reason: "the new remark comes after the first",
+      );
+      expect(note.sounds, hasLength(2), reason: "what was offered is known");
+      await tester.pump(5.seconds);
+    });
+  });
+
   test("one describer says what changed and what was skipped", () {
     final hold = StudioSetting.hold.on(_orbit);
     final before = StudioLayer(Overrides({hold: 2.seconds}), const []);

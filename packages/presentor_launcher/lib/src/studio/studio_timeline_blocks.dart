@@ -790,6 +790,74 @@ class _Bar extends StatelessWidget {
 
 /// A clip on an audio track: its name on a strip of its own, and below it
 /// the wave it plays, shaped by its fades.
+/// A note on the timeline: a bar as long as what it is about, with its
+/// number and as much of its words as fit.
+class _NoteFlag extends StatelessWidget {
+  const _NoteFlag({
+    required this.id,
+    required this.text,
+    required this.color,
+    required this.inset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String id;
+  final String text;
+  final Color color;
+
+  /// How much of it lies left of the tracks, so its number stays in sight.
+  final double inset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: text,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          alignment: Alignment.centerLeft,
+          padding: EdgeInsets.only(left: inset + 4),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: selected ? .55 : .26),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: selected ? ChromeColors.text : color,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Text.rich(
+            TextSpan(
+              text: id,
+              style: 12.0.chrome(
+                color: selected ? ChromeColors.text : color,
+                weight: 700,
+              ),
+              children: [
+                TextSpan(
+                  text: "  $text",
+                  style: 12.0.chrome(color: ChromeColors.text),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.clip,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _ClipBody extends StatelessWidget {
   const _ClipBody({
     required this.placed,
@@ -800,7 +868,11 @@ class _ClipBody extends StatelessWidget {
     required this.peaks,
     required this.selected,
     required this.named,
+    this.outline,
   });
+
+  /// The colour of the selected note that is about it, or null.
+  final Color? outline;
 
   /// How tall the strip with the name is.
   static const head = 17.0;
@@ -835,10 +907,13 @@ class _ClipBody extends StatelessWidget {
           color: fill,
           borderRadius: BorderRadius.circular(4),
         ),
-        foregroundDecoration: selected
+        foregroundDecoration: selected || outline != null
             ? BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: ChromeColors.text, width: 1.5),
+                border: Border.all(
+                  color: outline ?? ChromeColors.text,
+                  width: 1.5,
+                ),
               )
             : null,
         child: Column(

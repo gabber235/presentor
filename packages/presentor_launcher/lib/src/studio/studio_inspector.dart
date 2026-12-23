@@ -12,6 +12,10 @@ class _Inspector extends StatelessWidget {
       SelectedStage() => _stage(studio.selectedStage),
       SelectedBeat() => _beat(studio.selectedBeat),
       SelectedClip() => _clip(studio.selectedClip),
+      SelectedNote() => switch (studio.selectedNote) {
+        final placed? => [_NotePanel(studio: studio, placed: placed)],
+        null => _atPlayhead(),
+      },
       null => _atPlayhead(),
     };
     return Container(
@@ -139,6 +143,7 @@ class _Inspector extends StatelessWidget {
             ),
           },
       if (studio.audioEnd > studio.timeline.length) _Overhang(studio: studio),
+      if (studio.notes.isNotEmpty) _NoteList(studio: studio),
     ];
   }
 
