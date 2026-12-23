@@ -36,7 +36,7 @@ class _Inspector extends StatelessWidget {
 
   List<Widget> _atPlayhead() {
     final at = studio.playhead;
-    final stage = studio.shown?.stage;
+    final stage = studio.timeline.at(at)?.stage;
     Widget row(String kind, String label, Color color, VoidCallback select) {
       return InkWell(
         onTap: select,

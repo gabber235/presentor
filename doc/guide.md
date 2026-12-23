@@ -926,7 +926,8 @@ either boundary or set its end at the playhead while listening to narration.
 
 Drag with the right mouse button anywhere on the timeline to select an
 interval, or hold Shift and drag along the ruler. A right click without a drag
-still opens the menu of a clip. Drag a grip
+still opens the menu of a clip. During the drag the slide shows the side you
+move, and the playhead stays where it is. Drag a grip
 to change just one end, or press Escape during the drag to cancel. Loop starts
 playing at its beginning and repeats it until you switch looping off.
 Range fits the selection to the window. Fit shows the entire talk.
@@ -937,7 +938,8 @@ Export uses the whole talk unless you choose Selection.
 Press M to leave a note, also while the talk plays: it waits while you
 write and plays on once you press Enter. A note is about the selected sound
 (without words it asks to replace it), else about the selected interval while
-the playhead is in it, else about the moment at the playhead. It hangs on its
+the playhead is in it or has not moved since you selected it, else about the
+moment at the playhead. It hangs on its
 beat or sound, so it moves along when timings change. Notes have a row of
 their own above the stages, and the inspector lists them when nothing is
 selected. Drag a note to move it, or one of its edges to change the part it

@@ -276,8 +276,11 @@ class StudioController extends ChangeNotifier {
   /// Whether playback wraps at the selected end.
   bool get looping => _looping;
 
-  /// Selects the interval between two ruler positions in either order.
-  void selectRange(Duration a, Duration b) {
+  /// Marks the part of the talk between [a] and [b], in either order. The
+  /// playhead stays where it is. With [glances] the slide shows [b], the side
+  /// a drag moves, until [endGlance].
+  void selectRange(Duration a, Duration b, {bool glances = false}) {
+    if (trying) endTry();
     if (_playing) togglePlay();
     final start = _bounded(a < b ? a : b);
     final end = _bounded(a < b ? b : a);
@@ -285,7 +288,23 @@ class StudioController extends ChangeNotifier {
     _range = end - start >= Animator.timeOf(1)
         ? (start: start, end: end)
         : null;
-    seek(start, sound: false);
+    _rangeIsNew = _range != null;
+    if (glances) _glance = _bounded(b);
+    notifyListeners();
+  }
+
+  /// Where the slide looks while a side of the range is dragged, or null
+  /// where it shows the playhead.
+  Duration? _glance;
+
+  /// Whether the range was marked after the playhead last moved.
+  bool _rangeIsNew = false;
+
+  /// Has the slide show the playhead again.
+  void endGlance() {
+    if (_glance == null) return;
+    _glance = null;
+    notifyListeners();
   }
 
   /// Sets a boundary at the playhead without interrupting playback.
@@ -329,6 +348,7 @@ class StudioController extends ChangeNotifier {
     required bool loop,
     required bool play,
   }) {
+    _glance = null;
     _range = range;
     _playhead = _bounded(time);
     _looping = loop && range != null;
@@ -962,9 +982,10 @@ class StudioController extends ChangeNotifier {
   /// Whether an undone edit can be done again.
   bool get canRedo => _redo.isNotEmpty;
 
-  /// The stage the playhead is in and how far into it.
+  /// The stage the slide shows and how far into it: where the playhead is, or
+  /// the side of the range that is being dragged.
   ({TimelineStage stage, Duration within})? get shown =>
-      _timeline.at(_playhead);
+      _timeline.at(_glance ?? _playhead);
 
   /// The selected stage, or null.
   TimelineStage? get selectedStage => switch (_selected) {
@@ -1275,6 +1296,7 @@ class StudioController extends ChangeNotifier {
       return;
     }
     _playhead = _bounded(time);
+    _rangeIsNew = false;
     if (_range case final r? when _playhead < r.start || _playhead >= r.end) {
       _looping = false;
     }
@@ -1290,6 +1312,7 @@ class StudioController extends ChangeNotifier {
   void togglePlay() {
     if (trying) return endTry();
     _playing = !_playing;
+    _rangeIsNew = false;
     if (waveform case final p?) {
       if (_playing && (_playhead < p.start || _playhead >= p.end)) {
         _playhead = p.start;

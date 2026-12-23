@@ -6184,6 +6184,16 @@ void main() {
       await drag.moveBy(const Offset(20, 0));
       await drag.moveBy(const Offset(60, 0));
       await tester.pump();
+      expect(
+        studio.shown!.stage.start + studio.shown!.within,
+        1200.ms,
+        reason: "the slide shows the side that is dragged",
+      );
+      expect(
+        studio.playhead,
+        Duration.zero,
+        reason: "the playhead stays where it was during the drag",
+      );
       await drag.up();
       await tester.pump();
       expect(studio.range, (
@@ -6191,9 +6201,20 @@ void main() {
         end: 1200.ms,
       ), reason: "80 pixels a second from 16 to 96 pixels");
       expect(
-        studio.playhead,
-        200.ms,
-        reason: "the playhead goes to the start of the range",
+        (studio.playhead, studio.shown!.within),
+        (Duration.zero, Duration.zero),
+        reason: "letting go shows the playhead again, where it was",
+      );
+      expect(
+        studio.noteSpot.range,
+        studio.range,
+        reason: "a note right after the drag is about what was marked",
+      );
+      studio.seek(1300.ms, sound: false);
+      expect(
+        studio.noteSpot.range,
+        isNull,
+        reason: "once the playhead moves elsewhere it is about that moment",
       );
 
       await tester.tapAt(
