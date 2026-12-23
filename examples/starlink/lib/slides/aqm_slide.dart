@@ -195,13 +195,14 @@ class AqmSlide extends Slide {
               1800.ms,
               _whole.call,
               marks: const {"fastest": .5},
-              sounds: [Sounds.whoosh.at("fastest"), Sounds.fill.atEnd],
+              sounds: [Sounds.whoosh.at("fastest")],
             ),
           ].sequence().delayed(500.ms),
         ].all(),
       );
 
       ref.set(up.traffic, _pushed);
+      yield up.cueSteps(ref, full: _thousand);
       // The level shows as the queue reaches it, also while the step waits.
       yield ref.loopScript("level", (ref) sync* {
         yield* ref.waitUntil(() => up.holds(ref, _thousand));
@@ -242,9 +243,9 @@ class AqmSlide extends Slide {
       yield up.cueDrops(
         ref,
         full: _thousand,
-        times: (_thousand - _managedUp.low) ~/ 2,
-        stride: 2,
-        sound: Sounds.spill.on,
+        times: 6,
+        byStep: true,
+        sound: Sounds.sink.on,
       );
       yield* ref.beat(
         "half_full",

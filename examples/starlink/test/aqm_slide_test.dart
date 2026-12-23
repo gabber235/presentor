@@ -8,6 +8,7 @@ import "package:starlink/queue/queue_director.dart";
 import "package:starlink/queue/sky_cast.dart";
 import "package:starlink/queue/sky_stage.dart";
 import "package:starlink/slides/aqm_slide.dart";
+import "package:starlink/sounds.dart";
 
 Presentor _scene() =>
     Presentor(signals: Signals(), slides: [const AqmSlide()])
@@ -108,6 +109,29 @@ void main() {
     }
     expect(downDropShare(500), lessThan(0.1));
     expect(downDropShare(1500), closeTo(0.5, 0.001));
+  });
+
+  test("the long queue cues the steps it grows and shrinks by, not every "
+      "packet", () {
+    final cues = <String>[];
+    final presentor = _scene()
+      ..addCueListener((cue) => cues.add(cue.key))
+      ..playTo(12.seconds);
+    int cued(String beat) => cues.where((key) => key.endsWith(beat)).length;
+    expect(
+      cued("/step"),
+      NotedSound.full,
+      reason: "The queue should climb one note at a time until it is full",
+    );
+    cues.clear();
+    presentor
+      ..clickThrough(2)
+      ..playTo(presentor.elapsed + 12.seconds);
+    expect(
+      cued("/fall"),
+      inInclusiveRange(4, 6),
+      reason: "The queue should sink a few notes, not sound every drop",
+    );
   });
 
   test("the long rail comes on where the short upload rail stands, showing "

@@ -214,20 +214,30 @@ class TcpSlide extends Slide {
       ref.set(queue.traffic, _loop);
       yield queue.cueDrops(ref);
       yield queue.cueJoins(ref);
-      yield queue.cueSends(ref);
-      yield ref.loopScript("cycle", (ref) sync* {
-        yield* ref.waitUntil(() => queue.isEmpty(ref));
-        if (ref.read(queue.traffic) != _loop) return;
-        yield* ref.beat(
-          "narrow",
-          1.seconds,
-          Choreographer.wait,
-          sounds: const [Sounds.closeDownload],
+      yield queue.cueSends(ref, after: Duration.zero, sound: Sounds.blip.on);
+      // The tap closes from however wide it got, so each step its rate
+      // comes down sounds by itself, once the last packet is out of the way.
+      // The clock takes the tap down at once and has a sound of its own.
+      int width() =>
+          ((ref.read(reconfigTap.rate) - _narrow) /
+                  (_wide - _narrow) *
+                  NotedSound.full)
+              .ceil();
+      var wide = width();
+      yield ref.loopScript("narrowing", (ref) sync* {
+        yield* ref.waitUntil(() => width() != wide);
+        final from = wide;
+        wide = width();
+        if (from - wide != 1 || !queue.isClear(ref)) return;
+        yield ref(
+          Beat(
+            "notch",
+            100.ms,
+            Choreographer.wait,
+            sounds: [Sounds.narrow.on(wide)],
+          ),
         );
-        yield* ref.waitUntil(
-          () => ref.read(queue.stage.queue).packets.isNotEmpty,
-        );
-      }, times: 2);
+      });
       yield* ref.beat(
         "show_cycle",
         3900.ms,
@@ -235,8 +245,8 @@ class TcpSlide extends Slide {
           tcpGrown(time * (12 / 39)),
           tcpLoopIn(time * (24 / 39)).delayed(time * (15 / 39)),
         ].all(),
-        marks: {"rises": .14, "arrows": 2940 / 3900},
-        sounds: [Sounds.whoosh.at("rises"), Sounds.draw.at("arrows")],
+        marks: {"arrows": 2940 / 3900},
+        sounds: [Sounds.draw.at("arrows")],
       );
     });
 

@@ -17,12 +17,22 @@ abstract final class Sounds {
   /// how full its queue was, so a queue that empties sinks.
   static const send = NotedSound("send");
 
+  /// A [send] of only a few tones, for a queue that empties so fast that the
+  /// packets together make the dial up.
+  static const blip = NotedSound("blip");
+
   /// A packet is thrown off the front of its queue and falls away from the
   /// note of how full the queue was.
   static const drop = NotedSound("fall");
 
   /// A [drop] short enough for a queue that throws out many in a second.
   static const spill = NotedSound("spill");
+
+  /// A packet is knocked off the front of a queue that stays full.
+  static const eject = _Soft("eject");
+
+  /// A long queue sinks a step.
+  static const sink = NotedSound("sink");
 
   /// A point lands on a chart, higher the higher it lands.
   static const plot = NotedSound("plot");
@@ -54,6 +64,9 @@ abstract final class Sounds {
   static const openUpload = _Soft("open_upload");
   static const closeDownload = _Soft("close_download");
   static const closeUpload = _Soft("close_upload");
+
+  /// A tap that closes from any width comes down a step.
+  static const narrow = NotedSound("notch");
 
   /// The clock snaps the tap back to narrow.
   static const snap = _Soft("snap");
@@ -95,7 +108,7 @@ abstract final class Sounds {
   static const swish = SoundKind("swish", importance: SoundImportance.low);
 
   /// Something small lands in its place: a label, a marker, a question.
-  static const pop = SoundKind("pop");
+  static const pop = SoundKind("pop", importance: SoundImportance.low);
 
   /// A radio link lights up between a dish and a satellite.
   static const connect = SoundKind("connect");
@@ -104,7 +117,7 @@ abstract final class Sounds {
   static const click = SoundKind("click", importance: SoundImportance.low);
 
   /// A time is stamped on a packet.
-  static const stamp = SoundKind("stamp");
+  static const stamp = SoundKind("stamp", importance: SoundImportance.low);
 
   /// A clock's hand passes a mark.
   static const tick = SoundKind("tick", importance: SoundImportance.low);
@@ -146,7 +159,7 @@ abstract final class Sounds {
   static const glitch = SoundKind("glitch");
 
   /// A question gets its answer and is ticked off.
-  static const check = SoundKind("check");
+  static const check = SoundKind("check", importance: SoundImportance.low);
 
   /// Everything lights up at once: both queues, every link on the planet.
   static const pulse = SoundKind("pulse");

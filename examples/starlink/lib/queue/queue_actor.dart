@@ -694,20 +694,48 @@ class QueueActor extends PlacedActor<RailPlace> {
     sound: Sounds.join.on,
   );
 
+  /// Cues the steps a long queue grows by until it holds [full] packets, for
+  /// one that fills too fast to count: a beat `growth/step` as it reaches
+  /// each next note ([noteOf]).
+  LoopPerformerFactory cueSteps(AnimationRef ref, {required int full}) {
+    int note() => noteOf(ref.read(stage.queue).packets.length, full: full);
+    var reached = note();
+    return ref.loopScript("growth", (ref) sync* {
+      yield* ref.waitUntil(() => note() > reached);
+      reached = note();
+      yield ref(
+        Beat(
+          "step",
+          100.ms,
+          Choreographer.wait,
+          sounds: [Sounds.join.on(reached)],
+        ),
+      );
+    }, times: NotedSound.full - reached);
+  }
+
   /// Cues every packet that leaves through the tap from now on, as
   /// [cueJoins] cues the ones that land: a beat `transmissions/send` as its
-  /// first dot leaves, on the note of how full the queue was.
+  /// dots fly out, on the note of how full the queue was. It sounds [after]
+  /// its first dot leaves, clear of the packet that lands at the back at the
+  /// same time; a queue whose dots are gone sooner than that takes zero.
+  /// [sound] is what a packet that leaves sounds like.
   LoopPerformerFactory cueSends(
     AnimationRef ref, {
     int Function(int flow)? note,
     int? times,
     int stride = 1,
+    Duration after = const Duration(milliseconds: 120),
+    SoundKind Function(int note)? sound,
   }) => _cue(
     ref,
     "transmissions",
     "send",
     times: times,
     stride: stride,
+    after: after,
+    // The packets behind it on the rail tell how full the queue was: the
+    // next one may be out of the queue already, on its way to the tap.
     events: (ref) => [
       for (final link in stage.transmissions)
         if (ref.read(link.packet) case final packet
@@ -715,23 +743,34 @@ class QueueActor extends PlacedActor<RailPlace> {
           (
             packet,
             note?.call(ref.read(link.flow)) ??
-                noteOf(ref.read(stage.queue).packets.length + 1),
+                noteOf(
+                  {
+                    packet,
+                    for (final waiting in ref.read(stage.queue).packets)
+                      waiting.id,
+                    for (final tile in stage.sprites)
+                      if (ref.read(tile.grey) == 0) ref.read(tile.packet),
+                  }.where((other) => other >= packet).length,
+                ),
           ),
     ],
-    sound: Sounds.send.on,
+    sound: sound ?? Sounds.send.on,
   );
 
   /// Cues every packet the queue drops from now on, as [cueJoins] cues the
   /// ones that land: a beat `drops/fall` as the packet starts to fall, on
   /// the note of how full the queue was, or as it hits the back of a full
   /// queue when that turns it away. [full] is where a long queue counts as
-  /// full ([noteOf]), [sound] what a drop sounds like.
+  /// full ([noteOf]), [sound] what a drop sounds like. With [byStep] only
+  /// the first drop on each note sounds, so a long queue that shrinks steps
+  /// down instead of counting its packets.
   LoopPerformerFactory cueDrops(
     AnimationRef ref, {
     int Function(int flow)? note,
     int? full,
     int? times,
     int stride = 1,
+    bool byStep = false,
     SoundKind Function(int note)? sound,
   }) => _cue(
     ref,
@@ -743,11 +782,10 @@ class QueueActor extends PlacedActor<RailPlace> {
       for (final tile in stage.sprites)
         if (ref.read(tile.packet) case final packet
             when packet != 0 && ref.read(tile.grey) > 0)
-          (
-            packet,
-            note?.call(ref.read(tile.flow)) ??
-                noteOf(ref.read(stage.queue).packets.length + 1, full: full),
-          ),
+          if (note?.call(ref.read(tile.flow)) ??
+                  noteOf(ref.read(stage.queue).packets.length + 1, full: full)
+              case final note)
+            (byStep ? note : packet, note),
     ],
     sound: sound ?? Sounds.drop.on,
   );
