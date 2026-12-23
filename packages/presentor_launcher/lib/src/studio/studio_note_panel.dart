@@ -424,20 +424,22 @@ class _NotePanel extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          for (final sound in offered)
+          if (offered.isNotEmpty) ...[
+            for (final sound in offered)
+              _NoteChoice(
+                key: ValueKey("note_choice:${sound.name}"),
+                label: audioTitle(sound.name),
+                chosen: chosen == sound,
+                onTap: () => unawaited(studio.chooseForNote(note.id, sound)),
+              ),
             _NoteChoice(
-              key: ValueKey("note_choice:${sound.name}"),
-              label: audioTitle(sound.name),
-              chosen: chosen == sound,
-              onTap: () => unawaited(studio.chooseForNote(note.id, sound)),
+              key: const ValueKey("note_before"),
+              label: studio.beforeNote(note),
+              chosen: chosen == null,
+              onTap: () => unawaited(studio.chooseForNote(note.id, null)),
             ),
-          _NoteChoice(
-            key: const ValueKey("note_before"),
-            label: studio.beforeNote(note),
-            chosen: chosen == null,
-            onTap: () => unawaited(studio.chooseForNote(note.id, null)),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(

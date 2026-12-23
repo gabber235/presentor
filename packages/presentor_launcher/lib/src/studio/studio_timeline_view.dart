@@ -526,10 +526,11 @@ class _TimelineViewState extends State<StudioTimelineView>
       true when at > limit => limit,
       false when at < limit => limit,
       _ => at,
-    });
+    }, glances: true);
   }
 
   void _rangeEnd() {
+    _studio.endGlance();
     if (_rangeMoved) _studio.turnToRange();
     _adjustStart = null;
     _grabOffset = 0;

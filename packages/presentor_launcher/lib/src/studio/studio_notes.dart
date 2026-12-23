@@ -90,8 +90,8 @@ extension StudioNoting on StudioController {
 
   /// What a note left now is about. The selected sound comes first, but not
   /// when it is silent now while the talk plays: the presenter has moved on
-  /// from it then. The marked range counts while the playhead is in it and
-  /// the sound, if any, plays in it.
+  /// from it then. The marked range counts while the playhead is in it, or
+  /// has not moved since it was marked, and the sound, if any, plays in it.
   NoteSpot get noteSpot {
     final at = _playhead;
     final chosen = placement;
@@ -105,8 +105,7 @@ extension StudioNoting on StudioController {
     final marked = waveform == null ? _range : null;
     final range =
         marked != null &&
-            at >= marked.start &&
-            at <= marked.end &&
+            (_rangeIsNew || (at >= marked.start && at <= marked.end)) &&
             (sound == null || marked.holds(sound))
         ? marked
         : null;
