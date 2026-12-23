@@ -225,7 +225,7 @@ class _Transport extends StatelessWidget {
                         if (studio.waveform == null)
                           action(
                             range == null
-                                ? "Shift drag on the ruler to select a loop"
+                                ? "Right drag on the timeline to select a part"
                                 : "Loop range",
                             Icons.repeat_rounded,
                             range == null ? null : studio.toggleLoop,

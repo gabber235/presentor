@@ -427,8 +427,8 @@ class StudioStore {
   /// such as one whose sound is gone, is left out and reported ([broken]).
   List<StudioClip> get clips => _state.layer.clips;
 
-  /// The sounds in the file as last read that no clip plays, which stay
-  /// until a change removes them ([RowEdit.sound]).
+  /// The sounds in the file as last read that no clip plays and no note
+  /// names ([StudioNote.keeps]), which stay until a change removes them ([RowEdit.sound]).
   List<StudioSound> get unplayed => _state.unplayed;
 
   /// The change that removes every sound no clip plays, as the file was
@@ -688,7 +688,11 @@ class StudioStore {
         }
         copied.clear();
         final held = _readFrom(db);
-        final made = change((layer: held.layer, sounds: held.sounds));
+        final made = change((
+          layer: held.layer,
+          sounds: held.sounds,
+          rows: held.rows,
+        ));
         applied = _applyIn(db, made);
         _copyAudio(made, folder, copied);
       });
@@ -949,6 +953,7 @@ class _Read {
     final played = {
       for (final row in rows.rowsOf(StudioTable.clips))
         row[ClipField.sound.columnName],
+      for (final note in rows.notes) ...note.keeps,
     };
     return [
       for (final sound in sounds.values)
@@ -1040,5 +1045,10 @@ class _Batch {
 typedef _Applied = ({StudioChange undo, StudioChange skipped, int count});
 
 /// What a studio file holds as a change is worked out inside its write
-/// ([StudioStore.update]): its [layer] and every sound it holds, by hash.
-typedef StudioHeld = ({StudioLayer layer, Map<String, StudioSound> sounds});
+/// ([StudioStore.update]): its [layer], every sound it holds, by hash,
+/// and all of its [rows], such as its notes ([StudioRowNotes]).
+typedef StudioHeld = ({
+  StudioLayer layer,
+  Map<String, StudioSound> sounds,
+  StudioRows rows,
+});

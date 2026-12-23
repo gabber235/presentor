@@ -93,10 +93,13 @@ void main() {
 
     StudioStore.create(path).close();
 
-    expect(_tables(path).difference(before), {
-      StudioTable.sounds.name,
-      StudioTable.clips.name,
-    }, reason: "schema 3 should add the sounds and clips tables");
+    expect(
+      _tables(path).difference(before),
+      {StudioTable.sounds.name, StudioTable.clips.name, StudioTable.notes.name},
+      reason:
+          "schema 3 should add the sounds and clips tables, and every "
+          "file gets the notes table",
+    );
     final (settings, conflicts) = StudioStore.read(
       path,
       (store) => (store.settings, store.conflicts),
@@ -234,6 +237,38 @@ void main() {
       unorderedEquals([_intro, _tickSound]),
       reason: "a sound should stay when its last clip goes: sounds only grow",
     );
+  });
+
+  test("a prune keeps the sound a note could bring back", () {
+    final store = filled()
+      ..apply(
+        StudioChange([
+          RowEdit(
+            StudioTable.notes,
+            ["1"],
+            StudioNote(
+              id: "1",
+              key: "Launch/intro",
+              sounds: [_intro.hash],
+            ).toRow(),
+          ),
+          RowEdit.clip("Launch/intro", null),
+        ]),
+      );
+
+    expect(
+      store.unplayed,
+      isEmpty,
+      reason: "the presenter may still choose the sound of the note",
+    );
+    store.apply(
+      StudioChange([
+        RowEdit(StudioTable.notes, ["1"], null),
+      ]),
+    );
+    expect(store.unplayed, [
+      _intro,
+    ], reason: "once the note is done nothing holds on to the sound");
   });
 
   test("sounds only grow, and a prune removes those no clip plays", () {

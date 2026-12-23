@@ -3,6 +3,7 @@ import "package:meta/meta.dart";
 import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_note.dart";
 import "package:presentor_timing/src/studio_setting.dart";
 import "package:presentor_timing/src/studio_table.dart";
 
@@ -109,20 +110,24 @@ class StudioRows {
           why: null,
         );
       }
+      if (table.name == StudioTable.notes.name) {
+        return (row: StudioNote.ofRow(row).toRow(), why: null);
+      }
       return (row: table.rowOf(table.valuesOf(row)), why: null);
     } on FormatException catch (error) {
       return (row: null, why: error.message);
     }
   }
 
-  /// Every row of the settings, the sounds and the clips that does not
-  /// read, in that order, with why ([unreadable]).
+  /// Every row of the settings, the sounds, the clips and the notes that
+  /// does not read, in that order, with why ([unreadable]).
   late final List<({StudioTable table, Map<String, Object?> row, String why})>
   unread = [
     for (final table in <StudioTable>[
       StudioTable.settings,
       StudioTable.sounds,
       StudioTable.clips,
+      StudioTable.notes,
     ])
       for (final row in rowsOf(table))
         if (unreadable(table, row) case final why?)

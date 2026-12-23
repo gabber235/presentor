@@ -1,0 +1,383 @@
+part of "studio_controller.dart";
+
+/// A [note] on the timeline: from [start] to [end], the same for one moment,
+/// with the [sound] it is about where that plays.
+typedef PlacedNote = ({
+  StudioNote note,
+  Duration start,
+  Duration end,
+  PlacedClip? sound,
+});
+
+/// What a note left now is about: the [sound], the [range] or both, or else
+/// just the moment [at].
+typedef NoteSpot = ({
+  Duration at,
+  ({Duration start, Duration end})? range,
+  PlacedClip? sound,
+});
+
+/// The colours of a note, by whose turn it is.
+extension NoteLook on NoteState {
+  /// A note that waits for an answer.
+  static const open = Color(0xFFFFB454);
+
+  /// A note whose answer the presenter hears.
+  static const check = Color(0xFF7FD4FF);
+
+  /// The colour of this state.
+  Color get look => switch (this) {
+    NoteState.open => open,
+    NoteState.check => check,
+  };
+}
+
+/// The notes the presenter leaves on the timeline, for whoever works on the
+/// video to answer ([StudioNote]).
+extension StudioNoting on StudioController {
+  /// Every note, in the order the talk plays them.
+  List<PlacedNote> get notes {
+    if (identical(_notesRows, _shown) && identical(_notesTimeline, _timeline)) {
+      return _notes;
+    }
+    _notesRows = _shown;
+    _notesTimeline = _timeline;
+    final starts = {
+      for (final stage in timeline.stages) ...{
+        stage.key: stage.start,
+        for (final beat in stage.beats) ...{
+          beat.key: beat.start,
+          ScriptKey.end(beat.key): beat.end,
+          for (final mark in beat.marks) mark.key: beat.start + mark.at,
+        },
+      },
+    };
+    return _notes = [for (final note in _shown.notes) _placeNote(note, starts)]
+      ..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  PlacedNote _placeNote(StudioNote note, Map<String, Duration> starts) {
+    final about = timeline.clips.where(note.isAbout);
+    final sound =
+        about.where((p) => p.key == note.key).firstOrNull ?? about.firstOrNull;
+    final length = note.length;
+    if (sound != null && length == null) {
+      return (note: note, start: sound.start, end: sound.end, sound: sound);
+    }
+    final start = _bounded(note.startIn(starts));
+    return (
+      note: note,
+      start: start,
+      end: start + (length ?? Duration.zero),
+      sound: sound,
+    );
+  }
+
+  /// The selected note, or null.
+  PlacedNote? get selectedNote => switch (_selected) {
+    SelectedNote(:final id) => _noteOf(id),
+    _ => null,
+  };
+
+  PlacedNote? _noteOf(String id) =>
+      notes.where((placed) => placed.note.id == id).firstOrNull;
+
+  /// The notes an answer waits in for the presenter to hear.
+  List<PlacedNote> get notesToCheck => [
+    for (final placed in notes)
+      if (placed.note.state == NoteState.check) placed,
+  ];
+
+  /// What a note left now is about. The selected sound comes first, but not
+  /// when it is silent now while the talk plays: the presenter has moved on
+  /// from it then. The marked range counts while the playhead is in it and
+  /// the sound, if any, plays in it.
+  NoteSpot get noteSpot {
+    final at = _playhead;
+    final chosen = placement;
+    final sound =
+        chosen != null &&
+            (!_playing ||
+                waveform != null ||
+                (at >= chosen.start && at < chosen.end))
+        ? chosen
+        : null;
+    final marked = waveform == null ? _range : null;
+    final range =
+        marked != null &&
+            at >= marked.start &&
+            at <= marked.end &&
+            (sound == null || marked.holds(sound))
+        ? marked
+        : null;
+    return (at: at, range: range, sound: sound);
+  }
+
+  /// The selected note where the presenter is with it: it plays, or the
+  /// talk stands still on it. What is written then goes on in it.
+  PlacedNote? get noteToWriteOn {
+    final placed = selectedNote;
+    if (placed == null || trying) return placed;
+    final on = _playhead >= placed.start && _playhead <= placed.end;
+    return on && !_playing ? placed : null;
+  }
+
+  /// The note on the sound of [spot] a new remark on it belongs to, or null.
+  StudioNote? noteOn(NoteSpot spot) {
+    final sound = spot.sound;
+    if (sound == null || spot.range != null) return null;
+    return _shown.notes
+        .where((note) => note.length == null && note.isAbout(sound))
+        .firstOrNull;
+  }
+
+  /// Leaves a note on [spot] that says [text], which may be empty for a
+  /// sound to just replace. A second remark on a sound goes on in its note
+  /// ([noteOn]): it takes the place of the words of one that waits, and
+  /// sends an answered one back.
+  void leaveNote(NoteSpot spot, String text) {
+    if (_closed) return;
+    if (noteOn(spot) case final note?) {
+      if (note.state == NoteState.check) return sendBack(note.id, text);
+      return setNoteText(note.id, text);
+    }
+    final sound = spot.sound;
+    final start = spot.range?.start ?? sound?.start ?? spot.at;
+    final (:key, :at) = _anchorOf(start);
+    final note = StudioNote(
+      id: _shown.nextNoteId,
+      key: key,
+      offset: StudioController._rounded(start - at),
+      length: switch (spot.range) {
+        final range? => StudioController._rounded(range.end - range.start),
+        null => null,
+      },
+      clip: sound == null ? null : _rowIdOf(sound),
+      text: text,
+    );
+    _writeNote(note);
+    _say("Note ${note.id} saved");
+  }
+
+  /// The id of the row that changes [placed]: for a pick no row changes yet,
+  /// its key in every round.
+  String _rowIdOf(PlacedClip placed) =>
+      placed.clip.track != ClipTrack.pick ||
+          _shown.holds(StudioTable.clips, [placed.clip.id])
+      ? placed.clip.id
+      : ScriptKey.withoutRounds(placed.key);
+
+  /// The beat that started last of those that play at [time], or else its
+  /// stage, and when that starts.
+  ({String key, Duration at}) _anchorOf(Duration time) {
+    final stage = timeline.at(_bounded(time))?.stage;
+    if (stage == null || stage.key.isEmpty) {
+      return (key: StudioClip.fixed, at: Duration.zero);
+    }
+    final beat = stage.beats
+        .where((beat) => beat.start <= time && beat.end >= time)
+        .fold<TimelineBeat?>(
+          null,
+          (last, beat) =>
+              last == null || beat.start >= last.start ? beat : last,
+        );
+    return beat == null
+        ? (key: stage.key, at: stage.start)
+        : (key: beat.key, at: beat.start);
+  }
+
+  void _writeNote(StudioNote note) => unawaited(
+    _edit(
+      StudioChange([
+        RowEdit(StudioTable.notes, [note.id], note.toRow()),
+      ]),
+    ),
+  );
+
+  /// Has the note [id] say [text].
+  void setNoteText(String id, String text) {
+    final note = _shown.note(id);
+    final next = note?.copyWith(text: () => text);
+    if (next == null || next == note) return;
+    _writeNote(next);
+  }
+
+  /// Takes the note [id] away once it is done, keeping what plays there now,
+  /// and goes on to the next one to check.
+  void finishNote(String id) {
+    final note = _noteOf(id)?.note;
+    if (note == null) return;
+    final next = _nextToCheck(id);
+    unawaited(
+      _edit(
+        StudioChange([
+          RowEdit(StudioTable.notes, [id], null),
+        ]),
+      ),
+    );
+    if (note.state == NoteState.check) return _goOn(next);
+    if (_selected == SelectedNote(id)) select(null);
+  }
+
+  /// Asks for another answer to the note [id], adding [comment] to what it
+  /// says. The sounds offered before stay in it, so nobody offers them twice.
+  void sendBack(String id, String comment) {
+    final note = _noteOf(id)?.note;
+    if (note == null) return;
+    final next = _nextToCheck(id);
+    _writeNote(
+      note.copyWith(
+        state: NoteState.open,
+        text: () => [
+          ?note.text,
+          if (comment.trim().isNotEmpty) comment.trim(),
+        ].join("\n"),
+      ),
+    );
+    _goOn(next);
+  }
+
+  String? _nextToCheck(String id) {
+    final waiting = notesToCheck;
+    final at = waiting.indexWhere((placed) => placed.note.id == id);
+    final others = [...waiting.skip(at + 1), ...waiting.take(max(0, at))];
+    return others.firstOrNull?.note.id;
+  }
+
+  void _goOn(String? next) {
+    if (next != null) return playNote(next);
+    if (trying) endTry();
+    select(null);
+    _say("Every answer is checked");
+    _notify();
+  }
+
+  /// The library's sounds offered for [note], the best first.
+  List<StudioSound> offeredFor(StudioNote note) => [
+    for (final hash in note.sounds) ?_layer.library.sounds[hash],
+  ];
+
+  /// The offered sound that plays for [placed] now, or null when what was
+  /// there before the answer does.
+  StudioSound? chosenFor(PlacedNote placed) {
+    final hash = placed.sound?.sound.hash;
+    if (hash == null || !placed.note.sounds.contains(hash)) return null;
+    return _layer.library.sounds[hash];
+  }
+
+  /// What was there before [note] was answered, in words.
+  String beforeNote(StudioNote note) {
+    final hash = note.rowBefore?[ClipField.sound.columnName];
+    final sound = _shown.sounds[hash] ?? _layer.library.sounds[hash];
+    if (sound != null) return "Before: ${sound.name}";
+    return note.onPick ? "Before: the automatic one" : "No sound";
+  }
+
+  /// [placed] in one line: what it says, or else what it is about.
+  String noteLine(PlacedNote placed) =>
+      placed.note.text?.split("\n").last ??
+      switch (placed.sound) {
+        final sound? => "Replace ${sound.sound.name}",
+        null => placed.note.clip == null ? "Missing sound" : "Replace it",
+      };
+
+  /// Puts [sound], one of those offered for the note [id], in place, or what
+  /// was there before where it is null, and plays it with the slide.
+  Future<void> chooseForNote(String id, StudioSound? sound) async {
+    final placed = _noteOf(id);
+    if (placed == null) return;
+    if (chosenFor(placed) == sound) return playNote(id);
+    final StudioChange change;
+    try {
+      change = _shown.choosing(
+        placed.note,
+        sound,
+        library: _layer.library,
+        audio: (sound) => "${session.file.folders.library}/${sound.file}",
+      );
+    } on FormatException catch (error) {
+      _error = error.message;
+      _notify();
+      return;
+    }
+    if (change.isEmpty) return;
+    final written = await _edit(change);
+    if (written == null || _closed || _selected != SelectedNote(id)) return;
+    playNote(id);
+  }
+
+  /// The most of a long sound, such as music, a note plays.
+  static final _heardLength = 6.seconds;
+
+  /// How much plays after a note on one moment.
+  static final _momentLength = 1.seconds;
+
+  /// Selects the note [id] and plays the talk around it, from a second
+  /// before to a second after. The playhead stays on the note.
+  void playNote(String id) {
+    if (recording) return;
+    final placed = _noteOf(id);
+    if (placed == null) return;
+    goToNote(id);
+    final length = placed.note.length ?? placed.end - placed.start;
+    final heard = placed.note.length == null && length > _heardLength
+        ? _heardLength
+        : length;
+    final played = heard < _momentLength ? _momentLength : heard;
+    final (:from, :lead, :tail) = _beginTry(played, at: placed.start);
+    unawaited(
+      _sound(_monitored.mixFrom(from, until: from + lead + played + tail)),
+    );
+    _notify();
+  }
+
+  /// Selects the note [id] and moves the playhead to it.
+  void goToNote(String id) {
+    final placed = _noteOf(id);
+    if (placed == null) return;
+    if (trying) endTry();
+    if (_playing) togglePlay();
+    closeWaveform();
+    select(SelectedNote(id));
+    seek(placed.start, sound: false);
+  }
+
+  /// Plays the note after the selected one or the playhead, or the one
+  /// before with [forward] off, going round at the end: of those to check
+  /// while there are any, and of all of them otherwise.
+  void stepNote({bool forward = true}) {
+    final waiting = notesToCheck;
+    final among = waiting.isEmpty ? notes : waiting;
+    if (among.isEmpty) return;
+    final chosen = selectedNote;
+    final at = chosen == null
+        ? -1
+        : among.indexWhere((placed) => placed.note.id == chosen.note.id);
+    final from = chosen?.start ?? _playhead;
+    final next = at >= 0
+        ? among[(at + (forward ? 1 : -1)) % among.length]
+        : forward
+        ? among.where((p) => p.start >= from).firstOrNull ?? among.first
+        : among.where((p) => p.start < from).lastOrNull ?? among.last;
+    playNote(next.note.id);
+  }
+
+  /// Says which notes became ready to check since [before], if any did.
+  bool _sayAnswered(StudioRows before) {
+    final waited = {
+      for (final note in before.notes)
+        if (note.state == NoteState.check) note.id,
+    };
+    final ready = [
+      for (final note in _file.notes)
+        if (note.state == NoteState.check && !waited.contains(note.id)) note.id,
+    ];
+    if (ready.isEmpty) return false;
+    _say(
+      ready.length == 1
+          ? "Note ${ready.single} has an answer to check"
+          : "${ready.length} notes have an answer to check",
+    );
+    return true;
+  }
+}

@@ -22,6 +22,7 @@ import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
 part "studio_inspector.dart";
+part "studio_note_panel.dart";
 
 /// The launcher's studio for one talk: a top bar with the talk's name
 /// and what another process changed last, the slide at the playhead
@@ -35,6 +36,8 @@ part "studio_inspector.dart";
 /// | Space | Play from the playhead, or stop |
 /// | Comma, Period | Nudge the selected end or clip by 10 ms |
 /// | Z, Shift Z | Undo, redo |
+/// | M | Leave a note on the selected sound, the marked range or the playhead |
+/// | Shift M | Play the next note, or the next answer to check |
 /// | R | Record a voice take on the selected stage, or stop |
 class StudioScreen extends StatefulWidget {
   /// Creates the studio of [controller]; [onClose] leaves it.
@@ -104,7 +107,20 @@ class _StudioScreenState extends State<StudioScreen>
       unawaited(_ticker.start());
     }
     if (!ticking && _ticker.isActive) _ticker.stop();
-    setState(() {});
+    setState(_showNote);
+  }
+
+  StudioItem? _lastSelected;
+
+  /// Opens the inspector for a note that was just selected, since only the
+  /// inspector shows its answers.
+  void _showNote() {
+    final selected = _studio.selected;
+    if (selected == _lastSelected) return;
+    _lastSelected = selected;
+    if (selected is! SelectedNote || _inspectorVisible) return;
+    _showInspector = true;
+    if (MediaQuery.sizeOf(context).width < 900) _browser = false;
   }
 
   void _tick(Duration elapsed) {
@@ -175,6 +191,11 @@ class _StudioScreenState extends State<StudioScreen>
     await _studio.startRecording(stage.key);
   }
 
+  Future<void> _note() async {
+    await _writeNote(context, _studio);
+    if (mounted) _focus.requestFocus();
+  }
+
   Future<bool> _confirmReplace(String key, StudioClip voice) async {
     final replace = await showDialog<bool>(
       context: context,
@@ -240,6 +261,10 @@ class _StudioScreenState extends State<StudioScreen>
         } else {
           _studio.removePlacement();
         }
+      case LogicalKeyboardKey.keyM when shift && event is KeyDownEvent:
+        _studio.stepNote();
+      case LogicalKeyboardKey.keyM when event is KeyDownEvent:
+        unawaited(_note());
       case LogicalKeyboardKey.keyN when event is KeyDownEvent:
         _studio.toggleSnap();
       case LogicalKeyboardKey.keyS when event is KeyDownEvent:
@@ -919,6 +944,19 @@ class _KeyHints extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             const ChromeKeyHint(keys: ["Space"], label: "play / stop"),
+            ChromeKeyHint(
+              keys: const ["M"],
+              label: studio.placement == null || studio.playing
+                  ? "note"
+                  : "note on this sound",
+            ),
+            if (studio.notes.isNotEmpty)
+              ChromeKeyHint(
+                keys: const ["Shift", "M"],
+                label: studio.notesToCheck.isEmpty
+                    ? "next note"
+                    : "next answer",
+              ),
             if (studio.placement case final p?) ...[
               if (studio.waveform == null && !p.clip.track.onePerKey)
                 const ChromeKeyHint(

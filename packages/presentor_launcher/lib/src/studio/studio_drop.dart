@@ -14,6 +14,7 @@ extension on _Track {
     _Track.voice => const Color(0xFF75DFCA),
     _Track.sounds => const Color(0xFFF5BE83),
     _Track.music => const Color(0xFF98B8FF),
+    _Track.notes => NoteLook.open,
     _ => ChromeColors.muted,
   };
 
