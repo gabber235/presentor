@@ -782,7 +782,8 @@ class StudioController extends ChangeNotifier {
 
   /// Has [p] play its sound [from] one moment of it [to] another and nothing
   /// else of it, so its beat no longer cuts it, though a stretch still fits
-  /// it. It holds on to the sound the part was chosen in.
+  /// it, and a speed of its own ([speedEdit]) stays. It holds on to the sound
+  /// the part was chosen in.
   RowEdit _partEdit(PlacedClip p, Duration from, Duration to) {
     final clip = _held(p).copyWith(cutIn: () => from, cutOut: () => to);
     final fields = {
@@ -790,7 +791,13 @@ class StudioController extends ChangeNotifier {
       ClipField.cutOut,
       if (p.kind != null) ClipField.sound,
     };
-    if (p.fit == ClipFit.stretch) return _fieldsEdit(clip, fields);
+    if (p.fit == ClipFit.stretch) {
+      if (clip.length == null) return _fieldsEdit(clip, fields);
+      return _fieldsEdit(
+        clip.copyWith(length: () => _lasting(to - from, p.speed)),
+        {...fields, ClipField.length},
+      );
+    }
     return _fieldsEdit(
       clip.copyWith(
         fit: () => null,
@@ -798,6 +805,63 @@ class StudioController extends ChangeNotifier {
       ),
       {...fields, ClipField.fit, if (p.isCut) ClipField.fadeOut},
     );
+  }
+
+  static Duration _lasting(Duration source, double speed) {
+    final length = _rounded(source * (1 / speed));
+    return length < 1.ms ? 1.ms : length;
+  }
+
+  /// The edit that plays the part of its sound [p] plays now at [speed] times
+  /// as recorded, at its own pitch and still on its moment, or null when it
+  /// plays at that speed already. The speed is held to
+  /// [PlacedClip.stretches]; at 1 the sound plays as recorded.
+  ///
+  /// A sound its beat cuts off keeps the part that is heard, so it ends
+  /// sooner or later than the beat, and the short fade it had there is played
+  /// at that speed too.
+  RowEdit? speedEdit(PlacedClip p, double speed) {
+    final (:slowest, :fastest) = PlacedClip.stretches;
+    final to = speed.clamp(slowest, fastest);
+    if ((to - p.stretch).abs() < .0005) return null;
+    final (:start, :end) = p.part;
+    final held = _held(p);
+    final part = p.isCut
+        ? held.copyWith(
+            cutIn: () => start,
+            cutOut: () => _rounded(end),
+            fadeOut: p.clip.fadeOut == Duration.zero
+                ? _lasting(p.fadeOut, to / p.stretch)
+                : null,
+          )
+        : held;
+    final window = part.toIn(p.sound) - part.fromIn(p.sound);
+    final recorded = to == 1;
+    final wouldBeCut =
+        p.kind?.ending == SoundEnding.beat && part.cutOut == null;
+    final clip = part.copyWith(
+      fit: () => !recorded
+          ? ClipFit.stretch
+          : wouldBeCut
+          ? ClipFit.whole
+          : null,
+      length: () =>
+          recorded ? null : _lasting(window, to * p.speed / p.stretch),
+    );
+    final led = _led(p, clip);
+    return _fieldsEdit(clip.copyWith(offset: clip.offset + led), {
+      ClipField.fit,
+      ClipField.length,
+      if (p.kind != null) ClipField.sound,
+      if (p.isCut) ...{ClipField.cutIn, ClipField.cutOut, ClipField.fadeOut},
+      if (led != Duration.zero) ClipField.offset,
+    });
+  }
+
+  /// Plays [p] at [speed] times as recorded ([speedEdit]).
+  void setSpeed(PlacedClip p, double speed) {
+    preview(speedEdit(p, speed));
+    commitPreview();
   }
 
   /// Moves the side of the part [p] plays at [edge] to [to] in its sound.

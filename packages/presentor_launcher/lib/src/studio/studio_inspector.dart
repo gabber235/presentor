@@ -375,6 +375,12 @@ class _Inspector extends StatelessWidget {
           _Music(studio: studio, placed: placed),
         if (!placed.loops) _Length(studio: studio, placed: placed),
       ],
+      if (placed != null && clip.track.levelled)
+        _Speed(
+          key: ValueKey("speed:${clip.id}"),
+          studio: studio,
+          placed: placed,
+        ),
       const SizedBox(height: 4),
       if (studio.waveform != null)
         Row(
@@ -606,6 +612,17 @@ class _ClipStrip extends StatelessWidget {
                   onSet: (gain) => studio.setClip(clip.copyWith(gain: gain)),
                 ),
               ),
+              if (clip.track.levelled) ...[
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 260,
+                  child: _Speed(
+                    key: ValueKey("speed:${clip.id}"),
+                    studio: studio,
+                    placed: placed,
+                  ),
+                ),
+              ],
               if (placed.kind == null)
                 SizedBox(
                   width: 230,
@@ -938,14 +955,6 @@ class _GainState extends State<_Gain> {
   static const _most = 6.0;
 
   double? _drag;
-  bool _typing = false;
-  String? _invalidGain;
-  final _gainFocus = FocusNode();
-  @override
-  void dispose() {
-    _gainFocus.dispose();
-    super.dispose();
-  }
 
   double get _level => widget.level ?? 0;
 
@@ -973,124 +982,34 @@ class _GainState extends State<_Gain> {
     return change.abs() < .6 ? 0 : (change * 10).roundToDouble() / 10;
   }
 
-  void _finish() {
-    setState(() {
-      _typing = false;
-      _invalidGain = null;
-    });
-    Focus.maybeOf(context, createDependency: false)?.requestFocus();
-  }
-
   @override
   Widget build(BuildContext context) {
     final change = _drag ?? widget.value;
     final volume = _level + change;
-    final row = Row(
-      children: [
-        SizedBox(
-          width: 59,
-          child: Text("Volume", style: 12.0.chrome(color: ChromeColors.muted)),
-        ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              trackShape: _MarkedTrack(
-                ((_level - _least) / (_most - _least)).clamp(0.0, 1.0),
-              ),
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-            ),
-            child: Slider(
-              key: const ValueKey("inspector_gain"),
-              padding: const EdgeInsets.only(left: 7, right: 12),
-              value: volume.clamp(_least, _most),
-              min: _least,
-              max: _most,
-              semanticFormatterCallback: _decibels,
-              activeColor: const Color(0xFFC4B8FF),
-              inactiveColor: ChromeColors.line,
-              onChanged: (value) => setState(() => _drag = _changeTo(value)),
-              onChangeEnd: (value) {
-                setState(() => _drag = null);
-                widget.onSet(_changeTo(value));
-              },
-            ),
-          ),
-        ),
-        if (_typing)
-          SizedBox(
-            width: 80,
-            child: CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.escape): _finish,
-              },
-              child: TextFormField(
-                autofocus: true,
-                focusNode: _gainFocus,
-                initialValue: volume.toStringAsFixed(1),
-                style: 13.0.chrome(),
-                decoration: InputDecoration(
-                  isDense: true,
-                  errorText: _invalidGain,
-                  errorStyle: 11.0.chrome(color: const Color(0xFFFFBF78)),
-                  suffixText: " dB",
-                  suffixStyle: 12.0.chrome(color: ChromeColors.muted),
-                ),
-                onTapOutside: (_) => _finish(),
-                onFieldSubmitted: (text) {
-                  final value = double.tryParse(
-                    text.trim().replaceFirst("−", "-"),
-                  );
-                  if (value == null ||
-                      !value.isFinite ||
-                      value < -96 ||
-                      value > 12) {
-                    setState(() => _invalidGain = "−96 to +12 dB");
-                    _gainFocus.requestFocus();
-                    return;
-                  }
-                  final change = value - _level;
-                  widget.onSet(
-                    change.abs() < .05 ? 0 : (change * 100).round() / 100,
-                  );
-                  _finish();
-                },
-              ),
-            ),
-          )
-        else
-          Tooltip(
-            message: "${_compared(change)}. Click to type a volume",
-            child: InkWell(
-              onTap: () => setState(() => _typing = true),
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                alignment: Alignment.center,
-                width: 70,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2C303A),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  _decibels(volume),
-                  style: 13.0.chrome().copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          tooltip: _back,
-          icon: const Icon(Icons.restart_alt_rounded, size: 17),
-          color: const Color(0xFFC4B8FF),
-          disabledColor: ChromeColors.line,
-          onPressed: change == 0 ? null : () => widget.onSet(0),
-        ),
-      ],
+    final row = _Dial(
+      sliderKey: const ValueKey("inspector_gain"),
+      label: "Volume",
+      value: volume,
+      least: _least,
+      most: _most,
+      mark: _level,
+      show: _decibels,
+      typed: volume.toStringAsFixed(1),
+      unit: " dB",
+      range: "−96 to +12 dB",
+      accepts: (value) => value >= -96 && value <= 12,
+      tooltip: "${_compared(change)}. Click to type a volume",
+      back: _back,
+      onDrag: (value) => setState(() => _drag = _changeTo(value)),
+      onDragEnd: (value) {
+        setState(() => _drag = null);
+        widget.onSet(_changeTo(value));
+      },
+      onType: (value) {
+        final change = value - _level;
+        widget.onSet(change.abs() < .05 ? 0 : (change * 100).round() / 100);
+      },
+      onReset: change == 0 ? null : () => widget.onSet(0),
     );
     if (!widget.told) return row;
     return Column(
@@ -1109,8 +1028,236 @@ class _GainState extends State<_Gain> {
   }
 }
 
-/// A slider's track with a tick at [mark] of its width: the volume a clip
-/// plays at by itself.
+/// How fast a sound plays, as a share of how it was recorded, at its own
+/// pitch. The clip shows its new length while the slider is dragged.
+class _Speed extends StatefulWidget {
+  const _Speed({required this.studio, required this.placed, super.key});
+
+  final StudioController studio;
+  final PlacedClip placed;
+
+  @override
+  State<_Speed> createState() => _SpeedState();
+}
+
+class _SpeedState extends State<_Speed> {
+  PlacedClip? _from;
+
+  static double _speedAt(double doublings) =>
+      doublings.abs() < .07 ? 1 : (pow(2, doublings) * 100).round() / 100;
+
+  static String _times(double speed) => "${speed.toStringAsFixed(2)}×";
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = widget.studio;
+    final speed = widget.placed.stretch;
+    final (:slowest, :fastest) = PlacedClip.stretches;
+    return _Dial(
+      sliderKey: const ValueKey("inspector_speed"),
+      label: "Speed",
+      value: log(speed) / ln2,
+      least: log(slowest) / ln2,
+      most: log(fastest) / ln2,
+      mark: 0,
+      show: (doublings) => _times(pow(2, doublings).toDouble()),
+      typed: speed.toStringAsFixed(2),
+      unit: "×",
+      range: "$slowest to ${fastest.round()}×",
+      accepts: (value) => value >= slowest && value <= fastest,
+      tooltip: "Click to type a speed",
+      back: "Back to as recorded",
+      onDrag: (value) => studio.preview(
+        studio.speedEdit(_from ??= widget.placed, _speedAt(value)),
+      ),
+      onDragEnd: (_) {
+        _from = null;
+        studio.commitPreview();
+      },
+      onType: (value) => studio.setSpeed(widget.placed, value),
+      onReset: speed == 1 ? null : () => studio.setSpeed(widget.placed, 1),
+    );
+  }
+}
+
+/// A value on a slider, with a box that shows it and takes a typed one, and
+/// a button back to the value it has by itself, which [mark] shows.
+class _Dial extends StatefulWidget {
+  const _Dial({
+    required this.sliderKey,
+    required this.label,
+    required this.value,
+    required this.least,
+    required this.most,
+    required this.mark,
+    required this.show,
+    required this.typed,
+    required this.unit,
+    required this.range,
+    required this.accepts,
+    required this.tooltip,
+    required this.back,
+    required this.onDrag,
+    required this.onDragEnd,
+    required this.onType,
+    required this.onReset,
+  });
+
+  final Key sliderKey;
+  final String label;
+  final double value;
+  final double least;
+  final double most;
+  final double mark;
+  final String Function(double value) show;
+
+  /// What the box holds when typing starts, without its [unit].
+  final String typed;
+  final String unit;
+
+  /// What the box says it takes, where it does not [accepts] a value.
+  final String range;
+  final bool Function(double value) accepts;
+  final String tooltip;
+  final String back;
+  final ValueChanged<double> onDrag;
+  final ValueChanged<double> onDragEnd;
+  final ValueChanged<double> onType;
+  final VoidCallback? onReset;
+
+  @override
+  State<_Dial> createState() => _DialState();
+}
+
+class _DialState extends State<_Dial> {
+  bool _typing = false;
+  String? _problem;
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _finish() {
+    setState(() {
+      _typing = false;
+      _problem = null;
+    });
+    Focus.maybeOf(context, createDependency: false)?.requestFocus();
+  }
+
+  void _submit(String text) {
+    final bare = text.trim().replaceFirst("−", "-").replaceFirst(",", ".");
+    final value = double.tryParse(bare);
+    if (value == null || !value.isFinite || !widget.accepts(value)) {
+      setState(() => _problem = widget.range);
+      _focus.requestFocus();
+      return;
+    }
+    widget.onType(value);
+    _finish();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _Dial(:least, :most) = widget;
+    return Row(
+      children: [
+        SizedBox(
+          width: 59,
+          child: Text(
+            widget.label,
+            style: 12.0.chrome(color: ChromeColors.muted),
+          ),
+        ),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              trackShape: _MarkedTrack(
+                ((widget.mark - least) / (most - least)).clamp(0.0, 1.0),
+              ),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            ),
+            child: Slider(
+              key: widget.sliderKey,
+              padding: const EdgeInsets.only(left: 7, right: 12),
+              value: widget.value.clamp(least, most),
+              min: least,
+              max: most,
+              semanticFormatterCallback: widget.show,
+              activeColor: const Color(0xFFC4B8FF),
+              inactiveColor: ChromeColors.line,
+              onChanged: widget.onDrag,
+              onChangeEnd: widget.onDragEnd,
+            ),
+          ),
+        ),
+        if (_typing)
+          SizedBox(
+            width: 80,
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.escape): _finish,
+              },
+              child: TextFormField(
+                autofocus: true,
+                focusNode: _focus,
+                initialValue: widget.typed,
+                style: 13.0.chrome(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  errorText: _problem,
+                  errorStyle: 11.0.chrome(color: const Color(0xFFFFBF78)),
+                  suffixText: widget.unit,
+                  suffixStyle: 12.0.chrome(color: ChromeColors.muted),
+                ),
+                onTapOutside: (_) => _finish(),
+                onFieldSubmitted: _submit,
+              ),
+            ),
+          )
+        else
+          Tooltip(
+            message: widget.tooltip,
+            child: InkWell(
+              onTap: () => setState(() => _typing = true),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                alignment: Alignment.center,
+                width: 70,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2C303A),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  widget.show(widget.value),
+                  style: 13.0.chrome().copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: widget.back,
+          icon: const Icon(Icons.restart_alt_rounded, size: 17),
+          color: const Color(0xFFC4B8FF),
+          disabledColor: ChromeColors.line,
+          onPressed: widget.onReset,
+        ),
+      ],
+    );
+  }
+}
+
+/// A slider's track with a tick at [mark] of its width: the value a clip has
+/// by itself.
 class _MarkedTrack extends RoundedRectSliderTrackShape {
   const _MarkedTrack(this.mark);
 

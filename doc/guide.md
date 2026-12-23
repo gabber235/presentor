@@ -1047,7 +1047,13 @@ Drag the bracket outside either edge of a sound to change how long it plays,
 also of an automatic one. A line below it shows the length of its beat, which
 the bracket catches. Length in the inspector says how: Cut ends the sound
 there, Stretch plays it slower or faster to fill the time, and Whole lets it
-ring out. The fades stay with the edges. A split
+ring out. The fades stay with the edges.
+
+Speed in the inspector plays a sound or music slower or faster at its own
+pitch, from 0.25 to 4 times as recorded. Drag the slider, which catches the
+mark at 1×, or click the number to type one. An automatic sound still hits on
+its moment, and one that its beat cut off keeps the part you heard. Trimming in
+the waveform keeps the speed; dragging an edge on the timeline sets it. A split
 keeps the fade in on the first piece and the fade out on the last.
 
 Drag a clip up or down to change tracks. Moving a stage take to another
@@ -1097,7 +1103,7 @@ Double click a voice, sound or music clip, or press Edit waveform for any
 sound, to replace the tracks with its waveform. Drag an edge to trim while keeping the remaining samples in
 sync, or drag inside to slip the audio under fixed edges. Space plays
 the selected clip. Escape returns to the previous talk position. The
-inspector and waveform share one undo history. Use the zoom buttons to
+inspector and waveform share one undo history, and Speed works in both. Use the zoom buttons to
 inspect a short passage at the playhead. The waveform ruler uses time
 within the original file, as do the clock and G. Comma and Period slip by
 10 ms in this view. Fit source reveals audio outside the cut.
