@@ -38,6 +38,7 @@ class ScriptBeat {
     this.wait = Duration.zero,
     this.marks = const {},
     this.sounds = const {},
+    this.speed = 1,
   });
 
   /// The key of the beat, such as `Launch/liftoff/climb`, by which a
@@ -63,6 +64,11 @@ class ScriptBeat {
   /// ([ScriptKey.end]).
   final Map<String, SoundKind> sounds;
 
+  /// How many times as fast as written the beat played, at the speed of its
+  /// stage ([StudioSetting.speed]). Its other times are as the talk plays
+  /// them, so a length in the [Overrides] is [length] times this.
+  final double speed;
+
   /// The cues the beat sends ([StudioCue]): its start, each of its marks
   /// and its end ([ScriptKey.end]), each with the time it comes from the
   /// beat's start, in that order. The one list of what a beat cues, for
@@ -84,6 +90,7 @@ class ScriptBeat {
       other.start == start &&
       other.length == length &&
       other.wait == wait &&
+      other.speed == speed &&
       mapEquals(other.sounds, sounds) &&
       mapEquals(other.marks, marks);
 
@@ -93,6 +100,7 @@ class ScriptBeat {
     start,
     length,
     wait,
+    speed,
     Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
   );
@@ -185,6 +193,7 @@ class ScriptStep {
     this.startFrame = 0,
     int? lengthFrames,
     this.hold,
+    this.speed = 1,
     this.beats = const [],
     this.exit,
   }) : lengthFrames = lengthFrames ?? restFrames;
@@ -237,6 +246,10 @@ class ScriptStep {
   /// ([lengthFrames]).
   final Duration? hold;
 
+  /// How many times as fast as written the stage plays until it rests
+  /// ([StudioSetting.speed]).
+  final double speed;
+
   /// The frame the next press comes on, from the start of the slide's
   /// animation, as the slide plays by itself.
   int get endFrame => startFrame + lengthFrames;
@@ -288,6 +301,7 @@ class ScriptStep {
       other.startFrame == startFrame &&
       other.lengthFrames == lengthFrames &&
       other.hold == hold &&
+      other.speed == speed &&
       listEquals(other.beats, beats) &&
       other.exit == exit;
 
@@ -304,6 +318,7 @@ class ScriptStep {
     startFrame,
     lengthFrames,
     hold,
+    speed,
     Object.hashAll(beats),
     exit,
   );
@@ -312,7 +327,7 @@ class ScriptStep {
   String toString() =>
       "ScriptStep($notes, $restFrames frames, planned: $planned, "
       "plants: $plants, payoffs: $payoffs, key: $key, origin: $origin, "
-      "start: frame $startFrame, length: $lengthFrames frames, hold: $hold, "
+      "start: frame $startFrame, length: $lengthFrames frames, hold: $hold, speed: $speed, "
       "beats: $beats, exit: $exit)";
 }
 

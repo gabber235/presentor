@@ -80,6 +80,10 @@ enum StudioValue {
   /// as `-6dB`, `3dB` or `-6`.
   decibels,
 
+  /// How many times as fast something plays, a [double] from [slowest] to
+  /// [fastest], stored as a number and written as `1.5x` or `1.5`.
+  factor,
+
   /// A JSON value, such as the number, text or switch of a knob, stored as
   /// its JSON text and written as JSON, or as plain text for a string.
   json,
@@ -97,11 +101,17 @@ enum StudioValue {
   /// a conflict.
   raw;
 
+  /// The least a [factor] holds.
+  static const slowest = 0.1;
+
+  /// The most a [factor] holds.
+  static const fastest = 10.0;
+
   /// The type of a column of this kind in the studio file's schema, empty
   /// for one that holds any value.
   String get sqlType => switch (this) {
     duration || offset || flag => "INTEGER",
-    decibels => "REAL",
+    decibels || factor => "REAL",
     json || label => "TEXT",
     raw => "",
   };
@@ -111,6 +121,7 @@ enum StudioValue {
     duration => value is Duration && !value.isNegative,
     offset => value is Duration,
     decibels => value is double && value.isFinite,
+    factor => value is double && value >= slowest && value <= fastest,
     json => value is num || value is String || value is bool,
     label => value is String && value.isNotEmpty,
     flag => value is bool,
@@ -125,6 +136,7 @@ enum StudioValue {
     duration => _milliseconds(text).ms,
     offset => _signedMilliseconds(text).ms,
     decibels => _decibels(text),
+    factor => _factor(text),
     json => _json(text),
     label =>
       text.isEmpty ? throw const FormatException("Write some text") : text,
@@ -137,6 +149,7 @@ enum StudioValue {
   String show(Object value) => switch (this) {
     duration || offset => "${(value as Duration).inMilliseconds}ms",
     decibels => "${_number(value as double)}dB",
+    factor => "${_number(value as double)}x",
     json => jsonEncode(value),
     flag => value == true ? "yes" : "no",
     label || raw => "$value",
@@ -145,7 +158,7 @@ enum StudioValue {
   /// [value], as a deck plays it, as the studio file and JSON store it.
   Object store(Object value) => switch (this) {
     duration || offset => (value as Duration).inMilliseconds,
-    decibels => value as double,
+    decibels || factor => value as double,
     json => jsonEncode(value),
     flag => value == true ? 1 : 0,
     label || raw => value,
@@ -157,6 +170,10 @@ enum StudioValue {
     duration => stored is int && stored >= 0 ? stored.ms : null,
     offset => stored is int ? stored.ms : null,
     decibels => stored is num && stored.isFinite ? stored.toDouble() : null,
+    factor =>
+      stored is num && stored >= slowest && stored <= fastest
+          ? stored.toDouble()
+          : null,
     json => switch (stored) {
       final String text => _decoded(text),
       _ => null,
@@ -226,6 +243,18 @@ enum StudioValue {
     return double.parse(match[1]!);
   }
 
+  static final _times = RegExp(r"^(\d+(?:\.\d+)?)[xX×]?$");
+
+  static double _factor(String text) {
+    final match = _times.firstMatch(text.trim());
+    final value = match == null ? null : double.parse(match[1]!);
+    if (value != null && value >= slowest && value <= fastest) return value;
+    throw FormatException(
+      '"$text" is no speed; write it as 1.5x or 0.5x, from ${slowest}x to '
+      "${_number(fastest)}x",
+    );
+  }
+
   static String _number(double value) =>
       value == value.roundToDouble() ? "${value.round()}" : "$value";
 }
@@ -250,6 +279,14 @@ enum StudioSetting {
   /// they like; autoplay and every play through press next at the hold. It
   /// is never read from a stage's rehearsal plan, which stays a budget.
   hold(StudioKind.stage, StudioValue.duration),
+
+  /// How many times as fast as its code a stage plays, from its press until
+  /// it comes to rest: everything that moves in it, with a beat or without,
+  /// and the actors and loops next to it. At rest it plays on at its own
+  /// pace. The lengths, waits and marks of its beats are set at the pace of
+  /// the code, so they play that much shorter at a higher speed; the hold
+  /// is not.
+  speed(StudioKind.stage, StudioValue.factor),
 
   /// How long a beat lasts, in place of the length its code gives.
   length(StudioKind.beat, StudioValue.duration),

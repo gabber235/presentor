@@ -450,7 +450,10 @@ Deck(title: "Launch", overrides: overrides, slides: [...]);
 `knob` sets a `Knob` by its name in place of its fallback, `length` how long
 a beat lasts, `wait` how long it waits before it starts, `at` when a mark lies within its beat, and `hold` how long a
 stage stays up, from its press to the next, when the deck plays by itself;
-a stage whose motion takes longer stays up until it rests. A cell that is
+a stage whose motion takes longer stays up until it rests. `speed` says how
+many times as fast as written a stage plays until it rests, from 0.1 to 10:
+its beats, waits, marks and all that moves along with them, while the times
+set for its beats and marks stay those of the script. A cell that is
 missing keeps the value of its code. `ref.plan` stays a rehearsal budget;
 holds come only from overrides. `overrides.valueOf(setting, key)` reads one
 value, and a value of the wrong kind, such as milliseconds for a hold, is
@@ -492,7 +495,8 @@ A talk's timings can also live outside its code, in `studio.db` in the talk's fo
 a plain SQLite file, committed to git, with one table of settings, a row
 `(key, setting) -> value` each: the cells of the deck's studio layer. The
 key names a stage, a beat or a mark; the setting says what is set: `hold`
-for a stage (how long it stays up when the deck plays by itself), `length`
+for a stage (how long it stays up when the deck plays by itself), `speed`
+for a stage (how fast its motion plays, such as `1.5x`), `length`
 for a beat, `wait` for the time before a beat starts, `at` for a mark (its time within its beat). The package
 `presentor_studio` reads and writes it (`StudioStore`); `ScriptKey`,
 `StudioSetting` and `Overrides` come from the pure Dart package
@@ -506,6 +510,8 @@ presentor studio show starlink            # every stage, beat and mark, with its
                                           # start and hold, length or at, from code or studio
 presentor studio set starlink TcpSlide/drops hold=6s
                                           # the hold of a stage
+presentor studio set starlink TcpSlide/drops speed=1.5x
+                                          # its motion, half again as fast
 presentor studio set starlink TcpSlide/drops hold=6s BackOnThePlaneSlide/thanks hold=4s
                                           # many cells, one play checks them all
 presentor studio unset starlink TcpSlide/drops:hold    # back to the code
@@ -514,7 +520,7 @@ presentor studio check starlink           # settings no play reaches and merge
 ```
 
 `set` takes a key, then one or more `setting=value` for it, then the next
-key: `hold` for a stage key, `length` and `wait` for a beat key, `at` for a key ending
+key: `hold` and `speed` for a stage key, `length` and `wait` for a beat key, `at` for a key ending
 in `@mark`, such as `Launch/liftoff/climb length=1.4s` or
 `Launch/liftoff/climb@arrive at=500ms`. A key without the `#round` of its
 loops, such as `Launch/fall/bounce/drop` for `Launch/fall/bounce#2/drop`,
@@ -896,7 +902,7 @@ from the stage at its playhead. The top bar holds the talk's name, panel
 buttons and a toast that names what another process changed, such as an
 agent's `presentor studio set`. The slide at the playhead sits between the audio browser
 and the inspector. The timeline runs below it with a ruler and the tracks of the stages (the part a hold adds after the
-stage came to rest hatched), beats, voice (with its waveform), sounds and
+stage came to rest hatched), beats (each on a row of its own while beats in sight overlap), voice (with its waveform), sounds and
 music (with its waveform and the fade where the next piece takes over). The timeline is a
 `StudioTimeline.filmed`, the one timeline `presentor studio show` prints
 and a film follows: stages without a hold are paced as the deck's
@@ -1145,9 +1151,12 @@ gesture discards the preview.
 
 Every committed edit writes `studio.db` at once, as the `presentor studio` commands
 do, so `presentor studio show` sees it and the open launcher plays it:
-dragging the end of a stage sets its `hold`, the end of a beat its
+dragging the end of a stage sets its `hold`, and shorter than its motion
+also its `speed`, so all that moves in it plays faster and still ends with
+the stage; dragging it out again first slows it back to its own speed. The
+end of a beat sets its
 `length` (for every round of a loop), the beat itself its `wait`, and a
-clip its `offset`; the inspector sets a hold, a length or a wait by value or gives it back to the code,
+clip its `offset`; the inspector sets a hold, a speed, a length or a wait by value or gives it back to the code,
 and a clip's offset, volume, fades and cut (`in` and `out`). Each edit is one
 change written in one transaction (`StudioStore.update`, the one way
 anything writes the file: every `presentor studio` command writes through

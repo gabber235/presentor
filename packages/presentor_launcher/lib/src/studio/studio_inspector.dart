@@ -151,13 +151,24 @@ class _Inspector extends StatelessWidget {
       _TimeField(
         key: const ValueKey("inspector_hold"),
         label: "Hold",
-        value: stage.hold ?? stage.length,
+        value: StudioController.lengthOf(stage),
         from: stage.holdFrom,
         onSet: (hold) => studio.setHold(stage.key, hold),
         onReset: stage.holdFrom == StudioSource.studio
             ? () => studio.unset(StudioSetting.hold.on(stage.key))
             : null,
       ),
+      if (stage.rests > Duration.zero)
+        _Speed(
+          key: ValueKey("speed:${stage.key}"),
+          studio: studio,
+          of: stage,
+          speed: stage.speed,
+          slowest: StudioValue.slowest,
+          fastest: StudioValue.fastest,
+          back: "Back to its own speed",
+          edits: studio.stageSpeedEdit,
+        ),
       if (studio.playhead > stage.start &&
           studio.playhead != stage.end &&
           !studio.recording)
@@ -375,12 +386,7 @@ class _Inspector extends StatelessWidget {
           _Music(studio: studio, placed: placed),
         if (!placed.loops) _Length(studio: studio, placed: placed),
       ],
-      if (placed != null && clip.track.levelled)
-        _Speed(
-          key: ValueKey("speed:${clip.id}"),
-          studio: studio,
-          placed: placed,
-        ),
+      if (placed != null && clip.track.levelled) _soundSpeed(studio, placed),
       const SizedBox(height: 4),
       if (studio.waveform != null)
         Row(
@@ -614,14 +620,7 @@ class _ClipStrip extends StatelessWidget {
               ),
               if (clip.track.levelled) ...[
                 const SizedBox(width: 12),
-                SizedBox(
-                  width: 260,
-                  child: _Speed(
-                    key: ValueKey("speed:${clip.id}"),
-                    studio: studio,
-                    placed: placed,
-                  ),
-                ),
+                SizedBox(width: 260, child: _soundSpeed(studio, placed)),
               ],
               if (placed.kind == null)
                 SizedBox(
@@ -1028,31 +1027,64 @@ class _GainState extends State<_Gain> {
   }
 }
 
-/// How fast a sound plays, as a share of how it was recorded, at its own
-/// pitch. The clip shows its new length while the slider is dragged.
-class _Speed extends StatefulWidget {
-  const _Speed({required this.studio, required this.placed, super.key});
+/// How fast something plays, as a share of how it was made. What it sets
+/// shows on the timeline while the slider is dragged.
+class _Speed<T> extends StatefulWidget {
+  const _Speed({
+    required this.studio,
+    required this.of,
+    required this.speed,
+    required this.slowest,
+    required this.fastest,
+    required this.back,
+    required this.edits,
+    super.key,
+  });
 
   final StudioController studio;
-  final PlacedClip placed;
+
+  /// What plays, as it stands now.
+  final T of;
+  final double speed;
+  final double slowest;
+  final double fastest;
+  final String back;
+
+  /// The edits that play what a drag started from at another speed.
+  final List<RowEdit> Function(T from, double speed) edits;
 
   @override
-  State<_Speed> createState() => _SpeedState();
+  State<_Speed<T>> createState() => _SpeedState<T>();
 }
 
-class _SpeedState extends State<_Speed> {
-  PlacedClip? _from;
+/// The speed of the sound of [placed], at its own pitch.
+_Speed<PlacedClip> _soundSpeed(StudioController studio, PlacedClip placed) =>
+    _Speed(
+      key: ValueKey("speed:${placed.clip.id}"),
+      studio: studio,
+      of: placed,
+      speed: placed.stretch,
+      slowest: PlacedClip.stretches.slowest,
+      fastest: PlacedClip.stretches.fastest,
+      back: "Back to as recorded",
+      edits: (from, speed) => [?studio.speedEdit(from, speed)],
+    );
+
+class _SpeedState<T> extends State<_Speed<T>> {
+  T? _from;
 
   static double _speedAt(double doublings) =>
       doublings.abs() < .07 ? 1 : (pow(2, doublings) * 100).round() / 100;
 
-  static String _times(double speed) => "${speed.toStringAsFixed(2)}×";
+  void _set(double speed) {
+    widget.studio
+      ..previewAll(widget.edits(widget.of, speed))
+      ..commitPreview();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final studio = widget.studio;
-    final speed = widget.placed.stretch;
-    final (:slowest, :fastest) = PlacedClip.stretches;
+    final _Speed(:studio, :speed, :slowest, :fastest) = widget;
     return _Dial(
       sliderKey: const ValueKey("inspector_speed"),
       label: "Speed",
@@ -1060,22 +1092,21 @@ class _SpeedState extends State<_Speed> {
       least: log(slowest) / ln2,
       most: log(fastest) / ln2,
       mark: 0,
-      show: (doublings) => _times(pow(2, doublings).toDouble()),
+      show: (doublings) => speedText(pow(2, doublings).toDouble()),
       typed: speed.toStringAsFixed(2),
       unit: "×",
       range: "$slowest to ${fastest.round()}×",
       accepts: (value) => value >= slowest && value <= fastest,
       tooltip: "Click to type a speed",
-      back: "Back to as recorded",
-      onDrag: (value) => studio.preview(
-        studio.speedEdit(_from ??= widget.placed, _speedAt(value)),
-      ),
+      back: widget.back,
+      onDrag: (value) =>
+          studio.previewAll(widget.edits(_from ??= widget.of, _speedAt(value))),
       onDragEnd: (_) {
         _from = null;
         studio.commitPreview();
       },
-      onType: (value) => studio.setSpeed(widget.placed, value),
-      onReset: speed == 1 ? null : () => studio.setSpeed(widget.placed, 1),
+      onType: _set,
+      onReset: speed == 1 ? null : () => _set(1),
     );
   }
 }

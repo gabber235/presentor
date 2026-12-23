@@ -142,6 +142,7 @@ class StudioTimeline {
                     Animator.timeOf(frame + step.startFrame),
                 hold: step.hold,
                 rests: step.duration,
+                speed: step.speed,
                 holdFrom: from(StudioSetting.hold, step.key ?? ""),
                 clips: byKey[step.key ?? ""] ?? const [],
                 beats: [
@@ -152,6 +153,7 @@ class StudioTimeline {
                           Animator.timeOf(frame + step.startFrame) + beat.start,
                       length: beat.length,
                       sounds: beat.sounds,
+                      speed: beat.speed,
                       lengthFrom: from(StudioSetting.length, beat.key),
                       wait: beat.wait,
                       waitFrom: from(StudioSetting.wait, beat.key),
@@ -500,6 +502,7 @@ class TimelineStage {
     required this.length,
     required this.hold,
     required this.rests,
+    required this.speed,
     required this.holdFrom,
     required this.beats,
     required this.clips,
@@ -526,6 +529,9 @@ class TimelineStage {
   /// How long its motion plays before it comes to rest.
   final Duration rests;
 
+  /// How many times as fast as written its motion plays.
+  final double speed;
+
   /// Where its hold comes from.
   final StudioSource holdFrom;
 
@@ -549,6 +555,7 @@ class TimelineStage {
     "holdMs": hold?.inMilliseconds,
     "holdFrom": hold == null ? null : holdFrom.name,
     "restsMs": rests.inMilliseconds,
+    "speed": speed,
     "clips": [for (final clip in clips) _clipJson(clip)],
     "beats": [for (final beat in beats) beat._json],
   };
@@ -557,7 +564,8 @@ class TimelineStage {
     "  ${slide + 1}.${index + 1}  $key  start ${_seconds(start)}  length "
         "${_seconds(length)}"
         "${hold == null ? "" : "  hold ${_seconds(hold!)} (${holdFrom.name})"}"
-        "  rests ${_seconds(rests)}",
+        "  rests ${_seconds(rests)}"
+        "${speed == 1 ? "" : "  speed ${StudioValue.factor.show(speed)}"}",
     for (final clip in clips) _clipLine(clip),
     for (final beat in beats) ...beat._lines,
   ];
@@ -572,6 +580,7 @@ class TimelineStage {
       other.length == length &&
       other.hold == hold &&
       other.rests == rests &&
+      other.speed == speed &&
       other.holdFrom == holdFrom &&
       listEquals(other.beats, beats) &&
       listEquals(other.clips, clips);
@@ -585,6 +594,7 @@ class TimelineStage {
     length,
     hold,
     rests,
+    speed,
     holdFrom,
     Object.hashAll(beats),
     Object.hashAll(clips),
@@ -601,6 +611,7 @@ class TimelineBeat {
     required this.lengthFrom,
     required this.wait,
     required this.waitFrom,
+    required this.speed,
     required this.marks,
     required this.clips,
     required this.sounds,
@@ -627,6 +638,11 @@ class TimelineBeat {
 
   /// Where its wait comes from.
   final StudioSource waitFrom;
+
+  /// How many times as fast as written it plays, at the speed of its stage.
+  /// Its length, wait and marks are as the talk plays them; what sets them
+  /// ([StudioSetting.length]) is this many times as long.
+  final double speed;
 
   /// Its marks, in order.
   final List<TimelineMark> marks;
@@ -680,6 +696,7 @@ class TimelineBeat {
       other.lengthFrom == lengthFrom &&
       other.wait == wait &&
       other.waitFrom == waitFrom &&
+      other.speed == speed &&
       mapEquals(other.sounds, sounds) &&
       listEquals(other.marks, marks) &&
       listEquals(other.clips, clips);
@@ -692,6 +709,7 @@ class TimelineBeat {
     lengthFrom,
     wait,
     waitFrom,
+    speed,
     Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAll(marks),
     Object.hashAll(clips),

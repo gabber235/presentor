@@ -66,7 +66,7 @@ class _TimedBlock extends StatefulWidget {
   final RowEdit Function(double dx)? move;
 
   /// The edit of the right edge dragged so far, for a block whose end moves.
-  final RowEdit Function(double dx)? stretch;
+  final List<RowEdit> Function(double dx)? stretch;
 
   /// Everything [builder] draws besides the width, compared by value.
   final List<Object?> shows;
@@ -78,7 +78,7 @@ class _TimedBlock extends StatefulWidget {
 
 class _TimedBlockState extends State<_TimedBlock> {
   double _drag = 0;
-  RowEdit Function(double)? _edit;
+  List<RowEdit> Function(double)? _edit;
   bool Function(Offset?, double, bool)? _crossAtStart;
 
   Duration? _lastTap;
@@ -95,7 +95,7 @@ class _TimedBlockState extends State<_TimedBlock> {
   ClipField? _edge;
   bool _hovered = false;
   final _told = OverlayPortalController();
-  void _start(DragStartDetails details, RowEdit Function(double) edit) {
+  void _start(DragStartDetails details, List<RowEdit> Function(double) edit) {
     _begin(details, edit, trims: false);
   }
 
@@ -104,14 +104,14 @@ class _TimedBlockState extends State<_TimedBlock> {
     _edge = edge;
     _told.show();
     _begin(details, switch (edge) {
-      ClipField.fadeIn || ClipField.fadeOut => (dx) => fade!(edge, dx),
-      _ => (dx) => trim!(edge, dx),
+      ClipField.fadeIn || ClipField.fadeOut => (dx) => [fade!(edge, dx)],
+      _ => (dx) => [trim!(edge, dx)],
     }, trims: true);
   }
 
   void _begin(
     DragStartDetails details,
-    RowEdit Function(double) edit, {
+    List<RowEdit> Function(double) edit, {
     required bool trims,
   }) {
     widget.studio.cancelGesture = _cancel;
@@ -185,7 +185,8 @@ class _TimedBlockState extends State<_TimedBlock> {
     _preview();
   }
 
-  void _preview() => widget.studio.preview(_drag == 0 ? null : _edit!(_drag));
+  void _preview() =>
+      widget.studio.previewAll(_drag == 0 ? const [] : _edit!(_drag));
 
   void _untell() {
     if (_edge == null) return;
@@ -422,7 +423,7 @@ class _TimedBlockState extends State<_TimedBlock> {
             ? null
             : (details) => widget.onMenu!(details.globalPosition),
         onPanStart: switch (widget.move) {
-          final move? => (d) => _start(d, move),
+          final move? => (d) => _start(d, (dx) => [move(dx)]),
           null => null,
         },
         onPanCancel: widget.move == null ? null : _cancel,
@@ -673,9 +674,14 @@ class _StageBody extends StatelessWidget {
     required this.solid,
     required this.fromStudio,
     required this.selected,
+    required this.speed,
   });
 
   final String name;
+
+  /// How fast its motion plays, shown beside the name where it is not as
+  /// written.
+  final double speed;
   final double solid;
   final bool fromStudio;
   final bool selected;
@@ -701,7 +707,7 @@ class _StageBody extends StatelessWidget {
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                name,
+                speed == 1 ? name : "$name  ${speedText(speed)}",
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: 12.0.chrome(weight: fromStudio ? 700 : 550),

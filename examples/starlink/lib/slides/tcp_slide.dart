@@ -162,7 +162,7 @@ class TcpSlide extends Slide {
       // The AQM drops the front packet every round; the sender does not
       // react yet, so the story takes one thing at a time.
       ref.set(queue.traffic, _pushing(cubicFlow, pressure: 1, dropEvery: 1));
-      yield queue.cueDrops(ref, times: 4);
+      yield queue.cueDrops(ref);
       yield* ref.beat(
         "clear_highlights",
         700.ms,
@@ -284,7 +284,7 @@ class TcpSlide extends Slide {
       // queue full; its dial only breathes as it probes, and when the AQM
       // drops a packet it sends on as before.
       ref.set(queue.traffic, _pushing(bbrFlow, dropEvery: 3));
-      yield queue.cueDrops(ref, times: 2);
+      yield queue.cueDrops(ref);
       yield* ref.beat(
         "handover",
         1700.ms,

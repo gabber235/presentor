@@ -8,7 +8,8 @@ import "package:presentor/presentor.dart";
 /// last or wait longer or shorter push back what comes after them.
 ///
 /// It costs no play, so it can follow a drag. A changed hold comes out as a
-/// play does. A changed beat is taken to move what starts where it ended;
+/// play does. A changed speed plays all that moves in its stage faster or
+/// slower. A changed beat is taken to move what starts where it ended;
 /// what else the script makes of it, only a play tells.
 List<ScriptStep> forecastSteps(
   List<ScriptStep> steps, {
@@ -39,7 +40,19 @@ ScriptStep _forecast(
   StagePacing pacing,
 ) {
   final exitBeats = step.exit?.beats.length ?? 0;
-  final own = step.beats.sublist(0, step.beats.length - exitBeats);
+  final speed = _speedOf(step, before, after);
+  final faster = speed / step.speed;
+  final rested = step.duration * (1 / faster);
+  Duration paced(Duration time) => time <= step.duration
+      ? time * (1 / faster)
+      : time - step.duration + rested;
+  final own = [
+    for (final beat in step.beats.sublist(0, step.beats.length - exitBeats))
+      if (faster == 1)
+        beat
+      else
+        _paced(beat, start: paced(beat.start), faster: faster),
+  ];
   final stretches = <_Stretch>[
     for (final beat in own)
       if (_lengthOf(beat, before, after) -
@@ -51,7 +64,7 @@ ScriptStep _forecast(
           ended: beat.end,
           by: by,
           awaited:
-              _meet(beat.end, step.duration) ||
+              _meet(beat.end, rested) ||
               own.any((other) => _meet(beat.end, other.start - other.wait)),
         ),
   ];
@@ -63,9 +76,9 @@ ScriptStep _forecast(
     for (final beat in own)
       _retimed(beat, before, after, by: movedBy(beat.start - beat.wait)),
   ];
-  var rest = step.restFrames;
+  var rest = faster == 1 ? step.restFrames : Animator.frameOf(rested);
   if (!listEquals(beats, own)) {
-    rest = max(0, rest + Animator.frameOf(movedBy(step.duration)));
+    rest = max(0, rest + Animator.frameOf(movedBy(rested)));
     for (final (index, beat) in beats.indexed) {
       final was = own[index];
       if (beat.length == was.length && beat.wait == was.wait) continue;
@@ -112,10 +125,34 @@ ScriptStep _forecast(
     startFrame: step.startFrame + shift,
     lengthFrames: length,
     hold: hold,
+    speed: speed,
     beats: [...beats, ...?leaves?.beats],
     exit: leaves,
   );
 }
+
+double _speedOf(ScriptStep step, Overrides before, Overrides after) {
+  final key = step.key;
+  if (key == null) return step.speed;
+  final was = before.valueOf<double>(StudioSetting.speed, key);
+  final now = after.valueOf<double>(StudioSetting.speed, key);
+  return now == was ? step.speed : now ?? 1;
+}
+
+/// [beat] played [faster] times as fast as it was, from [start].
+ScriptBeat _paced(
+  ScriptBeat beat, {
+  required Duration start,
+  required double faster,
+}) => ScriptBeat(
+  key: beat.key,
+  start: start,
+  length: beat.length * (1 / faster),
+  wait: beat.wait * (1 / faster),
+  marks: beat.marks.map((mark, at) => MapEntry(mark, at * (1 / faster))),
+  sounds: beat.sounds,
+  speed: beat.speed * faster,
+);
 
 /// Whether [a] and [b] are the same moment, give or take a frame.
 bool _meet(Duration a, Duration b) => (a - b).abs() <= Animator.timeOf(1);
@@ -123,13 +160,15 @@ bool _meet(Duration a, Duration b) => (a - b).abs() <= Animator.timeOf(1);
 Duration _lengthOf(ScriptBeat beat, Overrides before, Overrides after) {
   final was = before.valueOf<Duration>(StudioSetting.length, beat.key);
   final now = after.valueOf<Duration>(StudioSetting.length, beat.key);
-  return now == was ? beat.length : now ?? beat.length;
+  if (now == was || now == null) return beat.length;
+  return now * (1 / beat.speed);
 }
 
 Duration _waitOf(ScriptBeat beat, Overrides before, Overrides after) {
   final was = before.valueOf<Duration>(StudioSetting.wait, beat.key);
   final now = after.valueOf<Duration>(StudioSetting.wait, beat.key);
-  return now == was ? beat.wait : now ?? beat.wait;
+  if (now == was || now == null) return beat.wait;
+  return now * (1 / beat.speed);
 }
 
 /// [beat] with its times of [after], where what comes before it moved it [by].
@@ -141,11 +180,13 @@ ScriptBeat _retimed(
 }) {
   final length = _lengthOf(beat, before, after);
   final wait = _waitOf(beat, before, after);
-  Duration markAt(String mark, Duration at) =>
-      after.valueOf<Duration>(StudioSetting.at, mark) ??
-      (length == beat.length || beat.length == Duration.zero
-          ? at
-          : at * (length.inMicroseconds / beat.length.inMicroseconds));
+  Duration markAt(String mark, Duration at) {
+    final set = after.valueOf<Duration>(StudioSetting.at, mark);
+    if (set != null) return set * (1 / beat.speed);
+    if (length == beat.length || beat.length == Duration.zero) return at;
+    return at * (length.inMicroseconds / beat.length.inMicroseconds);
+  }
+
   return ScriptBeat(
     key: beat.key,
     start: beat.start + by + wait - beat.wait,
@@ -156,5 +197,6 @@ ScriptBeat _retimed(
         mark: markAt(mark, at),
     },
     sounds: beat.sounds,
+    speed: beat.speed,
   );
 }
