@@ -835,11 +835,13 @@ class StudioClip {
   /// How long before its moment it starts to land on it as a pick of a kind
   /// that lands [landing], playing [played]: from where it starts playing to
   /// where [played] hits ([StudioSound.hit]). Nothing for a kind that lands
-  /// by its start, a sound whose hit is not known and a cut that starts
-  /// after the hit.
+  /// by its start, a sound whose hit is not known and a cut that leaves the
+  /// hit out.
   Duration leadIn(StudioSound played, SoundLanding landing) {
     final hit = played.hit;
-    if (landing == SoundLanding.start || hit == null) return Duration.zero;
+    if (landing == SoundLanding.start || hit == null || hit >= toIn(played)) {
+      return Duration.zero;
+    }
     final lead = hit - fromIn(played);
     return lead.isNegative ? Duration.zero : lead;
   }

@@ -312,7 +312,7 @@ class _ClockReadoutState extends State<_ClockReadout> {
   Duration get _clock {
     final studio = widget.studio;
     final p = studio.waveform;
-    return p == null ? studio.playhead : p.from + studio.playhead - p.start;
+    return p == null ? studio.playhead : p.sourceAt(studio.playhead);
   }
 
   void _focus(bool active) {
@@ -341,17 +341,16 @@ class _ClockReadoutState extends State<_ClockReadout> {
           : studioTimeInput(text);
       final time = StudioValue.duration.parse(value);
       final p = widget.studio.waveform;
-      final start = p?.from ?? Duration.zero;
+      final start = p?.part.start ?? Duration.zero;
       final end = p == null
           ? widget.studio.timeline.length
-          : p.from + p.end - p.start;
+          : p.loops
+          ? p.part.end
+          : p.sourceAt(p.end);
       if (time is! Duration || time < start || time > end) {
         throw const FormatException();
       }
-      widget.studio.seek(
-        p == null ? time : p.start + time - start,
-        sound: false,
-      );
+      widget.studio.seek(p == null ? time : p.timeAt(time), sound: false);
       _finish();
     } on FormatException {
       setState(() => _invalid = true);

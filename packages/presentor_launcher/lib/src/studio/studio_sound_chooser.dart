@@ -40,7 +40,7 @@ Future<void> showSoundChooser(
   studio
     ..choosing = key
     ..triesSounds = true;
-  await showDialog<void>(
+  final edits = await showDialog<bool>(
     context: context,
     barrierColor: const Color(0x33000000),
     builder: (_) => SoundChooser(studio: studio, soundKey: key, kind: kind),
@@ -49,6 +49,14 @@ Future<void> showSoundChooser(
     ..stopPreview()
     ..choosing = null
     ..triesSounds = tries;
+  if (edits != true) return;
+  final chosen = studio.timeline.clips
+      .where((p) => p.kind != null && p.key == key)
+      .firstOrNull;
+  if (chosen == null) return;
+  studio
+    ..selectPlacement(chosen)
+    ..openWaveform();
 }
 
 /// What can play at a spot.
@@ -245,7 +253,7 @@ class _SoundChooserState extends State<SoundChooser> {
     unawaited(Scrollable.ensureVisible(row, alignment: .4, duration: 120.ms));
   }
 
-  Future<void> _use() async {
+  Future<void> _use({bool edits = false}) async {
     if (_busy) return;
     final chosen = _chosen;
     setState(() => _busy = true);
@@ -266,7 +274,7 @@ class _SoundChooserState extends State<SoundChooser> {
         }
         await _studio.useSound(_key, sound, everywhere: _shares);
     }
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(edits);
   }
 
   Future<void> _import() async {
@@ -294,6 +302,15 @@ class _SoundChooserState extends State<SoundChooser> {
     _Sound(:final sound) => !_library.groupOf(_kind).contains(sound),
     _ => false,
   };
+
+  /// Whether there is a sound to use here of which a part can be chosen.
+  bool get _editable =>
+      !_busy &&
+      switch (_chosen) {
+        _Silence() => false,
+        _Automatic() => _automatic != null,
+        _ => true,
+      };
 
   bool get _shares => _everywhere && _isNew;
 
@@ -608,36 +625,76 @@ class _SoundChooserState extends State<SoundChooser> {
           onChanged: _isNew ? (on) => setState(() => _everywhere = on) : null,
         ),
         const SizedBox(height: 8),
-        Material(
-          color: _busy ? _field : _iris,
-          borderRadius: BorderRadius.circular(9),
-          child: InkWell(
-            key: const ValueKey("choose:use"),
-            borderRadius: BorderRadius.circular(9),
-            canRequestFocus: false,
-            onTap: _busy ? null : _use,
-            child: SizedBox(
-              height: 40,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    _chosen is _Silence ? "Keep it silent" : "Use here",
-                    style: 14.0.chrome(
-                      weight: 650,
-                      color: _busy ? _soft : _panel,
+        Row(
+          children: [
+            Material(
+              color: _field,
+              borderRadius: BorderRadius.circular(9),
+              child: InkWell(
+                key: const ValueKey("choose:edit"),
+                borderRadius: BorderRadius.circular(9),
+                canRequestFocus: false,
+                onTap: _editable ? () => _use(edits: true) : null,
+                child: SizedBox(
+                  height: 40,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 16,
+                          color: _editable ? _iris : _soft,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          "Edit waveform",
+                          style: 13.0.chrome(
+                            weight: 600,
+                            color: _editable ? ChromeColors.text : _soft,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.keyboard_return_rounded,
-                    size: 16,
-                    color: _busy ? _soft : _panel,
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Material(
+                color: _busy ? _field : _iris,
+                borderRadius: BorderRadius.circular(9),
+                child: InkWell(
+                  key: const ValueKey("choose:use"),
+                  borderRadius: BorderRadius.circular(9),
+                  canRequestFocus: false,
+                  onTap: _busy ? null : _use,
+                  child: SizedBox(
+                    height: 40,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          _chosen is _Silence ? "Keep it silent" : "Use here",
+                          style: 14.0.chrome(
+                            weight: 650,
+                            color: _busy ? _soft : _panel,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.keyboard_return_rounded,
+                          size: 16,
+                          color: _busy ? _soft : _panel,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     ),

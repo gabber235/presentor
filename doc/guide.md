@@ -855,6 +855,11 @@ everywhere. Automatic leaves the moment to the library again and No sound
 here silences it. A moment whose kind has no sound yet, or that is muted,
 shows as a dashed block with the name of the kind
 (`StudioTimeline.silentHits`); click it for the same panel.
+To play only a part of the sound, press Edit waveform, in the inspector or in
+that panel once a sound is selected. The part you choose plays at the moment
+of the pick, with its hit on it while the part holds the hit and from its
+start otherwise. It no longer stops with its beat; Cut under Length has it do
+so again.
 
 #### Sound while presenting
 
@@ -1088,8 +1093,8 @@ the current start time. Reset offset aligns the clip with its attachment.
 A horizontal drag changes only the offset. The magnet catches nearby cue times, clip edges and
 the playhead.
 
-Double click a voice, sound or music clip to replace the tracks with its
-waveform. Drag an edge to trim while keeping the remaining samples in
+Double click a voice, sound or music clip, or press Edit waveform for any
+sound, to replace the tracks with its waveform. Drag an edge to trim while keeping the remaining samples in
 sync, or drag inside to slip the audio under fixed edges. Space plays
 the selected clip. Escape returns to the previous talk position. The
 inspector and waveform share one undo history. Use the zoom buttons to

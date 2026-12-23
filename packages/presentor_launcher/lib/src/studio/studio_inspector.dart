@@ -294,11 +294,9 @@ class _Inspector extends StatelessWidget {
       ),
       if (placed != null && studio.waveform == null) ...[
         const SizedBox(height: 6),
-        if (placed.kind == null)
-          _ClipPreview(studio: studio, placed: placed)
-        else ...[
-          _TimingSpan(studio, placed.start, placed.end),
-          const SizedBox(height: 4),
+        _ClipPreview(studio: studio, placed: placed),
+        if (placed.kind != null) ...[
+          const SizedBox(height: 8),
           Builder(
             builder: (context) => _ChromeButton(
               key: const ValueKey("inspector_choose"),
@@ -395,8 +393,16 @@ class _Inspector extends StatelessWidget {
                     label: edge == ClipField.cutIn ? "In" : "Out",
                     clip: clip,
                     field: edge,
+                    hint: placed == null
+                        ? null
+                        : edge == ClipField.cutIn
+                        ? placed.part.start
+                        : placed.part.end,
                     onSet: (updated) {
-                      if (edge == ClipField.cutIn && placed != null) {
+                      final to = updated.values[edge] as Duration?;
+                      if (placed?.kind != null && to != null) {
+                        studio.setPart(placed!, edge, to);
+                      } else if (edge == ClipField.cutIn && placed != null) {
                         studio.setClip(studio.trimmedStart(placed, updated));
                       } else {
                         studio.setClip(updated);
@@ -451,10 +457,8 @@ class _ClipPreview extends StatelessWidget {
                         painter: StudioWavePainter(
                           color: color,
                           peaks: snapshot.data ?? const [],
-                          from: placed.from.inMicroseconds / length,
-                          to:
-                              (placed.from + placed.played).inMicroseconds /
-                              length,
+                          from: placed.part.start.inMicroseconds / length,
+                          to: placed.part.end.inMicroseconds / length,
                         ),
                       ),
                     ),
@@ -606,7 +610,28 @@ class _ClipStrip extends StatelessWidget {
                 SizedBox(
                   width: 230,
                   child: _ClipActions(studio: studio, clip: clip),
+                )
+              else if (studio.waveform == null) ...[
+                SizedBox(
+                  width: 150,
+                  child: _ChromeButton(
+                    label: "Edit waveform",
+                    icon: Icons.graphic_eq_rounded,
+                    onPressed: studio.openWaveform,
+                  ),
                 ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 150,
+                  child: _ChromeButton(
+                    label: "Change sound",
+                    icon: Icons.swap_horiz_rounded,
+                    onPressed: () => unawaited(
+                      showSoundChooser(context, studio, placed.key),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -1551,12 +1576,16 @@ class _ClipField extends StatelessWidget {
     required this.clip,
     required this.field,
     required this.onSet,
+    this.hint,
     super.key,
   });
 
   final String label;
   final StudioClip clip;
   final ClipField field;
+
+  /// The value in effect where [clip] sets none.
+  final Duration? hint;
   final ValueChanged<StudioClip> onSet;
 
   @override
@@ -1565,10 +1594,9 @@ class _ClipField extends StatelessWidget {
     return _TextEntry(
       label: label,
       text: set ? studioTime(clip.values[field]! as Duration) : "",
-      hint: switch ((field, clip.talkSound)) {
-        (ClipField.cutIn, final sound?) => studioTime(clip.fromIn(sound)),
-        (ClipField.cutOut, final sound?) => studioTime(clip.toIn(sound)),
-        _ => null,
+      hint: switch (hint) {
+        final hint? => studioTime(hint),
+        null => null,
       },
       onSubmit: (text) => onSet(
         clip.withText(

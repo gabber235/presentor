@@ -463,7 +463,7 @@ class StudioController extends ChangeNotifier {
   /// Edits the source in place without moving the talk viewport.
   void openWaveform({Duration? at}) {
     final p = placement;
-    if (p == null || p.kind != null || _returnTime != null) return;
+    if (p == null || _returnTime != null) return;
     if (_playing) togglePlay();
     _returnTime = _playhead;
     _playhead = at == null || at < p.start || at > p.end ? p.start : at;
@@ -640,14 +640,19 @@ class StudioController extends ChangeNotifier {
         : cut > p.sound.length
         ? p.sound.length
         : cut;
-    return _fieldsEdit(
-      clip.copyWith(
-        cutOut: () => _rounded(at),
-        fit: () => null,
-        fadeOut: _rounded(p.fadeOut),
-      ),
-      {ClipField.cutOut, ClipField.fit, ClipField.fadeOut, ClipField.sound},
+    final trimmed = clip.copyWith(
+      cutOut: () => _rounded(at),
+      fit: () => null,
+      fadeOut: _rounded(p.fadeOut),
     );
+    final led = _led(p, trimmed);
+    return _fieldsEdit(trimmed.copyWith(offset: clip.offset + led), {
+      ClipField.cutOut,
+      ClipField.fit,
+      ClipField.fadeOut,
+      ClipField.sound,
+      if (led != Duration.zero) ClipField.offset,
+    });
   }
 
   /// The shortest an automatic sound is trimmed to.
@@ -701,7 +706,8 @@ class StudioController extends ChangeNotifier {
   }
 
   /// Fits [p] to the beat it plays with as [fit] says, undoing a cut or a
-  /// length made by hand: cut off or stretched to end with it, or whole. A
+  /// length made by hand: cut off or stretched to end with it, or whole. It
+  /// starts where it did, also where a cut had left out its hit. A
   /// sound that plays with no beat is stretched from the length it has.
   void setFit(PlacedClip p, ClipFit fit) {
     final byItself = p.kind?.ending == SoundEnding.beat
@@ -713,7 +719,7 @@ class StudioController extends ChangeNotifier {
       length: () => stretches && p.beatEnd == null ? _rounded(p.played) : null,
       cutOut: stretches ? null : () => null,
     );
-    setClip(clip);
+    setClip(clip.copyWith(offset: clip.offset + _led(p, clip)));
   }
 
   /// Sets how long [p] plays from its start to [length], by a cut or a
@@ -723,13 +729,18 @@ class StudioController extends ChangeNotifier {
     commitPreview();
   }
 
-  /// Trimming preserves sync. Slipping moves both source boundaries together.
+  /// The edit that moves the part of its sound [p] plays by [delta]: its
+  /// side at [edge], or both sides together without one.
+  ///
+  /// A clip placed by hand keeps the samples that remain in sync. An
+  /// automatic or stretched sound keeps its moment instead, so the part that
+  /// is chosen plays there ([_partEdit]).
   RowEdit sourceEdit(PlacedClip p, Duration delta, ClipField? edge) {
     final clip = p.clip;
-    final a = clip.fromIn(p.sound);
-    final b = clip.toIn(p.sound);
+    final (start: a, end: b) = p.part;
     final limit = p.sound.length;
-    final minLength = b - a < 1.ms ? b - a : 1.ms;
+    final least = p.kind == null ? 1.ms : _shortest;
+    final minLength = b - a < least ? b - a : least;
     Duration bound(Duration low, Duration high) {
       final d = _rounded(delta);
       return d < low
@@ -739,27 +750,62 @@ class StudioController extends ChangeNotifier {
           : d;
     }
 
+    final d = switch (edge) {
+      ClipField.cutIn => bound(-a, b - a - minLength),
+      ClipField.cutOut => bound(a + minLength - b, limit - b),
+      _ => bound(-a, limit - b),
+    };
+    final from = edge == ClipField.cutOut ? a : a + d;
+    final to = edge == ClipField.cutIn ? b : b + d;
+    if (p.kind != null || p.fit == ClipFit.stretch) {
+      return _partEdit(p, from, to);
+    }
     if (edge == ClipField.cutIn) {
-      final d = bound(-a, b - a - minLength);
       return RowEdit.clipFields(
-        trimmedStart(p, clip.copyWith(cutIn: () => a + d)),
+        trimmedStart(p, clip.copyWith(cutIn: () => from)),
         {ClipField.cutIn, ClipField.offset},
       );
     }
     if (edge == ClipField.cutOut) {
-      final d = bound(a + minLength - b, limit - b);
-      return RowEdit.clipFields(clip.copyWith(cutOut: () => b + d), {
-        ClipField.cutOut,
-      });
+      final cut = clip.copyWith(cutOut: () => to);
+      if (!p.isCut) return RowEdit.clipFields(cut, {ClipField.cutOut});
+      return RowEdit.clipFields(
+        cut.copyWith(fit: () => null, fadeOut: _rounded(p.fadeOut)),
+        {ClipField.cutOut, ClipField.fit, ClipField.fadeOut},
+      );
     }
-    final d = bound(-a, limit - b);
-    final slipped = clip.copyWith(cutIn: () => a + d, cutOut: () => b + d);
-    final led = _led(p, slipped);
-    return RowEdit.clipFields(slipped.copyWith(offset: clip.offset + led), {
+    return RowEdit.clipFields(
+      clip.copyWith(cutIn: () => from, cutOut: () => to),
+      {ClipField.cutIn, ClipField.cutOut},
+    );
+  }
+
+  /// Has [p] play its sound [from] one moment of it [to] another and nothing
+  /// else of it, so its beat no longer cuts it, though a stretch still fits
+  /// it. It holds on to the sound the part was chosen in.
+  RowEdit _partEdit(PlacedClip p, Duration from, Duration to) {
+    final clip = _held(p).copyWith(cutIn: () => from, cutOut: () => to);
+    final fields = {
       ClipField.cutIn,
       ClipField.cutOut,
-      if (led != Duration.zero) ClipField.offset,
-    });
+      if (p.kind != null) ClipField.sound,
+    };
+    if (p.fit == ClipFit.stretch) return _fieldsEdit(clip, fields);
+    return _fieldsEdit(
+      clip.copyWith(
+        fit: () => null,
+        fadeOut: p.isCut ? _rounded(p.fadeOut) : null,
+      ),
+      {...fields, ClipField.fit, if (p.isCut) ClipField.fadeOut},
+    );
+  }
+
+  /// Moves the side of the part [p] plays at [edge] to [to] in its sound.
+  void setPart(PlacedClip p, ClipField edge, Duration to) {
+    final (:start, :end) = p.part;
+    final was = edge == ClipField.cutIn ? start : end;
+    preview(sourceEdit(p, to - was, edge));
+    commitPreview();
   }
 
   StudioItem? _selected;
@@ -1724,3 +1770,27 @@ class StudioTarget {
 /// The short name of a stage, a beat or a mark of one in the editor.
 String studioName(String key) =>
     key.split("/").last.replaceAll("_", " ").replaceAll("@", ", ");
+
+/// Where a placement is in the recording it plays, whatever speed it plays at.
+extension PlacedSource on PlacedClip {
+  /// The part of its sound it plays, one round of it for a loop.
+  ({Duration start, Duration end}) get part {
+    final start = clip.fromIn(sound);
+    final heard = loops ? kept : played;
+    final end = start + heard * speed;
+    return (start: start, end: end > sound.length ? sound.length : end);
+  }
+
+  /// The moment of its sound it plays at [time] of the talk.
+  Duration sourceAt(Duration time) {
+    final into = time - start;
+    final round = loops
+        ? Duration(microseconds: into.inMicroseconds % kept.inMicroseconds)
+        : into;
+    return part.start + round * speed;
+  }
+
+  /// When it plays the moment [source] of its sound, in its first round.
+  Duration timeAt(Duration source) =>
+      start + (source - part.start) * (1 / speed);
+}
