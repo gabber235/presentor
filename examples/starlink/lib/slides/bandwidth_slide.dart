@@ -30,6 +30,7 @@ final bandwidthDownQueue = QueueActor(
 /// Scene seconds, which the chart and the bandwidth of the taps follow; it
 /// starts a chart's width in, so the chart opens with a history.
 final bandwidthTime = ClockSignal(start: 12, debugLabel: "bw_time");
+final _drawn = Signal.constant(0.0, debugLabel: "bw_line_drawn");
 
 /// The bandwidth each tap gets and the rate each receiver sees, in Mbps.
 final bandwidthDownAllocation = Signal.constant(
@@ -193,11 +194,27 @@ class BandwidthSlide extends Slide {
       );
 
       ref.set(down.traffic, _gentle);
+      final arrivals = down.cueArrivals(
+        ref,
+        _gentle.glide * (1 / _gentle.tempo),
+      );
+      final departures = down.cueSends(ref);
+      yield arrivals;
+      yield departures;
       yield* ref.beat(
         "rate_chart",
         800.ms,
-        (time) =>
-            bandwidthRateChart.fadeIn(duration: time, curve: Curves.easeInOut),
+        (time) {
+          ref.cancel(arrivals);
+          ref.cancel(departures);
+          return [
+            bandwidthRateChart.fadeIn(
+              duration: time * .4,
+              curve: Curves.easeOut,
+            ),
+            _drawn(1, time * .55, curve: Curves.easeInOut).delayed(time * .45),
+          ].all();
+        },
         marks: const {"starts": .45},
         sounds: [Sounds.draw.at("starts")],
       );
@@ -216,7 +233,7 @@ class BandwidthSlide extends Slide {
         500.ms,
         (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.pop.at("lands"), Sounds.fill.atEnd],
+        sounds: [Sounds.settle.at("lands"), Sounds.stack.atEnd],
       );
       yield* ref.waitUntil(() => down.isFull(ref));
     });
@@ -234,7 +251,7 @@ class BandwidthSlide extends Slide {
       glide(bandwidthDownReceived, 340, seconds: _ramp);
       yield* ref(
         [
-          _focusWhileChanging(bandwidthDownTap, _ramp, "open_tap", Sounds.open),
+          _focusWhileChanging(bandwidthDownTap, _ramp, "open_tap", Sounds.lift),
           [
             bandwidthDownTap.noted.set(1),
             Beat(
@@ -242,7 +259,7 @@ class BandwidthSlide extends Slide {
               1.seconds,
               bandwidthDownTap.noteReveal.play,
               marks: const {"lands": .3},
-              sounds: [Sounds.pop.at("lands")],
+              sounds: [Sounds.settle.at("lands")],
             ),
           ].all().delayed((_ramp * 1000 + 300).round().ms),
         ].all(),
@@ -271,7 +288,7 @@ class BandwidthSlide extends Slide {
               .delayed(time * (7 / 12)),
         ].all(),
         marks: const {"fastest": .375},
-        sounds: [Sounds.whoosh.at("fastest"), Sounds.fill.atEnd],
+        sounds: [Sounds.whoosh.at("fastest"), Sounds.stack.atEnd],
       );
       glide(bandwidthUpReceived, 30);
       ref.set(up.traffic, _hardUp);
@@ -279,7 +296,7 @@ class BandwidthSlide extends Slide {
       glide(bandwidthUpAllocation, 60, seconds: _ramp);
       glide(bandwidthUpReceived, 60, seconds: _ramp);
       yield* ref(
-        _focusWhileChanging(uploadTap, _ramp, "open_upload_tap", Sounds.open),
+        _focusWhileChanging(uploadTap, _ramp, "open_upload_tap", Sounds.lift),
       );
     });
 
@@ -311,7 +328,7 @@ class BandwidthSlide extends Slide {
             uploadTap,
             _decay,
             "close_upload_tap",
-            Sounds.close,
+            Sounds.narrow,
           ).delayed((_upHold * 1000).round().ms),
         ),
       );
@@ -329,7 +346,7 @@ class BandwidthSlide extends Slide {
             bandwidthDownTap,
             _decay,
             "close_tap",
-            Sounds.close,
+            Sounds.shut,
           ),
         ),
       );
@@ -339,7 +356,7 @@ class BandwidthSlide extends Slide {
       yield* ref.beat(
         "check_climb",
         600.ms,
-        (time) => cornerChartChecks[0](1, time, curve: Curves.easeOut),
+        (time) => cornerChartChecks[0](1, time, curve: Curves.easeInOutSine),
         marks: const {"ticked": .5},
         sounds: [Sounds.check.at("ticked")],
       );
@@ -361,7 +378,12 @@ class _RateChart extends ConsumerWidget {
       now: time,
       margin: _margin,
       lines: [
-        RateLine(down, slide.shape(0), "download ${mbps(down)}"),
+        RateLine(
+          down,
+          slide.shape(0),
+          "download ${mbps(down)}",
+          drawn: ref.watch(_drawn),
+        ),
         RateLine(
           up,
           slide.shape(4),

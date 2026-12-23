@@ -240,7 +240,15 @@ class AqmSlide extends Slide {
       );
 
       ref.set(up.traffic, _managedUp);
-      yield up.cueDrops(ref, times: 3);
+      yield up.cueDrops(ref, times: 3, sound: Sounds.rapid);
+      yield ref(
+        Beat(
+          "recede",
+          1440.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.recede],
+        ),
+      );
       yield* ref.beat(
         "half_full",
         2600.ms,
@@ -250,7 +258,7 @@ class AqmSlide extends Slide {
           curve: Curves.easeOut,
         ).delayed(time * (18 / 26)),
         marks: {"label": 20.5 / 26},
-        sounds: [Sounds.pop.at("label")],
+        sounds: [Sounds.settle.at("label")],
       );
     });
 
@@ -274,7 +282,7 @@ class AqmSlide extends Slide {
         marks: const {"fastest": .35},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      yield up.cueDrops(ref, times: 3);
+      yield up.cueDrops(ref, times: 3, sound: Sounds.rapid);
       yield* ref.beat(
         "upload_curve",
         1100.ms,
@@ -287,7 +295,7 @@ class AqmSlide extends Slide {
         400.ms,
         (time) => aqmUpDot(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.pop.at("lands")],
+        sounds: [Sounds.packet.at("lands")],
       );
     });
 
@@ -302,10 +310,14 @@ class AqmSlide extends Slide {
         600.ms,
         (time) => [
           aqmLabel.fadeIn(duration: time, curve: Curves.easeOut),
-          aqmLabel.to(Place.rect(_aqmLabelAt), time, curve: Curves.easeOut),
+          aqmLabel.to(
+            Place.rect(_aqmLabelAt),
+            time,
+            curve: Curves.easeOutCubic,
+          ),
         ].all(),
         marks: const {"lands": .35},
-        sounds: [Sounds.impact.at("lands")],
+        sounds: [Sounds.settle.at("lands")],
       );
     });
 
@@ -341,6 +353,14 @@ class AqmSlide extends Slide {
         sounds: [Sounds.whoosh.at("fastest")],
       );
       ref.set(down.traffic, _managedDown);
+      yield ref(
+        Beat(
+          "fill_downlink",
+          1360.ms,
+          Choreographer.wait,
+          sounds: const [Sounds.roll],
+        ),
+      );
       // The downlink's curve draws while its queue fills, and its dot rides
       // up it with the queue.
       yield* ref.beat(
@@ -355,7 +375,7 @@ class AqmSlide extends Slide {
         400.ms,
         (time) => aqmDownDot(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.pop.at("lands")],
+        sounds: [Sounds.packet.at("lands")],
       );
       // It breathes from here on without a rest, so the step waits for its
       // packets only.
@@ -387,13 +407,13 @@ class AqmSlide extends Slide {
           farDownTap.rate(340, time, curve: Curves.easeInOut),
         ].all(),
         marks: const {"starts": .12},
-        sounds: [Sounds.open.at("starts")],
+        sounds: const [Sounds.lift],
       );
       // Marker 2 of the one second chart is the spike this scene explains.
       yield* ref.beat(
         "check_spike",
         600.ms,
-        (time) => cornerChartChecks[1](1, time, curve: Curves.easeOut),
+        (time) => cornerChartChecks[1](1, time, curve: Curves.easeInOutSine),
         marks: const {"ticked": .5},
         sounds: [Sounds.check.at("ticked")],
       );

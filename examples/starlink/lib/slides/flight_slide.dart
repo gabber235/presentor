@@ -96,7 +96,7 @@ class FlightSlide extends Slide {
         600.ms,
         (time) => flightUplink(1, time, curve: Curves.easeOut),
         marks: const {"linked": .65},
-        sounds: [Sounds.connect.at("linked")],
+        sounds: [Sounds.linkUp.at("linked")],
       );
     });
 
@@ -111,14 +111,14 @@ class FlightSlide extends Slide {
         700.ms,
         (time) => flightDownlink(1, time, curve: Curves.easeOut),
         marks: const {"linked": .6},
-        sounds: [Sounds.connect.at("linked")],
+        sounds: [Sounds.linkDown.at("linked")],
       );
       yield* ref.beat(
         "internet",
         600.ms,
         (time) => flightInternet(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
-        sounds: [Sounds.pop.at("lands")],
+        sounds: [Sounds.cloud.at("lands")],
       );
     });
 
@@ -148,7 +148,7 @@ class FlightSlide extends Slide {
           600.ms,
           (time) => part(1, time, curve: Curves.easeOut),
           marks: const {"lands": .3},
-          sounds: [Sounds.pop.at("lands")],
+          sounds: [Sounds.settle.at("lands")],
         );
       }
     });

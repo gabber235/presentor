@@ -7,12 +7,19 @@ import "package:starlink/queue/rate_track.dart";
 /// [label] at its end and faded by [opacity].
 @immutable
 class RateLine {
-  const RateLine(this.track, this.color, this.label, {this.opacity = 1});
+  const RateLine(
+    this.track,
+    this.color,
+    this.label, {
+    this.opacity = 1,
+    this.drawn = 1,
+  });
 
   final RateTrack track;
   final Color color;
   final String label;
   final double opacity;
+  final double drawn;
 
   @override
   bool operator ==(Object other) =>
@@ -20,10 +27,11 @@ class RateLine {
       identical(other.track, track) &&
       other.color == color &&
       other.label == label &&
+      other.drawn == drawn &&
       other.opacity == opacity;
 
   @override
-  int get hashCode => Object.hash(track, color, label, opacity);
+  int get hashCode => Object.hash(track, color, label, opacity, drawn);
 }
 
 /// Received rates over the last [window] scene seconds up to [now], in the
@@ -135,14 +143,23 @@ class _RateChartPainter extends CustomPainter {
     final plot = frame.plot..drawAxis(canvas, axis);
     final names = <PlotName>[];
     for (final line in lines) {
-      if (line.opacity <= 0) continue;
+      if (line.opacity <= 0 || line.drawn <= 0) continue;
       final color = line.color.withValues(alpha: line.opacity);
+      final until = frame.start + window * line.drawn;
       plot.drawSeries(
         canvas,
-        frame.trace(line.track, resolution),
+        frame.trace(line.track, resolution, until: until),
         color,
         name: line.label,
       );
+      if (line.drawn < 1) {
+        canvas.drawCircle(
+          Offset(frame.x(until), frame.y(line.track.valueAt(until))),
+          6,
+          Paint()..color = color,
+        );
+        continue;
+      }
       names.add(
         PlotName(
           line.label,

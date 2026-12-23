@@ -28,6 +28,8 @@ final pathUpload = Signal.constant(0.0, debugLabel: "path_upload");
 final pathDownload = Signal.constant(0.0, debugLabel: "path_download");
 final pathFocus = Signal.constant(0.0, debugLabel: "path_focus");
 final pathPulse = Signal.constant(0.0, debugLabel: "path_pulse");
+final _traveller = Signal.constant(-1, debugLabel: "path_traveller");
+final _dimmed = Signal.constant(0.0, debugLabel: "path_dimmed");
 
 /// Scene 3: the path from the house to a server, and the two queues where
 /// packets wait.
@@ -46,6 +48,26 @@ class PacketPathSlide extends Slide {
 
   @override
   bool get hasFooter => false;
+
+  LoopPerformerFactory _follow(AnimationRef ref, {required bool downloading}) {
+    final id = ref.read(_traveller);
+    final traffic = PathTraffic(ticks: const [], now: ref.read(pathFlow) + 10);
+    final stay = (downloading
+        ? traffic.downloadQueue
+        : traffic.uploadQueue)[id];
+    final trip = (downloading ? traffic.downloads : traffic.uploads)[id];
+    return ref.loopScript("journey", (ref) sync* {
+      for (final (name, at, sound) in [
+        ("leave", trip.legs.first.start, Sounds.dispatch),
+        ("queue", stay.joined + .25, Sounds.packet),
+        ("send", stay.sent, Sounds.dispatch),
+      ]) {
+        yield* ref.waitUntil(() => ref.read(pathFlow) >= at);
+        if (ref.read(_traveller) != id) return;
+        yield* ref.beat(name, 100.ms, Choreographer.wait, sounds: [sound]);
+      }
+    }, times: 1);
+  }
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
@@ -76,10 +98,18 @@ class PacketPathSlide extends Slide {
         "When you upload something, your packet leaves the laptop and first waits in a queue inside the dish. Only then does it go up.",
       );
 
+      ref.set(
+        _traveller,
+        ((ref.read(pathFlow) - trafficStart) / uploadSpacing).ceil(),
+      );
+      yield _follow(ref, downloading: false);
       yield* ref.beat(
         "trace_upload",
         900.ms,
-        (time) => pathUpload(1, time, curve: Curves.easeOut),
+        (time) => [
+          pathUpload(1, time, curve: Curves.easeOut),
+          _dimmed(1, time, curve: Curves.easeOut),
+        ].all(),
         marks: const {"fastest": .15},
         sounds: [Sounds.swish.at("fastest")],
       );
@@ -91,6 +121,11 @@ class PacketPathSlide extends Slide {
         "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
       );
 
+      ref.set(
+        _traveller,
+        ((ref.read(pathFlow) - trafficStart) / downloadSpacing).ceil(),
+      );
+      yield _follow(ref, downloading: true);
       yield* ref.beat(
         "trace_download",
         900.ms,
@@ -106,11 +141,13 @@ class PacketPathSlide extends Slide {
         "So there are two places where your packets wait. And that's where this whole talk happens.",
       );
 
+      ref.set(_traveller, -1);
       yield* ref.beat(
         "highlight_queues",
         800.ms,
         (time) => [
           pathFocus(1, time, curve: Curves.easeInOut),
+          _dimmed(0, time * .5, curve: Curves.easeOut),
           [
             pathPulse(1, time * .375, curve: Curves.easeOut),
             pathPulse(0, time * .625, curve: Curves.easeIn),
@@ -151,6 +188,8 @@ class PacketPathView extends ConsumerWidget {
         head: slide.shape(1),
         time: ref.watch(pathTime),
         flow: ref.watch(pathFlow),
+        traveller: ref.watch(_traveller),
+        dimmed: ref.watch(_dimmed),
         entry: ref.watch(pathEntry),
         approach: ref.watch(pathApproach),
         open: ref.watch(pathOpen),
@@ -172,6 +211,8 @@ class _PathPainter extends CustomPainter {
     required this.head,
     required this.time,
     required this.flow,
+    required this.traveller,
+    required this.dimmed,
     required this.entry,
     required this.approach,
     required this.open,
@@ -190,6 +231,35 @@ class _PathPainter extends CustomPainter {
 
   /// Traffic time, see [pathFlow].
   final double flow;
+  final int traveller;
+
+  /// How far the packets around the followed one are dimmed, from 0 to 1.
+  final double dimmed;
+
+  double brightness({required bool lead}) => lead ? 1 : 1 - .5 * dimmed;
+
+  /// Whether the packet to follow is one of the download.
+  bool get returning => download > 0;
+
+  bool follows(int id, {required bool downloading}) =>
+      id == traveller && downloading == returning;
+
+  void beacon(Canvas canvas, Offset at, Color color, double alpha) {
+    canvas
+      ..drawCircle(
+        at,
+        24,
+        Paint()..color = color.withValues(alpha: .24 * alpha),
+      )
+      ..drawCircle(
+        at,
+        18,
+        Paint()
+          ..color = look.ink.withValues(alpha: alpha)
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke,
+      );
+  }
 
   /// Where scene 2 left off, see [pathEntry] and [pathApproach].
   final double entry;
@@ -258,6 +328,8 @@ class _PathPainter extends CustomPainter {
   bool shouldRepaint(_PathPainter old) =>
       old.time != time ||
       old.flow != flow ||
+      old.traveller != traveller ||
+      old.dimmed != dimmed ||
       old.entry != entry ||
       old.approach != approach ||
       old.open != open ||
@@ -308,8 +380,13 @@ class _Path {
     art.internet(canvas, 1, 1 - open, scene.body);
     _links();
     _satellites();
-    _packets(traffic.uploads, look.shapes[4], scene.upload);
-    _packets(traffic.downloads, look.shapes[0], scene.download);
+    _packets(traffic.uploads, look.shapes[4], scene.upload, downloading: false);
+    _packets(
+      traffic.downloads,
+      look.shapes[0],
+      scene.download,
+      downloading: true,
+    );
   }
 
   /// What is left of scene 2 fades away as the view pulls back: the plane,
@@ -399,18 +476,38 @@ class _Path {
 
   /// Every packet in flight or waiting at a node, on its own side of each
   /// link. Packets inside a queue show in its callout instead.
-  void _packets(List<Trip> trips, Color color, double shown) {
+  void _packets(
+    List<Trip> trips,
+    Color color,
+    double shown, {
+    required bool downloading,
+  }) {
     if (shown <= 0) return;
     final stacks = <PathNode, int>{};
-    for (final trip in trips) {
+    for (final (id, trip) in trips.indexed) {
       final leg = trip.legAt(scene.flow);
       if (leg == null) continue;
       final stack = leg.waiting ? stacks[leg.from] ?? 0 : 0;
       if (leg.waiting) stacks[leg.from] = stack + 1;
+      final at = legPosition(
+        leg,
+        scene.flow,
+        lane: 13,
+        stack: stack,
+        swayAt: time,
+      );
+      final lead = scene.follows(id, downloading: downloading);
+      if (lead) scene.beacon(canvas, at, color, shown);
       canvas.drawTile(
-        legPosition(leg, scene.flow, lane: 13, stack: stack, swayAt: time),
-        20,
-        color.withValues(alpha: shown * rest * trip.alphaAt(scene.flow)),
+        at,
+        lead ? 25 : 20,
+        color.withValues(
+          alpha:
+              shown *
+              rest *
+              trip.alphaAt(scene.flow) *
+              scene.brightness(lead: lead),
+        ),
         round: 0.3,
       );
     }
@@ -464,6 +561,7 @@ class _Callouts {
       title: "Upload queue",
       color: look.shapes[4],
       queue: traffic.uploadQueue,
+      downloading: false,
       alpha: scene.upload,
       grow: grow,
     );
@@ -473,6 +571,7 @@ class _Callouts {
       title: "Download queue",
       color: look.shapes[0],
       queue: traffic.downloadQueue,
+      downloading: true,
       alpha: scene.download,
       grow: grow,
     );
@@ -484,6 +583,7 @@ class _Callouts {
     required String title,
     required Color color,
     required List<Stay> queue,
+    required bool downloading,
     required double alpha,
     required double grow,
   }) {
@@ -591,11 +691,25 @@ class _Callouts {
     for (final packet in slotsAt(queue, scene.flow, slots: _slots)) {
       final x = track.right - (packet.slot + 0.5) * _pitch;
       if (x < track.left - _pitch) continue;
+      final at = Offset(x, track.center.dy);
+      final lead = scene.follows(packet.id, downloading: downloading);
+      final shown = alpha * packet.alpha;
       canvas.drawTile(
-        Offset(x, track.center.dy),
+        at,
         _pitch - 10,
-        color.withValues(alpha: alpha * packet.alpha),
+        color.withValues(alpha: shown * scene.brightness(lead: lead)),
         round: 0.26,
+      );
+      if (!lead) continue;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: at, width: _pitch - 7, height: _pitch - 7),
+          const Radius.circular(11),
+        ),
+        Paint()
+          ..color = look.ink.withValues(alpha: shown)
+          ..strokeWidth = 4
+          ..style = PaintingStyle.stroke,
       );
     }
     canvas.restore();

@@ -151,14 +151,29 @@ const _fast = 3.75;
 /// connection is broken.
 const _pushed = Flooding(tempo: 1.25, pressure: 0);
 
-/// The hand's first sweep, from the moment the dial comes in, 400 ms into
-/// its step: a second into the step it turns one minute, past every mark
-/// once, and ends just before the tick.
+/// The hand crosses the four marks one second apart on the score's beeps.
+class _MinuteSweep extends Curve {
+  const _MinuteSweep();
+
+  @override
+  double transformInternal(double t) {
+    final seconds = t * 5;
+    const first = .675;
+    const last = first + 3;
+    if (seconds < first) {
+      return 4 / 60 * math.pow(seconds / first, 15 * first / 4);
+    }
+    if (seconds <= last) return (4 + 15 * (seconds - first)) / 60;
+    final remaining = (5 - seconds) / (5 - last);
+    return 1 - 11 / 60 * math.pow(remaining, 15 * (5 - last) / 11);
+  }
+}
+
 const _swept = reconfigSweepFrom + 60;
 const _sweep = Gliding(
   _swept,
   Duration(milliseconds: 5000),
-  curve: Interval(600 / 5000, 1, curve: Curves.easeInOutSine),
+  curve: _MinuteSweep(),
 );
 
 /// How long after the chart of the earlier studies starts to fade the clock
@@ -269,8 +284,25 @@ class ReconfigurationSlide extends Slide {
             curve: Curves.easeInOut,
           ).delayed(time * (9 / 33)),
         ].all(),
-        marks: {"fastest": 9 / 33, "dips": 11 / 33},
-        sounds: [Sounds.whoosh.at("fastest"), Sounds.draw.at("dips")],
+        marks: {
+          "fastest": 9 / 33,
+          "dips": 11 / 33,
+          "twelve": 1643 / 3300,
+          "twenty_seven": 2030 / 3300,
+          "forty_two": 2389 / 3300,
+          "fifty_seven": 2922 / 3300,
+        },
+        sounds: [
+          Sounds.whoosh.at("fastest"),
+          Sounds.draw.at("dips"),
+          for (final mark in [
+            "twelve",
+            "twenty_seven",
+            "forty_two",
+            "fifty_seven",
+          ])
+            Sounds.dip.at(mark),
+        ],
       );
       // The four dips swell together as the cliff is named.
       yield* ref.beat(
@@ -393,7 +425,13 @@ class ReconfigurationSlide extends Slide {
             skyCard.fadeIn(duration: 2600.ms),
             cardLabel.fadeIn(duration: Duration.zero),
             queue.fadeIn(duration: Duration.zero),
-            _overChart(1800.ms),
+            Beat(
+              "move_clock",
+              1800.ms,
+              _overChart.call,
+              marks: const {"crossing": .5},
+              sounds: [Sounds.turn.at("crossing")],
+            ),
             Beat(
               "show_chart",
               900.ms,
