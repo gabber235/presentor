@@ -389,6 +389,46 @@ void main() {
         );
       });
 
+      test(
+        "should follow the signals it reads now, not those it read first",
+        () {
+          final far = Signal.constant(false);
+          final near = Signal.constant(1);
+          final away = Signal.constant(10);
+          var runs = 0;
+          final shown = Signal.derived((signals) {
+            runs++;
+            return signals.read(far) ? signals.read(away) : signals.read(near);
+          }, initialValue: 0);
+          final doubled = Signal.derived(
+            (signals) => signals.read(shown) * 2,
+            initialValue: 0,
+          );
+          expect(
+            signals.read(doubled),
+            2,
+            reason: "it should start from the signal it reads first",
+          );
+
+          signals
+            ..set(far, true)
+            ..set(away, 11);
+          expect(
+            (signals.read(shown), signals.read(doubled)),
+            (11, 22),
+            reason: "a signal it started to read later should change it too",
+          );
+
+          final before = runs;
+          signals.set(near, 2);
+          expect(
+            runs,
+            before,
+            reason: "a signal it no longer reads should leave it alone",
+          );
+        },
+      );
+
       test("should notify listeners of derived signal changes", () {
         final baseSignal = Signal.constant(0);
         final derivedSignal = Signal.constant(0);
