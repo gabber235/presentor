@@ -165,12 +165,14 @@ class BackOnThePlaneSlide extends Slide {
 
     yield* ref.stage("thanks", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
-      ref.say("Thank you. Any questions?");
+      ref.say(
+        "I made these slides with Presentor. It's free and open source, and you can find it on GitHub.",
+      );
 
       // The clock slows to a stop as the view pulls back out to scene 2's
       // flight: the stage fades, the earth rises, scene 10's constellation
       // drifts down over it with its laser links, the plane links up to the
-      // nearest satellite as when the talk began, and the thanks come in.
+      // nearest satellite as when the talk began, and the credit comes in.
       final running = ref.read(reconfigTime.speed);
       ref.set(
         reconfigCourse,
@@ -202,15 +204,29 @@ class BackOnThePlaneSlide extends Slide {
             marks: const {"linked": .65},
             sounds: [Sounds.connect.at("linked")],
           ).delayed(3300.ms),
-          closingThanks
+          closingCredit
               .slideIn(
-                const Place.rect(ClosingAt.thanks),
+                const Place.rect(ClosingAt.credit),
                 900.ms,
                 offset: const Offset(0, 24),
                 curve: Curves.easeOut,
               )
               .delayed(2600.ms),
         ].all(),
+      );
+    });
+
+    yield* ref.stage("fade_out", (ref) sync* {
+      ref.plan(1500.ms);
+      ref.say("Thank you.");
+
+      // A step of its own, so live the last picture stays up until the
+      // presenter is done with it.
+      yield* ref.beat(
+        "to_black",
+        1500.ms,
+        (time) =>
+            closingBlack.fadeIn(duration: time, curve: Curves.easeInOutSine),
       );
     });
   }

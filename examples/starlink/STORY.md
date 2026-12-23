@@ -235,5 +235,7 @@ Into the next slide: _And back to where we started._
 2. **Video call** (on this slide already)
    > And if your video call stutters every 15 seconds, well, now you know why.
 3. **End** (on this slide already)
-   > Thank you. Any questions?
+   > I made these slides with Presentor. It's free and open source, and you can find it on GitHub.
+4. **Fade to black** (on this slide already)
+   > Thank you.
 

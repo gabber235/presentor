@@ -83,7 +83,7 @@ extension on Presentor {
       sharedPlane,
       closingCall,
       closingWorld,
-      closingThanks,
+      closingCredit,
     ]) ...{
       actor.name: signals.read(actor.place),
       "${actor.name} shown": read(actor.presence),
@@ -307,7 +307,8 @@ void main() {
     expect(presentor.queue.sent, sent);
   });
 
-  test("the last step pulls back to scene 2's flight and thanks", () {
+  test("the third step pulls back to scene 2's flight and the "
+      "credit", () {
     final presentor = _scene()
       ..clickThrough(2)
       ..playFor(10.seconds);
@@ -319,7 +320,7 @@ void main() {
     expect(presentor.read(closingWorld.presence), 1);
     expect(presentor.read(closingConstellation.presence), 1);
     expect(presentor.read(closingBeam), 1);
-    expect(presentor.read(closingThanks.presence), 1);
+    expect(presentor.read(closingCredit.presence), 1);
     expect(presentor.onStage(sharedSeatStreams), isFalse);
     for (final actor in [satellite, skyCard, reconfigClock, closingCall]) {
       expect(presentor.onStage(actor), isFalse, reason: "$actor has gone");
@@ -327,6 +328,31 @@ void main() {
     final time = presentor.read(closingTime);
     presentor.playFor(60.seconds);
     expect(presentor.read(closingTime) - time, closeTo(60, 0.2));
+  });
+
+  test("a fourth step fades the whole picture to black", () {
+    final presentor = _scene()
+      ..clickThrough(2)
+      ..playFor(10.seconds);
+    expect(
+      presentor.onStage(closingBlack),
+      isFalse,
+      reason: "the last picture should stay up until the next press",
+    );
+    presentor
+      ..nextStage()
+      ..playFor(750.ms);
+    expect(
+      presentor.read(closingBlack.presence),
+      closeTo(.5, .05),
+      reason: "the black should come in over the whole step",
+    );
+    presentor.playFor(1.seconds);
+    expect(
+      presentor.read(closingBlack.presence),
+      1,
+      reason: "nothing should be left to see",
+    );
   });
 
   test("while the questions go on the plane relinks to another satellite", () {
@@ -366,7 +392,7 @@ void main() {
       ..previousStage()
       ..playFor(20.seconds);
     expect(presentor.onStage(closingWorld), isFalse);
-    expect(presentor.onStage(closingThanks), isFalse);
+    expect(presentor.onStage(closingCredit), isFalse);
     expect(presentor.signals.read(reconfigCourse), const Lingering());
     expect(presentor.read(closingCall.presence), 1);
     expect(presentor.read(sharedSeatStreams.presence), 1);
@@ -376,14 +402,14 @@ void main() {
   test("jumping to any step shows what playing to it shows", () {
     final played = _scene();
     final start = played.elapsed;
-    for (var step = 0; step < 3; step++) {
+    for (var step = 0; step < 4; step++) {
       if (step > 0) played.nextStage();
       played.playFor(20.seconds);
       final jumped = _present(PresentationPosition(_scene13, step))
         ..playTo(20.seconds);
       expect(jumped.stage, played.stage, reason: "step ${step + 1}");
     }
-    expect(played.elapsed - start, 60.seconds);
+    expect(played.elapsed - start, 80.seconds);
   });
 
   test("going back to scene 12 shows that scene as it ended", () {
@@ -402,7 +428,7 @@ void main() {
     expect(presentor.signals.read(reconfigQueue.traffic), const Resting());
   });
 
-  test("a presenter who clicks on every half second reaches the thanks", () {
+  test("a presenter who clicks on every half second reaches the credit", () {
     final presentor = _scene();
     for (var click = 0; click < 10; click++) {
       if (presentor.position.value == const PresentationPosition(_scene13, 2)) {
@@ -414,7 +440,7 @@ void main() {
     }
     expect(presentor.position.value, const PresentationPosition(_scene13, 2));
     presentor.playFor(8.seconds);
-    expect(presentor.read(closingThanks.presence), 1);
+    expect(presentor.read(closingCredit.presence), 1);
     expect(presentor.read(closingWorld.presence), 1);
     expect(presentor.onStage(skyCard), isFalse);
   });
