@@ -186,6 +186,7 @@ class TimestampSlide extends Slide {
       );
 
       var heard = -1;
+      var afterLoss = false;
       arrivals = ref.loopScript("arrivals", (ref) sync* {
         yield* ref.waitUntil(() => ref.read(probeLine) >= .8);
         final now = ref.read(probeTime);
@@ -202,14 +203,30 @@ class TimestampSlide extends Slide {
         }
         final (probe, at) = next;
         heard = probe.id;
+        // Packets lost in a row leave one gap. It shows as the packet after
+        // it lands, and sounds clear of that landing.
+        final inGap = afterLoss;
+        afterLoss = probe.lost;
         yield* ref.waitUntil(() => ref.read(probeTime) >= at);
+        if (!probe.lost) {
+          yield ref(
+            Beat(
+              "land",
+              100.ms,
+              Choreographer.wait,
+              sounds: const [Sounds.arrive],
+            ),
+          );
+          return;
+        }
+        if (inGap) return;
         yield ref(
           Beat(
-            probe.lost ? "gap" : "land",
+            "gap",
             100.ms,
             Choreographer.wait,
-            sounds: [if (probe.lost) Sounds.missing else Sounds.arrive],
-          ),
+            sounds: const [Sounds.missing],
+          ).delayed(60.ms),
         );
       });
       yield arrivals;

@@ -255,8 +255,9 @@ class SharedQueueSlide extends Slide {
       ref.set(down.traffic, _dropping);
       yield* hear([
         down.cueJoins(ref, note: _noteOf),
-        down.cueSends(ref, note: _noteOf),
+        down.cueSends(ref, note: _noteOf, after: 210.ms),
         down.cueDrops(ref, note: _noteOf),
+        down.cueHops(ref),
       ]);
     });
 
@@ -276,6 +277,7 @@ class SharedQueueSlide extends Slide {
         up.cueJoins(ref, note: _noteOf),
         up.cueSends(ref, note: _noteOf),
         up.cueDrops(ref, note: _noteOf),
+        up.cueHops(ref),
       ]);
       yield* ref.beat(
         "show_upload",

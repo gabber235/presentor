@@ -440,7 +440,7 @@ class HeadDropSlide extends Slide {
             name,
             300.ms,
             Choreographer.wait,
-            marks: const {"lands": .4},
+            marks: const {"lands": .75},
             sounds: [Sounds.notice.at("lands")],
           );
         }
@@ -505,12 +505,7 @@ class HeadDropSlide extends Slide {
 
       ref.set(burst.traffic, _burst);
       yield burst.cueJoins(ref, times: 5, stride: 3);
-      // The run of drops comes down as the burst runs out.
-      var thrown = 0;
-      yield burst.cueDrops(
-        ref,
-        sound: (_) => Sounds.spill.on(NotedSound.full - thrown++ ~/ 2),
-      );
+      yield burst.cueDrops(ref, stride: 2, sound: (_) => Sounds.eject);
       yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
     });
 
@@ -521,7 +516,7 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(burst.traffic, _received);
-      yield burst.cueSends(ref);
+      yield burst.cueSends(ref, sound: Sounds.blip.on);
       yield* ref.waitUntil(() => burst.isEmpty(ref));
     });
 
