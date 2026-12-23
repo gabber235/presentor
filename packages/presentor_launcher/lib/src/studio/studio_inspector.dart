@@ -12,6 +12,7 @@ class _Inspector extends StatelessWidget {
       SelectedStage() => _stage(studio.selectedStage),
       SelectedBeat() => _beat(studio.selectedBeat),
       SelectedClip() => _clip(studio.selectedClip),
+      SelectedClips() => [_ClipsPanel(studio: studio)],
       SelectedNote() => switch (studio.selectedNote) {
         final placed? => [_NotePanel(studio: studio, placed: placed)],
         null => _atPlayhead(),
@@ -1932,6 +1933,88 @@ class _TextEntryState extends State<_TextEntry> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [label, const SizedBox(height: 4), input],
             ),
+    );
+  }
+}
+
+/// All the selected clips: what to do with every one of them, and which they
+/// are.
+class _ClipsPanel extends StatelessWidget {
+  const _ClipsPanel({required this.studio});
+
+  final StudioController studio;
+
+  @override
+  Widget build(BuildContext context) {
+    final clips = studio.placements;
+    if (clips.isEmpty) return const SizedBox();
+    final muted = clips.every((p) => p.clip.muted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          clips.length == 1 ? "1 sound" : "${clips.length} sounds",
+          style: 17.0.chrome(weight: 600),
+        ),
+        const SizedBox(height: 12),
+        _ChromeButton(
+          key: const ValueKey("clips_note"),
+          label: "Note on all of them",
+          icon: Icons.flag_rounded,
+          on: true,
+          onPressed: () => unawaited(_writeNote(context, studio)),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _ChromeButton(
+                key: const ValueKey("clips_mute"),
+                label: muted ? "Unmute" : "Mute",
+                dense: true,
+                onPressed: () => studio.mutePlacements(muted: !muted),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _ChromeButton(
+                key: const ValueKey("clips_remove"),
+                label: "Remove",
+                dense: true,
+                onPressed: clips.every((p) => p.kind != null)
+                    ? null
+                    : studio.removePlacement,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final placed in clips)
+          InkWell(
+            onTap: () => studio.selectPlacement(placed),
+            borderRadius: BorderRadius.circular(5),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      audioTitle(placed.sound.name),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: 13.0.chrome(weight: 550),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    studioTime(placed.start),
+                    style: 12.0.chrome(color: ChromeColors.muted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

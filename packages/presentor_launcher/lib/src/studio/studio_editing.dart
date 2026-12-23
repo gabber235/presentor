@@ -633,11 +633,21 @@ extension StudioEditing on StudioController {
     unawaited(_edit(StudioChange([RowEdit.clip(copy.id, copy)])));
   }
 
-  /// Removes a placement. Children keep their timing relative to its anchor.
+  /// Removes the selected clips. Children keep their timing relative to its
+  /// anchor. An automatic sound stays, since the talk itself asks for it.
   void removePlacement() {
-    final clip = placement?.clip;
-    if (clip == null || clip.track == ClipTrack.pick || recording) return;
+    if (recording) return;
+    final chosen = placements;
+    final ids = {
+      for (final p in chosen)
+        if (p.clip.track != ClipTrack.pick) p.clip.id,
+    };
+    if (ids.length < chosen.length && chosen.length > 1) {
+      _say("Automatic sounds stay. Mute them instead");
+      _notify();
+    }
+    if (ids.isEmpty) return;
     select(null);
-    unawaited(_edit(StudioChange.removeClips(layer.clips, {clip.id})));
+    unawaited(_edit(StudioChange.removeClips(layer.clips, ids)));
   }
 }

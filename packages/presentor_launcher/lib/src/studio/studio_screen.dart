@@ -34,9 +34,10 @@ part "studio_note_panel.dart";
 /// | --- | --- |
 /// | S | Leave the studio ([onClose]) |
 /// | Space | Play from the playhead, or stop |
-/// | Comma, Period | Nudge the selected end or clip by 10 ms |
+/// | Comma, Period | Nudge the selected end or clips by 10 ms |
 /// | Z, Shift Z | Undo, redo |
-/// | M | Leave a note on the selected sound, the marked range or the playhead |
+/// | Cmd A, Ctrl A | Select every sound, or those of the marked range |
+/// | M | Leave a note on the selected sounds, the marked range or the playhead |
 /// | Shift M | Play the next note, or the next answer to check |
 /// | R | Record a voice take on the selected stage, or stop |
 class StudioScreen extends StatefulWidget {
@@ -228,6 +229,7 @@ class _StudioScreenState extends State<StudioScreen>
         HardwareKeyboard.instance.isMetaPressed;
     if (command &&
         !{
+          LogicalKeyboardKey.keyA,
           LogicalKeyboardKey.keyB,
           LogicalKeyboardKey.keyD,
           LogicalKeyboardKey.keyI,
@@ -236,6 +238,8 @@ class _StudioScreenState extends State<StudioScreen>
       return KeyEventResult.ignored;
     }
     switch (event.logicalKey) {
+      case LogicalKeyboardKey.keyA when command && event is KeyDownEvent:
+        _studio.selectEveryClip();
       case LogicalKeyboardKey.keyG when event is KeyDownEvent:
         _clockFocus.requestFocus();
       case LogicalKeyboardKey.keyI when !command && event is KeyDownEvent:
@@ -260,7 +264,8 @@ class _StudioScreenState extends State<StudioScreen>
           when event is KeyDownEvent && _studio.waveform == null:
         if (_studio.selectedNote case final placed?) {
           _studio.finishNote(placed.note.id);
-        } else if (_studio.range != null) {
+        } else if (_studio.range != null &&
+            _studio.selected is! SelectedClips) {
           _studio.lift();
         } else {
           _studio.removePlacement();
@@ -951,9 +956,12 @@ class _KeyHints extends StatelessWidget {
             const ChromeKeyHint(keys: ["Space"], label: "play / stop"),
             ChromeKeyHint(
               keys: const ["M"],
-              label: studio.placement == null || studio.playing
-                  ? "note"
-                  : "note on this sound",
+              label: switch (studio.placements.length) {
+                _ when studio.playing => "note",
+                0 => "note",
+                1 => "note on this sound",
+                final count => "note on these $count sounds",
+              },
             ),
             if (studio.notes.isNotEmpty)
               ChromeKeyHint(
@@ -962,7 +970,15 @@ class _KeyHints extends StatelessWidget {
                     ? "next note"
                     : "next answer",
               ),
-            if (studio.placement case final p?) ...[
+            if (studio.selected is SelectedClips) ...const [
+              ChromeKeyHint(keys: ["Shift", "click"], label: "add or drop one"),
+              ChromeKeyHint(keys: ["Del"], label: "remove all"),
+            ] else if (studio.placement case final p?) ...[
+              if (studio.waveform == null)
+                const ChromeKeyHint(
+                  keys: ["Shift", "click"],
+                  label: "select more",
+                ),
               if (studio.waveform == null && !p.clip.track.onePerKey)
                 const ChromeKeyHint(
                   keys: ["Shift", "drag"],

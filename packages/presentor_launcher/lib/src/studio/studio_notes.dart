@@ -9,12 +9,12 @@ typedef PlacedNote = ({
   PlacedClip? sound,
 });
 
-/// What a note left now is about: the [sound], the [range] or both, or else
-/// just the moment [at].
+/// What a note left now is about: the [sounds], the [range] or both, or else
+/// just the moment [at]. Several sounds get a note each.
 typedef NoteSpot = ({
   Duration at,
   ({Duration start, Duration end})? range,
-  PlacedClip? sound,
+  List<PlacedClip> sounds,
 });
 
 /// The colours of a note, by whose turn it is.
@@ -88,28 +88,28 @@ extension StudioNoting on StudioController {
       if (placed.note.state == NoteState.check) placed,
   ];
 
-  /// What a note left now is about. The selected sound comes first, but not
-  /// when it is silent now while the talk plays: the presenter has moved on
-  /// from it then. The marked range counts while the playhead is in it, or
-  /// has not moved since it was marked, and the sound, if any, plays in it.
+  /// What a note left now is about. The selected sounds come first, but not
+  /// when they are silent now while the talk plays: the presenter has moved on
+  /// from them then. The marked range counts while the playhead is in it, or
+  /// has not moved since it was marked, and the one sound, if any, plays in it.
   NoteSpot get noteSpot {
     final at = _playhead;
-    final chosen = placement;
-    final sound =
-        chosen != null &&
-            (!_playing ||
-                waveform != null ||
-                (at >= chosen.start && at < chosen.end))
+    final chosen = placements;
+    final sounds =
+        !_playing ||
+            waveform != null ||
+            chosen.any((p) => at >= p.start && at < p.end)
         ? chosen
-        : null;
+        : const <PlacedClip>[];
     final marked = waveform == null ? _range : null;
     final range =
         marked != null &&
+            sounds.length < 2 &&
             (_rangeIsNew || (at >= marked.start && at <= marked.end)) &&
-            (sound == null || marked.holds(sound))
+            sounds.every(marked.holds)
         ? marked
         : null;
-    return (at: at, range: range, sound: sound);
+    return (at: at, range: range, sounds: sounds);
   }
 
   /// The selected note where the presenter is with it: it plays, or the
@@ -121,30 +121,84 @@ extension StudioNoting on StudioController {
     return on && !_playing ? placed : null;
   }
 
-  /// The note on the sound of [spot] a new remark on it belongs to, or null.
-  StudioNote? noteOn(NoteSpot spot) {
-    final sound = spot.sound;
-    if (sound == null || spot.range != null) return null;
-    return _shown.notes
-        .where((note) => note.length == null && note.isAbout(sound))
-        .firstOrNull;
+  /// The note on the whole of [sound] a new remark on it belongs to, or null.
+  StudioNote? noteOn(PlacedClip sound) => _shown.notes
+      .where((note) => note.length == null && note.isAbout(sound))
+      .firstOrNull;
+
+  /// What the notes on the sounds of [spot] say already, where they all wait
+  /// and say the same, and whether every one of them is answered, so new
+  /// words send it back.
+  ({String words, bool answered}) saidOn(NoteSpot spot) {
+    if (spot.sounds.isEmpty || spot.range != null) {
+      return (words: "", answered: false);
+    }
+    final notes = spot.sounds.map(noteOn).toList();
+    final said = {
+      for (final note in notes)
+        if (note case StudioNote(state: NoteState.open, :final text?))
+          text
+        else
+          "",
+    };
+    return (
+      words: said.singleOrNull ?? "",
+      answered: notes.every((note) => note?.state == NoteState.check),
+    );
   }
 
   /// Leaves a note on [spot] that says [text], which may be empty for a
-  /// sound to just replace. A second remark on a sound goes on in its note
-  /// ([noteOn]): it takes the place of the words of one that waits, and
-  /// sends an answered one back.
+  /// sound to just replace. Several sounds get a note each, all with these
+  /// words, so each is answered on its own.
+  ///
+  /// A second remark on a sound goes on in its note ([noteOn]): it takes the
+  /// place of the words that were shared ([saidOn]), comes after others, and
+  /// sends an answered note back.
   void leaveNote(NoteSpot spot, String text) {
     if (_closed) return;
-    if (noteOn(spot) case final note?) {
-      if (note.state == NoteState.check) return sendBack(note.id, text);
-      return setNoteText(note.id, text);
+    final sounds = spot.sounds;
+    final whole = spot.range == null;
+    if (sounds.singleOrNull case final sound? when whole) {
+      final note = noteOn(sound);
+      if (note?.state == NoteState.check) return sendBack(note!.id, text);
     }
-    final sound = spot.sound;
+    final known = saidOn(spot).words;
+    var id = int.parse(_shown.nextNoteId);
+    final written = <StudioNote>[];
+    if (sounds.isEmpty) written.add(_newNote("$id", spot, null, text));
+    for (final sound in sounds) {
+      if (written.any((note) => note.isAbout(sound))) continue;
+      final note = whole ? noteOn(sound) : null;
+      written.add(switch (note) {
+        null => _newNote("${id++}", spot, sound, text),
+        StudioNote(state: NoteState.check) => _sentBack(note, text),
+        _ when (note.text ?? "") == known => note.copyWith(text: () => text),
+        _ => _withRemark(note, text),
+      });
+    }
+    final edits = [
+      for (final note in written)
+        if (note != _shown.note(note.id)) _noteEdit(note),
+    ];
+    if (edits.isEmpty) return;
+    unawaited(_edit(StudioChange(edits)));
+    _say(
+      written.length == 1
+          ? "Note ${written.single.id} saved"
+          : "Note on ${written.length} sounds saved",
+    );
+  }
+
+  StudioNote _newNote(
+    String id,
+    NoteSpot spot,
+    PlacedClip? sound,
+    String text,
+  ) {
     final start = spot.range?.start ?? sound?.start ?? spot.at;
     final (:key, :at) = _anchorOf(start);
-    final note = StudioNote(
-      id: _shown.nextNoteId,
+    return StudioNote(
+      id: id,
       key: key,
       offset: StudioController._rounded(start - at),
       length: switch (spot.range) {
@@ -154,9 +208,18 @@ extension StudioNoting on StudioController {
       clip: sound == null ? null : _rowIdOf(sound),
       text: text,
     );
-    _writeNote(note);
-    _say("Note ${note.id} saved");
   }
+
+  static StudioNote _withRemark(StudioNote note, String remark) =>
+      note.copyWith(
+        text: () => [
+          ?note.text,
+          if (remark.trim().isNotEmpty) remark.trim(),
+        ].join("\n"),
+      );
+
+  static StudioNote _sentBack(StudioNote note, String comment) =>
+      _withRemark(note, comment).copyWith(state: NoteState.open);
 
   /// The id of the row that changes [placed]: for a pick no row changes yet,
   /// its key in every round.
@@ -283,15 +346,7 @@ extension StudioNoting on StudioController {
     final note = _noteOf(id)?.note;
     if (note == null) return;
     final next = _nextToCheck(id);
-    _writeNote(
-      note.copyWith(
-        state: NoteState.open,
-        text: () => [
-          ?note.text,
-          if (comment.trim().isNotEmpty) comment.trim(),
-        ].join("\n"),
-      ),
-    );
+    _writeNote(_sentBack(note, comment));
     _goOn(next);
   }
 

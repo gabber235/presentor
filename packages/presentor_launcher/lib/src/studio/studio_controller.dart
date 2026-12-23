@@ -63,6 +63,23 @@ final class SelectedClip extends StudioItem {
   int get hashCode => id.hashCode;
 }
 
+/// Several clips are selected, to move, note, mute or remove together.
+final class SelectedClips extends StudioItem {
+  /// Selects the clips of [rounds].
+  const SelectedClips(this.rounds);
+
+  /// The key each clip was chosen at, by its id, since a clip on a loop plays
+  /// in every round.
+  final Map<String, String> rounds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SelectedClips && mapEquals(other.rounds, rounds);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(rounds.keys);
+}
+
 /// The note of [id] is selected.
 final class SelectedNote extends StudioItem {
   /// Selects the note of [id].
@@ -332,12 +349,12 @@ class StudioController extends ChangeNotifier {
     _notify();
   }
 
-  /// Lets go of the selected sound when none of it plays in the marked
+  /// Lets go of the selected sounds when none of them plays in the marked
   /// range: the presenter is with the range now.
   void turnToRange() {
-    final sound = placement;
+    final sounds = placements;
     final range = _range;
-    if (sound == null || range == null || range.holds(sound)) return;
+    if (sounds.isEmpty || range == null || sounds.any(range.holds)) return;
     select(null);
   }
 
@@ -463,6 +480,44 @@ class StudioController extends ChangeNotifier {
   RowEdit movedClip(StudioClip clip, Duration offset) =>
       _fieldEdit(clip.copyWith(offset: _rounded(offset)), ClipField.offset);
 
+  /// The edits that move [clips] by [by] and keep the time between them. None
+  /// goes before the start of the talk, and one that follows another of them
+  /// moves along with that one.
+  List<RowEdit> movedTogether(List<PlacedClip> clips, Duration by) {
+    if (clips.isEmpty) return const [];
+    final moved = {for (final p in clips) p.clip.id: p.clip};
+    final rows = {for (final clip in _layer.clips) clip.id: clip};
+    bool follows(StudioClip clip) {
+      final passed = {clip.id};
+      var parent = clip.parentId;
+      while (parent != null && passed.add(parent)) {
+        if (moved.containsKey(parent)) return true;
+        parent = rows[parent]?.parentId;
+      }
+      return false;
+    }
+
+    final first = clips
+        .map((p) => p.lands)
+        .reduce((first, lands) => lands < first ? lands : first);
+    final bounded = (first + by).isNegative ? -first : by;
+    return [
+      for (final clip in moved.values)
+        if (!follows(clip)) movedClip(clip, clip.offset + bounded),
+    ];
+  }
+
+  /// Mutes the selected clips, or lets them be heard again.
+  void mutePlacements({required bool muted}) {
+    final edits = [
+      for (final clip in {for (final p in placements) p.clip.id: p.clip}.values)
+        if (clip.muted != muted)
+          _fieldEdit(clip.copyWith(muted: muted), ClipField.muted),
+    ];
+    if (edits.isEmpty) return;
+    unawaited(_edit(StudioChange(edits)));
+  }
+
   /// Only the fade at [edge], [ClipField.fadeIn] or [ClipField.fadeOut],
   /// changes, to [length] or what the other fade leaves of the clip.
   RowEdit fadeEdit(PlacedClip placed, ClipField edge, Duration length) {
@@ -513,6 +568,52 @@ class StudioController extends ChangeNotifier {
     _occurrence = placed.key;
     _selected = SelectedClip(placed.clip.id);
     notifyListeners();
+  }
+
+  /// Every selected clip, in the order they play: one, several or none.
+  List<PlacedClip> get placements => switch (_selected) {
+    SelectedClip() => [?placement],
+    SelectedClips(:final rounds) => [
+      for (final p in timeline.clips)
+        if (rounds[p.clip.id] == p.key) p,
+    ]..sort((a, b) => a.start.compareTo(b.start)),
+    _ => const [],
+  };
+
+  /// Whether [item] is selected, on its own or with others.
+  bool isSelected(StudioItem item) => switch ((_selected, item)) {
+    (SelectedClips(:final rounds), SelectedClip(:final id)) =>
+      rounds.containsKey(id),
+    (final selected, _) => selected == item,
+  };
+
+  /// Selects [placed] along with the clips that are, or lets go of it.
+  void togglePlacement(PlacedClip placed) {
+    final others = placements.where((p) => p.clip.id != placed.clip.id);
+    selectPlacements([
+      ...others,
+      if (!isSelected(SelectedClip(placed.clip.id))) placed,
+    ]);
+  }
+
+  /// Selects all of [clips], or nothing where there are none.
+  void selectPlacements(Iterable<PlacedClip> clips) {
+    final rounds = {for (final p in clips) p.clip.id: p.key};
+    if (rounds.length > 1) return select(SelectedClips(rounds));
+    final only = clips.firstOrNull;
+    only == null ? select(null) : selectPlacement(only);
+  }
+
+  /// Selects every clip that starts in the marked range, or all of them
+  /// without one.
+  void selectEveryClip() {
+    if (waveform != null) return;
+    final range = _range;
+    selectPlacements(
+      timeline.clips.where(
+        (p) => range == null || p.start >= range.start && p.start < range.end,
+      ),
+    );
   }
 
   /// The clip filling the timeline panel.
@@ -1553,13 +1654,17 @@ class StudioController extends ChangeNotifier {
     );
   }
 
-  /// Moves the selected stage's end, beat's end or clip by [steps] times
+  /// Moves the selected stage's end, beat's end or clips by [steps] times
   /// [nudgeStep].
   void nudge(int steps) {
     final by = nudgeStep * steps;
     if (selectedNote case final placed?) {
       if (!movesNote(placed)) return;
       preview(moveNoteEdit(placed, placed.start + by));
+      return commitPreview();
+    }
+    if (_selected is SelectedClips) {
+      previewAll(movedTogether(placements, by));
       return commitPreview();
     }
     if (selectedStage case final stage?) {
