@@ -62,6 +62,8 @@ Future<MediaProfile> _analyze(String path) => Isolate.run(() {
     "-nostdin",
     "-v",
     "error",
+    "-protocol_whitelist",
+    "file,pipe",
     if (path.toLowerCase().endsWith(".wav")) ...["-f", "wav"],
     "-i",
     path,

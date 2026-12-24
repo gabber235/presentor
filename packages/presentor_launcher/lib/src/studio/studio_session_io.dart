@@ -84,6 +84,8 @@ Future<String> _previewWav(String source, String destination) async {
       "-nostdin",
       "-loglevel",
       "error",
+      "-protocol_whitelist",
+      "file,pipe",
       "-i",
       source,
       "-map",
@@ -159,7 +161,9 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
   );
   final _playing = <SoundHandle>[];
   Timer? _refill;
-  final _fading = <Timer>{};
+
+  /// What starts the next fade of a voice.
+  final _fading = <SoundHandle, Timer>{};
   bool _disposed = false;
   Future<void>? _ready;
   int _generation = 0;
@@ -192,6 +196,7 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
     double gain,
     StudioBackdrop? talk,
   ) async {
+    if (_disposed) return;
     final generation = ++_generation;
     await _init();
     if (generation != _generation) return;
@@ -201,15 +206,20 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
       mode: length >= 1.minutes ? LoadMode.disk : LoadMode.memory,
       autoDispose: true,
     );
-    if (generation == _generation) {
-      await _over(
-        talk,
-        source,
-        generation,
-        from: from,
-        length: length,
-        gain: gain,
-      );
+    try {
+      if (generation == _generation) {
+        await _over(
+          talk,
+          source,
+          generation,
+          from: from,
+          length: length,
+          gain: gain,
+        );
+      }
+    } on Object {
+      await _soloud.disposeSource(source);
+      rethrow;
     }
     if (generation != _generation) await _soloud.disposeSource(source);
   }
@@ -264,6 +274,7 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
     double gain,
     StudioBackdrop? talk,
   ) async {
+    if (_disposed) return;
     final generation = ++_generation;
     await _init();
     if (generation != _generation) return;
@@ -459,7 +470,9 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
           ..stopScheduled(handle, start + remaining.plays)
           ..setPause(handle, false);
       }
-      _playing.add(handle);
+      _playing
+        ..removeWhere((handle) => !_soloud.getIsValidVoiceHandle(handle))
+        ..add(handle);
       return handle;
     } on Object {
       unawaited(_soloud.stop(handle));
@@ -510,19 +523,17 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
       ends > from ? ends - from : Duration.zero,
     );
     if (index + 1 == play.fades.length) return;
-    late final Timer timer;
-    timer = Timer(ends > now ? ends - now : Duration.zero, () {
-      _fading.remove(timer);
+    _fading[handle] = Timer(ends > now ? ends - now : Duration.zero, () {
+      _fading.remove(handle);
       if (!_soloud.getIsValidVoiceHandle(handle)) return;
       _fade(handle, play, start, index + 1);
     });
-    _fading.add(timer);
   }
 
   void _stopNow() {
     _refill?.cancel();
     _refill = null;
-    for (final timer in _fading) {
+    for (final timer in _fading.values) {
       timer.cancel();
     }
     _fading.clear();
@@ -677,6 +688,7 @@ class _SoloudVoice implements LiveVoice {
     if (!_soloud.isInitialized) return;
     final now = _soloud.getEngineTime();
     for (final (:handle, :start) in _rounds) {
+      _audio._fading.remove(handle)?.cancel();
       if (!_soloud.getIsValidVoiceHandle(handle)) continue;
       if (fade <= Duration.zero || now < start) {
         unawaited(_soloud.stop(handle));

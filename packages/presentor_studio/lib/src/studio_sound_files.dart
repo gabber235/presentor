@@ -138,7 +138,8 @@ extension StudioReadyAudio on AudioFolders {
     decoded.parent.createSync(recursive: true);
     try {
       final result = Process.runSync("ffmpeg", [
-        ...["-nostdin", "-loglevel", "error", "-y", "-i", source.path],
+        ...["-nostdin", "-loglevel", "error", "-y"],
+        ...["-protocol_whitelist", "file,pipe", "-i", source.path],
         ...["-map", "0:a:0", "-c:a", "pcm_s16le", decoded.path],
       ]);
       if (result.exitCode != 0) {

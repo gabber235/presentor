@@ -4,6 +4,7 @@ import "dart:isolate";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
+import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_session_io.dart";
@@ -82,12 +83,12 @@ class StudioFiles {
     final port = ReceivePort()..listen(_receive);
     _port = port;
     unawaited(
-      Isolate.spawn(_run, (
-        port.sendPort,
-        files,
-        library,
-        every ?? 16.ms,
-      )).then((isolate) => _isolate = isolate),
+      Isolate.spawn(_run, (port.sendPort, files, library, every ?? 16.ms)).then(
+        (isolate) {
+          if (_disposed) return isolate.kill();
+          _isolate = isolate;
+        },
+      ),
     );
   }
 
@@ -103,6 +104,7 @@ class StudioFiles {
   ReceivePort? _port;
   Isolate? _isolate;
   Timer? _timer;
+  bool _disposed = false;
   int _made = 0;
 
   /// Every talk's file, followed, with the studio session that writes it
@@ -157,6 +159,7 @@ class StudioFiles {
 
   /// Stops following and writing every file, and closes their stores.
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     _owner?.close();
     _port?.close();
@@ -501,12 +504,12 @@ class _Writer implements StudioFile {
     return sharing.future;
   }
 
-  String get _takes => "$folder/build/studio_takes";
+  String get _takes => p.join(folder, "build", "studio_takes");
 
   @override
   void discardTake(String path) {
     final file = File(path);
-    if (!file.path.startsWith(_takes) || !file.existsSync()) return;
+    if (!p.isWithin(_takes, path) || !file.existsSync()) return;
     file.deleteSync();
   }
 
@@ -521,7 +524,7 @@ class _Writer implements StudioFile {
   @override
   String takePath() {
     Directory(_takes).createSync(recursive: true);
-    return "$_takes/take_${DateTime.now().millisecondsSinceEpoch}.wav";
+    return p.join(_takes, "take_${DateTime.now().millisecondsSinceEpoch}.wav");
   }
 
   @override

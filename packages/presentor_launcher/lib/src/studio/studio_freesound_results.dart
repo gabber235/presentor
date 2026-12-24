@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
@@ -199,40 +200,47 @@ class _FreesoundResultsState extends State<FreesoundResults> {
       Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: SelectableText(
-          _finder.keyed
-              ? "What you search for is sent to freesound.org with this key, "
-                    "for non-commercial use."
-              : "Get a free key at freesound.org/apiv2/apply",
+          [
+            if (!_finder.keyed) "Get a free key at freesound.org/apiv2/apply\n",
+            "What you search for is sent to freesound.org with this key, "
+                "for non-commercial use.",
+          ].join("\n"),
           key: const ValueKey("freesound:about"),
           style: 12.0.chrome(color: _soft, height: 1.4),
         ),
       ),
       if (_finder.storesKey) ...[
-        TextField(
-          key: const ValueKey("freesound:key"),
-          controller: _key,
-          enabled: !_finder.busy,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          enableIMEPersonalizedLearning: false,
-          autofillHints: null,
-          style: 13.0.chrome(),
-          cursorColor: _iris,
-          onSubmitted: (_) => _saveKey(),
-          decoration: InputDecoration(
-            isDense: true,
-            filled: true,
-            fillColor: _well,
-            hintText: "Freesound API key",
-            hintStyle: 13.0.chrome(color: _soft),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 12,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter): _saveKey,
+            const SingleActivator(LogicalKeyboardKey.numpadEnter): _saveKey,
+          },
+          child: TextField(
+            key: const ValueKey("freesound:key"),
+            controller: _key,
+            enabled: !_finder.busy,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            autofillHints: null,
+            style: 13.0.chrome(),
+            cursorColor: _iris,
+            onSubmitted: (_) => _saveKey(),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: _well,
+              hintText: "Freesound API key",
+              hintStyle: 13.0.chrome(color: _soft),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 12,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
         ),

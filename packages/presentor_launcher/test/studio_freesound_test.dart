@@ -2,9 +2,9 @@ import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:math";
-import "dart:typed_data";
 import "dart:ui" as ui;
 
+import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:path/path.dart" as p;
@@ -79,9 +79,10 @@ class _Transport implements FreesoundTransport {
     return _tone;
   }
 
-  /// When set, a preview comes in through it, and one from later on is a
-  /// single byte.
+  /// When set, a preview comes in through it, and one from later on through
+  /// [ahead], or else as a single byte.
   StreamController<Uint8List>? coming;
+  StreamController<Uint8List>? ahead;
 
   /// The first bytes the previews were asked from.
   final opened = <int>[];
@@ -97,7 +98,9 @@ class _Transport implements FreesoundTransport {
       asked.add((uri: uri, headers: const {}, maxBytes: maxBytes));
       return (
         size: 1000,
-        bytes: from == 0 ? coming.stream : Stream.value(Uint8List(1)),
+        bytes: from == 0
+            ? coming.stream
+            : ahead?.stream ?? Stream.value(Uint8List(1)),
       );
     }
     final all = await get(uri, maxBytes: maxBytes);
@@ -568,6 +571,7 @@ void main() {
       bool listens = true,
       String query = "door",
       StateError? refusing,
+      Widget Function(Widget child)? around,
     }) async {
       played = [];
       streamed = [];
@@ -601,25 +605,24 @@ void main() {
                 peaks: (path, count) async => List.filled(count, 0.5),
               ),
       );
+      final results = SizedBox(
+        width: 240,
+        child: SingleChildScrollView(
+          child: FreesoundResults(
+            finder: finder,
+            query: query,
+            onSearch: finder.search,
+            onAdd: finder.add,
+            added: (_) => null,
+            onListen: finder.listen,
+            onJump: (hit, from) => finder.listen(hit, from: from),
+          ),
+        ),
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(Brightness.dark),
-          home: Scaffold(
-            body: SizedBox(
-              width: 240,
-              child: SingleChildScrollView(
-                child: FreesoundResults(
-                  finder: finder,
-                  query: query,
-                  onSearch: finder.search,
-                  onAdd: finder.add,
-                  added: (_) => null,
-                  onListen: finder.listen,
-                  onJump: (hit, from) => finder.listen(hit, from: from),
-                ),
-              ),
-            ),
-          ),
+          home: Scaffold(body: around?.call(results) ?? results),
         ),
       );
       await tester.pumpAndSettle();
@@ -694,6 +697,34 @@ void main() {
       finder.dispose();
     });
 
+    testWidgets("Enter saves the key and goes no further", (tester) async {
+      final store = _Store(apiKey: null);
+      addTearDown(store.delete);
+      var enters = 0;
+      await open(
+        tester,
+        store,
+        around: (child) => CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter): () => enters++,
+          },
+          child: child,
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey("freesound:key")),
+        "typed",
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        (store.saved, enters),
+        ("typed", 0),
+        reason: "what is around the search should not take Enter for its own",
+      );
+      finder.dispose();
+    });
+
     testWidgets("a locked store never echoes a key in the error", (
       tester,
     ) async {
@@ -762,6 +793,11 @@ void main() {
         find.textContaining("freesound.org/apiv2/apply"),
         findsOneWidget,
         reason: "the way to a key should be named",
+      );
+      expect(
+        find.textContaining("is sent to freesound.org"),
+        findsOneWidget,
+        reason: "what a search sends should be told before a key is saved",
       );
       finder.dispose();
     });
@@ -1056,6 +1092,68 @@ void main() {
       );
       finder.dispose();
       await tester.pumpAndSettle();
+    });
+
+    testWidgets("a press on stop does not wait for a long one that stalls", (
+      tester,
+    ) async {
+      transport.results = [_result(duration: 100, loudness: -24)];
+      final coming = transport.coming = StreamController();
+      await open(tester, transport);
+      await search(tester);
+      await listen(tester, 42);
+      await listen(tester, 42);
+      expect(
+        [finder.listening, finder.problem, stops],
+        [null, null, 1],
+        reason: "the stop should be heard while no byte is in",
+      );
+      coming.add(Uint8List(200));
+      await tester.pumpAndSettle();
+      expect(
+        [streamed, finder.heard],
+        [isEmpty, null],
+        reason: "bytes that come in after the stop should not sound",
+      );
+      await listen(tester, 42);
+      expect(
+        [finder.heard, transport.opened],
+        [
+          42,
+          [0],
+        ],
+        reason: "what came in should be there for the next press",
+      );
+      finder.dispose();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("closing lets go of a part that is fetched by itself", (
+      tester,
+    ) async {
+      transport.results = [_result(duration: 100, loudness: -24)];
+      final coming = transport.coming = StreamController();
+      final ahead = transport.ahead = StreamController();
+      await open(tester, transport);
+      await search(tester);
+      await listen(tester, 42);
+      coming.add(Uint8List(200));
+      await tester.pump();
+      finder.listen(finder.hits.single, from: 80.seconds);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        ahead.hasListener,
+        isTrue,
+        reason: "the part from there on should be fetched",
+      );
+      finder.dispose();
+      await tester.pump();
+      expect(
+        [coming.hasListener, ahead.hasListener],
+        [false, false],
+        reason: "nothing should come in once the search is closed",
+      );
     });
 
     testWidgets("a preview that breaks off says so and can be tried again", (

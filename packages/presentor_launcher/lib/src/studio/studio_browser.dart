@@ -419,8 +419,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
         finderOf: _finderOf,
       ),
     );
+    if (!_studio.closed) _studio.triesSounds = tries;
     if (!mounted) return;
-    _studio.triesSounds = tries;
     unawaited(_finder?.reloadKey());
     if (_studio.auditioning != null) _studio.stopPreview();
     _redraw();

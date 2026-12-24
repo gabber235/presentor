@@ -809,11 +809,16 @@ Future<void> _terminateProcessTree(Process process) async {
     return;
   }
 
-  final tracked = <int>{...await _descendantPids(rootPid)};
+  final tracked = <int>{
+    ...await _descendantPids({rootPid}),
+  };
   for (final childPid in tracked.toList().reversed) {
     Process.killPid(childPid);
   }
-  for (final childPid in (await _descendantPids(rootPid)).reversed) {
+  for (final childPid in (await _descendantPids({
+    rootPid,
+    ...tracked,
+  })).reversed) {
     if (tracked.add(childPid)) Process.killPid(childPid);
   }
   Process.killPid(rootPid);
@@ -822,7 +827,7 @@ Future<void> _terminateProcessTree(Process process) async {
       .then((_) => true)
       .timeout(1.seconds, onTimeout: () => false);
 
-  tracked.addAll(await _descendantPids(rootPid));
+  tracked.addAll(await _descendantPids({rootPid, ...tracked}));
   for (final childPid in tracked.toList().reversed) {
     Process.killPid(childPid, ProcessSignal.sigkill);
   }
@@ -832,7 +837,9 @@ Future<void> _terminateProcessTree(Process process) async {
   }
 }
 
-Future<List<int>> _descendantPids(int rootPid) async {
+/// The processes started by [parents], and by those in turn. A child of a
+/// process that is gone is found only by naming every parent it could have.
+Future<List<int>> _descendantPids(Set<int> parents) async {
   final ProcessResult result;
   try {
     result = await Process.run("ps", ["-e", "-o", "pid=,ppid="]);
@@ -850,8 +857,8 @@ Future<List<int>> _descendantPids(int rootPid) async {
     (childrenByParent[parent] ??= []).add(child);
   }
   final ordered = <int>[];
-  final seen = <int>{rootPid};
-  final queue = <int>[rootPid];
+  final seen = {...parents};
+  final queue = [...parents];
   while (queue.isNotEmpty) {
     final current = queue.removeAt(0);
     for (final child in childrenByParent[current] ?? const <int>[]) {
