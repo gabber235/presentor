@@ -339,15 +339,19 @@ final $deck = Deck(
   colors: talkColors,
   background: talkBackground,
   slides: [
-    const SplashScreenSlide(title: "$title", subtitle: "A first talk"),
-    SectionSlide(title: "Getting started"),
+    const SplashScreenSlide(
+      id: "title",
+      title: "$title",
+      subtitle: "A first talk",
+    ),
+    SectionSlide(id: "start", title: "Getting started"),
     ContentSlide(id: "steps", title: "Three steps", body: const _Steps()),
     ContentSlide(
       id: "count",
       title: "Slides in this talk",
       body: const _Count(),
     ),
-    ClosingSlide(title: "Thank you", subtitle: "Questions?"),
+    ClosingSlide(id: "end", title: "Thank you", subtitle: "Questions?"),
   ],
 );
 
