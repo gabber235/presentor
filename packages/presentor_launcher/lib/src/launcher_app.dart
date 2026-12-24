@@ -4,12 +4,14 @@ import "dart:ui" show AppExitResponse;
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
 
 /// Shows a [DeckPicker] and then the started talk. Escape returns to the
 /// picker with the talk reset.
@@ -174,6 +176,8 @@ class _TalkViewState extends State<TalkView> {
     memory: LiveSoundMemory.userFile(widget.deck.title),
   );
   LiveSoundPlayer? _sound;
+  TakeRecorder? _take;
+  bool _showTakes = false;
 
   @override
   void initState() {
@@ -187,6 +191,7 @@ class _TalkViewState extends State<TalkView> {
     _exit.dispose();
     final studio = _studio;
     if (studio != null) unawaited(studio.end().logged());
+    unawaited(_endTake());
     _closeSound();
     _soundSetting.dispose();
     super.dispose();
@@ -217,7 +222,7 @@ class _TalkViewState extends State<TalkView> {
   /// Ends the open studio and waits for every studio still closing, so a
   /// take being kept is written before the app exits.
   Future<AppExitResponse> _endBeforeExit() async {
-    await Future.wait([?_studio?.end().logged(), ..._ending]);
+    await Future.wait([?_studio?.end().logged(), _endTake(), ..._ending]);
     return AppExitResponse.exit;
   }
 
@@ -226,13 +231,63 @@ class _TalkViewState extends State<TalkView> {
     final open = studio?.openSession;
     if (studio == null || open == null) return;
     _closeSound();
-    setState(
-      () => _studio = StudioController(
-        deck: widget.deck,
-        session: open(),
-        start: at,
-      ),
+    final take = _take;
+    final opened = StudioController(
+      deck: widget.deck,
+      session: open(),
+      start: at,
     );
+    setState(() {
+      _studio = opened;
+      _showTakes = take != null;
+    });
+    if (take != null) unawaited(_showTake(take.id, opened));
+  }
+
+  /// Saves the take that was recorded and opens it in [studio].
+  Future<void> _showTake(String id, StudioController studio) async {
+    final failure = await _endTake();
+    final takes = studio.takes;
+    if (takes == null || studio.closed) return;
+    await takes.refresh();
+    if (studio.closed) return;
+    if (failure == null) return takes.open(id);
+    takes.tell("$failure");
+  }
+
+  /// Leaves the studio and records the performance that follows.
+  Future<void> _perform() async {
+    final store = _studio?.session.takes;
+    if (store == null) return;
+    await _endTake();
+    if (!mounted || _studio == null) return;
+    _take = TakeRecorder(
+      id: "take_${DateTime.now().toUtc().microsecondsSinceEpoch}",
+      talk: _studio?.talkId ?? widget.deck.title,
+      title: widget.deck.title,
+      studio: widget.studio?.live.value.withLibrary(
+        widget.studio?.library?.value ?? SoundLibrary.none,
+      ),
+      open: store.begin,
+    );
+    await _closeStudio();
+  }
+
+  /// Ends the take being recorded and gives why it was not saved, or null.
+  /// The recorder is let go once nothing below shows it any more.
+  Future<Object?> _endTake() async {
+    final take = _take;
+    _take = null;
+    if (take == null) return null;
+    Object? failure;
+    try {
+      await take.close();
+    } on TakeStoreException catch (error) {
+      debugPrint("studio: $error");
+      failure = error;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => take.dispose());
+    return failure;
   }
 
   Future<void> _closeStudio() async {
@@ -256,10 +311,21 @@ class _TalkViewState extends State<TalkView> {
     if (_studio case final studio?) {
       return Scaffold(
         backgroundColor: ChromeColors.navy,
-        body: StudioScreen(controller: studio, onClose: _closeStudio),
+        body: StudioScreen(
+          key: ObjectKey(studio),
+          controller: studio,
+          onClose: _closeStudio,
+          onPerform: studio.session.takes == null
+              ? null
+              : () => unawaited(_perform()),
+          showTakes: _showTakes,
+        ),
       );
     }
-    final presented = KeyedSubtree(key: ValueKey(_shown), child: _presented());
+    final presented = TakeRecorderScope(
+      recorder: _take,
+      child: KeyedSubtree(key: ValueKey(_shown), child: _presented()),
+    );
     if (widget.studio?.openSession == null) return presented;
     return Shortcuts(
       shortcuts: const {

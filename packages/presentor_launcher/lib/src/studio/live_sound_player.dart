@@ -1,7 +1,9 @@
 import "dart:async";
+import "dart:math" as math;
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/live_beds.dart";
 
 /// Plays placed clips one by one, as a presenter gets to them.
 abstract interface class LiveSoundOutput {
@@ -25,6 +27,14 @@ abstract interface class LiveVoice {
   /// Whether it played to its end or was stopped.
   bool get ended;
 
+  /// Holds it where it is, silent after [fade], or before its start when it
+  /// still waits for that. It keeps what it says of [started] and [ended].
+  void pause({Duration fade});
+
+  /// Goes on from where [pause] held it, with what was left of its wait. Does
+  /// nothing to one that is not held.
+  void resume();
+
   /// Stops it, over [fade] when it sounds already.
   void stop({Duration fade});
 }
@@ -35,10 +45,19 @@ abstract interface class LiveVoice {
 /// Only what plays with a stage, a beat or a mark does, since a fixed time of
 /// the film means nothing here. Pressing on plays the effects and the voice
 /// of the new stage and drops what the stage before had not started, as does
-/// pressing while a stage still moves, which ends its movement. Going
-/// back or jumping plays none again. The music is the piece that belongs to
-/// where the talk is: it plays on through the stages, and fades out as the
-/// next one starts or where it is to stop.
+/// pressing while a stage still moves, which ends its movement. Jumping plays
+/// none again. The music is the piece that belongs to where the talk is: it
+/// plays on through the stages, and fades out as the next one starts or where
+/// it is to stop.
+///
+/// Going back parks the sound with the live visit ([Presentor.parked]): a
+/// review is silent, and returning goes on with every sound, wait and piece of
+/// music from where it was. Leaving the visit for good, by a jump or by
+/// playing a stage again, drops its effects and its voice.
+///
+/// What the talk puts on its lanes ([SoundLane]) plays next to that, when the
+/// output can play it ([LiveBedOutput]); a bed on the music lane stands in for
+/// the pieces of the studio for as long as it is there ([LiveBeds]).
 class LiveSoundPlayer implements LiveSound {
   /// Plays the clips of [layer], and what [library] picks for the kinds of
   /// the talk, over an output [open] gives, which it opens once sound is
@@ -79,17 +98,31 @@ class LiveSoundPlayer implements LiveSound {
   static final _settles = 80.ms;
 
   LiveSoundOutput? _output;
+  LiveBeds? _beds;
   Presentor? _presentor;
   _LivePlan? _plan;
   Timer? _ahead;
   Timer? _landing;
   final _turns = <Timer>[];
-  final _voices = <({LiveSoundPart part, LiveVoice voice})>[];
+  final _voices =
+      <
+        ({
+          LiveSoundPart part,
+          LiveVoice voice,
+          (ScriptPlayer, ScriptCueReached)? owner,
+        })
+      >[];
+  VoidCallback? _stopScripts;
+  bool _hasScriptEffects = false;
   ({PlacedClip piece, LiveVoice voice})? _music;
   PresentationPosition? _at;
   String? _entered;
   final _planned = <String>{};
   StudioCue? _stage;
+
+  /// When [_stage] started, on the clock of [Presentor.visitTime].
+  Duration _stageAt = Duration.zero;
+  _Parked? _parked;
   bool _hurried = false;
   bool _disposed = false;
 
@@ -99,33 +132,43 @@ class LiveSoundPlayer implements LiveSound {
   VoidCallback follow(Presentor presentor) {
     _leave();
     _presentor = presentor;
-    _at = presentor.position.value;
+    _stopScripts = presentor.addScriptListener(_script);
+    _at = presentor.parked.value ?? presentor.position.value;
     void moved() => _moved(presentor.position.value);
     presentor
       ..addCueListener(_cued)
       ..hurries.addListener(_hurry)
+      ..parked.addListener(_parkedChanged)
       ..position.addListener(moved);
+    if (presentor.parked.value case final live?) _park(presentor, live);
     _begin();
     return () {
       presentor
         ..removeCueListener(_cued)
         ..hurries.removeListener(_hurry)
+        ..parked.removeListener(_parkedChanged)
         ..position.removeListener(moved);
       if (_presentor == presentor) _leave();
     };
   }
 
   void _leave() {
+    _stopScripts?.call();
+    _stopScripts = null;
+    _hasScriptEffects = false;
     _ahead?.cancel();
     _landing?.cancel();
     _presentor = null;
+    _parked = null;
     _plan = null;
     _entered = null;
     _stage = null;
     _silence();
+    _beds?.leave();
   }
 
   void _silence() {
+    _beds?.hear((_) => false);
     _stopEffects(all: true);
     _switchTo(null, over: leave);
   }
@@ -162,6 +205,10 @@ class LiveSoundPlayer implements LiveSound {
   static final _between = 6.ms;
 
   void _join() {
+    if (_parked case final parked?) {
+      parked.joins = true;
+      return;
+    }
     final (plan, cue, presentor) = (_plan, _stage, _presentor);
     if (plan == null || presentor == null) return;
     final stage = cue == null ? null : plan.stageOf(cue.key);
@@ -169,7 +216,7 @@ class LiveSoundPlayer implements LiveSound {
     if (stage == null || at == null || plan.stageAt(at) != stage) {
       return _land();
     }
-    _enter(plan, stage, presentor.elapsed - cue!.at, joins: true);
+    _enter(plan, stage, presentor.visitTime - _stageAt, joins: true);
   }
 
   void _replan() {
@@ -178,6 +225,33 @@ class LiveSoundPlayer implements LiveSound {
     final plan = _plan = _LivePlan(presentor.playthrough, _layer);
     _offer(plan);
     _prepare();
+    _followBeds(plan, presentor);
+  }
+
+  void _followBeds(_LivePlan plan, Presentor presentor) {
+    final output = _output ??= open();
+    if (output is! LiveBedOutput) return;
+    final beds = _beds ??= LiveBeds(
+      output: output as LiveBedOutput,
+      voices: () => [
+        for (final (:part, :voice, owner: _) in _voices)
+          if (part == LiveSoundPart.voice && !voice.ended) voice.started,
+      ],
+      onHeld: _musicHeld,
+    );
+    if (_parked != null) beds.park();
+    beds
+      ..hear(_plays)
+      ..follow(presentor.signals, SoundBook(_layer))
+      ..prepare(plan.beds.map((held) => held.bed));
+  }
+
+  /// Hands the music over to the lanes, or takes it back.
+  void _musicHeld() {
+    if (!(_beds?.holdsMusic ?? false)) return _land();
+    final music = _music;
+    _music = null;
+    music?.voice.stop(fade: music.piece.clip.handover);
   }
 
   void _offer(_LivePlan? plan) {
@@ -191,6 +265,7 @@ class LiveSoundPlayer implements LiveSound {
                 when root.key != StudioClip.fixed)
               clip.track.part,
         };
+    if (_hasScriptEffects) found.add(LiveSoundPart.effects);
     if (!setEquals(found, offers.value)) offers.value = found;
   }
 
@@ -215,6 +290,7 @@ class LiveSoundPlayer implements LiveSound {
       return _silence();
     }
     if (_plan == null) return _begin();
+    _beds?.hear(_plays);
     if (_music == null && _voices.isEmpty) return _join();
     for (final part in [LiveSoundPart.effects, LiveSoundPart.voice]) {
       if (!_plays(part)) _stopPart(part);
@@ -228,10 +304,88 @@ class LiveSoundPlayer implements LiveSound {
     if (setting.value.on) _land();
   }
 
+  void _parkedChanged() {
+    final presentor = _presentor;
+    if (presentor == null) return;
+    if (presentor.parked.value case final live?) {
+      if (_parked != null) _abandonAndLand();
+      return _park(presentor, live);
+    }
+    final parked = _parked;
+    if (parked == null) return;
+    parked.isLeft = true;
+    scheduleMicrotask(() {
+      if (identical(_parked, parked)) _abandonAndLand();
+    });
+  }
+
+  /// Holds everything where it is while the presenter reviews something
+  /// earlier than [live].
+  void _park(Presentor presentor, PresentationPosition live) {
+    _parked = _Parked(
+      live,
+      elapsed: presentor.elapsed,
+      visitTime: presentor.visitTime,
+      rested: !presentor.awake.value,
+      turns: _turns.any((turn) => turn.isActive),
+      landing: _landing?.isActive ?? false,
+    );
+    _landing?.cancel();
+    _cancelTurns();
+    for (final (part: _, :voice, owner: _) in _voices) {
+      voice.pause(fade: leave);
+    }
+    _music?.voice.pause(fade: leave);
+    _beds?.park();
+  }
+
+  /// Goes on with the visit that was [parked] from where it was.
+  void _takeUp(_Parked parked, Presentor presentor) {
+    _parked = null;
+    for (final (part: _, :voice, owner: _) in _voices) {
+      voice.resume();
+    }
+    final settles = parked.joins || parked.lands;
+    if (!settles) _music?.voice.resume();
+    _beds?.resume();
+    if (parked.joins) return _join();
+    if (parked.lands) return _land();
+    if (parked.landing) _landing = Timer(_settles, _land);
+    final (plan, entered) = (_plan, _entered);
+    if (!parked.turns || plan == null || entered == null) return;
+    if (plan.stageOf(entered) case final stage?) {
+      _turnMusic(plan, stage, presentor.visitTime - _stageAt);
+    }
+  }
+
+  /// Drops the effects and the voice of the visit that was parked. Its music
+  /// stays held until the next [_switchTo], which comes with the cue of a
+  /// stage that is played again, or else soon after.
+  void _abandon() {
+    _parked = null;
+    _entered = null;
+    _stage = null;
+    _at = _presentor?.position.value;
+    _stopEffects(all: true);
+    _beds?.abandon();
+    _landing = Timer(_settles, _land);
+  }
+
+  void _abandonAndLand() {
+    _abandon();
+    _landing?.cancel();
+    _land(again: true);
+  }
+
   /// Hears that the presentation shows [position]. A press tells the cue of
   /// its stage too, so a step forward waits for that; anything else is a
-  /// jump.
+  /// jump, but for the steps of a review and the return from it.
   void _moved(PresentationPosition position) {
+    if ((_parked, _presentor) case (final parked?, final presentor?)) {
+      if (!parked.isLeft) return;
+      if (parked.isTakenUpBy(presentor)) return _takeUp(parked, presentor);
+      _abandon();
+    }
     final before = _at;
     _at = position;
     _landing?.cancel();
@@ -257,6 +411,10 @@ class LiveSoundPlayer implements LiveSound {
   /// Has the music be what plays where the talk is; with [again] a piece
   /// that ended starts over.
   void _land({bool again = false}) {
+    if (_parked case final parked?) {
+      parked.lands = true;
+      return;
+    }
     _cancelTurns();
     final (plan, at) = (_plan, _at);
     if (plan == null || at == null) return;
@@ -268,10 +426,19 @@ class LiveSoundPlayer implements LiveSound {
   }
 
   void _cued(StudioCue cue) {
-    if (cue.kind == StudioKind.stage) _stage = cue;
-    final (plan, presentor) = (_plan, _presentor);
-    if (plan == null || presentor == null || !setting.value.on) return;
+    final presentor = _presentor;
+    if (presentor == null) return;
+    if (_parked case final parked?) {
+      if (!parked.isLeft) return;
+      _abandon();
+    }
     final ago = presentor.elapsed - cue.at;
+    if (cue.kind == StudioKind.stage) {
+      _stage = cue;
+      _stageAt = presentor.visitTime - ago;
+    }
+    final plan = _plan;
+    if (plan == null || !setting.value.on) return;
     if (cue.kind == StudioKind.stage) {
       final stage = plan.stageOf(cue.key);
       if (stage != null) _enter(plan, stage, ago);
@@ -287,6 +454,7 @@ class LiveSoundPlayer implements LiveSound {
   /// once, with the cues it tells on the way there, and has the music be what
   /// plays at that end.
   void _hurry() {
+    if (_parked != null) return;
     _dropWaiting();
     _hurried = true;
     scheduleMicrotask(() {
@@ -320,6 +488,12 @@ class LiveSoundPlayer implements LiveSound {
     }
     _cancelTurns();
     _switchTo(plan.musicAt(joins ? stage.start + ago : stage.start));
+    _turnMusic(plan, stage, ago);
+  }
+
+  /// Has the music change where it does in what is left of [stage], [ago]
+  /// after its start.
+  void _turnMusic(_LivePlan plan, _LiveStage stage, Duration ago) {
     for (final turn in plan.turnsIn(stage)) {
       if (turn - stage.start < ago) continue;
       _turns.add(
@@ -328,12 +502,66 @@ class LiveSoundPlayer implements LiveSound {
     }
   }
 
-  void _hit(PlacedClip clip, Duration delay) {
-    final part = clip.clip.track.part;
+  void _script(ScriptPlayer player, ScriptEvent event) {
+    if (event.isReplay) return;
+    if (event is ScriptEnded && event.status != ScriptStatus.finished) {
+      _voices.removeWhere((playing) {
+        final owner = playing.owner;
+        if (owner == null ||
+            owner.$1 != player ||
+            !owner.$2.isWithin(event.id)) {
+          return false;
+        }
+        playing.voice.stop(fade: leave);
+        return true;
+      });
+      return;
+    }
+    if (event is! ScriptCueReached || _parked != null) return;
+    final track = event.payload;
+    if (track is! SoundTrack) return;
+    if (!_hasScriptEffects) {
+      _hasScriptEffects = true;
+      _offer(_plan);
+    }
+    if (!_plays(LiveSoundPart.effects)) return;
+    final level = track.levelIn(player.signals.read);
+    if (level == 0) return;
+    final source = SoundBook(_layer).sourceOf(track);
+    if (source == null) {
+      debugPrint("Presentor: no unique playable sound named ${track.name}");
+      return;
+    }
+    final clip = source.placedAt(Duration.zero);
+    _hit(
+      PlacedClip(
+        clip.clip,
+        clip.sound,
+        clip.key,
+        clip.at,
+        level: 20 * math.log(level) / math.ln10,
+      ),
+      Duration.zero,
+      owner: (player, event),
+    );
+  }
+
+  void _hit(
+    PlacedClip clip,
+    Duration delay, {
+    (ScriptPlayer, ScriptCueReached)? owner,
+  }) {
+    final part = owner == null ? clip.clip.track.part : LiveSoundPart.effects;
     if (!_plays(part) || clip.played + delay <= Duration.zero) return;
+    final output = _output ??= open();
     _voices
       ..removeWhere((playing) => playing.voice.ended)
-      ..add((part: part, voice: _output!.start(clip, delay: delay)));
+      ..add((
+        part: part,
+        voice: output.start(clip, delay: delay),
+        owner: owner,
+      ));
+    if (part == LiveSoundPart.voice) _beds?.look();
   }
 
   /// Drops the effects that did not start yet and lets the others ring out,
@@ -365,10 +593,12 @@ class LiveSoundPlayer implements LiveSound {
 
   void _switchTo(PlacedClip? piece, {Duration? over, bool again = false}) {
     if (piece == null) _cancelTurns();
-    final next = _plays(LiveSoundPart.music) ? piece : null;
+    final held = _beds?.holdsMusic ?? false;
+    final next = _plays(LiveSoundPart.music) && !held ? piece : null;
     final now = _music;
     if (next?.clip.id == now?.piece.clip.id &&
         !(again && next != null && now!.voice.ended)) {
+      now?.voice.resume();
       return;
     }
     now?.voice.stop(fade: over ?? now.piece.clip.handover);
@@ -392,8 +622,58 @@ class LiveSoundPlayer implements LiveSound {
     layer.removeListener(_edited);
     library?.removeListener(_edited);
     _leave();
+    _beds?.dispose();
     offers.dispose();
     await _output?.dispose();
+  }
+}
+
+/// The live visit while the presenter reviews something earlier, and what is
+/// to happen to its sound once they return.
+class _Parked {
+  _Parked(
+    this.position, {
+    required this.elapsed,
+    required this.visitTime,
+    required this.rested,
+    required this.turns,
+    required this.landing,
+  });
+
+  final PresentationPosition position;
+
+  /// The clocks of the presentor as it was parked.
+  final Duration elapsed;
+  final Duration visitTime;
+
+  /// Whether the presentation rested then, so its clocks were behind.
+  final bool rested;
+
+  /// Whether the music was still to change in the stage.
+  final bool turns;
+
+  /// Whether it still waited for the cue of the stage.
+  final bool landing;
+
+  /// Whether the talk is to be joined on return, since its sound was planned
+  /// or turned on during the review.
+  bool joins = false;
+
+  /// Whether the music is to be looked up again on return.
+  bool lands = false;
+
+  /// Whether the presentor let go of the visit, to return to it or for good.
+  bool isLeft = false;
+
+  /// Whether [presentor], which let go of the visit and moved, returned to
+  /// it. A jump to the same place leaves the visit's clock running on through
+  /// the review, where a return sets it back. When that clock cannot tell,
+  /// since no time was counted or some of it was rest, it is a return.
+  bool isTakenUpBy(Presentor presentor) {
+    if (presentor.position.value != position) return false;
+    final reviewed = presentor.elapsed - elapsed;
+    if (rested || reviewed == Duration.zero) return true;
+    return presentor.visitTime - visitTime < reviewed;
   }
 }
 
@@ -470,6 +750,18 @@ class _LivePlan {
         for (final (index, stage) in timeline.stages.indexed)
           stage.position: index,
       },
+      {
+        for (final stage in timeline.stages)
+          for (final lane in SoundLane.all)
+            if (play
+                    .worldAtEndOf(
+                      stage.position.slide,
+                      stage.position.stage,
+                    )[lane]
+                    ?.value
+                case final SoundBed bed)
+              (lane: lane, bed: bed),
+      },
       byKey,
       [
         for (final clip in linked)
@@ -482,6 +774,7 @@ class _LivePlan {
   _LivePlan._(
     this.stages,
     this._positions,
+    this.beds,
     this._byKey,
     this.music,
     this._times,
@@ -489,6 +782,9 @@ class _LivePlan {
 
   final List<_LiveStage> stages;
   final Map<PresentationPosition, int> _positions;
+
+  /// What the lanes hold at the end of the stages.
+  final Set<({SoundLane lane, SoundBed bed})> beds;
   final Map<String, List<PlacedClip>> _byKey;
   final Map<String, Duration> _times;
 
@@ -497,6 +793,7 @@ class _LivePlan {
 
   Set<LiveSoundPart> get parts => {
     if (music.isNotEmpty) LiveSoundPart.music,
+    for (final (:lane, bed: _) in beds) lane.part,
     for (final clips in _byKey.values)
       for (final clip in clips) clip.clip.track.part,
   };

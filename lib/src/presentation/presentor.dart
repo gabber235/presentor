@@ -3,6 +3,17 @@ import "dart:math";
 import "package:clock/clock.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/visit.dart";
+import "package:presentor/src/script/script_player.dart" show ScriptPeers;
+
+export "package:presentor/src/animation/performers/script.dart";
+export "package:presentor/src/presentation/script_slide.dart";
+
+/// Told what happens in the scripts the audience sees play, and the player it
+/// happens in, since only that player knows the [ScriptEvent.run]
+/// ([Presentor.addScriptListener]).
+typedef PresentationScriptListener =
+    void Function(ScriptPlayer player, ScriptEvent event);
 
 /// Told the cue of a stage, beat or mark that started while a [Presentor]
 /// played forward: its key, which it is, and the moment it started on the
@@ -17,6 +28,11 @@ typedef PresentationCueListener = void Function(StudioCue cue);
 /// chapter into the next. Landing anywhere else, as [jumpTo] and going back
 /// do, starts from the world the [playthrough] has at the start of that
 /// chapter, so every way of reaching a position shows the same world.
+///
+/// Going back opens a review: the visit the audience was at is [parked] with
+/// everything still under way in it, and moving on past the reviewed stages
+/// takes it up where it was left ([returnToLive]). [restartStage] plays the
+/// stage shown anew instead, and [jumpTo] leaves for somewhere else.
 class Presentor with ChangeNotifier {
   /// Creates a presentor that shows [slides], beginning at [start].
   ///
@@ -110,11 +126,163 @@ class Presentor with ChangeNotifier {
   /// replayed.
   Duration get elapsed => _elapsed;
 
+  /// [elapsed] without the time this visit was [parked]: what a countdown
+  /// counts by, so it stands still while the presenter reviews something
+  /// earlier. A review counts on from the time the parked visit had.
+  Duration get visitTime => _elapsed - _away;
+
+  Duration _away = Duration.zero;
+
+  /// Where the time spent resting goes that the next [tick] finds passed,
+  /// when a visit was parked or taken up while the presentation rested.
+  _RestedIn? _restedIn;
+
+  /// The place the presenter left to review something earlier, or null when
+  /// the audience sees the live visit.
+  ValueListenable<PresentationPosition?> get parked => _parkedAt;
+  final _parkedAt = ValueNotifier<PresentationPosition?>(null);
+  ParkedVisit? _parked;
+
   /// How long the current stage has played since next was pressed for it,
   /// as [Animator.stageTime].
   Duration get stageTime => _activeAnimator?.stageTime ?? Duration.zero;
 
   final _position = ValueNotifier(PresentationPosition.start);
+
+  /// Plays what the presenter or the audience starts, such as the cheer for
+  /// an answer, beside the slides and for as long as the presentation lasts.
+  ///
+  /// ```dart
+  /// presentor.scripts.play(award(answer));
+  /// ```
+  ///
+  /// Moving on leaves what plays here alone. Going back parks it with the
+  /// live visit, and what is started during the review plays on its own.
+  ///
+  /// It shares its signals and keys with the scripts of the slides: the
+  /// newest one moves a signal, and replaces what plays under its key.
+  ///
+  /// What an [act] played here writes was accepted by the performance: it
+  /// holds when the presenter goes back, jumps or restarts a stage, and a
+  /// slide that is played again to show a position does not write over it.
+  /// Everything else a script moves belongs to the picture and is shown
+  /// again as the deck has it.
+  ///
+  /// The presentation drives this player and disposes it. Only play, park
+  /// nothing and never seek it.
+  ScriptPlayer get scripts => _scripts ??= _openScripts();
+  ScriptPlayer? _scripts;
+
+  ScriptPlayer _openScripts() => ScriptPlayer(signals, peers: _controlPeers)
+    ..addListener(wake)
+    ..listen((event) {
+      if (event is ScriptDecided) _accepted.addAll(event.writes.keys);
+    })
+    ..listen((event) => _tellScript(_scripts!, event));
+
+  /// What the presenter starts is the newest thing there is, so it takes its
+  /// signals and keys from every slide script, also one that is [parked].
+  late final _controlPeers = ScriptPeers(
+    all: _stagePlayers,
+    overruled: _stagePlayers,
+  );
+
+  Iterable<ScriptPlayer> _stagePlayers() => [
+    for (final animator in _animators.values) ...animator.openPlayers,
+    for (final animator in _parked?.animators.values ?? const <Animator>[])
+      ...animator.openPlayers,
+  ];
+
+  /// Whom a script that [animator] plays shares its signals and keys with.
+  ///
+  /// The scripts of one animation always replace each other, so every way to
+  /// reach a position shows the same. [scripts] loses to them only where the
+  /// talk itself plays forward. A position that is shown again leaves them
+  /// be, and gives way to them once it plays on. Only the animator calls it.
+  @internal
+  ScriptPeers stagePeersOf(Animator animator) => ScriptPeers(
+    all: () => [...animator.openPlayers, ?_scripts],
+    overruled: () => [
+      ...animator.openPlayers,
+      if (_playingForward > 0 && _parked == null) ?_scripts,
+    ],
+    obeyed: () => [if (_playingForward > 0) ?_scripts],
+  );
+
+  /// The signals an [act] of [scripts] wrote.
+  final _accepted = <Signal>{};
+
+  /// What the performance accepted so far, by signal, for a presentor that
+  /// takes the place of this one ([restoreAccepted]).
+  Map<Signal, SignalData> get accepted => {
+    for (final signal in _accepted) signal: signals.signalData(signal).copy(),
+  };
+
+  /// Takes over what an earlier presentor of the same performance
+  /// [accepted].
+  void restoreAccepted(Map<Signal, SignalData> accepted) {
+    _accepted.addAll(accepted.keys);
+    signals.publish(accepted);
+  }
+
+  /// Runs [show], which shows a position by playing the deck to it, and
+  /// keeps what the performance [accepted] as it is.
+  R _keepingAccepted<R>(R Function() show) {
+    if (_accepted.isEmpty) return show();
+    return signals.batch(() {
+      final before = accepted;
+      try {
+        return show();
+      } finally {
+        signals.publish({
+          for (final MapEntry(key: signal, value: data) in before.entries)
+            if (!identical(signals.signalData(signal), data)) signal: data,
+        });
+      }
+    });
+  }
+
+  final _scriptListeners = <PresentationScriptListener>[];
+  bool _hurrying = false;
+
+  /// Calls [listener] with what happens in every script the audience sees
+  /// play: those of [scripts] and those the slides play
+  /// ([PlayScriptExtension.play]), such as to sound their cues. The function
+  /// that comes back stops it.
+  ///
+  /// Of the scripts of a slide it tells only what is played forward at its
+  /// own pace. A review, a jump and a stage that next plays to its end at once
+  /// are silent, except for the end or pause of a script it told of before,
+  /// so what it started can be let go.
+  VoidCallback addScriptListener(PresentationScriptListener listener) {
+    void entry(ScriptPlayer player, ScriptEvent event) =>
+        listener(player, event);
+    _scriptListeners.add(entry);
+    return () => _scriptListeners.remove(entry);
+  }
+
+  void _tellScript(ScriptPlayer player, ScriptEvent event) {
+    for (final listener in List.of(_scriptListeners)) {
+      listener(player, event);
+    }
+  }
+
+  /// Tells of [player], which plays a script of a slide
+  /// ([addScriptListener]). Only the animator calls it.
+  @internal
+  void followStageScripts(ScriptPlayer player) {
+    var isTold = false;
+    player.listen((event) {
+      final isSeen = _playingForward > 0 && _parked == null && !_hurrying;
+      final isRelease =
+          event is ScriptEnded ||
+          event is ScriptPaused ||
+          event is ScriptResumed;
+      if (!isSeen && !(isTold && isRelease)) return;
+      isTold = true;
+      _tellScript(player, event);
+    });
+  }
 
   final _awake = ValueNotifier(true);
   bool _resuming = false;
@@ -152,9 +320,13 @@ class Presentor with ChangeNotifier {
     };
   }
 
+  /// Whether the time since the last [tick] was spent resting.
+  bool get _isResting => _resuming || !_awake.value;
+
   bool get _isSettled =>
       autoplay == null &&
       _keptAwake == 0 &&
+      !(_scripts?.isActive ?? false) &&
       (_activeAnimator?.isSettled(signals) ?? true) &&
       !signals.hasWatchedComputedSignals;
 
@@ -168,7 +340,7 @@ class Presentor with ChangeNotifier {
     );
   }
 
-  final _animators = <int, Animator>{};
+  var _animators = <int, Animator>{};
 
   final _hurries = _Hurries();
 
@@ -183,7 +355,7 @@ class Presentor with ChangeNotifier {
   /// The cues told while the presentation rested, each with how long
   /// before the moment it plays to it started: the tick that wakes it
   /// plays no time, so they started at that tick.
-  final _restingCues = <(String, StudioKind, Duration)>[];
+  var _restingCues = <RestingCue>[];
 
   /// Calls [listener] with the cue of every stage, beat and mark that
   /// starts while the presentation plays forward, by ticking or by pressing
@@ -194,7 +366,8 @@ class Presentor with ChangeNotifier {
   /// that does so live follows these cues ([LiveSound]). A loop's beat calls
   /// it each round, with its round in the key. A stage pressed while the
   /// presentation rests starts on the tick that wakes it, and is told then.
-  /// What a jump or going back plays again to show a position is not told.
+  /// What a jump or going back plays again to show a position is not told,
+  /// nor is anything played in a review ([parked]).
   void addCueListener(PresentationCueListener listener) =>
       _cueListeners.add(listener);
 
@@ -210,6 +383,7 @@ class Presentor with ChangeNotifier {
   @internal
   void cue(String key, StudioKind kind, Duration ago) {
     if (_playingForward == 0 || _cueListeners.isEmpty) return;
+    if (_parked != null) return;
     if (!_awake.value) {
       _restingCues.add((key, kind, ago));
       return;
@@ -264,7 +438,11 @@ class Presentor with ChangeNotifier {
   /// nothing has played since.
   Duration? _soughtTime;
 
-  R _seeded<R>(R Function() body) => withRandom(_random, body);
+  R _seeded<R>(R Function() body) {
+    R play() => withRandom(_random, body);
+    final isLive = _playingForward > 0 && _parked == null;
+    return isLive ? play() : _keepingAccepted(play);
+  }
 
   /// Starts chapter [index] on the world as it stands; its script turns its
   /// page in as its first move.
@@ -283,8 +461,18 @@ class Presentor with ChangeNotifier {
     _unplayedStage = null;
     final animator = _animators[index] ?? _begin(index);
     _random = Playthrough.randomFor(index);
-    animator.restart(_refFor(animator));
+    _keepingAccepted(() => animator.restart(_refFor(animator)));
     return animator;
+  }
+
+  /// Forgets the animations of every slide, or of those [where] says, and
+  /// ends the scripts they play.
+  void _dropAnimators({bool Function(int index)? where}) {
+    _animators.removeWhere((index, animator) {
+      if (where != null && !where(index)) return false;
+      animator.releaseScripts();
+      return true;
+    });
   }
 
   /// The stage a [jumpTo] without a time showed from the world the
@@ -337,8 +525,10 @@ class Presentor with ChangeNotifier {
   /// with the next slide. A slide that finishes without any stage stays on
   /// screen until the next [nextStage].
   void tick(Duration elapsed) {
-    final deltaTime = _resuming ? Duration.zero : elapsed - _elapsed;
+    final passed = elapsed - _elapsed;
+    final deltaTime = _resuming ? Duration.zero : passed;
     _resuming = false;
+    _countRest(passed);
     _elapsed = elapsed;
     _soughtTime = null;
     const second = 1000000;
@@ -350,7 +540,20 @@ class Presentor with ChangeNotifier {
       _play(frames);
       _playOnByItself();
     });
+    if (_scripts case final scripts?) scripts.advance(scripts.now + deltaTime);
     _awake.value = !_isSettled;
+  }
+
+  void _countRest(Duration passed) {
+    switch (_restedIn) {
+      case _RestedIn.parkedVisit:
+        _parked?.time += passed;
+      case _RestedIn.review:
+        _away += passed;
+      case null:
+        break;
+    }
+    _restedIn = null;
   }
 
   /// Presses next for [autoplay] once the stage shown waits for input and
@@ -381,8 +584,11 @@ class Presentor with ChangeNotifier {
   /// Plays the deck again from its first slide, on the world it starts
   /// from, as when it was opened.
   void _startOver() {
+    _abandonParked();
+    _scripts?.runs.forEach(_cancel);
+    _accepted.clear();
     _currentSlideIndex = 0;
-    _animators.clear();
+    _dropAnimators();
     _soughtTime = null;
     signals.patchAll(playthrough.worldAt(0));
     _begin(0);
@@ -390,6 +596,8 @@ class Presentor with ChangeNotifier {
     _updatePosition();
     notifyListeners();
   }
+
+  static void _cancel(ScriptHandle handle) => handle.cancel();
 
   void _play(int frames) {
     final animator = _activeAnimator;
@@ -414,28 +622,147 @@ class Presentor with ChangeNotifier {
   ///
   /// The slide index is clamped to the slides, and a stage past the end of
   /// the slide stops at its last stage.
+  ///
+  /// It leaves the visit shown, and one that is [parked], for good. To look
+  /// at something earlier and come back, use [review].
   void jumpTo(PresentationPosition target, {Duration? time}) {
-    _restingCues.clear();
+    _abandonParked();
     final slide = target.slide.clamp(0, slides.length - 1);
     final stage = min(target.stage, playthrough.stageCount(slide) - 1);
 
     if (time == null) {
-      // The world at the end of a stage is kept by the playthrough, so the
-      // slide shows at once; its animation plays to the stage when it is
-      // first needed.
-      _currentSlideIndex = slide;
-      _animators.clear();
-      _unplayedStage = stage;
-      _soughtTime = null;
-      signals.patchAll(playthrough.worldAtEndOf(slide, stage));
-      _position.value = PresentationPosition(slide, stage);
-      wake();
-      notifyListeners();
+      _dropAnimators();
+      _showEndOf(PresentationPosition(slide, stage));
       return;
     }
 
     final steps = jumpingTo(PresentationPosition(slide, stage), time: time);
     for (final _ in steps) {}
+  }
+
+  /// Shows the end of the stage at [at] from the world the playthrough keeps
+  /// of it, so it shows at once; its animation plays to the stage when it is
+  /// first needed.
+  void _showEndOf(PresentationPosition at) {
+    _restingCues.clear();
+    _currentSlideIndex = at.slide;
+    _unplayedStage = at.stage;
+    _soughtTime = null;
+    _keepingAccepted(
+      () => signals.patchAll(playthrough.worldAtEndOf(at.slide, at.stage)),
+    );
+    _position.value = at;
+    wake();
+    notifyListeners();
+  }
+
+  /// Shows the end of the stage at [target], as [jumpTo] does, and parks the
+  /// live visit to come back to when [target] is earlier than it. A [target]
+  /// that is not earlier than the live visit returns to that visit when it
+  /// is the live place, and is a [jumpTo] when it lies further on.
+  void review(PresentationPosition target) {
+    final slide = target.slide.clamp(0, slides.length - 1);
+    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
+    final at = PresentationPosition(slide, stage);
+    final live = _parked?.position ?? position.value;
+    if (at == live) return returnToLive();
+    if (live.isBefore(at)) return jumpTo(at);
+    _park();
+    _showEndOf(at);
+  }
+
+  /// Sets the live visit aside and goes on with copies of its animations,
+  /// unless a review is already under way.
+  void _park() {
+    if (_parked != null) return;
+    final animator = _activeAnimator;
+    if (_isResting) _restedIn = _RestedIn.parkedVisit;
+    _parked = ParkedVisit(
+      position: PresentationPosition(_currentSlideIndex, animator?.stage ?? 0),
+      time: visitTime,
+      partFrame: _partFrame,
+      animators: _animators,
+      scripts: _scripts,
+      random: _random,
+      restingCues: _restingCues,
+      signals: signals,
+    );
+    _animators = {
+      for (final MapEntry(:key, :value) in _animators.entries)
+        key: value.again(),
+    };
+    _restingCues = [];
+    _partFrame = 0;
+    _random = Playthrough.randomFor(_currentSlideIndex);
+    _parkedAt.value = _parked?.position;
+  }
+
+  void _abandonParked() {
+    _parked?.discard();
+    _leaveReview();
+  }
+
+  void _leaveReview() {
+    _parked = null;
+    _restedIn = null;
+    _parkedAt.value = null;
+  }
+
+  /// Ends a review: shows the [parked] visit as the presenter left it, and
+  /// everything that was under way in it goes on from there. Does nothing
+  /// without one.
+  void returnToLive() {
+    final visit = _parked;
+    if (visit == null) return;
+    final restedInLive = _restedIn == _RestedIn.parkedVisit;
+    _leaveReview();
+    _dropAnimators();
+    if (_isResting && !restedInLive) _restedIn = _RestedIn.review;
+    _away = _elapsed - visit.time;
+    _animators = visit.animators;
+    _random = visit.random;
+    _partFrame = visit.partFrame;
+    _restingCues = visit.restingCues;
+    _unplayedStage = null;
+    _soughtTime = null;
+    _currentSlideIndex = visit.position.slide;
+    _keepingAccepted(() => visit.restore(signals));
+    _updatePosition();
+    wake();
+    notifyListeners();
+  }
+
+  /// Returns to the parked visit when playing on to [next] would reach it,
+  /// and says whether it did.
+  bool _returnsBy(PresentationPosition next) {
+    final live = _parked?.position;
+    if (live == null || next.isBefore(live)) return false;
+    returnToLive();
+    return true;
+  }
+
+  /// Plays the stage shown again from its first moment as a new visit, as if
+  /// next had just been pressed for it: its countdowns start anew and its
+  /// cues are told. It leaves a [parked] visit for good, so during a review
+  /// the talk goes on from the stage reviewed. What the performance accepted
+  /// and what plays in [scripts] stay.
+  void restartStage() {
+    if (currentSlide == null) return;
+    final stage = _activeAnimator?.stage ?? 0;
+    _abandonParked();
+    _restingCues.clear();
+    _soughtTime = null;
+    _dropAnimators();
+    final animator = _rewind(_currentSlideIndex);
+    if (stage == 0) {
+      _forward(() => _play(0));
+    } else {
+      _seeded(() => animator.skipTo(_refFor(animator), stage - 1));
+      _forward(() => _seeded(() => animator.nextStage(_refFor(animator))));
+    }
+    _updatePosition();
+    wake();
+    notifyListeners();
   }
 
   /// Makes the [jumpTo] of [target] at [time] a few frames of the talk per
@@ -446,6 +773,7 @@ class Presentor with ChangeNotifier {
     PresentationPosition target, {
     required Duration time,
   }) sync* {
+    _abandonParked();
     _restingCues.clear();
     final slide = target.slide.clamp(0, slides.length - 1);
     final stage = min(target.stage, playthrough.stageCount(slide) - 1);
@@ -464,7 +792,7 @@ class Presentor with ChangeNotifier {
           .iterator;
     } else {
       _currentSlideIndex = slide;
-      _animators.removeWhere((index, _) => index != slide);
+      _dropAnimators(where: (index) => index != slide);
       final animator = _rewind(slide);
       frames = animator
           .seeking(_refFor(animator), stage: stage, time: time)
@@ -524,6 +852,8 @@ class Presentor with ChangeNotifier {
 
   void _nextSlide() {
     if (_currentSlideIndex >= slides.length) return;
+    if (_returnsBy(PresentationPosition(_currentSlideIndex + 1))) return;
+    _animators[_currentSlideIndex]?.releaseScripts();
     _currentSlideIndex++;
 
     if (currentSlide != null) _begin(currentSlideIndex);
@@ -534,13 +864,15 @@ class Presentor with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves back to the previous slide and shows it at its last stage.
+  /// Moves back to the previous slide and shows it at its last stage, as a
+  /// review of the visit that is [parked].
   void previousSlide({bool tick = true}) {
-    _restingCues.clear();
     if (_currentSlideIndex == 0) return;
+    _park();
+    _restingCues.clear();
     _currentSlideIndex = min(_currentSlideIndex, slides.length) - 1;
 
-    _animators.removeWhere((index, _) => index > _currentSlideIndex);
+    _dropAnimators(where: (index) => index > _currentSlideIndex);
     _showLastStage(_currentSlideIndex);
 
     if (tick) _play(0);
@@ -555,13 +887,29 @@ class Presentor with ChangeNotifier {
     _seeded(() => animator.skipToLastStage(_refFor(animator)));
   }
 
-  /// Moves to the next stage, or to the next slide after the last stage.
+  /// Moves to the next stage, or to the next slide after the last stage. In
+  /// a review, the step that would reach the [parked] visit returns to it.
   void nextStage() {
     final animator = _activeAnimator;
     if (animator == null) return;
+    if (animator.waitsForInput &&
+        _returnsBy(
+          PresentationPosition(_currentSlideIndex, animator.stage + 1),
+        )) {
+      return;
+    }
     _soughtTime = null;
-    if (!animator.waitsForInput) _hurries.tell();
-    if (_forward(() => _seeded(() => animator.nextStage(_refFor(animator))))) {
+    _hurrying = !animator.waitsForInput;
+    if (_hurrying) _hurries.tell();
+    final bool goesOn;
+    try {
+      goesOn = _forward(
+        () => _seeded(() => animator.nextStage(_refFor(animator))),
+      );
+    } finally {
+      _hurrying = false;
+    }
+    if (goesOn) {
       _updatePosition();
       wake();
       return;
@@ -570,28 +918,30 @@ class Presentor with ChangeNotifier {
     nextSlide();
   }
 
-  /// Moves back one stage, or to the last stage of the slide before.
+  /// Moves back one stage, or to the last stage of the slide before, as a
+  /// review of the visit that is [parked]. Does nothing at the start of the
+  /// deck.
   void previousStage() {
+    if ((_activeAnimator?.stage ?? 0) == 0) return previousSlide();
+    _park();
     _restingCues.clear();
-    final animator = _activeAnimator;
     _soughtTime = null;
-    if (animator != null) _random = Playthrough.randomFor(_currentSlideIndex);
-    if (animator != null &&
-        _seeded(() => animator.previousStage(_refFor(animator)))) {
-      _updatePosition();
-      wake();
-      return;
-    }
-
-    previousSlide();
+    _random = Playthrough.randomFor(_currentSlideIndex);
+    final animator = _activeAnimator!;
+    _seeded(() => animator.previousStage(_refFor(animator)));
+    _updatePosition();
+    wake();
   }
 
   /// Moves on to the first stage of the next slide, skipping the stages
   /// this slide has left: the next slide's page turns in from the world
   /// this slide leaves at its end, as it does when next is pressed past its
-  /// last stage. On the last slide it shows that slide's last stage.
+  /// last stage. On the last slide it shows that slide's last stage. In a
+  /// review it stays a review until it reaches the [parked] visit, which it
+  /// returns to.
   void skipToNextSlide() {
     final slide = min(_currentSlideIndex, slides.length - 1);
+    if (_parked != null) return _skipOnInReview(slide + 1);
     if (slide == slides.length - 1) {
       jumpTo(PresentationPosition(slide, playthrough.stageCount(slide) - 1));
       return;
@@ -599,23 +949,35 @@ class Presentor with ChangeNotifier {
     jumpTo(PresentationPosition(slide + 1), time: Duration.zero);
   }
 
-  /// Moves back to the first stage of the slide before, skipping the
-  /// stages of this one, at once as going back does. On the first slide it
-  /// shows that slide's first stage.
-  void skipToPreviousSlide() {
-    jumpTo(PresentationPosition(max(0, _currentSlideIndex - 1)));
+  void _skipOnInReview(int slide) {
+    final next = PresentationPosition(slide);
+    if (!_returnsBy(next)) review(next);
   }
+
+  /// Moves back to the first stage of the slide before, skipping the
+  /// stages of this one, at once as going back does and as a review of the
+  /// visit that is [parked]. On the first slide it shows that slide's first
+  /// stage.
+  void skipToPreviousSlide() =>
+      review(PresentationPosition(max(0, _currentSlideIndex - 1)));
 
   @override
   void dispose() {
     talkClock.dispose();
+    _parked?.discard();
+    _dropAnimators();
+    _scripts?.dispose();
     signals.activity.removeListener(wake);
     _position.dispose();
+    _parkedAt.dispose();
     _hurries.dispose();
     _awake.dispose();
     super.dispose();
   }
 }
+
+/// Whose time the presentation rested in before a change of visit.
+enum _RestedIn { parkedVisit, review }
 
 class _Hurries extends ChangeNotifier {
   void tell() => notifyListeners();

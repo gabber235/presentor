@@ -32,6 +32,7 @@ class Deck {
     this.players = const [],
     this.celebration,
     this.secrets = false,
+    this.presenter = PresenterInterface.standard,
   });
 
   /// The name of the deck, used as the app title.
@@ -95,7 +96,8 @@ class Deck {
   final StudioLayer? studio;
 
   /// Who answers the deck's questions ([Slide.question]), in the order of
-  /// the digit keys that mark them, 1 for the first; at most [maxPlayers].
+  /// the digit keys that mark them, 1 for the first. Any number can play: the
+  /// keys 1 to 9 reach the first nine, and the presenter view marks everyone.
   ///
   /// While a slide with a question is shown, pressing a player's digit
   /// marks them as having answered it right, and pressing it again unmarks
@@ -118,6 +120,10 @@ class Deck {
   /// draws them as they are ([copyWith] with `secrets: false`). Without
   /// secrets, the default, every [Secret] shows its content.
   final bool secrets;
+
+  /// What the deck adds to the presenter's tools: actions with a button and
+  /// a shortcut, panels in the presenter view, or a layout of its own.
+  final PresenterInterface presenter;
 
   /// What the deck plays with: [overrides] with the overrides of [studio]
   /// ([StudioLayer.overrides]) merged over them.
@@ -190,6 +196,7 @@ class Deck {
     players: players,
     celebration: celebration,
     secrets: secrets,
+    presenter: presenter,
   );
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
@@ -247,7 +254,10 @@ class Deck {
     final builder = this.builder;
     return PresentorCreditScope(
       enabled: credit,
-      child: builder == null ? presentation : builder(context, presentation),
+      child: PresenterInterfaceScope(
+        interface: presenter,
+        child: builder == null ? presentation : builder(context, presentation),
+      ),
     );
   }
 

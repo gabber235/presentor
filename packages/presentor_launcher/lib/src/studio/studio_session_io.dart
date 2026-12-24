@@ -7,8 +7,10 @@ import "package:flutter/foundation.dart";
 import "package:flutter_soloud/flutter_soloud.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/take_store_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:record/record.dart";
 
@@ -37,6 +39,7 @@ StudioSession Function()? studioSessionOf(
       previewStream: audio.previewStream,
       filePeaks: audio.filePeaks,
       recorder: MicrophoneRecorder(),
+      takes: takeStoreOf(workspacePath: workspacePath, talkId: talkId),
     );
   };
 }
@@ -108,7 +111,7 @@ Future<String> _previewWav(String source, String destination) async {
 
 /// Plays the first voices as a group and schedules later starts against
 /// the same SoLoud clock, keeping distant effects out of the voice pool.
-class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
+class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
   /// Plays the audio files in [folders], the talk's and the library's.
   SoloudStudioAudio(this.folders);
 
@@ -501,6 +504,51 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput {
     return voice;
   }
 
+  final _since = Stopwatch()..start();
+
+  /// How far [now] is ahead of the clock of the engine, which starts later.
+  late final Duration _engineLead = _since.elapsed - _soloud.getEngineTime();
+
+  /// The engine's clock once it runs, going on from a clock of its own.
+  @override
+  Duration get now => _soloud.isInitialized
+      ? _soloud.getEngineTime() + _engineLead
+      : _since.elapsed;
+
+  @override
+  bool has(PlacedClip clip) => File(folders.sourceOf(clip)).existsSync();
+
+  @override
+  Future<bool> load(PlacedClip clip) async =>
+      !_disposed && await _sources.of(clip) != null;
+
+  @override
+  LiveBedVoice playBed(ClipMix mix, {required Duration at}) {
+    final source = _sources.loadedOf(mix.placed);
+    if (source == null) {
+      throw StateError("${mix.placed.sound.name} is not loaded");
+    }
+    if (_soloud.getMaxActiveVoiceCount() < _liveVoices) {
+      _soloud.setMaxActiveVoiceCount(_liveVoices);
+    }
+    final volume = mix.volume * mix.startsAt;
+    final handle = _soloud.playScheduled(
+      source,
+      at - _engineLead,
+      duration: mix.plays,
+      volume: volume,
+    );
+    if (handle.id <= 0) throw StateError("No audio voice available");
+    try {
+      _soloud.setPanAbsolute(handle, 1, 1);
+      if (mix.seek > Duration.zero) _soloud.seek(handle, mix.seek);
+    } on Object {
+      unawaited(_soloud.stop(handle));
+      rethrow;
+    }
+    return _SoloudBedVoice(_soloud, handle, mix.volume);
+  }
+
   /// Plays the fades of [play] from the one at [index] on, for a voice that
   /// starts at [start] on the engine's clock. A voice holds one fade at a
   /// time, so each is handed over once the one before it is done.
@@ -609,10 +657,14 @@ class _SoloudVoice implements LiveVoice {
   final PlacedClip _clip;
   final Duration _delay;
   final bool _loops;
+
+  /// How long it has been asked for, without the time it was paused.
   final _since = Stopwatch()..start();
   final _rounds = <({SoundHandle handle, Duration start})>[];
   Timer? _next;
+  AudioSource? _source;
   Duration? _start;
+  bool _startedAtPause = false;
   bool _stopped = false;
   bool _failed = false;
 
@@ -630,17 +682,30 @@ class _SoloudVoice implements LiveVoice {
         _failed = true;
         return;
       }
-      if (_stopped || _audio._disposed) return;
-      if (_soloud.getMaxActiveVoiceCount() < SoloudStudioAudio._liveVoices) {
-        _soloud.setMaxActiveVoiceCount(SoloudStudioAudio._liveVoices);
-      }
-      final start = _soloud.getEngineTime() + _delay - _since.elapsed;
-      _start = start;
-      _round(source, start, 0);
+      _source = source;
+      if (_since.isRunning) _play(source);
     } on Object catch (error) {
-      _failed = true;
-      debugPrint("sound: cannot play ${_clip.sound.name}: $error");
+      _fail(error);
     }
+  }
+
+  void _fail(Object error) {
+    _failed = true;
+    debugPrint("sound: cannot play ${_clip.sound.name}: $error");
+  }
+
+  /// Schedules [source] from where [_since] says it is.
+  void _play(AudioSource source) {
+    if (_stopped || _audio._disposed) return;
+    if (_soloud.getMaxActiveVoiceCount() < SoloudStudioAudio._liveVoices) {
+      _soloud.setMaxActiveVoiceCount(SoloudStudioAudio._liveVoices);
+    }
+    final into = _since.elapsed - _delay;
+    final start = _start = _soloud.getEngineTime() - into;
+    final round = _loops && into > Duration.zero && _length > Duration.zero
+        ? into.inMicroseconds ~/ _length.inMicroseconds
+        : 0;
+    _round(source, start + _length * round, round);
   }
 
   void _round(AudioSource source, Duration start, int round) {
@@ -674,16 +739,48 @@ class _SoloudVoice implements LiveVoice {
   }
 
   @override
-  bool get started => _start != null && _soloud.getEngineTime() >= _start!;
+  bool get started => _since.isRunning
+      ? _start != null && _soloud.getEngineTime() >= _start!
+      : _startedAtPause;
 
   @override
   bool get ended =>
       _stopped || _failed || !_loops && _since.elapsed > _delay + _length;
 
+  /// Lets go of the voices of the engine: its scheduled starts, stops and
+  /// fades run on while a voice is paused there, so a resume schedules new
+  /// ones.
+  @override
+  void pause({Duration fade = Duration.zero}) {
+    if (_stopped || !_since.isRunning) return;
+    _startedAtPause = started;
+    _since.stop();
+    _release(fade);
+  }
+
+  @override
+  void resume() {
+    if (_stopped || _since.isRunning) return;
+    _release(Duration.zero);
+    _rounds.clear();
+    _since.start();
+    final source = _source;
+    if (source == null || ended) return;
+    try {
+      _play(source);
+    } on Object catch (error) {
+      _fail(error);
+    }
+  }
+
   @override
   void stop({Duration fade = Duration.zero}) {
     if (_stopped) return;
     _stopped = true;
+    _release(fade);
+  }
+
+  void _release(Duration fade) {
     _next?.cancel();
     if (!_soloud.isInitialized) return;
     final now = _soloud.getEngineTime();
@@ -698,6 +795,33 @@ class _SoloudVoice implements LiveVoice {
         ..fadeVolume(handle, 0, fade)
         ..scheduleStop(handle, fade);
     }
+  }
+}
+
+/// A file of a bed [SoloudStudioAudio] plays, one voice of the engine, at
+/// [_volume] when its level is 1.
+class _SoloudBedVoice implements LiveBedVoice {
+  _SoloudBedVoice(this._soloud, this._handle, this._volume);
+
+  final SoLoud _soloud;
+  final SoundHandle _handle;
+  final double _volume;
+
+  bool get _isValid =>
+      _soloud.isInitialized && _soloud.getIsValidVoiceHandle(_handle);
+
+  @override
+  void fadeTo(double level, {required Duration over}) {
+    if (_isValid) _soloud.fadeVolume(_handle, _volume * level, over);
+  }
+
+  @override
+  void stop({Duration fade = Duration.zero}) {
+    if (!_isValid) return;
+    if (fade <= Duration.zero) return unawaited(_soloud.stop(_handle));
+    _soloud
+      ..fadeVolume(_handle, 0, fade)
+      ..scheduleStop(_handle, fade);
   }
 }
 

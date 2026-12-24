@@ -123,6 +123,32 @@ double _level(Float64List samples) {
   return 10 * log(power / samples.length) / ln10;
 }
 
+class _Handover extends Slide {
+  const _Handover();
+
+  @override
+  String get id => "Handover";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("score", (ref) => ref.waitFor(1.seconds));
+    yield* ref.stage("bed", (ref) sync* {
+      ref.set(
+        SoundLane.music,
+        SoundBed.loop(const SoundTrack("pop"), fade: 100.ms),
+      );
+      yield* ref.waitFor(1.seconds);
+    });
+    yield* ref.stage("again", (ref) sync* {
+      ref.set(SoundLane.music, null);
+      yield* ref.waitFor(1.seconds);
+    });
+  }
+}
+
 void main() {
   setUpAll(loadAppFonts);
   setUp(Playthrough.forgetShared);
@@ -305,6 +331,73 @@ void main() {
       );
     });
   }
+
+  testWidgets("a film brings the studio's music back after a bed", (
+    tester,
+  ) async {
+    final talk = Directory("${folder.path}/talk")..createSync();
+    final file = File("${folder.path}/score.wav");
+    final result = Process.runSync("ffmpeg", [
+      ...["-loglevel", "error", "-f", "lavfi"],
+      ...["-i", "sine=frequency=700:sample_rate=48000:duration=10"],
+      file.path,
+    ]);
+    if (result.exitCode != 0) throw StateError("${result.stderr}");
+    final sound = file.measured(name: "score");
+    final score = StudioClip(
+      id: "score",
+      key: "Handover/score",
+      track: ClipTrack.music,
+      sound: TalkSound(sound),
+    );
+    final holds = Overrides({
+      for (final stage in ["score", "bed", "again"])
+        StudioSetting.hold.on("Handover/$stage"): 1.seconds,
+    });
+    final db = "${talk.path}/studio.db";
+    StudioStore.create(db)
+      ..apply(
+        StudioChange(
+          StudioLayer.none.changeTo(StudioLayer(holds, [score])).edits,
+          audio: {sound.hash: file.path},
+        ),
+        folder: talk.path,
+      )
+      ..close();
+    final out = "${folder.path}/out";
+    final film = File("${folder.path}/handover.mp4");
+    final request =
+        DeckRequest.parse([
+          ...["film", "handover", "--fps", "30", "--output", film.path],
+        ]).forRun(
+          deck: "handover",
+          out: out,
+          studioFile: db,
+          libraryFile: library(),
+        );
+    await runDeckRequest(tester, {
+      "handover": Deck(
+        title: "Handover",
+        slides: const [_Handover()],
+        designSize: const Size(160, 90),
+      ),
+    }, request);
+    final heard = await tester.runAsync(
+      () async => [
+        for (final (from, to) in [
+          (300.ms, 900.ms),
+          (1500.ms, 1900.ms),
+          (2300.ms, 2900.ms),
+        ])
+          _frequency(_samples(film, from, to)),
+      ],
+    );
+    expect(heard, [
+      closeTo(700, 5),
+      closeTo(1000, 40),
+      closeTo(700, 5),
+    ], reason: "the score should give way to the bed and come back after it");
+  });
 
   for (final (from, to, key, hertz) in [
     (0, 500, "Hits/hits/a", 1000),

@@ -170,6 +170,7 @@ class _PresentationState extends State<Presentation> {
         widget.scoreMemory ??
         ScoreMemory.userFile(widget.title ?? "presentation"),
   );
+  VoidCallback? _detachScores;
   final _secrets = SecretSwitch();
   bool _reassembled = false;
 
@@ -178,6 +179,7 @@ class _PresentationState extends State<Presentation> {
     super.initState();
     _signals = Signals(overrides: widget.overrides);
     _presentor = _createPresentor(_startPosition());
+    _attachScores();
     _talkTiming = _createTalkTiming();
   }
 
@@ -208,6 +210,19 @@ class _PresentationState extends State<Presentation> {
     return presentor;
   }
 
+  /// Lets the scripts of the presentor change the scores, in a deck with
+  /// players. The signals must be new to the presentor when it is made, so
+  /// it shares the play of its slides; attach only after that.
+  void _attachScores() {
+    if (widget.players.isEmpty) return;
+    _detachScores = _scores.attach(_signals);
+  }
+
+  void _releaseScores() {
+    _detachScores?.call();
+    _detachScores = null;
+  }
+
   void _rebuild() => setState(() {});
 
   void _rememberPosition() {
@@ -231,6 +246,8 @@ class _PresentationState extends State<Presentation> {
     if (!identical(oldWidget.players, widget.players) ||
         !identical(oldWidget.slides, widget.slides)) {
       _scores.updateDeck(players: widget.players, slides: widget.slides);
+      _releaseScores();
+      _attachScores();
     }
   }
 
@@ -238,10 +255,13 @@ class _PresentationState extends State<Presentation> {
   /// position it shows.
   void _override() {
     final position = _presentor.position.value;
+    _releaseScores();
+    final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
     _signals = Signals(overrides: widget.overrides);
-    _presentor = _createPresentor(position);
+    _presentor = _createPresentor(position)..restoreAccepted(accepted);
+    _attachScores();
     _talkTiming = _createTalkTiming();
   }
 
@@ -253,15 +273,19 @@ class _PresentationState extends State<Presentation> {
       previousSlides,
       widget.slides,
     );
+    _releaseScores();
+    final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
     _signals.patchAll(const {});
-    _presentor = _createPresentor(position);
+    _presentor = _createPresentor(position)..restoreAccepted(accepted);
+    _attachScores();
     _talkTiming = _createTalkTiming();
   }
 
   @override
   void dispose() {
+    _releaseScores();
     _talkTiming.dispose();
     _presentor.dispose();
     _scores.dispose();

@@ -542,8 +542,16 @@ void main() {
               child: PresenterView(
                 presentor: presentor,
                 canvasSize: const Size(1920, 1080),
-                audience: const AudienceView(
-                  asking: "Press Shift + H again to reveal every secret",
+                audience: AudienceView(
+                  asking: PendingConfirmation(
+                    operation: "reveal_secrets",
+                    question: "Reveal every secret?",
+                    publicQuestion: "Reveal every secret?",
+                    keys: const ["Shift", "H"],
+                    again: "again to reveal",
+                    presentor: presentor,
+                    onConfirmed: secrets.reveal,
+                  ),
                 ),
               ),
             ),
@@ -554,7 +562,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.text("Press Shift + H again to reveal every secret"),
+      find.text("Reveal every secret?"),
       findsOneWidget,
       reason: "the presenter should see what a second press does",
     );

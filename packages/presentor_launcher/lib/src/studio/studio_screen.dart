@@ -8,6 +8,7 @@ import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
@@ -20,9 +21,12 @@ import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_timeline_view.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
+import "package:presentor_launcher/src/studio/take_controller.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
 
 part "studio_inspector.dart";
 part "studio_note_panel.dart";
+part "take_workspace.dart";
 
 /// The launcher's studio for one talk: a top bar with the talk's name
 /// and what another process changed last, the slide at the playhead
@@ -45,11 +49,20 @@ class StudioScreen extends StatefulWidget {
   const StudioScreen({
     required this.controller,
     required this.onClose,
+    this.onPerform,
+    this.showTakes = false,
     super.key,
   });
 
   /// The studio's state.
   final StudioController controller;
+
+  /// Leaves the studio and records the performance that follows as a take,
+  /// or null where that cannot be done.
+  final VoidCallback? onPerform;
+
+  /// Whether the studio opens on the takes, such as after one was recorded.
+  final bool showTakes;
 
   /// Leaves the studio.
   final VoidCallback onClose;
@@ -82,6 +95,20 @@ class _StudioScreenState extends State<StudioScreen>
   void initState() {
     super.initState();
     _studio.addListener(_changed);
+    if (widget.showTakes) unawaited(_studio.takes?.refresh());
+  }
+
+  late bool _inTakes = widget.showTakes && _studio.takes != null;
+
+  void _toggleTakes() {
+    final takes = _studio.takes;
+    if (takes == null || _studio.recording) return;
+    if (_studio.playing) _studio.togglePlay();
+    _studio.stopPreview();
+    if (takes.playing) takes.togglePlay();
+    setState(() => _inTakes = !_inTakes);
+    _focus.requestFocus();
+    if (_inTakes) unawaited(takes.refresh());
   }
 
   @override
@@ -223,6 +250,7 @@ class _StudioScreenState extends State<StudioScreen>
         event.logicalKey != LogicalKeyboardKey.escape) {
       return KeyEventResult.ignored;
     }
+    if (_inTakes) return _onTakeKey(_studio.takes!, event);
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final command =
         HardwareKeyboard.instance.isControlPressed ||
@@ -314,6 +342,57 @@ class _StudioScreenState extends State<StudioScreen>
     return KeyEventResult.handled;
   }
 
+  /// The keys while the takes are shown.
+  KeyEventResult _onTakeKey(StudioTakes takes, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final isPress = event is KeyDownEvent;
+    if (isPress && event.logicalKey == LogicalKeyboardKey.keyS) {
+      widget.onClose();
+      return KeyEventResult.handled;
+    }
+    if (isPress && event.logicalKey == LogicalKeyboardKey.escape) {
+      takes.selectedVisit == null && takes.selectedOutcome == null
+          ? _toggleTakes()
+          : takes.select();
+      return KeyEventResult.handled;
+    }
+    if (takes.opened == null) return KeyEventResult.ignored;
+    final shift = keyboard.isShiftPressed;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.space when isPress:
+        takes.togglePlay();
+      case LogicalKeyboardKey.arrowLeft when shift:
+        takes.jumpVisit(forward: false);
+      case LogicalKeyboardKey.arrowRight when shift:
+        takes.jumpVisit(forward: true);
+      case LogicalKeyboardKey.arrowLeft:
+        takes.stepFrame(-1);
+      case LogicalKeyboardKey.arrowRight:
+        takes.stepFrame(1);
+      case LogicalKeyboardKey.home:
+        takes.seek(Duration.zero);
+      case LogicalKeyboardKey.end:
+        takes.seek(takes.resolved.length);
+      case LogicalKeyboardKey.keyI when isPress:
+        takes.trimToPlayhead(start: true);
+      case LogicalKeyboardKey.keyO when isPress:
+        takes.trimToPlayhead(start: false);
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace
+          when isPress:
+        takes.removeSelected();
+      case LogicalKeyboardKey.keyZ when shift && isPress:
+        takes.redo();
+      case LogicalKeyboardKey.keyZ when isPress:
+        takes.undo();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FocusScope(
@@ -337,10 +416,13 @@ class _StudioScreenState extends State<StudioScreen>
                     (_studio.recording, _studio.importing),
                     (_studio.canUndo, _studio.canRedo),
                     (_showBrowser, _showTimeline, _inspectorVisible),
+                    _inTakes,
                   ),
                   builder: () => _TopBar(
                     studio: _studio,
                     onClose: widget.onClose,
+                    onTakes: _studio.takes == null ? null : _toggleTakes,
+                    inTakes: _inTakes,
                     panels: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -378,11 +460,22 @@ class _StudioScreenState extends State<StudioScreen>
                     ),
                   ),
                 ),
-                Expanded(child: LayoutBuilder(builder: _workspace)),
-                if (!_inspectorVisible && _studio.placement != null)
-                  _ClipStrip(studio: _studio, placed: _studio.placement!)
-                else
-                  _KeyHints(studio: _studio),
+                if (_studio.takes case final takes? when _inTakes) ...[
+                  Expanded(
+                    child: _TakeWorkspace(
+                      takes: takes,
+                      onPerform: widget.onPerform,
+                      onLeaveField: _focus.requestFocus,
+                    ),
+                  ),
+                  const _TakeKeyHints(),
+                ] else ...[
+                  Expanded(child: LayoutBuilder(builder: _workspace)),
+                  if (!_inspectorVisible && _studio.placement != null)
+                    _ClipStrip(studio: _studio, placed: _studio.placement!)
+                  else
+                    _KeyHints(studio: _studio),
+                ],
               ],
             ),
           ),
@@ -585,9 +678,15 @@ class _TopBar extends StatelessWidget {
     required this.studio,
     required this.onClose,
     required this.panels,
+    required this.onTakes,
+    required this.inTakes,
   });
 
   final Widget panels;
+
+  /// Shows the takes or the talk, or null where no takes are kept.
+  final VoidCallback? onTakes;
+  final bool inTakes;
 
   final StudioController studio;
   final VoidCallback onClose;
@@ -652,7 +751,7 @@ class _TopBar extends StatelessWidget {
             Text("Recording", style: 14.0.chrome(color: ChromeColors.ink)),
             const SizedBox(width: 16),
           ],
-          if (MediaQuery.sizeOf(context).width >= 760) ...[
+          if (!inTakes && MediaQuery.sizeOf(context).width >= 760) ...[
             IconButton(
               tooltip: "Undo (Z)",
               icon: const Icon(Icons.undo_rounded, size: 18),
@@ -676,8 +775,20 @@ class _TopBar extends StatelessWidget {
               child: VerticalDivider(width: 20, color: ChromeColors.line),
             ),
           ],
-          panels,
-          if (studio.talkId != null && studio.workspacePath != null) ...[
+          if (onTakes != null) ...[
+            _ChromeButton(
+              key: const ValueKey("studio_takes"),
+              label: "Takes",
+              icon: Icons.history_rounded,
+              on: inTakes,
+              onPressed: studio.recording ? null : onTakes,
+            ),
+            const SizedBox(width: 14),
+          ],
+          if (!inTakes) panels,
+          if (!inTakes &&
+              studio.talkId != null &&
+              studio.workspacePath != null) ...[
             const SizedBox(width: 14),
             _ChromeButton(
               key: const ValueKey("studio_export"),

@@ -1,5 +1,6 @@
 import "dart:math";
 
+import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/animation/forecast.dart";
@@ -67,6 +68,7 @@ class Playthrough {
     _worlds.addAll(before._worlds.sublist(1, kept + 1));
     _steps.addAll(before._steps.take(kept));
     _rests.addAll(before._rests.take(kept));
+    _lanes.addAll(before._lanes.take(kept));
   }
 
   /// The play of [slides] with [overrides] and [pacing] that everything
@@ -225,6 +227,10 @@ class Playthrough {
   /// The world at the end of each stage of each chapter played so far.
   final _rests = <List<Map<Signal, SignalData>>>[];
 
+  /// What the lanes hold during each chapter played so far, on its own clock.
+  final _lanes = <List<LaneMoment>>[];
+  late final _laneRecorder = LaneRecorder(_signals);
+
   /// The world at the start of chapter [chapter]: every signal as the
   /// chapters before it left it, with the page of the chapter before still
   /// on stage until the chapter turns its own page in. Restore it with
@@ -301,6 +307,35 @@ class Playthrough {
     return rests[min(stage, rests.length - 1)];
   }
 
+  /// What the lanes of the talk's sound ([SoundLane]) hold over the whole
+  /// talk, on its clock, in order. Each moment holds until the next, and a
+  /// talk whose lanes stay empty has none. It plays the chapters that have not
+  /// been played yet.
+  late final List<LaneMoment> laneMoments = _laneMoments();
+
+  List<LaneMoment> _laneMoments() {
+    _playTo(slides.length);
+    final moments = <LaneMoment>[];
+    var frame = 0;
+    for (final (chapter, lanes) in _lanes.indexed) {
+      final start = Animator.timeOf(frame);
+      while (moments.isNotEmpty && moments.last.at >= start) {
+        moments.removeLast();
+      }
+      for (final moment in lanes) {
+        final before = moments.lastOrNull ?? const LaneMoment(Duration.zero);
+        final next = moment.movedBy(start);
+        if (mapEquals(before.beds, next.beds) &&
+            mapEquals(before.levels, next.levels)) {
+          continue;
+        }
+        moments.add(next);
+      }
+      if (_steps[chapter].isNotEmpty) frame += _steps[chapter].last.endFrame;
+    }
+    return List.unmodifiable(moments);
+  }
+
   /// The generator that makes the random choices of chapter [chapter], for
   /// whoever plays the chapter again from its start.
   static Random randomFor(int chapter) => Random(chapter);
@@ -353,6 +388,7 @@ class Playthrough {
     _signals.patchAll(_worlds[index]);
     final animator = animatorFor(index);
     final rests = <Map<Signal, SignalData>>[];
+    _laneRecorder.begin(_worlds[index], () => animator.talkTime);
     final frames = animator.playingThrough(
       AnimationRef(
         signals: _signals,
@@ -364,6 +400,7 @@ class Playthrough {
       onEnd: (steps) {
         _steps.add(steps);
         _rests.add(rests);
+        _lanes.add(_laneRecorder.end());
         _worlds.add(_signals.clone());
       },
     );

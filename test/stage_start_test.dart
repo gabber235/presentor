@@ -93,7 +93,7 @@ void main() {
     );
   });
 
-  test("entering a stage again after going back starts it anew", () {
+  test("returning to a stage after a review keeps the start it had", () {
     final presentor = _presentor()
       ..nextAt(2.seconds)
       ..nextAt(5.seconds)
@@ -102,10 +102,10 @@ void main() {
 
     expect(
       presentor.startedAt,
-      equals(9.seconds),
+      equals(5.seconds),
       reason:
-          "Going back should forget the third stage, so pressing next "
-          "starts it at the new press",
+          "Going back should park the third stage, so moving on takes up "
+          "the visit that began at the first press",
     );
   });
 }

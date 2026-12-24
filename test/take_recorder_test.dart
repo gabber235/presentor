@@ -1,0 +1,645 @@
+import "package:clock/clock.dart";
+import "package:flutter/services.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
+import "package:presentor/takes.dart";
+
+final _height = Signal.constant(0.0, debugLabel: "height");
+
+class _Launch extends Slide {
+  const _Launch(this.id);
+
+  @override
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("rise", (ref) sync* {
+      yield* ref.beat("burn", 200.ms, (time) => _height(1.0, time));
+    });
+    yield* ref.stage("coast", (ref) sync* {
+      yield* ref.beat("drift", 400.ms, (time) => _height(0.5, time));
+    });
+    yield* ref.stage("fall", (ref) sync* {
+      yield* ref.beat("drop", 200.ms, (time) => _height(0.0, time));
+    });
+  }
+}
+
+class _Memory implements TakeSink {
+  _Memory(this.manifest);
+
+  final TakeManifest manifest;
+  final records = <TakeRecord>[];
+  bool isClosed = false;
+
+  /// The take as it would be read back from its log.
+  PerformanceTake get take {
+    final reading = readTakeLog(
+      encodeTakeHeader(manifest) + encodeTakeBatch(records),
+    );
+    expect(
+      [for (final problem in reading.problems) problem.message],
+      isEmpty,
+      reason: "a recorded take should read back without a problem",
+    );
+    return reading.take!;
+  }
+
+  @override
+  void add(TakeRecord record) => records.add(record);
+
+  @override
+  Future<void> close() async => isClosed = true;
+}
+
+/// A presentation on a clock the test turns, recorded into memory.
+class _Show {
+  _Show({List<Slide>? slides})
+    : slides = slides ?? const [_Launch("one"), _Launch("two")];
+
+  final List<Slide> slides;
+  late _Memory memory;
+  late final presentor = Presentor(signals: Signals(), slides: slides);
+  late final recorder = TakeRecorder(
+    id: "take",
+    talk: "launch",
+    title: "Launch",
+    open: (manifest) => memory = _Memory(manifest),
+  );
+  var _now = DateTime.utc(2026);
+  Duration _shown = Duration.zero;
+
+  Future<void> run(
+    Future<void> Function() body, {
+    List<TakeSource> sources = const [],
+  }) => withClock(Clock(() => _now), () async {
+    recorder.follow(presentor, sources: sources);
+    await play(Duration.zero);
+    await body();
+    await recorder.close();
+    presentor.dispose();
+  });
+
+  Future<void> play(Duration duration) async {
+    final end = _shown + duration;
+    do {
+      final step = end - _shown < 20.ms ? end - _shown : 20.ms;
+      _shown += step;
+      _now = _now.add(step);
+      presentor.tick(_shown);
+      await Future<void>.value();
+    } while (_shown < end);
+  }
+
+  Future<void> press(VoidCallback navigate) async {
+    navigate();
+    await Future<void>.value();
+  }
+
+  List<(String, VisitEntry)> get visits => [
+    for (final visit in memory.take.visits) (visit.key, visit.entry),
+  ];
+
+  List<(String, bool)> get cues => [
+    for (final record in memory.records)
+      if (record case TakeCue(:final key, :final reached)) (key, reached),
+  ];
+}
+
+void main() {
+  setUp(Playthrough.forgetShared);
+
+  test("a take holds each visit with the cues that came by in it", () async {
+    final show = _Show();
+    await show.run(() async {
+      await show.play(500.ms);
+      await show.press(show.presentor.nextStage);
+      await show.play(1000.ms);
+    });
+    expect(show.visits, const [
+      ("one/rise", VisitEntry.start),
+      ("one/coast", VisitEntry.next),
+    ], reason: "each stage shown should be a visit in order");
+    expect(show.memory.take.length, 1500.ms, reason: "the clock should run on");
+    final take = show.memory.take;
+    final coast = take.visits.last;
+    expect(
+      [
+        for (final record in take.records)
+          if (record case TakeCue(
+            :final visit,
+            :final key,
+          ) when visit == coast.id)
+            key,
+      ],
+      ["one/coast", "one/coast/drift", ScriptKey.end("one/coast/drift")],
+      reason: "the cues of a stage should belong to its own visit",
+    );
+    expect(
+      show.cues.every((cue) => cue.$2),
+      isTrue,
+      reason: "nothing was skipped, so every cue came by",
+    );
+    expect(
+      take.withinAt(coast, 1500.ms),
+      lessThan(700.ms),
+      reason: "a stage that rests should stand still in the take",
+    );
+    expect(
+      show.memory.isClosed,
+      isTrue,
+      reason: "closing should save the take",
+    );
+  });
+
+  test("a mark that was skipped is recorded as cut", () async {
+    final show = _Show();
+    await show.run(() async {
+      await show.play(500.ms);
+      await show.press(show.presentor.nextStage);
+      await show.play(100.ms);
+      await show.press(show.presentor.nextStage);
+      await show.play(100.ms);
+    });
+    expect(
+      show.cues,
+      contains((ScriptKey.end("one/coast/drift"), false)),
+      reason: "the end of a beat that was hurried was never played to",
+    );
+    expect(
+      show.visits,
+      hasLength(2),
+      reason: "a press that only hurries should be no visit",
+    );
+    final take = show.memory.take;
+    expect(
+      take.withinAt(take.visits.last, 610.ms),
+      greaterThanOrEqualTo(400.ms),
+      reason: "the hurried stage should stand at its end",
+    );
+  });
+
+  test("a detour goes back and the live visit goes on where it was", () async {
+    final show = _Show();
+    await show.run(() async {
+      await show.play(500.ms);
+      await show.press(show.presentor.nextStage);
+      await show.play(200.ms);
+      await show.press(show.presentor.previousStage);
+      await show.play(1000.ms);
+      await show.press(show.presentor.returnToLive);
+      await show.play(1000.ms);
+    });
+    expect(show.visits, const [
+      ("one/rise", VisitEntry.start),
+      ("one/coast", VisitEntry.next),
+      ("one/rise", VisitEntry.back),
+      ("one/coast", VisitEntry.resume),
+    ], reason: "a detour and the return should be visits of their own");
+    final take = show.memory.take;
+    final [_, left, _, back] = take.visits;
+    expect(back.resumes, left.id, reason: "the return names what it resumes");
+    expect(
+      take.withinAt(left, take.endOf(left)) - back.within,
+      allOf(greaterThanOrEqualTo(Duration.zero), lessThanOrEqualTo(20.ms)),
+      reason: "the visit should go on from the frame it was left at",
+    );
+    expect(
+      [
+        for (final record in take.records)
+          if (record case TakeCue(
+            :final key,
+            reached: true,
+            :final visit,
+          ) when key == ScriptKey.end("one/coast/drift"))
+            visit,
+      ],
+      [back.id],
+      reason: "the end of the beat should come by once, after the return",
+    );
+  });
+
+  test("a jump leaves a visit for good and restart plays it anew", () async {
+    final show = _Show();
+    await show.run(() async {
+      await show.play(500.ms);
+      await show.press(
+        () => show.presentor.jumpTo(const PresentationPosition(1, 1)),
+      );
+      await show.play(500.ms);
+      await show.press(show.presentor.restartStage);
+      await show.play(500.ms);
+      await show.press(show.presentor.previousSlide);
+      await show.press(
+        () => show.presentor.jumpTo(const PresentationPosition(1, 2)),
+      );
+    });
+    expect(show.visits, const [
+      ("one/rise", VisitEntry.start),
+      ("two/coast", VisitEntry.jump),
+      ("two/coast", VisitEntry.restart),
+      ("one/fall", VisitEntry.back),
+      ("two/fall", VisitEntry.jump),
+    ], reason: "each way of moving should be told apart");
+  });
+
+  test("the end of the deck and a pause are recorded", () async {
+    final show = _Show(slides: const [_Launch("one")]);
+    await show.run(() async {
+      await show.play(500.ms);
+      await show.press(show.presentor.nextStage);
+      show.presentor.talkClock.pause();
+      await show.play(500.ms);
+      show.presentor.talkClock.resume();
+      for (var press = 0; press < 2; press++) {
+        await show.press(show.presentor.nextStage);
+        await show.play(500.ms);
+      }
+    });
+    expect(
+      [
+        for (final record in show.memory.records)
+          if (record case TakePause(:final paused)) paused,
+      ],
+      [true, false],
+      reason: "pausing the talk's clock should be recorded",
+    );
+    expect(
+      show.memory.take.isClosed,
+      isTrue,
+      reason: "a talk presented past its last slide should still be whole",
+    );
+    final end = show.memory.take.visits.last;
+    expect(
+      (end.key, end.within >= 200.ms),
+      ("one/fall", true),
+      reason: "past the end the last slide should stay as it ended",
+    );
+  });
+
+  group("an outcome", () {
+    test("is recorded once per delivery and can be corrected", () async {
+      final show = _Show();
+      late List<String> ids;
+      await show.run(() async {
+        String accept({String? corrects, String? delivery}) =>
+            show.recorder.accept(
+              operation: "vote@1",
+              result: const {"choice": 2},
+              origin: TakeOrigin.audience,
+              corrects: corrects,
+              delivery: delivery,
+            );
+        await show.play(300.ms);
+        final first = accept(delivery: "phone/1");
+        ids = [first, accept(delivery: "phone/1"), accept(corrects: first)];
+        show.recorder.cancel(first, reason: "stopped");
+      });
+      expect(ids[1], ids[0], reason: "a retry should give the first outcome");
+      expect(
+        show.memory.take.outcomes,
+        hasLength(2),
+        reason: "the retry should not be recorded",
+      );
+      expect(
+        ResolvedTake(show.memory.take).standingAt(1.minutes),
+        isEmpty,
+        reason: "a corrected outcome should not hold any more",
+      );
+    });
+
+    test("must be JSON and name an outcome of the take", () async {
+      final show = _Show();
+      await show.run(() async {
+        expect(
+          () => show.recorder.accept(
+            operation: "vote@1",
+            result: {"choice": Object()},
+          ),
+          throwsArgumentError,
+          reason: "a result that cannot be saved should be refused at once",
+        );
+        expect(
+          () => show.recorder.accept(
+            operation: "vote@1",
+            result: const {},
+            corrects: "elsewhere",
+          ),
+          throwsArgumentError,
+          reason: "only an outcome of this take can be corrected",
+        );
+      });
+      expect(
+        show.memory.take.outcomes,
+        isEmpty,
+        reason: "a refused outcome should leave nothing",
+      );
+    });
+  });
+
+  test(
+    "a trimmed take resumes simultaneous celebrations after a detour",
+    () async {
+      final show = _Show();
+      const players = [
+        Player("Red", id: "red", color: Color(0xFFFF0000)),
+        Player("Blue", id: "blue", color: Color(0xFF0000FF)),
+      ];
+      final deck = Deck(
+        title: "Quiz",
+        players: players,
+        slides: [
+          BigTextSlide(
+            id: "one",
+            text: "Question",
+          ).withQuestion(const Question()),
+        ],
+      );
+      await show.run(() async {
+        await show.play(500.ms);
+        await show.press(show.presentor.nextStage);
+        await show.play(100.ms);
+        String award(int serial, String player) => show.recorder.accept(
+          operation: TakeScores.award,
+          result: {
+            "award": serial,
+            "player": player,
+            "question": "one",
+            "points": 1,
+          },
+          motion: {"length": 1.seconds.inMicroseconds},
+        );
+        award(1, "red");
+        await show.play(40.ms);
+        final blue = award(2, "blue");
+        await show.play(60.ms);
+        await show.press(show.presentor.previousStage);
+        await show.play(3.seconds);
+        await show.press(show.presentor.returnToLive);
+        await show.play(50.ms);
+        show.recorder.accept(
+          operation: TakeScores.correction,
+          result: {"award": 2},
+          corrects: blue,
+        );
+        await show.play(1.seconds);
+      });
+      final take = ResolvedTake(show.memory.take, [TrimTake(660.ms, 4700.ms)]);
+      List<double> at(Duration time) => [
+        for (final item in TakeScores.celebrationsAt(
+          take,
+          time,
+          TakeScores.at(take, time, deck),
+        ))
+          item.progress,
+      ];
+      expect(at(Duration.zero), [
+        0.06,
+        0.02,
+      ], reason: "a trim keeps each phase");
+      expect(at(1.seconds), isEmpty, reason: "review hides live celebrations");
+      expect(at(3040.ms), [
+        0.1,
+        0.06,
+      ], reason: "review time must not age motion");
+      expect(at(3100.ms), [
+        0.16,
+      ], reason: "only the corrected celebration stops");
+      expect(at(4.seconds), isEmpty, reason: "the remaining motion finishes");
+      expect(at(Duration.zero), [
+        0.06,
+        0.02,
+      ], reason: "seeking back is repeatable");
+    },
+  );
+
+  test("cutting a celebration keeps the point even across a trim", () async {
+    const red = Player("Red", id: "red", color: Color(0xFFFF0000));
+    final deck = Deck(
+      title: "Quiz",
+      players: const [red],
+      slides: [
+        BigTextSlide(
+          id: "one",
+          text: "Question",
+        ).withQuestion(const Question()),
+      ],
+    );
+    final show = _Show(slides: deck.slides);
+    final keeper = ScoreKeeper(players: deck.players, slides: deck.slides);
+    final detach = keeper.attach(show.presentor.signals);
+    addTearDown(detach);
+    await show.run(() async {
+      await show.play(100.ms);
+      final handle = show.presentor.scripts.play(toggleAnswer("one", red));
+      await show.play(200.ms);
+      handle.cancel();
+      await show.play(500.ms);
+    }, sources: [TakeScores(keeper, presentor: show.presentor)]);
+    final take = ResolvedTake(show.memory.take, []);
+    final before = TakeScores.at(take, 250.ms, deck);
+    expect(
+      TakeScores.celebrationsAt(take, 250.ms, before),
+      hasLength(1),
+      reason: "the player was celebrating before the cut",
+    );
+    for (final trim in [Duration.zero, 400.ms]) {
+      final edited = ResolvedTake(show.memory.take, [TrimTake(trim, 700.ms)]);
+      final time = 500.ms - trim;
+      final scores = TakeScores.at(edited, time, deck);
+      expect(scores.totalOf(red), 1, reason: "a cut leaves the award in place");
+      expect(
+        TakeScores.celebrationsAt(edited, time, scores),
+        isEmpty,
+        reason: "the cancelled motion cannot return after trimming",
+      );
+    }
+  });
+
+  test("decisions of scripts are recorded once and cut ones cancelled", () {
+    withClock(Clock.fixed(DateTime.utc(2026)), () {
+      final show = _Show();
+      addTearDown(show.presentor.dispose);
+      final prize = Signal.constant(0);
+      final player = ScriptPlayer(Signals());
+      addTearDown(player.dispose);
+      show.recorder.follow(
+        show.presentor,
+        sources: [
+          TakeScripts(
+            player,
+            describe: (decided) => (
+              operation: "prize.draw@1",
+              result: {"prize": decided.writes[prize]},
+              motion: null,
+            ),
+          ),
+        ],
+      );
+      final handle = player.play(
+        act((tx) {
+          tx.set(prize, 7);
+          return wait(1.seconds);
+        }),
+      );
+      player.advance(500.ms);
+      handle.cancel();
+      final outcome = show.memory.records.whereType<TakeOutcome>().single;
+      expect(outcome.result, const {
+        "prize": 7,
+      }, reason: "the decision should be recorded with its meaning");
+      expect(
+        show.memory.records.whereType<TakeCancel>().single.target,
+        outcome.id,
+        reason: "cutting the script should cancel what the decision started",
+      );
+    });
+  });
+
+  testWidgets("Studio records only the live decisions a deck selects", (
+    tester,
+  ) async {
+    final chosen = Signal.constant(0);
+    final private = Signal.constant(0);
+    final show = _Show();
+    var started = 0;
+    final deck = Deck(
+      title: "Draw",
+      slides: show.slides,
+      builder: (context, child) => TakeSources(
+        create: (presentor) {
+          started++;
+          return [
+            TakeScripts(
+              presentor.scripts,
+              describe: (decision) => decision.writes.containsKey(chosen)
+                  ? (
+                      operation: "prize.draw@1",
+                      result: {"prize": decision.writes[chosen]},
+                      motion: null,
+                    )
+                  : null,
+            ),
+          ];
+        },
+        child: child,
+      ),
+    );
+    Future<void> open(TakeRecorder? recorder) => tester.pumpWidget(
+      MaterialApp(
+        home: TakeRecorderScope(
+          recorder: recorder,
+          child: Builder(builder: deck.build),
+        ),
+      ),
+    );
+    await open(null);
+    expect(started, 0, reason: "a rehearsal must leave the sources alone");
+    await open(show.recorder);
+    await open(show.recorder);
+    final player = Presentation.maybePresentorOf(
+      tester.element(find.byType(PresentedSlides)),
+    )!.scripts;
+    Script draw(int number) => act((tx) {
+      tx.set(chosen, number);
+      return nothing;
+    });
+    player
+      ..play(draw(7))
+      ..play(
+        act((tx) {
+          tx.set(private, 8);
+          return nothing;
+        }),
+      );
+    await show.recorder.close();
+    player.play(draw(9));
+    await tester.pumpWidget(const SizedBox());
+    expect(started, 1, reason: "a rebuild must not start another recording");
+    expect(show.memory.take.outcomes.values.single.result, {
+      "prize": 7,
+    }, reason: "only an approved result from the recording belongs in a take");
+  });
+
+  testWidgets("a presentation records its awards and stops from the dock", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1440, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const player = Player("Red", id: "p1", color: Color(0xFFE5484D));
+    final deck = Deck(
+      title: "Quiz",
+      players: const [player],
+      slides: [
+        BigTextSlide(
+          id: "q1",
+          text: "Which one?",
+        ).withQuestion(const Question(points: 3)),
+      ],
+    );
+    _Memory? memory;
+    final recorder = TakeRecorder(
+      id: "take",
+      talk: "quiz",
+      title: "Quiz",
+      open: (manifest) => memory = _Memory(manifest),
+    );
+    addTearDown(recorder.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TakeRecorderScope(
+          recorder: recorder,
+          child: Builder(builder: deck.build),
+        ),
+      ),
+    );
+    await tester.pump(1.seconds);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.pump(1.seconds);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.pump(1.seconds);
+
+    final gesture = await tester.createGesture(kind: .mouse);
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: const Offset(720, 860));
+    await gesture.moveTo(const Offset(720, 880));
+    await tester.pump(500.ms);
+    await tester.tap(find.byKey(const ValueKey("stop_take")));
+    await tester.pump(500.ms);
+
+    expect(memory!.isClosed, isTrue, reason: "the dock should save the take");
+    expect(
+      find.byKey(const ValueKey("stop_take")),
+      findsNothing,
+      reason: "the button should go once nothing is recorded",
+    );
+    final take = memory!.take;
+    expect(
+      [for (final outcome in take.outcomes.values) outcome.operation],
+      [TakeScores.award, TakeScores.correction],
+      reason: "marking and unmarking should be an award and its correction",
+    );
+    final resolved = ResolvedTake(take);
+    final [award, corrected] = take.outcomes.values.toList();
+    expect(
+      award.motion?["length"],
+      celebrationLength.inMicroseconds,
+      reason: "a live award must remember the motion length",
+    );
+    int totalAt(Duration at) =>
+        TakeScores.at(resolved, at, deck).totalOf(player);
+    expect(
+      [totalAt(award.at - 1.ms), totalAt(award.at), totalAt(corrected.at)],
+      [0, 3, 0],
+      reason: "the scores should be those of each moment of the take",
+    );
+  });
+}

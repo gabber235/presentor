@@ -150,7 +150,7 @@ void main() {
       );
     });
 
-    test("comes back running after rewinding past its start", () {
+    test("stands still while a stage before its start is reviewed", () {
       final presentor = _startedCountdown()
         ..tick(3.seconds)
         ..previousStage();
@@ -166,8 +166,10 @@ void main() {
         ..nextStage();
       expect(
         presentor.remaining,
-        equals(6.seconds),
-        reason: "Coming back should continue the countdown, not restart it",
+        equals(7.seconds),
+        reason:
+            "Returning should go on from the time that was left, neither "
+            "restarted nor run down by the review",
       );
     });
 

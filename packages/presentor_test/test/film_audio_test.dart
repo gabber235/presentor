@@ -357,6 +357,67 @@ void main() {
     }
   });
 
+  test("a film mixes its beds as they were played", () async {
+    final fire = talk.sound("fire", hertz: 300, length: 1.seconds);
+    final calm = talk.sound("calm", hertz: 700, length: 8.seconds);
+    final song = talk.sound("song", hertz: 1500, length: 8.seconds);
+    final target = File("${talk.path}/beds.mkv");
+    final video = await Process.run("ffmpeg", [
+      ...["-loglevel", "error", "-f", "lavfi", "-i", "color=s=16x16:r=1:d=6"],
+      ...["-c:v", "ffv1", target.path],
+    ]);
+    expect(
+      video.exitCode,
+      0,
+      reason: "A silent master should be available for the test",
+    );
+    BedSelection playing(StudioSound sound) => BedSelection(
+      sound.name,
+      BedProgram.loop(BedSource(sound, gain: -12)),
+      fade: 1.seconds,
+    );
+    final ambience = BedLane("ambience")
+      ..select(playing(fire), at: Duration.zero);
+    final music = BedLane("music")
+      ..select(playing(calm), at: Duration.zero)
+      ..select(playing(song), at: 4000.ms)
+      ..select(playing(calm), at: 4400.ms);
+    await mixFilm(
+      target,
+      const [],
+      folders: AudioFolders(talk: talk.path, library: talk.path),
+      length: 6.seconds,
+      beds: [ambience, music].mixFrom(2.seconds, until: 8.seconds),
+    );
+
+    double near(double hertz, Duration at) =>
+        target.loudnessNear(hertz.round(), from: at - 50.ms, to: at + 50.ms);
+    for (final at in [500.ms, 2300.ms, 5500.ms]) {
+      expect(
+        near(300, at) - near(300, 1.seconds),
+        closeTo(0, .6),
+        reason: "the fire should burn on at $at",
+      );
+    }
+    final full = near(700, 1.seconds);
+    for (final at in [2200.ms, 2350.ms, 2700.ms, 3100.ms]) {
+      final level = music
+          .partsIn(at + 2.seconds, at + 2.seconds + 1.ms)
+          .firstWhere((part) => part.source.sound == calm)
+          .levelAt(at + 2.seconds);
+      expect(
+        near(700, at) - full,
+        closeTo(20 * log(level) / ln10, .8),
+        reason: "the calm piece should be at $level of its volume at $at",
+      );
+    }
+    expect(
+      near(1500, 5.seconds),
+      closeTo(near(1500, 1.seconds), 1),
+      reason: "the song should be as absent as before it was asked for",
+    );
+  });
+
   test(
     "a film fades a clip as the studio does, from inside a fade too",
     () async {

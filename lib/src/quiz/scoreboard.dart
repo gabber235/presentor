@@ -26,7 +26,7 @@ class Scoreboard extends StatelessWidget {
     if (ranking.isEmpty) return const SizedBox.shrink();
     final best = ranking.first.total;
     final order = {
-      for (final (index, score) in ranking.indexed) score.player.name: index,
+      for (final (index, score) in ranking.indexed) score.player.id: index,
     };
     return SizedBox(
       height: ranking.length * rowHeight + (ranking.length - 1) * gap,
@@ -34,15 +34,15 @@ class Scoreboard extends StatelessWidget {
         children: [
           for (final player in scores.players)
             AnimatedPositioned(
-              key: ValueKey(player.name),
+              key: ValueKey(player.id),
               duration: _glide,
               curve: Curves.easeInOutCubic,
               left: 0,
               right: 0,
-              top: order[player.name]! * (rowHeight + gap),
+              top: order[player.id]! * (rowHeight + gap),
               height: rowHeight,
               child: _Row(
-                score: ranking[order[player.name]!],
+                score: ranking[order[player.id]!],
                 best: best,
                 height: rowHeight,
               ),

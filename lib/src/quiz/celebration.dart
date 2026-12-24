@@ -1,15 +1,23 @@
 import "dart:math" as math;
 
-import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/quiz/quiz_scripts.dart";
 
 /// A player just marked as having answered a question right, as a
 /// celebration over the slide shows it ([Deck.celebration]).
 @immutable
 class Celebration {
   /// Celebrates [player] scoring [points], showing [face].
-  const Celebration({required this.player, required this.points, this.face});
+  const Celebration({
+    required this.player,
+    required this.points,
+    this.face,
+    this.award,
+  });
+
+  /// The award it celebrates, or `null` when that is not known.
+  final AwardId? award;
 
   /// Who answered right.
   final Player player;
@@ -17,8 +25,8 @@ class Celebration {
   /// What the answer was worth ([Question.points]).
   final int points;
 
-  /// One of the player's [Player.faces], picked at random for this
-  /// celebration, or `null` when they have none.
+  /// The one of the player's [Player.faces] that is shown, or `null` when
+  /// they have none.
   final ImageProvider? face;
 }
 
@@ -250,43 +258,62 @@ class PlayerFace extends StatelessWidget {
   }
 }
 
-/// Plays a [celebration] over the slides each time [serial] changes, built
-/// by [builder] or as a [PlayerCelebration], and shows nothing in between.
-class CelebrationLayer extends HookWidget {
-  /// Shows [celebration], played again whenever [serial] changes.
-  const CelebrationLayer({
-    required this.celebration,
-    required this.serial,
-    this.builder,
-    super.key,
-  });
+/// The celebrations scripts play ([awardAnswer]), each at its
+/// own progress over the ones before it, built by [builder] or as a
+/// [PlayerCelebration].
+class QuizCelebrations extends ConsumerWidget {
+  /// Shows every celebration that plays now.
+  const QuizCelebrations({this.builder, super.key});
 
-  /// What to celebrate, or `null` for nothing.
-  final Celebration? celebration;
-
-  /// Counts the celebrations; a new number plays [celebration] from its
-  /// start, also for the same player again.
-  final int serial;
-
-  /// Builds the celebration; a [PlayerCelebration] when `null`.
+  /// Builds a celebration; a [PlayerCelebration] when `null`.
   final CelebrationBuilder? builder;
 
-  @override
-  Widget build(BuildContext context) {
-    final controller = useAnimationController(duration: celebrationLength);
-    useEffect(() {
-      if (celebration != null) controller.forward(from: 0);
-      return null;
-    }, [serial]);
-    final status = useListenableSelector(controller, () => controller.status);
-    final shown = celebration;
-    if (shown == null || status != AnimationStatus.forward) {
-      return const SizedBox.shrink();
+  /// How far [award] has got in its celebration, or null when it is over
+  /// or has been corrected. Use this to animate a player inside a slide.
+  /// In a take, scrubbing gives the progress at the playhead.
+  static double? progressOf(
+    BuildContext context,
+    WidgetRef ref,
+    AwardId award,
+  ) {
+    final scope = context.dependOnInheritedWidgetOfExactType<ScoresScope>();
+    if (scope == null || !scope.scores.holds(award)) return null;
+    if (scope.recordedProgress case final progress?) return progress[award];
+    for (final run in ref.watch(quizCelebrations)) {
+      if (run.celebration.award == award && ref.watch(run.isShown)) {
+        return ref.watch(run.progress);
+      }
     }
-    return IgnorePointer(
-      child:
-          builder?.call(context, shown, controller) ??
-          PlayerCelebration(celebration: shown, progress: controller),
-    );
+    return null;
   }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => IgnorePointer(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final run in ref.watch(quizCelebrations))
+          if (ref.watch(run.isShown) &&
+              ref.watch(quizScores).holds(run.celebration.award!))
+            KeyedSubtree(
+              key: ObjectKey(run),
+              child: _build(
+                context,
+                run.celebration,
+                AlwaysStoppedAnimation(ref.watch(run.progress)),
+                builder,
+              ),
+            ),
+      ],
+    ),
+  );
 }
+
+Widget _build(
+  BuildContext context,
+  Celebration celebration,
+  Animation<double> progress,
+  CelebrationBuilder? builder,
+) =>
+    builder?.call(context, celebration, progress) ??
+    PlayerCelebration(celebration: celebration, progress: progress);

@@ -4,13 +4,16 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 class _Slide extends Slide {
-  const _Slide();
+  const _Slide({this.question});
+
+  @override
+  final Question? question;
 
   @override
   String get id => "_Slide";
 
   @override
-  Widget build(BuildContext context) => const Text("slide");
+  Widget build(BuildContext context) => const Secret(child: Text("slide"));
 
   @override
   Iterable<Performer> animation(AnimationRef ref) sync* {
@@ -123,5 +126,67 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     expect(sound.followed, 0, reason: "a closed talk should be let go of");
+  });
+
+  testWidgets("a quiz keeps its marks and sound through a reveal", (
+    tester,
+  ) async {
+    const player = Player("blue", color: Color(0xFF3E63DD));
+    const deck = Deck(
+      title: "Quiz",
+      slides: [_Slide(question: Question())],
+      players: [player],
+      secrets: true,
+    );
+    final hidden = find.byKey(const ValueKey("secret_block"));
+    final sound = _Sound();
+    await tester.pumpWidget(
+      LiveSoundScope(
+        sound: sound,
+        child: MaterialApp(home: Builder(builder: deck.build)),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.pump();
+
+    Future<void> reveal() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump(16.ms);
+    }
+
+    await reveal();
+    expect(
+      hidden,
+      findsOneWidget,
+      reason: "sound and scoring should leave the reveal unconfirmed",
+    );
+    await reveal();
+    expect(
+      hidden,
+      findsNothing,
+      reason: "the second press should reveal the slide",
+    );
+    expect(
+      find.text("slide"),
+      findsOneWidget,
+      reason: "the revealed slide should show its content",
+    );
+    final scores = tester.widget<ScoresScope>(find.byType(ScoresScope).first);
+    expect(
+      scores.scores.totalOf(player),
+      1,
+      reason: "the point should survive the reveal",
+    );
+    expect(
+      sound.setting.value.on,
+      isTrue,
+      reason: "revealing the slide should leave sound on",
+    );
+    expect(sound.followed, 1, reason: "only one player should follow the deck");
+    await tester.pumpWidget(const SizedBox());
   });
 }

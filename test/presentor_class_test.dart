@@ -193,10 +193,9 @@ void main() {
         );
       });
 
-      test("should preserve animators for previous slides", () {
-        final firstAnimator = presentor.animationRef.animator;
-
+      test("should take up the same animator after a look back", () {
         presentor.nextSlide();
+        final live = presentor.animationRef.animator;
         expect(
           presentor.currentSlideIndex,
           equals(1),
@@ -210,10 +209,11 @@ void main() {
           equals(0),
           reason: "Presentor should return to first slide",
         );
+        presentor.nextSlide();
         expect(
           presentor.animationRef.animator,
-          same(firstAnimator),
-          reason: "Previous slide animator should be preserved and reused",
+          same(live),
+          reason: "Moving on should take up the animation that was parked",
         );
       });
     });

@@ -365,9 +365,10 @@ class _OverviewTile extends StatelessWidget {
 /// scaled to fit, as the overview and the presenter view show slides.
 ///
 /// It does not animate or take input, and shows a note in place of a slide
-/// that throws while it is built. In a deck with [Deck.secrets] it keeps the
-/// secrets hidden, also once the slides show them: it can show an answer the
-/// room has not reached yet.
+/// that throws while it is built. In a deck with [Deck.secrets] it is
+/// [SpoilerSafe]: a revealed secret stays covered here until the audience has
+/// seen it, since the picture can show an answer the room has not reached
+/// yet.
 class SlidePicture extends StatelessWidget {
   /// Creates a still of slide [index] of [slides].
   const SlidePicture({
@@ -400,14 +401,12 @@ class SlidePicture extends StatelessWidget {
     // one play of the deck instead of playing it through for itself.
     final presented = Presentation.maybePresentorOf(context)?.playthrough;
     final playthrough = identical(presented?.slides, slides) ? presented : null;
-    final keepsSecrets = SecretMode.switchOf(context) != null;
     return RepaintBoundary(
       child: IgnorePointer(
         child: ExcludeSemantics(
           child: TickerMode(
             enabled: false,
-            child: SecretMode(
-              hidden: keepsSecrets || SecretMode.hiddenOf(context),
+            child: SpoilerSafe(
               child: LiveMode(
                 enabled: false,
                 child: DesignCanvas(

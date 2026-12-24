@@ -6,9 +6,11 @@ import "dart:ui" show Color;
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
+import "package:presentor_launcher/src/studio/take_controller.dart";
 
 part "studio_editing.dart";
 part "studio_notes.dart";
@@ -134,6 +136,18 @@ class StudioController extends ChangeNotifier {
 
   /// The talks folder containing this session.
   String? get workspacePath => session.workspacePath;
+
+  /// The recorded performances of the talk, or null where none are kept.
+  late final StudioTakes? takes = switch (session.takes) {
+    null => null,
+    final store => StudioTakes(
+      deck: deck,
+      store: store,
+      audio: session.audio,
+      timeline: () => _timeline,
+      library: () => session.file.library,
+    ),
+  };
 
   /// Waits for the edits the film will read from disk.
   Future<void> flush() async {
@@ -290,6 +304,86 @@ class StudioController extends ChangeNotifier {
         monitors(StudioAudioLane.of(p.clip.track)) &&
         !(trying && p.kind != null && p.key == _choosing),
   );
+
+  ({StudioTimeline timeline, Playthrough play, bool voices, TalkBeds beds})?
+  _placedBeds;
+  final _unfound = <String>{};
+
+  /// The beds of the last play that was played to its end, placed again when
+  /// the talk or what is heard of its voice changes, or while a file lacks.
+  TalkBeds get _beds {
+    final voices = monitors(StudioAudioLane.voice);
+    if (_placedBeds
+        case (:final timeline, :final play, voices: final heard, :final beds)
+        when identical(timeline, _timeline) &&
+            identical(play, _play) &&
+            heard == voices &&
+            beds.missing.isEmpty) {
+      return beds;
+    }
+    final audio = session.audio;
+    final beds = TalkBeds(
+      _play.laneMoments,
+      SoundBook(_layer),
+      playable: (source) => switch (audio) {
+        final LiveBedOutput output => output.has(
+          source.placedAt(Duration.zero),
+        ),
+        _ => true,
+      },
+      voices: voices ? _timeline.clips : const [],
+    );
+    _placedBeds = (
+      timeline: _timeline,
+      play: _play,
+      voices: voices,
+      beds: beds,
+    );
+    return beds;
+  }
+
+  Set<LiveSoundPart> get _monitoredParts => {
+    if (monitors(StudioAudioLane.sounds)) LiveSoundPart.effects,
+    if (monitors(StudioAudioLane.music)) LiveSoundPart.music,
+  };
+
+  /// What is heard of the talk from [from] until [until] or its end: its
+  /// clips, its beds and [tried], a sound that is tried with them.
+  List<ClipMix> _mixFrom(Duration from, {Duration? until, PlacedClip? tried}) {
+    final beds = _beds;
+    return [
+      ...[...beds.beside(_monitored), ?tried].mixFrom(from, until: until),
+      ...beds.mixFrom(
+        from,
+        until: until ?? _timeline.length,
+        parts: _monitoredParts,
+      ),
+    ];
+  }
+
+  List<ClipMix> _scrubAt(Duration at) {
+    final beds = _beds;
+    return [
+      ...beds.beside(_monitored).scrubAt(at),
+      for (final mix in beds.mixFrom(
+        at,
+        until: at + ClipMix.scrubLength,
+        parts: _monitoredParts,
+      ))
+        if (mix.delay == Duration.zero) mix,
+    ];
+  }
+
+  void _sayUnfound() {
+    final names = {for (final track in _beds.missing) track.name};
+    _unfound.retainAll(names);
+    final fresh = names.where(_unfound.add).toList();
+    if (fresh.isEmpty) return;
+    _say(
+      "Cannot play ${fresh.join(", ")}. The talk or its sound library needs "
+      "one sound called so, with its file.",
+    );
+  }
 
   /// The selected interval on the talk clock, with an exclusive end.
   ({Duration start, Duration end})? get range => _range;
@@ -1176,12 +1270,15 @@ class StudioController extends ChangeNotifier {
   /// Shows the play that has been played to its end.
   void _takeAhead() {
     final next = _ahead!;
+    final lanes = _play.laneMoments;
     _cancelAhead();
     _play = next;
     final clips = _timeline.clips;
     _draw();
     _keepInside();
-    if (_playing && !listEquals(clips, _timeline.clips)) {
+    if (_playing &&
+        !(listEquals(clips, _timeline.clips) &&
+            listEquals(lanes, _play.laneMoments))) {
       unawaited(_startAudio());
     }
   }
@@ -1410,7 +1507,7 @@ class StudioController extends ChangeNotifier {
     if (_playing) {
       unawaited(_startAudio());
     } else if (sound) {
-      unawaited(_sound(_monitored.scrubAt(_playhead)));
+      unawaited(_sound(_scrubAt(_playhead)));
     }
     notifyListeners();
   }
@@ -1440,11 +1537,11 @@ class StudioController extends ChangeNotifier {
 
   Future<void> _startAudio() async {
     if (trying) return endTry();
-    await _sound(
-      waveform != null
-          ? [_solo(waveform!)].mixFrom(_playhead, until: waveform!.end)
-          : _monitored.mixFrom(_playhead, until: _looping ? _range?.end : null),
-    );
+    if (waveform case final placed?) {
+      return _sound([_solo(placed)].mixFrom(_playhead, until: placed.end));
+    }
+    _sayUnfound();
+    await _sound(_mixFrom(_playhead, until: _looping ? _range?.end : null));
   }
 
   /// Moves the playhead on by [elapsed] while playing, and stops at the
@@ -1995,6 +2092,7 @@ class StudioController extends ChangeNotifier {
 
   Future<void> _end() async {
     await close();
+    await takes?.end();
     dispose();
     unawaited(_events.cancel());
     await session.dispose();

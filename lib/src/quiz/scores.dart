@@ -1,127 +1,199 @@
-import "dart:convert";
-
 import "package:collection/collection.dart";
+import "package:flutter/foundation.dart" hide mergeSort;
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor/src/platform/files.dart";
-import "package:presentor/src/platform/settings_folder.dart";
+import "package:presentor/src/quiz/quiz_scripts.dart";
+
+export "awards.dart";
+export "score_memory.dart";
 
 /// Someone who answers the questions of a deck ([Deck.players]), such as a
 /// team or a member of the audience.
 @immutable
 class Player {
   /// Creates the player called [name], shown in [color], with pictures of
-  /// them in [faces].
-  const Player(this.name, {required this.color, this.faces = const []});
+  /// them in [faces]. Without an [id] their name is it.
+  const Player(
+    this.name, {
+    required this.color,
+    this.faces = const [],
+    String? id,
+    this.formerIds = const {},
+  }) : id = id ?? name;
 
-  /// What the player is called on screen. Every player of a deck has a
-  /// name of their own, which the deck's remembered scores are kept by.
+  /// What awards remember the player by. It never shows on screen, so an id
+  /// of its own lets a [name] change, and lets two players share one.
+  final String id;
+
+  /// Ids the player had before, such as an old name, so awards remembered
+  /// under them still belong to them.
+  final Set<String> formerIds;
+
+  /// What the player is called on screen.
   final String name;
 
   /// The colour that marks the player, such as on the [Scoreboard].
   final Color color;
 
-  /// Pictures of the player, or none. A celebration shows one picked at
-  /// random, and the [Scoreboard] the first.
+  /// Pictures of the player, or none. Their celebrations show them in turn,
+  /// and the [Scoreboard] the first.
   final List<ImageProvider> faces;
 
   @override
   String toString() => "Player($name)";
 }
 
-/// The most players a deck can have: one per digit key, 1 to 9.
-const maxPlayers = 9;
-
 /// A player's total and place in [Scores.ranking].
 typedef PlayerScore = ({Player player, int total, int rank});
 
-/// Who answered which question of a deck right, and the totals that follow
-/// from it.
+/// Which answers of a deck were accepted as right, and the totals that
+/// follow from them.
 ///
-/// A value: [toggled] and [cleared] make new scores. What is kept is only
-/// who was marked on which slide, by slide id ([Slide.id]) and player name;
-/// the points and totals follow from the deck's questions, so changing what
-/// a question is worth changes the totals too. Marks on a slide that asks
-/// nothing (any more) count for nothing.
+/// A value: [award], [correct] and [cleared] make new scores. An [Award]
+/// keeps what it earned, so a question whose worth, slide or place changes
+/// leaves the totals as they are.
 @immutable
 class Scores {
-  /// The scores of [players] on the questions of [slides], with [marks]:
-  /// the names of the players marked on each slide, by slide id.
+  /// The scores of [players] on the questions of [slides], with what
+  /// [record] remembers.
   ///
-  /// Throws an [ArgumentError] when a name is empty or taken twice, or when
-  /// there are more than [maxPlayers] players.
+  /// Awards remembered under a former id move to the id of today. A mark of
+  /// an older file ([ScoreRecord.unresolved]) becomes an award worth what
+  /// its question is worth now, or stays unresolved when the deck has no
+  /// such question or player.
+  ///
+  /// Throws an [ArgumentError] when an id is empty or stands for two players
+  /// or two questions. Slides may share a [QuizQuestion] worth the same.
   factory Scores.forDeck({
     required List<Player> players,
     required List<Slide> slides,
-    Map<String, Set<String>> marks = const {},
+    ScoreRecord? record,
+    int revision = 0,
   }) {
-    if (players.length > maxPlayers) {
-      throw ArgumentError.value(
-        players.length,
-        "players",
-        "A deck has at most $maxPlayers players, one per digit key",
-      );
-    }
-    final names = <String>{};
+    final questions = {for (final slide in slides) slide.id: ?slide.question};
+    final playerIds = _Ids("players");
     for (final player in players) {
-      if (player.name.isEmpty) {
-        throw ArgumentError.value(player.name, "players", "A name is empty");
+      playerIds.add(player.id, former: player.formerIds);
+    }
+    final questionIds = _Ids("slides");
+    final asked = <String, Question>{};
+    for (final MapEntry(key: slide, value: question) in questions.entries) {
+      final id = _idOf(slide, question);
+      final same = asked[id];
+      if (same == null) {
+        questionIds.add(id, former: _formerIdsOf(question));
+      } else if (same is! QuizQuestion ||
+          question is! QuizQuestion ||
+          same.points != question.points ||
+          !setEquals(same.formerIds, question.formerIds)) {
+        throw ArgumentError.value(id, "slides", "Two questions share an id");
       }
-      if (!names.add(player.name)) {
-        throw ArgumentError.value(
-          player.name,
-          "players",
-          "Two players are called the same",
-        );
-      }
+      asked[id] = question;
+    }
+    for (final MapEntry(key: slide, value: question) in questions.entries) {
+      questionIds.alias(slide, _idOf(slide, question));
     }
     return Scores._(
       players: List.unmodifiable(players),
-      questions: Map.unmodifiable({
-        for (final slide in slides) slide.id: ?slide.question,
-      }),
-      marks: Map.unmodifiable({
-        for (final MapEntry(:key, :value) in marks.entries)
-          if (value.isNotEmpty) key: Set<String>.unmodifiable(value),
-      }),
+      questions: Map.unmodifiable(questions),
+      record: _resolve(
+        record ?? ScoreRecord(),
+        players: playerIds,
+        questions: questionIds,
+        asked: asked,
+      ),
+      revision: revision,
     );
   }
 
   const Scores._({
     required this.players,
     required this.questions,
-    required this.marks,
+    required this.record,
+    required this.revision,
   });
 
   /// No players and no questions, as outside a deck with players.
-  static const none = Scores._(players: [], questions: {}, marks: {});
+  static final none = Scores._(
+    players: const [],
+    questions: const {},
+    record: ScoreRecord(),
+    revision: 0,
+  );
 
   /// The scores of the deck around [context], or [none] outside one. The
   /// caller rebuilds when they change.
   static Scores of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ScoresScope>()?.scores ?? none;
 
-  /// The players, in the order of their digit keys from 1.
+  /// The players, in the order the deck gives them.
   final List<Player> players;
 
   /// The question of every slide that asks one, by slide id.
   final Map<String, Question> questions;
 
-  /// The names of the players marked on each slide, by slide id.
-  final Map<String, Set<String>> marks;
+  /// The awards behind these scores, as a [ScoreMemory] keeps them.
+  final ScoreRecord record;
+
+  /// How many changes led to these scores. Of two scores of one show the
+  /// higher one is the later, which tells a new decision from an old picture
+  /// that is shown again. A [ScoreMemory] does not keep it.
+  final int revision;
+
+  /// The awards that hold, in the order they were accepted.
+  List<Award> get awards => record.awards;
+
+  /// Whether the award [id] holds.
+  bool holds(AwardId id) => awards.any((award) => award.id == id);
+
+  /// The ids of the players marked on each slide with a question, by slide
+  /// id. A slide where nobody is marked is left out.
+  Map<String, Set<String>> get marks => {
+    for (final slide in questions.keys)
+      if (markedOn(slide) case final marked when marked.isNotEmpty)
+        slide: {for (final player in marked) player.id},
+  };
 
   /// The question of the slide [slideId], when it takes answers: it asks a
   /// question and the deck has players.
   Question? questionOf(String slideId) =>
       players.isEmpty ? null : questions[slideId];
 
-  /// The player the digit key [digit] marks: 1 for the first player.
+  /// The player the digit key [digit] marks: 1 for the first player. The
+  /// keys reach the first nine; the presenter view marks every player.
   Player? playerOfDigit(int digit) =>
-      digit < 1 || digit > players.length ? null : players[digit - 1];
+      digit < 1 || digit > 9 ? null : players.elementAtOrNull(digit - 1);
+
+  /// The player with the id [id], or `null` when the deck has none.
+  Player? playerOf(String id) =>
+      players.firstWhereOrNull((player) => player.id == id);
+
+  /// The answer [player] gives on slide [slideId].
+  ///
+  /// Throws an [ArgumentError] when the slide takes no answers or [player]
+  /// is not one of [players].
+  Answer answerOn(String slideId, Player player) {
+    final question = questionOf(slideId);
+    if (question == null) {
+      throw ArgumentError.value(slideId, "slideId", "The slide asks nothing");
+    }
+    if (playerOf(player.id) == null) {
+      throw ArgumentError.value(player, "player", "Not a player of the deck");
+    }
+    return Answer(question: _idOf(slideId, question), player: player.id);
+  }
+
+  /// The award that holds for [answer], or `null` when there is none.
+  Award? awardFor(Answer answer) =>
+      awards.firstWhereOrNull((award) => award.answer == answer);
 
   /// Whether [player] is marked as having answered slide [slideId] right.
-  bool isMarked(String slideId, Player player) =>
-      marks[slideId]?.contains(player.name) ?? false;
+  bool isMarked(String slideId, Player player) {
+    final question = questions[slideId];
+    if (question == null) return false;
+    final id = _idOf(slideId, question);
+    return awardFor(Answer(question: id, player: player.id)) != null;
+  }
 
   /// The players marked on slide [slideId], in the order of [players].
   List<Player> markedOn(String slideId) => [
@@ -129,10 +201,10 @@ class Scores {
       if (isMarked(slideId, player)) player,
   ];
 
-  /// What [player] scored over every question of the deck.
-  int totalOf(Player player) => questions.entries
-      .where((entry) => isMarked(entry.key, player))
-      .map((entry) => entry.value.points)
+  /// What [player] earned over every award that holds.
+  int totalOf(Player player) => awards
+      .where((award) => award.answer.player == player.id)
+      .map((award) => award.points)
       .sum;
 
   /// Every player with their total, highest first. Players with the same
@@ -153,92 +225,274 @@ class Scores {
     ];
   }
 
-  /// These scores with [player] marked on slide [slideId] when they were
-  /// not, and unmarked when they were.
+  /// These scores with [answer] accepted as right, for what its question is
+  /// worth now. The same scores when an award already holds for it.
   ///
-  /// Throws an [ArgumentError] when the slide takes no answers or [player]
-  /// is not one of [players].
-  Scores toggled(String slideId, Player player) {
-    if (questionOf(slideId) == null) {
-      throw ArgumentError.value(slideId, "slideId", "The slide asks nothing");
+  /// Throws an [ArgumentError] when the deck has no such question or player.
+  Scores award(Answer answer) {
+    if (awardFor(answer) != null) return this;
+    if (playerOf(answer.player) == null) {
+      throw ArgumentError.value(answer, "answer", "Not a player of the deck");
     }
-    if (!players.any((each) => each.name == player.name)) {
-      throw ArgumentError.value(player, "player", "Not a player of the deck");
+    final question = questions.entries
+        .firstWhereOrNull((e) => _idOf(e.key, e.value) == answer.question)
+        ?.value;
+    if (question == null) {
+      throw ArgumentError.value(answer, "answer", "Not a question of the deck");
     }
-    final marked = {...?marks[slideId]};
-    if (!marked.remove(player.name)) marked.add(player.name);
-    return Scores._(
-      players: players,
-      questions: questions,
-      marks: Map.unmodifiable(
-        {...marks, slideId: Set<String>.unmodifiable(marked)}
-          ..removeWhere((_, names) => names.isEmpty),
+    final award = Award(
+      id: AwardId(record.nextAward),
+      answer: answer,
+      points: question.points,
+    );
+    return _with(
+      ScoreRecord(
+        awards: [...awards, award],
+        nextAward: record.nextAward + 1,
+        unresolved: record.unresolved,
       ),
     );
   }
 
-  /// These scores with nobody marked anywhere.
-  Scores cleared() =>
-      Scores._(players: players, questions: questions, marks: const {});
+  /// These scores without the award [id]. The same scores when it does not
+  /// hold any more, so a late correction never takes a later award of the
+  /// same answer.
+  Scores correct(AwardId id) {
+    if (!holds(id)) return this;
+    return _with(
+      ScoreRecord(
+        awards: awards.where((award) => award.id != id),
+        nextAward: record.nextAward,
+        unresolved: record.unresolved,
+      ),
+    );
+  }
 
-  /// These marks for [players] on the questions of [slides], such as after
+  /// These scores with [player] awarded for slide [slideId] when they were
+  /// not, and that award corrected when they were.
+  ///
+  /// Throws an [ArgumentError] as [answerOn] does.
+  Scores toggled(String slideId, Player player) {
+    final answer = answerOn(slideId, player);
+    return switch (awardFor(answer)) {
+      final award? => correct(award.id),
+      null => award(answer),
+    };
+  }
+
+  /// These scores with no award and no unresolved mark. Ids given out before
+  /// stay used.
+  Scores cleared() => _with(ScoreRecord(nextAward: record.nextAward));
+
+  /// These awards for [players] on the questions of [slides], such as after
   /// a hot reload changed the deck.
   Scores forDeck({
     required List<Player> players,
     required List<Slide> slides,
-  }) => Scores.forDeck(players: players, slides: slides, marks: marks);
+  }) => Scores.forDeck(
+    players: players,
+    slides: slides,
+    record: record,
+    revision: revision + 1,
+  );
+
+  Scores _with(ScoreRecord record) => Scores._(
+    players: players,
+    questions: questions,
+    record: record,
+    revision: revision + 1,
+  );
+
+  static String _idOf(String slide, Question question) =>
+      question is QuizQuestion ? question.id : slide;
+
+  static Set<String> _formerIdsOf(Question question) =>
+      question is QuizQuestion ? question.formerIds : const {};
+
+  static ScoreRecord _resolve(
+    ScoreRecord record, {
+    required _Ids players,
+    required _Ids questions,
+    required Map<String, Question> asked,
+  }) {
+    Answer today(Answer answer) => Answer(
+      question: questions[answer.question] ?? answer.question,
+      player: players[answer.player] ?? answer.player,
+    );
+
+    final awards = <Answer, Award>{};
+    for (final award in record.awards) {
+      final answer = today(award.answer);
+      awards.putIfAbsent(
+        answer,
+        () => Award(id: award.id, answer: answer, points: award.points),
+      );
+    }
+    var next = record.nextAward;
+    final unresolved = <Answer>[];
+    for (final mark in record.unresolved) {
+      final answer = today(mark);
+      final question = asked[answer.question];
+      if (question == null || players[mark.player] == null) {
+        unresolved.add(mark);
+        continue;
+      }
+      awards.putIfAbsent(
+        answer,
+        () =>
+            Award(id: AwardId(next++), answer: answer, points: question.points),
+      );
+    }
+    return ScoreRecord(
+      awards: awards.values,
+      nextAward: next,
+      unresolved: unresolved,
+    );
+  }
 }
 
-/// Keeps the [Scores] of a presentation: marks and unmarks players, and
-/// remembers every change in [memory] at once, so a restart of the app
-/// continues with the same scores.
+/// The ids of today by every id they are or were known by.
+class _Ids {
+  _Ids(this._argument);
+
+  final String _argument;
+  final _today = <String, String>{};
+
+  String? operator [](String id) => _today[id];
+
+  void add(String id, {required Set<String> former}) {
+    for (final known in {id, ...former}) {
+      if (known.isEmpty) {
+        throw ArgumentError.value(known, _argument, "An id is empty");
+      }
+      if (_today.containsKey(known)) {
+        throw ArgumentError.value(known, _argument, "An id is used twice");
+      }
+      _today[known] = id;
+    }
+  }
+
+  void alias(String known, String id) => _today.putIfAbsent(known, () => id);
+}
+
+/// Keeps the [Scores] of a presentation: the one place that accepts and
+/// corrects awards. It remembers every change in [memory] at once, so a
+/// restart of the app continues with the same scores.
 ///
 /// A [Presentation] owns one for its deck's players and provides its scores
 /// to the slides with a [ScoresScope].
-class ScoreKeeper extends ValueNotifier<Scores> {
+class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
   /// Keeps the scores of [players] on the questions of [slides], starting
-  /// from what [memory] remembers.
+  /// from what [memory] remembers. Marks of an older file become awards and
+  /// are remembered as such right away.
   ///
-  /// Throws an [ArgumentError] for players [Scores.forDeck] refuses.
+  /// Throws an [ArgumentError] for a deck [Scores.forDeck] refuses.
   ScoreKeeper({
     required List<Player> players,
     required List<Slide> slides,
     this.memory = ScoreMemory.none,
-  }) : super(
-         Scores.forDeck(
-           players: players,
-           slides: slides,
-           marks: players.isEmpty ? const {} : memory.read() ?? const {},
-         ),
-       );
-
-  /// Where the marks are kept between runs.
-  final ScoreMemory memory;
-
-  /// Marks [player] on slide [slideId], or unmarks them when they were
-  /// marked, and remembers it. Returns whether [player] is marked now.
-  ///
-  /// Throws an [ArgumentError] as [Scores.toggled] does.
-  bool toggle(String slideId, Player player) {
-    _change(value.toggled(slideId, player));
-    return value.isMarked(slideId, player);
+  }) {
+    final record = players.isEmpty ? null : memory.read();
+    _value = Scores.forDeck(players: players, slides: slides, record: record);
+    if (record == null) return;
+    _rememberResolved(record.unresolved);
+    if (_value.record.unresolved case final left when left.isNotEmpty) {
+      debugPrint(
+        "Presentor: ${left.length} remembered marks belong to no question or "
+        "player of this deck: ${left.join(", ")}. They count for nothing "
+        "until a formerIds of a Player or QuizQuestion names them.",
+      );
+    }
   }
 
-  /// Forgets every mark, here and in [memory].
-  void clear() => _change(value.cleared());
+  /// Where the awards are kept between runs.
+  final ScoreMemory memory;
+
+  late Scores _value;
+  final _attached = <Signals>{};
+
+  @override
+  Scores get value => _value;
+
+  /// Lets scripts such as [awardAnswer] change these scores through [signals],
+  /// until the function that comes back is called.
+  ///
+  /// [quizScores] always shows [value] there. An older picture that is put
+  /// back, such as by a jump, a review or a seek, takes no award away and
+  /// brings no corrected one back.
+  VoidCallback attach(Signals signals) {
+    _attached.add(signals);
+    signals.set(quizScores, _value);
+    final subscription = signals.listen(quizScores, (_, scores) {
+      if (identical(scores, _value)) return;
+      if (scores.revision > _value.revision) return _change(scores);
+      signals.set(quizScores, _value);
+    });
+    return () {
+      _attached.remove(signals);
+      signals.cancelSubscription(subscription);
+    };
+  }
+
+  void _publish() {
+    for (final signals in _attached.toList()) {
+      if (identical(signals.read(quizScores), _value)) continue;
+      signals.set(quizScores, _value);
+    }
+    notifyListeners();
+  }
+
+  /// Accepts [answer] as right. Returns the new award, or `null` when one
+  /// already holds.
+  ///
+  /// Throws an [ArgumentError] as [Scores.award] does.
+  Award? award(Answer answer) {
+    if (_value.awardFor(answer) != null) return null;
+    _change(_value.award(answer));
+    return _value.awardFor(answer);
+  }
+
+  /// Takes back the award [id]. Returns whether it still held.
+  bool correct(AwardId id) {
+    final corrected = _value.correct(id);
+    if (identical(corrected, _value)) return false;
+    _change(corrected);
+    return true;
+  }
+
+  /// Awards [player] for slide [slideId], or corrects the award that holds.
+  /// Returns whether [player] is marked now.
+  ///
+  /// Throws an [ArgumentError] as [Scores.answerOn] does.
+  bool toggle(String slideId, Player player) {
+    _change(_value.toggled(slideId, player));
+    return _value.isMarked(slideId, player);
+  }
+
+  /// Forgets every award, here and in [memory].
+  void clear() => _change(_value.cleared());
 
   /// Follows a deck whose [players] or [slides] changed, such as after a
-  /// hot reload, keeping the marks.
+  /// hot reload, keeping the awards.
   void updateDeck({
     required List<Player> players,
     required List<Slide> slides,
   }) {
-    value = value.forDeck(players: players, slides: slides);
+    final before = _value.record.unresolved;
+    _value = _value.forDeck(players: players, slides: slides);
+    _rememberResolved(before);
+    _publish();
+  }
+
+  void _rememberResolved(Set<Answer> before) {
+    if (before.length == _value.record.unresolved.length) return;
+    memory.write(_value.record);
   }
 
   void _change(Scores scores) {
-    value = scores;
-    memory.write(scores.marks);
+    _value = scores;
+    memory.write(scores.record);
+    _publish();
   }
 
   /// The keeper of the presentation around [context], to change its scores,
@@ -258,6 +512,7 @@ class ScoresScope extends InheritedWidget {
     required this.scores,
     required super.child,
     this.keeper,
+    this.recordedProgress,
     super.key,
   });
 
@@ -267,108 +522,12 @@ class ScoresScope extends InheritedWidget {
   /// What changes [scores], or `null` when they are fixed.
   final ScoreKeeper? keeper;
 
+  /// The celebrations in a still of a take, or null during a live show.
+  final Map<AwardId, double>? recordedProgress;
+
   @override
   bool updateShouldNotify(ScoresScope oldWidget) =>
-      !identical(scores, oldWidget.scores) || keeper != oldWidget.keeper;
-}
-
-/// Remembers who answered which question right, so the scores of a deck
-/// survive a crash or a restart of the app in the middle of a show.
-abstract class ScoreMemory {
-  /// Creates a score memory.
-  const ScoreMemory();
-
-  /// Remembers the marks in a file named after [name] in the settings
-  /// folder of the user, in debug and release builds alike.
-  ///
-  /// Use a different [name] for every deck; [Deck] uses its title. Reading
-  /// and writing never fail: a missing or broken file reads as no marks.
-  /// The memory is not used on the web or under `flutter test`.
-  const factory ScoreMemory.userFile(String name) = _UserFileScoreMemory;
-
-  /// Remembers the marks in the file at [path], such as one a test makes.
-  const factory ScoreMemory.file(String path) = _FileScoreMemory;
-
-  /// Does not remember anything.
-  static const ScoreMemory none = _NoScoreMemory();
-
-  /// The remembered marks, the names of the players marked on each slide by
-  /// slide id, or `null` when there are none.
-  Map<String, Set<String>>? read();
-
-  /// Remembers [marks], replacing what was remembered before.
-  void write(Map<String, Set<String>> marks);
-}
-
-class _NoScoreMemory extends ScoreMemory {
-  const _NoScoreMemory();
-
-  @override
-  Map<String, Set<String>>? read() => null;
-
-  @override
-  void write(Map<String, Set<String>> marks) {}
-}
-
-/// Marks kept as JSON in the file at [_path]:
-/// `{"marks": {"slide id": ["player", ...]}}`.
-abstract class _JsonScoreMemory extends ScoreMemory {
-  const _JsonScoreMemory();
-
-  String? get _path;
-
-  @override
-  Map<String, Set<String>>? read() {
-    final path = _path;
-    if (path == null) return null;
-    final text = readTextSync(path);
-    if (text == null) return null;
-    try {
-      return switch (jsonDecode(text)) {
-        {"marks": final Map<String, Object?> marks} => {
-          for (final MapEntry(:key, :value) in marks.entries)
-            if (value is List) key: value.whereType<String>().toSet(),
-        },
-        _ => null,
-      };
-    } on FormatException {
-      return null;
-    }
-  }
-
-  @override
-  void write(Map<String, Set<String>> marks) {
-    final path = _path;
-    if (path == null) return;
-    final json = {
-      "marks": {
-        for (final MapEntry(:key, :value) in marks.entries)
-          key: value.toList()..sort(),
-      },
-    };
-    writeTextSync(path, const JsonEncoder.withIndent("  ").convert(json));
-  }
-}
-
-class _FileScoreMemory extends _JsonScoreMemory {
-  const _FileScoreMemory(this._file);
-
-  final String _file;
-
-  @override
-  String get _path => _file;
-}
-
-class _UserFileScoreMemory extends _JsonScoreMemory {
-  const _UserFileScoreMemory(this.name);
-
-  final String name;
-
-  @override
-  String? get _path {
-    final folder = userSettingsFolder;
-    if (folder == null) return null;
-    final file = name.replaceAll(RegExp("[^A-Za-z0-9._-]+"), "_");
-    return "$folder/scores/$file.json";
-  }
+      !identical(scores, oldWidget.scores) ||
+      keeper != oldWidget.keeper ||
+      recordedProgress != oldWidget.recordedProgress;
 }

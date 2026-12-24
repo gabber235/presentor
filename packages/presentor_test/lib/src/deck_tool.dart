@@ -726,11 +726,19 @@ class _DeckTool {
     final errors = StringBuffer();
     unawaited(ffmpeg.stderr.transform(utf8.decoder).forEach(errors.write));
 
+    final folders = AudioFolders(
+      talk: request.studioFile == null
+          ? ""
+          : File(request.studioFile!).parent.path,
+      library: request.libraryFile == null
+          ? ""
+          : File(request.libraryFile!).parent.path,
+    );
     const key = ValueKey("film");
     final cues = <StudioCue>[];
     void cue(StudioCue cue) => cues.add(cue);
     Presentor? listening;
-    Duration? first;
+    late final Duration start;
     final frame = filmFrameTime(1, request.fps);
     final steps = <Map<String, Object?>>[];
     var count = 0;
@@ -783,6 +791,7 @@ class _DeckTool {
       // an actor that waits for its world looks once a frame, so on fewer
       // frames it would act later than the timeline says.
       final each = talkFramesPerFilmFrame(request.fps);
+      start = presentor.elapsed;
       Future<void> play(int count) =>
           withClock(Clock.fixed(Take.now), () async {
             for (var talk = count * each; talk < (count + 1) * each; talk++) {
@@ -800,7 +809,6 @@ class _DeckTool {
         final atStart = position.slide == 0 && position.stage == 0;
         if (!atStart) left = true;
         if (left && atStart) break;
-        first ??= presentor.elapsed;
         if (count < skip) {
           await play(count);
           continue;
@@ -859,7 +867,6 @@ class _DeckTool {
     count -= skip;
     final length = filmFrameTime(count, request.fps);
     final seconds = length.inMicroseconds / 1000000;
-    final start = first ?? Duration.zero;
     final observed = filmedClips(timeline.clips, start: start, length: elapsed);
     checkFilmCues(
       observed,
@@ -877,8 +884,15 @@ class _DeckTool {
     final candidates = range == null
         ? observed
         : timeline.clips.map((clip) => clip.movedBy(-start));
+    final beds = TalkBeds(
+      timeline.play.laneMoments.map((moment) => moment.movedBy(-start)),
+      SoundBook(studio),
+      playable: (source) =>
+          File(folders.sourceOf(source.placedAt(Duration.zero))).existsSync(),
+      voices: request.audio.contains("voice") ? observed : const [],
+    );
     final sounds = [
-      for (final placed in candidates)
+      for (final placed in beds.beside(candidates))
         if (request.audio.contains(switch (placed.clip.track) {
               ClipTrack.voice || ClipTrack.narration => "voice",
               ClipTrack.sound || ClipTrack.pick => "sounds",
@@ -887,21 +901,23 @@ class _DeckTool {
             (range == null || (placed.end > offset && placed.start < elapsed)))
           placed.movedBy(-offset),
     ];
-    final audio = sounds.isEmpty
+    final bedMix = beds.mixFrom(
+      offset,
+      until: elapsed,
+      parts: {
+        if (request.audio.contains("sounds")) LiveSoundPart.effects,
+        if (request.audio.contains("music")) LiveSoundPart.music,
+      },
+    );
+    final audio = sounds.isEmpty && bedMix.isEmpty
         ? null
         : await tester.runAsync(
             () => mixFilm(
               output,
               sounds,
-              folders: AudioFolders(
-                talk: request.studioFile == null
-                    ? ""
-                    : File(request.studioFile!).parent.path,
-                library: request.libraryFile == null
-                    ? ""
-                    : File(request.libraryFile!).parent.path,
-              ),
+              folders: folders,
               length: length,
+              beds: bedMix,
             ),
           );
     final lines = [
@@ -912,6 +928,12 @@ class _DeckTool {
             "stage ${step["stage"]}  (frame ${step["frame"]})",
       if (audio != null) ...[
         "  audio: ${sounds.length} clips mixed",
+        for (final mix in bedMix)
+          "  ${"${mix.delay.inMilliseconds / 1000}s".padLeft(8)}  "
+              "bed ${mix.placed.sound.name} from "
+              "${mix.seek.inMilliseconds / 1000}s",
+        for (final track in beds.missing)
+          "  missing: no sound with its file is called ${track.name}",
         for (final sound in sounds)
           "  ${"${sound.start.inMilliseconds / 1000}s".padLeft(8)}  "
               "${sound.clip.track.name} ${sound.clip.id} on ${sound.key}"

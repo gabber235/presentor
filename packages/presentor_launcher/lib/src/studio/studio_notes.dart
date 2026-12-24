@@ -450,9 +450,7 @@ extension StudioNoting on StudioController {
         : length;
     final played = heard < _momentLength ? _momentLength : heard;
     final (:from, :lead, :tail) = _beginTry(played, at: placed.start);
-    unawaited(
-      _sound(_monitored.mixFrom(from, until: from + lead + played + tail)),
-    );
+    unawaited(_sound(_mixFrom(from, until: from + lead + played + tail)));
     _notify();
   }
 

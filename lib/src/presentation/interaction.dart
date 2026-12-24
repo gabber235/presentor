@@ -1,11 +1,14 @@
 import "dart:async";
-import "dart:math" as math;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/presentation_history.dart";
+import "package:presentor/src/presentation/take_recorder.dart";
+import "package:presentor/src/presentation/take_scores.dart";
+import "package:presentor/src/quiz/quiz_scripts.dart";
 
 /// Goes back one stage.
 class PreviousStage extends Intent {
@@ -33,8 +36,22 @@ class SkipToPreviousSlide extends Intent {
   const SkipToPreviousSlide();
 }
 
+/// Ends the review of something earlier and takes the talk up where the
+/// presenter left it ([Presentor.returnToLive]).
+class ReturnToLive extends Intent {
+  /// Creates the intent.
+  const ReturnToLive();
+}
+
+/// Plays the step shown again from its start as a new visit
+/// ([Presentor.restartStage]).
+class RestartStage extends Intent {
+  /// Creates the intent.
+  const RestartStage();
+}
+
 /// Marks [player] as having answered the question of the current slide
-/// right, or unmarks them when they were marked ([ScoreKeeper.toggle]).
+/// right, or unmarks them when they were marked ([toggleAnswer]).
 /// Does nothing on a slide that takes no answers ([Slide.question]).
 class ToggleAnswer extends Intent {
   /// Creates the intent to toggle [player].
@@ -44,7 +61,7 @@ class ToggleAnswer extends Intent {
   final Player player;
 }
 
-/// Forgets every score of the deck ([ScoreKeeper.clear]) when invoked twice
+/// Forgets every score of the deck ([clearScores]) when invoked twice
 /// within a few seconds; the first time, the dock asks to press again.
 class ClearScores extends Intent {
   /// Creates the intent.
@@ -182,6 +199,8 @@ class ClearInk extends Intent {
 /// | Left, Page Up | Previous stage |
 /// | Shift + Right, Shift + Page Down | First stage of the next slide, skipping the stages left |
 /// | Shift + Left, Shift + Page Up | First stage of the slide before |
+/// | R, after going back | Return to where the talk was left |
+/// | Shift + R | Play this step again from its start |
 /// | 1 to 9, on a slide with a question | Mark or unmark that player as right |
 /// | Shift + Backspace, twice | Clear every score of the deck |
 /// | Shift + H, twice | Reveal the secrets of a deck with secrets; once more hides them |
@@ -222,8 +241,14 @@ class ClearInk extends Intent {
 /// the same way: only a second press of Shift + H within a few seconds
 /// shows them. Hiding them again takes one press.
 ///
+/// The shortcuts of the deck's own [PresenterAction]s work next to these,
+/// and cannot take a key of the table except the digits. Escape also takes
+/// away a question that is up. While a text field is edited, it gets every
+/// key but those of a clicker ([TypingGuard]).
+///
 /// The presenter view takes the same keys while its window is focused, so a
-/// clicker drives the presentation from either window.
+/// clicker drives the presentation from either window. While it is open,
+/// questions show there and not to the audience.
 ///
 /// With a second screen, entering fullscreen also opens the presenter view
 /// and gives it a screen of its own: the slides get the biggest screen and
@@ -272,7 +297,7 @@ class Interaction extends HookWidget {
   /// The presentation, which the input handling wraps.
   final Widget child;
 
-  static const _shortcuts = <ShortcutActivator, Intent>{
+  static const _shortcuts = <SingleActivator, Intent>{
     SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousStage(),
     SingleActivator(LogicalKeyboardKey.pageUp): PreviousStage(),
     SingleActivator(LogicalKeyboardKey.arrowRight): NextStage(),
@@ -286,8 +311,16 @@ class Interaction extends HookWidget {
         SkipToPreviousSlide(),
     SingleActivator(LogicalKeyboardKey.pageUp, shift: true):
         SkipToPreviousSlide(),
-    SingleActivator(LogicalKeyboardKey.backspace, shift: true): ClearScores(),
-    SingleActivator(LogicalKeyboardKey.keyH, shift: true): ToggleSecrets(),
+    SingleActivator(
+      LogicalKeyboardKey.backspace,
+      shift: true,
+      includeRepeats: false,
+    ): ClearScores(),
+    SingleActivator(
+      LogicalKeyboardKey.keyH,
+      shift: true,
+      includeRepeats: false,
+    ): ToggleSecrets(),
     SingleActivator(LogicalKeyboardKey.keyB): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.period): BlankScreen(Colors.black),
     SingleActivator(LogicalKeyboardKey.keyW): BlankScreen(Colors.white),
@@ -297,6 +330,12 @@ class Interaction extends HookWidget {
     SingleActivator(LogicalKeyboardKey.f5, shift: true): EnterFullscreen(),
     SingleActivator(LogicalKeyboardKey.keyX): SwapScreens(),
     SingleActivator(LogicalKeyboardKey.escape): ExitFullscreen(),
+    SingleActivator(LogicalKeyboardKey.keyR): ReturnToLive(),
+    SingleActivator(
+      LogicalKeyboardKey.keyR,
+      shift: true,
+      includeRepeats: false,
+    ): RestartStage(),
     SingleActivator(LogicalKeyboardKey.keyT): ToggleTimer(),
     SingleActivator(LogicalKeyboardKey.keyM): CycleThemeMode(),
     SingleActivator(LogicalKeyboardKey.keyA): ToggleSound(),
@@ -317,6 +356,11 @@ class Interaction extends HookWidget {
     SingleActivator(LogicalKeyboardKey.keyH): ToggleDebugHud(),
   };
 
+  /// Whether [shortcut] belongs to the presentation itself, so a
+  /// [PresenterAction] cannot take it.
+  static bool reserves(SingleActivator shortcut) =>
+      _shortcuts.keys.any(shortcut.sameKeysAs);
+
   @override
   Widget build(BuildContext context) {
     final blank = useState<Color?>(null);
@@ -332,59 +376,137 @@ class Interaction extends HookWidget {
     final dockFlash = useState(0);
     final sound = LiveSoundScope.maybeOf(context);
     useEffect(() => sound?.follow(presentor), [sound, presentor]);
-    final cheer = useState<Celebration?>(null);
-    final cheers = useState(0);
-    final random = useMemoized(math.Random.new);
-    final lastFaces = useMemoized(() => <String, int>{});
-    final confirmClear = useState(false);
+    final recorder = TakeRecorderScope.maybeOf(context);
+    final keeper = ScoreKeeper.maybeOf(context);
+    final sources = TakeSources.maybeOf(context);
+    useEffect(
+      () => recorder?.follow(
+        presentor,
+        sources: [
+          if (keeper != null) TakeScores(keeper, presentor: presentor),
+          ...?sources?.create(presentor),
+        ],
+      ),
+      [recorder, presentor, keeper],
+    );
+    final interface = PresenterInterface.of(context);
     useEffect(() {
-      if (!confirmClear.value) return null;
-      final timer = Timer(_confirmTime, () => confirmClear.value = false);
+      final conflicts = interface.conflicts;
+      if (conflicts.isEmpty) return null;
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: FlutterError(conflicts.join("\n")),
+          library: "presentor",
+          context: ErrorDescription("while binding the presenter actions"),
+        ),
+      );
+      return null;
+    }, [interface]);
+    final reviewing = useValueListenable(presentor.parked) != null;
+    final history = useMemoized(PresentationHistory.new);
+    useEffect(() => history.dispose, [history]);
+    final pending = useState<PendingConfirmation?>(null);
+    useEffect(() {
+      final asked = pending.value;
+      if (asked == null) return null;
+      final timer = Timer(_confirmTime, () {
+        if (identical(pending.value, asked)) pending.value = null;
+      });
       return timer.cancel;
-    }, [confirmClear.value]);
+    }, [pending.value]);
+    useEffect(() {
+      void forgetElsewhere() {
+        final position = pending.value?.position;
+        if (position == null || position == presentor.position.value) return;
+        pending.value = null;
+      }
+
+      presentor.position.addListener(forgetElsewhere);
+      return () => presentor.position.removeListener(forgetElsewhere);
+    }, [presentor]);
+    final asking = identical(pending.value?.presentor, presentor)
+        ? pending.value
+        : null;
     final secrets = SecretMode.switchOf(context);
     useListenable(secrets);
-    final confirmReveal = useState(false);
-    useEffect(() {
-      if (!confirmReveal.value) return null;
-      final timer = Timer(_confirmTime, () => confirmReveal.value = false);
-      return timer.cancel;
-    }, [confirmReveal.value]);
 
-    ImageProvider? faceFor(Player player) {
-      final faces = player.faces;
-      if (faces.isEmpty) return null;
-      final last = lastFaces[player.name];
-      var index = random.nextInt(faces.length);
-      if (faces.length > 1 && index == last) {
-        index = (index + 1 + random.nextInt(faces.length - 1)) % faces.length;
-      }
-      lastFaces[player.name] = index;
-      return faces[index];
+    void accept(PendingConfirmation answered) {
+      if (!identical(pending.value, answered)) return;
+      if (!identical(answered.presentor, presentor)) return;
+      pending.value = null;
+      answered.onConfirmed();
     }
 
-    /// The question of the slide shown, with the keeper of the scores, when
-    /// it takes answers.
-    ({ScoreKeeper keeper, Slide slide, Question question})? answering() {
+    /// Asks [question], or takes it as answered when it is asked already.
+    void confirm(PendingConfirmation question) {
+      final asked = pending.value;
+      if (asked != null &&
+          asked.operation == question.operation &&
+          identical(asked.presentor, presentor)) {
+        return accept(asked);
+      }
+      pending.value = question;
+    }
+
+    void invokeAction(String id) {
+      final action = interface.actionOf(id);
+      if (action == null || !action.isAvailable(presentor)) return;
+      final question = action.confirmation;
+      if (question == null) return action.onInvoke(presentor);
+      confirm(
+        PendingConfirmation(
+          operation: "presenter_action:$id",
+          question: question,
+          publicQuestion: "Are you sure?",
+          keys: interface.shortcutsOf(action).firstOrNull?.keyLabels ?? [],
+          again: "again to confirm",
+          presentor: presentor,
+          position: presentor.position.value,
+          onConfirmed: () {
+            if (!context.mounted) return;
+            final now = PresenterInterface.of(context).actionOf(id);
+            if (now == null || !now.isAvailable(presentor)) return;
+            now.onInvoke(presentor);
+          },
+        ),
+      );
+    }
+
+    /// Does the presenter action [event] is a shortcut of. Returns whether
+    /// there is one that can be done now.
+    bool invokeShortcut(KeyEvent event) {
+      for (final action in interface.actions) {
+        final pressed = interface
+            .shortcutsOf(action)
+            .any((each) => each.accepts(event, HardwareKeyboard.instance));
+        if (!pressed || !action.isAvailable(presentor)) continue;
+        invokeAction(action.id);
+        return true;
+      }
+      return false;
+    }
+
+    bool cancelPending(KeyEvent event) {
+      if (asking == null || event.logicalKey != LogicalKeyboardKey.escape) {
+        return false;
+      }
+      pending.value = null;
+      return true;
+    }
+
+    /// The slide shown, with the keeper of the scores, when it takes answers.
+    ({ScoreKeeper keeper, Slide slide})? answering() {
       final keeper = ScoreKeeper.maybeOf(context);
       final slide = presentor.currentSlide;
       if (keeper == null || slide == null) return null;
-      final question = keeper.value.questionOf(slide.id);
-      if (question == null) return null;
-      return (keeper: keeper, slide: slide, question: question);
+      if (keeper.value.questionOf(slide.id) == null) return null;
+      return (keeper: keeper, slide: slide);
     }
 
-    void toggleAnswer(Player player) {
+    void togglePlayer(Player player) {
       final answer = answering();
       if (answer == null) return;
-      final (:keeper, :slide, :question) = answer;
-      if (!keeper.toggle(slide.id, player)) return;
-      cheer.value = Celebration(
-        player: player,
-        points: question.points,
-        face: faceFor(player),
-      );
-      cheers.value++;
+      presentor.scripts.play(toggleAnswer(answer.slide.id, player));
     }
 
     /// Marks the player of a digit key on a slide that takes answers.
@@ -395,7 +517,7 @@ class Interaction extends HookWidget {
       final answer = answering();
       if (answer == null) return false;
       if (answer.keeper.value.playerOfDigit(digit) case final player?) {
-        toggleAnswer(player);
+        togglePlayer(player);
       }
       return true;
     }
@@ -445,308 +567,351 @@ class Interaction extends HookWidget {
 
     KeyEventResult onKey(FocusNode node, KeyEvent event) {
       if (event is! KeyDownEvent) return KeyEventResult.ignored;
-      if (unblank() || markAnswer(event) || typeSlideNumber(event)) {
+      if (unblank() ||
+          cancelPending(event) ||
+          (typed.value.isNotEmpty && typeSlideNumber(event)) ||
+          invokeShortcut(event) ||
+          markAnswer(event) ||
+          typeSlideNumber(event)) {
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
     }
 
-    return Shortcuts(
-      shortcuts: _shortcuts,
-      child: Actions(
-        actions: {
-          PreviousStage: CallbackAction<PreviousStage>(
-            onInvoke: (intent) {
-              if (!unblank()) presentor.previousStage();
-              return null;
-            },
-          ),
-          NextStage: CallbackAction<NextStage>(
-            onInvoke: (intent) {
-              if (!unblank()) presentor.nextStage();
-              return null;
-            },
-          ),
-          SkipToNextSlide: CallbackAction<SkipToNextSlide>(
-            onInvoke: (intent) {
-              if (!unblank()) presentor.skipToNextSlide();
-              return null;
-            },
-          ),
-          SkipToPreviousSlide: CallbackAction<SkipToPreviousSlide>(
-            onInvoke: (intent) {
-              if (!unblank()) presentor.skipToPreviousSlide();
-              return null;
-            },
-          ),
-          ToggleAnswer: CallbackAction<ToggleAnswer>(
-            onInvoke: (intent) => toggleAnswer(intent.player),
-          ),
-          ClearScores: CallbackAction<ClearScores>(
-            onInvoke: (intent) {
-              final keeper = ScoreKeeper.maybeOf(context);
-              if (keeper == null || keeper.value.players.isEmpty) return null;
-              if (!confirmClear.value) {
-                confirmClear.value = true;
+    final presenterOpen = showPresenter.value && canOpenWindows;
+    final publicAsking = presenterOpen ? null : asking;
+
+    return PresentationHistoryScope(
+      history: history,
+      child: Shortcuts(
+        shortcuts: _shortcuts,
+        child: Actions(
+          actions: {
+            PreviousStage: CallbackAction<PreviousStage>(
+              onInvoke: (intent) {
+                if (!unblank()) presentor.previousStage();
                 return null;
-              }
-              confirmClear.value = false;
-              keeper.clear();
-              return null;
-            },
-          ),
-          ToggleSecrets: CallbackAction<ToggleSecrets>(
-            onInvoke: (intent) {
-              if (secrets == null) return null;
-              if (!secrets.hidden) {
-                secrets.hide();
+              },
+            ),
+            NextStage: CallbackAction<NextStage>(
+              onInvoke: (intent) {
+                if (!unblank()) presentor.nextStage();
+                return null;
+              },
+            ),
+            SkipToNextSlide: CallbackAction<SkipToNextSlide>(
+              onInvoke: (intent) {
+                if (!unblank()) presentor.skipToNextSlide();
+                return null;
+              },
+            ),
+            SkipToPreviousSlide: CallbackAction<SkipToPreviousSlide>(
+              onInvoke: (intent) {
+                if (!unblank()) presentor.skipToPreviousSlide();
+                return null;
+              },
+            ),
+            ToggleAnswer: CallbackAction<ToggleAnswer>(
+              onInvoke: (intent) => togglePlayer(intent.player),
+            ),
+            ClearScores: CallbackAction<ClearScores>(
+              onInvoke: (intent) {
+                final keeper = ScoreKeeper.maybeOf(context);
+                if (keeper == null || keeper.value.players.isEmpty) return null;
+                confirm(
+                  PendingConfirmation(
+                    operation: "clear_scores",
+                    question: "Clear every score?",
+                    publicQuestion: "Clear every score?",
+                    keys: const ["Shift", "Backspace"],
+                    again: "again to clear",
+                    presentor: presentor,
+                    onConfirmed: () => presentor.scripts.play(clearScores()),
+                  ),
+                );
+                return null;
+              },
+            ),
+            ToggleSecrets: CallbackAction<ToggleSecrets>(
+              onInvoke: (intent) {
+                if (secrets == null) return null;
+                if (!secrets.hidden) {
+                  secrets.hide();
+                  dockFlash.value++;
+                  return null;
+                }
+                confirm(
+                  PendingConfirmation(
+                    operation: "reveal_secrets",
+                    question: "Reveal every secret?",
+                    publicQuestion: "Reveal every secret?",
+                    keys: const ["Shift", "H"],
+                    again: "again to reveal",
+                    presentor: presentor,
+                    onConfirmed: () {
+                      secrets.reveal();
+                      dockFlash.value++;
+                    },
+                  ),
+                );
+                return null;
+              },
+            ),
+            ReturnToLive: CallbackAction<ReturnToLive>(
+              onInvoke: (intent) {
+                if (presentor.parked.value == null) return null;
+                showOverview.value = false;
+                presentor.returnToLive();
+                return null;
+              },
+            ),
+            RestartStage: CallbackAction<RestartStage>(
+              onInvoke: (intent) {
+                presentor.restartStage();
+                return null;
+              },
+            ),
+            InvokePresenterAction: CallbackAction<InvokePresenterAction>(
+              onInvoke: (intent) {
+                invokeAction(intent.id);
+                return null;
+              },
+            ),
+            ConfirmPending: CallbackAction<ConfirmPending>(
+              onInvoke: (intent) {
+                accept(intent.pending);
+                return null;
+              },
+            ),
+            CancelPending: CallbackAction<CancelPending>(
+              onInvoke: (intent) => pending.value = null,
+            ),
+            BlankScreen: CallbackAction<BlankScreen>(
+              onInvoke: (intent) => blank.value = intent.color,
+            ),
+            ShowSlides: CallbackAction<ShowSlides>(
+              onInvoke: (intent) => unblank(),
+            ),
+            GoToSlide: CallbackAction<GoToSlide>(
+              onInvoke: (intent) {
+                unblank();
+                jumpTo(intent.slide);
+                return null;
+              },
+            ),
+            ToggleFullscreen: CallbackAction<ToggleFullscreen>(
+              onInvoke: (intent) => fullscreen.isFullscreen
+                  ? fullscreen.exit()
+                  : enterFullscreen(),
+            ),
+            EnterFullscreen: CallbackAction<EnterFullscreen>(
+              onInvoke: (intent) => enterFullscreen(),
+            ),
+            SwapScreens: CallbackAction<SwapScreens>(
+              onInvoke: (intent) => fullscreen.swapScreens(),
+            ),
+            ExitFullscreen: CallbackAction<ExitFullscreen>(
+              onInvoke: (intent) async {
+                if (tool.value != null) {
+                  tool.value = null;
+                  return null;
+                }
+                if (!await fullscreen.exit() && context.mounted) {
+                  // Start above the Scaffold: its drawer handles DismissIntent
+                  // too, and would swallow it while no drawer is open.
+                  final outside = Scaffold.maybeOf(context)?.context ?? context;
+                  Actions.maybeInvoke(outside, const DismissIntent());
+                }
+                return null;
+              },
+            ),
+            ToggleTimer: CallbackAction<ToggleTimer>(
+              onInvoke: (intent) {
+                showTimer.value = !showTimer.value;
                 dockFlash.value++;
                 return null;
-              }
-              if (!confirmReveal.value) {
-                confirmReveal.value = true;
+              },
+            ),
+            CycleThemeMode: CallbackAction<CycleThemeMode>(
+              onInvoke: (intent) {
+                final setting = ThemeModeScope.maybeOf(context, listen: false);
+                if (setting == null) return null;
+                setting.cycle();
+                dockFlash.value++;
                 return null;
-              }
-              confirmReveal.value = false;
-              secrets.reveal();
-              dockFlash.value++;
-              return null;
-            },
-          ),
-          BlankScreen: CallbackAction<BlankScreen>(
-            onInvoke: (intent) => blank.value = intent.color,
-          ),
-          ShowSlides: CallbackAction<ShowSlides>(
-            onInvoke: (intent) => unblank(),
-          ),
-          GoToSlide: CallbackAction<GoToSlide>(
-            onInvoke: (intent) {
-              unblank();
-              jumpTo(intent.slide);
-              return null;
-            },
-          ),
-          ToggleFullscreen: CallbackAction<ToggleFullscreen>(
-            onInvoke: (intent) =>
-                fullscreen.isFullscreen ? fullscreen.exit() : enterFullscreen(),
-          ),
-          EnterFullscreen: CallbackAction<EnterFullscreen>(
-            onInvoke: (intent) => enterFullscreen(),
-          ),
-          SwapScreens: CallbackAction<SwapScreens>(
-            onInvoke: (intent) => fullscreen.swapScreens(),
-          ),
-          ExitFullscreen: CallbackAction<ExitFullscreen>(
-            onInvoke: (intent) async {
-              if (tool.value != null) {
-                tool.value = null;
+              },
+            ),
+            ToggleSound: CallbackAction<ToggleSound>(
+              onInvoke: (intent) {
+                final setting = sound?.setting;
+                if (setting == null) return null;
+                setting.value = setting.value.toggled();
+                dockFlash.value++;
                 return null;
-              }
-              if (!await fullscreen.exit() && context.mounted) {
-                // Start above the Scaffold: its drawer handles DismissIntent
-                // too, and would swallow it while no drawer is open.
-                final outside = Scaffold.maybeOf(context)?.context ?? context;
-                Actions.maybeInvoke(outside, const DismissIntent());
-              }
-              return null;
-            },
-          ),
-          ToggleTimer: CallbackAction<ToggleTimer>(
-            onInvoke: (intent) {
-              showTimer.value = !showTimer.value;
-              dockFlash.value++;
-              return null;
-            },
-          ),
-          CycleThemeMode: CallbackAction<CycleThemeMode>(
-            onInvoke: (intent) {
-              final setting = ThemeModeScope.maybeOf(context, listen: false);
-              if (setting == null) return null;
-              setting.cycle();
-              dockFlash.value++;
-              return null;
-            },
-          ),
-          ToggleSound: CallbackAction<ToggleSound>(
-            onInvoke: (intent) {
-              final setting = sound?.setting;
-              if (setting == null) return null;
-              setting.value = setting.value.toggled();
-              dockFlash.value++;
-              return null;
-            },
-          ),
-          ToggleSoundPart: CallbackAction<ToggleSoundPart>(
-            onInvoke: (intent) {
-              final setting = sound?.setting;
-              if (setting == null || !setting.value.on) return null;
-              if (!sound!.offers.value.contains(intent.part)) return null;
-              setting.value = setting.value.toggledPart(intent.part);
-              dockFlash.value++;
-              return null;
-            },
-          ),
-          ToggleOverview: CallbackAction<ToggleOverview>(
-            onInvoke: (intent) => showOverview.value = !showOverview.value,
-          ),
-          ToggleTool: CallbackAction<ToggleTool>(
-            onInvoke: (intent) {
-              tool.value = tool.value == intent.tool ? null : intent.tool;
-              dockFlash.value++;
-              return null;
-            },
-          ),
-          TogglePresenterView: CallbackAction<TogglePresenterView>(
-            onInvoke: (intent) {
-              if (!canOpenWindows) return null;
-              showPresenter.value = !showPresenter.value;
-              return null;
-            },
-          ),
-          ToggleDebugHud: CallbackAction<ToggleDebugHud>(
-            onInvoke: (intent) {
-              if (kReleaseMode || (secrets?.hidden ?? false)) return null;
-              showHud.value = !showHud.value;
-              return null;
-            },
-          ),
-          ClearInk: CallbackAction<ClearInk>(
-            onInvoke: (intent) => ink.clear(presentor.currentSlideIndex),
-          ),
-        },
-        child: Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: onKey,
-          child: SideWindow(
-            title: title == null ? "Presenter view" : "$title: presenter view",
-            onCloseRequested: () => showPresenter.value = false,
-            onWindowChanged: fullscreen.presenterChanged,
-            // The window has a focus tree of its own, so it needs its own
-            // shortcuts; their intents reach the actions above through the
-            // widget tree.
-            window: showPresenter.value
-                ? Shortcuts(
-                    shortcuts: _shortcuts,
-                    child: Focus(
-                      autofocus: true,
-                      onKeyEvent: onKey,
-                      child: PresenterView(
-                        presentor: presentor,
-                        canvasSize: designSize ?? MediaQuery.sizeOf(context),
-                        title: title,
-                        audience: AudienceView(
-                          blank: blank.value,
-                          tool: tool.value,
-                          overview: showOverview.value,
-                          onOtherScreen: fullscreen.onTwoScreens,
-                          asking: confirmClear.value
-                              ? "Press Shift + Backspace again to clear every score"
-                              : confirmReveal.value
-                              ? "Press Shift + H again to reveal every secret"
-                              : null,
+              },
+            ),
+            ToggleSoundPart: CallbackAction<ToggleSoundPart>(
+              onInvoke: (intent) {
+                final setting = sound?.setting;
+                if (setting == null || !setting.value.on) return null;
+                if (!sound!.offers.value.contains(intent.part)) return null;
+                setting.value = setting.value.toggledPart(intent.part);
+                dockFlash.value++;
+                return null;
+              },
+            ),
+            ToggleOverview: CallbackAction<ToggleOverview>(
+              onInvoke: (intent) => showOverview.value = !showOverview.value,
+            ),
+            ToggleTool: CallbackAction<ToggleTool>(
+              onInvoke: (intent) {
+                tool.value = tool.value == intent.tool ? null : intent.tool;
+                dockFlash.value++;
+                return null;
+              },
+            ),
+            TogglePresenterView: CallbackAction<TogglePresenterView>(
+              onInvoke: (intent) {
+                if (!canOpenWindows) return null;
+                showPresenter.value = !showPresenter.value;
+                return null;
+              },
+            ),
+            ToggleDebugHud: CallbackAction<ToggleDebugHud>(
+              onInvoke: (intent) {
+                if (kReleaseMode || (secrets?.hidden ?? false)) return null;
+                showHud.value = !showHud.value;
+                return null;
+              },
+            ),
+            ClearInk: CallbackAction<ClearInk>(
+              onInvoke: (intent) => ink.clear(presentor.currentSlideIndex),
+            ),
+          },
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: onKey,
+            child: SideWindow(
+              title: title == null
+                  ? "Presenter view"
+                  : "$title: presenter view",
+              onCloseRequested: () => showPresenter.value = false,
+              onWindowChanged: fullscreen.presenterChanged,
+              // The window has a focus tree of its own, so it needs its own
+              // shortcuts; their intents reach the actions above through the
+              // widget tree.
+              window: showPresenter.value
+                  ? Shortcuts(
+                      shortcuts: _shortcuts,
+                      child: FocusScope(
+                        autofocus: true,
+                        onKeyEvent: onKey,
+                        child: PresenterView(
+                          presentor: presentor,
+                          canvasSize: designSize ?? MediaQuery.sizeOf(context),
+                          title: title,
+                          audience: AudienceView(
+                            blank: blank.value,
+                            tool: tool.value,
+                            overview: showOverview.value,
+                            onOtherScreen: fullscreen.onTwoScreens,
+                            asking: asking,
+                          ),
+                          ink: ink,
                         ),
-                        ink: ink,
                       ),
-                    ),
-                  )
-                : null,
-            child: AlwaysFocused(
-              child: Swiper(
-                enabled: !showOverview.value && tool.value == null,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    PresenterDock(
-                      pinned:
-                          typed.value.isNotEmpty ||
-                          confirmClear.value ||
-                          confirmReveal.value,
-                      flash: dockFlash.value,
-                      dock: ChromeSurface(
-                        child: confirmClear.value
-                            ? const _ConfirmPrompt(
-                                key: ValueKey("clear_scores"),
-                                question: "Clear every score?",
-                                keys: ["Shift", "Backspace"],
-                                label: "again to clear",
-                              )
-                            : confirmReveal.value
-                            ? const _ConfirmPrompt(
-                                key: ValueKey("reveal_secrets"),
-                                question: "Reveal every secret?",
-                                keys: ["Shift", "H"],
-                                label: "again to reveal",
-                              )
-                            : typed.value.isEmpty
-                            ? _DockControls(
-                                presentor: presentor,
-                                overview: showOverview.value,
-                                timer: showTimer.value,
-                                presenterView: showPresenter.value,
-                                tool: tool.value,
-                                ink: ink,
-                                secrets: secrets,
-                              )
-                            : _SlideNumberField(
-                                number: typed.value,
-                                slideCount: presentor.slides.length,
-                              ),
-                      ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (showOverview.value)
-                            SlideOverview(
-                              slides: presentor.slides,
-                              current: presentor.currentSlideIndex,
-                              canvasSize:
-                                  designSize ?? MediaQuery.sizeOf(context),
-                              title: title,
-                              onSelected: jumpTo,
-                              onClosed: () => showOverview.value = false,
-                            )
-                          else ...[
-                            child,
-                            IgnorePointer(
-                              ignoring: tool.value == null,
-                              child: DesignCanvas(
-                                designSize: designSize,
-                                letterboxColor: Colors.transparent,
-                                child: InkLayer(
-                                  ink: ink,
-                                  slide: presentor.currentSlideIndex,
+                    )
+                  : null,
+              child: AlwaysFocused(
+                child: Swiper(
+                  enabled: !showOverview.value && tool.value == null,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      PresenterDock(
+                        pinned: typed.value.isNotEmpty || publicAsking != null,
+                        flash: dockFlash.value,
+                        dock: ChromeSurface(
+                          child: publicAsking != null
+                              ? ConfirmationPrompt(
+                                  key: ValueKey(publicAsking.operation),
+                                  pending: publicAsking,
+                                  public: true,
+                                )
+                              : typed.value.isEmpty
+                              ? _DockControls(
+                                  presentor: presentor,
+                                  overview: showOverview.value,
+                                  timer: showTimer.value,
+                                  presenterView: showPresenter.value,
                                   tool: tool.value,
+                                  ink: ink,
+                                  secrets: secrets,
+                                )
+                              : _SlideNumberField(
+                                  number: typed.value,
+                                  slideCount: presentor.slides.length,
+                                ),
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (showOverview.value)
+                              SlideOverview(
+                                slides: presentor.slides,
+                                current: presentor.currentSlideIndex,
+                                canvasSize:
+                                    designSize ?? MediaQuery.sizeOf(context),
+                                title: title,
+                                onSelected: jumpTo,
+                                onClosed: () => showOverview.value = false,
+                              )
+                            else ...[
+                              ProjectorSurface(
+                                showing: blank.value == null && !reviewing,
+                                child: TypingGuard(child: child),
+                              ),
+                              IgnorePointer(
+                                ignoring: tool.value == null,
+                                child: DesignCanvas(
+                                  designSize: designSize,
+                                  letterboxColor: Colors.transparent,
+                                  child: InkLayer(
+                                    ink: ink,
+                                    slide: presentor.currentSlideIndex,
+                                    tool: tool.value,
+                                  ),
                                 ),
                               ),
-                            ),
-                            IgnorePointer(
-                              child: DesignCanvas(
-                                designSize: designSize,
-                                letterboxColor: Colors.transparent,
-                                child: CelebrationLayer(
-                                  celebration: cheer.value,
-                                  serial: cheers.value,
-                                  builder: celebration,
+                              if (keeper?.value.players.isNotEmpty ?? false)
+                                IgnorePointer(
+                                  child: DesignCanvas(
+                                    designSize: designSize,
+                                    letterboxColor: Colors.transparent,
+                                    child: QuizCelebrations(
+                                      builder: celebration,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            if (showHud.value) DebugHud(presentor: presentor),
+                              if (showHud.value && !(secrets?.hidden ?? false))
+                                DebugHud(presentor: presentor),
+                            ],
+                            if (showTimer.value)
+                              TimerOverlay(presentor: presentor),
                           ],
-                          if (showTimer.value)
-                            TimerOverlay(presentor: presentor),
-                        ],
-                      ),
-                    ),
-                    if (blank.value case final color?)
-                      GestureDetector(
-                        onTap: unblank,
-                        child: ColoredBox(
-                          key: const ValueKey("blank_screen"),
-                          color: color,
                         ),
                       ),
-                  ],
+                      if (blank.value case final color?)
+                        GestureDetector(
+                          onTap: unblank,
+                          child: ColoredBox(
+                            key: const ValueKey("blank_screen"),
+                            color: color,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -760,38 +925,8 @@ class Interaction extends HookWidget {
 /// The most digits a typed slide number can have.
 const _maxDigits = 4;
 
-/// How long the second press that clears the scores may take.
+/// How long the answer to a question may take.
 final _confirmTime = 3.seconds;
-
-/// Asks [question] and to press [keys] again to do it, in place of the
-/// dock buttons, for what cannot be undone.
-class _ConfirmPrompt extends StatelessWidget {
-  const _ConfirmPrompt({
-    required this.question,
-    required this.keys,
-    required this.label,
-    super.key,
-  });
-
-  final String question;
-  final List<String> keys;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(question, style: 17.0.chrome(weight: 650)),
-          const SizedBox(width: 14),
-          ChromeKeyHint(keys: keys, label: label),
-        ],
-      ),
-    );
-  }
-}
 
 /// The buttons of the [PresenterDock]: where the presentation is, and the
 /// presenter tools with their keys.
@@ -852,6 +987,14 @@ class _DockControls extends StatelessWidget {
           ),
         ),
         const DockSeparator(),
+        if (presentor.parked.value != null)
+          DockButton(
+            icon: Icons.keyboard_return_rounded,
+            label: "Return to where the talk was left",
+            keyLabel: "R",
+            active: true,
+            onPressed: () => invoke(const ReturnToLive()),
+          ),
         DockButton(
           icon: Icons.grid_view_rounded,
           label: "All slides",
@@ -920,6 +1063,7 @@ class _DockControls extends StatelessWidget {
             onPressed: () => invoke(const CycleThemeMode()),
           ),
         const LiveSoundButtons(),
+        const TakeRecorderButton(),
         if (secrets case final secrets?)
           DockButton(
             key: const ValueKey("secrets"),

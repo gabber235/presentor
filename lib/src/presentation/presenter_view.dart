@@ -6,6 +6,12 @@ import "package:flutter/foundation.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/take_recorder.dart";
+
+export "presentation_history.dart"
+    hide PresentationHistoryScope, ProjectorSurface;
+export "presenter_interface.dart";
+export "typing_guard.dart";
 
 /// What the audience sees besides the slide, as the presenter view reports
 /// it: a [blank] screen of that color, the [overview] of all slides, or the
@@ -21,10 +27,9 @@ class AudienceView {
     this.asking,
   });
 
-  /// What the presentation waits on a second press to do, for the
-  /// presenter, such as "Press Shift + H again to reveal every secret", or
-  /// `null` when it waits on nothing.
-  final String? asking;
+  /// What the presentation asks the presenter before it does it, such as
+  /// whether to reveal every secret, or `null` when it asks nothing.
+  final PendingConfirmation? asking;
 
   /// The color of the blank screen the audience sees, or `null` when no blank screen is up.
   final Color? blank;
@@ -68,21 +73,16 @@ const _live = Color(0xFF3FBF7F);
 /// The color of the slides already shown in the progress bar.
 const _shown = Color(0xFF5B6B86);
 
-/// What the presenter sees while the audience sees the slides.
-///
-/// Its heart is the script: the speaker notes of every step of the slide
-/// ([AnimationRef.say]), the current step large. Beside it are the slide as
-/// the audience sees it, live, and the next step, a bar that fills while the step animates, and
-/// buttons to move on, blank the screen and draw. Above are where the
-/// presentation is, what the [audience] sees, the time of day and the
-/// presentation clock; below, every slide to jump to.
+/// What the presenter sees while the audience sees the slides: the
+/// [PresenterInterface.layout] of the deck, or the [DefaultPresenterLayout].
 ///
 /// The buttons send the presentation's intents, such as [NextStage],
 /// [BlankScreen] and [GoToSlide], to the [Actions] around this view, so they
-/// work exactly like their keys. The other pictures show each slide the way
-/// it looks once its step has played, laid out at [canvasSize] with [title] in
-/// its footer. It needs the theme of the slides around it, as a
-/// [Presentation] has.
+/// work exactly like their keys. The question the presentation asks before
+/// something that cannot be undone ([AudienceView.asking]) shows over the
+/// layout, whatever the layout is, and a text field in the layout keeps its
+/// keys to itself ([TypingGuard]). It needs the theme of the slides around
+/// it, as a [Presentation] has.
 class PresenterView extends HookWidget {
   /// Creates the presenter view of [presentor].
   const PresenterView({
@@ -115,100 +115,51 @@ class PresenterView extends HookWidget {
   Widget build(BuildContext context) {
     final position = useValueListenable(presentor.position);
     useEffect(presentor.keepAwake, [presentor]);
-    final textScale = useState(1.0);
+    final layout = PresenterInterface.of(context).layout;
     final slides = presentor.slides;
     final slide = min(position.slide, slides.length - 1);
     final steps = presentor.playthrough.steps(slide);
     final stage = min(position.stage, steps.length - 1);
-    final next = stage + 1 < steps.length
-        ? (slide: slide, stage: stage + 1, label: "Next step")
-        : slide + 1 < slides.length
-        ? (slide: slide + 1, stage: 0, label: "Next slide")
-        : null;
 
-    Widget picture(int index, int stage) => _Picture(
-      key: ValueKey(("picture", index)),
-      slides: slides,
-      index: index,
+    return PresenterScene(
+      presentor: presentor,
+      slide: slide,
       stage: stage,
+      steps: steps,
+      next: stage + 1 < steps.length
+          ? PresentationPosition(slide, stage + 1)
+          : slide + 1 < slides.length
+          ? PresentationPosition(slide + 1)
+          : null,
       canvasSize: canvasSize,
       title: title,
-    );
-
-    return ColoredBox(
-      color: ChromeColors.navy,
-      child: DefaultTextStyle(
-        style: 16.0.chrome(),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      audience: audience,
+      ink: ink,
+      child: Material(
+        color: ChromeColors.navy,
+        child: DefaultTextStyle(
+          style: 16.0.chrome(),
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              _TopBar(
-                presentor: presentor,
-                slide: slide,
-                asking: audience.asking,
+              TypingGuard(
+                child: layout == null
+                    ? const DefaultPresenterLayout()
+                    : Builder(builder: layout),
               ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        width: (constraints.maxWidth * 0.4).clamp(320, 600),
-                        child: _NowAndNext(
-                          presentor: presentor,
-                          audience: audience,
-                          now: _LiveSlides(
-                            presentor: presentor,
-                            slide: slide,
-                            canvasSize: canvasSize,
-                            title: title,
-                            audience: audience,
-                            ink: ink,
-                          ),
-                          aspectRatio: canvasSize.aspectRatio,
-                          step: steps[stage],
-                          nextLabel: next?.label ?? "End of the presentation",
-                          next: next == null
-                              ? const _EndCard()
-                              : picture(next.slide, next.stage),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: _Script(
-                          presentor: presentor,
-                          steps: steps,
-                          stage: stage,
-                          slide: slide,
-                          scale: textScale.value,
-                          onScale: (scale) => textScale.value = scale,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 96,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _SlideStrip(
-                        slides: slides,
-                        current: slide,
-                        canvasSize: canvasSize,
-                        title: title,
+              if (audience.asking case final asking?)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 96),
+                    child: ChromeSurface(
+                      child: ConfirmationPrompt(
+                        key: ValueKey(asking.operation),
+                        pending: asking,
                       ),
                     ),
-                    const SizedBox(width: 16),
-                    _Dock(audience: audience, ink: ink, slide: slide),
-                  ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -217,19 +168,138 @@ class PresenterView extends HookWidget {
   }
 }
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.presentor,
-    required this.slide,
-    required this.asking,
-  });
-
-  final Presentor presentor;
-  final int slide;
-  final String? asking;
+/// The presenter view as Presentor lays it out.
+///
+/// Its heart is the script: the speaker notes of every step of the slide
+/// ([AnimationRef.say]), the current step large. Beside it are the slide as
+/// the audience sees it, live, and the next step, a bar that fills while the step animates, and
+/// buttons to move on, blank the screen and draw. Above are where the
+/// presentation is, what the audience sees, the time of day and the
+/// presentation clock; below, every slide to jump to. The deck's
+/// [PresenterInterface.panels] stand right of the notes and its
+/// [PresenterInterface.actions] above the slides.
+class DefaultPresenterLayout extends StatelessWidget {
+  /// Creates the layout, inside a [PresenterView].
+  const DefaultPresenterLayout({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final PresenterInterface(:actions, :panels) = PresenterInterface.of(
+      context,
+    );
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const PresenterTopBar(),
+          const SizedBox(height: 16),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width:
+                        (constraints.maxWidth * (panels.isEmpty ? 0.4 : 0.34))
+                            .clamp(320, 600),
+                    child: const PresenterNowAndNext(),
+                  ),
+                  const SizedBox(width: 16),
+                  const Expanded(child: PresenterNotes()),
+                  if (panels.isNotEmpty) ...[
+                    const SizedBox(width: 16),
+                    SizedBox(
+                      width: (constraints.maxWidth * 0.24).clamp(220, 380),
+                      child: const PresenterPanels(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (actions.isNotEmpty) ...[
+            const PresenterActions(),
+            const SizedBox(height: 16),
+          ],
+          const Row(
+            children: [
+              Expanded(child: PresenterSlideStrip()),
+              SizedBox(width: 16),
+              PresenterToolbar(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A button for every one of the deck's [PresenterInterface.actions].
+class PresenterActions extends StatelessWidget {
+  /// Creates the buttons.
+  const PresenterActions({super.key});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final action in PresenterInterface.of(context).actions)
+        PresenterActionButton(action, key: ValueKey(("action", action.id))),
+    ],
+  );
+}
+
+/// The deck's [PresenterInterface.panels] below each other, scrolling when
+/// they do not fit. Give it a bounded height.
+class PresenterPanels extends StatelessWidget {
+  /// Creates the panels.
+  const PresenterPanels({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final panels = PresenterInterface.of(context).panels;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, panel) in panels.indexed)
+            Container(
+              margin: EdgeInsets.only(top: index == 0 ? 0 : 16),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: ChromeColors.raised,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    panel.title,
+                    style: 15.0.chrome(color: ChromeColors.muted, weight: 400),
+                  ),
+                  const SizedBox(height: 10),
+                  Builder(builder: panel.builder),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Where the presentation is, whether its secrets are hidden, who answered
+/// the question of the slide right, and the [PresenterClock].
+class PresenterTopBar extends StatelessWidget {
+  /// Creates the bar.
+  const PresenterTopBar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final PresenterScene(:presentor, :slide) = PresenterScene.of(context);
     final slideCount = presentor.slides.length;
     return Container(
       height: 64,
@@ -263,33 +333,59 @@ class _TopBar extends StatelessWidget {
             child: _Progress(slide: slide, slideCount: slideCount),
           ),
           const SizedBox(width: 20),
-          if (asking case final asking?) _AskingPill(asking: asking),
+          const _ReviewPill(),
           const _SecretsPill(),
           if (slide < slideCount) _Answers(slideId: presentor.slides[slide].id),
-          _ClockPill(presentor: presentor),
+          const PresenterClock(),
         ],
       ),
     );
   }
 }
 
-/// What the presentation waits on a second press to do, while it waits.
-class _AskingPill extends StatelessWidget {
-  const _AskingPill({required this.asking});
-
-  final String asking;
+/// Where the talk was left while something earlier is reviewed; a click
+/// returns there, as R does. Going to another slide gives that place up.
+class _ReviewPill extends StatelessWidget {
+  const _ReviewPill();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey("asking"),
-      margin: const EdgeInsets.only(right: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: const ShapeDecoration(
-        color: ChromeColors.accent,
-        shape: StadiumBorder(),
-      ),
-      child: Text(asking, style: 15.0.chrome(weight: 600)),
+    final presentor = PresenterScene.of(context).presentor;
+    return ValueListenableBuilder(
+      valueListenable: presentor.parked,
+      builder: (context, live, _) {
+        if (live == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Semantics(
+            button: true,
+            child: Material(
+              color: ChromeColors.accent,
+              shape: const StadiumBorder(),
+              child: InkWell(
+                key: const ValueKey("return_to_live"),
+                onTap: () => Actions.maybeInvoke(context, const ReturnToLive()),
+                customBorder: const StadiumBorder(),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        "Reviewing. Return to slide ${live.slide + 1}, "
+                        "step ${live.stage + 1}",
+                        style: 15.0.chrome(weight: 600),
+                      ),
+                      const SizedBox(width: 10),
+                      const ExcludeSemantics(child: ChromeKeyCap("R")),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -365,6 +461,7 @@ class _Answers extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 20),
       child: Semantics(
+        container: true,
         label: marked.isEmpty
             ? "Nobody marked right"
             : "Marked right: ${marked.map((player) => player.name).join(", ")}",
@@ -374,7 +471,7 @@ class _Answers extends StatelessWidget {
             for (final (index, player) in scores.players.indexed)
               _AnswerButton(
                 player: player,
-                digit: index + 1,
+                digit: index < 9 ? index + 1 : null,
                 marked: scores.isMarked(slideId, player),
               ),
           ],
@@ -392,13 +489,13 @@ class _AnswerButton extends StatelessWidget {
   });
 
   final Player player;
-  final int digit;
+  final int? digit;
   final bool marked;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: "${player.name}: press $digit",
+      message: digit == null ? player.name : "${player.name}: press $digit",
       textStyle: 13.0.chrome(),
       decoration: BoxDecoration(
         color: ChromeColors.raised,
@@ -407,7 +504,7 @@ class _AnswerButton extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          key: ValueKey(("answer", player.name)),
+          key: ValueKey(("answer", player.id)),
           onTap: () => Actions.maybeInvoke(context, ToggleAnswer(player)),
           customBorder: const CircleBorder(),
           child: Padding(
@@ -422,18 +519,23 @@ class _AnswerButton extends StatelessWidget {
                   Positioned(
                     right: -4,
                     bottom: -4,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: marked ? _live : ChromeColors.navy,
-                        shape: BoxShape.circle,
-                      ),
-                      child: marked
-                          ? const Icon(Icons.check_rounded, size: 14)
-                          : Text("$digit", style: 12.0.chrome(weight: 700)),
-                    ),
+                    child: !marked && digit == null
+                        ? const SizedBox.shrink()
+                        : Container(
+                            width: 20,
+                            height: 20,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: marked ? _live : ChromeColors.navy,
+                              shape: BoxShape.circle,
+                            ),
+                            child: marked
+                                ? const Icon(Icons.check_rounded, size: 14)
+                                : Text(
+                                    "$digit",
+                                    style: 12.0.chrome(weight: 700),
+                                  ),
+                          ),
                   ),
                 ],
               ),
@@ -498,14 +600,15 @@ class _Progress extends StatelessWidget {
 
 /// The talk clock in a pill: how far the talk is off its plan, the time,
 /// and a button to pause or resume it, with a pulsing dot while rehearsing.
-/// Pressing the pill opens the [_ClockMenu].
-class _ClockPill extends HookWidget {
-  const _ClockPill({required this.presentor});
-
-  final Presentor presentor;
+/// Pressing the pill opens a menu with the plan, the time of day and the
+/// rehearsals.
+class PresenterClock extends HookWidget {
+  /// Creates the clock.
+  const PresenterClock({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final presentor = PresenterScene.of(context).presentor;
     final timing = Presentation.maybeTalkTimingOf(context);
     final clock = presentor.talkClock;
     useListenable(clock);
@@ -965,29 +1068,33 @@ class _NowLabel extends StatelessWidget {
   }
 }
 
-/// The current step with how long the slide has been shown and a bar that
-/// fills while the step animates, and the next step.
-class _NowAndNext extends StatelessWidget {
-  const _NowAndNext({
-    required this.presentor,
-    required this.audience,
-    required this.now,
-    required this.aspectRatio,
-    required this.step,
-    required this.nextLabel,
-    required this.next,
-  });
-
-  final Presentor presentor;
-  final AudienceView audience;
-  final Widget now;
-  final double aspectRatio;
-  final ScriptStep step;
-  final String nextLabel;
-  final Widget next;
+/// The slide as the audience sees it ([PresenterLivePicture]) with a bar
+/// that fills while the step animates, and the next step
+/// ([PresenterNextPicture]) with how long the slide has been shown. Give it
+/// a bounded size.
+class PresenterNowAndNext extends StatelessWidget {
+  /// Creates the two pictures.
+  const PresenterNowAndNext({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final PresenterScene(
+      :presentor,
+      :audience,
+      :canvasSize,
+      :slide,
+      :step,
+      :next,
+    ) = PresenterScene.of(
+      context,
+    );
+    final aspectRatio = canvasSize.aspectRatio;
+    final nextLabel = switch (next) {
+      null => "End of the presentation",
+      PresentationPosition(slide: final after) when after == slide =>
+        "Next step",
+      _ => "Next slide",
+    };
     final label = 15.0.chrome(color: ChromeColors.muted, weight: 400);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1011,7 +1118,7 @@ class _NowAndNext extends StatelessWidget {
           children: [
             _NowLabel(audience: audience, style: label),
             const SizedBox(height: 8),
-            SizedBox(width: nowWidth, child: now),
+            SizedBox(width: nowWidth, child: const PresenterLivePicture()),
             const SizedBox(height: 10),
             SizedBox(
               width: nowWidth,
@@ -1025,7 +1132,10 @@ class _NowAndNext extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  SizedBox(width: nextWidth, child: next),
+                  SizedBox(
+                    width: nextWidth,
+                    child: const PresenterNextPicture(),
+                  ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Align(
@@ -1158,30 +1268,26 @@ class _ReadyBarPainter extends CustomPainter {
 }
 
 /// The slides as the audience sees them right now, animations, drawings,
-/// laser and blank screen included, scaled down from [canvasSize] to fit.
+/// laser and blank screen included, scaled down to fit.
 ///
 /// It takes input like the slides do: the slides themselves, the pen and the
-/// laser of [audience] into [ink], and a tap on a blank screen lifts it.
-class _LiveSlides extends StatelessWidget {
-  const _LiveSlides({
-    required this.presentor,
-    required this.slide,
-    required this.canvasSize,
-    required this.title,
-    required this.audience,
-    required this.ink,
-  });
-
-  final Presentor presentor;
-  final int slide;
-  final Size canvasSize;
-  final String? title;
-  final AudienceView audience;
-  final SlideInk? ink;
+/// laser, and a tap on a blank screen lifts it.
+class PresenterLivePicture extends StatelessWidget {
+  /// Creates the live picture.
+  const PresenterLivePicture({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final ink = this.ink;
+    final PresenterScene(
+      :presentor,
+      :slide,
+      :canvasSize,
+      :title,
+      :audience,
+      :ink,
+    ) = PresenterScene.of(
+      context,
+    );
     return AspectRatio(
       aspectRatio: canvasSize.aspectRatio,
       child: DecoratedBox(
@@ -1220,25 +1326,17 @@ class _LiveSlides extends StatelessWidget {
   }
 }
 
-/// Slide [slide] at [stage], scaled down from [canvasSize] to fit.
-class _Picture extends StatelessWidget {
-  const _Picture({
-    required this.slides,
-    required this.index,
-    required this.stage,
-    required this.canvasSize,
-    required this.title,
-    super.key,
-  });
-
-  final List<Slide> slides;
-  final int index;
-  final int stage;
-  final Size canvasSize;
-  final String? title;
+/// The step after this one as it looks once it has played, or a flag at the
+/// end of the deck. It gives nothing away: see [SpoilerSafe].
+class PresenterNextPicture extends StatelessWidget {
+  /// Creates the picture.
+  const PresenterNextPicture({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final PresenterScene(:presentor, :next, :canvasSize, :title) =
+        PresenterScene.of(context);
+    if (next == null) return const _EndCard();
     return AspectRatio(
       aspectRatio: canvasSize.aspectRatio,
       child: DecoratedBox(
@@ -1250,9 +1348,10 @@ class _Picture extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: SlidePicture(
-            slides: slides,
-            index: index,
-            stage: stage,
+            key: ValueKey(next.slide),
+            slides: presentor.slides,
+            index: next.slide,
+            stage: next.stage,
             canvasSize: canvasSize,
             title: title,
           ),
@@ -1290,17 +1389,14 @@ class _EndCard extends StatelessWidget {
 /// The presenter's buttons: moving on and back, the pen and the laser,
 /// blanking the screen and the slides window's fullscreen. Each sends the
 /// intent of its key.
-class _Dock extends StatelessWidget {
-  const _Dock({required this.audience, required this.ink, required this.slide});
-
-  final AudienceView audience;
-  final SlideInk? ink;
-  final int slide;
+class PresenterToolbar extends StatelessWidget {
+  /// Creates the buttons.
+  const PresenterToolbar({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final PresenterScene(:audience, :ink, :slide) = PresenterScene.of(context);
     void invoke(Intent intent) => Actions.maybeInvoke(context, intent);
-    final ink = this.ink;
     final pen = audience.tool == PresenterTool.pen;
 
     return ChromeSurface(
@@ -1318,6 +1414,12 @@ class _Dock extends StatelessWidget {
             label: "Next step",
             keyLabel: "→",
             onPressed: () => invoke(const NextStage()),
+          ),
+          DockButton(
+            icon: Icons.replay_rounded,
+            label: "Play this step again",
+            keyLabel: "⇧R",
+            onPressed: () => invoke(const RestartStage()),
           ),
           const DockSeparator(),
           DockButton(
@@ -1350,6 +1452,7 @@ class _Dock extends StatelessWidget {
             onPressed: () => invoke(const ToggleTool(PresenterTool.laser)),
           ),
           const LiveSoundButtons(),
+          const TakeRecorderButton(),
           const DockSeparator(),
           _ScreenButton(audience: audience),
           const DockSeparator(),
@@ -1373,23 +1476,11 @@ class _Dock extends StatelessWidget {
 }
 
 /// The notes of every step of the slide: past steps dim, the current one
-/// large and framed, and the ones to come smaller.
-class _Script extends HookWidget {
-  const _Script({
-    required this.presentor,
-    required this.steps,
-    required this.stage,
-    required this.slide,
-    required this.scale,
-    required this.onScale,
-  });
-
-  final Presentor presentor;
-  final List<ScriptStep> steps;
-  final int stage;
-  final int slide;
-  final double scale;
-  final ValueChanged<double> onScale;
+/// large and framed, and the ones to come smaller, with buttons for the
+/// size of the text. Give it a bounded height.
+class PresenterNotes extends HookWidget {
+  /// Creates the notes.
+  const PresenterNotes({super.key});
 
   static const _smallest = 0.7;
   static const _largest = 1.9;
@@ -1397,6 +1488,11 @@ class _Script extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final PresenterScene(:presentor, :steps, :stage, :slide) =
+        PresenterScene.of(context);
+    final textScale = useState(1.0);
+    final scale = textScale.value;
+    void onScale(double scale) => textScale.value = scale;
     final currentKey = useMemoized(GlobalKey.new);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     useEffect(() {
@@ -1903,26 +1999,20 @@ class _SizeButton extends StatelessWidget {
   }
 }
 
-/// Every slide of the deck, the [current] one outlined, to jump to with a
-/// click.
-class _SlideStrip extends HookWidget {
-  const _SlideStrip({
-    required this.slides,
-    required this.current,
-    required this.canvasSize,
-    required this.title,
-  });
-
-  final List<Slide> slides;
-  final int current;
-  final Size canvasSize;
-  final String? title;
+/// Every slide of the deck in a row, the current one outlined, to jump to
+/// with a click. The pictures give nothing away: see [SpoilerSafe].
+class PresenterSlideStrip extends HookWidget {
+  /// Creates the row, 96 high.
+  const PresenterSlideStrip({super.key});
 
   static const _thumbWidth = 118.0;
   static const _extent = _thumbWidth + 10;
 
   @override
   Widget build(BuildContext context) {
+    final PresenterScene(:presentor, slide: current, :canvasSize, :title) =
+        PresenterScene.of(context);
+    final slides = presentor.slides;
     final controller = useScrollController();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     useEffect(() {
@@ -1945,73 +2035,76 @@ class _SlideStrip extends HookWidget {
       return null;
     }, [current]);
 
-    return ListView.builder(
-      controller: controller,
-      scrollDirection: Axis.horizontal,
-      itemExtent: _extent,
-      itemCount: slides.length,
-      itemBuilder: (context, index) {
-        final slide = slides[index];
-        final isCurrent = index == current;
-        final label = ["${index + 1}", ?slide.label].join(" ");
-        return Padding(
-          padding: const EdgeInsets.only(right: 10, top: 3, left: 3),
-          child: Semantics(
-            button: true,
-            selected: isCurrent,
-            label: "Go to slide $label",
-            child: GestureDetector(
-              onTap: () => Actions.maybeInvoke(context, GoToSlide(index)),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AspectRatio(
-                      aspectRatio: canvasSize.aspectRatio,
-                      child: DecoratedBox(
-                        position: DecorationPosition.foreground,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
+    return SizedBox(
+      height: 96,
+      child: ListView.builder(
+        controller: controller,
+        scrollDirection: Axis.horizontal,
+        itemExtent: _extent,
+        itemCount: slides.length,
+        itemBuilder: (context, index) {
+          final slide = slides[index];
+          final isCurrent = index == current;
+          final label = ["${index + 1}", ?slide.label].join(" ");
+          return Padding(
+            padding: const EdgeInsets.only(right: 10, top: 3, left: 3),
+            child: Semantics(
+              button: true,
+              selected: isCurrent,
+              label: "Go to slide $label",
+              child: GestureDetector(
+                onTap: () => Actions.maybeInvoke(context, GoToSlide(index)),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AspectRatio(
+                        aspectRatio: canvasSize.aspectRatio,
+                        child: DecoratedBox(
+                          position: DecorationPosition.foreground,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: isCurrent
+                                  ? ChromeColors.accent
+                                  : ChromeColors.line,
+                              width: isCurrent ? 3 : 1,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: SlidePicture(
+                              slides: slides,
+                              index: index,
+                              canvasSize: canvasSize,
+                              title: title,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      ExcludeSemantics(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: 12.0.chrome(
                             color: isCurrent
-                                ? ChromeColors.accent
-                                : ChromeColors.line,
-                            width: isCurrent ? 3 : 1,
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: SlidePicture(
-                            slides: slides,
-                            index: index,
-                            canvasSize: canvasSize,
-                            title: title,
+                                ? ChromeColors.text
+                                : ChromeColors.muted,
+                            weight: isCurrent ? 600 : 400,
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    ExcludeSemantics(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: 12.0.chrome(
-                          color: isCurrent
-                              ? ChromeColors.text
-                              : ChromeColors.muted,
-                          weight: isCurrent ? 600 : 400,
-                        ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

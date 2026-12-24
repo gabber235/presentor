@@ -34,18 +34,40 @@ const _deck = Deck(
 );
 
 class _Voice implements LiveVoice {
-  _Voice(this.id, this.delay, {required this.loop});
+  _Voice(this.id, this.delay, this._time, {required this.loop});
 
   final String id;
   final Duration delay;
   final bool loop;
+  final DateTime Function() _time;
+  late DateTime _since = _time();
+  Duration _before = Duration.zero;
   Duration? faded;
+  bool paused = false;
+
+  /// How far into its sound it is, below zero while it still waits.
+  Duration get into =>
+      _before - delay + (paused ? Duration.zero : _time().difference(_since));
 
   @override
   bool started = true;
 
   @override
   bool ended = false;
+
+  @override
+  void pause({Duration fade = Duration.zero}) {
+    if (paused) return;
+    _before += _time().difference(_since);
+    paused = true;
+  }
+
+  @override
+  void resume() {
+    if (!paused) return;
+    _since = _time();
+    paused = false;
+  }
 
   @override
   void stop({Duration fade = Duration.zero}) {
@@ -55,6 +77,9 @@ class _Voice implements LiveVoice {
 }
 
 class _Output implements LiveSoundOutput {
+  _Output(this._time);
+
+  final DateTime Function() _time;
   final voices = <_Voice>[];
   bool disposed = false;
 
@@ -62,7 +87,7 @@ class _Output implements LiveSoundOutput {
 
   List<String> get playing => [
     for (final voice in voices)
-      if (!voice.ended) voice.id,
+      if (!voice.ended && !voice.paused) voice.id,
   ];
 
   _Voice operator [](String id) => voices.lastWhere((voice) => voice.id == id);
@@ -76,7 +101,7 @@ class _Output implements LiveSoundOutput {
     required Duration delay,
     bool loop = false,
   }) {
-    final voice = _Voice(clip.clip.id, delay, loop: loop);
+    final voice = _Voice(clip.clip.id, delay, _time, loop: loop);
     voices.add(voice);
     return voice;
   }
@@ -144,7 +169,7 @@ class _Show {
   final WidgetTester tester;
   final ValueNotifier<StudioLayer> layer;
   final LiveSoundSetting setting;
-  final output = _Output();
+  late final output = _Output(tester.binding.clock.now);
   final presentor = Presentor(signals: Signals(), slides: const [_Talk()]);
   late final LiveSoundPlayer player;
   late final VoidCallback unfollow;
@@ -166,6 +191,73 @@ class _Show {
 
 void main() {
   setUp(Playthrough.forgetShared);
+
+  testWidgets("script effects overlap and stop with their own play", (
+    tester,
+  ) async {
+    final show = _Show(tester, [_clip("bell", "Talk/four")]);
+    await show.run(100.ms);
+    final bell = cue(const SoundTrack("bell"));
+    final scripts = show.presentor.scripts;
+    final first = scripts.play(sequence([bell, wait(2.seconds)]));
+    scripts
+      ..play(bell)
+      ..play(cue("bell"));
+    expect(
+      show.output.voices,
+      hasLength(2),
+      reason: "only typed sound cues play",
+    );
+    first.cancel();
+    expect(
+      show.output.voices.first.ended,
+      isTrue,
+      reason: "cancelling releases that sound",
+    );
+    expect(
+      show.output.voices.last.ended,
+      isFalse,
+      reason: "a finished play lets its bell ring out",
+    );
+    show.setting.value = _on.toggledPart(LiveSoundPart.effects);
+    scripts.play(bell);
+    expect(
+      show.output.playing,
+      isEmpty,
+      reason: "effects mute covers script sounds",
+    );
+    expect(
+      show.output.voices,
+      hasLength(2),
+      reason: "a muted cue starts no voice",
+    );
+  });
+
+  testWidgets("script effects stay quiet in review and resume once", (
+    tester,
+  ) async {
+    final show = _Show(tester, [_clip("bell", "Talk/four", length: 5.seconds)]);
+    await show.run(1.seconds);
+    await show.next();
+    final bell = cue(const SoundTrack("bell"));
+    show.presentor.scripts.play(bell);
+    show.presentor.previousStage();
+    await show.run(100.ms);
+    show.presentor.scripts.play(bell);
+    expect(show.output.playing, isEmpty, reason: "review stays quiet");
+    show.presentor.returnToLive();
+    await show.run(100.ms);
+    expect(
+      show.output.voices,
+      hasLength(1),
+      reason: "the review cue is discarded",
+    );
+    expect(
+      show.output.playing,
+      hasLength(1),
+      reason: "the original voice resumes",
+    );
+  });
 
   testWidgets("nothing plays or opens until sound is turned on", (
     tester,
@@ -260,17 +352,276 @@ void main() {
       "two",
     ], reason: "going back should start no sound");
     expect(
-      show.output["two"].faded,
-      LiveSoundPlayer.leave,
-      reason: "the sound of the stage it left should fade",
+      show.output["two"].paused,
+      isTrue,
+      reason: "the sound of the stage it left should be held",
     );
 
     show.presentor.jumpTo(const PresentationPosition(0, 3));
     await show.run(300.ms);
+    expect(
+      show.output["two"].faded,
+      LiveSoundPlayer.leave,
+      reason: "the jump should let go of the sound that was held",
+    );
     expect(show.output.ids, [
       "one",
       "two",
     ], reason: "a jump should start no sound either");
+  });
+
+  testWidgets("a review is silent and the return goes on from where every "
+      "sound was", (tester) async {
+    final show = _Show(tester, [
+      _clip("ring", "Talk/two/move", length: 5.seconds),
+      _clip("wait", "Talk/two/rest"),
+      _clip("Talk/two", "Talk/two", track: ClipTrack.voice, length: 5.seconds),
+      _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    final live = List.of(show.output.voices);
+    final into = [for (final voice in live) voice.into];
+
+    show.presentor.previousStage();
+    expect(show.output.playing, isEmpty, reason: "a review should be silent");
+    await show.run(3.seconds);
+    expect(show.output.playing, isEmpty, reason: "it should stay silent");
+
+    show.presentor.nextStage();
+    expect(
+      show.output.voices,
+      live,
+      reason: "the return should start no sound again",
+    );
+    expect(
+      show.output.playing,
+      unorderedEquals(["ring", "wait", "Talk/two", "song"]),
+      reason: "everything that was under way should go on",
+    );
+    expect(
+      [for (final voice in live) voice.into],
+      into,
+      reason: "every sound and wait should go on from where it was",
+    );
+    await show.run(1.seconds);
+    expect(
+      show.output.voices,
+      live,
+      reason: "the rest of the stage should play nothing again",
+    );
+  });
+
+  testWidgets("a return from a second look back goes on just as well", (
+    tester,
+  ) async {
+    final show = _Show(tester, [
+      _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    for (var look = 0; look < 2; look++) {
+      final into = show.output["song"].into;
+      show.presentor.previousStage();
+      await show.run(1.seconds);
+      show.presentor.returnToLive();
+      expect(
+        show.output["song"].into,
+        into,
+        reason: "look $look should not move the song on",
+      );
+      await show.run(200.ms);
+    }
+    expect(show.output.ids, ["song"], reason: "the song should start once");
+  });
+
+  testWidgets("music that was still to change waits for the return", (
+    tester,
+  ) async {
+    final show = _Show(tester, [
+      _clip("calm", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+      _clip(
+        "bright",
+        "Talk/two/rest",
+        track: ClipTrack.music,
+        length: 1.minutes,
+      ),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    show.presentor.previousStage();
+    await show.run(2.seconds);
+    expect(show.output.ids, ["calm"], reason: "the change should wait");
+
+    show.presentor.returnToLive();
+    await show.run(200.ms);
+    expect(show.output.playing, [
+      "calm",
+    ], reason: "the change should not come before its moment");
+    await show.run(200.ms);
+    expect(show.output.playing, [
+      "bright",
+    ], reason: "the change should come after what was left of the wait");
+  });
+
+  testWidgets("a jump out of a review gives the parked sound up", (
+    tester,
+  ) async {
+    final show = _Show(tester, [
+      _clip("two", "Talk/two/move", length: 5.seconds),
+      _clip("calm", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+      _clip("bright", "Talk/four", track: ClipTrack.music, length: 1.minutes),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    show.presentor.previousStage();
+    await show.run(1.seconds);
+    final into = show.output["calm"].into;
+    show.presentor.jumpTo(const PresentationPosition(0, 2));
+    expect(show.output.playing, [
+      "calm",
+    ], reason: "only the music that plays there too should go on");
+    expect(
+      show.output["calm"].into,
+      into,
+      reason: "it should go on from where it was",
+    );
+
+    show.presentor.previousStage();
+    await show.run(1.seconds);
+    show.presentor.jumpTo(const PresentationPosition(0, 3));
+    await show.run(200.ms);
+    expect(show.output.playing, [
+      "bright",
+    ], reason: "the music of the new place should play");
+    expect(show.output.ids, [
+      "calm",
+      "two",
+      "bright",
+    ], reason: "no effect should play again");
+  });
+
+  testWidgets("a jump to the reviewed or the parked place is no return", (
+    tester,
+  ) async {
+    for (final stage in [0, 1]) {
+      Playthrough.forgetShared();
+      final show = _Show(tester, [
+        _clip("two", "Talk/two/move", length: 5.seconds),
+        _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+      ]);
+      await show.run(1.seconds);
+      await show.next();
+      show.presentor.previousStage();
+      await show.run(1.seconds);
+      show.presentor.jumpTo(PresentationPosition(0, stage));
+      await show.run(200.ms);
+      expect(show.output.playing, [
+        "song",
+      ], reason: "a jump to stage $stage should leave the effect behind");
+    }
+  });
+
+  testWidgets("playing a reviewed stage again sounds it anew", (tester) async {
+    final show = _Show(tester, [
+      _clip("one", "Talk/one/move", length: 5.seconds),
+      _clip("two", "Talk/two/move", length: 5.seconds),
+      _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    show.presentor.previousStage();
+    await show.run(1.seconds);
+    show.presentor.restartStage();
+    await show.run(200.ms);
+    expect(
+      show.output.playing,
+      unorderedEquals(["one", "song"]),
+      reason: "the stage should sound without what was parked",
+    );
+    expect(
+      show.output.ids.where((id) => id == "one"),
+      hasLength(2),
+      reason: "its effect should play once more",
+    );
+  });
+
+  testWidgets("sound turned off in a review stays off on return", (
+    tester,
+  ) async {
+    final show = _Show(tester, [
+      _clip("two", "Talk/two/move", length: 5.seconds),
+      _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    show.presentor.previousStage();
+    await show.run(500.ms);
+    show.setting.value = _on.toggledPart(LiveSoundPart.effects);
+    show.presentor.returnToLive();
+    await show.run(200.ms);
+    expect(show.output.playing, [
+      "song",
+    ], reason: "only the part left on should come back");
+
+    show.presentor.previousStage();
+    show.setting.value = _on.toggled();
+    await show.run(500.ms);
+    show.presentor.returnToLive();
+    await show.run(200.ms);
+    expect(show.output.playing, isEmpty, reason: "off should stay silent");
+  });
+
+  testWidgets("sound turned on in a review waits for the return", (
+    tester,
+  ) async {
+    final show = _Show(tester, [
+      _clip("one", "Talk/one/move"),
+      _clip("move", "Talk/two/move"),
+      _clip("rest", "Talk/two/rest"),
+      _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+    ], choice: _on.toggled());
+    await show.run(1.seconds);
+    await show.next();
+    await show.run(200.ms);
+    show.presentor.previousStage();
+    await show.run(500.ms);
+    show.setting.value = _on;
+    await show.run(500.ms);
+    expect(show.output.ids, isEmpty, reason: "a review should be silent");
+
+    show.presentor.returnToLive();
+    expect(
+      show.output.ids,
+      unorderedEquals(["rest", "song"]),
+      reason: "only what is still to come should play",
+    );
+    expect(
+      show.output["rest"].delay.inMilliseconds,
+      closeTo(100, 20),
+      reason: "the review should not count for the wait",
+    );
+  });
+
+  testWidgets("leaving the talk in a review lets go of what was parked", (
+    tester,
+  ) async {
+    final show = _Show(tester, [
+      _clip("two", "Talk/two/move", length: 5.seconds),
+      _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+    ]);
+    await show.run(1.seconds);
+    await show.next();
+    show.presentor.previousStage();
+    await show.run(100.ms);
+    show.unfollow();
+    show.presentor.returnToLive();
+    await show.run(500.ms);
+    expect(
+      show.output.voices.every((voice) => voice.ended),
+      isTrue,
+      reason: "no parked sound should be left or come back",
+    );
   });
 
   testWidgets("music follows where the talk is", (tester) async {
@@ -348,7 +699,7 @@ void main() {
   });
 
   testWidgets("the talk's keys and dock turn its sound on", (tester) async {
-    final output = _Output();
+    final output = _Output(tester.binding.clock.now);
     final layer = ValueNotifier(
       StudioLayer(Overrides.none, [_clip("tick", "Talk/two/move")]),
     );

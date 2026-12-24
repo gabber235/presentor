@@ -49,6 +49,36 @@ extension ChromeText on double {
   );
 }
 
+/// Gives the text fields, sliders and other controls in [child] the colors
+/// of the chrome.
+///
+/// The presenter view keeps the theme of the slides, so its pictures look
+/// like them. Put this around the controls of a [PresenterPanel], and not
+/// around a [SlidePicture].
+class ChromeTheme extends StatelessWidget {
+  /// Shows [child] in the colors of the chrome.
+  const ChromeTheme({required this.child, super.key});
+
+  /// The controls.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: ThemeData(
+      fontFamily: ibmPlexSansFamily,
+      colorScheme: const ColorScheme.dark(
+        primary: ChromeColors.accentLight,
+        surface: ChromeColors.raised,
+        surfaceContainerHighest: ChromeColors.navy,
+        onSurface: ChromeColors.text,
+        onSurfaceVariant: ChromeColors.muted,
+        outline: ChromeColors.line,
+      ),
+    ),
+    child: child,
+  );
+}
+
 /// A navy panel of the chrome, floating over the slides.
 class ChromeSurface extends StatelessWidget {
   /// Creates a panel around [child].

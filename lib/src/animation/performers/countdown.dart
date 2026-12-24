@@ -21,7 +21,9 @@ extension CountdownExtension on AnimationRef {
   ///
   /// Skipping or replaying stages never runs it down, and going back a stage
   /// keeps it running from when it first started. Entering the slide again
-  /// from the slide before it starts a new countdown.
+  /// from the slide before it starts a new countdown. While the presenter
+  /// reviews an earlier stage ([Presentor.parked]) it stands still, and goes
+  /// on from there on return.
   ///
   /// ```dart
   /// yield* ref.stage("exercise", (ref) => ref.countdown(10.minutes));
@@ -48,12 +50,12 @@ class CountdownFrame extends FramePerformer {
   @override
   void apply(AnimationRef ref) {
     final presentor = ref.presentor;
-    final startedAt = ref.animator.remember(() => presentor.elapsed);
+    final startedAt = ref.animator.remember(() => presentor.visitTime);
 
     ref.signals.setSignalData(
       signal,
       ComputedSignalData<Duration?>(
-        (_, _) => _remaining(presentor.elapsed - startedAt),
+        (_, _) => _remaining(presentor.visitTime - startedAt),
         duration,
         debugLabel: signal.debugLabel,
       ),

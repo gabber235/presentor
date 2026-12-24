@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
 
 /// One talk's studio file as the launcher follows it: its layer, [live],
 /// and how to open the session that writes it ([openSession]), when the
@@ -60,6 +61,7 @@ class StudioSession {
     this.previewFile,
     this.previewStream,
     this.filePeaks,
+    this.takes,
   });
 
   /// Identifier used by the local film command.
@@ -96,6 +98,10 @@ class StudioSession {
   /// How loud a number of equal parts of a local file are, from 0 to 1, or
   /// null when it cannot be read.
   final Future<List<double>?> Function(String path, int count)? filePeaks;
+
+  /// Where the performances of the talk that the presenter records are kept,
+  /// or null where they are not.
+  final TakeStore? takes;
 
   /// The talk's studio file.
   final StudioFile file;
@@ -253,6 +259,9 @@ class SoundLoads<T extends Object> {
 
   /// Every sound loaded so far.
   Iterable<T> get loaded => _loaded.values;
+
+  /// The audio [placed] plays when it is loaded already, or null.
+  T? loadedOf(PlacedClip placed) => _loaded[folders.pathOf(placed)];
 
   /// The audio [placed] plays, loaded, or null when its sound's file is
   /// not there or does not load.

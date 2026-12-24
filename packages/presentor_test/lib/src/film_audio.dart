@@ -139,6 +139,9 @@ final _limit =
 /// take a short tone for another format. The video stream is copied as it
 /// is.
 ///
+/// The [beds] of the talk, mixed from the start of the film
+/// ([BedMixing.mixFrom]), play with them.
+///
 /// Throws a [StateError] with what ffmpeg said when it fails, and a
 /// [FileSystemException] for an audio file that is not there.
 Future<List<FilmCut>> mixFilm(
@@ -146,14 +149,16 @@ Future<List<FilmCut>> mixFilm(
   List<PlacedClip> sounds, {
   required AudioFolders folders,
   required Duration length,
+  List<ClipMix> beds = const [],
 }) async {
   const rate = 48000;
   final cuts = <FilmCut>[];
   final files = <String>[];
   final uses = <String, List<String>>{};
   final placed = <String>[];
-  final mixes = sounds.mixFrom(Duration.zero, until: length)
+  final mixes = [...sounds.mixFrom(Duration.zero, until: length), ...beds]
     ..sort((a, b) => a.delay.compareTo(b.delay));
+  final ofBeds = Set<ClipMix>.identity()..addAll(beds);
   final heard = Set<PlacedClip>.identity()
     ..addAll(mixes.map((mix) => mix.placed));
   final rows = <List<int>>[];
@@ -185,17 +190,18 @@ Future<List<FilmCut>> mixFilm(
     if (!uses.containsKey(path)) files.add(path);
     final label = "u$index";
     (uses[path] ??= []).add(label);
-    if (mix.cutBefore > Duration.zero) {
+    if (mix.cutBefore > Duration.zero && !ofBeds.contains(mix)) {
       cuts.add((sound: sound, cut: mix.cutBefore, where: "start"));
     }
-    if (mix.cutAfter > Duration.zero) {
+    if (mix.cutAfter > Duration.zero && !ofBeds.contains(mix)) {
       cuts.add((sound: sound, cut: mix.cutAfter, where: "end"));
     }
     placed.add(
       "[$label]asetpts=N/SR/TB,atrim=start=${_seconds(mix.seek)}:end=${_seconds(mix.seekEnd)},"
       "asetpts=PTS-STARTPTS,aresample=$rate,"
       "$_toStereo,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-      "volume=${mix.gain}dB,${_fadesOf(mix)}",
+      "volume=${mix.gain}dB,"
+      "${ofBeds.contains(mix) ? _levelsOf(mix) : _fadesOf(mix)}",
     );
   }
   final split = [
@@ -321,4 +327,32 @@ String _fadesOf(ClipMix mix) {
   return "$filters";
 }
 
-String _seconds(Duration time) => "${time.inMicroseconds / 1000000}";
+/// The filters that give [mix] its levels when they go up and down any number
+/// of times: one volume worked out anew for every millisecond.
+String _levelsOf(ClipMix mix) {
+  if (mix.fades.isEmpty) {
+    return mix.startsAt == 1 ? "" : "volume=${mix.startsAt},";
+  }
+  final parts = <String>[];
+  var level = mix.startsAt;
+  var from = Duration.zero;
+  void part(Duration until, String value) =>
+      parts.add("gte(t,${_seconds(from)})*lt(t,${_seconds(until)})*($value)");
+  for (final fade in mix.fades) {
+    if (fade.after > from) part(fade.after, "$level");
+    from = fade.after;
+    final rise = (fade.to - fade.from) / _inSeconds(fade.length);
+    part(
+      fade.end,
+      "${fade.from}+(${rise.toStringAsFixed(9)})*(t-${_seconds(from)})",
+    );
+    from = fade.end;
+    level = fade.to;
+  }
+  parts.add("gte(t,${_seconds(from)})*$level");
+  return "asetnsamples=n=48:p=0,volume='${parts.join("+")}':eval=frame,";
+}
+
+double _inSeconds(Duration time) => time.inMicroseconds / 1000000;
+
+String _seconds(Duration time) => "${_inSeconds(time)}";

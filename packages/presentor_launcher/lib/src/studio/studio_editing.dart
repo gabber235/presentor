@@ -86,12 +86,16 @@ extension StudioEditing on StudioController {
       end: part.end,
       turn: (_auditioned?.turn ?? 0) + 1,
     );
+    final placed = _previewSource(
+      sound,
+      part: from == null ? null : part,
+      at: at,
+    );
     unawaited(
       _sound(
-        [
-          if (tried != null) ..._monitored,
-          _previewSource(sound, part: from == null ? null : part, at: at),
-        ].mixFrom(tried?.from ?? Duration.zero, until: at + length + tail),
+        tried == null
+            ? [placed].mixFrom(Duration.zero, until: length)
+            : _mixFrom(tried.from, until: at + length + tail, tried: placed),
         preview: sound,
         lasts: lead + length + tail,
       ),
@@ -156,7 +160,7 @@ extension StudioEditing on StudioController {
     );
     unawaited(
       _sound(
-        [..._monitored, placed].mixFrom(from, until: placed.end + tail),
+        _mixFrom(from, until: placed.end + tail, tried: placed),
         preview: placed.sound,
         lasts: lead + length + tail,
       ),
@@ -233,7 +237,7 @@ extension StudioEditing on StudioController {
     _notify();
     try {
       await start((
-        clips: _monitored.mixFrom(from, until: from + lead + length + tail),
+        clips: _mixFrom(from, until: from + lead + length + tail),
         lead: lead,
       ));
     } on Object {

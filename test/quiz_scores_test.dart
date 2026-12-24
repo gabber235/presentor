@@ -236,6 +236,41 @@ void main() {
     );
   });
 
+  testWidgets("two quick marks celebrate beside each other, and unmarking "
+      "cuts only one short", (tester) async {
+    await tester.present(
+      start: 1,
+      celebration: (context, celebration, progress) =>
+          Text("hooray ${celebration.player.name}"),
+    );
+
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    await tester.pump(200.ms);
+    await tester.pressKey(LogicalKeyboardKey.digit2);
+    await tester.pump(200.ms);
+    for (final name in ["red", "blue"]) {
+      expect(
+        find.text("hooray $name"),
+        findsOneWidget,
+        reason: "the second celebration should not replace the first",
+      );
+    }
+
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    await tester.pump(16.ms);
+    expect(
+      find.text("hooray red"),
+      findsNothing,
+      reason: "a corrected answer should stop celebrating",
+    );
+    expect(
+      find.text("hooray blue"),
+      findsOneWidget,
+      reason: "the other player should celebrate on",
+    );
+    await tester.settle();
+  });
+
   testWidgets("a deck's own celebration replaces Presentor's", (tester) async {
     await tester.present(
       start: 2,
@@ -337,19 +372,19 @@ void main() {
 
     test("leaves no half written file behind", () {
       final path = "${folder.path}/quiz.json";
-      ScoreMemory.file(path).write({
-        "q1": {"red"},
-      });
+      final record = Scores.forDeck(
+        players: _players,
+        slides: _deck,
+      ).toggled("q1", _red).record;
+      ScoreMemory.file(path).write(record);
       expect(
         folder.listSync().map((file) => file.uri.pathSegments.last),
         equals(["quiz.json"]),
         reason: "the file should be written beside and moved into place",
       );
       expect(
-        ScoreMemory.file(path).read(),
-        equals({
-          "q1": {"red"},
-        }),
+        ScoreMemory.file(path).read()?.awards,
+        equals(record.awards),
         reason: "the file should read back what was written",
       );
     });
@@ -379,28 +414,6 @@ void main() {
         () => scores.toggled("intro", _red),
         throwsArgumentError,
         reason: "only a question takes answers",
-      );
-    });
-
-    test("refuses two players of the same name", () {
-      expect(
-        () => Scores.forDeck(players: const [_red, _red], slides: _deck),
-        throwsArgumentError,
-        reason: "the remembered marks are kept by name",
-      );
-    });
-
-    test("refuses more players than digit keys", () {
-      expect(
-        () => Scores.forDeck(
-          players: [
-            for (var index = 0; index < 10; index++)
-              Player("p$index", color: const Color(0xFF000000)),
-          ],
-          slides: _deck,
-        ),
-        throwsArgumentError,
-        reason: "each player needs a digit key from 1 to 9",
       );
     });
 

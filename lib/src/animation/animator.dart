@@ -187,6 +187,79 @@ class Animator {
     int Function()? origin,
   }) : _originOf = origin;
 
+  /// A player for a script that the thread being played starts, on the
+  /// signals of [ref]. The thread owns it: it is let go when the thread
+  /// ends, is cancelled or plays again from the start.
+  @internal
+  ScriptPlayer openScripts(AnimationRef ref) {
+    final player = ScriptPlayer(
+      ref.signals,
+      peers: ref.presentor.stagePeersOf(this),
+    );
+    ref.presentor.followStageScripts(player);
+    (_playing ?? _factories[null])!.scripts.add(player);
+    return player;
+  }
+
+  /// The players of the scripts it plays now, made with [openScripts].
+  @internal
+  Iterable<ScriptPlayer> get openPlayers => [
+    for (final thread in _factories.values) ...thread.scripts,
+  ];
+
+  /// Lets go of [player], made with [openScripts], once its script ended.
+  @internal
+  void closeScripts(ScriptPlayer player) {
+    for (final thread in _factories.values) {
+      thread.scripts.remove(player);
+    }
+    player.dispose();
+  }
+
+  /// Cancels every script this animation plays, for when it is left. What
+  /// the scripts wrote stays, and their bindings are lifted.
+  void releaseScripts() {
+    for (final thread in _factories.values) {
+      thread.release();
+    }
+  }
+
+  /// Sets aside every script this animation plays, with its bindings, until
+  /// what comes back is resumed.
+  List<ScriptParking> parkScripts() => [
+    for (final thread in _factories.values)
+      for (final player in thread.scripts) player.park(),
+  ];
+
+  /// Takes the thread that [factory] started out of play.
+  void _drop(PerformerFactory? factory) =>
+      _factories.remove(factory)?.release();
+
+  /// Another play of this animation, standing at the same stage, for a look
+  /// back that leaves this one as it is.
+  ///
+  /// It has played nothing yet: [previousStage], [replay] or [restart] plays
+  /// it. The values made with [remember] and the moments the stages were
+  /// first entered come along, so what counts from them, such as a
+  /// countdown, shows the same in both.
+  Animator again() {
+    final copy =
+        Animator(
+            generator,
+            start: start,
+            pacing: pacing,
+            page: page,
+            origin: _originOf,
+          )
+          .._startingSignals = _startingSignals
+          .._stage = _stage
+          .._remembered.addAll(_remembered);
+    for (final (index, stage) in _stages.indexed) {
+      copy._record(index).startedAt = stage.startedAt;
+    }
+    return copy;
+  }
+
   /// The frame of the talk this animation starts on, such as the frame a
   /// [Playthrough] starts its chapter on, asked for when it first plays by
   /// itself; 0 without one.
@@ -520,6 +593,7 @@ class Animator {
       for (var stage = 0; stage < count; stage++)
         _stepOf(ref.signals, stage, exit: stage == count - 1 ? exit : null),
     ]);
+    releaseScripts();
   }
 
   /// The step of [stage] as it played, with the slide's [exit], the part
@@ -596,13 +670,17 @@ class Animator {
 
   /// Whether ticking on would change nothing in [signals], the signals this
   /// animation plays on: at the last tick the script waited for input or
-  /// had ended, nothing played next to it, and no [ClockSignal] runs, since
+  /// had ended, nothing played next to it but scripts that wait for a signal
+  /// ([DormantPerformer]), and no [ClockSignal] runs, since
   /// every tick runs the clocks on as well.
   bool isSettled(Signals signals) =>
       !signals.hasRunningClocks &&
       switch (_lastResult) {
-        Waiting() || Finished() => _factories.keys.every((key) => key == null),
-        Running() || null => false,
+        Waiting() || Finished() => _factories.values.every(
+          (thread) => thread.key == null || thread.isDormant,
+        ),
+        Running() => _factories.values.every((thread) => thread.isDormant),
+        null => false,
       };
 
   /// Whether the script waits for the presenter to press next: a stage
@@ -617,13 +695,17 @@ class Animator {
   /// is how long the stage took to play.
   Duration get stageTime => _stageTime;
 
-  /// When the stage the script is playing began, in [Presentor.elapsed].
+  /// How much time of the talk this animation has played, whatever the speed
+  /// of its stages.
+  Duration get talkTime => _now;
+
+  /// When the stage the script is playing began, in [Presentor.visitTime].
   ///
   /// A stage begins when it is first entered: the first one when the slide
   /// starts, a later one when next is pressed for it or it is skipped to.
   /// Replaying the script, as going back a stage does, gives every stage
   /// the start it had, so anything timed from it, such as a computed signal
-  /// of `presentor.elapsed - stageStartedAt`, looks the same as before. Going
+  /// of `presentor.visitTime - stageStartedAt`, looks the same as before. Going
   /// back forgets the stages after the one it lands on, so entering one of
   /// them again begins it anew.
   Duration get stageStartedAt {
@@ -640,9 +722,7 @@ class Animator {
   int get closedStages => _reading;
 
   /// Stops the thread that [factory] started.
-  void cancel(PerformerFactory factory) {
-    _factories.remove(factory);
-  }
+  void cancel(PerformerFactory factory) => _drop(factory);
 
   /// Returns the value [create] made when this point of the animation first
   /// ran.
@@ -697,7 +777,7 @@ class Animator {
 
     if (start == null) _startingSignals ??= ref.signals.clone();
     ref.signals.tick(played);
-    _record(0).startedAt ??= ref.presentor.elapsed;
+    _record(0).startedAt ??= ref.presentor.visitTime;
 
     _world = ref;
     _tick++;
@@ -777,7 +857,7 @@ class Animator {
     _behaviours.removeWhere((actor, thread) {
       if (cast.contains(actor)) return false;
       if (thread == null) return true;
-      _factories.remove(thread);
+      _drop(thread);
       final scope = actorScope(actor);
       _claimed.removeWhere((key) => ScriptKey.isWithin(key, scope));
       return true;
@@ -849,7 +929,7 @@ class Animator {
     if (thread.key == null) {
       _lastResult = result;
     } else if (result is Finished && _plays(thread)) {
-      _factories.remove(thread.key);
+      _drop(thread.key);
     }
   }
 
@@ -946,6 +1026,7 @@ class Animator {
     // What the script did on its way to this step, it did at the moment it
     // had got to.
     if (watched) _notice(ref, animatorTime.nextStart);
+    thread.isDormant = plays && thread.steps.current is DormantPerformer;
     if (!plays) return Finished();
 
     final result = _perform(thread.steps.current, ref);
@@ -1012,7 +1093,7 @@ class Animator {
     _stage = stage;
     _stageTime = Duration.zero;
     for (var index = 0; index <= stage; index++) {
-      _record(index).startedAt ??= ref.presentor.elapsed;
+      _record(index).startedAt ??= ref.presentor.visitTime;
     }
     _record(stage).pressFrame = _frameFrom(_now);
   }
@@ -1147,6 +1228,7 @@ class Animator {
   }
 
   void _restart(AnimationRef ref) {
+    releaseScripts();
     _factories.clear();
     _behaviours.clear();
     _followed = null;
@@ -1402,7 +1484,7 @@ extension on Iterable<void> {
 /// plays once next is pressed on its last stage, such as the slide
 /// leaving, which [Animator.playThrough] folds into the last stage.
 class _StageRecord {
-  /// When the stage was first entered, in [Presentor.elapsed]. It outlives
+  /// When the stage was first entered, in [Presentor.visitTime]. It outlives
   /// replays of the script, so going back gives the stage the start it had.
   Duration? startedAt;
 
@@ -1466,6 +1548,20 @@ class _Thread {
 
   /// The tick of its last turn.
   int turn = 0;
+
+  /// The players of the scripts it plays ([Animator.openScripts]).
+  final scripts = <ScriptPlayer>{};
+
+  /// Whether its last step only waits for a signal to change.
+  bool isDormant = false;
+
+  /// Lets go of what it plays, as it is taken out of play.
+  void release() {
+    for (final player in scripts) {
+      player.dispose();
+    }
+    scripts.clear();
+  }
 }
 
 /// Somewhere the world gets to, which a thread waits for, such as a queue
@@ -1547,6 +1643,13 @@ sealed class Performer {
 class EmptyPerformer extends Performer {
   /// Creates a performer that does nothing.
   const EmptyPerformer();
+}
+
+/// A performer that does nothing until a signal changes: ticking on without
+/// one would leave everything as it is, so the presentation can rest.
+class DormantPerformer extends EmptyPerformer {
+  /// Creates a performer that waits for a signal.
+  const DormantPerformer();
 }
 
 /// A performer that pauses animation until user interaction.
