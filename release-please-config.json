@@ -69,7 +69,7 @@
     "packages/presentor_video": {
       "component": "presentor_video",
       "extra-files": [
-        "pubspec.yaml"
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     }
   }
