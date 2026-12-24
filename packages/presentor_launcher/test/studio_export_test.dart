@@ -464,6 +464,47 @@ Can't load Kernel binary: Invalid SDK hash.
     });
   });
 
+  test("the time left follows how fast the frames are drawn lately", () {
+    final pace = StudioExportPace();
+    expect(
+      [pace.leftAt(100.seconds, 0, 6000), pace.leftAt(102.seconds, 40, 6000)],
+      [null, null],
+      reason: "two seconds of drawing are too few to say anything",
+    );
+    expect(
+      pace.leftAt(110.seconds, 200, 6000),
+      290.seconds,
+      reason:
+          "20 frames a second leave 5800 frames for 290 seconds, however "
+          "long the compiling before it took",
+    );
+    for (var second = 111; second <= 200; second++) {
+      pace.leftAt(second.seconds, 200 + (second - 110) * 10, 6000);
+    }
+    expect(
+      pace.leftAt(201.seconds, 1110, 6000),
+      489.seconds,
+      reason: "a computer that got slower should raise what is left",
+    );
+    expect(
+      [
+        30.seconds,
+        90.seconds,
+        35.minutes,
+        60.minutes,
+        95.minutes,
+      ].map(formatExportLeft),
+      [
+        "Less than a minute left",
+        "About 2 min left",
+        "About 35 min left",
+        "About 1 h left",
+        "About 1 h 35 min left",
+      ],
+      reason: "an estimate should not look more exact than it is",
+    );
+  });
+
   group("DesktopStudioExportRunner and process integration", () {
     late Directory temp;
 
@@ -901,9 +942,10 @@ Future<void> main(List<String> args) async {
   final mix = File("${output.path}.mix.mp4");
   final progress=File("build/studio_exports/${Platform.environment["PRESENTOR_STUDIO_JOB"]}/progress.json");
   progress.parent.createSync(recursive:true);
-  progress.writeAsStringSync(jsonEncode({"output":output.path,"frame":30,"total":120,"warmup":false}));
+  progress.writeAsStringSync(jsonEncode({"step":"drawing","frame":30,"total":120}));
   output.writeAsBytesSync(List<int>.filled(2048, 7));
   await Future<void>.delayed(const Duration(milliseconds: 90));
+  progress.writeAsStringSync(jsonEncode({"step":"finishing","frame":0,"total":0}));
   mix.writeAsBytesSync(List<int>.filled(2048, 8));
   await Future<void>.delayed(const Duration(milliseconds: 90));
   mix.renameSync(output.path);
@@ -950,10 +992,9 @@ Future<void> main(List<String> args) async {
           containsAll([
             StudioExportPhase.preparing,
             StudioExportPhase.rendering,
-            StudioExportPhase.mixingAudio,
+            StudioExportPhase.finishing,
           ]),
-          reason:
-              "progress polling should observe preparing, rendering, and mixing",
+          reason: "each step the renderer writes should be told",
         );
         expect(
           events.whereType<StudioExportProgress>().map((e) => e.fraction),
@@ -1637,22 +1678,25 @@ Future<void> main(List<String> args) async {
 
         final job = runner.jobs.single;
         job.controller.add(
-          const StudioExportProgress(
-            phase: StudioExportPhase.rendering,
-            detail: "1.5 MB written",
+          StudioExportProgress.ofFilm(
+            const FilmProgress(FilmStep.drawing, frame: 4390, total: 33937),
+            left: 35.minutes,
           ),
         );
         await tester.pump();
-        expect(
-          find.text("Rendering video frames"),
-          findsOneWidget,
-          reason: "dialog should display live rendering phase",
-        );
-        expect(
-          find.text("1.5 MB written"),
-          findsOneWidget,
-          reason: "dialog should display phase detail",
-        );
+        for (final said in [
+          "Step 2 of 3",
+          "Drawing the video",
+          "12%",
+          "4,390 of 33,937 frames",
+          "About 35 min left",
+        ]) {
+          expect(
+            find.text(said),
+            findsOneWidget,
+            reason: "the dialog should say how far the export is",
+          );
+        }
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pump();

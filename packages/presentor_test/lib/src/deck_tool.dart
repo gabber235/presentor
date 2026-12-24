@@ -656,6 +656,18 @@ class _DeckTool {
     return {"path": file.path, "slide": slide + 1, "theme": theme.name};
   }
 
+  /// Writes how far the film is for whoever waits for it. The film goes on
+  /// when that fails.
+  void _tell(FilmProgress progress) {
+    try {
+      File(
+        "${out.path}/${FilmProgress.file}",
+      ).writeAsStringSync(jsonEncode(progress.toJson()));
+    } on FileSystemException {
+      return;
+    }
+  }
+
   /// Films one loop of the deck as its [Deck.autoplay] plays it, through
   /// the real [Presentation] on a fixed frame grid, and pipes every frame
   /// as raw RGBA to ffmpeg, which encodes the request's [DeckRequest.output].
@@ -678,6 +690,7 @@ class _DeckTool {
     final width = size.width.round();
     final height = size.height.round();
     final range = request.range;
+    _tell(const FilmProgress(FilmStep.timing));
     final timeline = StudioTimeline.filmed(looping);
     final (:skip, :stop) = timeline.filmFrames(request.fps, range: range);
     final output = File(request.output!)..parent.createSync(recursive: true);
@@ -746,28 +759,19 @@ class _DeckTool {
       if (!identical(filmed, presentor)) {
         throw StateError("The presentation was made anew while it was filmed");
       }
-      final progress = File("${out.path}/progress.json");
       final since = Stopwatch()..start();
       void report(int current) {
-        if (current != 0 &&
-            current != skip &&
-            current != stop &&
-            since.elapsed < 250.ms) {
-          return;
-        }
+        if (current != 0 && current != skip && since.elapsed < 250.ms) return;
         since.reset();
-        try {
-          progress.writeAsStringSync(
-            jsonEncode({
-              "output": output.path,
-              "frame": max(0, current - skip),
-              "total": stop - skip,
-              "warmup": current < skip,
-            }),
-          );
-        } on FileSystemException {
-          return;
-        }
+        _tell(
+          current < skip
+              ? FilmProgress(FilmStep.seeking, frame: current, total: skip)
+              : FilmProgress(
+                  FilmStep.drawing,
+                  frame: current - skip,
+                  total: stop - skip,
+                ),
+        );
       }
 
       var left = false;
@@ -817,8 +821,8 @@ class _DeckTool {
         if (written != true) break;
         await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
       }
-      report(count);
       if (count <= skip) throw StateError("No frames in the selected range");
+      _tell(const FilmProgress(FilmStep.finishing));
       final code = await tester.runAsync(() async {
         await ffmpeg.stdin.close();
         return ffmpeg.exitCode;

@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:flutter/foundation.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 
 export "package:presentor_launcher/src/studio/studio_audio_lane.dart";
@@ -231,19 +232,25 @@ enum StudioExportPhase {
   /// Flushing pending Studio edits to `studio.db`.
   saving("Saving studio changes"),
 
-  /// Starting `presentor deck film` and preparing the headless Flutter run.
-  preparing("Preparing talk for render"),
+  /// Compiling the talk and playing it up to the first frame of the video.
+  preparing("Preparing the talk"),
 
-  /// Rendering slides and piping frames to ffmpeg.
-  rendering("Rendering video frames"),
+  /// Drawing the frames and encoding them.
+  rendering("Drawing the video"),
 
-  /// Mixing voice, sounds and music into the encoded video.
-  mixingAudio("Mixing audio");
+  /// Encoding the last frames and mixing in voice, sounds and music.
+  finishing("Finishing the video");
 
   const StudioExportPhase(this.label);
 
   /// Short status text shown above the progress bar.
   final String label;
+
+  /// Which step of the render it is, from 1, or null before it.
+  int? get step => this == saving ? null : index;
+
+  /// How many steps the render has.
+  static final steps = values.length - 1;
 }
 
 /// An event emitted while a Studio video export runs.
@@ -254,17 +261,92 @@ sealed class StudioExportEvent {
 
 /// Progress update while the export process is running.
 final class StudioExportProgress extends StudioExportEvent {
-  /// Creates a progress update in [phase], with optional [detail] or [fraction].
-  const StudioExportProgress({required this.phase, this.detail, this.fraction});
+  /// Creates a progress update in [phase], with optional [detail], [fraction]
+  /// or [left].
+  const StudioExportProgress({
+    required this.phase,
+    this.detail,
+    this.fraction,
+    this.left,
+  });
+
+  /// How far the renderer is, by what it wrote ([FilmProgress]), or still
+  /// compiling the talk where it wrote nothing yet, with the time [left].
+  factory StudioExportProgress.ofFilm(FilmProgress? film, {Duration? left}) {
+    final phase = switch (film?.step) {
+      null ||
+      FilmStep.timing ||
+      FilmStep.seeking => StudioExportPhase.preparing,
+      FilmStep.drawing => StudioExportPhase.rendering,
+      FilmStep.finishing => StudioExportPhase.finishing,
+    };
+    return StudioExportProgress(
+      phase: phase,
+      detail: switch (film?.step) {
+        null => "Compiling the slides, which takes longest the first time",
+        FilmStep.timing => "Working out when everything plays",
+        FilmStep.seeking => "Playing up to the selection",
+        FilmStep.drawing =>
+          "${_grouped(film!.frame)} of ${_grouped(film.total)} frames",
+        FilmStep.finishing => "Mixing in the sound",
+      },
+      fraction: film?.share,
+      left: left,
+    );
+  }
+
+  static String _grouped(int count) =>
+      "$count".replaceAllMapped(RegExp(r"\B(?=(\d{3})+$)"), (_) => ",");
 
   /// Current export phase.
   final StudioExportPhase phase;
 
-  /// Optional status detail, such as bytes written so far.
+  /// Optional status detail, such as the frames drawn so far.
   final String? detail;
 
   /// Optional completion fraction in `[0, 1]`; null when indeterminate.
   final double? fraction;
+
+  /// About how long the export still takes, or null while that is unknown.
+  final Duration? left;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StudioExportProgress &&
+      other.phase == phase &&
+      other.detail == detail &&
+      other.fraction == fraction &&
+      other.left == left;
+
+  @override
+  int get hashCode => Object.hash(phase, detail, fraction, left);
+}
+
+/// How fast an export draws its frames, over the last [window], to say how
+/// long it still takes.
+class StudioExportPace {
+  /// How much of the past counts: long enough to even out slow slides, short
+  /// enough to follow a computer that gets busy.
+  static const window = Duration(minutes: 1);
+
+  /// How long it watches before it says anything.
+  static const least = Duration(seconds: 5);
+
+  final _seen = <({Duration at, int frame})>[];
+
+  /// Takes that [frame] of [total] frames were drawn [at] a time since the
+  /// export started, and returns how long the others take at this pace, or
+  /// null while that is too early to say.
+  Duration? leftAt(Duration at, int frame, int total) {
+    _seen.add((at: at, frame: frame));
+    while (_seen.length > 2 && at - _seen[1].at >= window) {
+      _seen.removeAt(0);
+    }
+    final (at: since, frame: first) = _seen.first;
+    final drawn = frame - first;
+    if (at - since < least || drawn <= 0) return null;
+    return (at - since) * ((total - frame) / drawn);
+  }
 }
 
 /// A part of an audio clip that extended past the film's boundaries.
@@ -437,6 +519,15 @@ String formatExportBytes(int bytes) {
   final mb = kb / 1024;
   if (mb < 1024) return "${mb.toStringAsFixed(1)} MB";
   return "${(mb / 1024).toStringAsFixed(2)} GB";
+}
+
+/// Says about how long [left] is, such as `About 12 min left`.
+String formatExportLeft(Duration left) {
+  if (left < 50.seconds) return "Less than a minute left";
+  final minutes = (left.inSeconds / 60).round();
+  if (minutes < 60) return "About $minutes min left";
+  final (hours, rest) = (minutes ~/ 60, minutes % 60);
+  return "About $hours h${rest == 0 ? "" : " $rest min"} left";
 }
 
 /// Formats [elapsed] as `m:ss` (or `h:mm:ss` past one hour).

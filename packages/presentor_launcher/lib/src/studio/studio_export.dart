@@ -87,30 +87,13 @@ final class _ConfirmOverwriteView extends _ExportView {
 final class _RunningView extends _ExportView {
   const _RunningView({
     required this.request,
-    required this.phase,
+    required this.progress,
     required this.elapsed,
-    this.detail,
-    this.fraction,
   });
 
   final StudioExportRequest request;
-  final StudioExportPhase phase;
+  final StudioExportProgress progress;
   final Duration elapsed;
-  final String? detail;
-  final double? fraction;
-
-  _RunningView copyWith({
-    StudioExportPhase? phase,
-    Duration? elapsed,
-    String? detail,
-    double? fraction,
-  }) => _RunningView(
-    request: request,
-    phase: phase ?? this.phase,
-    elapsed: elapsed ?? this.elapsed,
-    detail: detail ?? this.detail,
-    fraction: phase == null ? this.fraction : fraction,
-  );
 }
 
 final class _SucceededView extends _ExportView {
@@ -297,7 +280,9 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       if (!mounted) return;
       if (_view case final _RunningView running) {
         setState(() {
-          _view = running.copyWith(
+          _view = _RunningView(
+            request: running.request,
+            progress: running.progress,
             elapsed: _stopwatch?.elapsed ?? running.elapsed,
           );
         });
@@ -307,8 +292,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     setState(() {
       _view = _RunningView(
         request: request,
-        phase: StudioExportPhase.saving,
-        detail: "Writing pending edits to studio.db",
+        progress: const StudioExportProgress(phase: StudioExportPhase.saving),
         elapsed: Duration.zero,
       );
     });
@@ -369,13 +353,12 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   void _onExportEvent(StudioExportEvent event) {
     if (!mounted) return;
     switch (event) {
-      case StudioExportProgress(:final phase, :final detail, :final fraction):
+      case final StudioExportProgress progress:
         if (_view case final _RunningView running) {
           setState(() {
-            _view = running.copyWith(
-              phase: phase,
-              detail: detail,
-              fraction: fraction,
+            _view = _RunningView(
+              request: running.request,
+              progress: progress,
               elapsed: _stopwatch?.elapsed ?? running.elapsed,
             );
           });
@@ -1152,6 +1135,9 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   }
 
   Widget _buildRunning(_RunningView state) {
+    final StudioExportProgress(:phase, :detail, :fraction, :left) =
+        state.progress;
+    final muted = 13.0.chrome(color: ChromeColors.muted);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1161,48 +1147,67 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           subtitle: "${_studio.deck.title} · ${state.request.fps} fps",
           showClose: false,
           trailing: Text(
-            formatExportElapsed(state.elapsed),
+            "${formatExportElapsed(state.elapsed)} so far",
             key: const ValueKey("export_elapsed"),
-            style: 14.0.chrome(weight: 600, color: const Color(0xFFC4B8FF)),
+            style: muted,
           ),
         ),
         const SizedBox(height: 18),
+        if (phase.step case final step?) ...[
+          Text("Step $step of ${StudioExportPhase.steps}", style: muted),
+          const SizedBox(height: 2),
+        ],
         Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
             Expanded(
               child: Text(
-                state.phase.label,
+                phase.label,
                 key: const ValueKey("export_phase"),
-                style: 14.0.chrome(weight: 600),
+                style: 16.0.chrome(weight: 600),
               ),
             ),
-            if (state.fraction case final fraction?)
+            if (fraction != null)
               Text(
-                "${(fraction.clamp(0, 1) * 100).round()}%",
-                style: 13.0.chrome(color: ChromeColors.muted),
+                "${(fraction * 100).floor()}%",
+                key: const ValueKey("export_percent"),
+                style: 16.0.chrome(weight: 600, color: const Color(0xFFC4B8FF)),
               ),
           ],
         ),
-        if (state.detail case final detail?) ...[
-          const SizedBox(height: 4),
-          Text(
-            detail,
-            key: const ValueKey("export_phase_detail"),
-            style: 13.0.chrome(color: ChromeColors.muted),
-          ),
-        ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             key: const ValueKey("export_progress"),
-            value: state.fraction?.clamp(0, 1).toDouble(),
+            value: fraction,
             minHeight: 6,
             color: const Color(0xFFB9AFFF),
             backgroundColor: const Color(0xFF2C303A),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                detail ?? "",
+                key: const ValueKey("export_phase_detail"),
+                style: muted,
+              ),
+            ),
+            if (left != null)
+              Text(
+                formatExportLeft(left),
+                key: const ValueKey("export_left"),
+                style: 13.0.chrome(weight: 600),
+              )
+            else if (phase == StudioExportPhase.rendering)
+              Text("Working out the time left", style: muted),
+          ],
+        ),
+        const SizedBox(height: 16),
         Text(
           _runner.displayPath(state.request.outputPath),
           maxLines: 1,
