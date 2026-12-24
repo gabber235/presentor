@@ -47,8 +47,8 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
     runRehearsals,
   ),
   "build": (
-    "[talk] [platform] [flutter build flags]: an app for one talk, or the "
-        "launcher",
+    "[talk] [platform] [flutter build flags]: an app for one talk with its "
+        "studio sound, or the launcher",
     runBuild,
   ),
   "generate": (

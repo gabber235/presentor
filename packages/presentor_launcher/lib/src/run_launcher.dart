@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
+import "package:presentor_launcher/src/standalone/bundled_studios.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio_live.dart";
 
@@ -34,7 +35,9 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// file itself and follows it live ([followStudios]), so a change by an
 /// agent or a git checkout plays within a frame. A built app or a web page
 /// has no file to read: it plays the layer `presentor build` carries in the
-/// `PRESENTOR_STUDIO` define ([studioFromDefine]).
+/// `PRESENTOR_STUDIO` define ([studioFromDefine]), and on a desktop the sound
+/// it carries in its assets, off until the presenter turns it on, as in the
+/// launcher.
 ///
 /// On a desktop with a talk's folder known, S opens the talk's studio,
 /// which writes its studio file ([TalkStudio.openSession]); a built app and a
@@ -42,12 +45,14 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 ///
 /// Throws an [ArgumentError] when `TALK` names no talk of [talks].
 void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
+  final built = studioFromDefine(_studio);
   final launcher = launcherOf(
     talks,
     talk: _talkId,
     folders: kIsWeb ? const {} : talkFolders(_talkDirs),
     talksRoot: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
-    built: studioFromDefine(_studio),
+    built: built,
+    bundled: bundledStudios(built),
     title: title,
   );
   runPresentor(launcher.app, title: launcher.title);
@@ -58,7 +63,9 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
 /// ([TalkApp]), titled as the talk. Only the talks it shows follow their
 /// studio file in [folders] with [follow], over the layer a build carries
 /// in [built], and only those may open a studio session that writes it;
-/// with [talksRoot] the studio follows the folder's sound library too.
+/// with [talksRoot] the studio follows the folder's sound library too. A
+/// talk without a followed file has its studio in [bundled], which plays the
+/// sound a built app carries.
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
 ({Widget app, String title}) launcherOf(
@@ -67,6 +74,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   Map<String, String> folders = const {},
   String? talksRoot,
   Map<String, StudioLayer> built = const {},
+  Map<String, TalkStudio> bundled = const {},
   String title = "Presentor",
   Map<String, TalkStudio> Function(
         Map<String, String> files, {
@@ -84,14 +92,17 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
     );
   }
   final ids = talk.isEmpty ? talks.keys : [talk];
-  final followed = follow(
-    {
-      for (final id in ids)
-        if (folders[id] case final folder?) id: "$folder/studio.db",
-    },
-    start: built,
-    library: talksRoot == null ? null : libraryIn(talksRoot),
-  );
+  final studios = {
+    ...bundled,
+    ...follow(
+      {
+        for (final id in ids)
+          if (folders[id] case final folder?) id: "$folder/studio.db",
+      },
+      start: built,
+      library: talksRoot == null ? null : libraryIn(talksRoot),
+    ),
+  };
   final recorded = withRehearsals({
     for (final id in ids) id: talks[id]!.withStudio(built[id]),
   }, folders);
@@ -102,14 +113,14 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
         talksFolder: talksRoot,
         studios: {
           for (final MapEntry(key: id, value: deck) in recorded.entries)
-            deck: ?followed[id],
+            deck: ?studios[id],
         },
       ),
       title: title,
     );
   }
   final deck = recorded[talk]!;
-  return (app: TalkApp(deck: deck, studio: followed[talk]), title: deck.title);
+  return (app: TalkApp(deck: deck, studio: studios[talk]), title: deck.title);
 }
 
 /// The sound library file of the talks folder at [root], whose groups the

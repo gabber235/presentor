@@ -1,0 +1,415 @@
+import "dart:io";
+import "dart:math";
+
+import "package:flutter/foundation.dart";
+import "package:flutter/widgets.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:path/path.dart" as p;
+import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/standalone/bundled_studios.dart";
+import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/standalone.dart";
+import "package:presentor_studio/presentor_studio.dart";
+
+final _height = Signal.constant(0.0, debugLabel: "height");
+
+class _Talk extends Slide {
+  const _Talk();
+
+  @override
+  String get id => "Talk";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("one", (ref) sync* {
+      yield* ref.beat(
+        "move",
+        400.ms,
+        (time) => _height(1, time),
+        sounds: const [SoundKind("whoosh")],
+      );
+    });
+  }
+}
+
+class _Fire extends Slide {
+  const _Fire();
+
+  @override
+  String get id => "Fire";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("burn", (ref) sync* {
+      yield* ref(
+        SoundLane.ambience.set(SoundBed.loop(const SoundTrack("fire"))),
+      );
+      yield* ref.waitFor(200.ms);
+      yield* ref(SoundLane.ambience.set(null));
+    });
+  }
+}
+
+const _deck = Deck(title: "Talk", slides: [_Talk()]);
+const _fire = Deck(title: "Fire", slides: [_Fire()]);
+
+/// The bytes of a mono WAV of a tone of [hertz], half a second long.
+Uint8List _tone(int hertz) {
+  const rate = 8000;
+  const frames = rate ~/ 2;
+  final bytes = ByteData(44 + frames * 2);
+  void tag(int at, String text) {
+    for (final (index, unit) in text.codeUnits.indexed) {
+      bytes.setUint8(at + index, unit);
+    }
+  }
+
+  tag(0, "RIFF");
+  bytes.setUint32(4, 36 + frames * 2, Endian.little);
+  tag(8, "WAVEfmt ");
+  bytes
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, rate, Endian.little)
+    ..setUint32(28, rate * 2, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little);
+  tag(36, "data");
+  bytes.setUint32(40, frames * 2, Endian.little);
+  for (var frame = 0; frame < frames; frame++) {
+    final sample = sin(2 * pi * hertz * frame / rate) * 12000;
+    bytes.setInt16(44 + frame * 2, sample.round(), Endian.little);
+  }
+  return bytes.buffer.asUint8List();
+}
+
+class _Folder {
+  _Folder() : root = Directory.systemTemp.createTempSync("standalone_sound") {
+    addTearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    Directory(talk).createSync();
+    Directory(library).createSync();
+  }
+
+  final Directory root;
+
+  String get talk => p.join(root.path, "talk");
+  String get library => p.join(root.path, "sounds");
+  String get out => p.join(root.path, "out");
+
+  /// Puts a tone called [name] in [folder], as the studio stores it.
+  StudioSound sound(String name, int hertz, {required String folder}) {
+    final file = File(p.join(folder, "$name.wav"))
+      ..writeAsBytesSync(_tone(hertz));
+    final sound = file.measuredWav(name: name);
+    final kept = File(p.join(folder, sound.file))
+      ..parent.createSync(recursive: true);
+    file.renameSync(kept.path);
+    return sound;
+  }
+
+  void place(Iterable<StudioClip> clips) =>
+      StudioStore.create(p.join(talk, StudioStore.file))
+        ..apply(
+          StudioChange([for (final clip in clips) RowEdit.clip(clip.id, clip)]),
+        )
+        ..close();
+
+  void stock(SoundLibrary sounds) =>
+      StudioStore.create(
+          p.join(library, SoundLibrary.file),
+          schema: StudioSchema.library,
+        )
+        ..apply(sounds.writing)
+        ..close();
+
+  GatheredSound gather(Deck deck, {List<String> named = const []}) =>
+      gatherSound(
+        {"talk": deck},
+        folders: {"talk": talk},
+        library: library,
+        out: out,
+        named: {"talk": named},
+      );
+}
+
+class _Voice implements LiveVoice {
+  @override
+  bool get started => true;
+
+  @override
+  bool get ended => false;
+
+  @override
+  void pause({Duration fade = Duration.zero}) {}
+
+  @override
+  void resume() {}
+
+  @override
+  void stop({Duration fade = Duration.zero}) {}
+}
+
+class _Output implements LiveSoundOutput {
+  final played = <PlacedClip>[];
+
+  @override
+  Future<void> prepare(Iterable<PlacedClip> clips) async {}
+
+  @override
+  LiveVoice start(
+    PlacedClip clip, {
+    required Duration delay,
+    bool loop = false,
+  }) {
+    played.add(clip);
+    return _Voice();
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+void main() {
+  testWidgets("a built app plays its sound without the talks folder", (
+    tester,
+  ) async {
+    final folder = _Folder();
+    final music = folder.sound("music", 220, folder: folder.talk);
+    final cue = folder.sound("cue", 330, folder: folder.talk);
+    folder
+      ..place([
+        StudioClip(
+          id: "music",
+          key: "Talk/one",
+          track: ClipTrack.music,
+          sound: TalkSound(music),
+        ),
+        StudioClip(
+          id: "cue",
+          key: "Talk/one/move",
+          track: ClipTrack.sound,
+          sound: TalkSound(cue),
+          fit: ClipFit.stretch,
+        ),
+      ])
+      ..stock(
+        SoundLibrary({
+          for (final hertz in [440, 550])
+            if (folder.sound("w$hertz", hertz, folder: folder.library)
+                case final sound)
+              sound.hash: sound,
+        }, const {}),
+      );
+    final sounds = StudioStore.read(
+      p.join(folder.library, SoundLibrary.file),
+      (store) => store.rows.sounds,
+      schema: StudioSchema.library,
+    );
+    StudioStore.create(
+        p.join(folder.library, SoundLibrary.file),
+        schema: StudioSchema.library,
+      )
+      ..apply(
+        StudioChange([
+          for (final hash in sounds.keys) RowEdit.group("whoosh", hash),
+        ]),
+      )
+      ..close();
+    final layer = StudioStore.read(
+      p.join(folder.talk, StudioStore.file),
+      (store) => store.layer,
+    );
+
+    expect(
+      folder.gather(_deck).problems,
+      isEmpty,
+      reason: "every sound is there",
+    );
+    Directory(folder.talk).deleteSync(recursive: true);
+    Directory(folder.library).deleteSync(recursive: true);
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final studio = bundledStudios({
+      "talk": StudioLayer.fromJson(layer.toJson()),
+    }, folder: folder.out)["talk"]!;
+    debugDefaultTargetPlatformOverride = null;
+    expect(
+      studio.openSound,
+      isNotNull,
+      reason: "a desktop app should play its sound",
+    );
+    expect(
+      studio.openSession,
+      isNull,
+      reason: "a built app should have no studio that writes",
+    );
+
+    final output = _Output();
+    final setting = LiveSoundSetting()
+      ..value = const LiveSoundChoice(
+        on: true,
+        parts: {LiveSoundPart.effects, LiveSoundPart.music},
+      );
+    final player = LiveSoundPlayer(
+      layer: studio.live,
+      library: studio.library,
+      open: () => output,
+      setting: setting,
+    );
+    final presentor = Presentor(signals: Signals(), slides: _deck.slides);
+    presentor.playthrough.playAhead(() => true);
+    final unfollow = player.follow(presentor);
+    presentor
+      ..nextStage()
+      ..tick(16.ms)
+      ..tick(32.ms);
+    await tester.pump(200.ms);
+
+    expect(
+      {for (final clip in output.played) clip.kind?.name ?? clip.clip.id},
+      {"music", "cue", "whoosh"},
+      reason: "music, a placed cue and a library pick should all play",
+    );
+    final audio = SoundBundle.foldersOf(folder.out, "talk");
+    for (final clip in output.played) {
+      expect(
+        File(audio.pathOf(clip)).existsSync(),
+        isTrue,
+        reason: "the app should carry what ${clip.sound.name} plays",
+      );
+    }
+    expect(
+      output.played.any((clip) => clip.rendered),
+      isTrue,
+      reason: "the stretched cue should be rendered ahead",
+    );
+    unfollow();
+    await player.dispose();
+    presentor.dispose();
+    setting.dispose();
+  });
+
+  testWidgets("only what plays live is taken", (tester) async {
+    final folder = _Folder();
+    StudioClip clip(String id, String key, int hertz, {bool muted = false}) =>
+        StudioClip(
+          id: id,
+          key: key,
+          track: ClipTrack.sound,
+          sound: TalkSound(folder.sound(id, hertz, folder: folder.talk)),
+          muted: muted,
+        );
+    final heard = clip("heard", "Talk/one", 220);
+    folder.place([
+      heard,
+      clip("muted", "Talk/one", 330, muted: true),
+      clip("film", StudioClip.fixed, 440),
+      clip("lost", "Gone/stage", 550),
+    ]);
+    final unused = folder.sound("unused", 660, folder: folder.library);
+    folder
+      ..stock(
+        SoundLibrary(
+          {unused.hash: unused},
+          {
+            "never": [unused.hash],
+          },
+        ),
+      )
+      ..gather(_deck);
+
+    expect(SoundBundle.read(folder.out)!.files, [
+      "talks/talk/${(heard.sound as TalkSound).sound.file}",
+    ], reason: "muted, film only, unreached and unused audio should stay out");
+    expect(
+      File(p.join(folder.out, SoundBundle.manifest)).readAsStringSync(),
+      allOf(isNot(contains(folder.root.path)), isNot(contains("unused"))),
+      reason: "the bundle should tell nothing of the folder it came from",
+    );
+  });
+
+  testWidgets("a missing file and a pointer in its place are problems", (
+    tester,
+  ) async {
+    final folder = _Folder();
+    final gone = folder.sound("gone", 220, folder: folder.talk);
+    final pointer = folder.sound("pointer", 330, folder: folder.talk);
+    folder.place([
+      for (final sound in [gone, pointer])
+        StudioClip(
+          id: sound.name,
+          key: "Talk/one",
+          track: ClipTrack.sound,
+          sound: TalkSound(sound),
+        ),
+    ]);
+    File(p.join(folder.talk, gone.file)).deleteSync();
+    File(
+      p.join(folder.talk, pointer.file),
+    ).writeAsStringSync("version https://git-lfs.github.com/spec/v1\n");
+
+    final problems = folder.gather(_deck).problems;
+
+    expect(
+      problems,
+      unorderedEquals([
+        contains("is missing"),
+        contains("does not hold its sound"),
+      ]),
+      reason: "both should be told before the app is built",
+    );
+    expect(
+      SoundBundle.read(folder.out),
+      isNull,
+      reason: "a bundle with problems should not look whole",
+    );
+  });
+
+  testWidgets("a bed that is gone before its stage ends is taken", (
+    tester,
+  ) async {
+    final folder = _Folder();
+    final fire = folder.sound("fire", 220, folder: folder.library);
+    final cheer = folder.sound("cheer", 330, folder: folder.library);
+    folder.stock(SoundLibrary({fire.hash: fire, cheer.hash: cheer}, const {}));
+
+    expect(
+      folder.gather(_fire, named: ["cheer"]).problems,
+      isEmpty,
+      reason: "both sounds are in the library",
+    );
+    expect(
+      SoundBundle.read(folder.out)!.files,
+      unorderedEquals(["library/${fire.file}", "library/${cheer.file}"]),
+      reason: "the bed and the sound the talk names should be carried",
+    );
+    expect(
+      SoundBundle.read(folder.out)!.library.sounds.keys,
+      unorderedEquals([fire.hash, cheer.hash]),
+      reason: "the player finds a bed by name in the library",
+    );
+    expect(
+      folder.gather(_deck, named: ["nobody"]).problems.single,
+      contains("nobody"),
+      reason: "a name without a sound should stop the build",
+    );
+  });
+
+  test("an app without sound has no studio", () {
+    final folder = _Folder();
+    expect(
+      bundledStudios(const {}, folder: folder.out),
+      isEmpty,
+      reason: "a run from the talks folder carries no bundle",
+    );
+  });
+}

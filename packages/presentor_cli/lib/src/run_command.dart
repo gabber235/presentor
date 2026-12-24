@@ -4,6 +4,8 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/run_tool.dart";
+import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -34,6 +36,10 @@ Future<void> runRun(List<String> arguments) async {
 /// that opens straight into one talk, to hand to someone or keep as a backup,
 /// and copies it to `build/apps/<talk>/<platform>` named after the talk.
 /// Without a talk it builds the launcher with every talk.
+///
+/// The app holds only the talks it opens and, on a desktop, the studio
+/// sound they play live ([StandaloneApp]). Audio that is missing stops the
+/// build.
 Future<void> runBuild(List<String> arguments) async {
   final folder = await TalksFolder.find();
   final (talk, rest) = _talkAndFlags(folder, arguments);
@@ -46,26 +52,30 @@ Future<void> runBuild(List<String> arguments) async {
       : rest;
   final launcher = await generate(folder);
   if (launcher == null) return;
+  final name = talk?.id ?? launcher.name;
+  final talks = talk == null ? folder.talks : [talk];
+  final standalone = StandaloneApp(folder, launcher, name: name, talks: talks);
+  if (!await runTool("flutter", ["pub", "get"], launcher.path)) return;
+  if (!await standalone.prepare(platform)) return;
 
   exitCode = await _inherit("flutter", [
     "build",
     platform,
     if (talk != null) "--dart-define=TALK=${talk.id}",
-    ...studioDefines(folder.talks, p.join(launcher.path, "build")),
+    ...studioDefines(talks, p.join(standalone.path, "build")),
     ...flags,
-  ], launcher.path);
+  ], standalone.path);
   if (exitCode != 0) return;
-  final name = talk?.id ?? launcher.name;
   final app = BuiltApp.of(
     platform: platform,
     launcher: launcher.name,
-    launcherPath: launcher.path,
+    launcherPath: standalone.path,
     root: folder.root,
     name: name,
     flags: flags,
   );
   if (app == null) {
-    stdout.writeln("Built $name for $platform in ${launcher.path}/build.");
+    stdout.writeln("Built $name for $platform in ${standalone.path}/build.");
     return;
   }
   await app.copy();
