@@ -376,6 +376,50 @@ void main() {
     },
   );
 
+  test(
+    "music another piece takes over while it fades out keeps fading",
+    () async {
+      final tone = talk.sound("tone", hertz: 440, length: 4.seconds);
+      final target = File("${talk.path}/over.mkv");
+      final video = await Process.run("ffmpeg", [
+        ...["-loglevel", "error", "-f", "lavfi", "-i", "color=s=16x16:r=1:d=4"],
+        ...["-c:v", "ffv1", target.path],
+      ]);
+      expect(video.exitCode, 0, reason: "the test needs a silent film");
+      final placed = PlacedClip(
+        StudioClip(
+          id: "tone",
+          track: ClipTrack.music,
+          key: StudioClip.fixed,
+          sound: TalkSound(tone),
+          fadeOut: 2.seconds,
+          handover: 2.seconds,
+        ),
+        tone,
+        StudioClip.fixed,
+        Duration.zero,
+        until: 3.seconds,
+      );
+      await mixFilm(
+        target,
+        [placed],
+        folders: AudioFolders(talk: talk.path, library: talk.path),
+        length: 4.seconds,
+      );
+
+      double near(Duration at) =>
+          target.loudnessNear(440, from: at - 50.ms, to: at + 50.ms);
+      final full = near(1.seconds);
+      for (final at in [2500.ms, 2900.ms, 3100.ms, 3500.ms]) {
+        expect(
+          near(at) - full,
+          closeTo(20 * log(placed.levelAt(at)) / ln10, 0.6),
+          reason: "at $at the film should be as loud as the studio plays it",
+        );
+      }
+    },
+  );
+
   testWidgets("deck film collects sound events with key time and loop round", (
     tester,
   ) async {

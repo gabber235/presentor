@@ -1029,6 +1029,67 @@ void main() {
     );
   });
 
+  testWidgets("a slowed sound keeps its speed when it is split or lifted", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio.insert(talk.voice, ClipTrack.sound, Duration.zero);
+    await tester.pumpAndSettle();
+    final whole = studio.placement!;
+    studio.setSpeed(whole, .5);
+    await tester.pumpAndSettle();
+    final slow = studio.placement!;
+    expect(slow.stretch, .5, reason: "the sound should play at half speed");
+    final id = slow.clip.id;
+    final others = {
+      for (final p in studio.timeline.clips)
+        if (p.clip.id != id) p.clip.id,
+    };
+    final middle = slow.start + (slow.end - slow.start) * .75;
+    final source = slow.sourceAt(middle);
+
+    studio
+      ..seek(middle, sound: false)
+      ..split();
+    await tester.pumpAndSettle();
+    List<PlacedClip> parts() => [
+      for (final p in studio.timeline.clips)
+        if (!others.contains(p.clip.id)) p,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    expect(
+      [for (final p in parts()) p.stretch],
+      [closeTo(.5, .01), closeTo(.5, .01)],
+      reason: "both pieces should play as fast as the whole did",
+    );
+    expect(
+      [
+        (parts().first.end - parts().last.start).inMilliseconds.abs(),
+        (parts().last.end - slow.end).inMilliseconds.abs(),
+        (parts().last.part.start - source).inMilliseconds.abs(),
+      ],
+      everyElement(lessThan(5)),
+      reason: "the pieces should meet where the sound was split",
+    );
+
+    final last = parts().last;
+    studio
+      ..selectPlacement(last)
+      ..selectRange(last.start, last.start + 100.ms)
+      ..lift();
+    await tester.pumpAndSettle();
+    final left = parts().last;
+    expect(
+      [
+        (left.start - last.start - 100.ms).inMilliseconds.abs(),
+        (left.end - last.end).inMilliseconds.abs(),
+        (left.part.start - last.sourceAt(last.start + 100.ms)).inMilliseconds
+            .abs(),
+      ],
+      everyElement(lessThan(5)),
+      reason: "what is left should play where and as fast as it did",
+    );
+  });
+
   testWidgets("a sideways preview followed by a lane change moves only once", (
     tester,
   ) async {
@@ -3593,6 +3654,15 @@ void main() {
       reason: "the next stage should never come sooner for a wait",
     );
 
+    final once = wait()!;
+    await tester.drag(find.byKey(const ValueKey("beat:$rise")), _halfSecond);
+    await tester.pumpAndSettle();
+    expect(
+      (wait()! - once - 500.ms).inMilliseconds.abs(),
+      lessThan(17),
+      reason: "a second drag should go on from where the first one left it",
+    );
+
     await tester.drag(
       find.byKey(const ValueKey("beat:$rise")),
       -_halfSecond * 4,
@@ -5382,6 +5452,25 @@ void main() {
       isNull,
       reason: "the next undo should undo the nudge the failed one kept",
     );
+  });
+
+  testWidgets("undo and redo pressed at once are both done", (tester) async {
+    final studio = await _open(tester, talk);
+    studio.select(const SelectedStage(_orbit));
+    await tester.pump();
+    final code = studio.selectedStage!.length;
+
+    studio.nudge(1);
+    unawaited(studio.undo());
+    unawaited(studio.redo());
+    await tester.pumpAndSettle();
+
+    expect(
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      code + 10.ms,
+      reason: "the redo should wait for the undo and bring the nudge back",
+    );
+    expect(studio.canRedo, isFalse, reason: "nothing should be left to redo");
   });
 
   testWidgets("a redo that cannot be written keeps its entry", (tester) async {

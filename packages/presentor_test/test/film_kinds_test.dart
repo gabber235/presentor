@@ -306,6 +306,51 @@ void main() {
     });
   }
 
+  for (final (from, to, key, hertz) in [
+    (0, 500, "Hits/hits/a", 1000),
+    (700, 1300, "Hits/hits/c", 600),
+  ]) {
+    testWidgets("a selection of only sounds from ${from}ms plays its picks", (
+      tester,
+    ) async {
+      final out = "${folder.path}/out";
+      final film = File("${folder.path}/part.mp4");
+      final request =
+          DeckRequest.parse([
+            ...["film", "hits", "--fps", "30", "--output", film.path],
+            ...["--audio", "sounds", "--range", "${from}ms..${to}ms"],
+          ]).forRun(
+            deck: "hits",
+            out: out,
+            studioFile: "${folder.path}/talk/studio.db",
+            libraryFile: library(),
+          );
+      await runDeckRequest(tester, {"hits": deck}, request);
+      final report =
+          jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
+      final audio = report["audio"] as Map?;
+      expect(audio, isNotNull, reason: "the selection holds a pick to mix");
+      final event = (audio!["events"] as List).cast<Map>().firstWhere(
+        (event) => event["key"] == key,
+        orElse: () => fail("the pick of $key plays in the selection"),
+      );
+      final start = max(0, (event["startMs"]! as num).toInt()).ms;
+      final samples = await tester.runAsync(
+        () async => _samples(film, start + 10.ms, start + 90.ms),
+      );
+      expect(
+        _level(samples!),
+        greaterThan(-50),
+        reason: "the pick should be heard in the film",
+      );
+      expect(
+        _frequency(samples),
+        closeTo(hertz, hertz * .03),
+        reason: "the tone heard should be the pick's",
+      );
+    });
+  }
+
   testWidgets("the film mixes each kind's pick with its pitch and level", (
     tester,
   ) async {

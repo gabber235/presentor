@@ -178,7 +178,11 @@ extension StudioNoting on StudioController {
     }
     final edits = [
       for (final note in written)
-        if (note != _shown.note(note.id)) _noteEdit(note),
+        ?switch (_shown.note(note.id)) {
+          null => RowEdit(StudioTable.notes, [note.id], note.toRow()),
+          final held when held != note => RowEdit.noteChange(held, note),
+          _ => null,
+        },
     ];
     if (edits.isEmpty) return;
     unawaited(_edit(StudioChange(edits)));
@@ -265,7 +269,9 @@ extension StudioNoting on StudioController {
     final length = note.length ?? Duration.zero;
     final last = timeline.length - length;
     final at = _bounded(start > last ? last : start);
-    if (!_onSound(placed)) return _noteEdit(_noteAt(note, at));
+    if (!_onSound(placed)) {
+      return RowEdit.noteChange(note, _noteAt(note, at));
+    }
     final over = timeline.clips
         .where(
           (clip) =>
@@ -275,12 +281,16 @@ extension StudioNoting on StudioController {
         )
         .firstOrNull;
     if (over != null) {
-      return _noteEdit(
+      return RowEdit.noteChange(
+        note,
         _noteAt(note, over.start).copyWith(clip: () => _rowIdOf(over)),
       );
     }
-    if (note.text == null) return _noteEdit(note);
-    return _noteEdit(_noteAt(note, at).copyWith(clip: () => null));
+    if (note.text == null) return RowEdit.noteChange(note, note);
+    return RowEdit.noteChange(
+      note,
+      _noteAt(note, at).copyWith(clip: () => null),
+    );
   }
 
   /// The edit that has [placed] cover the talk from [start] to [end], or be
@@ -294,7 +304,8 @@ extension StudioNoting on StudioController {
     final from = _bounded(start);
     final to = _bounded(end);
     final length = to - from;
-    return _noteEdit(
+    return RowEdit.noteChange(
+      placed.note,
       _noteAt(placed.note, from > to ? to : from).copyWith(
         length: () => length < least ? null : StudioController._rounded(length),
       ),
@@ -309,18 +320,16 @@ extension StudioNoting on StudioController {
     );
   }
 
-  RowEdit _noteEdit(StudioNote note) =>
-      RowEdit(StudioTable.notes, [note.id], note.toRow());
-
-  void _writeNote(StudioNote note) =>
-      unawaited(_edit(StudioChange([_noteEdit(note)])));
+  void _changeNote(StudioNote from, StudioNote to) =>
+      unawaited(_edit(StudioChange([RowEdit.noteChange(from, to)])));
 
   /// Has the note [id] say [text].
   void setNoteText(String id, String text) {
     final note = _shown.note(id);
-    final next = note?.copyWith(text: () => text);
-    if (next == null || next == note) return;
-    _writeNote(next);
+    if (note == null) return;
+    final next = note.copyWith(text: () => text);
+    if (next == note) return;
+    _changeNote(note, next);
   }
 
   /// Takes the note [id] away once it is done, keeping what plays there now,
@@ -346,7 +355,7 @@ extension StudioNoting on StudioController {
     final note = _noteOf(id)?.note;
     if (note == null) return;
     final next = _nextToCheck(id);
-    _writeNote(_sentBack(note, comment));
+    _changeNote(note, _sentBack(note, comment));
     _goOn(next);
   }
 

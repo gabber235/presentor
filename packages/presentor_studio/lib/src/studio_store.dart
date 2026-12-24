@@ -450,6 +450,24 @@ class StudioStore {
   /// what is left out of [settings], [sounds] and [clips], and why.
   List<StudioRowProblem> get broken => _state.problems;
 
+  /// What keeps a prune from knowing every sound the file needs, in words:
+  /// each merge conflict on a clip or a note, whose other side can name a
+  /// sound this one does not, and each row of them that does not read.
+  /// Empty when a prune is safe.
+  List<String> get unsettled => [
+    for (final conflict in conflicts)
+      if (_naming[conflict.table] case final what?)
+        "a merge conflict of the $what ${conflict.key.first}",
+    for (final row in broken)
+      if (_naming[row.table] case final what?)
+        "a $what row that does not read: $row",
+  ];
+
+  static final _naming = {
+    StudioTable.clips.name: "clip",
+    StudioTable.notes.name: "note",
+  };
+
   /// Why the store could not read the file at [path] the last time it
   /// tried, or null when it could, or no whole file was there.
   StudioFileException? get error => _error;

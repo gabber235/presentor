@@ -1144,13 +1144,21 @@ extension on _StudioCommand {
     final talk = await _talk(id);
     talk.upgradeStudio();
     _update(talk, (held) {
-      final written = StudioNote.ofRow({
+      final fields = parseNoteFields(words);
+      final row = StudioNote.ofRow({
         if (!whole) ..._note(held, note).toRow(),
-        ...parseNoteFields(words),
+        ...fields,
         NoteField.id.columnName: note,
-      });
+      }).toRow();
       return StudioChange([
-        RowEdit(StudioTable.notes, [note], written.toRow()),
+        if (whole)
+          RowEdit(StudioTable.notes, [note], row)
+        else
+          RowEdit.patch(
+            StudioTable.notes,
+            [note],
+            {for (final column in fields.keys) column: row[column]},
+          ),
       ]);
     }, said: (_) => ["Wrote the note $note."]);
   }
@@ -1179,6 +1187,20 @@ extension on _StudioCommand {
     final talk = await _talk(id);
     if (!StudioStore.exists(talk.studioFile)) {
       stdout.writeln("$id has no studio file, so no sound to prune.");
+      return;
+    }
+    final unsettled = talk.readStudio((store) => store.unsettled);
+    if (unsettled.isNotEmpty) {
+      stderr
+        ..writeln(
+          "A prune cannot know every sound $id needs, so it removed none:",
+        )
+        ..writeln([for (final line in unsettled) "  $line"].join("\n"))
+        ..writeln(
+          "Resolve each conflict (presentor studio check $id names how) or "
+          "remove the rows that do not read, then prune again.",
+        );
+      exitCode = 64;
       return;
     }
     final store = _writable(talk);

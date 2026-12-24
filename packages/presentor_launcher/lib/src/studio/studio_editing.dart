@@ -532,7 +532,7 @@ extension StudioEditing on StudioController {
   /// Whether a cut leaves audio on both sides of the playhead.
   bool get canSplit {
     final p = placement;
-    if (p == null || p.kind != null || recording) return false;
+    if (p == null || p.kind != null || p.loops || recording) return false;
     final delta = StudioController._rounded(playhead - p.start);
     return delta >= 1.ms && delta < p.end - p.start;
   }
@@ -551,6 +551,7 @@ extension StudioEditing on StudioController {
     final r = range;
     return p != null &&
         p.kind == null &&
+        !p.loops &&
         r != null &&
         waveform == null &&
         !recording &&
@@ -573,8 +574,15 @@ extension StudioEditing on StudioController {
       removePlacement();
     } else if (from <= Duration.zero || to >= visible) {
       final trim = from <= Duration.zero
-          ? sourceEdit(p, to, ClipField.cutIn)
-          : sourceEdit(p, from - p.played, ClipField.cutOut);
+          ? RowEdit.clipFields(_partAfter(p, to), {
+              ClipField.cutIn,
+              ClipField.offset,
+              if (_ownLength(p)) ClipField.length,
+            })
+          : RowEdit.clipFields(_partBefore(p, from), {
+              ClipField.cutOut,
+              if (_ownLength(p)) ClipField.length,
+            });
       unawaited(
         _edit(
           StudioChange([..._keepTiming(p.clip), ..._withFollowers(trim).edits]),
@@ -585,22 +593,40 @@ extension StudioEditing on StudioController {
     }
   }
 
+  /// Whether [p] is stretched to a length of its own, which each part of it
+  /// takes its share of to keep its speed.
+  static bool _ownLength(PlacedClip p) =>
+      p.fit == ClipFit.stretch && p.clip.length != null;
+
+  /// The clip of [p] with only what it plays up to [end] after its start.
+  static StudioClip _partBefore(PlacedClip p, Duration end) => p.clip.copyWith(
+    cutOut: () => StudioController._rounded(p.sourceAt(p.start + end)),
+    length: _ownLength(p) ? () => end : null,
+  );
+
+  /// The clip of [p] with only what it plays from [start] after its start,
+  /// where it plays that now.
+  static StudioClip _partAfter(PlacedClip p, Duration start) => p.clip.copyWith(
+    offset: p.clip.offset + start,
+    cutIn: () => StudioController._rounded(p.sourceAt(p.start + start)),
+    length: _ownLength(p) ? () => p.clip.length! - start : null,
+  );
+
   void _divide(PlacedClip p, Duration leftEnd, Duration rightStart) {
     final clip = p.clip;
-    final right = clip.copyWith(
+    final right = _partAfter(p, rightStart).copyWith(
       id: _newId(),
       track: clip.track == ClipTrack.voice ? ClipTrack.narration : clip.track,
-      offset: clip.offset + rightStart,
-      cutIn: () => p.from + rightStart,
       fadeIn: Duration.zero,
     );
-    final left = clip.copyWith(
-      cutOut: () => p.from + leftEnd,
-      fadeOut: Duration.zero,
-    );
+    final left = _partBefore(p, leftEnd).copyWith(fadeOut: Duration.zero);
     final edits = [
       ..._keepTiming(clip),
-      RowEdit.clipFields(left, {ClipField.cutOut, ClipField.fadeOut}),
+      RowEdit.clipFields(left, {
+        ClipField.cutOut,
+        ClipField.fadeOut,
+        if (_ownLength(p)) ClipField.length,
+      }),
       RowEdit.clip(right.id, right),
       for (final child in layer.clips)
         if (child.parentId == clip.id && child.offset >= rightStart)

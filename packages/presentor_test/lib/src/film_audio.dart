@@ -299,6 +299,9 @@ Future<String?> _renderMix(
 
 /// The filters that fade [mix], each straight from one share of its volume
 /// to the next as the studio fades it: ffmpeg's `tri` curve, its own.
+///
+/// The filters multiply, so one that fades out goes from all of what the
+/// ones before it left to the share of that its fade ends at.
 String _fadesOf(ClipMix mix) {
   final filters = StringBuffer();
   final rises =
@@ -307,7 +310,8 @@ String _fadesOf(ClipMix mix) {
   for (final fade in mix.fades) {
     final time = "st=${_seconds(fade.after)}:d=${_seconds(fade.length)}";
     if (fade.to <= fade.from) {
-      filters.write("afade=t=out:$time,");
+      final left = fade.to > 0 ? ":silence=${fade.to / fade.from}" : "";
+      filters.write("afade=t=out:$time$left,");
       continue;
     }
     final silence = fade.from > 0 ? ":silence=${fade.from}" : "";

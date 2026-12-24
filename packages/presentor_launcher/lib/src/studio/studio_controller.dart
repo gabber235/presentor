@@ -1118,7 +1118,6 @@ class StudioController extends ChangeNotifier {
   /// they are expected to come out ([Playthrough.expectedSteps]), while the
   /// talk is played again in slices of the frames that follow.
   void _build() {
-    _targets = null;
     final overrides = deck.withStudio(_layer).playedOverrides;
     if ((_ahead ?? _play).overrides != overrides) {
       final dragged = _preview != null;
@@ -1134,11 +1133,14 @@ class StudioController extends ChangeNotifier {
     _draw();
   }
 
-  void _draw() => _timeline = StudioTimeline.of(
-    _ahead ?? _play,
-    studio: _layer,
-    includeMuted: true,
-  );
+  void _draw() {
+    _targets = null;
+    _timeline = StudioTimeline.of(
+      _ahead ?? _play,
+      studio: _layer,
+      includeMuted: true,
+    );
+  }
 
   static bool _playSlice(Playthrough play) {
     final spent = Stopwatch()..start();
@@ -1688,26 +1690,26 @@ class StudioController extends ChangeNotifier {
   ///
   /// It waits for the edits sent before it to be written first, so the
   /// last edit is the last one made, also one still being written, such
-  /// as a nudge whose key is still held.
-  Future<void> undo() async {
+  /// as a nudge whose key is still held. Nothing is undone while a voice is
+  /// recorded.
+  Future<void> undo() => _stepBack(_undo, _Kind.undo);
+
+  Future<void> _stepBack(List<StudioChange> from, _Kind kind) async {
     await _sent();
-    if (_undo.isEmpty) return;
-    await _send(_undo.removeLast(), _Kind.undo);
+    if (from.isEmpty || _recording) return;
+    await _send(from.removeLast(), kind);
   }
 
   /// Does the last undone edit again where the file still holds what the
   /// undo wrote. A redo that cannot be written keeps its place. Like
   /// [undo], it waits for what was sent before it.
-  Future<void> redo() async {
-    await _sent();
-    if (_redo.isEmpty) return;
-    await _send(_redo.removeLast(), _Kind.redo);
-  }
+  Future<void> redo() => _stepBack(_redo, _Kind.redo);
 
-  /// Completes once every edit sent so far was written or failed.
+  /// Completes once no edit is being written, also none sent while it
+  /// waited, so a redo pressed right after an undo finds what that undid.
   Future<void> _sent() async {
-    for (final sent in [..._pending]) {
-      await sent.done.future;
+    while (_pending.isNotEmpty) {
+      await _pending.last.done.future;
     }
   }
 
@@ -1721,9 +1723,12 @@ class StudioController extends ChangeNotifier {
 
   /// Starts recording a voice take for the stage of [key]; false when the
   /// microphone may not be used or does not start, which [error] says, and
-  /// while a recording starts or runs. Stops playing first.
+  /// while a recording starts, runs or is still being kept. Stops playing
+  /// first.
   Future<bool> startRecording(String key) {
-    if (_recording || _starting != null || _closed) return Future.value(false);
+    if (_recording || _starting != null || _keeping || _closed) {
+      return Future.value(false);
+    }
     if (_playing) togglePlay();
     stopPreview();
     return _starting = _startRecording(
@@ -1769,9 +1774,16 @@ class StudioController extends ChangeNotifier {
   /// be written. A take that could not be written stays where it was
   /// recorded, in the talk's `build/studio_takes`, and [error] says where
   /// and how to add it.
-  Future<StudioClip?> stopRecording() async {
-    if (!_recording) return null;
+  Future<StudioClip?> stopRecording() {
+    if (!_recording) return Future.value();
     _recording = false;
+    _keeping = true;
+    return _keepTake().whenComplete(() => _keeping = false);
+  }
+
+  bool _keeping = false;
+
+  Future<StudioClip?> _keepTake() async {
     final key = _take!;
     final take = _takePath!;
     _take = null;
