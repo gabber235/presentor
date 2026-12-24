@@ -45,6 +45,7 @@ Future<void> showSoundChooser(
     barrierColor: const Color(0x33000000),
     builder: (_) => SoundChooser(studio: studio, soundKey: key, kind: kind),
   );
+  if (studio.closed) return;
   studio
     ..stopPreview()
     ..choosing = null
@@ -102,6 +103,7 @@ class SoundChooser extends StatefulWidget {
     required this.studio,
     required this.soundKey,
     required this.kind,
+    this.freesound = platformFreesound,
     super.key,
   });
 
@@ -113,6 +115,9 @@ class SoundChooser extends StatefulWidget {
 
   /// The kind the code asks for there.
   final SoundKind kind;
+
+  /// Where it searches Freesound, or null where it does not.
+  final FreesoundTransport? freesound;
 
   @override
   State<SoundChooser> createState() => _SoundChooserState();
@@ -127,7 +132,10 @@ class _SoundChooserState extends State<SoundChooser> {
   final _focus = FocusNode(debugLabel: "sound chooser search");
   final _scroll = ScrollController();
   final _chosenRow = GlobalKey(debugLabel: "sound chooser chosen");
-  late final StudioFreesound? _finder = StudioFreesound.of(_studio);
+  late final StudioFreesound? _finder = StudioFreesound.of(
+    _studio,
+    transport: widget.freesound,
+  );
   late final _Choice _now = _current();
   late _Choice _chosen = _now;
   late final StudioSound? _automatic = _studio.placedAs(_key, null)?.sound;
@@ -257,6 +265,7 @@ class _SoundChooserState extends State<SoundChooser> {
     if (_busy) return;
     final chosen = _chosen;
     setState(() => _busy = true);
+    var used = true;
     switch (chosen) {
       case _Automatic():
         _studio
@@ -265,16 +274,16 @@ class _SoundChooserState extends State<SoundChooser> {
       case _Silence():
         _studio.mutePick(_key, muted: true);
       case _Sound(:final sound):
-        await _studio.useSound(_key, sound, everywhere: _shares);
+        used = await _studio.useSound(_key, sound, everywhere: _shares);
       case _Hit(:final hit):
         final sound = await _finder?.add(hit);
-        if (sound == null) {
-          if (mounted) setState(() => _busy = false);
-          return;
-        }
-        await _studio.useSound(_key, sound, everywhere: _shares);
+        used =
+            sound != null &&
+            await _studio.useSound(_key, sound, everywhere: _shares);
     }
-    if (mounted) Navigator.of(context).pop(edits);
+    if (!mounted) return;
+    if (!used) return setState(() => _busy = false);
+    Navigator.of(context).pop(edits);
   }
 
   Future<void> _import() async {

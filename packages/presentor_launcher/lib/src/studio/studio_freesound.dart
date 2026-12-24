@@ -297,6 +297,10 @@ class Freesound {
     }
   }
 
+  /// What is asked for [words]: a hundred letters of them at most.
+  static String asked(String words) =>
+      words.length > 100 ? words.substring(0, 100) : words;
+
   /// The CC0 sounds that match [query] and are no longer than [length], best
   /// first ([FreesoundHit.score]). A sound many rated poorly is left out, and
   /// of a pack only the sound that matches best is in.
@@ -308,12 +312,8 @@ class Freesound {
     String? savedKey,
     FreesoundLength length = FreesoundLength.any,
   }) async {
-    final words = query.trim();
     final hits = await _ask(
-      {
-        "query": words.length > 100 ? words.substring(0, 100) : words,
-        "group_by_pack": "1",
-      },
+      {"query": asked(query.trim()), "group_by_pack": "1"},
       savedKey: savedKey,
       length: length,
     );
@@ -386,24 +386,34 @@ class Freesound {
   /// How thick the line is that Freesound draws through silence.
   static const _line = 2;
 
+  /// The most pixels of a picture that is read. Freesound's own are 900 by
+  /// 201; a small file can say it is far larger.
+  static const _mostDrawn = 2000 * 1000;
+
   /// The heights of what is drawn on the see through ground of [picture], a
   /// column at a time, against the highest. The [_line] drawn through silence
   /// counts for nothing.
   static Future<List<double>?> _drawn(Uint8List picture) async {
-    final codec = await ui.instantiateImageCodec(picture);
-    final image = (await codec.getNextFrame()).image;
-    codec.dispose();
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(picture),
+      getTargetSize: (width, height) => width * height > _mostDrawn
+          ? throw const FormatException("The picture is too large")
+          : const ui.TargetImageSize(),
+    );
+    final ui.Image image;
+    try {
+      image = (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
     final (width, height) = (image.width, image.height);
     final pixels = await image.toByteData();
     image.dispose();
     if (pixels == null) return null;
-    final columns = [
-      for (var x = 0; x < width; x++)
-        [
-          for (var y = 0; y < height; y++)
-            if (pixels.getUint8((y * width + x) * 4 + 3) > 127) y,
-        ].length,
-    ];
+    final columns = List.filled(width, 0);
+    for (var at = 0; at < width * height; at++) {
+      if (pixels.getUint8(at * 4 + 3) > 127) columns[at % width]++;
+    }
     final top = columns.fold(0, max);
     if (top <= _line || columns.every((column) => column == height)) {
       return null;
@@ -554,6 +564,7 @@ class FreesoundFinder extends ChangeNotifier {
   /// Counts what the presenter asked last; a step of an older turn stops.
   int _turn = 0;
   FreesoundPreview? _preview;
+  FreesoundPart? _part;
   ({int id, String path})? _temp;
   Future<StudioSound>? _measured;
   int? _listening;
@@ -657,6 +668,7 @@ class FreesoundFinder extends ChangeNotifier {
     final store = _store;
     if (store == null) return;
     _readingKey = true;
+    _keyProblem = null;
     try {
       final key = (await store.readKey())?.trim() ?? "";
       _saved = key.isEmpty ? null : key;
@@ -811,7 +823,8 @@ class FreesoundFinder extends ChangeNotifier {
       return thought.ideas;
     }
     final typed = words.toLowerCase();
-    final named = await _ideasOf?.call(words) ?? const <String>[];
+    final named =
+        await _ideasOf?.call(Freesound.asked(words)) ?? const <String>[];
     final parts = typed.split(RegExp(r"\s+"));
     final ideas = [
       for (final idea
@@ -923,7 +936,7 @@ class FreesoundFinder extends ChangeNotifier {
   void listen(FreesoundHit hit, {Duration? from}) {
     final player = this.player;
     if (player == null || busy) return;
-    final turn = ++_turn;
+    final turn = _nextTurn();
     _letGoOfOther(hit);
     final stops = from == null && _listening == hit.id;
     final last = hit.length - _leastHeard;
@@ -950,11 +963,10 @@ class FreesoundFinder extends ChangeNotifier {
             final preview = _previewOf(hit);
             unawaited(_readPeaksLater(player, preview, turn));
             _sounding = true;
-            talk = await player.stream(
-              preview.from(start.inMicroseconds / hit.length.inMicroseconds),
-              length,
-              hit.expected,
+            final part = _part = preview.from(
+              start.inMicroseconds / hit.length.inMicroseconds,
             );
+            talk = await player.stream(part.bytes, length, hit.expected);
           } else {
             final path = await _downloaded(hit);
             final sound = await _soundOf(hit, path)
@@ -1027,7 +1039,7 @@ class FreesoundFinder extends ChangeNotifier {
 
   /// Stops the result that is heard.
   Future<void> silence() {
-    _turn++;
+    _nextTurn();
     if (_listening != null) _changed(() => _listening = _heard = null);
     return _step(_stop);
   }
@@ -1036,7 +1048,7 @@ class FreesoundFinder extends ChangeNotifier {
   /// which plays something else by now.
   void playedOver() {
     if (_listening == null) return;
-    _turn++;
+    _nextTurn();
     _end?.cancel();
     _sounding = false;
     _changed(() => _listening = _heard = null);
@@ -1072,6 +1084,16 @@ class FreesoundFinder extends ChangeNotifier {
     return added;
   }
 
+  /// Starts another turn. What an older one still waits to hear ends here,
+  /// as the steps after it would wait for it too.
+  int _nextTurn() {
+    _part?.end(
+      _heard == null ? const FreesoundFailure("The preview was stopped") : null,
+    );
+    _part = null;
+    return ++_turn;
+  }
+
   Future<void> _step(Future<void> Function() work) =>
       _steps = _steps.then((_) => work()).onError<Object>((_, _) {});
 
@@ -1090,8 +1112,14 @@ class FreesoundFinder extends ChangeNotifier {
   }
 
   /// The download of [hit] at [path], measured once for hearing and adding.
-  Future<StudioSound> _soundOf(FreesoundHit hit, String path) =>
-      _measured ??= freesound.measure(hit, path);
+  Future<StudioSound> _soundOf(FreesoundHit hit, String path) async {
+    try {
+      return await (_measured ??= freesound.measure(hit, path));
+    } on FreesoundFailure {
+      _measured = null;
+      rethrow;
+    }
+  }
 
   Future<String> _downloaded(FreesoundHit hit) async {
     if (_temp case (:final id, :final path) when id == hit.id) return path;
@@ -1120,7 +1148,7 @@ class FreesoundFinder extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _pause?.cancel();
-    _turn++;
+    _nextTurn();
     _end?.cancel();
     _letGoOfOther(null);
     unawaited(

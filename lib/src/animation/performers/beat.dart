@@ -73,8 +73,8 @@ extension BeatExtension on AnimationRef {
 /// by the cue it plays at ([SoundHit.keyIn]): the studio and a film play
 /// it as a pick of the kind's group in the folder's sound library
 /// ([placeClips]), and a row of the pick track on that key overrides it as
-/// any setting; presenting live stays silent. A moved mark moves its
-/// sounds along.
+/// any setting; presenting live plays it once the presenter turns the
+/// sound on. A moved mark moves its sounds along.
 ///
 /// A beat works anywhere a [Choreographer] does, such as in a sequence or
 /// a simulation:

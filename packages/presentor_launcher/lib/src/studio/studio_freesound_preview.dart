@@ -92,13 +92,17 @@ class FreesoundPreview {
     unawaited(_source?.cancel());
   }
 
-  /// Its bytes from [part] of it on, from 0 to 1, as they come in. A part
-  /// that is not in yet is fetched by itself, so it is heard as soon as the
-  /// start is.
-  Stream<Uint8List> from(double part) async* {
+  /// What there is to hear from [part] of it on, from 0 to 1, as it comes in.
+  /// A part that is not in yet is fetched by itself, so it is heard as soon
+  /// as the start is.
+  FreesoundPart from(double part) =>
+      FreesoundPart._((ended) => _from(part, ended));
+
+  Stream<Uint8List> _from(double part, bool Function() ended) async* {
     while (_arrived == 0 && !_whole.isCompleted) {
       await _news.future;
     }
+    if (ended()) return;
     final start = ((_size ?? 0) * part).floor();
     if (start > _arrived) {
       final (size: _, :bytes) = await transport.open(
@@ -106,6 +110,10 @@ class FreesoundPreview {
         from: start,
         maxBytes: Freesound.previewBytes,
       );
+      if (ended()) {
+        unawaited(bytes.listen(null).cancel());
+        return;
+      }
       yield* bytes;
       return;
     }
@@ -120,5 +128,40 @@ class FreesoundPreview {
       skip = skip < chunk.length ? 0 : skip - chunk.length;
     }
     if (_failure case final failure?) throw failure;
+  }
+}
+
+/// A part of a [FreesoundPreview] that is heard while it comes in, which can
+/// [end] while its next byte is still waited for.
+class FreesoundPart {
+  FreesoundPart._(Stream<Uint8List> Function(bool Function() ended) source) {
+    _out.onListen = () {
+      if (_out.isClosed) return;
+      _in = source(() => _out.isClosed).listen(
+        _out.add,
+        onError: _out.addError,
+        onDone: _out.close,
+        cancelOnError: true,
+      );
+    };
+    _out
+      ..onPause = (() => _in?.pause())
+      ..onResume = (() => _in?.resume())
+      ..onCancel = end;
+  }
+
+  final _out = StreamController<Uint8List>();
+  StreamSubscription<Uint8List>? _in;
+
+  /// The bytes, to listen to once.
+  Stream<Uint8List> get bytes => _out.stream;
+
+  /// Ends [bytes] now, with [error] when it is given, and fetches no more of
+  /// this part.
+  void end([Object? error]) {
+    if (_out.isClosed) return;
+    unawaited(_in?.cancel());
+    if (error != null) _out.addError(error);
+    unawaited(_out.close());
   }
 }

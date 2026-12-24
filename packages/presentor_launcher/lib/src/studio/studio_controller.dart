@@ -212,6 +212,10 @@ class StudioController extends ChangeNotifier {
   final _pending = Queue<_Pending>();
   Future<bool>? _starting;
   bool _closed = false;
+
+  /// Whether the studio is closed or closing, after which nothing may be
+  /// asked of it.
+  bool get closed => _closed;
   bool _disposed = false;
   final _unplayable = <String>{};
 
@@ -1895,7 +1899,9 @@ class StudioController extends ChangeNotifier {
   /// Has the pick at [key] play [sound], also one the folder's library does
   /// not hold yet, which it then does. With [everywhere] the kind of the
   /// pick picks from it too from then on, in every talk of the folder.
-  Future<void> useSound(
+  ///
+  /// False, with [error], when the library could not take it.
+  Future<bool> useSound(
     String key,
     StudioSound sound, {
     bool everywhere = false,
@@ -1907,9 +1913,10 @@ class StudioController extends ChangeNotifier {
           ? session.file.folders.library
           : session.file.folders.talk;
       final added = await _share(sound, "$folder/${sound.file}", group: kind);
-      if (!added) return;
+      if (!added) return false;
     }
     pin(key, sound);
+    return true;
   }
 
   /// Reads the audio file at [path] into the folder's library and gives its

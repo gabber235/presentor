@@ -16,6 +16,8 @@ public class PresentorLauncherPlugin: NSObject, FlutterPlugin {
     words each. Answer with only the names, separated by commas.
     """
 
+  private var thinking: Task<Void, Never>?
+
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
       name: "presentor_launcher/sound_ideas", binaryMessenger: registrar.messenger)
@@ -28,7 +30,8 @@ public class PresentorLauncherPlugin: NSObject, FlutterPlugin {
     #if canImport(FoundationModels)
       if #available(macOS 26.0, *) {
         guard SystemLanguageModel.default.isAvailable else { return result(nil) }
-        Task { @MainActor in
+        thinking?.cancel()
+        thinking = Task { @MainActor in
           let session = LanguageModelSession(instructions: Self.instructions)
           let answer = try? await session.respond(
             to: words, options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 60))

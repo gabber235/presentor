@@ -3027,6 +3027,42 @@ void main() {
     );
   });
 
+  testWidgets("a sound that cannot be used keeps the chooser open", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final kinds = _Talk(library: true);
+    addTearDown(kinds.delete);
+    final studio = await _open(tester, kinds, deck: _kindDeck);
+    studio.selectPlacement(
+      studio.timeline.clips.singleWhere((placed) => placed.kind != null),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("inspector_choose")));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey("choose:search")), "tick");
+    await tester.pump(100.ms);
+    final lost = File("${kinds.folder}/${kinds.tick.file}");
+    if (lost.existsSync()) lost.deleteSync();
+    await tester.tap(find.byKey(ValueKey("choose:${kinds.tick.hash}")));
+    await tester.pump(100.ms);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(16.ms);
+    }
+    expect(
+      (
+        find.byKey(const ValueKey("sound_chooser")).evaluate().length,
+        studio.error != null,
+        studio.timeline.clips.singleWhere((p) => p.kind != null).sound.hash ==
+            kinds.tick.hash,
+      ),
+      (1, true, false),
+      reason: "the chooser should stay to say what went wrong",
+    );
+  });
+
   testWidgets("music loops, stops at a beat and fades over", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
