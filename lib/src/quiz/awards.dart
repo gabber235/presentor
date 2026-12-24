@@ -7,7 +7,12 @@ import "package:presentor/src/core/slide.dart";
 /// A plain [Question] is known by the id of its slide.
 class QuizQuestion extends Question {
   /// Creates the question [id], worth [points].
-  const QuizQuestion(this.id, {super.points, this.formerIds = const {}});
+  const QuizQuestion(
+    this.id, {
+    super.points,
+    super.accepting,
+    this.formerIds = const {},
+  });
 
   /// What awards remember the question by. It never shows on screen.
   final String id;

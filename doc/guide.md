@@ -1501,7 +1501,10 @@ While such a slide is shown, digit 1 marks the first player as having
 answered it right, 2 the second, and so on; pressing the digit again
 unmarks them. 0 and digits past the last player do nothing, and typing a
 slide number to jump there is off on these slides (it stays on every
-other slide). Scores keep the points awarded at the time of each answer.
+other slide). To open scoring only after a reveal, use
+`Question(accepting: (read) => read(revealed))` with a boolean signal.
+While it is false the player buttons stay hidden and digits do nothing.
+Scores keep the points awarded at the time of each answer.
 Use stable player and question IDs when labels or slide order can change.
 Each award starts its own celebration. The player's portraits appear
 in turn on a card with their name and the points, in the slide theme.
@@ -1526,8 +1529,8 @@ in the middle of the show keeps them: `scores/<deck title>.json` in
 Presentor's settings folder (on macOS `~/Library/Application
 Support/Presentor`), in debug and release builds. Shift + Backspace clears
 every score, after asking: the dock asks to press it again, and only a
-second press within three seconds clears them. A `Presentation` takes its
-own `scoreMemory`, such as `ScoreMemory.file(path)` or `ScoreMemory.none`.
+second press within three seconds clears them. Both `Deck` and `Presentation` take a
+custom `scoreMemory`, such as `ScoreMemory.file(path)` or `ScoreMemory.none`.
 
 ### Video
 

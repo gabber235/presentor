@@ -32,6 +32,11 @@ final deck = Deck(
   slides that ask the same question, such as a photo and its answer. A
   shared question counts once.
 
+To wait for an answer reveal, give `Question` or `QuizQuestion` a condition
+such as `accepting: (read) => read(revealed)`. Until it holds, the player
+buttons stay hidden, digits stay reserved and `toggleAnswer` ignores marks
+and corrections. Scripts can still award and correct directly.
+
 ## Awards
 
 An accepted answer is an `Award`: its own id, the answer, and the points it
@@ -103,9 +108,10 @@ card with `celebration: (_, _, _) => const SizedBox.shrink()`.
 
 ## The scores file
 
-Every change is written at once to `scores/<deck title>.json` in Presentor's
-settings folder. `ScoreMemory.file(path)` picks another file and
-`ScoreMemory.none` keeps nothing.
+By default every change is written at once to `scores/<deck title>.json` in Presentor's
+settings folder. Pass `scoreMemory` to `Deck` or `Presentation` to choose
+where scores go. `ScoreMemory.file(path)` picks another file and
+`ScoreMemory.none` keeps nothing between shows.
 
 - **Older files** hold names per slide, without points. When a deck opens
   one, each mark becomes an award for what its question is worth at that

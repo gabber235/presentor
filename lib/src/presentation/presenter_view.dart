@@ -448,15 +448,18 @@ class _SecretsPill extends StatelessWidget {
 /// Who is marked as right on a slide that takes answers: every player with
 /// their digit key, lit when marked. A click marks or unmarks them, as
 /// their digit does. Nothing on a slide that asks nothing.
-class _Answers extends StatelessWidget {
+class _Answers extends ConsumerWidget {
   const _Answers({required this.slideId});
 
   final String slideId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scores = Scores.of(context);
-    if (scores.questionOf(slideId) == null) return const SizedBox.shrink();
+    final question = scores.questionOf(slideId);
+    if (question == null || question.accepting?.call(ref.watch) == false) {
+      return const SizedBox.shrink();
+    }
     final marked = scores.markedOn(slideId);
     return Padding(
       padding: const EdgeInsets.only(right: 20),

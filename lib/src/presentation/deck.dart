@@ -30,6 +30,7 @@ class Deck {
     this.overrides = Overrides.none,
     this.studio,
     this.players = const [],
+    this.scoreMemory,
     this.celebration,
     this.secrets = false,
     this.presenter = PresenterInterface.standard,
@@ -102,9 +103,12 @@ class Deck {
   /// While a slide with a question is shown, pressing a player's digit
   /// marks them as having answered it right, and pressing it again unmarks
   /// them. Slides read the [Scores] that follow, such as with a
-  /// [Scoreboard]. The marks are remembered in a [ScoreMemory.userFile]
-  /// named after [title], so they survive a restart of the app.
+  /// [Scoreboard]. See [Question.accepting] to limit when players can score.
   final List<Player> players;
+
+  /// Where to keep the scores. Defaults to a [ScoreMemory.userFile] named
+  /// after [title], so scores survive a restart of the app.
+  final ScoreMemory? scoreMemory;
 
   /// Builds what shows over the slide when a player is marked, or `null`
   /// for Presentor's [PlayerCelebration].
@@ -194,6 +198,7 @@ class Deck {
     overrides: overrides,
     studio: studio,
     players: players,
+    scoreMemory: scoreMemory,
     celebration: celebration,
     secrets: secrets,
     presenter: presenter,
@@ -247,7 +252,7 @@ class Deck {
       autoplay: autoplay,
       overrides: presentedOverrides,
       players: players,
-      scoreMemory: ScoreMemory.userFile(title),
+      scoreMemory: scoreMemory ?? ScoreMemory.userFile(title),
       celebration: celebration,
       secrets: secrets,
     );

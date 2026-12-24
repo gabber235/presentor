@@ -1,4 +1,5 @@
 import "package:flutter/widgets.dart";
+import "package:presentor/script.dart";
 import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/world/turn.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -105,11 +106,16 @@ abstract class Slide {
 @immutable
 class Question {
   /// Creates a question worth [points], one by default.
-  const Question({this.points = 1})
+  const Question({this.points = 1, this.accepting})
     : assert(points > 0, "a question must be worth at least one point");
 
   /// What a right answer adds to a player's total.
   final int points;
+
+  /// When the presenter can mark or correct an answer. While this returns
+  /// false the buttons are hidden and digit keys do nothing. By default
+  /// the presenter can mark throughout the slide.
+  final ScriptCondition? accepting;
 }
 
 /// A slide that draws, turns and plays as [_slide] does, for slides made

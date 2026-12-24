@@ -430,13 +430,55 @@ void main() {
     });
   });
 
+  testWidgets("closed questions consume digits without changing the score", (
+    tester,
+  ) async {
+    final open = Signal.constant(false);
+    final slide = _Page(
+      "q1",
+      question: Question(accepting: (read) => read(open)),
+    );
+    final show = await tester.present(slides: [slide, _deck.last]);
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    expect(
+      tester.scores.awards,
+      isEmpty,
+      reason: "a closed question must ignore an early mark",
+    );
+    expect(
+      _slideNumber,
+      findsNothing,
+      reason: "an early mark must not start a jump",
+    );
+    show.signals.set(open, true);
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    expect(
+      tester.scores.isMarked("q1", _red),
+      isTrue,
+      reason: "an open question should take a mark",
+    );
+    show.signals.set(open, false);
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    expect(
+      tester.scores.isMarked("q1", _red),
+      isTrue,
+      reason: "a closed question must ignore a correction too",
+    );
+    await tester.settle();
+  });
+
   testWidgets("the presenter view shows who is marked on the slide and "
       "marks a player on a click", (tester) async {
     tester.view
       ..physicalSize = const Size(1440, 900)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final presentor = Presentor(signals: Signals(), slides: _deck)
+    final open = Signal.constant(false);
+    final slides = [
+      _deck.first,
+      _Page("q1", question: Question(accepting: (read) => read(open))),
+    ];
+    final presentor = Presentor(signals: Signals(), slides: slides)
       ..jumpTo(const PresentationPosition(1));
     addTearDown(presentor.dispose);
     final toggled = <Player>[];
@@ -445,7 +487,7 @@ void main() {
         home: ScoresScope(
           scores: Scores.forDeck(
             players: _players,
-            slides: _deck,
+            slides: slides,
           ).toggled("q1", _blue),
           child: Actions(
             actions: {
@@ -465,6 +507,13 @@ void main() {
         ),
       ),
     );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey(("answer", "red"))),
+      findsNothing,
+      reason: "players should be hidden until the question opens",
+    );
+    presentor.signals.set(open, true);
     await tester.pump();
 
     expect(

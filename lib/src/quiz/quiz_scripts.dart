@@ -56,8 +56,12 @@ Script toggleAnswer(
   Player player, {
   Script landing = nothing,
 }) => act((tx) {
-  final answer = _scoresIn(tx).answerOn(slideId, player);
-  return switch (_scoresIn(tx).awardFor(answer)) {
+  final scores = _scoresIn(tx);
+  if (scores.questionOf(slideId)?.accepting?.call(tx.read) == false) {
+    return nothing;
+  }
+  final answer = scores.answerOn(slideId, player);
+  return switch (scores.awardFor(answer)) {
     final award? => _correct(tx, award.id),
     null => _award(tx, answer, landing),
   };
