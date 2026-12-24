@@ -13,6 +13,7 @@
 /// ([SoundKind]) play picks of the folder's sound library ([SoundLibrary]).
 library;
 
+export "src/bed_mix.dart";
 export "src/clip_mix.dart";
 export "src/durations.dart";
 export "src/film_progress.dart";

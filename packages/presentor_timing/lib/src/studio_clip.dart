@@ -1511,6 +1511,25 @@ class PlacedClip {
   /// own [StudioClip.until].
   PlacedClip handedOver(Duration until) => _with(clip, until, level);
 
+  /// This placement started over at [start], playing from the start of its
+  /// sound until what ended it before does.
+  PlacedClip startedOverAt(Duration start) {
+    final by = start - this.start;
+    return PlacedClip(
+      clip,
+      sound,
+      key,
+      at + by,
+      rootAt: rootAt,
+      until: until,
+      kind: kind,
+      level: level,
+      cents: cents,
+      beatEnd: beatEnd == null ? null : beatEnd! + by,
+      playEnd: playEnd,
+    );
+  }
+
   /// This placement playing [level] decibels over its clip's gain.
   PlacedClip atLevel(double level) => _with(clip, until, level);
 

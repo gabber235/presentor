@@ -11,16 +11,18 @@ import "package:presentor_timing/src/studio_clip.dart";
 /// ([ClipMixing.mixFrom]).
 @immutable
 class ClipMix {
-  const ClipMix._({
-    required this.placed,
+  /// How [placed] sounds in a mix that works out its levels itself, such as
+  /// that of the beds of a talk: from [startsAt] of its volume on, by [fades].
+  const ClipMix.levelled(
+    this.placed, {
     required this.delay,
     required this.seek,
     required this.plays,
+    required this.startsAt,
     required this.fades,
-    required this.cutBefore,
-    required this.cutAfter,
-    required Duration into,
-  }) : _into = into;
+    this.cutBefore = Duration.zero,
+    this.cutAfter = Duration.zero,
+  });
 
   /// How long a scrub sounds ([ClipMixing.scrubAt]).
   static final scrubLength = 120.ms;
@@ -45,10 +47,7 @@ class ClipMix {
 
   /// The share of its volume it starts at in the mix: less than 1 inside a
   /// fade.
-  double get startsAt => placed.levelAt(_into);
-
-  /// How long after its clip started it starts.
-  final Duration _into;
+  final double startsAt;
 
   /// How much of it lies before the mix starts and is not heard.
   final Duration cutBefore;
@@ -62,13 +61,32 @@ class ClipMix {
     if (late.isNegative || late >= plays) {
       throw RangeError.range(late.inMicroseconds, 0, plays.inMicroseconds - 1);
     }
-    return ClipMixing._partOf(
+    return ClipMix.levelled(
       placed,
-      starts: placed.start + _into + late,
-      ends: placed.start + _into + plays,
-      from: placed.start + _into + late,
+      delay: Duration.zero,
+      seek: seek + late,
+      plays: plays - late,
+      startsAt: levelAt(late),
+      fades: [
+        for (final fade in fades)
+          if (fade.resumedAt(late) case final left?
+              when left.after < plays - late)
+            left,
+      ],
+      cutBefore: cutBefore + late,
       cutAfter: cutAfter,
     );
+  }
+
+  /// The share of its volume it plays at [into] after it starts in the mix.
+  double levelAt(Duration into) {
+    var level = startsAt;
+    for (final fade in fades) {
+      if (into < fade.after) return level;
+      if (into < fade.end) return fade.levelAt(into);
+      level = fade.to;
+    }
+    return level;
   }
 
   /// Where in its sound it stops.
@@ -151,8 +169,8 @@ extension ClipMixing on Iterable<PlacedClip> {
     required Duration cutAfter,
   }) {
     final into = starts - placed.start;
-    return ClipMix._(
-      placed: placed,
+    return ClipMix.levelled(
+      placed,
       delay: starts - from,
       seek:
           placed.from +
@@ -166,7 +184,7 @@ extension ClipMixing on Iterable<PlacedClip> {
               when left.after < ends - starts)
             left,
       ],
-      into: into,
+      startsAt: placed.levelAt(into),
       cutBefore: starts == from ? into : Duration.zero,
       cutAfter: cutAfter,
     );
