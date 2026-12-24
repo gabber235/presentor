@@ -14,6 +14,9 @@ class _FakeVideos extends VideoPlayerPlatform {
   final _events = <int, StreamController<VideoEvent>>{};
   final sources = <String>[];
   bool fails = false;
+  bool hangs = false;
+  Duration position = Duration.zero;
+  Completer<void>? seeking;
   var _next = 0;
 
   @override
@@ -26,7 +29,7 @@ class _FakeVideos extends VideoPlayerPlatform {
     final events = _events[id] = StreamController<VideoEvent>();
     if (fails) {
       events.addError(PlatformException(code: "broken", message: "broken"));
-    } else {
+    } else if (!hangs) {
       events.add(
         VideoEvent(
           eventType: VideoEventType.initialized,
@@ -73,11 +76,13 @@ class _FakeVideos extends VideoPlayerPlatform {
   Future<void> pause(int playerId) async => calls.add("pause");
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async =>
-      calls.add("seek ${position.inMilliseconds}");
+  Future<void> seekTo(int playerId, Duration position) async {
+    calls.add("seek ${position.inMilliseconds}");
+    await seeking?.future;
+  }
 
   @override
-  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  Future<Duration> getPosition(int playerId) async => position;
 
   @override
   Widget buildViewWithOptions(VideoViewOptions options) =>
@@ -135,6 +140,13 @@ extension on WidgetTester {
     await pump();
     await pump();
     return signals;
+  }
+
+  /// Lets a player that is let go of finish, which the plugin does outside
+  /// the test's clock.
+  Future<void> letGo() async {
+    await runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle();
   }
 
   Future<void> settle() async {
@@ -198,6 +210,60 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a review holds video at the last position the player gave", (
+    tester,
+  ) async {
+    final signals = Signals();
+    final show = Presentor(
+      signals: signals,
+      slides: [_Bare(), const _Waiting()],
+    )..jumpTo(const PresentationPosition(1), time: 100.ms);
+    addTearDown(show.dispose);
+    await tester.pumpWidget(
+      PresentationData(
+        signals: signals,
+        presentor: show,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: VideoView(_clip),
+        ),
+      ),
+    );
+    await tester.settle();
+    videos.position = 1240.ms;
+    await tester.pump(300.ms);
+    await tester.settle();
+    expect(
+      signals.read(_clip.position),
+      1240.ms,
+      reason: "the visit must keep the actual video position",
+    );
+    videos.calls.clear();
+    show.previousSlide();
+    await tester.settle();
+    await tester.letGo();
+    expect(
+      videos.calls,
+      contains("dispose"),
+      reason: "review releases playback",
+    );
+    expect(videos.calls, isNot(contains("play")), reason: "review is silent");
+    show.returnToLive();
+    expect(
+      signals.read(_clip.position),
+      1240.ms,
+      reason: "return must restore the parked position before the next frame",
+    );
+    await tester.settle();
+    expect(
+      videos.calls,
+      containsAllInOrder(["seek 1240", "play"]),
+      reason: "returning must seek before any audio starts",
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.letGo();
   });
 
   testWidgets("tells the script when the clip played to its end", (
@@ -348,6 +414,110 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a video that never opens ends its clip in bounded time", (
+    tester,
+  ) async {
+    videos.hangs = true;
+    final signals = await tester.showVideo(_clip);
+    signals.set(_clip.playing, true);
+    await tester.pump(9.seconds);
+    expect(
+      signals.read(_clip.ended),
+      isFalse,
+      reason: "a slow video should get time to open",
+    );
+    await tester.pump(1.seconds);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a script should not wait for a video that never opens",
+    );
+    expect(
+      find.text("party could not play"),
+      findsOneWidget,
+      reason: "the clip should show its stand-in",
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a video that stands still ends its clip and is let go of", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip);
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    for (var second = 1; second <= 8; second++) {
+      videos.position = Duration(milliseconds: 100 * second);
+      await tester.pump(1.seconds);
+    }
+    expect(
+      signals.read(_clip.ended),
+      isFalse,
+      reason: "a video that moves on should keep playing",
+    );
+    for (var second = 0; second < 7; second++) {
+      await tester.pump(1.seconds);
+    }
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a stalled video should not hold up the script",
+    );
+    await tester.letGo();
+    expect(
+      videos.calls,
+      contains("dispose"),
+      reason: "a stalled video should let go of its decoder",
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.letGo();
+    expect(
+      videos.calls.where((call) => call == "dispose"),
+      hasLength(1),
+      reason: "the player should be let go of once",
+    );
+  });
+
+  testWidgets("a clip stopped while it seeks never sounds", (tester) async {
+    final signals = await tester.showVideo(_clip);
+    final seeking = videos.seeking = Completer<void>();
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    signals.set(_clip.playing, false);
+    await tester.settle();
+    seeking.complete();
+    await tester.settle();
+    expect(
+      videos.calls,
+      isNot(contains("play")),
+      reason: "a play that was taken back should not start late",
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip that leaves the slide while it seeks never sounds", (
+    tester,
+  ) async {
+    final signals = await tester.showVideo(_clip);
+    final seeking = videos.seeking = Completer<void>();
+    signals.set(_clip.playing, true);
+    await tester.settle();
+    await tester.pumpWidget(const SizedBox());
+    seeking.complete();
+    await tester.letGo();
+    expect(
+      videos.calls,
+      isNot(contains("play")),
+      reason: "a video that is gone should not start",
+    );
+    expect(
+      videos.calls,
+      contains("dispose"),
+      reason: "a video that is gone should let go of its decoder",
+    );
   });
 
   testWidgets("a broken clip ends at once each time it is played", (

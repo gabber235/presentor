@@ -11,8 +11,11 @@ import "package:video_player/video_player.dart";
 ///
 /// Live it opens the video, shows its first frame and plays it, with sound,
 /// whenever the script plays the clip; it sets [VideoClip.ended] when the
-/// clip played to its end or cannot play. It needs a [Presentation] around
-/// it. The clip's poster stays under the video, so nothing blank shows until
+/// clip played to its end or cannot play. A video that does not open within
+/// 10 seconds, or that stands still for 5 while it should play, counts as one
+/// that cannot play, so a script never waits for a player that hangs. It lets
+/// go of the player then, and when it leaves the slide. It needs a
+/// [Presentation] around it. The clip's poster stays under the video, so nothing blank shows until
 /// its first frame is there. Wherever live content is off ([LiveMode]), such as in a thumbnail,
 /// the presenter view, a golden test or `presentor deck shoot`, it shows
 /// the clip's poster or a plain stand-in and opens no video.
@@ -41,13 +44,24 @@ class VideoView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final video = LiveMode.of(context)
-        ? _LiveVideo(
-            clip: clip,
-            fit: fit,
-            muted: secret && SecretMode.hiddenOf(context),
-          )
-        : _Still(clip: clip, fit: fit);
+    final show = LiveMode.of(context)
+        ? context
+              .dependOnInheritedWidgetOfExactType<PresentationData>()
+              ?.presentor
+        : null;
+    final still = _Still(clip: clip, fit: fit);
+    final video = show == null
+        ? still
+        : ValueListenableBuilder(
+            valueListenable: show.parked,
+            builder: (context, parked, child) => parked == null
+                ? _LiveVideo(
+                    clip: clip,
+                    fit: fit,
+                    muted: secret && SecretMode.hiddenOf(context),
+                  )
+                : still,
+          );
     if (!secret) return video;
     return Secret.blurred(child: video);
   }
@@ -124,8 +138,24 @@ class _LiveVideoState extends State<_LiveVideo> {
   final _subscriptions = <SignalSubscription>[];
   bool _ready = false;
   bool _failed = false;
+  bool _released = false;
   _Phase _phase = _Phase.waiting;
   bool _following = false;
+
+  /// Counts what the player was asked, so what an earlier ask still waits
+  /// for changes nothing once a later one is made.
+  int _asked = 0;
+  Timer? _opening;
+  Timer? _watch;
+  Duration _reached = Duration.zero;
+  int _still = 0;
+
+  static final _opensWithin = 10.seconds;
+
+  /// Stalls are counted in looks rather than on a clock, so a computer that
+  /// slept is not taken for a video that hangs.
+  static final _look = 500.ms;
+  static const _mostStill = 10;
 
   VideoClip get _clip => widget.clip;
 
@@ -140,6 +170,7 @@ class _LiveVideoState extends State<_LiveVideo> {
   void _open() {
     _ready = false;
     _failed = false;
+    _released = false;
     _phase = _Phase.waiting;
     _controller = switch (_clip.source) {
       VideoFile(:final path) => VideoPlayerController.file(File(path)),
@@ -148,22 +179,37 @@ class _LiveVideoState extends State<_LiveVideo> {
         package: package,
       ),
     }..addListener(_onVideo);
-    unawaited(_start(_controller));
+    final controller = _controller;
+    _opening = Timer(_opensWithin, () => _fail(controller, "took too long"));
+    unawaited(_start(controller));
   }
+
+  /// Lets go of the player and of everything that still waits for it.
+  void _release() {
+    _asked++;
+    _opening?.cancel();
+    _stopWatching();
+    if (_released) return;
+    _released = true;
+    _controller.removeListener(_onVideo);
+    unawaited(_controller.dispose());
+  }
+
+  bool _isCurrent(VideoPlayerController controller) =>
+      mounted && !_released && identical(controller, _controller);
 
   Future<void> _start(VideoPlayerController controller) async {
     try {
       await controller.initialize();
       await controller.setLooping(_clip.loop);
       await controller.setVolume(_volume);
-    } on Exception {
-      _fail(controller);
-      return;
-    } on UnimplementedError {
-      _fail(controller);
-      return;
+    } on Exception catch (error) {
+      return _fail(controller, error);
+    } on UnimplementedError catch (error) {
+      return _fail(controller, error);
     }
-    if (!mounted || controller != _controller) return;
+    if (!_isCurrent(controller)) return;
+    _opening?.cancel();
     if (controller.value.volume != _volume) {
       unawaited(controller.setVolume(_volume));
     }
@@ -171,8 +217,11 @@ class _LiveVideoState extends State<_LiveVideo> {
     _follow();
   }
 
-  void _fail(VideoPlayerController controller) {
-    if (!mounted || controller != _controller) return;
+  /// Gives up on [controller], which the clip then counts as ended for.
+  void _fail(VideoPlayerController controller, Object? reason) {
+    if (!_isCurrent(controller)) return;
+    debugPrint("video: ${_clip.name} could not play: $reason");
+    _release();
     setState(() => _failed = true);
     _report();
   }
@@ -194,14 +243,12 @@ class _LiveVideoState extends State<_LiveVideo> {
   void didUpdateWidget(_LiveVideo oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.clip, _clip)) {
-      if (oldWidget.muted != widget.muted && _ready) {
+      if (oldWidget.muted != widget.muted && _ready && !_released) {
         unawaited(_controller.setVolume(_volume));
       }
       return;
     }
-    _controller
-      ..removeListener(_onVideo)
-      ..dispose();
+    _release();
     final signals = _signals;
     _signals = null;
     _cancelSubscriptions();
@@ -237,32 +284,71 @@ class _LiveVideoState extends State<_LiveVideo> {
     if (!signals.read(_clip.playing)) {
       if (_phase == _Phase.waiting) return;
       _phase = _Phase.waiting;
-      unawaited(_rewind());
+      _stopWatching();
+      unawaited(_ask(play: false));
       return;
     }
     if (signals.read(_clip.ended)) return;
     if (_phase case _Phase.starting || _Phase.playing) return;
+    final from = _phase == _Phase.waiting
+        ? signals.read(_clip.position)
+        : Duration.zero;
     _phase = _Phase.starting;
-    unawaited(_playFromStart());
+    _startWatching();
+    unawaited(_ask(play: true, from: from));
   }
 
-  Future<void> _rewind() async {
-    await _controller.pause();
-    await _controller.seekTo(Duration.zero);
+  Future<void> _ask({required bool play, Duration from = Duration.zero}) async {
+    final controller = _controller;
+    final asked = ++_asked;
+    bool isOver() => asked != _asked || !_isCurrent(controller);
+    try {
+      if (!play || controller.value.isPlaying) await controller.pause();
+      if (isOver()) return;
+      await controller.seekTo(from);
+      if (isOver() || !play) return;
+      await controller.play();
+    } on Exception catch (error) {
+      if (!isOver()) _fail(controller, error);
+    }
   }
 
-  Future<void> _playFromStart() async {
-    await _controller.seekTo(Duration.zero);
-    if (_phase != _Phase.starting) return;
-    await _controller.play();
+  void _startWatching() {
+    _stopWatching();
+    if (_clip.loop) return;
+    _reached = Duration.zero;
+    _still = 0;
+    _watch = Timer.periodic(_look, (_) => _lookForStall());
+  }
+
+  void _stopWatching() {
+    _watch?.cancel();
+    _watch = null;
+  }
+
+  void _lookForStall() {
+    final value = _controller.value;
+    final paused = _phase == _Phase.playing && !value.isPlaying;
+    if (paused || value.position != _reached) {
+      _reached = value.position;
+      _still = 0;
+      return;
+    }
+    if (++_still >= _mostStill) _fail(_controller, "it stands still");
   }
 
   void _onVideo() {
     final value = _controller.value;
     if (value.hasError && !_failed) {
-      setState(() => _failed = true);
-      _report();
-      return;
+      return _fail(_controller, value.errorDescription);
+    }
+    final signals = _signals;
+    if (_phase == _Phase.playing &&
+        value.isPlaying &&
+        signals != null &&
+        signals.read(_clip.playing) &&
+        signals.read(_clip.position) != value.position) {
+      signals.set(_clip.position, value.position);
     }
     switch (_phase) {
       case _Phase.starting when value.isPlaying:
@@ -279,6 +365,7 @@ class _LiveVideoState extends State<_LiveVideo> {
     final signals = _signals;
     if (_phase == _Phase.ended || signals == null) return;
     _phase = _Phase.ended;
+    _stopWatching();
     signals.set(_clip.ended, true);
   }
 
@@ -292,9 +379,7 @@ class _LiveVideoState extends State<_LiveVideo> {
   @override
   void dispose() {
     _cancelSubscriptions();
-    _controller
-      ..removeListener(_onVideo)
-      ..dispose();
+    _release();
     super.dispose();
   }
 

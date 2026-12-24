@@ -28,6 +28,8 @@ class Party extends Slide {
 - `play()` plays the clip from its first frame and `stop()` freezes it there again.
 - `loop: true` starts it over at its end; `volume` runs from 0 to 1.
 - A clip that does not loop sets its `ended` signal at its end, or at once when it cannot play; `untilEnded(ref, atMost: ...)` waits for it.
+- A video that does not open within 10 seconds, or stands still for 5 while it plays, counts as one that cannot play: it shows its poster, or a stand-in, and the script goes on. A clip that loops is not watched for standing still.
+- Stopping a clip, or leaving its slide, also takes back a play that is still being asked for, so nothing sounds late.
 - Only the live presentation opens the video. Stills of a slide (thumbnails, the presenter view, golden tests, `presentor deck shoot`) show the clip's `poster`, or a plain stand-in, so nothing headless needs the plugin. There, and in the play through of the deck that jumps land on, the clip never ends by itself, so a wait for its end lasts its whole `atMost`.
 
 See "Video" in the [guide](https://github.com/gabber235/presentor/blob/main/doc/guide.md).

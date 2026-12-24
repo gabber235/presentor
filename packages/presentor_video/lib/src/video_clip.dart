@@ -66,6 +66,10 @@ class VideoClip {
     this.poster,
   }) : assert(volume >= 0 && volume <= 1, "volume runs from 0 to 1"),
        playing = Signal.constant(false, debugLabel: "${name}_playing"),
+       position = Signal.constant(
+         Duration.zero,
+         debugLabel: "${name}_position",
+       ),
        ended = Signal.constant(false, debugLabel: "${name}_ended");
 
   /// The clip of the video file at [path], such as a `.mov` or `.mp4`; on
@@ -120,15 +124,21 @@ class VideoClip {
   /// setting it to `true` plays it from there.
   final Signal<bool> playing;
 
+  /// The last position reported by the live player. A review parks this
+  /// value with the slide, so a new player can seek to it on return.
+  final Signal<Duration> position;
+
   /// Whether the clip, while [playing], played to its end, or failed to
   /// play. The live player and [untilEnded] set it; [play] sets it back.
   final Signal<bool> ended;
 
   /// Plays the clip from its first frame, also again after it ended.
-  Choreographer play() => [ended.set(false), playing.set(true)].all();
+  Choreographer play() =>
+      [position.set(Duration.zero), ended.set(false), playing.set(true)].all();
 
   /// Freezes the clip on its first frame.
-  Choreographer stop() => [playing.set(false), ended.set(false)].all();
+  Choreographer stop() =>
+      [playing.set(false), ended.set(false), position.set(Duration.zero)].all();
 
   /// Whether the clip has played to its end, as the script of [ref] sees
   /// it.
