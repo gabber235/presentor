@@ -7,7 +7,17 @@ description: Use before writing or changing any code in a Presentor slide, scene
 
 Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` package (its folder is in `.dart_tool/package_config.json`; online at https://github.com/gabber235/presentor/blob/main/doc/guide.md): Getting started, Usage, Technical details. Learn it there, never by copying another talk or reading the framework's `lib/src/animation/`. Older talks may show an older way.
 
-## Write slides this way
+## Interactive talks
+
+Read the relevant pages in the installed package's `doc/` folder.
+
+- Use a **signal** for a value, a **script** for an action over time and a **binding** for a rule that holds while a script plays. In `act`, read the current values, stage the writes together and return the next script. Keep file and network calls outside the decision. See `scripts.md`.
+- Use `ScriptSlide` with named `ScriptStage` stops, notes and plans, or play the same script inside an existing stage with `yield* ref.play(script, name: "rise")`. A live button can call `presentor.scripts.play(script)`. Give independent actions distinct keys. Test rapid presses, Back and R to resume, and Shift + R to restart. See `host.md` and `live_input.md`.
+- Use `PresenterInterface` for private panels, actions and shortcuts. Keep future answers covered, including in previews. For a quiz, use stable player and question ids and the award scripts in `package:presentor/quiz.dart`. Check that correcting one award leaves the others playing. See `presenter.md` and `quiz.md`.
+- Choose what survives a relaunch with `recovery.md`. A Studio take records a performance for replay and editing. See `takes.md` for custom decisions.
+- See `music.md` for loops, playlists and stems. For a standalone desktop app, list sounds reached only through live input under `presentor: sounds:` in the talk's pubspec. Use asset videos and check the app offline with sound enabled. See `standalone.md`.
+
+## Writing slides with AnimationRef
 
 - **Words and motion together.** Every step pairs one `ref.say("...")` with the change on screen that shows it. Put `ref.plan(...)` once per stage and mark callbacks with `ref.plant` and `ref.payOff`.
 - **Every stage is a named block.** Write each click as `yield* ref.stage("name", (ref) sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. The body gets its own `ref`, in the stage's scope: make the stage's beats and loops through it. What plays after the last block, such as a slide leaving, stays outside. A script that plays anything has at least one block. Name every loop (`ref.loop("pulse", build, times: 3)`, `ref.loopScript("orbit", (ref) sync* { ... })`, `beat.loop("bounce")`). Every slide declares its `id`: a slide class with `@override String get id => "Launch";`, a template with `id:`, unique in its deck. Names and ids may not be empty or hold `/`, `#` or `@`.

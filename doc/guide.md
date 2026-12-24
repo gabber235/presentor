@@ -4,10 +4,76 @@ The full guide to the `presentor` package and its tools: how a talks folder
 works, the API, and how talks are tested. The [README](../README.md) is the
 short introduction.
 
-Presentor is a lightweight framework for building slide based presentations in Flutter. It provides a small
-state management layer built around **Signals** and a declarative animation system composed of
-**Choreographers** and **Performers**. Together these pieces make it easy to script complex, interactive
-presentations while keeping your UI widgets simple.
+Presentor builds slide presentations in Flutter. A **signal** holds a value,
+a **script** describes what to do, and a **binding** supplies a value while
+its script is active. The same script can play from a stage or a control.
+Existing slides can keep their choreography while adopting live scripts.
+
+## Live scripts
+
+The following script brightens a light and sends a bell cue halfway through.
+While the light moves, the gauge follows it. A button can play the same
+script again. Each call returns its own handle.
+
+```dart
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+
+final light = Signal.constant(0.0, debugLabel: "light");
+final gauge = Signal.constant(0.0, debugLabel: "gauge");
+
+final flash = light
+    .tween(1.0, 400.ms, from: 0.0)
+    .at(0.5, cue("bell"), name: "halfway")
+    .withBinding(gauge.bind((read) => read(light) * 100));
+
+void onPressed(Presentor show) {
+  show.scripts.play(flash);
+}
+```
+
+The string cue announces a moment to the player’s listeners. To hear a live
+effect in the desktop launcher, use `cue(const SoundTrack("bell"))` with
+a sound named bell in the talk or library. The gauge returns to its underlying value when the
+script finishes or is cancelled. Use `act` for a decision based on the
+current state. It stages signal writes and returns the next script.
+Reading a binding or building a widget must never award a point or play
+a sound.
+
+To play the same script from a slide, list the places where the
+presenter can stop. Each waits for Next after its script finishes.
+
+```dart
+class Lights extends ScriptSlide {
+  @override
+  String get id => "Lights";
+
+  @override
+  List<ScriptStage> get stages => [
+    const ScriptStage("ready"),
+    ScriptStage("shine", script: flash),
+  ];
+
+  @override
+  Widget build(BuildContext context) => SignaledOpacity(
+    signal: light,
+    child: const Text("On"),
+  );
+}
+```
+
+In an existing `Slide.animation`, use `yield* ref.play(flash, name: "shine")`
+inside a stage. To hear cues from both the stage and live controls, register
+one `show.addScriptListener((player, event) { ... })` and handle
+`ScriptCueReached`. The returned callback stops listening.
+
+Read [Scripts](scripts.md) for composition, timing and cancellation, and
+[Playing scripts](host.md) for stages, live controls and navigation. The
+[live input example](live_input.md) lets a presenter take over a simulated
+download while it runs. The same tools drive [quiz awards](quiz.md),
+[presenter controls](presenter.md) and [background music](music.md).
+Use [recovery](recovery.md) to keep selected values across launches and
+[takes](takes.md) to record and edit one performance in Studio.
 
 ## Features
 
@@ -257,6 +323,8 @@ reaches is a stage.
 | A | Sound of the talk on or off, in the launcher on a desktop ([Sound while presenting](#sound-while-presenting)) |
 | E, U, V | Effects, music or voice on or off, while the sound is on |
 | P | Presenter view in its own window: the script of the slide, this step and the next, the clocks and every slide (desktop) |
+| R | Return to the live step after going back |
+| Shift + R | Start this step again and continue from here |
 | M | Light, dark or system slides (with `run()` or the launcher) |
 | A slide number, then Enter | Go to that slide (numbers start at 1) |
 | O | Overview of every slide: arrows or digits pick one, Enter goes there, Escape closes |
@@ -542,10 +610,13 @@ the settings no play reaches under `unreached`, by setting.
 The open launcher (`presentor run`) reads each talk's `studio.db` itself,
 in a background isolate, and plays a change, such as an agent's `set` or a
 git checkout, within a frame, from the stage it shows. `presentor deck`
-reads the file too. A built app or a web page cannot read it:
-`presentor build` (and `presentor run`) hand the settings of every talk to
-Flutter as the `PRESENTOR_STUDIO` define, from a file in the launcher's
-`build` folder. No Dart copy of the file is written or committed.
+reads the file too. A built app or a web page gets its settings through
+the `PRESENTOR_STUDIO` define. No Dart copy of the file is committed.
+
+`presentor build <talk> macos` builds a [standalone app](standalone.md) under
+`build/apps/<talk>/macos` with that talk's assets and Studio audio. A
+missing required sound stops the build. Desktop builds can play the sound
+offline. Omit the talk name to include every talk in the folder.
 
 A file of an older Presentor is brought up to date by the next `set` or
 `unset`, before anything reads it. Every command that reads the file stops
@@ -623,7 +694,7 @@ that voice. The voice leads: a stage holds until its voice ends (its offset
 and its cut length), unless the studio gives the stage a hold of its own,
 which wins. The hold is worked out where the studio file is read
 (`StudioLayer`), so the open launcher, `presentor deck`, takes and builds
-all play it; a build has no audio, so it carries the hold.
+all use the same hold.
 
 A sound clip on a beat plays every time the beat plays; one on a beat of a
 loop under the key without its round, such as `Launch/fall/bounce/drop` for
@@ -890,17 +961,23 @@ the timeline's stages, beats or marks.
 
 - **Effects** land on their moment as in the film. When pressing next leaves
   no time for the run up of a whoosh, it starts part way in.
-- **Going back or jumping** plays no effect again. Pressing next while a stage
-  still moves ends its movement, and drops the effects it had still to play.
+- **Back** fades the live sound to silence and pauses playback, including
+  the wait for any sound due to start. Press R to resume at the saved
+  position. A jump or restart discards the paused effects and voice.
+- **Next** while a stage still moves ends its movement and drops the
+  effects it had still to play.
 - **Music** is the piece that belongs to where the talk is, also after a jump.
   It plays on through the stages and fades over to the next piece. Turn on Loop
   for a piece that should last as long as you talk, set where it stops with
   Until, and how long the change takes with Fade over.
 - **Voice** stops when you go on to the next stage.
 
+Music and ambience that a slide chooses itself, such as a fire under a shuffle
+of songs or stems that follow a signal, are in [music.md](music.md).
+
 An app of your own can play the sound too: put a `LiveSoundScope` with a
-`LiveSound` around the deck, and the keys and the dock use it. A built app of
-one talk carries no audio, so it is silent.
+`LiveSound` around the deck, and the keys and the dock use it. Standalone
+desktop builds include the sound for live playback and the same controls.
 
 #### Studio mode
 
@@ -1380,12 +1457,17 @@ the remembered position, the first slide. Pass
 `PositionMemory.debugFile("my_talk")` to give each presentation in one app
 its own memory.
 
+Back opens a review of earlier material. Advancing to the parked stage
+resumes the live visit at the point where it was left. A control can call
+`returnToLive()` directly. Use `restartStage()` to play the stage anew.
+A deliberate `jumpTo` abandons the parked position.
+
 ### Quizzes: players and scores
 
 A deck can keep score of who answers its questions right, such as in a
-quiz run from a laptop with a clicker. The deck names its players, at most
-nine, one per digit key; each has a colour and, if you like, pictures of
-their face:
+quiz run from a laptop with a clicker. The first nine players have digit
+shortcuts. More players can use the presenter controls. Give each player
+a colour and optionally a set of portraits.
 
 ```dart
 Deck(
@@ -1419,11 +1501,11 @@ While such a slide is shown, digit 1 marks the first player as having
 answered it right, 2 the second, and so on; pressing the digit again
 unmarks them. 0 and digits past the last player do nothing, and typing a
 slide number to jump there is off on these slides (it stays on every
-other slide). Marks belong to their slide, so going back and forth keeps
-them, and every player's total adds the points of the questions they got
-right. Marking a player plays a short celebration over the slide (about
-1.5 s): one of their faces at random pops in on a card with their name and
-the points, in the slide theme. `Deck(celebration: (context, celebration,
+other slide). Scores keep the points awarded at the time of each answer.
+Use stable player and question IDs when labels or slide order can change.
+Each award starts its own celebration. The player's portraits appear
+in turn on a card with their name and the points, in the slide theme.
+`Deck(celebration: (context, celebration,
 progress) => ...)` builds your own in its place; `progress` runs from 0 to
 1, and `PlayerCelebration` is the default to wrap or reuse. Unmarking
 shows nothing. The presenter view shows every player's face on a slide
@@ -1448,6 +1530,10 @@ second press within three seconds clears them. A `Presentation` takes its
 own `scoreMemory`, such as `ScoreMemory.file(path)` or `ScoreMemory.none`.
 
 ### Video
+
+Back shows the poster and releases the player. On return a playing clip
+seeks to its last reported position before it starts again. The precision
+of that position depends on the video plugin. A fresh play starts at zero.
 
 The `presentor_video` package shows video files on slides: a `.mov` or
 `.mp4` on disk or an asset, on macOS also HEVC such as the clip of an
@@ -1533,6 +1619,9 @@ unseen. One more press hides them again. Nothing remembers a reveal, so
 the next start hides them again. The overview and the pictures of what
 comes next in the presenter view stay hidden after a reveal too, so a
 presenter who plays along does not see an answer before the room does.
+Wrap a secret in a [Disclosure](presenter.md#what-previews-may-show)
+to allow previews to show it once the audience has seen it. Give the
+question and answer separate IDs so seeing one never unlocks the other.
 
 Stills draw the secrets hidden: thumbnails, the launcher, golden tests,
 `tester.take` and `presentor deck`. `presentor deck shoot <talk> --reveal`
@@ -2117,8 +2206,8 @@ so a waiting presentation draws nothing. A few more highlights:
 - `ref.countdown(10.minutes)`: start a classroom countdown in
   `presentationCountdown`, which slides can show with
   `SignaledClock(presentationCountdown)` and the timer overlay (T) shows. It
-  runs in real time, does not run down while stages are skipped and keeps
-  running when you go back a stage
+  runs in real time, pauses while the live visit is parked for review and
+  resumes on return. Skipping stages does not run it down.
 - `ClockSignal(debugLabel: "stopwatch")`: seconds that run by themselves at
   `stopwatch.speed`. Whether it runs is state like its time, so it keeps
   running into the next slide, and a jump or going back lands on the time
