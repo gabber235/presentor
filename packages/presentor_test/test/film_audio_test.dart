@@ -43,6 +43,35 @@ class _Launch extends Slide {
   }
 }
 
+final _clock = ClockSignal(debugLabel: "clock");
+
+/// Hops that each wait for a clock, as actors wait for their world: three
+/// frames of the talk at a time, which no film at [_fps] frames a second
+/// draws all of.
+class _Relay extends Slide {
+  const _Relay();
+
+  @override
+  String get id => "Relay";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Performer> animation(AnimationRef ref) sync* {
+    yield* ref.stage("hops", (ref) sync* {
+      ref.set(_clock.speed, 1.0);
+      yield* ref.waitFor(50.ms);
+      yield ref.loopScript("hop", times: 12, (ref) sync* {
+        final next = ref.read(_clock) + .05;
+        yield* ref.waitUntil(() => ref.read(_clock) >= next);
+        yield* ref.beat("hop", 50.ms, Choreographer.wait);
+      });
+      yield* ref.waitFor(2.seconds);
+    });
+  }
+}
+
 List<StudioClip> _none(StudioSound tick) => const [];
 
 const _fps = 30;
@@ -175,13 +204,14 @@ void main() {
     WidgetTester tester,
     String name, {
     bool withStudio = true,
+    Deck? of,
   }) async {
     final out = "${talk.path}/out_$name";
     final request = DeckRequest.parse([
       ...["film", "launch", "--fps", "$_fps"],
       ...["--output", "${talk.path}/$name"],
     ]).forRun(deck: "launch", out: out, studioFile: withStudio ? studio : null);
-    await runDeckRequest(tester, {"launch": deck}, request);
+    await runDeckRequest(tester, {"launch": of ?? deck}, request);
     return jsonDecode(File("$out/report.json").readAsStringSync())
         as Map<String, Object?>;
   }
@@ -453,6 +483,43 @@ void main() {
       (ticks.first["atMs"]! as int) - 800,
       inInclusiveRange(0, _frame.inMilliseconds),
       reason: "the fall should start once the voice ended, 800 ms in",
+    );
+  });
+
+  testWidgets("a talk that waits for its world films on time at $_fps fps", (
+    tester,
+  ) async {
+    final tick = talk.sound("tick", hertz: 1000, length: 20.ms);
+    StudioStore.create(studio)
+      ..apply(
+        StudioChange([
+          RowEdit.clip(
+            "tick",
+            StudioClip(
+              id: "tick",
+              track: ClipTrack.sound,
+              key: "Relay/hops/hop/hop",
+              sound: TalkSound(tick),
+            ),
+          ),
+        ]),
+      )
+      ..close();
+    final report = await film(
+      tester,
+      "relay.mp4",
+      of: Deck(
+        title: "Relay",
+        slides: const [_Relay()],
+        designSize: const Size(160, 90),
+      ),
+    );
+    expect(
+      (report["audio"]! as Map)["events"],
+      hasLength(12),
+      reason:
+          "the film should play every hop where the timeline has it, and "
+          "fails when one is late",
     );
   });
 

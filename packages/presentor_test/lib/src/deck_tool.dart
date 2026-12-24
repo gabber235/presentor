@@ -774,19 +774,30 @@ class _DeckTool {
         );
       }
 
+      // A film at 30 frames a second still plays every one of the talk's 60:
+      // an actor that waits for its world looks once a frame, so on fewer
+      // frames it would act later than the timeline says.
+      final each = talkFramesPerFilmFrame(request.fps);
+      Future<void> play(int count) =>
+          withClock(Clock.fixed(Take.now), () async {
+            for (var talk = count * each; talk < (count + 1) * each; talk++) {
+              await tester.pump(
+                Animator.timeOf(talk + 1) - Animator.timeOf(talk),
+              );
+            }
+          });
+
       var left = false;
       PresentationPosition? last;
       for (; count < stop; count++) {
         report(count);
-        final at = filmFrameTime(count, request.fps);
-        final next = filmFrameTime(count + 1, request.fps);
         final position = presentor.position.value;
         final atStart = position.slide == 0 && position.stage == 0;
         if (!atStart) left = true;
         if (left && atStart) break;
         first ??= presentor.elapsed;
         if (count < skip) {
-          await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
+          await play(count);
           continue;
         }
         if (position != last) {
@@ -819,7 +830,7 @@ class _DeckTool {
           }
         });
         if (written != true) break;
-        await withClock(Clock.fixed(Take.now), () => tester.pump(next - at));
+        await play(count);
       }
       if (count <= skip) throw StateError("No frames in the selected range");
       _tell(const FilmProgress(FilmStep.finishing));
