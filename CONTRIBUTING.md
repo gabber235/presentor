@@ -38,7 +38,7 @@ To move to another Flutter release, change `.flutter-version`, run `devenv updat
 
 ### Without devenv
 
-Use the Flutter release in `.flutter-version`, and put `ffmpeg` (with `ffprobe`) and `git-lfs` on the path: the studio clip tests of `packages/presentor_cli` and `packages/presentor_test` make and measure audio with ffmpeg, and the setup tests install Git LFS hooks.
+Use the Flutter release in `.flutter-version`, and put `ffmpeg` (with `ffprobe`) and `git-lfs` on the path: the studio clip tests of `packages/presentor_cli` and `packages/presentor_test` make and measure audio with ffmpeg, and the setup tests install Git LFS hooks. On Linux, building the launcher also needs `libsecret-1-dev`, for the key the studio keeps in the system's secure storage.
 
 ```sh
 dart format .
