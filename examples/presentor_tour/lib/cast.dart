@@ -762,7 +762,7 @@ class _CodeCard extends ConsumerWidget {
         minWidth: codeDesign.width,
         maxWidth: codeDesign.width,
         minHeight: codeDesign.height,
-        maxHeight: codeDesign.height,
+        maxHeight: double.infinity,
         child: Transform.translate(offset: -view.topLeft, child: child),
       );
       return FittedBox(
