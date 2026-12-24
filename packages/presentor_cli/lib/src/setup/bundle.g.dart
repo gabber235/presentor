@@ -431,6 +431,11 @@ A talk can keep its timings in a studio file, `talks/<talk>/studio.db`, which `p
 - `Animator.checkName` and `Animator.scopedName` are `ScriptKey.check` and `ScriptKey.scoped`.
 - The last `ScriptStep` of a slide carries its `exit`, the part of the script after its last stage block, timed on the clock of the last stage.
 
+### Building the launcher
+
+- On Linux the launcher now needs the development files of libsecret (`libsecret-1-dev` on Debian and Ubuntu), as the studio keeps a Freesound key in the system's secure storage.
+- The studio and films need `ffmpeg` with `ffprobe` on the path.
+
 Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `waitForInput`: no call should be left.
 ''',
 };
