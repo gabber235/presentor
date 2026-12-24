@@ -213,7 +213,6 @@ class BandwidthSlide extends Slide {
             _drawn(1, time * .55, curve: Curves.easeInOut).delayed(time * .45),
           ].all();
         },
-        wait: 8500.ms,
         marks: const {"starts": .45},
         sounds: [Sounds.draw.at("starts")],
       );
