@@ -7,13 +7,15 @@
 /// ([StudioChange]) and what writing it does ([StudioRows.apply]), the
 /// notes of the presenter in it ([StudioNote]), where clips play for the stages and beats a play
 /// starts ([placeClips]), how loud they play against the voice
-/// ([SoundBalance]), how they mix ([ClipMix]), and short ways to
+/// ([SoundBalance]), how they mix ([ClipMix]), how far a film being made is
+/// ([FilmProgress]), and short ways to
 /// write durations, such as `500.ms`. Sound kinds a talk names in code
 /// ([SoundKind]) play picks of the folder's sound library ([SoundLibrary]).
 library;
 
 export "src/clip_mix.dart";
 export "src/durations.dart";
+export "src/film_progress.dart";
 export "src/overrides.dart";
 export "src/script_key.dart";
 export "src/sound_balance.dart";

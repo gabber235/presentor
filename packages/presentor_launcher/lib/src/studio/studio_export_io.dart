@@ -522,8 +522,11 @@ class _DesktopExportJob implements StudioExportJob {
   Future<void>? _cancelling;
   bool _cancelled = false;
   bool _finished = false;
-  StudioExportPhase _currentPhase = StudioExportPhase.preparing;
-  String? _currentDetail = "Starting Presentor CLI";
+  FilmProgress? _film;
+  final _pace = StudioExportPace();
+  final _clock = Stopwatch()..start();
+
+  File get _progressFile => File(p.join(jobFolder.path, FilmProgress.file));
 
   File get _tempFile => File(tempOutputPath);
 
@@ -534,11 +537,9 @@ class _DesktopExportJob implements StudioExportJob {
   Stream<StudioExportEvent> get events => _events.stream;
 
   Future<void> _run() async {
-    final startedAt = DateTime.now();
     final targetFile = File(request.outputPath);
-    final requestJsonFile = File(p.join(jobFolder.path, "request.json"));
 
-    _emit(StudioExportProgress(phase: _currentPhase, detail: _currentDetail));
+    _emit(StudioExportProgress.ofFilm(null));
 
     final Process process;
     try {
@@ -600,7 +601,7 @@ class _DesktopExportJob implements StudioExportJob {
 
     _poller = Timer.periodic(pollInterval, (_) {
       if (_finished || _cancelled) return;
-      _pollMilestones(startedAt: startedAt, requestJsonFile: requestJsonFile);
+      _readProgress();
     });
 
     final code = await process.exitCode;
@@ -717,85 +718,25 @@ class _DesktopExportJob implements StudioExportJob {
     );
   }
 
-  void _pollMilestones({
-    required DateTime startedAt,
-    required File requestJsonFile,
-  }) {
+  /// Tells how far the renderer is once it wrote something new.
+  void _readProgress() {
+    final FilmProgress? film;
     try {
-      if (_mixFile.existsSync()) {
-        _updatePhase(
-          StudioExportPhase.mixingAudio,
-          "Combining slides and audio",
-        );
-        return;
-      }
-      final progress = File(
-        p.join(requestJsonFile.parent.path, "progress.json"),
-      );
-      if (progress.existsSync()) {
-        try {
-          final data = jsonDecode(progress.readAsStringSync());
-          if (data
-              case {
-                "output": final String path,
-                "frame": final int frame,
-                "total": final int total,
-                "warmup": final bool warmup,
-              }
-              when path == tempOutputPath &&
-                  total > 0 &&
-                  frame >= 0 &&
-                  frame <= total) {
-            if (warmup) {
-              _updatePhase(
-                StudioExportPhase.preparing,
-                "Advancing to the selection",
-              );
-            } else {
-              _updatePhase(
-                StudioExportPhase.rendering,
-                "$frame of $total frames",
-                fraction: frame / total,
-              );
-            }
-            return;
-          }
-        } on FormatException {
-          return;
-        }
-      }
-      if (_tempFile.existsSync()) {
-        final size = _tempFile.lengthSync();
-        final detail = size > 0
-            ? "${formatExportBytes(size)} written"
-            : "Encoding with ffmpeg";
-        _updatePhase(StudioExportPhase.rendering, detail);
-        return;
-      }
-      if (requestJsonFile.existsSync() &&
-          requestJsonFile.lastModifiedSync().isAfter(
-            startedAt.subtract(1.seconds),
-          )) {
-        _updatePhase(
-          StudioExportPhase.preparing,
-          "Running headless Flutter renderer",
-        );
-      }
+      film = FilmProgress.of(jsonDecode(_progressFile.readAsStringSync()));
     } on FileSystemException {
       return;
+    } on FormatException {
+      return;
     }
-  }
-
-  void _updatePhase(
-    StudioExportPhase phase,
-    String? detail, {
-    double? fraction,
-  }) {
-    if (_currentPhase == phase && _currentDetail == detail) return;
-    _currentPhase = phase;
-    _currentDetail = detail;
+    if (film == null || film == _film) return;
+    _film = film;
     _emit(
-      StudioExportProgress(phase: phase, detail: detail, fraction: fraction),
+      StudioExportProgress.ofFilm(
+        film,
+        left: film.step == FilmStep.drawing
+            ? _pace.leftAt(_clock.elapsed, film.frame, film.total)
+            : null,
+      ),
     );
   }
 
@@ -810,7 +751,7 @@ class _DesktopExportJob implements StudioExportJob {
     _poller?.cancel();
     for (final name in [
       "request.json",
-      "progress.json",
+      FilmProgress.file,
       "report.json",
       "report.txt",
     ]) {

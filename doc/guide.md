@@ -1109,7 +1109,8 @@ Drag a clip up or down to change tracks. Moving a stage take to another
 track preserves the stage timing. To let a recording set the timing of a
 stage, select it on Voice and use the stage take action when that stage
 has no take. Use a clip's context menu to split, duplicate or mute it.
-A split keeps both pieces on the same source. Select a range on the ruler
+A split keeps both pieces on the same source and at the same speed. Music that
+loops cannot be split. Select a range on the ruler
 and press Delete to lift only that part of the selected clip. The gap stays
 in place and the other tracks keep their timing.
 
@@ -1173,7 +1174,8 @@ selection. Select 60 or 30 fps directly, or open More for lower frame rates.
 Choose an MP4 for playback or a lossless MKV master. Advanced options include the slide theme and the
 Voice, Sounds and Music tracks. Turn all three off for silent video.
 If a recording continues beyond the talk, use Extend final stage in the
-inspector to include it. Export reports the frame count as it renders.
+inspector to include it. While it runs, Export says which of its three steps
+it is at, how much of the video is drawn and about how long that still takes.
 A failed or cancelled Studio render leaves an existing movie in place.
 
 ```sh
