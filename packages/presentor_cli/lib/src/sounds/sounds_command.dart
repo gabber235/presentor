@@ -299,23 +299,13 @@ class _SoundsCommand {
     }
   }
 
-  /// What keeps a prune from knowing every pin: per talk, the merge
-  /// conflicts of its clips and the clip rows its studio file cannot read.
+  /// What keeps a prune from knowing every pin, per talk
+  /// ([StudioStore.unsettled]).
   List<String> _unsure() => [
     for (final talk in folder.talks)
       if (StudioStore.exists(talk.studioFile))
-        for (final line in talk.readStudio(
-          (store) => [
-            for (final conflict in store.conflicts)
-              if (conflict.table == StudioTable.clips.name)
-                "${talk.id}: a merge conflict of the clip "
-                    "${conflict.key.first}",
-            for (final row in store.broken)
-              if (row.table == StudioTable.clips.name)
-                "${talk.id}: a clip row that does not read: $row",
-          ],
-        ))
-          line,
+        for (final line in talk.readStudio((store) => store.unsettled))
+          "${talk.id}: $line",
   ];
 
   /// The hashes of the library sounds the talks of the folder pin or name in

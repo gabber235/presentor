@@ -10,8 +10,10 @@ import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
+import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
 const _timeline = <String, Object?>{
@@ -206,6 +208,53 @@ void main() {
       hasLength(2),
       reason: "the sounds of the notes should stay",
     );
+  });
+
+  test("setting one field of a note leaves the conflict on another, and a "
+      "prune waits for it", () async {
+    await addSound("soft", 300);
+    await studio([
+      ...["note", "put", "intro", "1", "key=Launch/fall"],
+      ...["text=ours", "reply=ours"],
+    ]);
+    final raw = sqlite3.open(talk.studioFile);
+    for (final column in ["text", "reply"]) {
+      StudioStore.putConflict(
+        raw,
+        StudioConflict(
+          table: StudioTable.notes.name,
+          key: const ["1"],
+          column: column,
+          base: null,
+          ours: "ours",
+          theirs: "theirs",
+        ),
+      );
+    }
+    raw.close();
+
+    await studio(["note", "set", "intro", "1", "text=ours"]);
+
+    expect(
+      [
+        for (final conflict in talk.readStudio((store) => store.conflicts))
+          conflict.column,
+      ],
+      ["reply"],
+      reason: "only the field that was set is decided, even to what it held",
+    );
+
+    await IOOverrides.runZoned(
+      () => runSounds(["prune"], folder: folder),
+      stdout: () => _Lines([]),
+      stderr: () => _Lines([]),
+    );
+    expect(
+      folder.readLibrary((store) => store.library.sounds),
+      hasLength(1),
+      reason: "the other side of the note could offer the sound",
+    );
+    expect(exitCode, 64, reason: "the prune should say it did not run");
   });
 
   test("a note or sound that is not there is refused", () async {

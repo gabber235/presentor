@@ -119,9 +119,17 @@ class _TimedBlockState extends State<_TimedBlock> {
   ClipField? _edge;
   bool _hovered = false;
   final _told = OverlayPortalController();
-  void _start(DragStartDetails details, List<RowEdit> Function(double) edit) {
+
+  /// Starts a drag of the body with the edit of the block as it is now, since
+  /// the content outlives changes it does not draw, such as a wait.
+  void _startMove(DragStartDetails details) {
+    final move = widget.move!;
+    final edit = widget.together?.call() ?? (double dx) => [move(dx)];
     _begin(details, edit, trims: false);
   }
+
+  void _startStretch(DragStartDetails details) =>
+      _begin(details, widget.stretch!, trims: false);
 
   void _startEdge(DragStartDetails details, ClipField edge) {
     final (trim, fade) = (widget.trim, widget.fade);
@@ -486,13 +494,7 @@ class _TimedBlockState extends State<_TimedBlock> {
         onSecondaryTapUp: widget.onMenu == null
             ? null
             : (details) => widget.onMenu!(details.globalPosition),
-        onPanStart: switch (widget.move) {
-          final move? => (d) => _start(
-            d,
-            widget.together?.call() ?? (dx) => [move(dx)],
-          ),
-          null => null,
-        },
+        onPanStart: widget.move == null ? null : _startMove,
         onPanCancel: widget.move == null ? null : _cancel,
         onPanUpdate: widget.move == null ? null : _update,
         onPanEnd: widget.move == null ? null : _end,
@@ -521,7 +523,7 @@ class _TimedBlockState extends State<_TimedBlock> {
               _fadeHandle(placed, ClipField.fadeIn),
               if (placed.fadeAt == null) _fadeHandle(placed, ClipField.fadeOut),
             ],
-            if (widget.stretch case final stretch?)
+            if (widget.stretch != null)
               Positioned(
                 key: const ValueKey("edge"),
                 right: -4,
@@ -534,7 +536,7 @@ class _TimedBlockState extends State<_TimedBlock> {
                     behavior: HitTestBehavior.opaque,
                     supportedDevices: _dragDevices,
                     dragStartBehavior: DragStartBehavior.down,
-                    onHorizontalDragStart: (d) => _start(d, stretch),
+                    onHorizontalDragStart: _startStretch,
                     onHorizontalDragCancel: _cancel,
                     onHorizontalDragUpdate: _update,
                     onHorizontalDragEnd: _end,

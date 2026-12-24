@@ -1,6 +1,7 @@
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_note.dart";
 import "package:presentor_timing/src/studio_rows.dart";
 import "package:presentor_timing/src/studio_setting.dart";
 import "package:presentor_timing/src/studio_table.dart";
@@ -107,6 +108,26 @@ class RowEdit {
     );
   }
 
+  /// The edit that turns the note [from] into [to], the same note changed:
+  /// only the columns that differ, so what another process writes in the
+  /// others meanwhile, such as an answer, stays.
+  ///
+  /// A note is moved to another clip only while nobody answered it, since
+  /// its [StudioNote.before] belongs to the clip it is on.
+  factory RowEdit.noteChange(StudioNote from, StudioNote to) {
+    final (old, next) = (from.toRow(), to.toRow());
+    final before = NoteField.before.columnName;
+    return RowEdit.patch(
+      StudioTable.notes,
+      [from.id],
+      {
+        for (final MapEntry(:key, :value) in next.entries)
+          if (value != old[key]) key: value,
+      },
+      were: from.clip == to.clip ? null : (row: {before: old[before]}),
+    );
+  }
+
   /// The edit of the sound [hash] to [sound], or its removal where [sound]
   /// is null.
   factory RowEdit.sound(String hash, StudioSound? sound, {RowWas? were}) =>
@@ -169,7 +190,7 @@ class RowEdit {
 
   /// What the file must hold for it to be written, or null to write it
   /// whatever the file holds: the whole row, or for a [patch] the values of
-  /// its columns.
+  /// the columns it names.
   final RowWas? were;
 
   /// The sounds the row it writes plays, by hash, put where the file holds

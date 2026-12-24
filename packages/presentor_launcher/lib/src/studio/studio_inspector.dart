@@ -1505,9 +1505,10 @@ class _Music extends StatelessWidget {
         note: "The music fades out where this starts.",
       ),
     );
-    if (target == null || studio.placement?.clip.id != clip.id) return;
+    final now = studio.placement?.clip;
+    if (target == null || now == null || now.id != clip.id) return;
     studio.setClip(
-      clip.copyWith(until: () => target == _free ? null : target.key),
+      now.copyWith(until: () => target == _free ? null : target.key),
     );
   }
 

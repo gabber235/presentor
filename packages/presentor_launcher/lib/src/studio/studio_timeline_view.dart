@@ -530,8 +530,12 @@ class _TimelineViewState extends State<StudioTimelineView>
   }
 
   void _rangeEnd() {
-    _studio.endGlance();
     if (_rangeMoved) _studio.turnToRange();
+    _rangeStop();
+  }
+
+  void _rangeStop() {
+    _studio.endGlance();
     _adjustStart = null;
     _grabOffset = 0;
     _anchor = null;
@@ -541,7 +545,7 @@ class _TimelineViewState extends State<StudioTimelineView>
 
   void _rangeCancel() {
     if (_anchor == null) return;
-    _rangeEnd();
+    _rangeStop();
     if (!_rangeMoved) return;
     _studio.restoreRange(
       _rangeBefore,

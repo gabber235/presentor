@@ -794,6 +794,19 @@ class StudioClip {
   /// until it ends or the next piece starts.
   String? get until => values[ClipField.until] as String?;
 
+  /// When its [until] stops it, for a piece that started at [start]: the
+  /// first of [starts], which gives when each key of the play starts, that
+  /// [until] names, in any round of a loop it names without one. Null when
+  /// nothing stops it.
+  Duration? stopAfter(Duration start, Map<String, Duration> starts) {
+    final until = this.until;
+    if (until == null) return null;
+    return [
+      for (final MapEntry(:key, value: at) in starts.entries)
+        if (at > start && ScriptKey.covers(until, key)) at,
+    ].minOrNull;
+  }
+
   /// How long a piece of music takes to fade out where the next piece takes
   /// over or its [until] stops it.
   Duration get handover => values[ClipField.handover]! as Duration;
@@ -1650,6 +1663,7 @@ List<PlacedClip> placeClips(
         (clip: clip, sound: sound),
   ];
   final ordered = [...cues]..sort((a, b) => a.at.compareTo(b.at));
+  final starts = {for (final cue in ordered) cue.key: cue.at};
   final ends = {
     for (final cue in ordered)
       if (cue.kind == StudioKind.mark) cue.key: cue.at,
@@ -1772,14 +1786,7 @@ List<PlacedClip> placeClips(
         )
         .firstOrNull
         ?.start;
-    final until = placed.clip.until;
-    if (until == null) return next;
-    final stop = ordered
-        .where(
-          (cue) => cue.at > placed.start && ScriptKey.covers(until, cue.key),
-        )
-        .firstOrNull
-        ?.at;
+    final stop = placed.clip.stopAfter(placed.start, starts);
     if (stop == null || next == null) return stop ?? next;
     return stop < next ? stop : next;
   }

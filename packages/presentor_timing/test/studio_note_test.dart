@@ -235,6 +235,60 @@ void main() {
     );
   });
 
+  test("a note changed while an agent answers it keeps the answer", () {
+    final asked = StudioNote(id: "1", key: _drop, clip: "thud", text: "Lower");
+    final rows = _rows(clips: [placed], notes: [asked]);
+    final answered = rows.after(rows.offer("1", [_knock]));
+
+    final later = answered.after(
+      StudioChange([
+        RowEdit.noteChange(asked, asked.copyWith(text: () => "Much lower")),
+      ]),
+    );
+
+    final note = later.note("1")!;
+    expect(note.text, "Much lower", reason: "the new words should be written");
+    expect(note.state, NoteState.check, reason: "the answer should stand");
+    expect(note.sounds, [_knock.hash], reason: "the offer should stay");
+
+    final moved = answered.apply(
+      StudioChange([
+        RowEdit.noteChange(asked, asked.copyWith(clip: () => "other")),
+      ]),
+    );
+    expect(
+      moved.skipped.edits,
+      hasLength(1),
+      reason: "what was there before the answer belongs to the clip it is on",
+    );
+  });
+
+  test("a key without a round stops music at its first round after it", () {
+    final song = StudioClip(
+      id: "song",
+      key: "Launch/intro",
+      track: ClipTrack.music,
+      sound: TalkSound(_thud),
+      until: "Launch/fall/bounce/drop",
+    );
+    final starts = {
+      "Launch/intro": 0.ms,
+      "Launch/fall/bounce#2/drop": 900.ms,
+      "Launch/fall/bounce#1/drop": 600.ms,
+    };
+
+    expect(
+      [song.stopAfter(0.ms, starts), song.stopAfter(700.ms, starts)],
+      [600.ms, 900.ms],
+      reason: "each round counts, the first after the music started",
+    );
+    expect(
+      song.stopAfter(1.seconds, starts),
+      isNull,
+      reason: "a round before the music starts should not stop it",
+    );
+  });
+
   test("a note is about its clip and every round of its pick", () {
     final note = StudioNote(id: "1", key: _drop, clip: "Launch/fall/hop/land");
 

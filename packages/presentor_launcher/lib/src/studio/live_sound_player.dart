@@ -523,10 +523,8 @@ class _LivePlan {
     return all.where((clip) => clip.key == last).toList();
   }
 
-  Duration? _stops(PlacedClip piece) => switch (piece.clip.until) {
-    null => null,
-    final key => _times[key],
-  };
+  Duration? _stops(PlacedClip piece) =>
+      piece.clip.stopAfter(piece.start, _times);
 
   /// The piece that belongs to the moment [at]: the last to start by then,
   /// unless it was to stop before.
@@ -534,7 +532,7 @@ class _LivePlan {
     final piece = music.where((piece) => piece.start <= at).lastOrNull;
     if (piece == null) return null;
     final stops = _stops(piece);
-    return stops != null && stops > piece.start && stops <= at ? null : piece;
+    return stops != null && stops <= at ? null : piece;
   }
 
   /// When the music changes while [stage] is up, after its start.
