@@ -1311,7 +1311,9 @@ Future<void> main(List<String> args) async {
 import "dart:io";
 
 Future<void> main(List<String> args) async {
-  File(args[0]).writeAsStringSync("$pid");
+  File("${args[0]}.tmp")
+    ..writeAsStringSync("$pid")
+    ..renameSync(args[0]);
   await Future<void>.delayed(const Duration(seconds: 30));
 }
 """);
