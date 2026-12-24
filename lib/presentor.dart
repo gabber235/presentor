@@ -15,6 +15,7 @@ library;
 
 export "package:presentor_timing/presentor_timing.dart";
 
+export "script.dart";
 export "src/animation/animator.dart";
 export "src/animation/choreographers/delayed.dart";
 export "src/animation/choreographers/loop.dart";

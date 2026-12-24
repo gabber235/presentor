@@ -1,8 +1,12 @@
+import "package:flutter/foundation.dart" show setEquals;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 /// Gives the starting value of a signal.
 typedef ValueFetcher<T> = T Function();
+
+/// Reads the current value of any signal.
+typedef SignalReader = T Function<T>(Signal<T> signal);
 
 /// Builds the debug label of a signal that belongs to a labelled parent.
 ///
@@ -146,6 +150,24 @@ class Signal<T> {
     return Signal.internal(dataFactory, debugLabel: label, origin: identity);
   }
 
+  /// The data in which this signal holds [value].
+  SignalData<T> dataOf(T value) =>
+      ConstantSignalData<T>(value, debugLabel: debugLabel);
+
+  /// A rule that gives this signal the value [value] works out, for as long
+  /// as it is attached.
+  ///
+  /// A script holds it with `script.withBinding(...)`. The signal keeps its
+  /// own value underneath, which shows again once the rule is gone. The rule
+  /// has to be a pure function of what it reads, and it cannot read this
+  /// signal itself.
+  ///
+  /// ```dart
+  /// final theme = music.bind((read) => read(score) >= 10 ? victory : quiz);
+  /// ```
+  Binding<T> bind(T Function(SignalReader read) value, {int priority = 0}) =>
+      Binding<T>(this, value, priority: priority);
+
   @override
   bool operator ==(Object other) =>
       other is Signal && identical(identity, other.identity);
@@ -239,20 +261,33 @@ class ConstantSignalData<T> extends SignalData<T> {
   ConstantSignalData<T> copy() => this;
 }
 
+/// Signal data that works its value out from other signals, and does so again
+/// when one of them changes.
+sealed class ReactiveSignalData<T> extends SignalData<T> {
+  /// Creates data that starts at [value].
+  ReactiveSignalData(this.value, {super.debugLabel});
+
+  @override
+  T value;
+
+  /// The signals read last time, whose changes make it work out its value
+  /// again.
+  Set<Signal> dependencies = <Signal>{};
+
+  /// Works out the value now, reporting which signals it reads.
+  ComputeResult<T> refresh(Signals signals);
+}
+
 /// Signal data that derives its value from other signals.
-class DerivedSignalData<T> extends SignalData<T> {
-  /// Creates data that follows [derive], starting at [initialValue].
-  DerivedSignalData(this.derive, T initialValue, {super.debugLabel})
-    : value = initialValue;
+class DerivedSignalData<T> extends ReactiveSignalData<T> {
+  /// Creates data that follows [derive], starting at [value].
+  DerivedSignalData(this.derive, super.value, {super.debugLabel});
 
   /// Works out the value from other signals.
   final T Function(DerivedSignals) derive;
 
   @override
-  T value;
-
-  /// The signals [derive] read last time, whose changes make it run again.
-  Set<Signal> dependencies = <Signal>{};
+  ComputeResult<T> refresh(Signals signals) => recompute(signals);
 
   @override
   DerivedSignalData<T> copy() =>
@@ -292,14 +327,14 @@ class DerivedSignalData<T> extends SignalData<T> {
 /// for time-based or other dynamic computations.
 ///
 /// Optionally supports debouncing to limit how frequently the computation runs.
-class ComputedSignalData<T> extends SignalData<T> {
-  /// Creates data that runs [compute] every tick, starting at [initialValue].
+class ComputedSignalData<T> extends ReactiveSignalData<T> {
+  /// Creates data that runs [compute] every tick, starting at [value].
   ComputedSignalData(
     this.compute,
-    T initialValue, {
+    super.value, {
     super.debugLabel,
     this.debounceTime = Duration.zero,
-  }) : value = initialValue;
+  });
 
   /// Works out the value from other signals and the old value.
   final T Function(DerivedSignals signals, T old) compute;
@@ -307,14 +342,11 @@ class ComputedSignalData<T> extends SignalData<T> {
   /// The least time between two runs of [compute]; zero runs it every tick.
   final Duration debounceTime;
 
-  @override
-  T value;
-
-  /// The signals [compute] read last time.
-  Set<Signal> dependencies = <Signal>{};
-
   /// The time since [compute] last ran, for the debounce.
   Duration elapsed = Duration.zero;
+
+  @override
+  ComputeResult<T> refresh(Signals signals) => recompute(signals, force: true);
 
   @override
   ComputedSignalData<T> copy() =>
@@ -414,6 +446,110 @@ class DerivedSignals {
   }
 }
 
+/// A rule for the value of [target], made with [Signal.bind].
+///
+/// It describes what should hold and does nothing by itself. It holds while
+/// it is attached to [Signals], which a script does for as long as it plays.
+class Binding<T> {
+  /// Creates a rule that gives [target] what [value] works out.
+  const Binding(this.target, this.value, {this.priority = 0});
+
+  /// The signal that gets the value.
+  final Signal<T> target;
+
+  /// Works out the value from other signals.
+  final T Function(SignalReader read) value;
+
+  /// Which of several bindings on one signal shows: the highest, and among
+  /// equal ones the innermost of the newest owner.
+  final int priority;
+}
+
+/// A [Binding] that lies over the own value of a signal, from
+/// [Signals.attach] until [release].
+class SignalLayer<T> {
+  SignalLayer._(this._signals, this.binding, this.owner, this.depth);
+
+  final Signals _signals;
+
+  /// The rule it follows.
+  final Binding<T> binding;
+
+  /// The age of who attached it; a higher owner lies over a lower one.
+  final int owner;
+
+  /// How deep in its owner it was attached; a deeper layer lies on top.
+  final int depth;
+
+  late T _value;
+  bool _hasValue = false;
+  bool _isAttached = false;
+  bool _isSuspended = false;
+  Set<Signal> _dependencies = {};
+
+  /// The value it gives its signal while it lies on top.
+  T get value => _value;
+
+  /// Whether it still lies on its signal, also while it is suspended.
+  bool get isAttached => _isAttached;
+
+  /// Whether it is set aside with [suspend].
+  bool get isSuspended => _isSuspended;
+
+  /// Takes the layer away, which shows what lies underneath.
+  void release() => _signals._releaseLayer(this);
+
+  /// Sets the layer aside until [resume], as if it were not there.
+  void suspend() => _signals._suspendLayer(this, isSuspended: true);
+
+  /// Puts a suspended layer back in its place, at its present value.
+  void resume() => _signals._suspendLayer(this, isSuspended: false);
+
+  bool _covers(SignalLayer other) {
+    final order = binding.priority.compareTo(other.binding.priority);
+    if (order != 0) return order > 0;
+    if (owner != other.owner) return owner > other.owner;
+    return depth >= other.depth;
+  }
+
+  void _compute() {
+    final reader = DerivedSignals(signals: _signals);
+    _value = binding.value(reader.read);
+    _hasValue = true;
+    _dependencies = reader.dependencies;
+  }
+}
+
+/// One change of the registry: what has to be worked out again because of
+/// it, what became different, and how to take it back.
+class _Change {
+  /// Derived and computed signals that may have to be worked out again.
+  final staleData = <Signal>{};
+
+  /// Layers that may have to be worked out again.
+  final staleLayers = <SignalLayer>{};
+
+  /// Signals and layers to work out whatever their dependencies did.
+  final forced = <Object>{};
+
+  /// Signals and layers that are being worked out, to find a cycle.
+  final running = <Object>{};
+
+  /// Signals that show something else than before, with what they showed.
+  final changed = <Signal, Object?>{};
+
+  /// Signals of which the top layer may be another one, with what they showed.
+  final restacked = <Signal, Object?>{};
+
+  final undo = <void Function()>[];
+
+  void rollBack() {
+    for (final step in undo.reversed) {
+      step();
+    }
+  }
+}
+
 /// The central registry and manager for all signal values and subscriptions.
 ///
 /// While [Signal] objects are identifiers, the [Signals] class is responsible for:
@@ -473,6 +609,13 @@ class Signals {
 
   final Map<Signal, Set<Signal>> _dependents = {};
   final Map<Signal, List<SignalSubscription>> _subscriptions = {};
+
+  /// The layers on every signal that ever had one, the lowest first.
+  final Map<Signal, List<SignalLayer>> _layers = {};
+  final Map<Signal, Set<SignalLayer>> _layerDependents = {};
+
+  _Change? _change;
+  Map<Signal, Object?>? _batched;
   final _activity = _Activity();
 
   /// Notifies its listeners whenever a signal is written or starts being
@@ -494,13 +637,21 @@ class Signals {
 
   bool _isWatched(Signal signal, Set<Signal> seen) {
     if (_subscriptions.containsKey(signal)) return true;
-    for (final dependent in _dependents[signal] ?? const <Signal>{}) {
+    final readers = [
+      ...?_dependents[signal],
+      for (final layer in _layerDependents[signal] ?? const <SignalLayer>{})
+        layer.binding.target,
+    ];
+    for (final dependent in readers) {
       if (seen.add(dependent) && _isWatched(dependent, seen)) return true;
     }
     return false;
   }
 
   /// Gets the SignalData for a signal, initializing it with the default value if needed.
+  ///
+  /// This is the signal's own value, without the bindings that lie over it;
+  /// [read] gives the value it shows.
   SignalData<T> signalData<T>(Signal<T> signal) {
     final known = _signals[signal];
     if (known != null) return _typed(signal, known);
@@ -508,23 +659,8 @@ class Signals {
     final data = _signals[signal] = initialData(signal);
     if (data is ComputedSignalData) _computed.add(signal);
     _noteClock(signal);
-    switch (data) {
-      case ConstantSignalData():
-        break;
-      case DerivedSignalData():
-        final result = data.recompute(this);
-        for (final dependentSignal in result.dependencies) {
-          _dependents
-              .putIfAbsent(dependentSignal, () => <Signal>{})
-              .add(signal);
-        }
-      case ComputedSignalData():
-        final result = data.recompute(this, force: true);
-        for (final dependentSignal in result.dependencies) {
-          _dependents
-              .putIfAbsent(dependentSignal, () => <Signal>{})
-              .add(signal);
-        }
+    if (data is ReactiveSignalData) {
+      _link(signal, from: const {}, to: data.refresh(this).dependencies);
     }
 
     return _typed(signal, data);
@@ -543,31 +679,337 @@ class Signals {
     }
   }
 
-  /// Notifies all relevant subscribers about a signal value change.
-  void _notifyListeners<T>(Signal<T> signal, T oldValue, T newValue) {
-    _notifySubscribers(signal, oldValue, newValue);
-
-    final dependents = _dependents[signal];
-    if (dependents == null || dependents.isEmpty) return;
-    for (final dependency in dependents.toList()) {
-      if (!dependents.contains(dependency)) continue;
-      final data = signalData(dependency);
-
-      switch (data) {
-        case ConstantSignalData():
-          throw StateError(
-            "A dependent data cannot be a constant. Something went wrong with the cleanup",
-          );
-        case DerivedSignalData(value: final oldValue):
-          final result = data.recompute(this);
-          _follow(dependency, result);
-          _notifyListeners(dependency, oldValue, result.value);
-        case ComputedSignalData(value: final oldValue):
-          final result = data.recompute(this, force: true);
-          _follow(dependency, result);
-          _notifyListeners(dependency, oldValue, result.value);
-      }
+  SignalLayer? _topLayer(Signal signal) {
+    final layers = _layers[signal];
+    if (layers == null) return null;
+    for (final layer in layers.reversed) {
+      if (!layer._isSuspended) return layer;
     }
+    return null;
+  }
+
+  Object? _shown(Signal signal) {
+    final layer = _topLayer(signal);
+    return layer == null ? signalData(signal).value : layer._value;
+  }
+
+  /// Makes one change with [edit], works out everything that follows from it
+  /// once, and then tells the subscribers.
+  ///
+  /// When something cannot be worked out the registry is left as it was. A
+  /// change that [mustHold] stays: the error is reported, and what could not
+  /// be worked out keeps the value it had.
+  void _apply(
+    void Function(_Change change) edit, {
+    bool isActivity = true,
+    bool reportsErrors = false,
+    bool mustHold = false,
+  }) {
+    final outer = _change;
+    final change = _change = _Change();
+    try {
+      edit(change);
+      _settle(change, mustHold: mustHold);
+    } on Object {
+      change.rollBack();
+      rethrow;
+    } finally {
+      _change = outer;
+    }
+    _announce(
+      change.changed,
+      isActivity: isActivity,
+      reportsErrors: reportsErrors,
+    );
+  }
+
+  void _settle(_Change change, {required bool mustHold}) {
+    change.changed.keys.toList().forEach(_markReaders);
+    change.restacked.keys.toList().forEach(_markReaders);
+    final work = [
+      for (final signal in change.staleData) () => _refreshData(signal),
+      for (final layer in change.staleLayers) () => _refreshLayer(layer),
+      for (final signal in change.restacked.keys) () => _refresh(signal),
+    ];
+    for (final step in work) {
+      if (!mustHold) {
+        step();
+        continue;
+      }
+      _reporting("while taking a binding away", step);
+    }
+  }
+
+  static void _reporting(String what, void Function() run) {
+    try {
+      run();
+    } on Object catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: "presentor",
+          context: ErrorDescription(what),
+        ),
+      );
+    }
+  }
+
+  void _announce(
+    Map<Signal, Object?> changed, {
+    required bool isActivity,
+    required bool reportsErrors,
+  }) {
+    if (_batched case final batched?) {
+      for (final MapEntry(key: signal, value: before) in changed.entries) {
+        batched.putIfAbsent(signal, () => before);
+      }
+      return;
+    }
+    for (final MapEntry(key: signal, value: before) in changed.entries) {
+      if (!_subscriptions.containsKey(signal)) continue;
+      void tell() => _notifySubscribers(signal, before, read(signal));
+      reportsErrors ? _reporting("while telling a subscriber", tell) : tell();
+    }
+    if (isActivity) _activity.notify();
+  }
+
+  /// Marks everything that reads [signal] as possibly out of date.
+  void _markReaders(Signal signal) {
+    final change = _change!;
+    for (final reader in _dependents[signal] ?? const <Signal>{}) {
+      if (!change.staleData.add(reader)) continue;
+      if (_topLayer(reader) == null) _markReaders(reader);
+    }
+    for (final layer in _layerDependents[signal] ?? const <SignalLayer>{}) {
+      if (!change.staleLayers.add(layer)) continue;
+      final target = layer.binding.target;
+      if (identical(_topLayer(target), layer)) _markReaders(target);
+    }
+  }
+
+  /// Brings what [signal] shows up to date within the current change.
+  void _refresh(Signal signal) {
+    final change = _change;
+    if (change == null) return;
+    final layer = _topLayer(signal);
+    layer == null ? _refreshData(signal) : _refreshLayer(layer);
+    if (!change.restacked.containsKey(signal)) return;
+    final before = change.restacked.remove(signal);
+    if (before != _shown(signal)) {
+      change.changed.putIfAbsent(signal, () => before);
+    }
+  }
+
+  /// Whether [node] has to be worked out: one of [dependencies] changed.
+  ///
+  /// They are brought up to date in the order they were read, and only up to
+  /// the first that changed, since what is read after it can be different now.
+  bool _isOutdated(_Change change, Object node, Set<Signal> dependencies) {
+    if (change.forced.remove(node)) return true;
+    for (final dependency in dependencies.toList()) {
+      _refresh(dependency);
+      if (change.changed.containsKey(dependency)) return true;
+    }
+    return false;
+  }
+
+  void _guard(_Change change, Object node, String label, void Function() run) {
+    if (!change.running.add(node)) {
+      throw StateError("The value of $label depends on itself");
+    }
+    try {
+      run();
+    } finally {
+      change.running.remove(node);
+    }
+  }
+
+  void _refreshData(Signal signal) {
+    final change = _change!;
+    if (!change.staleData.contains(signal)) return;
+    _guard(change, signal, signal.debugLabel ?? "a signal", () {
+      final data = _signals[signal];
+      if (data is! ReactiveSignalData) return;
+      if (!_isOutdated(change, signal, data.dependencies)) return;
+      final before = data.value;
+      final dependencies = data.dependencies;
+      change.undo.add(() {
+        _link(signal, from: data.dependencies, to: dependencies);
+        data
+          ..value = before
+          ..dependencies = dependencies;
+      });
+      _follow(signal, data.refresh(this));
+      if (_topLayer(signal) != null) return;
+      if (change.restacked.containsKey(signal)) return;
+      change.changed.putIfAbsent(signal, () => before);
+    });
+    change.staleData.remove(signal);
+  }
+
+  void _refreshLayer(SignalLayer layer) {
+    final change = _change!;
+    if (!change.staleLayers.contains(layer)) return;
+    final target = layer.binding.target;
+    final label = "the binding on ${target.debugLabel ?? "a signal"}";
+    _guard(change, layer, label, () {
+      if (layer._isSuspended) return;
+      if (!_isOutdated(change, layer, layer._dependencies)) return;
+      final before = layer._hasValue ? layer._value : null;
+      final hadValue = layer._hasValue;
+      final dependencies = layer._dependencies;
+      change.undo.add(() {
+        _linkLayer(layer, from: layer._dependencies, to: dependencies);
+        layer._dependencies = dependencies;
+        if (hadValue) layer._value = before;
+      });
+      layer._compute();
+      _linkLayer(layer, from: dependencies, to: layer._dependencies);
+      if (!setEquals(dependencies, layer._dependencies)) _rejectCycle(layer);
+      if (!hadValue || before == layer._value) return;
+      if (!identical(_topLayer(target), layer)) return;
+      if (change.restacked.containsKey(target)) return;
+      change.changed.putIfAbsent(target, () => before);
+    });
+    change.staleLayers.remove(layer);
+  }
+
+  /// Throws when the value of [layer] follows from its own target, also
+  /// through layers and values that lie covered now.
+  void _rejectCycle(SignalLayer layer) {
+    final target = layer.binding.target;
+    final seen = <Signal>{};
+    final open = [...layer._dependencies];
+    while (open.isNotEmpty) {
+      final signal = open.removeLast();
+      if (signal == target) {
+        throw StateError(
+          "The binding on ${target.debugLabel ?? "a signal"} depends on itself",
+        );
+      }
+      if (!seen.add(signal)) continue;
+      for (final below in _layers[signal] ?? const <SignalLayer>[]) {
+        open.addAll(below._dependencies);
+      }
+      final data = _signals[signal];
+      if (data is ReactiveSignalData) open.addAll(data.dependencies);
+    }
+  }
+
+  void _link(
+    Signal signal, {
+    required Set<Signal> from,
+    required Set<Signal> to,
+  }) {
+    for (final dependency in from) {
+      _dependents[dependency]?.remove(signal);
+    }
+    for (final dependency in to) {
+      _dependents.putIfAbsent(dependency, () => {}).add(signal);
+    }
+  }
+
+  void _linkLayer(
+    SignalLayer layer, {
+    required Set<Signal> from,
+    required Set<Signal> to,
+  }) {
+    for (final dependency in from) {
+      _layerDependents[dependency]?.remove(layer);
+    }
+    for (final dependency in to) {
+      _layerDependents.putIfAbsent(dependency, () => {}).add(layer);
+    }
+  }
+
+  /// Gives [signal] the data [data] in the place of what it had.
+  void _install(Signal signal, SignalData data) {
+    final old = _signals[signal];
+    _link(
+      signal,
+      from: old is ReactiveSignalData ? old.dependencies : const {},
+      to: data is ReactiveSignalData ? data.dependencies : const {},
+    );
+    _signals[signal] = data;
+    data is ComputedSignalData
+        ? _computed.add(signal)
+        : _computed.remove(signal);
+  }
+
+  void _write(_Change change, Signal signal, SignalData data) {
+    final old = signalData(signal);
+    if (_topLayer(signal) == null) {
+      change.changed.putIfAbsent(signal, () => old.value);
+    }
+    change.undo.add(() => _install(signal, old));
+    _install(signal, data);
+    _revision++;
+    if (data is! ReactiveSignalData) return;
+    change.staleData.add(signal);
+    change.forced.add(signal);
+  }
+
+  /// Puts [binding] over the value of its target until the layer that comes
+  /// back is released.
+  ///
+  /// Of several layers on one signal the one with the highest priority
+  /// shows, then the one of the newest [owner], then the one at the greatest
+  /// [depth], then the last attached. A binding whose value would follow from
+  /// its own target is refused with a [StateError].
+  SignalLayer<T> attach<T>(Binding<T> binding, {int owner = 0, int depth = 0}) {
+    final layer = SignalLayer<T>._(this, binding, owner, depth);
+    final signal = binding.target;
+    signalData(signal);
+    final layers = _layers.putIfAbsent(signal, () => []);
+    _apply((change) {
+      change.restacked[signal] = _shown(signal);
+      final index = layers.lastIndexWhere(layer._covers) + 1;
+      layers.insert(index, layer);
+      layer._isAttached = true;
+      change.undo.add(() {
+        layers.remove(layer);
+        layer._isAttached = false;
+      });
+      change.staleLayers.add(layer);
+      change.forced.add(layer);
+    }, reportsErrors: true);
+    _revision++;
+    return layer;
+  }
+
+  void _releaseLayer(SignalLayer layer) {
+    if (!layer._isAttached) return;
+    final signal = layer.binding.target;
+    _apply(
+      (change) {
+        change.restacked[signal] = _shown(signal);
+        _layers[signal]!.remove(layer);
+        layer._isAttached = false;
+        _linkLayer(layer, from: layer._dependencies, to: const {});
+      },
+      reportsErrors: true,
+      mustHold: true,
+    );
+    _revision++;
+  }
+
+  void _suspendLayer(SignalLayer layer, {required bool isSuspended}) {
+    if (!layer._isAttached || layer._isSuspended == isSuspended) return;
+    final signal = layer.binding.target;
+    _apply(
+      (change) {
+        change.restacked[signal] = _shown(signal);
+        layer._isSuspended = isSuspended;
+        change.undo.add(() => layer._isSuspended = !isSuspended);
+        if (isSuspended) return;
+        change.staleLayers.add(layer);
+        change.forced.add(layer);
+      },
+      reportsErrors: true,
+      mustHold: isSuspended,
+    );
+    _revision++;
   }
 
   /// Has [signal] follow the signals it read in [result] and no others, since
@@ -588,57 +1030,73 @@ class Signals {
     SignalData<T> newData, {
     bool notify = true,
   }) {
-    final oldData = signalData(signal);
-
-    switch (oldData) {
-      case ConstantSignalData():
-        break;
-      case DerivedSignalData(dependencies: final dependencies):
-        for (final dependentSignal in dependencies) {
-          _dependents[dependentSignal]?.remove(signal);
-        }
-      case ComputedSignalData(dependencies: final dependencies):
-        for (final dependentSignal in dependencies) {
-          _dependents[dependentSignal]?.remove(signal);
-        }
+    signalData(signal);
+    final isAlone =
+        _layers[signal] == null &&
+        (_dependents[signal]?.isEmpty ?? true) &&
+        (_layerDependents[signal]?.isEmpty ?? true);
+    if (notify && !(isAlone && newData is ConstantSignalData)) {
+      return _apply((change) => _write(change, signal, newData));
     }
-
-    _signals[signal] = newData;
+    final before = read(signal);
+    _install(signal, newData);
     _revision++;
-    if (newData is ComputedSignalData) {
-      _computed.add(signal);
-    } else {
-      _computed.remove(signal);
+    if (newData is ReactiveSignalData<T>) {
+      _follow(signal, newData.refresh(this));
     }
+    _announce(
+      notify ? {signal: before} : const {},
+      isActivity: true,
+      reportsErrors: false,
+    );
+  }
 
-    switch (newData) {
-      case ConstantSignalData():
-        break;
-      case DerivedSignalData():
-        final result = newData.recompute(this);
-        for (final dependentSignal in result.dependencies) {
-          _dependents
-              .putIfAbsent(dependentSignal, () => <Signal>{})
-              .add(signal);
-        }
-      case ComputedSignalData():
-        final result = newData.recompute(this, force: true);
-        for (final dependentSignal in result.dependencies) {
-          _dependents
-              .putIfAbsent(dependentSignal, () => <Signal>{})
-              .add(signal);
-        }
-    }
+  /// Gives all signals in [writes] their new data as one change.
+  ///
+  /// Whatever follows from them is worked out once, from all of them
+  /// together. When that throws, none of the writes stays. Subscribers hear
+  /// of it afterwards; an error in one of those is reported to [FlutterError]
+  /// and changes nothing. Make the data with [Signal.dataOf].
+  void publish(Map<Signal, SignalData> writes) {
+    if (writes.isEmpty) return;
+    _apply(
+      (change) =>
+          writes.forEach((signal, data) => _write(change, signal, data)),
+      reportsErrors: true,
+    );
+  }
 
-    if (notify) {
-      _notifyListeners(signal, oldData.value, newData.value);
+  /// Runs [body] and tells subscribers what it changed only when it is done:
+  /// once for every signal that ended up different.
+  ///
+  /// Reads and derived signals are up to date within [body].
+  T batch<T>(T Function() body) {
+    if (_batched != null) return body();
+    final revision = _revision;
+    final batched = _batched = {};
+    try {
+      return body();
+    } finally {
+      _batched = null;
+      batched.removeWhere((signal, before) => before == read(signal));
+      _announce(
+        batched,
+        isActivity: revision != _revision,
+        reportsErrors: true,
+      );
     }
-    _activity.notify();
   }
 
   /// Reads the current value of a signal.
   /// If the signal has not been set before, it will be initialized with its default value.
-  T read<T>(Signal<T> signal) => signalData(signal).value;
+  ///
+  /// While a [Binding] lies over the signal this is the value it gives.
+  T read<T>(Signal<T> signal) {
+    if (_change != null) _refresh(signal);
+    final layer = _topLayer(signal);
+    if (layer != null) return layer._value as T;
+    return signalData(signal).value;
+  }
 
   /// Creates a subscription to changes in a signal's value.
   /// Returns a [SignalSubscription] that can be used to cancel the subscription.
@@ -657,6 +1115,9 @@ class Signals {
 
   /// Sets a signal to a specific value.
   /// This will notify any subscribers to the signal about the change.
+  ///
+  /// A [Binding] on the signal keeps showing its own value; what is set here
+  /// shows once the binding is gone.
   void set<T>(Signal<T> signal, T value) => setSignalData(
     signal,
     ConstantSignalData(value, debugLabel: signal.debugLabel),
@@ -709,7 +1170,7 @@ class Signals {
       final seconds = delta.inMicroseconds / Duration.microsecondsPerSecond;
       for (final clock in _clocks.toList()) {
         final speed = read(clock.speed);
-        if (speed != 0) set(clock, read(clock) + speed * seconds);
+        if (speed != 0) set(clock, signalData(clock).value + speed * seconds);
       }
     }
     for (final signal in _computed.toList()) {
@@ -726,15 +1187,12 @@ class Signals {
     ComputedSignalData<T> data,
     Duration delta,
   ) {
-    final oldValue = data.value;
-    final result = data.recompute(this, delta: delta);
-    _follow(signal, result);
-    final newValue = result.value;
-
-    if (oldValue != newValue) {
-      _revision++;
-      _notifyListeners(signal, oldValue, newValue);
-    }
+    final before = data.value;
+    _follow(signal, data.recompute(this, delta: delta));
+    if (before == data.value) return;
+    _revision++;
+    if (_topLayer(signal) != null) return;
+    _apply((change) => change.changed[signal] = before, isActivity: false);
   }
 
   /// Updates a signal by applying a function to its current value.
@@ -759,8 +1217,15 @@ class Signals {
   /// snapshot again always gives the same state. Derived and computed values
   /// are restored as they were captured instead of being recomputed, and
   /// subscribers are notified once the whole state has been restored.
+  ///
+  /// Bindings are not part of [data]. Those that are attached stay, and they
+  /// and what derives from a bound signal are worked out for the new state.
   void patchAll(Map<Signal, SignalData> data) {
-    final previous = Map.of(_signals);
+    final previous = {
+      for (final signal in _subscriptions.keys)
+        if (_signals.containsKey(signal) || _topLayer(signal) != null)
+          signal: _shown(signal),
+    };
 
     _revision++;
     _signals
@@ -783,19 +1248,41 @@ class Signals {
       }
     }
 
+    _refreshBound();
+
     // A watched signal changes when [data] holds another value, also when it
     // had none before and stood at its initial value.
+    final changed = <Signal, Object?>{};
     for (final signal in [..._subscriptions.keys]) {
-      final oldData = previous[signal];
-      if (oldData == null && !_signals.containsKey(signal)) continue;
-      final oldValue = oldData == null
-          ? initialData(signal).value
-          : oldData.value;
-      final newValue = read(signal);
-      if (newValue == oldValue) continue;
-      _notifySubscribers(signal, oldValue, newValue);
+      final isKnown = previous.containsKey(signal);
+      if (!isKnown && !_signals.containsKey(signal)) continue;
+      final oldValue = isKnown ? previous[signal] : initialData(signal).value;
+      if (read(signal) != oldValue) changed[signal] = oldValue;
     }
-    _activity.notify();
+    _announce(changed, isActivity: true, reportsErrors: false);
+  }
+
+  /// Works out every layer again, and every derived signal that follows from
+  /// one, since a restored value may come from when other layers were there.
+  void _refreshBound() {
+    if (_layers.isEmpty) return;
+    final outer = _change;
+    final change = _change = _Change();
+    try {
+      for (final MapEntry(key: signal, value: layers) in _layers.entries) {
+        change.staleLayers.addAll(layers);
+        _markReaders(signal);
+      }
+      change.staleData.removeWhere(
+        (signal) => _signals[signal] is! DerivedSignalData,
+      );
+      change.forced
+        ..addAll(change.staleData)
+        ..addAll(change.staleLayers);
+      _settle(change, mustHold: true);
+    } finally {
+      _change = outer;
+    }
   }
 
   /// The number of active subscriptions, exposed so tests can detect leaks.
@@ -828,11 +1315,11 @@ class Signals {
   /// The current value of every signal that has one, for debugging tools
   /// such as the [DebugHud].
   Map<Signal, Object?> get debugValues => {
-    for (final MapEntry(key: signal, value: data) in _signals.entries)
-      signal: data.value,
+    for (final signal in _signals.keys) signal: _shown(signal),
   };
 
-  /// Creates a copy of the current signal values.
+  /// Creates a copy of the current signal values, without the bindings that
+  /// lie over them.
   ///
   /// This is used for creating snapshots that can be restored later,
   /// particularly for animation rewinding functionality.
