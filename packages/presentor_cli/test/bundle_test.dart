@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:presentor_cli/src/setup/bundle.g.dart";
@@ -40,6 +41,37 @@ void main() {
         text,
         matches(RegExp(r"^---\nname: \S+\ndescription: .+\n---\n")),
         reason: "$path needs frontmatter that every agent can read",
+      );
+    }
+  });
+
+  test("a release raises what the packages ask of each other", () {
+    final config =
+        jsonDecode(File("../../release-please-config.json").readAsStringSync())
+            as Map<String, Object?>;
+    final packages = config["packages"]! as Map<String, Object?>;
+    for (final MapEntry(key: folder, value: package) in packages.entries) {
+      final file = "../../$folder/pubspec.yaml";
+      final asks = [
+        for (final line in File(file).readAsLinesSync())
+          if (RegExp(r"^  presentor(_\w+)?: ").hasMatch(line)) line,
+      ];
+      expect(
+        asks.where((line) => !line.endsWith("# x-release-please-version")),
+        isEmpty,
+        reason: "$file keeps asking for the old version without the marker",
+      );
+      expect(
+        ((package! as Map)["extra-files"] as List).any(
+          (extra) =>
+              extra is Map &&
+              extra["type"] == "generic" &&
+              extra["path"] == "pubspec.yaml",
+        ),
+        isTrue,
+        reason:
+            "$folder should name its pubspec as a generic file: as a plain "
+            "path it is written anew without its markers",
       );
     }
   });

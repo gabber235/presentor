@@ -24,7 +24,7 @@ dependencies:
   crypto: ^3.0.8
   ffi: ^2.2.0
   meta: ^1.16.0
-  presentor_timing: ^0.1.3
+  presentor_timing: ^0.1.3 # x-release-please-version
   sqlite3: ^3.9.3
 
 dev_dependencies:

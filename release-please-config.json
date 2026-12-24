@@ -31,37 +31,38 @@
         ".claude"
       ],
       "extra-files": [
-        "pubspec.yaml"
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     },
     "packages/presentor_cli": {
       "component": "presentor_cli",
       "extra-files": [
-        "lib/src/version.dart"
+        "lib/src/version.dart",
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     },
     "packages/presentor_launcher": {
       "component": "presentor_launcher",
       "extra-files": [
-        "pubspec.yaml"
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     },
     "packages/presentor_timing": {
       "component": "presentor_timing",
       "extra-files": [
-        "pubspec.yaml"
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     },
     "packages/presentor_studio": {
       "component": "presentor_studio",
       "extra-files": [
-        "pubspec.yaml"
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     },
     "packages/presentor_test": {
       "component": "presentor_test",
       "extra-files": [
-        "pubspec.yaml"
+        { "type": "generic", "path": "pubspec.yaml" }
       ]
     }
   }
