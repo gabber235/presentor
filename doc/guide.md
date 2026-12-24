@@ -1064,7 +1064,8 @@ On a Freesound result it saves the sound first.
 The menu beside Freesound keeps the results short. Studio uses
 `FREESOUND_API_KEY` from the launcher's environment. API key in that menu
 saves another one in the system's secure storage, which then goes first in
-every project on this device, or removes it.
+every project on this device, or removes it. On Linux that takes libsecret,
+and building the launcher its development files (`libsecret-1-dev`).
 Freesound's API terms apply separately from the sound license. Check those
 terms for commercial use. Local editing and export need no key.
 
