@@ -472,6 +472,12 @@ class VerdictSlide extends Scene {
   ReviewAdvance get reviewAdvance => ReviewAdvance.replay;
 
   @override
+  List<Script> entrance(AnimationRef ref) => [
+    for (final sitter in sitters.values)
+      sitter.frame.to(sitter.proof, ref.pace(500.ms)),
+  ];
+
+  @override
   Widget build(BuildContext context) => const _VerdictPage();
 
   @override
@@ -636,7 +642,7 @@ class _VerdictPage extends StatelessWidget {
           for (final (index, sitter) in sitters.values.indexed) ...[
             Positioned.fromRect(
               rect: places.frame(index),
-              child: SlotBox(sitter.row, depth: SlotDepth.inPage),
+              child: SlotBox(sitter.proof, depth: SlotDepth.inPage),
             ),
             Positioned.fromRect(
               rect: places.frame(index),

@@ -140,6 +140,60 @@ void main() {
     });
   }
 
+  for (final (slide, frameArea, first, last) in [
+    (4, const Rect.fromLTRB(40, 50, 400, 480), 52, 65),
+    (7, const Rect.fromLTRB(410, 155, 550, 385), 1, 49),
+  ]) {
+    testWidgets(
+      "The print and portrait stay visible leaving slide ${slide + 1}",
+      (tester) async {
+        const size = Size(960, 540);
+        final show = await tester.open(size);
+        show.jumpTo(PresentationPosition(slide, 1));
+        await tester.play(300.ms);
+        show.nextStage();
+        await tester.pump();
+        for (var frame = 1; frame <= last + 20; frame++) {
+          await tester.pump(frame.frames - (frame - 1).frames);
+          if (frame < first) continue;
+          const scale = 0.25;
+          final pixels = await tester.pixels(scale: scale);
+          int lit(Rect rect) {
+            final stride = (size.width * scale).round();
+            var count = 0;
+            for (
+              var y = (rect.top * scale).ceil();
+              y < rect.bottom * scale;
+              y++
+            ) {
+              for (
+                var x = (rect.left * scale).ceil();
+                x < rect.right * scale;
+                x++
+              ) {
+                if ((pixels[y * stride + x] & 255) > 160) count++;
+              }
+            }
+            return count;
+          }
+
+          if (frame <= last) {
+            expect(
+              lit(frameArea),
+              greaterThan(80),
+              reason: "The portrait must not blink out at frame $frame",
+            );
+          }
+          expect(
+            lit(size.photoCorner),
+            greaterThan(90),
+            reason: "The photograph must stay pinned at frame $frame",
+          );
+        }
+      },
+    );
+  }
+
   testWidgets("Each reply appears before its dancers and stays in place", (
     tester,
   ) async {

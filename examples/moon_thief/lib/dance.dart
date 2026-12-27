@@ -234,7 +234,7 @@ class InterviewSlide extends Scene {
     if (guest == Guest.values.first) {
       return [
         _ruleShown(0, ref.pace(200.ms)),
-        sitter.frame.to(witness, ref.pace(800.ms)),
+        sitter.frame.to(sitter.witness, ref.pace(800.ms)),
         for (final other in sitters.values)
           if (other != sitter) other.frame.leave(duration: ref.pace(300.ms)),
         for (final hanging in hangings.values)
@@ -246,7 +246,7 @@ class InterviewSlide extends Scene {
       before.frame.slideOut(ref.pace(420.ms), offset: const Offset(-90, 0)),
       sitter.frame
           .slideIn(
-            witness,
+            sitter.witness,
             ref.pace(520.ms),
             offset: const Offset(110, 0),
             curve: Curves.easeOutCubic,
@@ -393,7 +393,7 @@ class _InterviewPage extends StatelessWidget {
           ),
           Positioned.fromRect(
             rect: frame,
-            child: SlotBox(witness, depth: SlotDepth.inPage),
+            child: SlotBox(sitters[guest]!.witness, depth: SlotDepth.inPage),
           ),
           if (guest == Guest.otto && lift > 0)
             Positioned.fromRect(

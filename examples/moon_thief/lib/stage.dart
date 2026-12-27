@@ -141,20 +141,23 @@ class _PhotoView extends ConsumerWidget {
       width: photoDesign.width / 2.6,
       height: photoDesign.height / 2.6,
     );
-    return Transform.rotate(
-      angle: ref.watch(printTilt) * (1 - close),
-      child: Cutout(
-        design: Rect.lerp(photoDesign, near, close)!,
-        state: (covered, close, near),
-        paint: (canvas) {
-          paintPhoto(canvas);
-          if (covered <= 0) return;
-          canvas.placed(
-            Offset(-330 - 620 * (1 - covered), -60 + 1100 * (1 - covered)),
-            turn: 9.degrees + (1 - covered) * 0.5,
-            () => paintThumb(canvas),
-          );
-        },
+    return Opacity(
+      opacity: 1 - ref.watch(opened),
+      child: Transform.rotate(
+        angle: ref.watch(printTilt) * (1 - close),
+        child: Cutout(
+          design: Rect.lerp(photoDesign, near, close)!,
+          state: (covered, close, near),
+          paint: (canvas) {
+            paintPhoto(canvas);
+            if (covered <= 0) return;
+            canvas.placed(
+              Offset(-330 - 620 * (1 - covered), -60 + 1100 * (1 - covered)),
+              turn: 9.degrees + (1 - covered) * 0.5,
+              () => paintThumb(canvas),
+            );
+          },
+        ),
       ),
     );
   }
@@ -171,7 +174,9 @@ class Sitter {
       ears = Signal.constant(0.0, debugLabel: "${guest.name} ears"),
       bow = Signal.constant(0.0, debugLabel: "${guest.name} bow"),
       wall = Slot("${guest.name} on the wall"),
-      row = Slot("${guest.name} in the row") {
+      witness = Slot("${guest.name} at the interview"),
+      row = Slot("${guest.name} in the row"),
+      proof = Slot("${guest.name} at the reveal") {
     frame = BoxActor(guest.name, wall, (context) => _SitterView(this));
   }
 
@@ -203,8 +208,14 @@ class Sitter {
   /// Where the frame hangs under the masks.
   final Slot wall;
 
+  /// Where the frame hangs while this guest answers.
+  final Slot witness;
+
   /// Where the frame hangs among the suspects.
   final Slot row;
+
+  /// Where the masks are tried on this guest.
+  final Slot proof;
 
   /// The frame itself.
   late final BoxActor frame;
@@ -221,9 +232,6 @@ class Sitter {
 
 /// The three frames, by guest.
 final sitters = {for (final guest in Guest.values) guest: Sitter(guest)};
-
-/// Where the guest who is being asked hangs.
-final witness = Slot("witness");
 
 class _SitterView extends ConsumerWidget {
   const _SitterView(this.sitter);
@@ -646,13 +654,7 @@ class PhotoDesk extends ConsumerWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned.fromRect(
-          rect: corner,
-          child: Opacity(
-            opacity: 1 - amount,
-            child: SlotBox(printCorner, depth: SlotDepth.inPage),
-          ),
-        ),
+        Positioned.fromRect(rect: corner, child: SlotBox(printCorner)),
         Positioned.fromRect(
           rect: corner.reachable,
           child: Touch(
