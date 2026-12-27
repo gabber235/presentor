@@ -39,6 +39,7 @@ final foldInHalfDeck = Deck(
       SavedSignal("sheet", _picked),
       SavedSignal("height", _rise),
       SavedSignal("pairs", _pairs),
+      SavedSignal("requested", _requested),
       SavedSignal("ticket", _chosen),
       SavedSignal("lift", _pick),
       SavedSignal("compare", _compare),

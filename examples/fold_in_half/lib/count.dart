@@ -2,6 +2,7 @@ part of "fold_in_half.dart";
 
 final _settle = Signal.constant(0.0, debugLabel: "pairing table");
 final _pairs = Signal.constant(0.0, debugLabel: "pairs");
+final _requested = Signal.constant(0, debugLabel: "requested doublings");
 final _chosen = Signal.constant(0, debugLabel: "ticket");
 final _pick = Signal.constant(0.0, debugLabel: "ticket lift");
 const _run = Run(8);
@@ -9,6 +10,7 @@ const _run = Run(8);
 Iterable<Script> _fill(AnimationRef ref) sync* {
   yield ref.stage("one", (ref) sync* {
     ref.say("Two together take us back up one size. Four take us up two.");
+    ref.set(_requested, 0);
     yield _settle(1, 710.ms, curve: Curves.easeInOut);
   });
   yield ref.stage("full", (ref) sync* {
@@ -158,11 +160,25 @@ void _count(_Table t) {
     return;
   }
   void pair() {
-    if (pairs >= 7) {
+    final show = t.show;
+    if (show == null) return;
+    final block = show.signals.read(_requested);
+    if (block >= 7 || show.position.value.stage == 1) {
       t.next();
       return;
     }
-    t.move(_pairs, pairs.floor() + 1.0, 400);
+    show.scripts.play(
+      act((tx) {
+        tx.set(_requested, block + 1);
+        return _pairs(
+          block + 1.0,
+          400.ms,
+          from: block.toDouble(),
+          curve: Curves.easeInOut,
+        );
+      }),
+      key: _pairs,
+    );
   }
 
   t.control(

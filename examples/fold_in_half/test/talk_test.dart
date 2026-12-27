@@ -145,6 +145,26 @@ void main() {
     );
   });
 
+  testWidgets("Rapid taps each double the block under the first flower", (
+    tester,
+  ) async {
+    await tester.start();
+    await tester.go(8);
+    final first = tester.getCenter(
+      find.bySemanticsLabel("Double the first ticket"),
+    );
+    for (var tap = 0; tap < 5; tap++) {
+      await tester.tapAt(first);
+      await tester.pump(120.ms);
+    }
+    await tester.pump(600.ms);
+    expect(
+      find.bySemanticsLabel("Double 32 tickets"),
+      findsOneWidget,
+      reason: "A tap during a pairing should finish it and start the next",
+    );
+  });
+
   testWidgets("The selected ticket follows the hand, review and restart", (
     tester,
   ) async {
