@@ -68,18 +68,16 @@ class Swiper extends HookWidget {
       // such as while a page is still turning in.
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
-      onHorizontalDragEnd: enabled
-          ? (details) => _swipe(context, details)
-          : null,
+      onPanEnd: enabled ? (details) => _swipe(context, details) : null,
       onTapUp: enabled ? (details) => _tap(context, details) : null,
       child: child,
     );
   }
 
   void _swipe(BuildContext context, DragEndDetails details) {
-    final velocity = details.primaryVelocity ?? 0;
-    if (velocity.abs() < minimalSwipeVelocity) return;
-    _move(context, isNext: velocity < 0);
+    final Offset(:dx, :dy) = details.velocity.pixelsPerSecond;
+    if (dx.abs() < minimalSwipeVelocity || dx.abs() <= dy.abs()) return;
+    _move(context, isNext: dx < 0);
   }
 
   void _tap(BuildContext context, TapUpDetails details) {

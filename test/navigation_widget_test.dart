@@ -165,6 +165,14 @@ void main() {
       _StaticSlide("two"),
     ]);
 
+    await tester.fling(find.byType(Swiper), const Offset(-80, -250), 1000);
+    await tester.pump(500.ms);
+    expect(
+      presentor.currentSlideIndex,
+      equals(0),
+      reason: "A mostly vertical movement should stay on the slide",
+    );
+
     await tester.fling(find.byType(Swiper), const Offset(-300, 0), 1000);
     await tester.pump(500.ms);
     expect(
