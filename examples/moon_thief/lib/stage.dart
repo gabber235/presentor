@@ -292,6 +292,12 @@ class Hanging {
 /// The three masks, by kind.
 final hangings = {for (final mask in Mask.values) mask: Hanging(mask)};
 
+/// The point in the photograph from which the hare flies to its hook.
+final photographedMask = Slot("mask in the print");
+
+/// How much of the silhouette is still in shadow.
+final shadow = Signal.constant(0.0, debugLabel: "mask in shadow");
+
 class _MaskView extends ConsumerWidget {
   const _MaskView(this.hanging);
 
@@ -301,22 +307,33 @@ class _MaskView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final worn = ref.watch(hanging.worn);
     final tied = ref.watch(hanging.tied);
+    final dark = hanging.mask == photographed ? ref.watch(shadow) : 0.0;
     return Cutout(
       design: Rect.lerp(plaqueDesign, portraitDesign, worn)!,
-      state: (worn, tied),
+      state: (worn, tied, dark),
       paint: (canvas) {
         if (worn < 1) {
           canvas.saveLayer(
             null,
-            Paint()..color = Colors.white.withValues(alpha: 1 - worn),
+            Paint()
+              ..color = Colors.white.withValues(alpha: (1 - worn) * (1 - dark)),
           );
           paintPlaque(canvas, tied: tied);
           canvas.restore();
         }
         canvas.placed(
-          Offset(0, 20 - 5 * worn),
+          Offset(0, 20 * (1 - dark) - 5 * worn),
+          turn: -11.degrees * dark,
           scale: 1.25 - 0.3 * worn,
-          () => paintMask(canvas, hanging.mask, worn: worn > 0.5),
+          () {
+            if (dark < 1) paintMask(canvas, hanging.mask, worn: worn > 0.5);
+            if (dark > 0) {
+              canvas.drawPath(
+                maskOutline(hanging.mask),
+                Paint()..color = Tint.ink.withValues(alpha: dark),
+              );
+            }
+          },
         );
       },
     );

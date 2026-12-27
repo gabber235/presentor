@@ -709,7 +709,6 @@ void paintPortrait(Canvas canvas, Guest guest, Face face) {
       scale: face.ears,
       () => paintEars(canvas, Tint.foam, lined: true),
     );
-    canvas.card("M-50 -86Q0 -49 50 -86L44 -58Q0 -32 -44 -58Z", Tint.foam);
   }
   _ovalSparks(canvas);
 }

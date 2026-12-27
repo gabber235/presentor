@@ -29,6 +29,11 @@ class RulesSlide extends Scene {
   List<Script> entrance(AnimationRef ref) => [
     photo.to(printCorner, ref.pace(800.ms)),
     printTilt(4.degrees, ref.pace(800.ms)),
+    hangings[photographed]!.plaque.to(
+      hangings[photographed]!.hook,
+      ref.pace(900.ms),
+    ),
+    shadow(0, ref.pace(680.ms)).delayed(ref.pace(180.ms)),
   ];
 
   @override
@@ -40,7 +45,9 @@ class RulesSlide extends Scene {
       ref.say("One fox, one owl, one hare.");
       yield [
         [
-          for (final hanging in hangings.values)
+          for (final hanging in hangings.values.where(
+            (h) => h.mask != photographed,
+          ))
             hanging.plaque.slideIn(
               hanging.hook,
               ref.pace(520.ms),
@@ -122,7 +129,7 @@ class _RulesPage extends StatelessWidget {
             height: 150 * unit,
             child: Words(
               _rules[ref.watch(_rule)],
-              style: Serif.bold((raised > 0 ? 89 : 98) * unit),
+              style: Serif.bold((ref.watch(_rule) == 2 ? 89 : 98) * unit),
               shown: ref.watch(_ruleShown),
             ),
           ),

@@ -2,6 +2,7 @@ import "dart:math" as math;
 
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
+import "package:moon_thief/case.dart";
 import "package:moon_thief/look.dart";
 import "package:moon_thief/stage.dart";
 import "package:presentor/presentor.dart";
@@ -463,6 +464,10 @@ class PhotographSlide extends Scene {
       yield thumb(0, ref.pace(560.ms), curve: Curves.easeInOutCubic);
     });
     yield closeUp(0, ref.pace(300.ms));
+    final mask = hangings[photographed]!.plaque;
+    yield shadow.set(1);
+    yield mask.to(photographedMask, Duration.zero);
+    yield mask.fadeIn(duration: Duration.zero);
   }
 }
 
@@ -512,6 +517,10 @@ class _PhotographPage extends StatelessWidget {
         children: [
           const PageArt(paint: paintCurtain),
           Positioned.fromRect(rect: box, child: SlotBox(printHeld)),
+          Positioned.fromRect(
+            rect: around(photoHead, 240 * 1.03 / 1.25),
+            child: SlotBox(photographedMask),
+          ),
           Positioned.fromRect(
             rect: box,
             child: Semantics(image: true, label: photoLabel),
