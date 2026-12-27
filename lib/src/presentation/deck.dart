@@ -36,6 +36,33 @@ class Deck {
     this.presenter = PresenterInterface.standard,
   });
 
+  Deck._copy(
+    Deck deck, {
+    required this.colors,
+    required this.background,
+    required this.studio,
+    RehearsalLog? rehearsals,
+    Autoplay? autoplay,
+    Overrides? overrides,
+    bool? secrets,
+  }) : title = deck.title,
+       slides = deck.slides,
+       theme = deck.theme,
+       darkTheme = deck.darkTheme,
+       designSize = deck.designSize,
+       group = deck.group,
+       builder = deck.builder,
+       plannedDuration = deck.plannedDuration,
+       rehearsals = rehearsals ?? deck.rehearsals,
+       credit = deck.credit,
+       autoplay = autoplay ?? deck.autoplay,
+       reviewAdvance = deck.reviewAdvance,
+       overrides = overrides ?? deck.overrides,
+       extensions = deck.extensions,
+       secrets = secrets ?? deck.secrets,
+       reducesMotion = deck.reducesMotion,
+       presenter = deck.presenter;
+
   /// The name of the deck, used as the app title.
   final String title;
 
@@ -176,33 +203,6 @@ class Deck {
     required SlideBackground? background,
   }) =>
       Deck._copy(this, colors: colors, background: background, studio: studio);
-
-  Deck._copy(
-    Deck deck, {
-    required this.colors,
-    required this.background,
-    required this.studio,
-    RehearsalLog? rehearsals,
-    Autoplay? autoplay,
-    Overrides? overrides,
-    bool? secrets,
-  }) : title = deck.title,
-       slides = deck.slides,
-       theme = deck.theme,
-       darkTheme = deck.darkTheme,
-       designSize = deck.designSize,
-       group = deck.group,
-       builder = deck.builder,
-       plannedDuration = deck.plannedDuration,
-       rehearsals = rehearsals ?? deck.rehearsals,
-       credit = deck.credit,
-       autoplay = autoplay ?? deck.autoplay,
-       reviewAdvance = deck.reviewAdvance,
-       overrides = overrides ?? deck.overrides,
-       extensions = deck.extensions,
-       secrets = secrets ?? deck.secrets,
-       reducesMotion = deck.reducesMotion,
-       presenter = deck.presenter;
 
   /// The sounds input during the show can start, as the [extensions] tell
   /// ([PresentationExtension.liveEffects]). No play of the scripts reaches

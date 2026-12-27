@@ -10,9 +10,9 @@ class Screen {
     required this.id,
     required this.name,
     required this.frame,
-    Rect? visibleFrame,
     required this.pixelSize,
     required this.physicalSize,
+    Rect? visibleFrame,
   }) : visibleFrame = visibleFrame ?? frame;
 
   /// The operating system's number for the display, which stays the same
