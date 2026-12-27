@@ -141,6 +141,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   bool _showAdvanced = false;
   bool _showErrorDetails = false;
   bool _copiedFeedback = false;
+  bool _cannotOpen = false;
   _ExportView _view = const _ConfigureView();
 
   StudioExportJob? _job;
