@@ -235,10 +235,13 @@ class _ChartPainter extends CustomPainter {
     TextStyle style, {
     double width = double.infinity,
     TextAlign align = TextAlign.left,
+    int? lines,
   }) => TextPainter(
     text: TextSpan(text: text, style: style),
     textDirection: TextDirection.ltr,
     textAlign: align,
+    maxLines: lines,
+    ellipsis: lines == null ? null : "\u2026",
   )..layout(maxWidth: width);
 
   @override
@@ -529,13 +532,23 @@ class _ChartPainter extends CustomPainter {
         ),
     ];
     final namesWidth = named.map((painter) => painter.width).reduce(math.max);
-    final below = [for (final label in labels) _text(label, scale)];
+    final below = [
+      for (final label in labels)
+        _text(
+          label,
+          scale,
+          width: size.width / 3,
+          align: TextAlign.center,
+          lines: 2,
+        ),
+    ];
     final belowWidth = below.map((painter) => painter.width).reduce(math.max);
+    final belowHeight = below.map((painter) => painter.height).reduce(math.max);
     final plot = Rect.fromLTRB(
       marksWidth + _gap,
       marks.first.height / 2,
       size.width - (namesWidth > 0 ? namesWidth + _gap * 1.5 : _gap),
-      size.height - below.first.height - _gap,
+      size.height - belowHeight - _gap,
     );
     double across(int index) => labels.length == 1
         ? plot.center.dx
@@ -571,7 +584,7 @@ class _ChartPainter extends CustomPainter {
           Offset(
             (across(index) - painter.width / 2).clamp(
               0.0,
-              size.width - painter.width,
+              math.max(0.0, size.width - painter.width),
             ),
             plot.bottom + _gap,
           ),

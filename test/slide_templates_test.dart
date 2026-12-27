@@ -929,4 +929,38 @@ void main() {
           "zeros that say nothing",
     );
   });
+
+  testWidgets("a line chart keeps a very long label along its scale on the "
+      "page", (tester) async {
+    final long = "W" * 1000;
+    final words = await tester.wordsOf(
+      ChartSlide.lines(
+        id: "long",
+        title: "Long",
+        labels: [long, "2026"],
+        series: const {
+          "Sea": [1, 2],
+        },
+      ),
+    );
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "A label that is far too long should not break the chart",
+    );
+    final label = words.firstWhere((word) => word.label == long).drawn;
+    final scale = words.firstWhere((word) => word.label == "0").drawn;
+    expect(
+      const Rect.fromLTWH(0, 0, 1920, 1080).expandToInclude(label),
+      equals(const Rect.fromLTWH(0, 0, 1920, 1080)),
+      reason: "The label should be cut short within the page, at $label",
+    );
+    expect(
+      label.top,
+      greaterThan(scale.center.dy),
+      reason:
+          "The chart should leave the label its height below the lowest "
+          "line of the scale, which is at ${scale.center.dy}",
+    );
+  });
 }
