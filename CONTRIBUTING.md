@@ -10,7 +10,7 @@ Thanks for helping. Bug reports, ideas, documentation and code are all welcome. 
 
 ## Development setup
 
-You need the Flutter release pinned in [`.flutter-version`](.flutter-version) (or newer for everyday work; CI and the golden images use exactly that one).
+Use the [pinned Flutter release](https://github.com/gabber235/presentor/blob/main/.flutter-version) for CI and golden images. A newer release can work for everyday edits.
 
 ```sh
 git clone https://github.com/gabber235/presentor

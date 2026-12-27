@@ -6,11 +6,13 @@ import "package:test/test.dart";
 void main() {
   final root = p.normalize(p.absolute("../.."));
   final pages = [
-    File(p.join(root, "README.md")),
-    File(p.join(root, "CONTRIBUTING.md")),
-    File(p.join(root, "CODE_OF_CONDUCT.md")),
-    File(p.join(root, "SETUP.md")),
-    File(p.join(root, "SECURITY.md")),
+    ...Directory(root)
+        .listSync()
+        .whereType<File>()
+        .where((file) => file.path.endsWith(".md"))
+        .where(
+          (file) => !["AGENTS.md", "CLAUDE.md"].contains(p.basename(file.path)),
+        ),
     for (final folder in [
       "doc",
       ".claude/skills",
@@ -84,6 +86,11 @@ void main() {
         );
         final path = p.posix.joinAll(
           p.split(p.relative(file.path, from: root)),
+        );
+        expect(
+          path.split("/").any((part) => part.startsWith(".")),
+          isFalse,
+          reason: "${page.path} links to $path, hidden from pub",
         );
         for (final entry in omitted) {
           expect(

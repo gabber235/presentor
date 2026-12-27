@@ -642,7 +642,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Logos in the examples
 
-The Presentor tour (`examples/presentor_tour/assets/logos/`) shows the logos of three AI agents to name the agents a deck can be made with. They are the official vectors, unchanged, and remain trademarks of their owners; they are not covered by this project's license. Their sources are recorded in [`examples/presentor_tour/assets/logos/NOTICE.md`](examples/presentor_tour/assets/logos/NOTICE.md).
+The Presentor tour (`examples/presentor_tour/assets/logos/`) shows the logos of three AI agents to name the agents a deck can be made with. They are the official vectors, unchanged, and remain trademarks of their owners; they are not covered by this project's license. Their sources are recorded in [`examples/presentor_tour/assets/logos/NOTICE.md`](https://github.com/gabber235/presentor/blob/main/examples/presentor_tour/assets/logos/NOTICE.md).
 
 | File | Owner | Source |
 | --- | --- | --- |
