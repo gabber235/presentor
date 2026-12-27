@@ -69,7 +69,7 @@ void _ticket(_Table t) {
       final sheet = camera.projectRect(t.stack.sheets.last);
       t.draw((c) => c.contact(sheet.center.sheet(sheet.shortestSide)));
     }
-    t.world(camera);
+    t.world(_ticketCamera, camera);
   }
   t.draw((c) {
     if (question > 0) t.blank(c, ticket, question);

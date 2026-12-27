@@ -7,7 +7,6 @@ import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/doctor/studio_checks.dart";
 import "package:presentor_cli/src/doctor/video_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
-import "package:presentor_cli/src/linux_libraries.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
@@ -16,28 +15,18 @@ import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/upgrade_command.dart";
 import "package:presentor_cli/src/version.dart";
+import "package:presentor_cli/src/workspace.dart";
 import "package:pub_semver/pub_semver.dart";
 import "package:yaml/yaml.dart";
 
 /// Checks the talks folder at [root], with [flutterVersion] the version of
-/// the Flutter on the path (`null` when there is none), and
-/// [linuxLibraries], how to install what Linux misses
-/// ([missingLinuxLibraries]). Reads files only; changes nothing.
+/// the Flutter on the path (`null` when there is none). Reads files only;
+/// changes nothing.
 List<DoctorFinding> doctorFolder(
   String root, {
   required String? flutterVersion,
-  String? linuxLibraries,
 }) {
-  final findings = <DoctorFinding>[
-    _flutter(root, flutterVersion),
-    if (linuxLibraries != null)
-      DoctorFinding(
-        "Linux libraries",
-        DoctorLevel.problem,
-        "libsecret is missing, so the launcher cannot be built.",
-        linuxLibraries,
-      ),
-  ];
+  final findings = <DoctorFinding>[_flutter(root, flutterVersion)];
   final TalksFolder folder;
   try {
     folder = TalksFolder.read(root);
@@ -132,10 +121,7 @@ DoctorFinding _flutter(String root, String? version) {
 DoctorFinding _structure(String root) {
   const check = "Folder";
   final yaml = loadYaml(File(p.join(root, "pubspec.yaml")).readAsStringSync());
-  final listed = yaml is YamlMap && yaml["workspace"] is YamlList
-      ? [for (final entry in yaml["workspace"] as YamlList) "$entry"]
-      : null;
-  if (listed == null) {
+  if (yaml is! YamlMap || yaml["workspace"] is! YamlList) {
     return const DoctorFinding(
       check,
       DoctorLevel.problem,
@@ -144,24 +130,21 @@ DoctorFinding _structure(String root) {
           "create writes it.",
     );
   }
-  final missing = [
-    for (final entry in listed)
-      if (!File(p.join(root, entry, "pubspec.yaml")).existsSync()) entry,
-  ];
-  if (missing.isNotEmpty) {
+  final workspace = Workspace.of(root);
+  if (workspace.missing.isNotEmpty) {
     return DoctorFinding(
       check,
       DoctorLevel.problem,
       "The workspace lists folders without a pubspec.yaml: "
-          "${missing.join(", ")}.",
+          "${workspace.missing.join(", ")}.",
       "Remove them from workspace: in the root pubspec.yaml, or restore them.",
     );
   }
   final notJoined = [
-    for (final entry in listed)
-      if (loadYaml(File(p.join(root, entry, "pubspec.yaml")).readAsStringSync())
+    for (final folder in workspace.folders)
+      if (loadYaml(File(p.join(folder, "pubspec.yaml")).readAsStringSync())
           case final YamlMap pubspec when pubspec["resolution"] != "workspace")
-        entry,
+        p.relative(folder, from: root),
   ];
   if (notJoined.isNotEmpty) {
     return DoctorFinding(
@@ -183,7 +166,7 @@ DoctorFinding _structure(String root) {
   return DoctorFinding(
     check,
     DoctorLevel.ok,
-    "A workspace of ${listed.length} packages",
+    "A workspace of ${workspace.folders.length} packages",
   );
 }
 
@@ -319,6 +302,7 @@ List<DoctorFinding> _style(TalksFolder folder) {
 List<DoctorFinding> _managed(String root) {
   final ManagedState state;
   try {
+    checkManaged(root);
     state = ManagedState.read(root);
   } on CommandException catch (error) {
     final [found, ...fix] = error.message.split("\n");

@@ -175,7 +175,7 @@ void main() {
       );
       expect(
         "${added.stderr}",
-        contains("dart pub global activate presentor_cli"),
+        contains("dart install presentor_cli"),
         reason: "the presenter should read what to do",
       );
     });

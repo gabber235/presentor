@@ -137,6 +137,30 @@ void main() {
     expect(has("site/assets/$big"), isFalse, reason: "The large one is gone");
   });
 
+  test("a font that is small already stays", () {
+    const small = "packages/looks/fonts/Small.woff2";
+    write("package/fonts/Small.woff2", "small");
+    write("app/.dart_tool/package_config.json", """
+{"packages": [{"name": "looks", "rootUri": "../../package"}]}
+""");
+    write("site/assets/$small", "small");
+    final fonts = jsonEncode([
+      {
+        "family": "Small",
+        "fonts": [
+          {"asset": small},
+        ],
+      },
+    ]);
+    write("site/assets/FontManifest.json", fonts);
+    site.useSmallFonts(fileOf("app/.dart_tool/package_config.json"));
+    expect(
+      [read("site/assets/FontManifest.json"), has("site/assets/$small")],
+      [fonts, true],
+      reason: "The page still asks for it",
+    );
+  });
+
   test("a page says which talk it is and shows its first slide", () {
     write("first.png", "picture");
     site.describe(
@@ -228,6 +252,28 @@ void main() {
         reason: "An own choice is not overruled",
       );
     });
+
+    for (final arguments in [
+      ["--output", "site"],
+      ["--output=site"],
+      ["-o", "site"],
+      ["-osite"],
+      ["--profile", "-o=site"],
+    ]) {
+      test("refuse $arguments, since the site has a place", () {
+        expect(
+          () => WebBuild.parse(arguments),
+          throwsA(
+            isA<CommandException>().having(
+              (error) => error.message,
+              "message",
+              contains("build/apps"),
+            ),
+          ),
+          reason: "An older site would be copied as if it were the new one",
+        );
+      });
+    }
 
     test("refuse an address that is not one", () {
       for (final arguments in [

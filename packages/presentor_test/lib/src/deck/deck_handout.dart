@@ -14,7 +14,7 @@ extension DeckHandout on DeckSession {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SavedHandout? saved;
-    Object? failed;
+    (Object, StackTrace)? failed;
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -24,14 +24,16 @@ extension DeckHandout on DeckSession {
           brightness: themes.single,
           pixelRatio: request.scale,
           onSaved: (handout) => saved = handout,
-          onFailed: (error) => failed = error,
+          onFailed: (error, stack) => failed = (error, stack),
         ),
       ),
     );
     // The renderer writes files and compresses pages for real, so real time
     // passes between frames until it is done.
     while (saved == null) {
-      if (failed case final error?) throw StateError("$error");
+      if (failed case (final error, final stack)?) {
+        Error.throwWithStackTrace(error, stack);
+      }
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 5)),
       );

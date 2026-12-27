@@ -219,8 +219,17 @@ class _Blur extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderBlur extends RenderProxyBox {
+class _RenderBlur extends RenderProxyBox implements RenderCover {
   _RenderBlur(this._enabled);
+
+  @override
+  bool get covers => _enabled;
+
+  @override
+  bool get standInFills => child != null && !size.isEmpty;
+
+  @override
+  ({RenderParagraph paragraph, String words})? get standInWords => null;
 
   static const _shortSide = 32.0;
   static const _sigma = _shortSide / 5;

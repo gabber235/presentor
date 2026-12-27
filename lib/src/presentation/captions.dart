@@ -24,18 +24,25 @@ extension CaptionedStretches on Iterable<CaptionedStretch> {
   static final _shortest = 1200.ms;
 
   /// The captions of the notes, in order. Secret notes are left out, unless
-  /// [includeSecrets].
+  /// [includeSecrets]. A note that began before its stretch, such as one a
+  /// cut runs through, shows for what is left of it.
   List<Caption> captions({bool includeSecrets = false}) => [
     for (final (:start, :end, :notes) in this)
       for (final (index, note) in notes.indexed)
         if (includeSecrets || !note.secret)
-          ..._captionsOf(
+          for (final caption in _captionsOf(
             note.text,
             from: start + note.at,
             until: index + 1 < notes.length
                 ? _earlier(start + notes[index + 1].at, end)
                 : end,
-          ),
+          ))
+            if (caption.end > start)
+              (
+                start: _later(caption.start, start),
+                end: caption.end,
+                text: caption.text,
+              ),
   ];
 
   static Iterable<Caption> _captionsOf(

@@ -1,3 +1,4 @@
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -9,6 +10,7 @@ extension on WidgetTester {
     Size size = const Size(1280, 720),
     int slide = 0,
     bool reduced = false,
+    List<Slide>? slides,
   }) async {
     view
       ..physicalSize = size
@@ -18,7 +20,7 @@ extension on WidgetTester {
       MaterialApp(
         theme: trafficJamDeck.effectiveTheme,
         home: Presentation(
-          slides: trafficJamDeck.slides,
+          slides: slides ?? trafficJamDeck.slides,
           initialSlide: slide,
           positionMemory: PositionMemory.none,
           reducesMotion: reduced,
@@ -44,6 +46,115 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("Replay outlines leave the phone times clear", (tester) async {
+    final show = await tester.open(slide: 4, size: const Size(390, 844));
+    show.jumpTo(const PresentationPosition(4, 2));
+    await tester.settle();
+    for (final time in [3.5, 4.5, 5.3]) {
+      final top = tester.getTopLeft(
+        find.byKey(ValueKey("Replay $time seconds")),
+      );
+      final label = tester.getTopLeft(find.text("$time s"));
+      expect(
+        label.dy - top.dy,
+        greaterThan(6),
+        reason: "The focus border needs clear space above $time s",
+      );
+    }
+  });
+
+  testWidgets("Four large cars fit each replay strip on a phone", (
+    tester,
+  ) async {
+    const size = Size(390, 844);
+    final show = await tester.open(slide: 4, size: size);
+    show.jumpTo(const PresentationPosition(4, 2));
+    await tester.settle();
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byType(RepaintBoundary).first,
+    );
+    final pixels = await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      final data = await image.toByteData();
+      image.dispose();
+      return data!.buffer.asUint8List();
+    });
+    for (final time in [3.5, 4.5, 5.3]) {
+      final row = tester
+          .getCenter(find.byKey(ValueKey("Replay $time seconds")))
+          .dy
+          .round();
+      var cars = 0;
+      var onCar = false;
+      for (var x = 30; x < size.width; x++) {
+        var ink = 0;
+        for (var y = row - 15; y <= row + 15; y++) {
+          final i = (y * size.width.toInt() + x) * 4;
+          if (pixels![i + 1] < 210 && pixels[i + 2] < 150) ink++;
+        }
+        if (ink >= 28 && !onCar) cars++;
+        if (ink >= 28) onCar = true;
+        if (ink == 0) onCar = false;
+      }
+      expect(
+        cars,
+        4,
+        reason:
+            "At $time seconds, four distinct car bodies should each be at least 28 px tall",
+      );
+      expect(
+        onCar,
+        isFalse,
+        reason: "The leading car should fit within the screen",
+      );
+    }
+  });
+
+  testWidgets("Brake again follows the model after slides move", (
+    tester,
+  ) async {
+    final reordered = trafficJamDeck.slides.toList()..removeAt(0);
+    final show = await tester.open(slide: 6, slides: reordered);
+    await tester.tap(find.byKey(const ValueKey("Rewind to two seconds")));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey("Brake again")));
+    await tester.settle();
+    expect(
+      show.currentSlide?.id,
+      "model",
+      reason: "The car picker belongs to the model wherever the talk puts it",
+    );
+    expect(
+      show.position.value.stage,
+      1,
+      reason: "The audience should be ready to choose a car",
+    );
+  });
+
+  testWidgets("the deck lays out the road within reach on a phone", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(DeckApp(deck: trafficJamDeck));
+    await tester.settle();
+    final show =
+        tester
+            .widget<PresentationData>(find.byType(PresentationData).first)
+            .presentor
+          ..jumpTo(const PresentationPosition(3, 1));
+    await tester.settle();
+    await tester.tapAt(const Offset(195, 378));
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 2),
+      reason: "Tapping the top car on the phone road should brake it",
+    );
+  });
+
   testWidgets("choose the top car with a tap, without dragging", (
     tester,
   ) async {

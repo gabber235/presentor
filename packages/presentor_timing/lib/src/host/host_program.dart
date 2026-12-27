@@ -47,6 +47,31 @@ class HostProgram {
     return const HostProgram._("flutter", "flutter", runInShell: true);
   }
 
+  /// The program called [name] that `dart install` put on this computer, or
+  /// null when there is none.
+  ///
+  /// This is the program itself. The batch file that Windows has on the path
+  /// for it would read an `&` or `%` in an argument as its own.
+  static HostProgram? installed(
+    String name, [
+    ProgramHost host = const ProgramHost(),
+  ]) {
+    final folder = host._installFolder;
+    if (folder == null) return null;
+    if (!host.isWindows) {
+      final program = File(p.join(folder, name));
+      return program.existsSync() ? HostProgram._(name, program.path) : null;
+    }
+    final batch = File(p.join(folder, "$name.bat"));
+    if (!batch.existsSync()) return null;
+    final program = RegExp(
+      r'^"([^"]+)" %\*',
+      multiLine: true,
+    ).firstMatch(batch.readAsStringSync())?.group(1);
+    if (program == null || !File(program).existsSync()) return null;
+    return HostProgram._(name, program);
+  }
+
   static const _bundledDart = ["cache", "dart-sdk", "bin", "dart.exe"];
 
   /// The program's name as a person types it.
@@ -117,6 +142,26 @@ class ProgramHost {
     final environment = _environment ?? Platform.environment;
     final path = environment["PATH"] ?? environment["Path"] ?? "";
     return path.split(";").where((folder) => folder.isNotEmpty);
+  }
+
+  /// Where `dart install` puts the programs a person can start.
+  String? get _installFolder {
+    final environment = _environment ?? Platform.environment;
+    String? folder(String variable, [List<String> below = const []]) =>
+        switch (environment[variable]) {
+          null || "" => null,
+          final found => p.joinAll([found, ...below]),
+        };
+    final data =
+        folder("DART_DATA_HOME") ??
+        switch (_operatingSystem ?? Platform.operatingSystem) {
+          "windows" => folder("LOCALAPPDATA", ["Dart"]),
+          "macos" => folder("HOME", ["Library", "Application Support", "Dart"]),
+          _ =>
+            folder("XDG_STATE_HOME", ["Dart"]) ??
+                folder("HOME", [".local", "state", "Dart"]),
+        };
+    return data == null ? null : p.join(data, "install", "bin");
   }
 
   String? get _dartExe {

@@ -17,6 +17,19 @@ BrowserTab? debugBrowserTab;
 /// What a presentation asks of the browser tab it runs in: its address, its
 /// screen, and the tab beside it that shows the presenter view.
 abstract interface class BrowserTab {
+  /// The [fragment] in [hash], a `#` and what follows it, or nothing when it
+  /// is not written the way an address is.
+  static String fragmentIn(String hash) {
+    if (hash.isEmpty) return "";
+    try {
+      return Uri.decodeComponent(hash.substring(1));
+    } on ArgumentError {
+      return "";
+    } on FormatException {
+      return "";
+    }
+  }
+
   /// What the address has after its `#`, without that sign.
   String get fragment;
 

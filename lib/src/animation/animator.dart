@@ -19,24 +19,15 @@ typedef ScriptGenerator = Iterable<Script> Function(AnimationRef ref);
 /// - Cancel ongoing animations
 /// - Build common animation sequences
 class AnimationRef {
-  /// Creates a reference to [presentor], its [signals] and the [animator]
-  /// playing the script, naming what it makes in [scope], such as the
-  /// empty scope `""` for a ref that plays no slide.
-  const AnimationRef({
-    required this.presentor,
-    required this.signals,
-    required this.animator,
-    required this.scope,
-  });
+  const AnimationRef._(this._animator, this.presentor, this.scope);
 
   /// The presentation this animation plays in, for its clock and input.
   final Presentor presentor;
 
   /// The signals the animation reads and writes.
-  final Signals signals;
+  Signals get signals => presentor.signals;
 
-  /// The animator that plays the script.
-  final Animator animator;
+  final Animator _animator;
 
   /// The scope the stages, beats and loops made through this ref are named
   /// in, or the empty scope `""` outside a slide.
@@ -53,18 +44,14 @@ class AnimationRef {
   final String scope;
 
   /// This ref in [scope].
-  AnimationRef inScope(String scope) => AnimationRef(
-    presentor: presentor,
-    signals: signals,
-    animator: animator,
-    scope: scope,
-  );
+  AnimationRef inScope(String scope) =>
+      AnimationRef._(_animator, presentor, scope);
 
   /// The key of [name] in [scope] ([ScriptKey.scoped]).
   String keyOf(String name) => ScriptKey.scoped(scope, name);
 
   /// Stops the run started by yielding fork([script]).
-  void cancel(Script script) => animator.cancel(script);
+  void cancel(Script script) => _animator.cancel(script);
 
   /// The current value of [signal].
   T read<T>(Signal<T> signal) {
@@ -130,7 +117,7 @@ class AnimationRef {
   /// A [secret] note gives an answer away: the presenter view covers it
   /// while the secrets are hidden, and until its step is reached.
   void say(String note, {bool secret = false}) {
-    animator.say(note, secret: secret);
+    _animator.say(note, secret: secret);
   }
 
   /// Plans [time] for the stage being played: how long the presenter means
@@ -141,13 +128,19 @@ class AnimationRef {
   /// rehearsal report with the time usually spent. A later plan in the same
   /// stage replaces an earlier one.
   void plan(Duration time) {
-    animator.plan(time);
+    _animator.plan(time);
   }
 
   /// The page of the slide this script plays.
   SlidePage get page =>
-      animator.page ??
+      _animator.page ??
       (throw StateError("This script plays no slide, so it has no page"));
+}
+
+/// The engine behind a ref, for tools and tests that play a slide by hand.
+extension AnimationRefEngine on AnimationRef {
+  /// What plays the script this ref was given to.
+  Animator get animator => _animator;
 }
 
 /// Navigates a slide, recording its stage and cue times while [ScriptPlayer]
@@ -164,6 +157,12 @@ class Animator {
     this.page,
     int Function()? origin,
   }) : _originOf = origin;
+
+  /// What a script reads and writes through while this plays it in
+  /// [presentor]. What it makes is named in the empty scope, until the
+  /// script of a slide or an actor gets a scope of its own.
+  AnimationRef refIn(Presentor presentor) =>
+      AnimationRef._(this, presentor, "");
 
   ScriptPlayer? _player;
   ScriptHandle? _main;
@@ -574,10 +573,7 @@ class Animator {
     return ScriptExit(
       start: start,
       duration: _timeAt(press + (exit.restFrames ?? 0)) - _timeAt(press),
-      notes: [
-        for (final note in exit.notes)
-          ScriptNote(note.text, at: start + note.at, secret: note.secret),
-      ],
+      notes: [for (final note in exit.notes) note.movedTo(start + note.at)],
       beats: [
         for (final beat in exit.beats)
           ScriptBeat(

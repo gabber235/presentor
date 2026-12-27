@@ -103,7 +103,7 @@ extension DeckInspect on DeckSession {
         await take.seek(stage: moment.stage, time: moment.time);
         final values = {
           for (final MapEntry(:key, :value) in take.values.entries)
-            key: jsonValueOf(value),
+            key: jsonValueOf(deck.secrets ? coveredValueOf(value) : value),
         };
         lines.add("  $moment: ${jsonEncode(values)}");
         looked.add({...moment.toJson(), "values": values});
@@ -112,10 +112,11 @@ extension DeckInspect on DeckSession {
       json.add({"slide": slide + 1, "moments": looked});
       return {"lines": lines, "slides": json};
     }
-    final timeline = await take.timeline(
+    final traced = await take.timeline(
       hold: request.hold,
       stages: request.stages,
     );
+    final timeline = deck.secrets ? traced.covered : traced;
     noteKnobs(take);
     final knobs = take.knobSettings;
     lines

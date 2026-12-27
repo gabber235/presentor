@@ -6,8 +6,8 @@ import "package:path/path.dart" as p;
 import "studio_test_files.dart";
 
 /// The `presentor` program, built from this package, with stand-ins for
-/// `flutter` and the parts of `dart` that need a network or a whole Flutter
-/// app, each of which can be told to fail.
+/// `flutter`, `ffmpeg` and the parts of `dart` that need a network or a whole
+/// Flutter app, each of which can be told to fail.
 class CommandLine {
   CommandLine._(this._folder);
 
@@ -22,7 +22,7 @@ class CommandLine {
     for (final (name, script) in [
       ("flutter", _flutter),
       ("dart", _dart),
-      ("pkg-config", _start),
+      ("ffmpeg", _start),
     ]) {
       final file = File(p.join(folder.path, "sdk", name))
         ..createSync(recursive: true)
@@ -123,6 +123,13 @@ case "$1" in
     sleep "$SECONDS_TO_RUN"
     echo "picture of $PICTURE" > "$out/$PICTURE.png"
     echo "Made $out/$PICTURE.png" > "$out/report.txt"
+    film=$(sed -n 's/.*"output":"\([^"]*\)".*/\1/p' "$request")
+    if [ -n "$film" ]; then
+      mkdir -p "$(dirname "$film")"
+      echo film > "$film"
+      echo words > "${film%.*}.srt"
+      echo "Film $film" >> "$out/report.txt"
+    fi
     echo "{\"picture\": \"$out/$PICTURE.png\"}" > "$out/report.json"
     ;;
 esac
@@ -132,17 +139,6 @@ const _dart =
     _start +
     r"""
 case "$1 $2" in
-  "pub workspace")
-    first=true
-    printf '{"packages":['
-    for file in pubspec.yaml launcher/pubspec.yaml talks/*/pubspec.yaml; do
-      $first || printf ','
-      first=false
-      printf '{"name":"%s","path":"%s"}' \
-        "$(sed -n 's/^name: //p' "$file")" "$PWD/$(dirname "$file")"
-    done
-    echo ']}'
-    ;;
   "pub add")
     shift 2
     for package in "$@"; do

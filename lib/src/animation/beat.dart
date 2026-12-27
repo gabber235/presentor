@@ -1,6 +1,7 @@
 import "dart:math" as math;
 
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/script/script.dart" show ScopedScript, momentAt;
 
 /// Makes what a beat plays, given how long the beat lasts.

@@ -584,4 +584,26 @@ class PerformanceTake {
     }
     return running && at > from ? within + (at - from) : within;
   }
+
+  /// When [visit] was [within] into its stage, the other way around from
+  /// [withinAt]: before the visit began when it came in further than that,
+  /// and null when it never got there.
+  Duration? momentOf(TakeVisit visit, Duration within) {
+    if (within <= visit.within) return visit.at - (visit.within - within);
+    var (from, start, running) = (visit.at, visit.within, true);
+    final locals = _locals[visit.id] ?? const <TakeLocal>[];
+    for (final (:at, :next) in [
+      for (final local in locals) (at: local.at, next: local),
+      (at: endOf(visit), next: null),
+    ]) {
+      final passed = within - start;
+      if (passed == Duration.zero) return from;
+      if (running && !passed.isNegative && passed <= at - from) {
+        return from + passed;
+      }
+      if (next == null) break;
+      (from, start, running) = (next.at, next.within, next.running);
+    }
+    return null;
+  }
 }

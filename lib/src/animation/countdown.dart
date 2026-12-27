@@ -1,4 +1,5 @@
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 
 /// The countdown that `ref.countdown` uses by default and the timer overlay
 /// shows.

@@ -106,10 +106,15 @@ class _TakeRow extends StatelessWidget {
                       if (entry.length case final length?) length.browserLabel,
                       if (entry.length != null) "${entry.visits} visits",
                       if (entry.bytes > 0) entry.bytes.asFileSize,
-                      if (!entry.isWhole) "not whole",
+                      if (entry.isRecording)
+                        "being recorded"
+                      else if (!entry.isWhole)
+                        "not whole",
                     ].join(", "),
                     style: 12.0.chrome(
-                      color: entry.isWhole ? ChromeColors.muted : _problemInk,
+                      color: entry.isWhole || entry.isRecording
+                          ? ChromeColors.muted
+                          : _problemInk,
                     ),
                   ),
                 ],

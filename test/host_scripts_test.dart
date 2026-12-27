@@ -109,6 +109,26 @@ class _Bounce extends Slide {
   }
 }
 
+/// Comes to rest while a binding of a script beside it still holds.
+class _Held extends Slide {
+  const _Held();
+
+  @override
+  String get id => "Held";
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield _height.set(1);
+    yield ref.stage("open", (ref) sync* {
+      yield fork(wait(10.seconds).withBinding(_height.bind((_) => 7)));
+      yield wait(500.ms);
+    });
+    yield ref.stage("after", (ref) sync* {
+      yield wait(100.ms);
+    });
+  }
+}
+
 const _slides = <Slide>[_Plain("Intro"), _Game(), _Plain("Outro")];
 
 Presentor _presentor([
@@ -155,6 +175,39 @@ extension on Presentor {
 }
 
 void main() {
+  test("a jump to a stage shows the bindings it comes to rest under", () {
+    final doubled = Signal<double>.derived(
+      (s) => s.read(_height) * 2,
+      initialValue: 0,
+      debugLabel: "doubled",
+    );
+    Presentor shown() =>
+        _presentor(const [_Held(), _Plain("Outro")])..read(doubled);
+    final live = shown()..playFor(500.ms);
+    final timed = shown()..jumpTo(PresentationPosition.start, time: 500.ms);
+    final direct = shown()..jumpTo(PresentationPosition.start);
+    for (final (name, it) in [
+      ("live", live),
+      ("timed", timed),
+      ("direct", direct),
+    ]) {
+      expect(
+        (it.read(_height), it.read(doubled)),
+        (7, 14),
+        reason: "$name: the same moment shows the same picture",
+      );
+    }
+    direct
+      ..playFor(100.ms)
+      ..nextStage()
+      ..playFor(10.seconds);
+    expect(
+      (direct.read(_height), direct.read(doubled)),
+      (1, 2),
+      reason: "playing on, the binding ends with its script",
+    );
+  });
+
   group("Stages with scripts", () {
     test("have stable keys, notes and lengths without a widget", () {
       final steps = Playthrough(_slides).steps(1);

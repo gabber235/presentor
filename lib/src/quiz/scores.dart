@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:collection/collection.dart";
 import "package:flutter/foundation.dart" hide mergeSort;
 import "package:flutter/widgets.dart";
@@ -180,6 +182,11 @@ class Scores {
     return Answer(question: _idOf(slideId, question), player: player.id);
   }
 
+  /// The question [answer] is for, or `null` when the deck has none.
+  Question? questionFor(Answer answer) => questions.entries
+      .firstWhereOrNull((e) => _idOf(e.key, e.value) == answer.question)
+      ?.value;
+
   /// The award that holds for [answer], or `null` when there is none.
   Award? awardFor(Answer answer) =>
       awards.firstWhereOrNull((award) => award.answer == answer);
@@ -231,9 +238,7 @@ class Scores {
     if (playerOf(answer.player) == null) {
       throw ArgumentError.value(answer, "answer", "Not a player of the deck");
     }
-    final question = questions.entries
-        .firstWhereOrNull((e) => _idOf(e.key, e.value) == answer.question)
-        ?.value;
+    final question = questionFor(answer);
     if (question == null) {
       throw ArgumentError.value(answer, "answer", "Not a question of the deck");
     }
@@ -295,7 +300,37 @@ class Scores {
 
   /// These scores with the awards of [last], an earlier show of the same
   /// deck.
-  Scores resumed(Scores last) => _with(last.record);
+  Scores resumed(Scores last) => holding(last.record);
+
+  /// These scores with the awards of [record], which the same deck gave.
+  @internal
+  Scores holding(ScoreRecord record) => _with(record);
+
+  /// These scores with the awards another view of the show gave and took back
+  /// since both agreed. An answer has one award, and one that comes in under
+  /// an id that is in use gets the next.
+  @internal
+  Scores merged({required List<Award> given, required Set<Answer> takenBack}) {
+    final merged = [
+      for (final award in awards)
+        if (!takenBack.contains(award.answer)) award,
+    ];
+    var next = record.nextAward;
+    for (final award in given) {
+      if (merged.any((other) => other.answer == award.answer)) continue;
+      final isTaken = merged.any((other) => other.id == award.id);
+      final id = isTaken ? AwardId(next) : award.id;
+      next = max(next, id.serial + 1);
+      merged.add(Award(id: id, answer: award.answer, points: award.points));
+    }
+    return _with(
+      ScoreRecord(
+        awards: merged,
+        nextAward: next,
+        unresolved: record.unresolved,
+      ),
+    );
+  }
 
   Scores _with(ScoreRecord record) => Scores._(
     players: players,
@@ -423,6 +458,7 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
 
   late Scores _value;
   Scores? _last;
+  Exception? _saveProblem;
   final _attached = <Signals>{};
 
   @override
@@ -435,6 +471,10 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
     if (last == null || last.awards.isEmpty) return null;
     return _value.record.nextAward == 1 ? last : null;
   }
+
+  /// Why [memory] does not have the scores as they are now, or null when it
+  /// does. The next change tries again.
+  Exception? get saveProblem => _saveProblem;
 
   /// Lets scripts such as [awardAnswer] change these scores through [signals],
   /// until the function that comes back is called.
@@ -509,12 +549,22 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
 
   void _rememberResolved(Set<Answer> before) {
     if (before.length == _value.record.unresolved.length) return;
-    memory.write(_value.record);
+    _remember();
+  }
+
+  void _remember() {
+    try {
+      memory.write(_value.record);
+      _saveProblem = null;
+    } on Exception catch (error) {
+      debugPrint("Presentor: the scores cannot be saved: $error");
+      _saveProblem = error;
+    }
   }
 
   void _change(Scores scores) {
     _value = scores;
-    memory.write(scores.record);
+    _remember();
     _publish();
   }
 
@@ -522,6 +572,50 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
   /// or `null` outside a presentation, such as in a still of a slide.
   static ScoreKeeper? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ScoresScope>()?.keeper;
+}
+
+/// The scores a take had until [ago].
+typedef ScoreChange = ({Scores before, Duration ago});
+
+/// What moves at one moment of a take: the celebrations and the totals that
+/// just changed, so a still shows them as far as they were.
+@immutable
+class RecordedScores {
+  /// Creates what moves at one moment.
+  const RecordedScores({required this.progress, required this.changes});
+
+  /// How long a [Scoreboard] takes to glide to a new total.
+  static final glide = 700.ms;
+
+  /// How far each celebration is, by its award.
+  final Map<AwardId, double> progress;
+
+  /// The changes a [Scoreboard] still glides for, the oldest first.
+  final List<ScoreChange> changes;
+
+  /// How far [value] of the scores, which are [scores] now, has glided along
+  /// [curve] as a live [Scoreboard] glides: from where it is when it changes.
+  double glided(
+    double Function(Scores scores) value,
+    Scores scores, {
+    required Curve curve,
+  }) {
+    if (changes.isEmpty) return value(scores);
+    var begin = value(changes.first.before);
+    var (end, since) = (begin, Duration.zero);
+    double at(Duration ago) {
+      final passed = (since - ago).inMicroseconds / glide.inMicroseconds;
+      return begin + (end - begin) * curve.transform(passed.clamp(0, 1));
+    }
+
+    for (final (index, (before: _, :ago)) in changes.indexed) {
+      final isLast = index == changes.length - 1;
+      final next = value(isLast ? scores : changes[index + 1].before);
+      if (next == end) continue;
+      (begin, end, since) = (at(ago), next, ago);
+    }
+    return at(Duration.zero);
+  }
 }
 
 /// Provides the [Scores] of a deck to the slides and widgets below it.
@@ -535,7 +629,7 @@ class ScoresScope extends InheritedWidget {
     required this.scores,
     required super.child,
     this.keeper,
-    this.recordedProgress,
+    this.recorded,
     super.key,
   });
 
@@ -545,12 +639,12 @@ class ScoresScope extends InheritedWidget {
   /// What changes [scores], or `null` when they are fixed.
   final ScoreKeeper? keeper;
 
-  /// The celebrations in a still of a take, or null during a live show.
-  final Map<AwardId, double>? recordedProgress;
+  /// What moves in a still of a take, or null during a live show.
+  final RecordedScores? recorded;
 
   @override
   bool updateShouldNotify(ScoresScope oldWidget) =>
       !identical(scores, oldWidget.scores) ||
       keeper != oldWidget.keeper ||
-      recordedProgress != oldWidget.recordedProgress;
+      recorded != oldWidget.recorded;
 }

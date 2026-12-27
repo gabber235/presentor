@@ -68,6 +68,9 @@ abstract interface class TakePreviewJob {
 /// Draws one take with the code and assets it was recorded with.
 abstract interface class TakePreviewRenderer {
   /// Starts to draw [request].
+  ///
+  /// Throws a [TakePreviewException] when it cannot start, such as on a full
+  /// disk.
   TakePreviewJob draw(TakePreviewRequest request);
 
   /// Removes [pictures], which are not shown any more.
@@ -280,15 +283,20 @@ class TakePreview extends ChangeNotifier {
     if (!identical(asked, _asked) || _closed || _paused) return;
     final start = window * index;
     final end = start + window;
-    final job = renderer.draw(
-      TakePreviewRequest(
-        window: index,
-        start: start,
-        end: end < _length ? end : _length,
-        revision: _revision!,
-        brightness: _brightness!,
-      ),
-    );
+    final TakePreviewJob job;
+    try {
+      job = renderer.draw(
+        TakePreviewRequest(
+          window: index,
+          start: start,
+          end: end < _length ? end : _length,
+          revision: _revision!,
+          brightness: _brightness!,
+        ),
+      );
+    } on TakePreviewException catch (error) {
+      return _ended(failure: error.message);
+    }
     final running = (window: index, job: job);
     _running = running;
     bool holds() => identical(_running?.job, job);
@@ -304,12 +312,16 @@ class TakePreview extends ChangeNotifier {
       while (_windows.length > kept) {
         _discard(_windows.remove(_windows.keys.first)!);
       }
+      _ended();
     } on TakePreviewException catch (error) {
-      if (!holds()) return;
-      _failure = error.message;
+      if (holds()) _ended(failure: error.message);
     } finally {
       unawaited(watching.cancel());
     }
+  }
+
+  void _ended({String? failure}) {
+    _failure = failure;
     _running = null;
     _status = null;
     if (!readyAt(_at)) want(_at);

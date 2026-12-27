@@ -142,7 +142,7 @@ class ScreensPresenting extends Presenting with WidgetsBindingObserver {
       displays?.call() ?? PlatformDispatcher.instance.displays;
 
   List<Screen> _readScreens() => Platform.isMacOS && displays == null
-      ? [for (final native in nativeScreens()) native.screen]
+      ? nativeScreens()
       : [
           for (final display in _displays)
             Screen(
@@ -381,7 +381,7 @@ class _AeroSpaceStage extends _Stage {
     int monitorOf(Screen screen) =>
         monitorAt(screen.id) ??
         (throw StateError("AeroSpace has no monitor for ${screen.name}"));
-    _home ??= monitorAt(slides.native.screen?.id);
+    _home ??= monitorAt(slides.native.screenId);
     _options ??= presentationOptions;
     presentationOptions = autoHideMenuBarAndDock;
     final presenterScreen = assignment.presenter;
@@ -406,25 +406,44 @@ class _AeroSpaceStage extends _Stage {
   }
 
   @override
-  Future<void> hide(
-    WindowController slides,
-    WindowController? presenter,
-  ) async {
-    try {
-      if (_home case final home?) {
-        await aerospace.runAll(
-          AeroSpace.stopCommands(
-            slides: slides.native.number,
-            presenter: presenter?.native.number,
-            home: home,
-          ),
-        );
-      }
-    } finally {
-      for (final window in [slides, ?presenter]) {
-        window.native.showTitleBar(shows: true);
-      }
-      if (_options case final options?) presentationOptions = options;
+  Future<void> hide(WindowController slides, WindowController? presenter) =>
+      restoreAfterPresenting(
+        [slides, ?presenter],
+        stop: () async {
+          if (slides.isDestroyed) return;
+          if (_home case final home?) {
+            await aerospace.runAll(
+              AeroSpace.stopCommands(
+                slides: slides.native.number,
+                presenter: presenter == null || presenter.isDestroyed
+                    ? null
+                    : presenter.native.number,
+                home: home,
+              ),
+            );
+          }
+        },
+        restoreTitleBar: (window) => window.native.showTitleBar(shows: true),
+        restoreOptions: () {
+          if (_options case final options?) presentationOptions = options;
+        },
+      );
+}
+
+/// Restores the app and its windows even if the window manager fails to stop.
+@visibleForTesting
+Future<void> restoreAfterPresenting(
+  List<WindowController> windows, {
+  required Future<void> Function() stop,
+  required void Function(WindowController) restoreTitleBar,
+  required VoidCallback restoreOptions,
+}) async {
+  try {
+    await stop();
+  } finally {
+    restoreOptions();
+    for (final window in windows) {
+      if (!window.isDestroyed) restoreTitleBar(window);
     }
   }
 }
@@ -447,7 +466,7 @@ class _NativeStage extends _Stage {
     ];
     for (final (window, screen) in placements) {
       if (window.isDestroyed) continue;
-      if (window.isFullscreen && window.native.screen?.id == screen.id) {
+      if (window.isFullscreen && window.native.screenId == screen.id) {
         continue;
       }
       await window.settleFullscreen(false);

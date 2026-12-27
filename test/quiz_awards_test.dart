@@ -232,6 +232,63 @@ void main() {
       );
     });
 
+    test("replaces no newer file before it is safe elsewhere", () {
+      const newer = '{"version": 3, "teams": ["red"]}';
+      file.writeAsStringSync(newer);
+      Directory("${file.path}.old").createSync();
+      open().award(_redOnQ1);
+      expect(
+        File("${file.path}.old2").readAsStringSync(),
+        newer,
+        reason: "a name that is taken should not cost the file",
+      );
+      expect(open().value.awards, hasLength(1), reason: "the award is kept");
+    });
+
+    test("that cannot be read is kept, not taken for a missing one", () {
+      file
+        ..writeAsStringSync("secret")
+        ..chmod("000");
+      open().award(_redOnQ1);
+      final kept = File("${file.path}.old");
+      expect(kept.existsSync(), isTrue, reason: "it may be all there is");
+      kept.chmod("600");
+      expect(kept.readAsStringSync(), "secret", reason: "it stays whole");
+    }, skip: Platform.isWindows ? "It has no file modes" : false);
+
+    test("that cannot be replaced stays, and the next point tries again", () {
+      final keeper = open()..award(_redOnQ1);
+      final before = file.readAsStringSync();
+      Process.runSync("chmod", ["500", folder.path]);
+      keeper.award(_blueOnQ1);
+      expect(keeper.saveProblem, isNotNull, reason: "it should be told");
+      expect(file.readAsStringSync(), before, reason: "nothing is lost");
+
+      Process.runSync("chmod", ["700", folder.path]);
+      keeper.award(const Answer(question: "q2", player: "p1"));
+      expect(keeper.saveProblem, isNull, reason: "all is saved again");
+      expect(
+        open().value.awards,
+        hasLength(3),
+        reason: "the point that was not saved should be there too",
+      );
+    }, skip: Platform.isWindows ? "It has no file modes" : false);
+
+    test("without awards needs a next id that can be given out", () {
+      const damaged =
+          '{"version": 2, "nextAward": 0, "awards": [], "unresolved": []}';
+      file.writeAsStringSync(damaged);
+      open().award(_redOnQ1);
+      expect(open().value.awards.map((award) => award.answer), [
+        _redOnQ1,
+      ], reason: "the first point should still be there on the next launch");
+      expect(
+        File("${file.path}.old").readAsStringSync(),
+        damaged,
+        reason: "a damaged file is kept as every other",
+      );
+    });
+
     test("with marks by name becomes awards, and keeps a copy", () {
       final old = jsonEncode({
         "marks": {
@@ -326,4 +383,8 @@ void main() {
       }
     });
   });
+}
+
+extension on File {
+  void chmod(String mode) => Process.runSync("chmod", [mode, path]);
 }

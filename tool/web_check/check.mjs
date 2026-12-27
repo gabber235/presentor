@@ -230,10 +230,18 @@ async function onDesktop(visit) {
     page,
     () => !document.fullscreenEnabled || document.fullscreenElement !== null,
   );
+  await page.waitForTimeout(700);
   await page.keyboard.press("f");
+  await visit.expect(
+    "F again should give the screen back",
+    page,
+    () => document.fullscreenElement === null,
+  );
+  await page.waitForTimeout(500);
 
   // Two windows that draw without a graphics chip starve each other, so the
-  // slides stay small beside the presenter view.
+  // slides stay small beside the presenter view, and that view gets small
+  // while the slides reload.
   await page.setViewportSize({ width: 320, height: 180 });
   const [presenter] = await Promise.all([
     visit.context.waitForEvent("page", { timeout: 8_000 }),
@@ -251,6 +259,25 @@ async function onDesktop(visit) {
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(1_200);
   await visit.picture(presenter, "6-presenter-after");
+
+  const shown = await visit.picture(page, "7-before-blank");
+  await presenter.keyboard.press("b");
+  await page.waitForTimeout(1_200);
+  const blank = await visit.picture(page, "8-blank");
+  if (shown.equals(blank)) visit.problems.push("B should blank the slides");
+  await presenter.setViewportSize({ width: 480, height: 270 });
+  await page.reload();
+  await visit.opened(page);
+  let reloaded = await visit.picture(page, "9-reloaded");
+  for (let look = 0; look < 20 && !blank.equals(reloaded); look++) {
+    await page.waitForTimeout(500);
+    reloaded = await visit.picture(page, "9-reloaded");
+  }
+  if (!blank.equals(reloaded)) {
+    visit.problems.push("slides that reload should stay blank beside the presenter view");
+  }
+  await page.keyboard.press("b");
+  await page.waitForTimeout(1_200);
   await Promise.all([
     presenter.waitForEvent("close", { timeout: 8_000 }),
     page.keyboard.press("p"),
@@ -258,6 +285,9 @@ async function onDesktop(visit) {
 }
 
 async function onPhone(visit) {
+  const lost = await visit.open("#%FF");
+  await visit.expect("a link that is not written right should open the start", lost, hashIs, "");
+  await lost.close();
   if (values.sound) await hear(visit, (page) => page.touchscreen.tap(195, 420));
   const page = await visit.open("#2");
   await visit.expect("a link should open its slide", page, hashIs, "#2");

@@ -183,6 +183,7 @@ class StudioNote {
 
   /// This note with the values given in place of its own.
   StudioNote copyWith({
+    String? id,
     String? key,
     Duration? offset,
     Duration? Function()? length,
@@ -193,7 +194,7 @@ class StudioNote {
     String? Function()? before,
     List<String>? sounds,
   }) => StudioNote(
-    id: id,
+    id: id ?? this.id,
     key: key ?? this.key,
     offset: offset ?? this.offset,
     length: length == null ? this.length : length(),

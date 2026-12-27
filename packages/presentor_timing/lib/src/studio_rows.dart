@@ -1,3 +1,5 @@
+import "dart:collection";
+
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/overrides.dart";
@@ -22,10 +24,12 @@ class StudioRows {
   /// The rows of each table, by its name ([StudioTable.name]), as the file
   /// stores them; a table without rows may be left out.
   StudioRows(Map<String, List<Map<String, Object?>>> tables)
-    : _tables = {
-        for (final MapEntry(:key, :value) in tables.entries)
-          key: List.unmodifiable(value),
-      };
+    : this._({
+        for (final MapEntry(key: name, value: rows) in tables.entries)
+          name: _byKey(_tableOf(name), rows),
+      });
+
+  StudioRows._(this._tables);
 
   /// The rows a file that holds [layer] stores, such as the layer a build
   /// carries: every setting and clip of it, with the sounds the clips play.
@@ -35,41 +39,55 @@ class StudioRows {
   /// The rows of a file without rows, such as one that is not there yet.
   static final empty = StudioRows(const {});
 
-  final Map<String, List<Map<String, Object?>>> _tables;
+  /// The rows of each table by their key, in their order.
+  final Map<String, Map<List<Object?>, Map<String, Object?>>> _tables;
 
   static const _keys = ListEquality<Object?>();
+
+  static StudioTable _tableOf(String name) => {
+    ...StudioTable.all,
+    ...StudioTable.library,
+  }.firstWhere((table) => table.name == name);
+
+  static Map<List<Object?>, Map<String, Object?>> _byKey(
+    StudioTable table,
+    Iterable<Map<String, Object?>> rows,
+  ) =>
+      LinkedHashMap(equals: _keys.equals, hashCode: _keys.hash)
+        ..addAll({for (final row in rows) table.keyOf(row): row});
 
   static const _equality = DeepCollectionEquality();
 
   @override
   bool operator ==(Object other) =>
-      other is StudioRows &&
-      _equality.equals(
-        {
-          for (final MapEntry(:key, :value) in other._tables.entries)
-            if (value.isNotEmpty) key: value,
-        },
-        {
-          for (final MapEntry(:key, :value) in _tables.entries)
-            if (value.isNotEmpty) key: value,
-        },
-      );
+      other is StudioRows && _equality.equals(other._filled, _filled);
 
   @override
-  int get hashCode => _equality.hash({
+  int get hashCode => _equality.hash(_filled);
+
+  Map<String, List<Map<String, Object?>>> get _filled => {
     for (final MapEntry(:key, :value) in _tables.entries)
-      if (value.isNotEmpty) key: value,
-  });
+      if (value.isNotEmpty) key: [...value.values],
+  };
 
   /// Every row of [table].
-  List<Map<String, Object?>> rowsOf(StudioTable table) =>
-      _tables[table.name] ?? const [];
+  List<Map<String, Object?>> rowsOf(StudioTable table) => [
+    ...?_tables[table.name]?.values,
+  ];
 
   /// The rows of [table] whose key starts with [key].
-  List<Map<String, Object?>> under(StudioTable table, List<Object?> key) => [
-    for (final row in rowsOf(table))
-      if (_keys.equals(table.keyOf(row).take(key.length).toList(), key)) row,
-  ];
+  List<Map<String, Object?>> under(StudioTable table, List<Object?> key) {
+    final rows = _tables[table.name];
+    if (rows == null) return const [];
+    if (key.length == table.keys.length) return [?rows[key]];
+    return [
+      for (final MapEntry(key: held, value: row) in rows.entries)
+        if (_startsWith(held, key)) row,
+    ];
+  }
+
+  static bool _startsWith(List<Object?> key, List<Object?> start) =>
+      _keys.equals(key.take(start.length).toList(), start);
 
   /// Whether [table] holds the row of [key], one that reads or not.
   bool holds(StudioTable table, List<Object?> key) =>
@@ -151,13 +169,29 @@ class StudioRows {
 
   /// Whether a row of another table, one that reads or not, names the row
   /// of [key] in [table] ([StudioColumn.referencesIn]), such as a clip that
-  /// plays a sound of its talk.
-  bool referenced(StudioTable table, List<Object?> key) => [
+  /// plays a sound of its talk or a note that keeps one
+  /// ([StudioNote.keeps]).
+  bool referenced(StudioTable table, List<Object?> key) =>
+      _namedIn(table).contains(key.first);
+
+  Set<Object?> _namedIn(StudioTable table) => {
     for (final other in {...StudioTable.all, ...StudioTable.library})
       for (final column in other.columns)
         for (final row in rowsOf(other))
           if (column.referencesIn(row) == table.name) row[column.columnName],
-  ].contains(key.first);
+    if (table.name == StudioTable.sounds.name)
+      for (final note in notes) ...note.keeps,
+  };
+
+  /// The sounds that read and that no row names ([referenced]), which stay
+  /// until a change removes them ([RowEdit.sound]).
+  List<StudioSound> get unplayed {
+    final named = _namedIn(StudioTable.sounds);
+    return [
+      for (final sound in sounds.values)
+        if (!named.contains(sound.hash)) sound,
+    ];
+  }
 
   /// What the rows hold as a deck plays it: every setting and clip that
   /// reads, the clips by id.
@@ -199,49 +233,28 @@ class StudioRows {
   /// that names a row that is neither held nor brought, such as a clip of
   /// a sound the file does not hold.
   StudioApplied apply(StudioChange change) {
-    final tables = {
-      for (final MapEntry(:key, :value) in _tables.entries) key: [...value],
-    };
-    var rows = this;
+    final rows = StudioRows._({
+      for (final MapEntry(key: name, value: rows) in _tables.entries)
+        name: _byKey(_tableOf(name), rows.values),
+    });
     final writes = <RowWrite>[];
-    final undo = <RowEdit>[];
+    final touched = _Touched(this);
     final skipped = <RowEdit>[];
-    final written = <RowEdit>[];
-    final undoSounds = <String, StudioSound>{};
     var count = 0;
 
     void put(StudioTable table, Map<String, Object?> row, Set<String>? only) {
-      final list = tables[table.name] ??= [];
-      final key = table.keyOf(row);
-      final at = list.indexWhere(
-        (held) => _keys.equals(table.keyOf(held), key),
-      );
-      if (at < 0) {
-        list.add(row);
-      } else {
-        list[at] = row;
-      }
+      (rows._tables[table.name] ??= _byKey(table, const []))[table.keyOf(row)] =
+          row;
       writes.add(RowPut(table, row, columns: only));
-      rows = StudioRows(tables);
     }
 
     int remove(StudioTable table, List<Object?> key) {
-      final list = tables[table.name] ?? [];
-      final before = list.length;
-      list.removeWhere(
-        (held) =>
-            _keys.equals(table.keyOf(held).take(key.length).toList(), key),
-      );
-      writes.add(RowRemoval(table, key));
-      rows = StudioRows(tables);
-      return before - list.length;
-    }
-
-    void remember(StudioTable table, Map<String, Object?>? row) {
-      if (row == null || table.name != StudioTable.clips.name) return;
-      if (rows.sound("${row[ClipField.sound.columnName]}") case final sound?) {
-        undoSounds[sound.hash] = sound;
+      final under = rows.under(table, key);
+      for (final row in under) {
+        rows._tables[table.name]!.remove(table.keyOf(row));
       }
+      writes.add(RowRemoval(table, key));
+      return under.length;
     }
 
     final brings = change.brings;
@@ -249,15 +262,9 @@ class StudioRows {
       final table = edit.table;
       if (!edit.isRow) {
         for (final held in rows.under(table, edit.key)) {
-          final key = table.keyOf(held);
-          if (written.any((done) => done.writes(table, key))) continue;
-          final readable = rows.readable(table, held);
-          if (readable == null) continue;
-          remember(table, readable);
-          undo.add(RowEdit(table, key, readable, were: (row: null)));
+          touched.add(table, table.keyOf(held));
         }
         count += remove(table, edit.key);
-        written.add(edit);
         continue;
       }
       final held = rows.held(table, edit.key);
@@ -299,9 +306,7 @@ class StudioRows {
           skipped.add(edit);
           continue;
         }
-        final removed = remove(table, edit.key);
-        count += removed;
-        if (held == null || removed == 0) continue;
+        count += remove(table, edit.key);
       } else {
         for (final sound in rows._brought(table, next, brings)) {
           put(StudioTable.sounds, sound.toRow(), null);
@@ -309,34 +314,12 @@ class StudioRows {
         put(table, next, columns);
         count++;
       }
-      remember(table, held);
-      undo.add(switch ((held, next)) {
-        (null, _) => RowEdit(table, edit.key, null, were: (row: next)),
-        (final held?, null) => RowEdit(
-          table,
-          edit.key,
-          held,
-          were: (row: null),
-        ),
-        (final held?, final next?) when edit.patch => RowEdit.patch(
-          table,
-          edit.key,
-          {for (final column in columns!) column: held[column]},
-          were: (row: {for (final column in columns) column: next[column]}),
-        ),
-        (final held?, final next?) => RowEdit(
-          table,
-          edit.key,
-          held,
-          were: (row: next),
-        ),
-      });
-      written.add(edit);
+      touched.add(table, edit.key, columns: columns);
     }
     return (
       rows: rows,
       writes: writes,
-      undo: StudioChange(undo, brings: undoSounds),
+      undo: touched.undoFrom(rows),
       skipped: StudioChange(skipped, brings: brings),
       count: count,
     );
@@ -413,13 +396,79 @@ class StudioRows {
   ) {
     final brought = _brought(table, row, brings);
     if (brought.isEmpty) return this;
-    return StudioRows({
+    return StudioRows._({
       ..._tables,
-      StudioTable.sounds.name: [
+      StudioTable.sounds.name: _byKey(StudioTable.sounds, [
         ...rowsOf(StudioTable.sounds),
         for (final sound in brought) sound.toRow(),
-      ],
+      ]),
     });
+  }
+}
+
+/// The rows a change wrote on [_before], in the order it last wrote them, to
+/// give them back in one step, however often it wrote each.
+class _Touched {
+  _Touched(this._before);
+
+  final StudioRows _before;
+
+  final _rows =
+      LinkedHashMap<
+        ({StudioTable table, List<Object?> key}),
+        ({Set<String>? columns})
+      >(
+        equals: (a, b) =>
+            a.table.name == b.table.name &&
+            StudioRows._keys.equals(a.key, b.key),
+        hashCode: (row) =>
+            Object.hash(row.table.name, StudioRows._keys.hash(row.key)),
+      );
+
+  /// Remembers that the row of [key] in [table] was written: only its
+  /// [columns], or whole without them.
+  void add(StudioTable table, List<Object?> key, {Set<String>? columns}) {
+    final row = (table: table, key: key);
+    final known = _rows.remove(row);
+    _rows[row] = (
+      columns: switch ((columns, known)) {
+        (null, _) || (_, (columns: null)) => null,
+        (final columns?, null) => columns,
+        (final columns?, (columns: final before?)) => {...before, ...columns},
+      },
+    );
+  }
+
+  /// The change that gives every row written what it held before, where the
+  /// file still holds what [after] does: the row written last first, so what
+  /// names a row goes before it.
+  StudioChange undoFrom(StudioRows after) {
+    final edits = <RowEdit>[];
+    final brings = <String, StudioSound>{};
+    for (final MapEntry(key: (:table, :key), value: (:columns))
+        in _rows.entries.toList().reversed) {
+      final before = _before.held(table, key);
+      final now = after.held(table, key);
+      if (before == null && !after.holds(table, key)) continue;
+      if (before != null && RowEdit.same(before, now)) continue;
+      if (before != null && table.name == StudioTable.clips.name) {
+        final sound = _before.sound("${before[ClipField.sound.columnName]}");
+        if (sound != null) brings[sound.hash] = sound;
+      }
+      if (columns == null || before == null || now == null) {
+        edits.add(RowEdit(table, key, before, were: (row: now)));
+        continue;
+      }
+      edits.add(
+        RowEdit.patch(
+          table,
+          key,
+          {for (final column in columns) column: before[column]},
+          were: (row: {for (final column in columns) column: now[column]}),
+        ),
+      );
+    }
+    return StudioChange(edits, brings: brings);
   }
 }
 

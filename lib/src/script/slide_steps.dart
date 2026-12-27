@@ -63,7 +63,8 @@ final class ForkScript extends Script {
   Script _scaled(_Scale scale) => this;
 }
 
-/// Resumes on the next call to [ScriptPlayer.advance].
+/// Resumes in the next frame: the next [ScriptPlayer.advance] or
+/// [ScriptPlayer.seek] that goes on from here.
 const Script nextFrame = FrameScript();
 
 /// A frame boundary in a script.

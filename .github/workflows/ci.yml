@@ -190,6 +190,12 @@ jobs:
         run: |
           ${{ matrix.platform == 'linux' && 'xvfb-run -s "-screen 0 1280x720x24"' || '' }} \
             dart run tool/start_app.dart "build/apps/presentor_tour/${{ matrix.platform }}/${{ matrix.app }}" build/started
+      - name: Build the video launcher and check startup before installing media support
+        if: matrix.platform == 'windows'
+        timeout-minutes: 12
+        run: |
+          choco install ffmpeg --no-progress -y
+          bash .github/scripts/check_video.sh
       - name: Enable Windows video and audio
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -198,11 +204,12 @@ jobs:
             Install-WindowsFeature Server-Media-Foundation
           }
           Start-Service Audiosrv
-          choco install ffmpeg --no-progress -y
       - name: Play two clips in the Windows launcher
         if: matrix.platform == 'windows'
         timeout-minutes: 12
-        run: bash .github/scripts/check_video.sh
+        run: |
+          export VIDEO_CHECK="$(cygpath -m "$PWD/build/started/video")"
+          dart run tool/start_app.dart apps/launcher/build/windows/x64/runner/Release/launcher.exe build/started/video
       - name: Keep the picture and the log
         if: always()
         uses: actions/upload-artifact@v4
@@ -243,6 +250,30 @@ jobs:
         run: dart test
         working-directory: packages/presentor_studio
 
+  install:
+    name: install like a person (${{ matrix.platform }})
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: macos
+            os: macos-latest
+          - platform: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - name: Install presentor, change a talk and merge it with git
+        run: dart run tool/install_check.dart
+        working-directory: packages/presentor_cli
+
   build-web:
     name: launcher (build web)
     needs: plan
@@ -254,6 +285,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter build web
         working-directory: apps/launcher
+      - name: Tests that only a browser can fail
+        run: flutter test --platform chrome test/browser
       - name: Build a talk as a page of its own
         run: tool/presentor.sh . build starlink web
       - name: Present it in a browser, under a folder of a site

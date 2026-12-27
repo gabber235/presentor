@@ -13,6 +13,8 @@ part of "presenter_view.dart";
       : (short: "\u2212$time", words: "$time behind", color: ChromeColors.ink);
 }
 
+const _notSaved = "Rehearsals are not saved. The next step tries again.";
+
 /// The talk clock in a pill: how far the talk is off its plan, the time,
 /// and a button to pause or resume it, with a pulsing dot while rehearsing.
 /// Pressing the pill opens a menu with the plan, the time of day and the
@@ -52,6 +54,18 @@ class PresenterClock extends HookWidget {
               children: [
                 if (timing?.isRehearsing ?? false) ...[
                   const RecordingDot(label: "Rehearsing"),
+                  const SizedBox(width: 12),
+                ],
+                if (timing?.rehearsalProblem != null) ...[
+                  const Tooltip(
+                    message: _notSaved,
+                    child: Icon(
+                      Icons.sync_problem_rounded,
+                      size: 20,
+                      color: ChromeColors.ink,
+                      semanticLabel: _notSaved,
+                    ),
+                  ),
                   const SizedBox(width: 12),
                 ],
                 if (current != null) ...[
@@ -215,6 +229,14 @@ class _ClockMenu extends HookWidget {
               iconColor: ChromeColors.ink,
               label: "Start rehearsal",
               onPressed: () => then(timing.startRehearsal),
+            ),
+          if (timing?.rehearsalProblem != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+              child: Text(
+                _notSaved,
+                style: 13.0.chrome(color: ChromeColors.ink, weight: 400),
+              ),
             ),
           if (timing != null && timing.isRehearsing && waiting)
             Padding(

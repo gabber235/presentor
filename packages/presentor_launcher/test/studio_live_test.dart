@@ -493,7 +493,10 @@ void main() {
     );
     addTearDown(studio.dispose);
     await tester.pumpWidget(
-      LauncherApp(talks: const [_deck], studios: {_deck: TalkStudio(studio)}),
+      LauncherApp(
+        talks: const {"talk": _deck},
+        studios: {_deck: TalkStudio(studio)},
+      ),
     );
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

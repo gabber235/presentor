@@ -129,33 +129,75 @@ FrameworkUse? frameworkUseOf(String text) {
   return null;
 }
 
+/// The framework packages the pubspec [text] overrides with a checkout or a
+/// repository.
+Set<String> overriddenFramework(String text) {
+  final yaml = loadYaml(text);
+  final overrides = yaml is YamlMap ? yaml["dependency_overrides"] : null;
+  if (overrides is! YamlMap) return const {};
+  return {
+    for (final package in FrameworkSource.allPackages.keys)
+      if (overrides[package] case final YamlMap map
+          when map.containsKey("path") || map.containsKey("git"))
+        package,
+  };
+}
+
+/// The framework packages the pubspec [text] asks a server for, with what it
+/// asks of each.
+List<(String, HostedUse)> hostedFrameworkOf(String text) => [
+  for (final entry in _hostedIn(text))
+    (entry.package, HostedUse(entry.constraint ?? "any")),
+];
+
 /// The pubspec [text] with every hosted dependency on a framework package
-/// set to `^[version]`; the rest of the text as it was.
+/// set to `^[version]`, also one that names no version; the rest of the text
+/// as it was.
 String bumpFramework(String text, String version) {
   final editor = YamlEditor(text);
-  final yaml = loadYaml(text);
-  if (yaml is! YamlMap) return text;
-  for (final section in const [
-    "dependency_overrides",
-    "dependencies",
-    "dev_dependencies",
-  ]) {
-    final dependencies = yaml[section];
-    if (dependencies is! YamlMap) continue;
-    for (final package in FrameworkSource.allPackages.keys) {
-      final (path, constraint) = switch (dependencies[package]) {
-        final String constraint => ([section, package], constraint),
-        {"version": final String constraint} => (
-          [section, package, "version"],
-          constraint,
-        ),
-        _ => (const <String>[], null),
-      };
-      if (constraint == null || constraint == "^$version") continue;
-      editor.update(path, "^$version");
-    }
+  for (final entry in _hostedIn(text)) {
+    if (entry.constraint == "^$version") continue;
+    editor.update(entry.path, "^$version");
   }
   return editor.toString();
+}
+
+/// Every hosted dependency of the pubspec [text] on a framework package, with
+/// the path in the YAML where its version is or belongs.
+List<({String package, List<String> path, String? constraint})> _hostedIn(
+  String text,
+) {
+  final yaml = loadYaml(text);
+  if (yaml is! YamlMap) return const [];
+  return [
+    for (final section in const [
+      "dependency_overrides",
+      "dependencies",
+      "dev_dependencies",
+    ])
+      if (yaml[section] case final YamlMap dependencies)
+        for (final package in FrameworkSource.allPackages.keys)
+          if (dependencies.containsKey(package))
+            ...switch (dependencies[package]) {
+              final String? constraint => [
+                (
+                  package: package,
+                  path: [section, package],
+                  constraint: constraint,
+                ),
+              ],
+              final YamlMap map
+                  when !const ["path", "git", "sdk"].any(map.containsKey) =>
+                [
+                  (
+                    package: package,
+                    path: [section, package, "version"],
+                    constraint: map["version"] as String?,
+                  ),
+                ],
+              _ => const [],
+            },
+  ];
 }
 
 /// The version of each framework package that the `pubspec.lock` [text]

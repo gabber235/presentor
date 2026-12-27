@@ -8,7 +8,7 @@ import "package:moon_thief/look.dart";
 import "package:presentor/presentor.dart";
 
 export "package:moon_thief/case.dart";
-export "package:moon_thief/stage.dart" show guess, still;
+export "package:moon_thief/stage.dart" show guess;
 
 /// The Moon Thief: at the yearly game at Moth House one masked guest hides
 /// a brass moon, a flash catches the theft, and the visitor finds the face
@@ -18,6 +18,7 @@ export "package:moon_thief/stage.dart" show guess, still;
 /// page it gets, wide or upright.
 final moonThiefDeck = Deck(
   title: "The Moon Thief",
+  designSize: null,
   group: "Examples",
   theme: _night,
   darkTheme: _night,

@@ -39,7 +39,7 @@ Future<void> runDeck(List<String> arguments) async {
     deck: null,
     sketch: null,
   )) {
-    final folder = await TalksFolder.find();
+    final folder = TalksFolder.find();
     stdout.writeln("Talks:");
     for (final talk in folder.talks) {
       stdout.writeln("  ${talk.id}");

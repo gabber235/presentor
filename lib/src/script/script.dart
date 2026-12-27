@@ -316,7 +316,7 @@ final class TweenScript<T> extends Script with TweenChain<T> {
   /// How the progress runs over time.
   final Curve curve;
 
-  /// Makes the tween between the two ends.
+  /// Makes the tween between the two ends, unless the move takes no time.
   final TweenBuilder<T> builder;
 
   @override
@@ -337,11 +337,14 @@ final class TweenScript<T> extends Script with TweenChain<T> {
     final from = start == null ? current() as T : start(inputs);
     final to = end(inputs);
     if (inputs.dependencies.isEmpty) {
-      final tween = builder(from, to);
+      final isInstant = duration == Duration.zero;
+      final tween = isInstant ? null : builder(from, to);
       return (
         begin: from,
         sample: (progress) => signal.dataOf(
-          progress >= 1 ? to : tween.transform(curve.transform(progress)),
+          progress >= 1 || tween == null
+              ? to
+              : tween.transform(curve.transform(progress)),
         ),
       );
     }

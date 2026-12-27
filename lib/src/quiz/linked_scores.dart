@@ -2,12 +2,14 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 import "package:presentor/src/presentation/tab_link.dart";
+import "package:presentor/src/quiz/quiz_scripts.dart";
 
-/// Who answered what, kept the same in the tab of the slides and that of the
-/// presenter view.
+/// The awards of a quiz, kept the same in the tab of the slides and that of
+/// the presenter view.
 ///
-/// A mark made in one tab is made in the other as a presenter would, so the
-/// slides celebrate it whichever tab it comes from.
+/// Each tab tells which answers it gave a point or took one back, so points
+/// given in both at the same moment all count. What one tab accepted holds in
+/// the other as it is, and is celebrated in both.
 class LinkedScores extends LinkedState {
   /// Links the scores of [keeper], shown by [presentor].
   LinkedScores(this.keeper, this.presentor);
@@ -21,25 +23,35 @@ class LinkedScores extends LinkedState {
   @override
   String get name => "scores";
 
-  static Set<(String, String)> _marksOf(Scores scores) => {
-    for (final slide in scores.questions.keys)
-      for (final player in scores.players)
-        if (scores.isMarked(slide, player)) (slide, player.id),
-  };
+  @override
+  bool get isWhole => false;
 
   @override
-  Object? get snapshot => [
-    for (final (slide, player) in _marksOf(keeper.value)) [slide, player],
-  ];
+  Object? get snapshot => keeper.value.record.toJson();
 
   @override
   VoidCallback follow(void Function(Object? change) tell) {
-    var known = _marksOf(keeper.value);
+    var known = keeper.value.awards;
     void changed() {
-      final now = _marksOf(keeper.value);
-      if (setEquals(now, known)) return;
+      final now = keeper.value.awards;
+      final before = {for (final award in known) award.answer};
+      final after = {for (final award in now) award.answer};
       known = now;
-      tell(snapshot);
+      final given = after.difference(before);
+      final takenBack = before.difference(after);
+      if (given.isEmpty && takenBack.isEmpty) return;
+      final celebrated = celebratedNow(presentor.signals.read);
+      tell({
+        "given": ScoreRecord(
+          awards: now.where((award) => given.contains(award.answer)),
+          nextAward: keeper.value.record.nextAward,
+        ).toJson(),
+        "celebrated": [
+          for (final award in now)
+            if (celebrated.contains(award.id)) _toJson(award.answer),
+        ],
+        "takenBack": [for (final answer in takenBack) _toJson(answer)],
+      });
     }
 
     keeper.addListener(changed);
@@ -47,30 +59,34 @@ class LinkedScores extends LinkedState {
   }
 
   @override
-  void apply(Object? change) => _mark(
-    change,
-    (slide, player) => presentor.scripts.play(toggleAnswer(slide, player)),
-  );
+  void apply(Object? change) {
+    final told = change! as Map<String, Object?>;
+    final given = ScoreRecord.fromJson(told["given"]).awards;
+    final takenBack = _answers(told["takenBack"]);
+    presentor.scripts.play(
+      takeScores(
+        (now) => now.merged(given: given, takenBack: takenBack),
+        celebrated: _answers(told["celebrated"]),
+      ),
+    );
+  }
 
   @override
-  void restore(Object? snapshot) => _mark(snapshot, keeper.toggle);
-
-  void _mark(Object? told, void Function(String slide, Player player) toggle) {
-    final wanted = {
-      for (final mark in (told! as List).cast<List<Object?>>())
-        (mark[0]! as String, mark[1]! as String),
-    };
-    final all = {...wanted, ..._marksOf(keeper.value)};
-    for (final (slide, id) in all) {
-      final player = keeper.value.players
-          .where((player) => player.id == id)
-          .firstOrNull;
-      if (player == null || keeper.value.questionOf(slide) == null) continue;
-      if (keeper.value.isMarked(slide, player) ==
-          wanted.contains((slide, id))) {
-        continue;
-      }
-      toggle(slide, player);
-    }
+  void restore(Object? snapshot) {
+    final record = ScoreRecord.fromJson(snapshot);
+    presentor.scripts.play(takeScores((now) => now.holding(record)));
   }
+
+  static Map<String, Object?> _toJson(Answer answer) => {
+    "question": answer.question,
+    "player": answer.player,
+  };
+
+  static Set<Answer> _answers(Object? told) => {
+    for (final answer in (told! as List).cast<Map<String, Object?>>())
+      Answer(
+        question: answer["question"]! as String,
+        player: answer["player"]! as String,
+      ),
+  };
 }

@@ -18,9 +18,16 @@ class WebBuild {
   /// address the site will have, is its own and every other flag is for
   /// `flutter build`.
   ///
-  /// Throws a [CommandException] when the address is not one of the web.
+  /// Throws a [CommandException] when the address is not one of the web, and
+  /// for a folder to build into: the site is made and finished in its own.
   factory WebBuild.parse(Iterable<String> arguments) {
     final flags = [...arguments];
+    if (flags.any((flag) => flag.startsWith(RegExp(r"-o|--output(=|$)")))) {
+      throw const CommandException.usage(
+        "presentor build takes no --output: the site is in "
+        "build/apps/<talk>/web, a folder to copy to where you want it.",
+      );
+    }
     final at = flags.indexWhere(
       (flag) => flag == "--url" || flag.startsWith("--url="),
     );

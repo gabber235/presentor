@@ -38,6 +38,9 @@ class NamedSounds {
     });
   }
 
+  /// Those of talks that name none.
+  static const none = NamedSounds._({});
+
   final Set<String> _names;
 
   /// Whether a talk names [sound], by its name or hash.
@@ -54,6 +57,16 @@ class NamedSounds {
       if (sounds[edit.key.first] case final sound
           when sound == null || !has(sound))
         edit,
+  ]);
+}
+
+/// What is left of a prune that was worked out some time ago.
+extension PlannedPrune on StudioChange {
+  /// The sounds this prune removes that [now], what a prune would remove at
+  /// this moment, removes as well: none that a clip or a note names since.
+  StudioChange within(StudioChange now) => StudioChange([
+    for (final edit in edits)
+      if (now.edits.any((other) => other.key.first == edit.key.first)) edit,
   ]);
 }
 

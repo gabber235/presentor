@@ -27,8 +27,6 @@ extension HandoutNames on Deck {
 /// Renders a handout of [deck] into [folder]: one page per break point,
 /// every place the script waits for the presenter, as a PNG each and one
 /// PDF named after the deck ([HandoutNames.handoutName]) with every page.
-/// A stage that leaves itself out ([AnimationRef.skipInHandout]) gets no
-/// page.
 ///
 /// Each page is the slide at a stage at rest, drawn [brightness] at the
 /// deck's canvas size times [pixelRatio], with live content ([LiveOnly])
@@ -41,9 +39,18 @@ extension HandoutNames on Deck {
 /// [SavedHandout].
 ///
 /// The slide being rendered must be on screen to be drawn: [builder] places
-/// it, for example next to the progress of the export. When every page is
-/// saved, [onSaved] is called; when saving fails, [onFailed]. Removing this
-/// widget cancels the export. Earlier PNGs in [folder] are replaced.
+/// it, for example next to the progress of the export. An export ends in
+/// one of three ways: every page is saved and [onSaved] is called, something
+/// fails (a script that cannot be played, a page that cannot be captured, a
+/// file that cannot be written) and [onFailed] is called, or this widget is
+/// removed, which cancels it.
+///
+/// The pages are made in a folder of their own inside [folder] and moved
+/// into it once the whole handout is there, so an export that fails or is
+/// cancelled leaves [folder] as it was. A handout that is saved replaces
+/// the one before it: its PDF, its pages, and the pages the earlier one
+/// had more (files named like a page, such as `slide_03_2.png`). No other
+/// file in [folder] is touched.
 ///
 /// This is the one way handouts are made: the launcher's export button and
 /// the `deck handout` command both show this widget.
@@ -84,8 +91,9 @@ class HandoutRenderer extends StatefulWidget {
   /// Called with what was saved once the handout is written.
   final ValueChanged<SavedHandout> onSaved;
 
-  /// Called with the error when the handout could not be written.
-  final ValueChanged<Object> onFailed;
+  /// Called with the error and where it was thrown when the handout could
+  /// not be made.
+  final void Function(Object error, StackTrace stack) onFailed;
 
   /// A [builder] that shows the page alone.
   static Widget pageOnly(
@@ -123,58 +131,73 @@ class _HandoutRendererState extends State<HandoutRenderer> {
   }
 
   Future<void> _export() async {
+    final SavedHandout? saved;
     try {
-      final saved = await _renderAll();
-      if (!mounted || saved == null) return;
-      setState(() => _rendering = null);
-      widget.onSaved(saved);
-    } on Exception catch (error) {
+      saved = await _renderAll();
+    } on Object catch (error, stack) {
       if (!mounted) return;
       setState(() => _rendering = null);
-      widget.onFailed(error);
+      widget.onFailed(error, stack);
+      return;
     }
+    if (!mounted || saved == null) return;
+    setState(() => _rendering = null);
+    widget.onSaved(saved);
   }
 
-  /// Renders and saves every break point. Returns `null` when cancelled.
+  /// Renders every break point into a folder of its own and moves the
+  /// handout into the folder asked for once it is whole. Returns `null`
+  /// when cancelled.
   Future<SavedHandout?> _renderAll() async {
     final folder = widget.folder;
     await folder.create(recursive: true);
-    await for (final old in folder.list()) {
-      if (old is File && old.path.endsWith(".png")) await old.delete();
-    }
-
-    final pages = <HandoutPage>[];
-    final files = <File>[];
-    final placeholders = <int>[];
-    final play = Playthrough.shared(
-      _deck.slides,
-      overrides: _deck.playedOverrides,
-    );
-    for (var slide = 0; slide < _deck.slides.length; slide++) {
-      final steps = play.steps(slide);
-      var first = true;
-      for (final (stage, step) in steps.indexed) {
-        if (!step.inHandout) continue;
-        final captured = await _render(slide, stage, steps.length);
-        if (captured == null) return null;
-        if (captured.placeholder && !placeholders.contains(slide)) {
-          placeholders.add(slide);
+    final work = await folder.createTemp(".handout_");
+    try {
+      final pages = <HandoutPage>[];
+      final files = <File>[];
+      final placeholders = <int>[];
+      final play = Playthrough.shared(
+        _deck.slides,
+        overrides: _deck.playedOverrides,
+      );
+      for (var slide = 0; slide < _deck.slides.length; slide++) {
+        final steps = play.steps(slide);
+        var first = true;
+        for (final (stage, step) in steps.indexed) {
+          if (!step.inHandout) continue;
+          final captured = await _render(slide, stage, steps.length);
+          if (captured == null) return null;
+          if (captured.placeholder && !placeholders.contains(slide)) {
+            placeholders.add(slide);
+          }
+          final (:page, :file) = await _save(
+            captured.image,
+            work,
+            slide,
+            stage,
+          );
+          pages.add(page);
+          files.add(file);
+          if (captured.placeholder && first) break;
+          first = false;
         }
-        final (:page, :file) = await _save(captured.image, slide, stage);
-        pages.add(page);
-        files.add(file);
-        // A placeholder on the first page stands for the whole slide; one
-        // on a later page stands for that stage alone.
-        if (captured.placeholder && first) break;
-        first = false;
       }
+      final pdf = File("${work.path}/${_deck.handoutName}.pdf");
+      await pdf.writeAsBytes(
+        await _pdf(pages, _deck.title, 0.5 / widget.pixelRatio),
+      );
+      if (_cancelled) return null;
+      final published = [for (final file in files) await file.moveInto(folder)];
+      final saved = await pdf.moveInto(folder);
+      await for (final old in folder.list()) {
+        if (old is! File || !old.isHandoutPage) continue;
+        if (published.any((page) => page.path == old.path)) continue;
+        await old.delete();
+      }
+      return (pdf: saved, pages: published, placeholders: placeholders);
+    } finally {
+      if (work.existsSync()) await work.delete(recursive: true);
     }
-
-    final pdf = File("${folder.path}/${_deck.handoutName}.pdf");
-    await pdf.writeAsBytes(
-      await _pdf(pages, _deck.title, 0.5 / widget.pixelRatio),
-    );
-    return (pdf: pdf, pages: files, placeholders: placeholders);
   }
 
   /// Shows [slide] at [stage] and waits until it has been captured.
@@ -194,10 +217,17 @@ class _HandoutRendererState extends State<HandoutRenderer> {
     completer.complete(captured);
   }
 
-  /// Writes [image] as the PNG of [slide] at [stage] and returns its PDF
-  /// page and the PNG file.
+  void _onCaptureFailed(Object error, StackTrace stack) {
+    final completer = _captured;
+    _captured = null;
+    completer?.completeError(error, stack);
+  }
+
+  /// Writes [image] into [folder] as the PNG of [slide] at [stage] and
+  /// returns its PDF page and the PNG file.
   Future<({HandoutPage page, File file})> _save(
     ui.Image image,
+    Directory folder,
     int slide,
     int stage,
   ) async {
@@ -206,9 +236,7 @@ class _HandoutRendererState extends State<HandoutRenderer> {
       final rgba = await image.toByteData();
       final digits = "${_deck.slides.length}".length.clamp(2, 4);
       final number = "${slide + 1}".padLeft(digits, "0");
-      final file = File(
-        "${widget.folder.path}/slide_${number}_${stage + 1}.png",
-      );
+      final file = File("${folder.path}/slide_${number}_${stage + 1}.png");
       await file.writeAsBytes(png!.buffer.asUint8List());
       final page = await _page(
         image.width,
@@ -236,9 +264,21 @@ class _HandoutRendererState extends State<HandoutRenderer> {
         brightness: widget.brightness,
         pixelRatio: widget.pixelRatio,
         onCaptured: _onCaptured,
+        onFailed: _onCaptureFailed,
       ),
     );
   }
+}
+
+extension on File {
+  static final _page = RegExp(r"^slide_\d+_\d+\.png$");
+
+  /// Whether this file is named as a handout names its pages.
+  bool get isHandoutPage => _page.hasMatch(uri.pathSegments.last);
+
+  /// Moves this file into [folder], over a file of its name there.
+  Future<File> moveInto(Directory folder) =>
+      rename("${folder.path}/${uri.pathSegments.last}");
 }
 
 /// Compresses a page in the background, so the screen keeps moving.
@@ -264,6 +304,7 @@ class _PageCapture extends StatefulWidget {
     required this.brightness,
     required this.pixelRatio,
     required this.onCaptured,
+    required this.onFailed,
     super.key,
   });
 
@@ -273,6 +314,9 @@ class _PageCapture extends StatefulWidget {
   final Brightness brightness;
   final double pixelRatio;
   final ValueChanged<_Captured> onCaptured;
+
+  /// Called when the page could not be captured.
+  final void Function(Object error, StackTrace stack) onFailed;
 
   @override
   State<_PageCapture> createState() => _PageCaptureState();
@@ -308,11 +352,17 @@ class _PageCaptureState extends State<_PageCapture> {
     final boundary = _boundary.currentContext?.findRenderObject();
     if (boundary is! RenderRepaintBoundary) return;
     _captured = true;
-    await _loadImages();
-    if (!mounted) return;
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
-    final image = await boundary.toImage(pixelRatio: widget.pixelRatio);
+    final ui.Image image;
+    try {
+      await _loadImages();
+      if (!mounted) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      image = await boundary.toImage(pixelRatio: widget.pixelRatio);
+    } on Object catch (error, stack) {
+      if (mounted) widget.onFailed(error, stack);
+      return;
+    }
     if (!mounted) return image.dispose();
     widget.onCaptured((image: image, placeholder: _placeholder));
   }

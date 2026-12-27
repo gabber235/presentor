@@ -19,10 +19,29 @@ void replaceSaved(String path, String text) =>
 String? setAsideSaved(String path) {
   final file = File(path);
   if (!file.existsSync()) return null;
-  var kept = "$path.old";
-  for (var number = 2; File(kept).existsSync(); number++) {
-    kept = "$path.old$number";
+  final kept = _reserveBeside(path);
+  try {
+    file.renameSync(kept.path);
+  } on Object {
+    kept.deleteSync();
+    rethrow;
   }
-  file.renameSync(kept);
-  return kept;
+  return kept.path;
+}
+
+/// An empty file with a name of its own, so that nothing else takes the name
+/// before it is used.
+File _reserveBeside(String path) {
+  for (var number = 1; ; number++) {
+    final free = File("$path.old${number == 1 ? "" : number}");
+    if (FileSystemEntity.typeSync(free.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      continue;
+    }
+    try {
+      return free..createSync(exclusive: true);
+    } on PathExistsException {
+      continue;
+    }
+  }
 }

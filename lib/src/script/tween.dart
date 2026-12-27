@@ -11,12 +11,13 @@ typedef SignalValueBuilder<T> = T Function(DerivedSignals signals);
 /// Creates the tween used when an animation does not pass its own builder.
 ///
 /// Values with a dedicated Flutter interpolation use it: [int] values are
-/// rounded to whole numbers, and [Color], [Offset], [Size], [Rect],
+/// rounded to whole numbers (a [double] never is, also in a browser, where
+/// 1.0 is an [int] too), and [Color], [Offset], [Size], [Rect],
 /// [Alignment], [EdgeInsets], [BorderRadius], [TextStyle] and [Matrix4] use
 /// their own `lerp`. Any other value falls back to a plain [Tween], which
 /// requires the type to support `+`, `-` and `*` with a [double].
 Tween<T> defaultTween<T>(T begin, T end) {
-  final lerp = _lerpFor(begin, end);
+  final lerp = <T>[] is List<double?> ? null : _lerpFor(begin, end);
   if (lerp == null) return Tween<T>(begin: begin, end: end);
   return ClosureTween<T>(begin: begin, end: end, closure: (t) => lerp(t) as T);
 }

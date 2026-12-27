@@ -5,7 +5,6 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/generate_command.dart";
-import "package:presentor_cli/src/linux_libraries.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -17,9 +16,8 @@ import "package:presentor_timing/host.dart";
 /// `presentor run [talk] [flutter run flags]`: opens the launcher with every
 /// talk, or straight into one talk.
 Future<void> runRun(List<String> arguments) async {
-  final folder = await TalksFolder.find();
+  final folder = TalksFolder.find();
   final (talk, flags) = folder._talkAndRest(arguments);
-  await checkLinuxLibraries();
   final launcher = await generate(folder);
 
   final code = await HostProgram.flutter().found(
@@ -51,10 +49,9 @@ Future<void> runRun(List<String> arguments) async {
 /// have, which such a link needs to show the picture of the first slide
 /// ([WebBuild]).
 Future<void> runBuild(List<String> arguments) async {
-  final folder = await TalksFolder.find();
+  final folder = TalksFolder.find();
   final (talk, rest) = folder._talkAndRest(arguments);
   final (platform, given) = _platformAndFlags(rest);
-  if (platform == BuildPlatform.linux) await checkLinuxLibraries();
   final web = platform == BuildPlatform.web ? WebBuild.parse(given) : null;
   final flags = web?.flutterFlags ?? given;
   final launcher = await generate(folder);
@@ -109,7 +106,7 @@ Lists every talk of this folder with where it lives, and the launcher.
 /// `presentor talks`: every talk of the folder.
 Future<void> runTalks(List<String> arguments) async {
   if (arguments.helpOr(talksUsage)) return;
-  final folder = await TalksFolder.find();
+  final folder = TalksFolder.find();
   stdout.writeln("Talks in ${folder.root}:");
   for (final talk in folder.talks) {
     stdout.writeln("  ${talk.id.padRight(24)} ${talk.package.path}");
@@ -130,7 +127,7 @@ deck do before they start.
 /// `presentor generate`: writes the launcher's list of talks.
 Future<void> runGenerate(List<String> arguments) async {
   if (arguments.helpOr(generateUsage)) return;
-  final folder = await TalksFolder.find();
+  final folder = TalksFolder.find();
   final launcher = await generate(folder);
   stdout.writeln(
     "${folder.talks.length} talks in ${p.join(launcher.path, talksFile)}",

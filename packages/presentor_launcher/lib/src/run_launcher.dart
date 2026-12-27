@@ -29,7 +29,8 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// each talk records its rehearsals in `rehearsals.json` in its folder,
 /// except on the web, which has no folders to record into.
 /// `TALKS_ROOT`, the talks folder, which `presentor run` passes too,
-/// lets the style picker save the folder style into its root pubspec.
+/// lets the style picker save into a talk's own pubspec when it sets a
+/// style, or into the root pubspec for talks that inherit the folder style.
 ///
 /// Each talk plays what its studio file (`studio.db`) gives over its code:
 /// its settings and its clips. With its folder known, the launcher reads the
@@ -114,8 +115,12 @@ Future<void> runLauncher(
   if (talk.isEmpty) {
     return (
       app: LauncherApp(
-        talks: recorded.values.toList(),
+        talks: recorded,
         talksFolder: talksRoot,
+        talkFolders: {
+          for (final MapEntry(key: id, value: deck) in recorded.entries)
+            deck: ?folders[id],
+        },
         studios: {
           for (final MapEntry(key: id, value: deck) in recorded.entries)
             deck: ?studios[id],

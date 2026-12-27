@@ -60,6 +60,44 @@ void main() {
     );
   });
 
+  for (final (name, places) in [
+    ("itself", {"a": "a"}),
+    ("an actor that stands in it", {"a": "b", "b": "a"}),
+  ]) {
+    test("a page turns while an actor stands in $name", () {
+      final actors = {for (final name in places.keys) name: _actor(name)};
+      final reported = <Object>[];
+      final report = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = report);
+      final presentor = Presentor(
+        signals: Signals(),
+        slides: [
+          _Chapter((ref) sync* {
+            for (final MapEntry(key: name, value: parent) in places.entries) {
+              final actor = actors[name]!;
+              yield actor.fadeIn(duration: Duration.zero);
+              ref.set(actor.place, Place.fill.inside(actors[parent]));
+            }
+            yield ref.stage("one", (ref) => const []);
+          }, id: "First"),
+          _Chapter((ref) sync* {
+            yield ref.stage("one", (ref) => const []);
+          }, id: "Second"),
+        ],
+      )..tick(Duration.zero);
+      addTearDown(presentor.dispose);
+      presentor.pressNext();
+      FlutterError.onError = report;
+      expect(presentor.currentSlide?.id, "Second", reason: "the show goes on");
+      expect(
+        "$reported",
+        contains(places.length == 1 ? '"a" in "a"' : '"a" in "b" in "a"'),
+        reason: "and the error names who stands in whom",
+      );
+    });
+  }
+
   test("an actor names its presence after itself and starts gone", () {
     final a = _actor("card");
 

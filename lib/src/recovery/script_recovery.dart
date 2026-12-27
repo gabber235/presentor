@@ -2,8 +2,8 @@ import "dart:convert";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/src/core/signal.dart";
+import "package:presentor/src/platform/saved_files.dart";
 import "package:presentor/src/platform/settings_folder.dart";
-import "package:presentor/src/recovery/recovery_files.dart";
 import "package:presentor/src/recovery/saved_signal.dart";
 import "package:presentor/src/script/script_event.dart";
 import "package:presentor/src/script/script_player.dart";
@@ -69,7 +69,7 @@ class ScriptRecovery {
     required Iterable<SavedSignal<Object?>> saved,
     required String? folder,
   }) : saved = List.unmodifiable(saved),
-       file = folder == null ? null : "$folder/${_fileName(deck)}.json" {
+       file = folder == null ? null : "$folder/${savedNameOf(deck)}.json" {
     _check();
     _restore();
     _stopListening = player.listen(_onEvent);
@@ -139,9 +139,6 @@ class ScriptRecovery {
   }
 
   bool get _isHolding => _problem.value?.isHolding ?? false;
-
-  static String _fileName(String deck) =>
-      Uri.encodeComponent(deck).replaceAll("*", "%2A");
 
   void _check() {
     if (deck.isEmpty) throw ArgumentError.value(deck, "deck", "Is empty");

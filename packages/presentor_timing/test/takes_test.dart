@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:presentor_timing/takes.dart";
 import "package:test/test.dart";
@@ -159,6 +160,32 @@ Iterable<String> _ids(Iterable<ResolvedOutcome> outcomes) =>
     outcomes.map((outcome) => outcome.id);
 
 void main() {
+  test("a moment of a stage is found on the clock of the performance", () {
+    final script = _Script()
+      ..visit("a", "Quiz/ask", 1000, within: 200)
+      ..local("a", 1500, 700, running: false)
+      ..local("a", 3000, 2000, running: true)
+      ..visit("b", "Quiz/tell", 4000);
+    final take = PerformanceTake(_manifest(), [
+      ...script.records,
+      TakeEnd(order: script.order, at: 5.seconds),
+    ]);
+    final visit = take.visits.first;
+    expect(
+      [
+        for (final within in [0, 200, 500, 700, 2000, 2500, 3000])
+          take.momentOf(visit, within.ms)?.inMilliseconds,
+      ],
+      [800, 1000, 1300, 1500, 3000, 3500, 4000],
+      reason: "a moment before the visit lies before it began",
+    );
+    expect(
+      [take.momentOf(visit, 1.seconds), take.momentOf(visit, 3100.ms)],
+      [null, null],
+      reason: "a moment it skipped or never got to has no time",
+    );
+  });
+
   group("a take's file", () {
     test("reads back what was written", () {
       final script = _Script()
@@ -180,7 +207,7 @@ void main() {
         )
         ..end(400);
 
-      final (:take, :problems) = readTakeLog(script.text);
+      final (:take, :problems) = readTakeLog(utf8.encode(script.text));
 
       expect(problems, isEmpty, reason: "a whole take has no problems");
       expect(
@@ -209,7 +236,9 @@ void main() {
         ),
       ]);
       for (var kept = 1; kept < more.length; kept++) {
-        final (:take, :problems) = readTakeLog(saved + more.substring(0, kept));
+        final (:take, :problems) = readTakeLog(
+          utf8.encode(saved + more.substring(0, kept)),
+        );
         expect(
           take!.records,
           hasLength(1),
@@ -228,7 +257,7 @@ void main() {
         ..visit("v1", "Quiz/ask", 0)
         ..award("v1", 10);
       final damaged = script.text.replaceFirst('"blue"', '"gold"');
-      final (:take, :problems) = readTakeLog(damaged);
+      final (:take, :problems) = readTakeLog(utf8.encode(damaged));
       expect(take, isNull, reason: "no visit is left to show");
       expect(
         problems.first.isDamage,
@@ -246,7 +275,7 @@ void main() {
         ..award("v1", 400, delivery: "tap")
         ..award("v1", 500, delivery: "tap")
         ..end(600);
-      final (:take, :problems) = readTakeLog(script.text);
+      final (:take, :problems) = readTakeLog(utf8.encode(script.text));
       expect(take!.outcomes.values.map((outcome) => outcome.at), [
         400.ms,
       ], reason: "only the outcome that fits should be kept, a retry once");
@@ -262,7 +291,7 @@ void main() {
         text.replaceFirst('"played":{', '"played":{"x":3,'),
         text.replaceFirst('"id":"take1"', '"id":"../take1"'),
       ]) {
-        final (:take, :problems) = readTakeLog(broken);
+        final (:take, :problems) = readTakeLog(utf8.encode(broken));
         expect(take, isNull, reason: "$broken should not read");
         expect(problems, hasLength(1), reason: "the reason should be told");
       }

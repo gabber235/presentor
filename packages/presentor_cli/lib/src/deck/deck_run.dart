@@ -27,7 +27,7 @@ import "package:presentor_timing/takes.dart";
 /// the talk's studio file cannot be read.
 Future<DeckReport> deckRun(DeckRequest asked) async {
   final name = asked.command.name;
-  var folder = await TalksFolder.find();
+  var folder = TalksFolder.find();
   final root = folder.root;
   final snapshot = asked.take == null ? null : _snapshotOf(asked);
   if (snapshot != null) folder = TalksFolder.read(snapshot);
@@ -61,7 +61,7 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
     Directory(p.join(root, "build", "deck", deck ?? "every_talk")),
     name,
   );
-  DeckRequest requestIn(Directory out) => asked.forRun(
+  DeckRequest requestIn(Directory out, {String? film}) => asked.forRun(
     deck: deck,
     out: out.path,
     sketch: sketch?.path,
@@ -76,11 +76,7 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
         : null,
     libraryFile: folder.libraryFile,
     today: DateTime.now(),
-    output: asked.command != DeckCommand.film
-        ? null
-        : asked.output == null
-        ? p.join(out.path, "$deck-${asked.themes.single}.mp4")
-        : File(asked.output!).absolute.path,
+    output: film,
   );
   final work =
       _studioJob(asked, root) ??
@@ -88,7 +84,22 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
           ? _resumed(output, requestIn(output.results))
           : output.start());
   try {
-    final request = requestIn(work.folder);
+    final request = requestIn(
+      work.folder,
+      film: asked.command == DeckCommand.film
+          ? work.placeFor(
+              p.normalize(
+                p.absolute(
+                  asked.output ??
+                      p.join(
+                        output.results.path,
+                        "$deck-${asked.themes.single}.mp4",
+                      ),
+                ),
+              ),
+            )
+          : null,
+    );
     await _run(
       request,
       work,

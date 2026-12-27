@@ -1,5 +1,6 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 
 /// The page of one slide of a deck as an actor: the slide's background with
 /// what [Slide.build] draws on it and its footer, filling the world.

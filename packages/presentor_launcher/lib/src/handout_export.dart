@@ -95,7 +95,7 @@ class _HandoutExportState extends State<HandoutExport> {
           deck: _deck,
           folder: widget.folder,
           onSaved: (saved) => setState(() => _saved = saved),
-          onFailed: (error) => setState(() => _error = error),
+          onFailed: (error, stack) => setState(() => _error = error),
           builder: _buildProgress,
         ),
       },

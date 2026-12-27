@@ -525,12 +525,7 @@ void main() {
     final presentor = present(const [_Chapter(_enters)])
       ..traffic = const Bursting(packets: 10, tempo: 8)
       ..play(4.seconds);
-    final ref = AnimationRef(
-      scope: "",
-      presentor: presentor,
-      signals: presentor.signals,
-      animator: Animator((ref) => const []),
-    );
+    final ref = Animator((ref) => const []).refIn(presentor);
     expect(_queue.hasTaken(ref, 10), isTrue);
     expect(_queue.hasTaken(ref, 11), isFalse);
     expect(_queue.hasDropped(ref, 2), isTrue);

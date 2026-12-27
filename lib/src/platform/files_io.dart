@@ -32,14 +32,3 @@ void writeTextSync(String path, String text) {
     return;
   }
 }
-
-/// The text of the file at [path], or `null` when there is no such file.
-Future<String?> readText(String path) async {
-  final file = File(path);
-  if (!file.existsSync()) return null;
-  return file.readAsString();
-}
-
-/// Puts [text] in the file at [path], all of it or nothing.
-Future<void> writeText(String path, String text) async =>
-    File(path).replaceWithString(text);

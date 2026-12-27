@@ -698,6 +698,50 @@ void main() {
       );
     });
 
+    test(
+      "sound prune keeps what a note asks for while the talk plays",
+      () async {
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "Launch/intro",
+          tone("intro.wav", 600.ms),
+        ]);
+        final voice = clips().single.played;
+        await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+        await runStudio(
+          ["sound", "prune", "intro", "--yes"],
+          folder: folder,
+          timeline: (_) async {
+            final note = StudioNote(
+              id: "1",
+              key: "Launch/intro",
+              sounds: [voice.hash],
+            );
+            StudioStore.open(talk.studioFile)
+              ..apply(
+                StudioChange([
+                  RowEdit(StudioTable.notes, [note.id], note.toRow()),
+                ]),
+              )
+              ..close();
+            return const DeckReport(text: "timeline", json: _timeline);
+          },
+        );
+
+        expect(
+          (
+            audioOf(voice).existsSync(),
+            talk.readStudio((s) => s.sounds.length),
+          ),
+          (true, 1),
+          reason: "the note was there before the prune wrote",
+        );
+      },
+    );
+
     test("sound prune removes nothing when the talk does not play", () async {
       await studio([
         "clip",
@@ -1506,6 +1550,7 @@ class _Lines implements Stdout {
 /// as the studio writing that clip while a command runs.
 void _holdAndNudge(String path, SendPort ready) {
   final db = sqlite3.open(path)
+    ..execute("PRAGMA busy_timeout = 5000")
     ..execute("BEGIN IMMEDIATE")
     ..execute("UPDATE clips SET offset_ms = 30 WHERE id = 'tick'");
   ready.send(true);

@@ -4,6 +4,19 @@ import "package:flutter/animation.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
+/// A move of [signal] that starts well and cannot be drawn half way.
+Script _brokenMove(Signal<int> signal) => signal(
+  10,
+  1.seconds,
+  curve: Curves.linear,
+  builder: (from, to) => ClosureTween(
+    begin: from,
+    end: to,
+    closure: (progress) =>
+        progress < 0.5 ? from : throw StateError("cannot be drawn"),
+  ),
+);
+
 void main() {
   late Signals signals;
   late ScriptPlayer player;
@@ -199,6 +212,99 @@ void main() {
     expect(handle.status, ScriptStatus.failed, reason: "it fails again");
   });
 
+  test("a tween that cannot be drawn fails again in a replay", () {
+    final linear = x(1, 1.seconds, curve: Curves.linear);
+    player.play(linear);
+    final broken = player.play(_brokenMove(score));
+    player.advance(200.ms);
+    expect(
+      () => player.advance(500.ms),
+      throwsStateError,
+      reason: "the owner hears of it once",
+    );
+    player
+      ..advance(800.ms)
+      ..seek(300.ms);
+    expect(
+      (signals.read(x), broken.status),
+      (0.3, ScriptStatus.running),
+      reason: "at 300 ms nothing had gone wrong yet",
+    );
+    player.seek(600.ms);
+    expect(
+      (signals.read(x), broken.status),
+      (0.6, ScriptStatus.failed),
+      reason: "and at 600 ms it had",
+    );
+  });
+
+  group("a next frame", () {
+    test("comes back at the frame it came at", () {
+      final handle = player.play([nextFrame, x.set(1)].sequence());
+      player
+        ..advance(10.ms)
+        ..advance(30.ms)
+        ..seek(5.ms);
+      expect(
+        (signals.read(x), handle.status),
+        (0, ScriptStatus.running),
+        reason: "no frame had come by then",
+      );
+      player.seek(20.ms);
+      expect(
+        (signals.read(x), handle.status),
+        (1, ScriptStatus.finished),
+        reason: "the frame at 10 ms had come",
+      );
+    });
+
+    test("keeps frames at one moment apart", () {
+      Script counted() => act((tx) {
+        tx.update(score, (value) => value + 1);
+        return nothing;
+      });
+      player
+        ..play(
+          [wait(10.ms), nextFrame, counted(), nextFrame, counted()].sequence(),
+        )
+        ..advance(10.ms)
+        ..advance(10.ms)
+        ..advance(20.ms)
+        ..advance(20.ms);
+      expect(signals.read(score), 11, reason: "played as it went");
+      player.seek(9.ms);
+      expect(signals.read(score), 9, reason: "before both");
+      player.seek(10.ms);
+      expect(signals.read(score), 10, reason: "the second frame at 10 ms");
+      player.seek(20.ms);
+      expect(signals.read(score), 11, reason: "and the first one at 20 ms");
+    });
+
+    test("comes with a seek past the record", () {
+      final handle = player.play([nextFrame, x.set(1)].sequence());
+      player.seek(20.ms);
+      expect(
+        (signals.read(x), handle.status),
+        (1, ScriptStatus.finished),
+        reason: "a seek shows a frame, as an advance does",
+      );
+    });
+
+    test("still comes after an error in the frame before it", () {
+      final handle = player.play([nextFrame, x.set(1)].sequence());
+      player.play(
+        [wait(10.ms), act((_) => throw StateError("broken"))].sequence(),
+      );
+      expect(() => player.advance(10.ms), throwsStateError, reason: "live");
+      player.advance(20.ms);
+      expect(
+        (signals.read(x), handle.status),
+        (1, ScriptStatus.finished),
+        reason: "the error belongs to the other script",
+      );
+    });
+  });
+
   test("subscribers hear one change for a whole seek", () {
     final heard = <(int, int)>[];
     player
@@ -321,7 +427,7 @@ void main() {
     final random = Random(7);
     Script part(int depth) {
       final length = (10 + random.nextInt(190)).ms;
-      return switch (depth == 0 ? random.nextInt(4) : random.nextInt(9)) {
+      return switch (depth == 0 ? random.nextInt(5) : random.nextInt(10)) {
         0 => wait(length),
         1 => x(random.nextDouble() * 100, length),
         2 => cue(random.nextInt(100)),
@@ -330,10 +436,11 @@ void main() {
           tx.set(score, before + 1);
           return before.isEven ? x(before * 1.0, 50.ms) : wait(30.ms);
         }),
-        4 => [for (var i = 0; i < 3; i++) part(depth - 1)].sequence(),
-        5 => [for (var i = 0; i < 3; i++) part(depth - 1)].all(),
-        6 => wait(length).at(random.nextDouble(), part(depth - 1)),
-        7 => part(depth - 1).keyed("key$depth"),
+        4 => nextFrame,
+        5 => [for (var i = 0; i < 3; i++) part(depth - 1)].sequence(),
+        6 => [for (var i = 0; i < 3; i++) part(depth - 1)].all(),
+        7 => wait(length).at(random.nextDouble(), part(depth - 1)),
+        8 => part(depth - 1).keyed("key$depth"),
         _ => [part(depth - 1), wait(5.ms)].sequence().loop(times: 2),
       };
     }

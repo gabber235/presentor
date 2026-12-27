@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/create/runner_icons.dart";
@@ -116,6 +117,19 @@ List<ManagedChange> planSkillFiles(String root, ManagedState state) =>
       state,
       owns: ownsSkillFile,
     );
+
+/// Checks every place that [syncRunnerFiles] and [syncSetup] write to or
+/// delete from in the folder at [root], for a command that does more before
+/// them.
+///
+/// Throws a [CommandException] when the state cannot be read or a place is
+/// not in the folder.
+void checkManaged(String root) {
+  final state = ManagedState.read(root);
+  state.agents.addAll(pickAgents(root, known: state.agents));
+  planRunnerFiles(root, state);
+  planSkillFiles(root, state);
+}
 
 /// What [syncSetup] did.
 class SetupReport {

@@ -956,12 +956,7 @@ void main() {
       final presentor = Presentor(signals: signals, slides: [_Bare()]);
       addTearDown(presentor.dispose);
       final animator = Animator(script);
-      final ref = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final ref = animator.refIn(presentor);
       tick = (time) => animator.tick(ref, time);
       tick(Duration.zero);
     }
@@ -1109,12 +1104,7 @@ void main() {
       yield _clip.untilEnded(ref, atMost: 3.seconds);
       yield _clip.stop();
     });
-    final ref = AnimationRef(
-      scope: "",
-      presentor: presentor,
-      signals: signals,
-      animator: animator,
-    );
+    final ref = animator.refIn(presentor);
 
     animator.tick(ref, Duration.zero);
     expect(

@@ -41,6 +41,70 @@ void main() {
     });
   });
 
+  group("a program of dart install", () {
+    for (final (system, variable, below) in [
+      ("linux", "DART_DATA_HOME", <String>[]),
+      ("linux", "XDG_STATE_HOME", ["Dart"]),
+      ("linux", "HOME", [".local", "state", "Dart"]),
+      ("macos", "HOME", ["Library", "Application Support", "Dart"]),
+    ]) {
+      test("is found on $system below $variable", () {
+        final program = File(
+          p.joinAll([temp.path, ...below, "install", "bin", "presentor"]),
+        )..createSync(recursive: true);
+        final host = ProgramHost(
+          operatingSystem: system,
+          environment: {variable: temp.path},
+        );
+        expect(
+          HostProgram.installed("presentor", host)?.executable,
+          program.path,
+          reason: "dart install puts it there",
+        );
+        expect(
+          HostProgram.installed("other", host),
+          isNull,
+          reason: "nothing installed a program of that name",
+        );
+      });
+    }
+
+    test("is found on Windows behind its batch file", () {
+      final program = File(p.join(temp.path, "R & D", "presentor.exe"))
+        ..createSync(recursive: true);
+      File(p.join(temp.path, "Dart", "install", "bin", "presentor.bat"))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          "@ECHO OFF\r\nREM target_file_path_marker\r\n"
+          '"${program.path}" %*\r\nEXIT /B %ERRORLEVEL%\r\n',
+        );
+      final found = HostProgram.installed(
+        "presentor",
+        ProgramHost(
+          operatingSystem: "windows",
+          environment: {"LOCALAPPDATA": temp.path},
+        ),
+      );
+      expect(
+        found?.executable,
+        program.path,
+        reason: "the program itself takes any argument as it is",
+      );
+      expect(found?.runInShell, isFalse, reason: "it is no batch file");
+    });
+
+    test("is not there without a folder to look in", () {
+      expect(
+        HostProgram.installed(
+          "presentor",
+          const ProgramHost(operatingSystem: "linux", environment: {}),
+        ),
+        isNull,
+        reason: "a computer without a home folder has no installed programs",
+      );
+    });
+  });
+
   group("on Windows", () {
     ProgramHost host(String path, {String running = "presentor.exe"}) =>
         ProgramHost(

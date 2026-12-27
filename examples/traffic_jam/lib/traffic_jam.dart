@@ -27,6 +27,7 @@ final _ride = Signal.constant(0.0, debugLabel: "ride");
 /// An interactive ring road. Give a driver a reason to brake, then take it back.
 final trafficJamDeck = Deck(
   title: "A traffic jam with no cause?",
+  designSize: null,
   credit: false,
   builder: (_, child) => TakeSignals(
     saved: [
@@ -332,52 +333,16 @@ class _Page {
         top: (center.dy - y / 2).clamp(0, math.max(0, h - y)),
         width: x,
         height: y,
-        child: _Control(label, activate),
+        child: SlideButton(
+          label: label,
+          onTap: activate,
+          focusBorder: _buttonBorder,
+        ),
       ),
     );
   }
 }
 
-class _Control extends StatefulWidget {
-  const _Control(this.label, this.activate);
-  final String label;
-  final VoidCallback activate;
-
-  @override
-  State<_Control> createState() => _ControlState();
-}
-
-class _ControlState extends State<_Control> {
-  bool focused = false;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: widget.label,
-    button: true,
-    onTap: widget.activate,
-    child: Focus(
-      onFocusChange: (value) => setState(() => focused = value),
-      onKeyEvent: (_, event) {
-        if (event.logicalKey != LogicalKeyboardKey.enter &&
-            event.logicalKey != LogicalKeyboardKey.space) {
-          return KeyEventResult.ignored;
-        }
-        if (event is KeyDownEvent) widget.activate();
-        return KeyEventResult.handled;
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: widget.activate,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: focused ? Border.all(color: _ink, width: 3) : null,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
+const _buttonBorder = RoundedRectangleBorder(
+  side: BorderSide(color: _ink, width: 3),
+);

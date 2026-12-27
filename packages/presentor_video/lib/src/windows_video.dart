@@ -6,6 +6,8 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:video_player_platform_interface/video_player_platform_interface.dart";
 
+const _channel = MethodChannel("presentor/video");
+
 /// Local video playback through the Windows Media Foundation frame server.
 class WindowsVideo extends VideoPlayerPlatform {
   /// Registers the Windows player without needing a window at startup.
@@ -16,9 +18,11 @@ class WindowsVideo extends VideoPlayerPlatform {
 
   @override
   Future<void> init() async {
-    for (final id in _players.keys.toList()) {
-      await dispose(id);
+    for (final player in _players.values) {
+      player.stop();
     }
+    _players.clear();
+    await _channel.invokeMethod<void>("init");
   }
 
   @override
@@ -75,7 +79,6 @@ class _Movie {
     events.onListen = _open;
   }
 
-  static const _channel = MethodChannel("presentor/video");
   final DataSource _source;
   final events = StreamController<VideoEvent>();
   int? texture;
@@ -170,9 +173,13 @@ class _Movie {
     );
   }
 
-  Future<void> close() async {
+  void stop() {
     _timer?.cancel();
     unawaited(events.close());
+  }
+
+  Future<void> close() async {
+    stop();
     if (texture case final id?) {
       await _channel.invokeMethod<void>("dispose", [id, null]);
     }

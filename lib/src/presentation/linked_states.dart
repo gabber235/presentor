@@ -5,6 +5,8 @@ import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/recovery.dart";
+import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/presentation/presentor.dart" show SignalWriter;
 import "package:presentor/src/presentation/tab_link.dart";
 
 /// A value both tabs have, such as whether the timer shows.
@@ -185,6 +187,27 @@ class LinkedMoves extends LinkedState {
         default:
           _goTo(at, parked, time);
       }
+    } finally {
+      _applying = false;
+      _known = _here;
+    }
+  }
+
+  @override
+  void restore(Object? snapshot) {
+    apply(snapshot);
+    final told = snapshot! as Map<String, Object?>;
+    if (told["parked"] != null || told["at"] != "${presentor.position.value}") {
+      return;
+    }
+    final time = told["time"];
+    if (time == null && !_isMoving) return;
+    _applying = true;
+    try {
+      presentor.jumpTo(
+        presentor.position.value,
+        time: time == null ? null : (time as int).microseconds,
+      );
     } finally {
       _applying = false;
       _known = _here;
@@ -401,10 +424,13 @@ class LinkedInk extends LinkedState {
 /// The live state a talk names with [TakeSignals], such as what a live input
 /// changed on a slide.
 ///
-/// What a tick of the animation moves, every tab moves by itself.
+/// What the scripts of the slides move, every tab moves by itself. What an
+/// input starts plays in the tab it was given to, so that tab tells every
+/// change, also while it moves. What a cue starts plays in both tabs, and
+/// there the slides are right.
 class LinkedSignals extends LinkedState {
   /// Links [saved] of [presentor].
-  LinkedSignals(this.presentor, this.saved);
+  LinkedSignals(this.presentor, this.saved, {required this.isPresenter});
 
   /// The talk in this tab.
   final Presentor presentor;
@@ -412,42 +438,113 @@ class LinkedSignals extends LinkedState {
   /// The state and how it is written.
   final List<SavedSignal> saved;
 
+  /// Whether this tab shows the presenter view.
+  final bool isPresenter;
+
+  bool _isTaking = false;
+
   @override
   String get name => "signals";
 
   @override
   bool get isWhole => false;
 
-  @override
-  Object? get snapshot => {
-    for (final entry in saved) entry.key: entry.capture(presentor.signals),
+  Map<String, Object?> _told(Iterable<SavedSignal> entries) => {
+    "at": "${presentor.position.value}",
+    "values": {
+      for (final entry in entries)
+        entry.key: {
+          ...entry.capture(presentor.signals),
+          "accepted": presentor.hasAccepted(entry.signal),
+          "free": !presentor.isMovedBySlides(entry.signal),
+        },
+    },
   };
 
   @override
+  Object? get snapshot => _told(saved);
+
+  @override
   VoidCallback follow(void Function(Object? change) tell) {
-    final signals = presentor.signals;
+    final changed = <SavedSignal>{};
+    final foreign = <SavedSignal, SignalData>{};
+    var following = true;
+    var pending = false;
+
+    void settle() {
+      pending = false;
+      if (!following) return;
+      _take(() {
+        presentor.signals.publish({
+          for (final MapEntry(key: entry, value: before) in foreign.entries)
+            if (!changed.contains(entry)) entry.signal: before,
+        });
+      });
+      foreign.clear();
+      if (changed.isEmpty) return;
+      final told = _told(changed);
+      changed.clear();
+      tell(told);
+    }
+
+    void happened(SavedSignal entry, Object? before) {
+      if (_isTaking) return;
+      final phase = SchedulerBinding.instance.schedulerPhase;
+      switch (presentor.writerOf(entry.signal)) {
+        case SignalWriter.slides:
+          return;
+        case SignalWriter.cue when isPresenter:
+          foreign.putIfAbsent(entry, () => entry.signal.dataOf(before));
+        case SignalWriter.other
+            when isPresenter && phase == SchedulerPhase.transientCallbacks:
+          return;
+        case SignalWriter.cue || SignalWriter.input || SignalWriter.other:
+          changed.add(entry);
+      }
+      if (pending) return;
+      pending = true;
+      scheduleMicrotask(settle);
+    }
+
     final subscriptions = [
       for (final entry in saved)
-        signals.listen(entry.signal, (_, _) {
-          final phase = SchedulerBinding.instance.schedulerPhase;
-          if (phase == SchedulerPhase.transientCallbacks) return;
-          tell({entry.key: entry.capture(signals)});
-        }),
+        presentor.signals.listen(
+          entry.signal,
+          (before, _) => happened(entry, before),
+        ),
     ];
     return () {
+      following = false;
       for (final subscription in subscriptions) {
         subscription.cancel();
       }
     };
   }
 
+  void _take(VoidCallback change) {
+    _isTaking = true;
+    try {
+      change();
+    } finally {
+      _isTaking = false;
+    }
+  }
+
   @override
   void apply(Object? change) {
-    final values = change! as Map<String, Object?>;
-    presentor.restoreAccepted({
-      for (final entry in saved)
-        if (values.containsKey(entry.key))
-          entry.signal: entry.load(values[entry.key]),
-    });
+    final {"at": at, "values": values as Map<String, Object?>} =
+        change! as Map<String, Object?>;
+    final isHere = at == "${presentor.position.value}";
+    final taken = <Signal, SignalData>{};
+    final accepted = <Signal>{};
+    final free = <Signal>{};
+    for (final entry in saved) {
+      final told = values[entry.key] as Map<String, Object?>?;
+      if (told == null) continue;
+      taken[entry.signal] = entry.load(told);
+      if (told["accepted"] == true) accepted.add(entry.signal);
+      if (isHere && told["free"] == true) free.add(entry.signal);
+    }
+    _take(() => presentor.takeOver(taken, accepted: accepted, free: free));
   }
 }

@@ -61,6 +61,42 @@ void main() {
     );
   });
 
+  test("no other process writes between what a change reads and writes", () {
+    final studio = store();
+    final script = File("${folder.path}/writer.dart")
+      ..writeAsStringSync(_otherWriter);
+    bool anotherWrites() {
+      final result = Process.runSync(Platform.resolvedExecutable, [
+        "--packages=${Isolate.packageConfigSync!.toFilePath()}",
+        script.path,
+        path,
+      ]);
+      expect(
+        result.stderr,
+        isEmpty,
+        reason: "the other process should say whether it could write",
+      );
+      return "${result.stdout}".trim() == "wrote";
+    }
+
+    void nothingLetsGo(String what, void Function() look) {
+      studio.update((_) {
+        look();
+        expect(
+          anotherWrites(),
+          isFalse,
+          reason: "$what should leave the lock of a write in place",
+        );
+        return StudioChange.nothing;
+      });
+    }
+
+    expect(anotherWrites(), isTrue, reason: "nothing holds the file yet");
+    nothingLetsGo("a look at the file", () => StudioStore.isWhole(path));
+    nothingLetsGo("another store", () => StudioStore.open(path).close());
+    nothingLetsGo("the backup", () => StudioBackup(path).keep());
+  }, timeout: Timeout(1.minutes));
+
   test("a write waits for another writer instead of failing", () async {
     final studio = store();
     final locked = ReceivePort();
@@ -704,6 +740,34 @@ void main() {
     });
   });
 
+  test("the backup makes a new file while another program has it open", () {
+    store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final file = File(path);
+    final whole = file.readAsBytesSync();
+    file.writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
+
+    final aside = StudioBackup(path).restore();
+
+    expect(
+      File(aside!).lengthSync(),
+      whole.length ~/ 2,
+      reason: "nothing should be thrown away",
+    );
+    expect(
+      StudioStore.read(path, (store) => store.overrides),
+      Overrides.none,
+      reason: "the talk should start anew",
+    );
+    final next = StudioStore.create(path);
+    open.add(next);
+    next.put(StudioSetting.hold, "Intro/title", 5.seconds);
+    expect(
+      next.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      5.seconds,
+      reason: "the next edit should be kept",
+    );
+  });
+
   test("a write never puts a journal next to the file", () async {
     store().put(StudioSetting.hold, "Intro/title", 3.seconds);
     final reader = sqlite3.open(path, mode: OpenMode.readOnly)
@@ -919,6 +983,25 @@ void _lockFor((SendPort, String, Duration) job) {
     ..execute("COMMIT")
     ..close();
 }
+
+/// Says whether it could write the studio file it is given at once.
+const _otherWriter = r'''
+import "package:sqlite3/sqlite3.dart";
+
+void main(List<String> arguments) {
+  final db = sqlite3.open(arguments.single);
+  try {
+    db
+      ..execute("BEGIN IMMEDIATE")
+      ..execute("COMMIT");
+    print("wrote");
+  } on SqliteException catch (error) {
+    print(error.resultCode == 5 ? "locked" : "$error");
+  } finally {
+    db.close();
+  }
+}
+''';
 
 /// Sets a hold through its own store on the file at the path, which waits
 /// for the reader holding its lock, then says it is done.

@@ -160,6 +160,14 @@ class _HistoryLog implements RehearsalLog {
   Future<void> save(RehearsalHistory history) async {}
 }
 
+class _NoLog implements RehearsalLog {
+  @override
+  Future<RehearsalHistory> load() async => throw const FormatException("Lost");
+
+  @override
+  Future<void> save(RehearsalHistory history) async {}
+}
+
 class _Progress extends ConsumerWidget {
   const _Progress();
 
@@ -661,6 +669,21 @@ void main() {
           "The presenter should see the plan of the step next to what "
           "rehearsals took",
     );
+  });
+
+  testWidgets("says when a rehearsal is not saved", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpPresenterView(
+      slides: const [_PlannedSlide()],
+      timing: (presentor) => TalkTiming(presentor: presentor, log: _NoLog()),
+    );
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp("Rehearsals are not saved")),
+      findsOneWidget,
+      reason: "The presenter should see it without opening the clock",
+    );
+    semantics.dispose();
   });
 
   testWidgets("says what the audience sees", (tester) async {

@@ -463,6 +463,44 @@ void main() {
       );
     });
 
+    group("music of two stages that start at one moment", () {
+      const cues = [
+        (key: "Launch/one", kind: StudioKind.stage, at: Duration.zero),
+        (key: "Launch/two", kind: StudioKind.stage, at: Duration.zero),
+        (key: "Launch/three", kind: StudioKind.stage, at: Duration(seconds: 5)),
+      ];
+      StudioClip music(String id, String key, {String? until}) => StudioClip(
+        id: id,
+        track: ClipTrack.music,
+        key: key,
+        sound: TalkSound(_sound(id, length: 30.seconds)),
+        until: until,
+      );
+      List<String> heard(List<StudioClip> clips) => [
+        for (final mix in placeClips(cues, clips).mixFrom(Duration.zero))
+          mix.placed.clip.id,
+      ];
+
+      test("only that of the later stage is heard", () {
+        expect(
+          heard([music("late", "Launch/two"), music("early", "Launch/one")]),
+          ["late"],
+          reason: "the first stage takes no time in a film, so nothing plays",
+        );
+      });
+
+      test("stops where it says, also when that takes no time", () {
+        expect(
+          heard([music("early", "Launch/one", until: "Launch/two")]),
+          isEmpty,
+          reason: "the stage that stops it comes at the same moment",
+        );
+        expect(heard([music("late", "Launch/two", until: "Launch/one")]), [
+          "late",
+        ], reason: "a stage before the music starts never stops it");
+      });
+    });
+
     test("a later music clip takes over with a short fade", () {
       final first = StudioClip(
         id: "first",

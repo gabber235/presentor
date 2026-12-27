@@ -4,15 +4,17 @@ const _noteWell = Color(0xFF101318);
 
 /// Asks for the words of a note and writes it: of [on], or else of the
 /// selected note the presenter is with, or a new one where the presenter is.
-/// The talk stops for as long as that takes and plays on after.
+/// The talk stops for as long as that takes and plays on after. Words the
+/// file does not take come back to be saved again: those of [left].
 Future<void> _writeNote(
   BuildContext context,
   StudioController studio, {
   PlacedNote? on,
+  ({NoteSpot spot, String text})? left,
 }) async {
   if (studio.recording || studio.importing) return;
   final note = on ?? studio.noteToWriteOn;
-  final spot = studio.noteSpot;
+  final spot = left?.spot ?? studio.noteSpot;
   final plays = studio.playing && !studio.trying;
   if (studio.playing) studio.togglePlay();
   studio.stopPreview();
@@ -30,21 +32,24 @@ Future<void> _writeNote(
       studio: studio,
       spot: spot,
       note: note,
+      words: left?.text,
       pointAt: (start, end) => timeline == null
           ? null
           : StudioTimelineView.pointAt(timeline, start, end),
     ),
   );
-  if (written != null) {
-    if (note == null) {
-      studio.leaveNote(written.spot, written.text);
-    } else if (note.note.state == NoteState.check) {
-      studio.sendBack(note.note.id, written.text);
-    } else {
-      studio.setNoteText(note.note.id, written.text);
-    }
-  }
   if (plays && !studio.playing) studio.togglePlay();
+  if (written == null) return;
+  final saved = switch (note?.note) {
+    null => studio.leaveNote(written.spot, written.text),
+    final note when note.state == NoteState.check => studio.sendBack(
+      note.id,
+      written.text,
+    ),
+    final note => studio.setNoteText(note, written.text),
+  };
+  if (await saved || !context.mounted) return;
+  await _writeNote(context, studio, on: note, left: written);
 }
 
 class _NoteComposer extends StatefulWidget {
@@ -52,6 +57,7 @@ class _NoteComposer extends StatefulWidget {
     required this.studio,
     required this.spot,
     required this.note,
+    required this.words,
     required this.pointAt,
   });
 
@@ -60,6 +66,9 @@ class _NoteComposer extends StatefulWidget {
 
   /// The selected note that is written on, or null for the note of [spot].
   final PlacedNote? note;
+
+  /// The words it opens with, or null for what the note says.
+  final String? words;
 
   /// Where on the screen a part of the timeline is, or null while the
   /// timeline is hidden.
@@ -73,7 +82,7 @@ class _NoteComposerState extends State<_NoteComposer> {
   static const _edge = 12.0;
 
   late NoteSpot _spot = widget.spot;
-  late final _text = _NoteWords(_known);
+  late final _text = _NoteWords(widget.words ?? _known);
 
   ({String words, bool answered}) get _said => switch (widget.note?.note) {
     null => widget.studio.saidOn(_spot),
@@ -439,7 +448,7 @@ class _NotePanel extends StatelessWidget {
           key: ValueKey("note_words:${note.id}"),
           text: note.text ?? "",
           hint: note.clip == null ? "Say what should be here" : "Replace it",
-          onSet: (text) => studio.setNoteText(note.id, text),
+          onSet: (text) => unawaited(studio.setNoteText(note, text)),
         ),
         if (checks) ...[
           if (note.reply case final reply?) ...[

@@ -6,134 +6,101 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 /// Types [end] over [begin] one character at a time, changing only the
-/// parts that differ, with the letters typed one at a time.
+/// parts that differ, with the letters typed one at a time. A character is
+/// what is read as one, such as a whole emoji.
 Tween<String> diffTypingTween(String begin, String end) {
-  final dmp = DiffMatchPatch()..diffTimeout = 3.0;
-  final diffs = dmp.diff(begin, end);
-  dmp.diffCleanupSemantic(diffs);
-
-  final mappers = _DiffMapper.from(diffs);
-
-  final nrChanges = mappers.map((diff) => diff.length).sum;
+  final parts = _differenceOf(begin, end);
+  final changes = parts.map((part) => part.length).sum;
 
   return ClosureTween(
     begin: begin,
     end: end,
     closure: (t) {
-      var steps = (t * nrChanges).floor();
-      return mappers.map((mapper) {
-        final result = mapper.map(min(steps, mapper.length));
-        steps -= min(steps, mapper.length);
-        return result;
-      }).join();
+      var typed = (t * changes).floor();
+      final shown = StringBuffer();
+      for (final part in parts) {
+        final here = min(typed, part.length);
+        typed -= here;
+        shown.write(part.after(here));
+      }
+      return shown.toString();
     },
   );
 }
 
-/// One run of a diff, shown after a number of typed characters.
-sealed class _DiffMapper {
-  const _DiffMapper();
-  int get length;
+/// One run of a difference, in which the characters of [added] are typed
+/// over those of [removed], or [kept] stays.
+class _Part {
+  const _Part({this.kept = "", this.removed = const [], this.added = const []});
 
-  String map(int characters);
+  final String kept;
+  final List<String> removed;
+  final List<String> added;
 
-  static List<_DiffMapper> from(List<Diff> diffs) {
-    var index = 0;
-    final mappers = <_DiffMapper>[];
-    while (index < diffs.length) {
-      final current = diffs[index];
-      final next = index + 1 < diffs.length ? diffs[index + 1] : null;
+  int get length => max(removed.length, added.length);
 
-      switch (current.operation) {
-        case DIFF_EQUAL:
-          mappers.add(_StaticDiffMapper(current.text));
-          index++;
-        case DIFF_DELETE:
-          if (next?.operation == DIFF_INSERT) {
-            mappers.add(_ReplacementDiffMapper(current.text, next!.text));
-            index += 2;
-          } else {
-            mappers.add(_SubtractiveDiffMapper(current.text));
-            index++;
-          }
-        case DIFF_INSERT:
-          if (next?.operation == DIFF_DELETE) {
-            mappers.add(_ReplacementDiffMapper(next!.text, current.text));
-            index += 2;
-          } else {
-            mappers.add(_AdditiveDiffMapper(current.text));
-            index++;
-          }
-      }
+  String after(int typed) =>
+      [kept, ...added.take(typed), ...removed.skip(typed)].join();
+}
+
+List<_Part> _differenceOf(String begin, String end) {
+  final units = _Units([begin, end]);
+  final comparer = DiffMatchPatch()..diffTimeout = 3.0;
+  final differences = comparer.diff(units.encode(begin), units.encode(end));
+  comparer.diffCleanupSemantic(differences);
+
+  final parts = <_Part>[];
+  var removed = <String>[];
+  var added = <String>[];
+  void close() {
+    if (removed.isEmpty && added.isEmpty) return;
+    parts.add(_Part(removed: removed, added: added));
+    removed = [];
+    added = [];
+  }
+
+  for (final Diff(:operation, :text) in differences) {
+    final characters = units.decode(text);
+    switch (operation) {
+      case DIFF_DELETE:
+        removed.addAll(characters);
+      case DIFF_INSERT:
+        added.addAll(characters);
+      default:
+        close();
+        parts.add(_Part(kept: characters.join()));
     }
-    return mappers;
   }
+  close();
+  return parts;
 }
 
-class _StaticDiffMapper extends _DiffMapper {
-  const _StaticDiffMapper(this.text);
-  final String text;
-
-  @override
-  int get length => 0;
-
-  @override
-  String map(int characters) => text;
-}
-
-class _AdditiveDiffMapper extends _DiffMapper {
-  const _AdditiveDiffMapper(this.text);
-  final String text;
-
-  @override
-  int get length => text.length;
-
-  @override
-  String map(int characters) {
-    assert(
-      characters >= 0 && characters <= text.length,
-      "Invalid number of characters",
-    );
-    return text.substring(0, characters);
+/// Stores every character of some texts in one code unit, since the
+/// comparison looks at code units and must not split a character in two.
+class _Units {
+  _Units(Iterable<String> texts) {
+    final characters = {for (final text in texts) ...text.characters};
+    final taken = {for (final it in characters) ...it.codeUnits};
+    final free =
+        Iterable.generate(0x10000, (index) => (index + 0xE000) & 0xFFFF)
+            .where((unit) => unit & 0xF800 != 0xD800 && !taken.contains(unit))
+            .iterator;
+    for (final character in characters.where((it) => it.length > 1)) {
+      if (!free.moveNext()) break;
+      _unitOf[character] = String.fromCharCode(free.current);
+    }
   }
-}
 
-class _SubtractiveDiffMapper extends _DiffMapper {
-  const _SubtractiveDiffMapper(this.text);
-  final String text;
+  final _unitOf = <String, String>{};
+  late final _characterOf = {
+    for (final MapEntry(:key, :value) in _unitOf.entries) value: key,
+  };
 
-  @override
-  int get length => text.length;
+  String encode(String text) =>
+      text.characters.map((it) => _unitOf[it] ?? it).join();
 
-  @override
-  String map(int characters) {
-    assert(
-      characters >= 0 && characters <= text.length,
-      "Invalid number of characters",
-    );
-    return text.substring(characters, text.length);
-  }
-}
-
-class _ReplacementDiffMapper extends _DiffMapper {
-  const _ReplacementDiffMapper(this.oldText, this.newText);
-  final String oldText;
-  final String newText;
-
-  @override
-  int get length => max(oldText.length, newText.length);
-
-  @override
-  String map(int characters) {
-    assert(
-      characters >= 0 && characters <= max(oldText.length, newText.length),
-      "Invalid number of characters",
-    );
-
-    final buffer = StringBuffer()
-      ..write(newText.substring(0, min(characters, newText.length)))
-      ..write(oldText.substring(min(characters, oldText.length)));
-
-    return buffer.toString();
-  }
+  List<String> decode(String units) => [
+    for (var index = 0; index < units.length; index++)
+      _characterOf[units[index]] ?? units[index],
+  ];
 }

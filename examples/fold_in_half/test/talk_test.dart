@@ -35,6 +35,28 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("The camera stays bounded across the dive and replay", (
+    tester,
+  ) async {
+    await tester.start();
+    for (var turn = 0; turn < 2; turn++) {
+      await tester.go(6);
+      tester.show.nextStage();
+      for (var frame = 0; frame < 100; frame++) {
+        await tester.pump(33.ms);
+      }
+      final cameras = tester.show.signals.debugValues.keys.where(
+        (s) => s.debugLabel == "camera",
+      );
+      expect(
+        cameras.length,
+        2,
+        reason:
+            "Each paper world must reuse its camera across frames and visits",
+      );
+    }
+  });
+
   testWidgets("Bringing the free edge to the zoomed top finishes the fold", (
     tester,
   ) async {

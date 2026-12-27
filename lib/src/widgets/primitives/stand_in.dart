@@ -2,6 +2,7 @@ import "dart:math" as math;
 
 import "package:flutter/rendering.dart";
 import "package:flutter/widgets.dart";
+import "package:presentor/src/debug/inspect.dart";
 
 const _wordsByLength = <int, List<String>>{
   1: ["a"],
@@ -100,7 +101,7 @@ class StandIn extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderStandIn extends RenderProxyBox {
+class _RenderStandIn extends RenderProxyBox implements RenderCover {
   _RenderStandIn(this._enabled);
 
   bool get enabled => _enabled;
@@ -134,13 +135,34 @@ class _RenderStandIn extends RenderProxyBox {
   }
 
   @override
+  bool get covers => _enabled;
+
+  @override
+  bool get standInFills => false;
+
+  @override
+  ({RenderParagraph paragraph, String words})? get standInWords {
+    final paragraph = _paragraphIn(child);
+    if (paragraph == null) return null;
+    return (
+      paragraph: paragraph,
+      words: [for (final word in _wordsOf(paragraph)) word.word].join(" "),
+    );
+  }
+
+  /// The neutral words in the places of the words of [paragraph].
+  List<_PlacedWord> _wordsOf(RenderParagraph paragraph) {
+    if (paragraph.text != _wordsFor) _forgetWords();
+    _wordsFor = paragraph.text;
+    return _words ??= _place(paragraph);
+  }
+
+  @override
   void paint(PaintingContext context, Offset offset) {
     if (!_enabled) return super.paint(context, offset);
     final paragraph = _paragraphIn(child);
     if (paragraph == null) return;
-    if (paragraph.text != _wordsFor) _forgetWords();
-    _wordsFor = paragraph.text;
-    for (final word in _words ??= _place(paragraph)) {
+    for (final word in _wordsOf(paragraph)) {
       word.paint(context.canvas, offset);
     }
   }

@@ -565,23 +565,59 @@ void main() {
       throwsArgumentError,
       reason: "a target outside the declared choices cannot be persisted",
     );
+    void elsewhere(StudioParameter<Object> parameter, Object value) =>
+        StudioStore.open(talk.db)
+          ..apply(
+            StudioChange([
+              RowEdit.cell(StudioSetting.knob.on(parameter.name), value),
+            ]),
+          )
+          ..close();
+
     await tap("studio_behavior");
     await tester.enterText(count, "6");
     await tester.pump();
-    studio.setParameters({amount: 5});
+    elsewhere(amount, 5);
+    talk.follow();
     await tester.pumpAndSettle();
     expect(
-      find.textContaining("Settings changed elsewhere"),
+      find.textContaining("Changed elsewhere to 5"),
       findsOneWidget,
-      reason: "the dialog should flag a newer value before replacing it",
+      reason: "the dialog should show a newer value before replacing it",
     );
     await tap("behavior_apply");
     expect(values(), (
       "a",
       5,
     ), reason: "a stale draft must leave the newer settings intact");
-    await tester.tap(find.text("Cancel"));
+    await tap("parameter_use:count");
+    elsewhere(amount, 4);
+    await tap("parameter:target");
+    await tester.tap(find.text("Beta").last);
     await tester.pumpAndSettle();
+    await tap("behavior_apply");
+    expect(
+      (
+        values(),
+        find.textContaining("Changed elsewhere to 4").evaluate().length,
+      ),
+      (("b", 4), 1),
+      reason:
+          "a value that changed right before the save should come back to the "
+          "dialog, and what still fits should be saved",
+    );
+    expect(
+      tester.widget<TextField>(count).controller!.text,
+      "6",
+      reason: "what was typed should not be lost",
+    );
+    await tap("parameter_use:count");
+    await tap("behavior_apply");
+    expect(
+      (values(), find.text("Talk behavior").evaluate().length),
+      (("b", 6), 0),
+      reason: "the presenter may still have their own value",
+    );
   });
 
   Finder clipBlock(String id) => find.byWidgetPredicate(
@@ -1233,6 +1269,69 @@ void main() {
       );
     },
   );
+
+  for (final (way, name, track) in [
+    ("the menu", "Voice", ClipTrack.narration),
+    ("a drag", "Sounds", ClipTrack.sound),
+  ]) {
+    testWidgets("looping music that stops at a key leaves Music by $way", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final stop = studio.timeline.stages.last;
+      studio.insert(talk.voice, ClipTrack.music, stop.start - 300.ms);
+      await tester.pumpAndSettle();
+      final id = studio.placement!.clip.id;
+      studio.setClip(
+        studio.placement!.clip.copyWith(
+          loop: true,
+          until: () => stop.key,
+          handover: 100.ms,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final music = studio.placement!;
+      expect(
+        music.fadeAt,
+        isNotNull,
+        reason: "the music should stop at the key before its sound ends",
+      );
+      if (way == "the menu") {
+        await tester.tap(clipBlock(id), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Move to $name"));
+      } else {
+        final lane = tester.getCenter(find.byKey(ValueKey("track:$name")));
+        await tester.drag(
+          clipBlock(id),
+          Offset(0, lane.dy - tester.getCenter(clipBlock(id)).dy),
+        );
+      }
+      await tester.pumpAndSettle();
+      final moved = studio.placement!;
+      expect(moved.clip.track, track, reason: "it should be on the new track");
+      expect(
+        (moved.clip.loop, moved.clip.until),
+        (false, null),
+        reason: "only music loops or stops at a key",
+      );
+      expect(
+        (moved.start, moved.end),
+        (music.start, music.end),
+        reason: "it should be heard exactly when it was",
+      );
+      expect(
+        moved.end - moved.fadeOut,
+        music.fadeAt,
+        reason: "it should fade out from the key it stopped at",
+      );
+      expect(
+        talk.read().clips.firstWhere((clip) => clip.id == id).track,
+        track,
+        reason: "the move should be in the studio file",
+      );
+    });
+  }
 
   testWidgets("a vertical drag changes tracks and leaves the timing alone", (
     tester,
@@ -3068,11 +3167,21 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final kinds = _Talk(library: true);
     addTearDown(kinds.delete);
-    File("${kinds.folder}/${kinds.tick.file}")
-      ..createSync(recursive: true)
+    final recorded = File("${kinds.folder}/tock.wav")
       ..writeAsBytesSync(
         wavOf([for (var i = 0; i < 9600; i++) i % 90], rate: 48000),
       );
+    final tock = recorded.measuredWav(name: "tock");
+    StudioStore.open(kinds.db)
+      ..apply(
+        StudioChange(
+          [RowEdit.sound(tock.hash, tock)],
+          audio: {tock.hash: recorded.path},
+        ),
+        folder: kinds.folder,
+      )
+      ..close();
+    kinds.follow();
     final studio = await _open(tester, kinds, deck: _kindDeck);
     studio.selectPlacement(
       studio.timeline.clips.singleWhere((placed) => placed.kind != null),
@@ -3080,13 +3189,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey("inspector_choose")));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey("choose:search")), "tick");
+    await tester.enterText(find.byKey(const ValueKey("choose:search")), "tock");
     await tester.pump(100.ms);
-    await tester.tap(find.byKey(ValueKey("choose:${kinds.tick.hash}")));
+    await tester.tap(find.byKey(ValueKey("choose:${tock.hash}")));
     await tester.pump(100.ms);
     expect(
       kinds.audio.played.last.map((mix) => mix.placed.sound.hash),
-      contains(kinds.tick.hash),
+      contains(tock.hash),
       reason: "choosing a sound should let the presenter hear it",
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -3095,10 +3204,10 @@ void main() {
       (
         find.byKey(const ValueKey("sound_chooser")).evaluate().length,
         studio.timeline.clips.singleWhere((p) => p.kind != null).sound.hash,
-        studio.layer.library.sounds.containsKey(kinds.tick.hash),
-        studio.layer.library.groupOf("whoosh").contains(kinds.tick),
+        studio.layer.library.sounds.containsKey(tock.hash),
+        studio.layer.library.groupOf("whoosh").contains(tock),
       ),
-      (0, kinds.tick.hash, true, false),
+      (0, tock.hash, true, false),
       reason: "Enter should use it here only, and keep it in the library",
     );
   });
@@ -5411,7 +5520,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       LauncherApp(
-        talks: const [_deck],
+        talks: const {"talk": _deck},
         themeMemory: ThemeModeMemory.none,
         studios: {_deck: TalkStudio(talk.layer, openSession: talk.session)},
       ),
@@ -6595,9 +6704,83 @@ void main() {
       );
     });
 
+    void writeElsewhere(RowEdit edit) => StudioStore.open(talk.db)
+      ..apply(StudioChange([edit]))
+      ..close();
+
+    testWidgets("a note never takes the place of one of another window", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final theirs = StudioNote(id: "1", key: "Launch/intro", text: "theirs");
+      writeElsewhere(RowEdit(StudioTable.notes, ["1"], theirs.toRow()));
+
+      unawaited(studio.leaveNote(studio.noteSpot, "mine"));
+      await tester.pump();
+
+      expect(
+        {for (final note in held().notes) note.id: note.text},
+        {"1": "theirs", "2": "mine"},
+        reason: "both windows left a note",
+      );
+      expect(
+        studio.toast,
+        "Note 2 saved",
+        reason: "the number said should be the one the note got",
+      );
+    });
+
+    testWidgets("words for a note keep what another window wrote in it", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      unawaited(studio.leaveNote(studio.noteSpot, "too loud"));
+      await tester.pump();
+      final note = studio.notes.single.note;
+      writeElsewhere(
+        RowEdit.noteChange(note, note.copyWith(text: () => "too long")),
+      );
+
+      unawaited(studio.setNoteText(note, "too late"));
+      await tester.pump();
+
+      expect(
+        held().notes.single.text,
+        "too long\ntoo late",
+        reason: "neither remark should be lost",
+      );
+
+      writeElsewhere(RowEdit(StudioTable.notes, [note.id], null));
+      unawaited(studio.setNoteText(note, "still too late"));
+      await tester.pump();
+      expect(
+        [for (final note in held().notes) note.text],
+        ["still too late"],
+        reason: "words for a note that is gone become a note of their own",
+      );
+    });
+
+    testWidgets("an edit the file does not take is told", (tester) async {
+      final studio = await _open(tester, talk);
+      writeElsewhere(RowEdit.clip("tick", null));
+
+      studio
+        ..select(const SelectedClip("tick"))
+        ..setClip(studio.selectedClip!.copyWith(gain: -6));
+      await tester.pump();
+
+      expect(
+        studio.toast,
+        contains("Not saved"),
+        reason: "an edit should never be dropped without a word",
+      );
+    });
+
     testWidgets("the mouse on a note shows all it says", (tester) async {
       final studio = await _open(tester, talk);
-      studio.leaveNote(studio.noteSpot, "first remark\nand a second one");
+      unawaited(
+        studio.leaveNote(studio.noteSpot, "first remark\nand a second one"),
+      );
       await tester.pump();
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
@@ -6702,7 +6885,9 @@ void main() {
     ) async {
       final studio = await _open(tester, talk);
       if (studio.snapping) studio.toggleSnap();
-      studio.leaveNote((at: 300.ms, range: null, sounds: const []), "a pop");
+      unawaited(
+        studio.leaveNote((at: 300.ms, range: null, sounds: const []), "a pop"),
+      );
       await tester.pump();
       final placed = studio.notes.single;
       studio
@@ -6754,7 +6939,7 @@ void main() {
         reason: "asking to replace nothing would say nothing",
       );
 
-      studio.setNoteText("1", "a pop");
+      unawaited(studio.setNoteText(studio.notes.single.note, "a pop"));
       await tester.pump();
       studio
         ..preview(moved())

@@ -1,3 +1,5 @@
+import "dart:io";
+
 import "package:clock/clock.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -30,12 +32,18 @@ class _Named extends Slide {
 
 class _MemoryLog implements RehearsalLog {
   RehearsalHistory stored = RehearsalHistory();
+  bool loads = true;
+  bool saves = true;
 
   @override
-  Future<RehearsalHistory> load() async => stored;
+  Future<RehearsalHistory> load() async =>
+      loads ? stored : throw const FileSystemException("Locked");
 
   @override
-  Future<void> save(RehearsalHistory history) async => stored = history;
+  Future<void> save(RehearsalHistory history) async {
+    if (!saves) throw const FileSystemException("The disk is full");
+    stored = RehearsalHistory.fromJson(history.toJson());
+  }
 }
 
 void main() {
@@ -207,6 +215,113 @@ void main() {
         timing.usually("A/stage_2"),
         const Duration(seconds: 45),
         reason: "A finished rehearsal counts right away",
+      );
+    });
+
+    test("a save that fails is made up for by the next one", () async {
+      timing.startRehearsal();
+      presentor.nextStage();
+      wait(const Duration(seconds: 10));
+      log.saves = false;
+      presentor.nextStage();
+      await pumpEventQueue();
+      expect(
+        timing.rehearsalProblem,
+        isNotNull,
+        reason: "The presenter should hear that nothing is kept",
+      );
+      log.saves = true;
+      wait(const Duration(seconds: 20));
+      await timing.stopRehearsal();
+      expect(
+        timing.rehearsalProblem,
+        isNull,
+        reason: "The warning should go once all is saved",
+      );
+      expect(log.stored.runs.map((run) => run.steps), [
+        {
+          "A/stage_2": const Duration(seconds: 10),
+          "A/stage_3": const Duration(seconds: 20),
+        },
+      ], reason: "One full disk should not cost the rest of the rehearsal");
+    });
+
+    test("a rehearsal that could not be saved goes with the next", () async {
+      Future<void> rehearse(Duration time) async {
+        timing.startRehearsal();
+        presentor
+          ..jumpTo(PresentationPosition.start)
+          ..nextStage();
+        wait(time);
+        presentor.nextStage();
+        await timing.stopRehearsal();
+      }
+
+      log.saves = false;
+      await rehearse(const Duration(seconds: 10));
+      log.saves = true;
+      wait(const Duration(minutes: 1));
+      await rehearse(const Duration(seconds: 20));
+      expect(
+        [for (final run in log.stored.runs) run.steps["A/stage_2"]],
+        [const Duration(seconds: 10), const Duration(seconds: 20)],
+        reason: "Both rehearsals should be there, the first one first",
+      );
+    });
+
+    test("a log that did not load keeps what it holds", () async {
+      final earlier = RehearsalRun(
+        started: DateTime(2026),
+        steps: {"A/stage_1": const Duration(seconds: 5)},
+      );
+      final locked = _MemoryLog()
+        ..stored = RehearsalHistory(runs: [earlier])
+        ..loads = false;
+      final late = TalkTiming(presentor: presentor, log: locked);
+      addTearDown(late.dispose);
+      await pumpEventQueue();
+      late.startRehearsal();
+      presentor.nextStage();
+      wait(const Duration(seconds: 10));
+      presentor.nextStage();
+      await pumpEventQueue();
+      expect(
+        locked.stored.runs,
+        hasLength(1),
+        reason: "Nothing should be written over rehearsals it cannot see",
+      );
+      locked.loads = true;
+      await late.stopRehearsal();
+      expect(
+        [for (final run in locked.stored.runs) run.steps.keys.single],
+        ["A/stage_1", "A/stage_2"],
+        reason: "The run should join the earlier ones once they can be read",
+      );
+    });
+
+    test("a file that is damaged is kept beside the new one", () async {
+      final folder = Directory.systemTemp.createTempSync("rehearsals");
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File("${folder.path}/rehearsals.json")
+        ..writeAsStringSync('{"runs": [{"started": "20');
+      final late = TalkTiming(
+        presentor: presentor,
+        log: RehearsalFile(file.path),
+      );
+      addTearDown(late.dispose);
+      late.startRehearsal();
+      presentor.nextStage();
+      wait(const Duration(seconds: 10));
+      await late.stopRehearsal();
+      expect(
+        (await RehearsalFile(file.path).load()).runs,
+        hasLength(1),
+        reason: "The new rehearsal should be saved",
+      );
+      expect(
+        File("${file.path}.old").readAsStringSync(),
+        '{"runs": [{"started": "20',
+        reason: "The damaged file may still be mended by hand",
       );
     });
   });

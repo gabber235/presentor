@@ -11,13 +11,13 @@ import "package:ffi/ffi.dart";
 import "package:presentor/src/presentation/screens.dart";
 
 /// The screens attached, in AppKit's order: the main screen first.
-List<NativeScreen> nativeScreens() {
+List<Screen> nativeScreens() {
   final screens = _send0(_class("NSScreen"), "screens");
   return [
     for (var i = 0; i < _sendInt0(screens, "count"); i++)
-      NativeScreen._(
+      _NativeScreen(
         Pointer.fromAddress(_sendInt1(screens, "objectAtIndex:", i)),
-      ),
+      ).screen,
   ];
 }
 
@@ -49,7 +49,7 @@ Pointer<Void> get _application =>
     _send0(_class("NSApplication"), "sharedApplication");
 
 /// A screen as AppKit sees it (`NSScreen`).
-extension type NativeScreen._(Pointer<Void> _screen) {
+extension type _NativeScreen(Pointer<Void> _screen) {
   /// The screen in the shape the rest of the presentation uses.
   Screen get screen {
     final frame = this.frame;
@@ -60,6 +60,7 @@ extension type NativeScreen._(Pointer<Void> _screen) {
       id: id,
       name: name,
       frame: frame,
+      visibleFrame: visibleFrame,
       pixelSize: frame.size * scale,
       physicalSize: Size(millimetres.width, millimetres.height),
     );
@@ -92,9 +93,9 @@ extension type NativeWindow(Pointer<Void> _window) {
   int get number => _sendInt0(_window, "windowNumber");
 
   /// The screen most of the window is on, or `null` when it is off screen.
-  NativeScreen? get screen {
+  int? get screenId {
     final screen = _send0(_window, "screen");
-    return screen == nullptr ? null : NativeScreen._(screen);
+    return screen == nullptr ? null : _NativeScreen(screen).id;
   }
 
   /// Where the window is, in AppKit's coordinates.

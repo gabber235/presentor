@@ -70,7 +70,7 @@ PerformanceTake take(
     initial: const {"audio": 1},
   );
   final read = readTakeLog(
-    encodeTakeHeader(manifest) + encodeTakeBatch(records),
+    utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
   );
   expect(
     read.problems,
@@ -98,6 +98,47 @@ void main() {
       reason: "playback should use the resolved recording and pitch",
     );
   });
+  for (final (what, part, sound) in [
+    ("an effect the library picked", "effects", const AutoSound()),
+    ("a pinned effect", "effects", PinnedSound(_sound.hash)),
+    ("a bed of the library", "music", PinnedSound(_sound.hash)),
+  ]) {
+    test("$what is heard again from the library, as $part", () {
+      final pick = ClipMix.levelled(
+        PlacedClip(
+          StudioClip(track: ClipTrack.pick, key: "one/go/hit", sound: sound),
+          _sound,
+          "one/go/hit",
+          Duration.zero,
+        ),
+        delay: Duration.zero,
+        seek: Duration.zero,
+        plays: 8.seconds,
+        startsAt: 1,
+        fades: const [],
+      );
+      final performance = take([
+        (Duration.zero, "audio.start@1", TakeAudio(pick).toJson(part: part)),
+      ]);
+      final resolved = ResolvedTake(performance);
+      final heard = resolved.recordedSound.single;
+      const folders = AudioFolders(talk: "talk", library: "library");
+      expect(
+        folders.sourceOf(heard.placed),
+        "library/${_sound.file}",
+        reason: "its audio was pinned in the library of the recording",
+      );
+      expect(
+        [
+          for (final channel in ["voice", "effects", "music"])
+            if (resolved.recordedMix(parts: {channel}).isNotEmpty) channel,
+        ],
+        [part],
+        reason: "a film without $part should leave it out",
+      );
+    });
+  }
+
   test("review pauses audio and a trim resumes its original sample", () {
     final performance = take([
       (Duration.zero, "audio.start@1", TakeAudio(_mix).toJson(part: "voice")),
@@ -231,8 +272,11 @@ void main() {
           "trimmed music should continue at its original sample and loop seam",
     );
     expect(
-      mix.first.placed.clip.track,
-      ClipTrack.music,
+      (
+        ResolvedTake(performance).recordedMix(parts: {"music"}).length,
+        ResolvedTake(performance).recordedMix(parts: {"effects"}).length,
+      ),
+      (ResolvedTake(performance).recordedSound.length, 0),
       reason: "export should preserve the recorded mixer channel",
     );
   });

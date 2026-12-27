@@ -5,5 +5,5 @@ import "package:presentor_launcher/src/style_choice.dart";
 const canSaveFolderStyle = false;
 
 /// Never called, since [canSaveFolderStyle] is false.
-Future<String> saveFolderStyle(String folder, StyleChoice choice) =>
+Future<String> saveStyle(String folder, StyleChoice choice, {String? talk}) =>
     throw UnsupportedError("The web has no talks folder to write into");

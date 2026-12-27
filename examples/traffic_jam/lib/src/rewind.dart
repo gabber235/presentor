@@ -128,14 +128,18 @@ class _PanelState extends State<_Panel> {
   }
 
   void replace() {
+    final show = widget.show;
+    if (show == null) return;
+    final model = show.slides.indexWhere((slide) => slide.id == "model");
+    if (model < 0) return;
     playback?.cancel();
-    widget.show?.scripts.play(
+    show.scripts.play(
       act((tx) {
         tx.resetRun();
         return nothing;
       }),
     );
-    widget.show?.jumpTo(const PresentationPosition(3, 1));
+    show.jumpTo(PresentationPosition(model, 1));
   }
 
   @override
@@ -158,7 +162,11 @@ class _PanelState extends State<_Panel> {
             width: 1.55 * r,
             height: math.max(48, r * .46),
           ),
-          child: _Control(label, onTap),
+          child: SlideButton(
+            label: label,
+            onTap: onTap,
+            focusBorder: _buttonBorder,
+          ),
         );
     return Stack(
       children: [

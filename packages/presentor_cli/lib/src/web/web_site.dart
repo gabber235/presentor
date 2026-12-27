@@ -70,9 +70,9 @@ class WebSite {
       for (final font
           in (family["fonts"]! as List).cast<Map<String, Object?>>()) {
         final asset = font["asset"]! as String;
-        final small = _smallOf(asset, packages);
-        if (small == null) continue;
         final name = p.posix.setExtension(asset, ".woff2");
+        final small = name == asset ? null : _smallOf(asset, packages);
+        if (small == null) continue;
         small.copySync(_file("assets/$name").path);
         final large = _file("assets/$asset");
         if (large.existsSync()) large.deleteSync();

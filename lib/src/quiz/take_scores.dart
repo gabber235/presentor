@@ -152,6 +152,48 @@ class TakeScores implements TakeSource {
     return shown;
   }
 
+  /// The changes of the scores before [output] that a [Scoreboard] still
+  /// glides for there, the oldest first.
+  ///
+  /// A slide shows the scores it comes on with at once, so what changed
+  /// before it did moves nothing.
+  static List<ScoreChange> changesAt(
+    ResolvedTake take,
+    Duration output,
+    Deck deck,
+  ) {
+    final segment = take.segmentAt(output);
+    if (segment == null) return const [];
+    final source = segment.sourceAt(output);
+    final cameOn = _cameOn(take.take, segment.visit);
+    final changes = <ScoreChange>[];
+    var later = Duration.zero;
+    for (final outcome in take.happenedBy(output).reversed) {
+      final operation = outcome.record.operation;
+      if (operation != award && operation != correction) continue;
+      if (outcome.source < cameOn) break;
+      final ago = _age(take.take, outcome.source, source);
+      if (ago == null || ago - later >= RecordedScores.glide) break;
+      later = ago;
+      final before = at(take, outcome.output! - _tick, deck);
+      changes.insert(0, (before: before, ago: ago));
+    }
+    return changes;
+  }
+
+  static const _tick = Duration(microseconds: 1);
+
+  /// When the slide that [visit] shows came on, on the clock of [take].
+  static Duration _cameOn(PerformanceTake take, TakeVisit visit) {
+    var first = visit;
+    for (final earlier in take.visits.reversed) {
+      if (earlier.at >= first.at) continue;
+      if (earlier.slide != visit.slide) break;
+      first = earlier;
+    }
+    return first.at;
+  }
+
   static Duration? _age(PerformanceTake take, Duration from, Duration to) {
     var elapsed = to - from;
     Duration? parked;

@@ -54,29 +54,6 @@ extension DeckFilm on DeckSession {
     File("$name.vtt").replaceWithString(captions.toVtt());
   }
 
-  /// The stages an edited take shows in its first [frames], with their notes.
-  List<CaptionedStretch> _visits(
-    PresentationPosition Function(int count) positionAt, {
-    required int frames,
-  }) {
-    final starts = <(int, PresentationPosition)>[];
-    for (var count = 0; count < frames; count++) {
-      final position = positionAt(count);
-      if (position != starts.lastOrNull?.$2) starts.add((count, position));
-    }
-    return [
-      for (final (index, (count, position)) in starts.indexed)
-        (
-          start: filmFrameTime(count, request.fps),
-          end: filmFrameTime(
-            index + 1 < starts.length ? starts[index + 1].$1 : frames,
-            request.fps,
-          ),
-          notes: play.steps(position.slide)[position.stage].notes,
-        ),
-    ];
-  }
-
   AudioFolders get _folders => AudioFolders(
     talk: request.studioFile == null
         ? ""
@@ -293,11 +270,7 @@ extension DeckFilm on DeckSession {
       );
     }
     _place(drawn.film);
-    _writeCaptions(
-      _visits((count) => film.positionAt(at(count)), frames: stop),
-      from: at(skip),
-      until: at(stop),
-    );
+    _writeCaptions(film.spoken, from: at(skip), until: at(stop));
     final frames = stop - skip;
     final seconds = length.inMicroseconds / Duration.microsecondsPerSecond;
     return ToolReport(

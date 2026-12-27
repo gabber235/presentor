@@ -44,12 +44,7 @@ class AnimationHarness {
     return AnimationHarness._(
       signals,
       animator,
-      AnimationRef(
-        scope: "",
-        presentor: Presentor(signals: signals, slides: [BareSlide()]),
-        signals: signals,
-        animator: animator,
-      ),
+      animator.refIn(Presentor(signals: signals, slides: [BareSlide()])),
     );
   }
 

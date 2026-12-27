@@ -40,6 +40,8 @@ class TakeAudio {
     "fades": [for (final fade in mix.fades) _fade(fade)],
   };
 
+  static const _parts = {"voice", "effects", "music"};
+
   static Map<String, Object?> _fade(ClipFade fade) => {
     "afterUs": fade.after.inMicroseconds,
     "lengthUs": fade.length.inMicroseconds,
@@ -54,18 +56,13 @@ class TakeAudio {
     final original = StudioClip.ofRow(json.object("clip").json, {
       sound.hash: sound,
     });
-    final track = switch (json.read<String>("part")) {
-      "voice" => ClipTrack.voice,
-      "music" => ClipTrack.music,
-      "effects" => ClipTrack.sound,
-      final part => throw FormatException(
-        "Unknown recorded audio channel $part",
-      ),
-    };
+    final part = json.read<String>("part");
+    if (!_parts.contains(part)) {
+      throw FormatException("Unknown recorded audio channel $part");
+    }
     final clip = original.copyWith(
-      track: track,
       key: "Take/audio",
-      id: track.onePerKey ? "Take/audio" : "recorded",
+      id: original.track.onePerKey ? "Take/audio" : "recorded",
       loop: false,
       until: () => null,
     );
@@ -121,8 +118,11 @@ extension TakeRecordedAudio on ResolvedTake {
   /// as the picture. Retiming changes cue placement and preserves source rate.
   List<ClipMix> get recordedSound => recordedMix();
 
-  /// Samples recorded audio while retaining the host's disclosure gate.
-  List<ClipMix> recordedMix({bool includeSecrets = true}) {
+  /// Samples recorded audio while retaining the host's disclosure gate, of
+  /// only the channels [parts] when given: `voice`, `effects` and `music`,
+  /// the one each sound was heard on. A clip's track does not say it, since a
+  /// sound of the library is a pick wherever it plays.
+  List<ClipMix> recordedMix({bool includeSecrets = true, Set<String>? parts}) {
     final voices = <String, _AudioVoice>{};
     final gains = <String, double>{};
     final events =
@@ -142,8 +142,9 @@ extension TakeRecordedAudio on ResolvedTake {
       switch (event.operation) {
         case "audio.start@1":
           if (!includeSecrets && event.result["secret"] == true) continue;
-          final mix = TakeAudio.decode(event.result);
           final part = json.read<String>("part");
+          if (parts != null && !parts.contains(part)) continue;
+          final mix = TakeAudio.decode(event.result);
           final repeat = event.result["repeatUs"] == null
               ? null
               : json.time("repeatUs");

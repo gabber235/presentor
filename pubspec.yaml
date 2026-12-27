@@ -33,6 +33,7 @@ workspace:
 dependencies:
   clock: ^1.1.3
   collection: ^1.19.1
+  crypto: ^3.0.8
   diff_match_patch: ^0.4.1
   ffi: ^2.2.0
   flutter:
@@ -43,6 +44,7 @@ dependencies:
   presentor_timing: ^0.1.3 # x-release-please-version
   web: ^1.1.0
 dev_dependencies:
+  analyzer: ^14.7.0
   flutter_test:
     sdk: flutter
   presentor_test: ^0.1.3 # x-release-please-version

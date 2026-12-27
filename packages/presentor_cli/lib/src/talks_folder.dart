@@ -1,11 +1,9 @@
-import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
-import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/talk_style.dart";
-import "package:presentor_timing/host.dart";
+import "package:presentor_cli/src/workspace.dart";
 import "package:yaml/yaml.dart";
 
 /// A folder of talks: a pub workspace whose packages include one launcher app
@@ -25,24 +23,37 @@ import "package:yaml/yaml.dart";
 class TalksFolder {
   TalksFolder._(this.root, this.talks, this.launcher, this.packages);
 
-  /// Reads the folder at [root] from its pubspecs alone, without asking
-  /// pub: the root package and every folder its `workspace` lists that has
-  /// a pubspec. For checks that must work before `flutter pub get`.
-  factory TalksFolder.read(String root) {
-    final yaml = readYaml(p.join(root, "pubspec.yaml"));
-    final listed = yaml is YamlMap && yaml["workspace"] is YamlList
-        ? (yaml["workspace"] as YamlList).map((entry) => "$entry")
-        : const <String>[];
-    return TalksFolder._classify(root, [
-      WorkspacePackage(_nameOf(root), root),
-      for (final entry in listed)
-        if (File(p.join(root, entry, "pubspec.yaml")).existsSync())
-          WorkspacePackage(
-            _nameOf(p.join(root, entry)),
-            p.normalize(p.join(root, entry)),
-          ),
-    ]);
+  /// Reads the folder at [root]: the root package and every package of its
+  /// [Workspace], leaving out what its workspace lists but is not there. For
+  /// checks that must work in a folder that is not whole, and for the pinned
+  /// packages of a recording.
+  factory TalksFolder.read(String root) =>
+      TalksFolder._of(root, Workspace.of(root));
+
+  /// Finds the folder that holds [start], walking up to the pubspec that
+  /// declares a `workspace`. Without [start] it starts from the
+  /// `PRESENTOR_FOLDER` environment variable when set, so the command also
+  /// works from outside the folder (with a sketch file in a scratch folder),
+  /// and else from the current folder.
+  ///
+  /// Throws a [TalksFolderException] when the workspace lists a package that
+  /// is not there, which pub refuses too.
+  factory TalksFolder.find([Directory? start]) {
+    final root = rootOf(start);
+    final workspace = Workspace.of(root);
+    if (workspace.missing.isEmpty) return TalksFolder._of(root, workspace);
+    throw TalksFolderException(
+      "$root/pubspec.yaml lists packages under workspace: that are not there: "
+      "${workspace.missing.join(", ")}.\n"
+      "Take them out of the list, or bring them back.",
+    );
   }
+
+  factory TalksFolder._of(String root, Workspace workspace) =>
+      TalksFolder._classify(root, [
+        for (final folder in [root, ...workspace.folders])
+          WorkspacePackage(_nameOf(folder), folder),
+      ]);
 
   factory TalksFolder._classify(String root, List<WorkspacePackage> packages) {
     final talks = <Talk>[];
@@ -111,23 +122,6 @@ class TalksFolder {
 
   /// The ids of the talks, for a message.
   String get talkIds => talks.map((talk) => talk.id).join(", ");
-
-  /// Finds the folder that holds [start], walking up to the pubspec that
-  /// declares a `workspace`. Without [start] it starts from the
-  /// `PRESENTOR_FOLDER` environment variable when set, so the command also
-  /// works from outside the folder (with a sketch file in a scratch folder),
-  /// and else from the current folder.
-  static Future<TalksFolder> find([Directory? start]) async {
-    final root = rootOf(start);
-    final list = await HostProgram.dart().output([
-      ...["pub", "workspace", "list", "--json"],
-    ], root);
-    final listed = (jsonDecode(list) as Map)["packages"] as List;
-    return TalksFolder._classify(root, [
-      for (final entry in listed.cast<Map<String, Object?>>())
-        WorkspacePackage(entry["name"]! as String, entry["path"]! as String),
-    ]);
-  }
 
   /// The root of the folder that holds [start]; see [find] for where it
   /// starts without one.

@@ -245,9 +245,10 @@ class DeckSession {
     final until = end + request.hold;
     if (film) return filmFramesUntil(until, request.fps);
     if (request.every case final every?) {
+      final step = every < 1.frames ? 1.frames : every;
       return [
-        for (var count = 0; every * count <= until; count++)
-          (every * count).onFrame,
+        for (var count = 0; step * count <= until; count++)
+          (step * count).onFrame,
       ];
     }
     if (request.at.isNotEmpty) return request.at;

@@ -1,6 +1,6 @@
 import "dart:math" as math;
 
-import "package:flutter/services.dart";
+import "package:flutter/foundation.dart" show listEquals;
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
 import "package:moon_thief/case.dart";
@@ -10,24 +10,8 @@ import "package:presentor/presentor.dart";
 /// Who the visitor accused on this visit to the lineup.
 final guess = Signal<Guest?>.constant(null, debugLabel: "guess");
 
-/// Whether the visitor asked for less motion. Every move then takes no
-/// time, so poses swap, and nothing drifts while a slide waits.
-final still = Signal.constant(false, debugLabel: "still");
-
 /// Seconds of night: the stars, the flags and the sea move by it.
 final night = ClockSignal(debugLabel: "night");
-
-extension Pace on AnimationRef {
-  /// How long a move that is written to take [time] takes for this
-  /// visitor.
-  Duration pace(Duration time) =>
-      presentor.reducesMotion ? Duration.zero : time;
-}
-
-/// A move a touch starts, which takes [time] unless the visitor asked for
-/// less motion.
-Script touched(Duration time, Script Function(Duration time) move) =>
-    act((tx) => move(tx.read(still) ? Duration.zero : time));
 
 /// A slide of the talk: it fills the page itself, keeps moving while it
 /// waits, and its page fades in over the one before.
@@ -45,12 +29,15 @@ abstract class Scene extends Slide {
 
   @override
   Turn turn(AnimationRef ref) =>
-      Turn.fade(duration: ref.pace(500.ms), beside: entrance(ref));
+      Turn.fade(duration: 500.ms, beside: entrance(ref));
 }
 
 extension Showing on BuildContext {
   /// The presentation this page plays in, or null in a still picture.
   Presentor? get show => Presentation.maybePresentorOf(this);
+
+  /// Keeps clock driven drawings still when motion is reduced.
+  bool get still => show?.reducesMotion ?? MediaQuery.disableAnimationsOf(this);
 }
 
 /// Where the moon hangs over the house.
@@ -74,7 +61,7 @@ class _MoonView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final string = ref.watch(moonString);
-    final sway = ref.watch(still) ? 0.0 : math.sin(ref.watch(night) * 0.9);
+    final sway = context.still ? 0.0 : math.sin(ref.watch(night) * 0.9);
     return Cutout(
       design: moonDesign,
       state: (string, sway),
@@ -350,35 +337,14 @@ class _MaskView extends ConsumerWidget {
 
 /// The page every slide stands on: the ink and the gilt
 /// frame, with what [builder] lays out between them.
-class Theatre extends ConsumerStatefulWidget {
+class Theatre extends ConsumerWidget {
   const Theatre({required this.builder, super.key});
 
   /// Lays out the slide on a page [size] large.
   final Widget Function(BuildContext context, WidgetRef ref, Size size) builder;
 
   @override
-  ConsumerState<Theatre> createState() => _TheatreState();
-}
-
-class _TheatreState extends ConsumerState<Theatre> {
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final show = context.show;
-    if (show == null || show.signals.read(still) == show.reducesMotion) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      show.scripts.play(
-        act((tx) {
-          tx.set(still, show.reducesMotion);
-          return nothing;
-        }),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
     color: Tint.ink,
     child: LayoutBuilder(
       builder: (context, constraints) {
@@ -386,7 +352,7 @@ class _TheatreState extends ConsumerState<Theatre> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            widget.builder(context, ref, size),
+            builder(context, ref, size),
             IgnorePointer(
               child: RepaintBoundary(
                 child: CustomPaint(painter: _GiltPainter()),
@@ -407,10 +373,11 @@ class Stars extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final time = ref.watch(still) ? 0.0 : ref.watch(night);
+    final time = context.still ? 0.0 : ref.watch(night);
     return RepaintBoundary(
       child: PageArt(
-        state: (time, quiet),
+        state: time,
+        regions: quiet,
         paint: (canvas, size) => paintStars(canvas, size, time, quiet),
       ),
     );
@@ -427,7 +394,12 @@ class _GiltPainter extends CustomPainter {
 
 /// A drawing that fills the page, in the page's own units.
 class PageArt extends StatelessWidget {
-  const PageArt({required this.paint, this.state, super.key});
+  const PageArt({
+    required this.paint,
+    this.state,
+    this.regions = const [],
+    super.key,
+  });
 
   /// Draws on a page [size] large.
   final void Function(Canvas canvas, Size size) paint;
@@ -435,17 +407,22 @@ class PageArt extends StatelessWidget {
   /// What the drawing depends on: it is drawn again when this changes.
   final Object? state;
 
+  /// The rectangles that affect the drawing, compared by their coordinates.
+  final List<Rect> regions;
+
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: CustomPaint(
-      painter: _PagePainter(paint, state),
+      painter: _PagePainter(paint, state, regions),
       size: Size.infinite,
     ),
   );
 }
 
 class _PagePainter extends CustomPainter {
-  const _PagePainter(this.paintPage, this.state);
+  const _PagePainter(this.paintPage, this.state, this.regions);
+
+  final List<Rect> regions;
 
   final void Function(Canvas canvas, Size size) paintPage;
   final Object? state;
@@ -454,7 +431,8 @@ class _PagePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) => paintPage(canvas, size);
 
   @override
-  bool shouldRepaint(_PagePainter old) => old.state != state;
+  bool shouldRepaint(_PagePainter old) =>
+      old.state != state || !listEquals(old.regions, regions);
 }
 
 /// Draws the theatre's curtain on a page [size] large: the swags tied
@@ -485,116 +463,11 @@ void paintCurtain(Canvas canvas, Size size, {double drawn = 0}) {
   }
 }
 
-/// Something the visitor can touch, click or reach with the keyboard:
-/// at least 48 pixels large, named for a screen reader, with a gilt ring
-/// while it has the focus.
-class Touch extends StatefulWidget {
-  const Touch({
-    required this.label,
-    required this.onTap,
-    this.round = false,
-    this.marked = false,
-    this.focusNode,
-    this.onDrag,
-    this.onRelease,
-    this.child,
-    super.key,
-  });
+/// The keyboard outline for controls on the theatre's dark backdrop.
+const giltRing = StadiumBorder(side: BorderSide(color: Tint.cream, width: 3));
 
-  /// Whether it shows its ring without the focus, to say: start here.
-  final bool marked;
-
-  /// What a screen reader calls it.
-  final String label;
-
-  /// What a touch does, or null while it does nothing.
-  final VoidCallback? onTap;
-
-  /// Whether its focus ring is an oval.
-  final bool round;
-
-  /// The focus node to use in place of its own.
-  final FocusNode? focusNode;
-
-  /// Follows a drag over the object in logical pixels.
-  final ValueChanged<Offset>? onDrag;
-
-  /// Releases the object at the end of a drag.
-  final VoidCallback? onRelease;
-
-  /// What it shows, if anything: most lie over a drawing.
-  final Widget? child;
-
-  @override
-  State<Touch> createState() => _TouchState();
-}
-
-class _TouchState extends State<Touch> {
-  var _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final onTap = widget.onTap;
-    return Semantics(
-      button: true,
-      enabled: onTap != null,
-      label: widget.label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        enabled: onTap != null,
-        focusNode: widget.focusNode,
-        mouseCursor: onTap == null
-            ? MouseCursor.defer
-            : SystemMouseCursors.click,
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-        },
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) => onTap?.call(),
-          ),
-        },
-        onShowFocusHighlight: (focused) => setState(() => _focused = focused),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          onHorizontalDragUpdate: widget.onDrag == null
-              ? null
-              : (event) => widget.onDrag!(event.delta),
-          onHorizontalDragEnd: widget.onRelease == null
-              ? null
-              : (_) => widget.onRelease!(),
-          onVerticalDragUpdate: widget.onDrag == null
-              ? null
-              : (event) => widget.onDrag!(event.delta),
-          onVerticalDragEnd: widget.onRelease == null
-              ? null
-              : (_) => widget.onRelease!(),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: _focused || widget.marked
-                  ? ShapeDecoration(
-                      shape: widget.round
-                          ? const OvalBorder(
-                              side: BorderSide(color: Tint.cream, width: 3),
-                            )
-                          : const StadiumBorder(
-                              side: BorderSide(color: Tint.cream, width: 3),
-                            ),
-                    )
-                  : const BoxDecoration(),
-              child: widget.child ?? const SizedBox.expand(),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// The keyboard outline for faces and other round controls.
+const ovalRing = OvalBorder(side: BorderSide(color: Tint.cream, width: 3));
 
 extension Reach on Rect {
   /// This box, grown around its middle until a finger can hit it.
@@ -616,22 +489,18 @@ final opened = Signal.constant(0.0, debugLabel: "photo opened");
 final tried = Signal.constant(0.0, debugLabel: "mask tried");
 
 /// Opens the photograph over the page, with [mask] held against it.
-Script openPhoto([Mask? mask]) => touched(
-  420.ms,
-  (time) => [
-    held.set(mask),
-    tried.set(0),
-    opened(1, time, curve: Curves.easeOutCubic),
-    if (mask != null) tried(1, time * 1.4),
-  ].sequence(),
-).keyed("photo");
+Script openPhoto([Mask? mask]) => [
+  held.set(mask),
+  tried.set(0),
+  opened(1, 420.ms, curve: Curves.easeOutCubic),
+  if (mask != null) tried(1, 588.ms),
+].sequence().keyed("photo");
 
 /// Puts the photograph back in its corner.
-Script closePhoto() => touched(
-  320.ms,
-  (time) =>
-      [opened(0, time, curve: Curves.easeInCubic), held.set(null)].sequence(),
-).keyed("photo");
+Script closePhoto() => [
+  opened(0, 320.ms, curve: Curves.easeInCubic),
+  held.set(null),
+].sequence().keyed("photo");
 
 /// The photograph kept within reach: it waits at [corner] and a touch
 /// opens it over the page at [open], where another touch closes it.
@@ -656,15 +525,20 @@ class PhotoDesk extends ConsumerWidget {
       children: [
         Positioned.fromRect(rect: corner, child: SlotBox(printCorner)),
         Positioned.fromRect(
-          rect: corner.reachable,
-          child: Touch(
+          rect: corner.inflate(corner.longestSide * .04 + 6).reachable,
+          child: SlideButton(
+            focusBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(9)),
+              side: BorderSide(color: Tint.cream, width: 3),
+            ),
             label: "Look at the photograph. $photoLabel",
             onTap: show == null ? null : () => show.scripts.play(openPhoto()),
           ),
         ),
         if (amount > 0) ...[
           Positioned.fill(
-            child: Touch(
+            child: SlideButton(
+              focusBorder: giltRing,
               label: "Put the photograph away",
               onTap: show == null
                   ? null

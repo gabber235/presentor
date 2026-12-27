@@ -217,6 +217,40 @@ void main() {
     expect(heard, [(9, 30)], reason: "only the difference counts");
   });
 
+  group("a copy made under a layer", () {
+    final doubled = Signal<int>.derived(
+      (s) => s.read(score) * 2,
+      initialValue: 0,
+      debugLabel: "doubled",
+    );
+    setUp(() {
+      signals
+        ..set(score, 1)
+        ..read(doubled)
+        ..attach(score.bind((_) => 3));
+      expect(signals.read(doubled), 6, reason: "it follows the layer");
+    });
+
+    test("holds what lies underneath, and what follows from that", () {
+      final other = Signals()..patchAll(signals.clone());
+      expect(
+        (other.read(score), other.read(doubled)),
+        (1, 2),
+        reason: "a world without the layer has none of its effects",
+      );
+      expect(signals.read(doubled), 6, reason: "the original is left alone");
+    });
+
+    test("holds what was shown in a still", () {
+      final other = Signals()..patchAll(signals.still());
+      expect(
+        (other.read(score), other.read(doubled)),
+        (3, 6),
+        reason: "a picture shows what was seen",
+      );
+    });
+  });
+
   test("restoring a world keeps the layers and works them out for it", () {
     final loud = Signal<bool>.derived(
       (s) => s.read(music) == "victory",

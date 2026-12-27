@@ -98,10 +98,15 @@ class Quiz extends PresentationExtension with QuizOutcomes {
       state: {quizScores: quizScores.dataOf(scores)},
       child: ScoresScope(
         scores: scores,
-        recordedProgress: {
-          for (final item in celebrations)
-            ?item.celebration.award: item.progress,
-        },
+        recorded: replay == null
+            ? const RecordedScores(progress: {}, changes: [])
+            : RecordedScores(
+                progress: {
+                  for (final item in celebrations)
+                    ?item.celebration.award: item.progress,
+                },
+                changes: TakeScores.changesAt(replay.resolved, replay.at, deck),
+              ),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -271,6 +276,7 @@ class _QuizSessionState extends State<_QuizSession> {
                   ),
                 ],
                 isActive: numbers,
+                isLocal: true,
                 onInvoke: toggleNumbering,
               ),
               if (keeper.last case final last?)
@@ -288,6 +294,15 @@ class _QuizSessionState extends State<_QuizSession> {
                 PresenterPanel(
                   title: "Standings",
                   builder: (_) => const QuizStandings(),
+                ),
+              if (keeper.saveProblem != null)
+                PresenterPanel(
+                  title: "Scores are not saved",
+                  builder: (_) => Text(
+                    "The show goes on, but a restart would lose them. "
+                    "Presentor tries again at the next point.",
+                    style: 15.0.chrome(weight: 400),
+                  ),
                 ),
             ],
             layout: interface.layout,

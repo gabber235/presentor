@@ -281,9 +281,12 @@ class DeckRequest {
     "sketch": sketch,
     "slides": slides,
     "stages": stages,
-    "at": [for (final time in at) time.inMilliseconds],
-    "every": every?.inMilliseconds,
-    "hold": hold.inMilliseconds,
+    "at": [for (final time in at) time.inMicroseconds / 1000],
+    "every": switch (every) {
+      final every? => every.inMicroseconds / 1000,
+      null => null,
+    },
+    "hold": hold.inMicroseconds / 1000,
     "themes": themes,
     "knobs": knobs,
     "vary": switch (vary) {

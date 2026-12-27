@@ -730,7 +730,7 @@ void main() {
       ..execute("BEGIN EXCLUSIVE")
       ..execute("UPDATE settings SET value = 9000 WHERE setting = 'hold'")
       ..execute("INSERT INTO settings VALUES ('S9', 'hold', 9)");
-    final copy = Isolate.run(() => StudioStore.bytesOf(path));
+    final copy = Isolate.run(() => studioBytesOf(path));
     var done = false;
     unawaited(copy.then((_) => done = true));
     await Future<void>.delayed(300.ms);

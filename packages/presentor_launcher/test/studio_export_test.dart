@@ -632,7 +632,7 @@ void main() {
     );
 
     test(
-      "resolves Windows dart.exe without shell, pub cache bins, and bat fallback",
+      "resolves Windows dart.exe without shell and the program of dart install",
       () {
         File("${temp.path}/.dart_tool/package_config.json")
           ..createSync(recursive: true)
@@ -692,21 +692,18 @@ void main() {
         File("${temp.path}/.dart_tool/package_config.json").deleteSync();
         final localAppData = Directory("${temp.path}/localappdata")
           ..createSync();
-        final localPresentorBat = File(
-          "${localAppData.path}/Pub/Cache/bin/presentor.bat",
-        )..createSync(recursive: true);
-        final customPubCache = Directory("${temp.path}/pubcache")..createSync();
-        final customPresentorExe = File(
-          "${customPubCache.path}/bin/presentor.exe",
-        )..createSync(recursive: true);
+        final program = File("${temp.path}/bundle/presentor.exe")
+          ..createSync(recursive: true);
+        File("${localAppData.path}/Dart/install/bin/presentor.bat")
+          ..createSync(recursive: true)
+          ..writeAsStringSync('@ECHO OFF\r\n"${program.path}" %*\r\n');
 
-        final fromPubCache =
+        final installed =
             DesktopStudioExportRunner(
               operatingSystem: "windows",
               environment: {
                 "USERPROFILE": temp.path,
                 "LOCALAPPDATA": localAppData.path,
-                "PUB_CACHE": customPubCache.path,
                 "PATH": "",
               },
             ).resolveCommand(
@@ -717,41 +714,14 @@ void main() {
               ),
             );
         expect(
-          fromPubCache.executable,
-          customPresentorExe.path,
-          reason: "PUB_CACHE bin should take precedence and prefer .exe",
+          installed.executable,
+          program.path,
+          reason: "an app without a path should find what dart install made",
         );
         expect(
-          fromPubCache.runInShell,
+          installed.runInShell,
           isFalse,
           reason: "presentor.exe should run without shell interpolation",
-        );
-
-        final fromLocalAppData =
-            DesktopStudioExportRunner(
-              operatingSystem: "windows",
-              environment: {
-                "USERPROFILE": temp.path,
-                "LOCALAPPDATA": localAppData.path,
-                "PATH": "",
-              },
-            ).resolveCommand(
-              StudioExportRequest(
-                talkId: "intro",
-                workspacePath: temp.path,
-                outputPath: "${temp.path}/intro.mp4",
-              ),
-            );
-        expect(
-          fromLocalAppData.executable,
-          localPresentorBat.path,
-          reason:
-              "Windows should check LOCALAPPDATA/Pub/Cache/bin for presentor",
-        );
-        expect(
-          fromLocalAppData.runInShell,
-          isTrue,
-          reason: "presentor.bat requires runInShell on Windows",
         );
       },
     );

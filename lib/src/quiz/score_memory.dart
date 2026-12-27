@@ -3,7 +3,7 @@ import "dart:convert";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
-import "package:presentor/src/platform/files.dart";
+import "package:presentor/src/platform/saved_files.dart";
 import "package:presentor/src/platform/settings_folder.dart";
 
 /// What a show does with the scores its [ScoreMemory] kept of the last one.
@@ -29,10 +29,9 @@ abstract class ScoreMemory {
   /// Use a different [name] for every deck; [Deck] uses its title. The
   /// memory is not used on the web or under `flutter test`.
   ///
-  /// Reading and writing never fail. A missing file reads as nothing, and so
-  /// does one that is broken or from a newer Presentor. Before such a file,
-  /// or one from before awards had ids, is replaced, it is copied beside
-  /// itself with `.old` after its name.
+  /// Reading never fails. A missing file reads as nothing, and so does one
+  /// that is broken or from a newer Presentor. Before such a file, or one from
+  /// before awards had ids, is replaced, it gets `.old` after its name.
   const factory ScoreMemory.userFile(String name) = _UserFileScoreMemory;
 
   /// Remembers the awards in the file at [path], such as one a test makes,
@@ -46,6 +45,9 @@ abstract class ScoreMemory {
   ScoreRecord? read();
 
   /// Remembers [record], replacing what was remembered before.
+  ///
+  /// Throws an [Exception] when it cannot, and leaves what was remembered. A
+  /// [ScoreKeeper] tells the presenter and tries again at the next change.
   void write(ScoreRecord record);
 }
 
@@ -68,15 +70,14 @@ abstract class _JsonScoreMemory extends ScoreMemory {
   ScoreRecord? read() {
     final path = _path;
     if (path == null) return null;
-    final text = readTextSync(path);
-    if (text == null) return null;
     try {
-      return ScoreRecord.fromJson(jsonDecode(text));
-    } on FormatException catch (error) {
+      final text = readSaved(path);
+      return text == null ? null : ScoreRecord.fromJson(jsonDecode(text));
+    } on Exception catch (error) {
       debugPrint(
-        "Presentor: the scores in $path cannot be read (${error.message}). "
-        "The show starts without them, and the file is kept as $path.old "
-        "once a score changes.",
+        "Presentor: the scores in $path cannot be read ($error). The show "
+        "starts without them, and the file gets .old after its name once a "
+        "score changes.",
       );
       return null;
     }
@@ -86,12 +87,8 @@ abstract class _JsonScoreMemory extends ScoreMemory {
   void write(ScoreRecord record) {
     final path = _path;
     if (path == null) return;
-    final before = readTextSync(path);
-    if (before != null && !_isCurrent(before)) {
-      writeTextSync(_freeBackup(path), before);
-    }
     const encoder = JsonEncoder.withIndent("  ");
-    writeTextSync(path, encoder.convert(record.toJson()));
+    replaceKnown(path, encoder.convert(record.toJson()), isKnown: _isCurrent);
   }
 
   static bool _isCurrent(String text) {
@@ -102,14 +99,6 @@ abstract class _JsonScoreMemory extends ScoreMemory {
     } on FormatException {
       return false;
     }
-  }
-
-  static String _freeBackup(String path) {
-    var backup = "$path.old";
-    for (var number = 2; readTextSync(backup) != null; number++) {
-      backup = "$path.old$number";
-    }
-    return backup;
   }
 }
 
@@ -130,8 +119,6 @@ class _UserFileScoreMemory extends _JsonScoreMemory {
   @override
   String? get _path {
     final folder = userSettingsFolder;
-    if (folder == null) return null;
-    final file = name.replaceAll(RegExp("[^A-Za-z0-9._-]+"), "_");
-    return "$folder/scores/$file.json";
+    return folder == null ? null : "$folder/scores/${savedNameOf(name)}.json";
   }
 }

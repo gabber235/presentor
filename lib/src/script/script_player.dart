@@ -313,14 +313,14 @@ class ScriptPlayer extends ChangeNotifier {
     if (stage != null) {
       _seenRevision = absoluteTime == _now ? null : signals.revision;
     }
-    final deferred = _deferred.toList();
-    _deferred.clear();
-    if (deferred.isNotEmpty) {
-      _drive(absoluteTime);
-      _tasks.addAll(deferred.reversed);
-    }
+    final waiting = _waitingForFrame;
     _drive(absoluteTime);
+    if (waiting > 0 && !_isDisposed) _submit(_FrameEntry(waiting));
   }
+
+  /// How many tasks go on in the frame that comes now. In a replay the
+  /// record tells when they did.
+  int get _waitingForFrame => isReplaying ? 0 : _deferred.length;
 
   /// Goes to [position] without telling what lies between.
   ///
@@ -344,6 +344,10 @@ class ScriptPlayer extends ChangeNotifier {
     try {
       signals.batch(() {
         if (position < _now) _rewind();
+        final waiting = _waitingForFrame;
+        _playTo(position);
+        if (waiting == 0) return;
+        _requests.add(_FrameEntry(waiting));
         _playTo(position);
       });
     } finally {
@@ -590,10 +594,20 @@ class ScriptPlayer extends ChangeNotifier {
   void _moveTo(Duration moment) {
     _now = moment;
     final writes = <_TweenFrame, SignalData>{};
-    for (final tween in _tweens) {
-      if (tween.sample() case final data?) writes[tween] = data;
+    final failures = <_FailEntry>[];
+    void attempt(_TweenFrame tween, void Function() move) {
+      try {
+        move();
+      } on Object catch (error, stack) {
+        failures.add(_FailEntry(tween.run.handle, error, stack));
+      }
     }
-    if (writes.isEmpty) return;
+
+    for (final tween in _tweens) {
+      attempt(tween, () {
+        if (tween.sample() case final data?) writes[tween] = data;
+      });
+    }
     try {
       signals.publish({
         for (final MapEntry(key: tween, value: data) in writes.entries)
@@ -601,14 +615,10 @@ class ScriptPlayer extends ChangeNotifier {
       });
     } on Object {
       for (final MapEntry(key: tween, value: data) in writes.entries) {
-        try {
-          signals.publish({tween.script.signal: data});
-        } on Object catch (error, stack) {
-          if (isReplaying) continue;
-          _accept(_FailEntry(tween.run.handle, error, stack));
-        }
+        attempt(tween, () => signals.publish({tween.script.signal: data}));
       }
     }
+    if (!isReplaying) failures.forEach(_accept);
   }
 
   void _publish(_Run run, Map<Signal, SignalData> writes) {
@@ -666,6 +676,21 @@ class ScriptPlayer extends ChangeNotifier {
       _report(error, stack, "while a script gave way to another");
     }
   }
+
+  /// The id of the play that writes [signal] at this very moment, or null.
+  @internal
+  String? writing(Signal signal) =>
+      _isDriving ? (_current ?? _writers[signal]?.run)?.handle.id : null;
+
+  /// Whether a player it overrules moves [signal].
+  @internal
+  bool isRivalled(Signal signal) =>
+      _rivals(_peers?.overruled, [signal]).isNotEmpty;
+
+  /// Takes [signals] from the players it overrules, as moving them would.
+  @internal
+  void overrule(Iterable<Signal> signals) =>
+      _release(_rivals(_peers?.overruled, signals));
 
   /// Leaves the signals and keys that the peers it obeys hold to them.
   void _giveWay() {

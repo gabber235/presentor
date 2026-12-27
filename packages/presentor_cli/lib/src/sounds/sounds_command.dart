@@ -70,7 +70,7 @@ Future<void> runSounds(
 }) async {
   final name = arguments.firstOrNull;
   final rest = arguments.skip(1).toList();
-  final command = _SoundsCommand(folder ?? await TalksFolder.find(), timeline);
+  final command = _SoundsCommand(folder ?? TalksFolder.find(), timeline);
   switch ((name, rest.length)) {
     case ("add", >= 2):
       await refusing(
@@ -220,36 +220,16 @@ class _SoundsCommand {
       stdout.writeln("The folder has no sound library, so nothing to prune.");
       return;
     }
-    final unsure = _unsure();
-    if (unsure.isNotEmpty) {
-      stderr
-        ..writeln(
-          "Not pruned: these talks hold clips a pin may be in that cannot be "
-          "read yet, so a sound they pin could be lost:",
-        )
-        ..writeln(unsure.map((line) => "  $line").join("\n"))
-        ..writeln(
-          "Resolve each conflict (presentor studio check <talk> names how) "
-          "or remove the rows that do not read, then prune again.",
-        );
-      throw const CommandException.reported(64);
-    }
-    final pinned = _pinned();
     final (ungrouped, sounds) = folder.readLibrary(
-      (store) => (
-        StudioChange([
-          for (final edit in store.pruning.edits)
-            if (!pinned.contains(edit.key.first)) edit,
-        ]),
-        store.sounds,
-      ),
+      (store) => (_unpinned(store.pruning), store.sounds),
     );
-    final pruning = ungrouped.isEmpty
-        ? ungrouped
+    final named = ungrouped.isEmpty
+        ? NamedSounds.none
         : NamedSounds.of(
             folder.talks,
             report: (await _timeline(const [])).json,
-          ).leaveOut(ungrouped, sounds: sounds);
+          );
+    final pruning = named.leaveOut(ungrouped, sounds: sounds);
     if (pruning.isEmpty) {
       stdout.writeln(
         "Every sound of the library is in a group, pinned by a talk or "
@@ -270,18 +250,15 @@ class _SoundsCommand {
     final store = _writable();
     final List<StudioSound> pruned;
     try {
-      pruned = [
-        for (final row
-            in store.apply(pruning).undo.putsInto(StudioTable.sounds))
-          StudioSound.ofRow(row),
-      ];
+      pruned = store.prune(
+        (held) => pruning.within(_unpinned(held.pruning)),
+        folder: folder.libraryFolder,
+      );
       store.writeCredits();
     } finally {
       store.close();
     }
     for (final sound in pruned) {
-      final audio = File(p.join(folder.libraryFolder, sound.file));
-      if (audio.existsSync()) audio.deleteSync();
       stdout.writeln("Removed the sound ${sound.name} (${sound.file}).");
     }
   }
@@ -321,6 +298,30 @@ class _SoundsCommand {
     } finally {
       made.deleteSync(recursive: true);
     }
+  }
+
+  /// Of [pruning], the sounds no talk pins as the talks are now. Refuses
+  /// while a talk may pin one it cannot tell of.
+  StudioChange _unpinned(StudioChange pruning) {
+    final unsure = _unsure();
+    if (unsure.isNotEmpty) {
+      stderr
+        ..writeln(
+          "Not pruned: these talks hold clips a pin may be in that cannot be "
+          "read yet, so a sound they pin could be lost:",
+        )
+        ..writeln(unsure.map((line) => "  $line").join("\n"))
+        ..writeln(
+          "Resolve each conflict (presentor studio check <talk> names how) "
+          "or remove the rows that do not read, then prune again.",
+        );
+      throw const CommandException.reported(64);
+    }
+    final pinned = _pinned();
+    return StudioChange([
+      for (final edit in pruning.edits)
+        if (!pinned.contains(edit.key.first)) edit,
+    ]);
   }
 
   /// What keeps a prune from knowing every pin, per talk

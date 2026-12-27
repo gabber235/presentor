@@ -44,7 +44,7 @@ Future<void> runRehearsals(List<String> arguments) async {
       "Name one talk, not ${arguments.length}.\n\n$rehearsalsUsage",
     );
   }
-  final folder = await TalksFolder.find();
+  final folder = TalksFolder.find();
   if (arguments.firstOrNull case final id?) {
     final talk = folder.known(id);
     reportRehearsals(File(talk.rehearsals), talk: id);

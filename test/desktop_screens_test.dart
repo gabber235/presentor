@@ -1,10 +1,13 @@
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
+import "dart:async";
 import "dart:ui";
 import "package:flutter/foundation.dart";
 import "package:flutter/src/widgets/_window.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/src/presentation/appkit.dart";
 import "package:presentor/src/presentation/presenting_desktop.dart";
+import "package:presentor/src/presentation/screens.dart";
 
 class _Display implements Display {
   const _Display(this.id, this.size);
@@ -39,6 +42,36 @@ class _Window extends ChangeNotifier implements WindowController {
 }
 
 void main() {
+  test("a screen list can safely outlive a display change", () {
+    expect(
+      nativeScreens,
+      isA<List<Screen> Function()>(),
+      reason: "AppKit must return snapshots, never borrowed display handles",
+    );
+  });
+  test("closing notes while AeroSpace stops restores the desktop", () async {
+    final slides = _Window();
+    final presenter = _Window();
+    final stopped = Completer<void>();
+    final restored = <Object>[];
+    final hiding = restoreAfterPresenting(
+      [slides, presenter],
+      stop: () => stopped.future,
+      restoreTitleBar: (window) {
+        if (window.isDestroyed) throw StateError("Window closed");
+        restored.add(window);
+      },
+      restoreOptions: () => restored.add("menu and dock"),
+    );
+    presenter.isDestroyed = true;
+    stopped.complete();
+    await hiding;
+    expect(restored, [
+      "menu and dock",
+      slides,
+    ], reason: "restore app options first and only touch surviving windows");
+  });
+
   testWidgets("presenting across display changes and swapping screens", (
     tester,
   ) async {

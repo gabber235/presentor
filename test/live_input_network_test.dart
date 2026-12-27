@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -20,9 +21,12 @@ class _NetworkTake implements TakeSink {
   @override
   Future<void> close() async {}
 
+  @override
+  void abandon() {}
+
   ResolvedTake read() {
     final log = readTakeLog(
-      encodeTakeHeader(manifest) + encodeTakeBatch(records),
+      utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
     );
     expect(
       log.problems,
@@ -433,6 +437,16 @@ void main() {
       reason: "a slider the presenter tabbed to should get its arrow keys",
     );
     expect(presentor.position.value.slide, 0, reason: "the talk stays put");
+
+    await tabTo(find.text("Start a video"));
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(now(presentor).videos, 1, reason: "Space starts a video");
+    expect(
+      presentor.position.value.slide,
+      0,
+      reason: "Space belongs to the button",
+    );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
     await pass(tester, 1.seconds);

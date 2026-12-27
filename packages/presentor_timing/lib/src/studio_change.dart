@@ -114,11 +114,15 @@ class RowEdit {
   /// only the columns that differ, so what another process writes in the
   /// others meanwhile, such as an answer, stays.
   ///
-  /// A note is moved to another clip only while nobody answered it, since
+  /// Its words take the place only of those they were made from. A note is
+  /// moved to another clip only while nobody answered it, since
   /// its [StudioNote.before] belongs to the clip it is on.
   factory RowEdit.noteChange(StudioNote from, StudioNote to) {
     final (old, next) = (from.toRow(), to.toRow());
-    final before = NoteField.before.columnName;
+    final kept = {
+      if (from.text != to.text) NoteField.text.columnName,
+      if (from.clip != to.clip) NoteField.before.columnName,
+    };
     return RowEdit.patch(
       StudioTable.notes,
       [from.id],
@@ -126,7 +130,9 @@ class RowEdit {
         for (final MapEntry(:key, :value) in next.entries)
           if (value != old[key]) key: value,
       },
-      were: from.clip == to.clip ? null : (row: {before: old[before]}),
+      were: kept.isEmpty
+          ? null
+          : (row: {for (final column in kept) column: old[column]}),
     );
   }
 

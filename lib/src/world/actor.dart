@@ -1,6 +1,7 @@
 import "package:collection/collection.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 
 /// Something that can be seen in the one world of a deck: its state in
 /// signals, a view that draws that state, and the moves that bring it on
@@ -213,9 +214,24 @@ abstract class Actor {
 
   /// Whether this actor is [other] or stands in it now, directly or
   /// through other actors, as [signals] hold the world.
+  ///
+  /// Actors that stand in each other stand in nothing else. That is reported
+  /// as an error, and the show goes on.
   bool isWithin(Actor other, DerivedSignals signals) {
+    final chain = Set<Actor>.identity();
     for (Actor? actor = this; actor != null; actor = actor.standsIn(signals)) {
       if (identical(actor, other)) return true;
+      if (chain.add(actor)) continue;
+      final names = [...chain, actor].map((it) => '"${it.name}"').join(" in ");
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: StateError("Actors stand in each other: $names"),
+          stack: StackTrace.current,
+          library: "presentor",
+          context: ErrorDescription("while looking for what an actor is in"),
+        ),
+      );
+      return false;
     }
     return false;
   }

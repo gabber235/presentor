@@ -189,7 +189,7 @@ Future<void> runStudio(
   final (call, words) = _callOf(arguments);
   await refusing(
     () => call.run(
-      () async => StudioFolder(folder ?? await TalksFolder.find(), timeline),
+      () async => StudioFolder(folder ?? TalksFolder.find(), timeline),
       words,
     ),
   );

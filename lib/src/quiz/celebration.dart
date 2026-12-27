@@ -278,7 +278,7 @@ class QuizCelebrations extends ConsumerWidget {
   ) {
     final scope = context.dependOnInheritedWidgetOfExactType<ScoresScope>();
     if (scope == null || !scope.scores.holds(award)) return null;
-    if (scope.recordedProgress case final progress?) return progress[award];
+    if (scope.recorded case final recorded?) return recorded.progress[award];
     for (final run in ref.watch(quizCelebrations)) {
       if (run.celebration.award == award && ref.watch(run.isShown)) {
         return ref.watch(run.progress);

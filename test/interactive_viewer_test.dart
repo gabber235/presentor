@@ -33,12 +33,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator.tick(animationRef, Duration.zero);
       expect(
@@ -78,12 +73,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator
         ..tick(animationRef, Duration.zero)
@@ -120,12 +110,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator.tick(animationRef, Duration.zero);
       var translation = signals.read(signal).getTranslation();
@@ -164,12 +149,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator
         ..tick(animationRef, Duration.zero)
@@ -221,12 +201,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator
         ..tick(animationRef, Duration.zero)
@@ -260,12 +235,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator
         ..tick(animationRef, Duration.zero)
@@ -291,12 +261,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator
         ..tick(animationRef, Duration.zero)
@@ -330,12 +295,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator
         ..tick(animationRef, Duration.zero)
@@ -378,12 +338,7 @@ void main() {
         yield fork(script);
       });
 
-      final animationRef = AnimationRef(
-        scope: "",
-        presentor: presentor,
-        signals: signals,
-        animator: animator,
-      );
+      final animationRef = animator.refIn(presentor);
 
       animator.tick(animationRef, Duration.zero);
       for (var frame = 0; frame < 140; frame++) {

@@ -22,6 +22,9 @@ class ScriptNote {
   ScriptNote get covered =>
       secret ? ScriptNote("A secret note", at: at, secret: true) : this;
 
+  /// This note said [at] into its stage instead.
+  ScriptNote movedTo(Duration at) => ScriptNote(text, at: at, secret: secret);
+
   @override
   bool operator ==(Object other) =>
       other is ScriptNote &&
