@@ -1210,9 +1210,22 @@ class _RenderLetterText extends RenderCustomPaint {
     TextBaseline baseline,
   ) => _typedWithin(constraints).frame.baselines.firstOrNull;
 
+  /// The widest word of what the text shows and of what it showed before:
+  /// the narrowest the text can be without breaking a word.
   @override
-  double computeMinIntrinsicWidth(double height) =>
-      _typedWithin(const BoxConstraints()).width;
+  double computeMinIntrinsicWidth(double height) {
+    var widest = 0.0;
+    for (final text in {_setup.typing.from, _setup.typing.text}) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: _setup.style),
+        textDirection: TextDirection.ltr,
+        textScaler: _setup.textScaler,
+      )..layout();
+      widest = math.max(widest, painter.minIntrinsicWidth);
+      painter.dispose();
+    }
+    return widest;
+  }
 
   @override
   double computeMaxIntrinsicWidth(double height) =>
