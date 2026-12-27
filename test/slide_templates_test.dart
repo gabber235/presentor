@@ -794,7 +794,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets("a few bullets stay smaller than the heading above them", (
+  testWidgets("a few bullets grow to the size of the heading and no further", (
     tester,
   ) async {
     final take = await tester.take(
@@ -814,10 +814,10 @@ void main() {
 
     expect(
       bullet.fontSize,
-      closeTo(heading * HeadingLeads.below, 1),
+      closeTo(heading, 1),
       reason:
-          "One bullet has room to be huge, but should stop at four fifths "
-          "of the heading so the heading leads",
+          "One bullet has room to be huge, but should stop at the size of "
+          "the heading, which leads by its weight and its place",
     );
   });
 

@@ -24,7 +24,7 @@ void main() {
                 "\"${slide.label ?? name}\" on a "
                 "${page.size.width.round()} by ${page.size.height.round()} "
                 "page, ${page.brightness.name}";
-            if (amount != Amount.much) {
+            if (amount != Amount.much || _readableWhenFull.contains(name)) {
               await take.seek(stage: take.script.length - 1, time: _settled);
               expect(
                 take.frame().textsBelow(page.size.shortestSide * _smallest),
@@ -94,6 +94,9 @@ void main() {
 /// The least share of the page's shorter side any text of a slide is high,
 /// the footer left out.
 const _smallest = 0.024;
+
+/// The templates that keep every text that large with too much of it too.
+const _readableWhenFull = {"bars"};
 
 /// The least share of the page's shorter side a caption or a name is high.
 const _caption = 0.03;

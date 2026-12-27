@@ -2,8 +2,10 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 /// A slide template for a title with bullet points beside a picture: the
-/// points are as large as fits below the heading, and ten long ones are
-/// smaller but whole. Their lines are balanced, so no word stands alone.
+/// points start under the heading, as large as fits and no larger than
+/// the heading, and a few of them spread over the height. Ten long ones
+/// are smaller but whole. Their lines are balanced, so no word stands
+/// alone.
 ///
 /// The picture is the [image], or without one a wall of tiles picked from
 /// the title. It stands beside the points on a wide page and below them on
@@ -68,9 +70,10 @@ class BulletPointSlide extends Slide {
     final mark = style.fontSize! * _markScale;
     final points = SlideFit(
       largest: tokens.largestUnderHeading(style),
-      alignment: Alignment.centerLeft,
+      stretch: _spread,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: spacing.lg,
         children: [
@@ -123,7 +126,10 @@ class BulletPointSlide extends Slide {
   }
 
   /// How large the tile before a point is, as a share of its text size.
-  static const _markScale = 0.6;
+  static const _markScale = 0.8;
+
+  /// How many times their own height a few points spread over at most.
+  static const _spread = 1.5;
 
   @override
   Turn turn(AnimationRef ref) => const Turn.slide();

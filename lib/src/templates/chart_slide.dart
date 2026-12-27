@@ -345,53 +345,36 @@ class _ChartPainter extends CustomPainter {
     for (final painter in beside) {
       painter.dispose();
     }
-    final stacked =
-        size.width < _narrow ||
-        size.width -
-                besideWidth -
-                (_widest(value) + _gap) * (_low < 0 ? 2 : 1) <
-            size.width * _least;
-    final room = stacked
-        ? Size(size.width, row * 0.4)
-        : Size(size.width * 0.36, row * 0.9);
+    final spare =
+        size.width - besideWidth - (_widest(value) + _gap) * (_low < 0 ? 2 : 1);
+    if (size.width < _narrow || spare < size.width * _least) {
+      return _paintStackedRows(canvas, size);
+    }
+    final room = Size(size.width * 0.36, row * 0.9);
     final fitted = name.fitting(labels, room, largest: 1);
     final figure = value.fitting(
       values.map(_written),
-      Size(size.width, row * (stacked ? 0.5 : 0.9)),
+      Size(size.width, row * 0.9),
       largest: 1,
     );
     final widest = _widest(figure);
     final names = [
       for (final label in labels) _text(label, fitted, width: room.width),
     ];
-    final namesWidth = stacked
-        ? 0.0
-        : names.map((painter) => painter.width).reduce(math.max) + _gap;
-    final namesHeight = stacked
-        ? names.map((painter) => painter.height).reduce(math.max)
-        : 0.0;
+    final namesWidth =
+        names.map((painter) => painter.width).reduce(math.max) + _gap;
     final left = namesWidth + (_low < 0 ? widest + _gap : 0);
     final usable = size.width - left - widest - _gap;
     final zero = left + usable * -_low / (_high - _low);
-    final bar = (row * 0.7 - namesHeight).clamp(_stroke * 2, 200.0);
+    final bar = (row * 0.7).clamp(_stroke * 2, 200.0);
     for (final (index, amount) in values.indexed) {
       final shown = grown[index].clamp(0.0, 1.0);
       final length = usable * amount.abs() / (_high - _low) * shown;
-      final middle = row * (index + 0.5) + namesHeight / 2;
+      final middle = row * (index + 0.5);
       final rect = amount >= 0
           ? Rect.fromLTWH(zero, middle - bar / 2, length, bar)
           : Rect.fromLTWH(zero - length, middle - bar / 2, length, bar);
-      const corner = Radius.circular(16);
-      canvas.drawRRect(
-        RRect.fromRectAndCorners(
-          rect,
-          topRight: amount >= 0 ? corner : Radius.zero,
-          bottomRight: amount >= 0 ? corner : Radius.zero,
-          topLeft: amount >= 0 ? Radius.zero : corner,
-          bottomLeft: amount >= 0 ? Radius.zero : corner,
-        ),
-        Paint()..color = _barColor(index),
-      );
+      canvas.drawRRect(_lying(rect, amount), Paint()..color = _barColor(index));
       final written = _text(
         _written(amount),
         figure.copyWith(color: _valueColor(index, shown)),
@@ -406,24 +389,9 @@ class _ChartPainter extends CustomPainter {
         )
         ..dispose();
       names[index]
-        ..paint(
-          canvas,
-          stacked
-              ? Offset(0, rect.top - names[index].height - 4)
-              : Offset(0, middle - names[index].height / 2),
-        )
+        ..paint(canvas, Offset(0, middle - names[index].height / 2))
         ..dispose();
-      if (stacked) {
-        canvas.drawLine(
-          Offset(zero, rect.top - 4),
-          Offset(zero, rect.bottom + 4),
-          Paint()
-            ..color = ink
-            ..strokeWidth = 3,
-        );
-      }
     }
-    if (stacked) return;
     canvas.drawLine(
       Offset(zero, 0),
       Offset(zero, size.height),
@@ -431,6 +399,75 @@ class _ChartPainter extends CustomPainter {
         ..color = ink
         ..strokeWidth = 3,
     );
+  }
+
+  /// A lying bar of [amount]: round at the end away from the axis.
+  RRect _lying(Rect rect, num amount) {
+    const corner = Radius.circular(16);
+    return RRect.fromRectAndCorners(
+      rect,
+      topRight: amount >= 0 ? corner : Radius.zero,
+      bottomRight: amount >= 0 ? corner : Radius.zero,
+      topLeft: amount >= 0 ? Radius.zero : corner,
+      bottomLeft: amount >= 0 ? Radius.zero : corner,
+    );
+  }
+
+  /// The share of a row that the name and the value above a bar may take.
+  static const _wordsShare = 0.68;
+
+  /// Lying bars on a page too narrow for names beside them: the name and
+  /// the value stand on a line above their bar, which has the whole width,
+  /// so the words stay readable where they would have to shrink.
+  void _paintStackedRows(Canvas canvas, Size size) {
+    final values = series.values.first;
+    final row = size.height / labels.length;
+    final words = row * _wordsShare;
+    final figure = value.fitting(
+      values.map(_written),
+      Size(size.width * 0.45, words),
+      largest: 1,
+    );
+    final namesWidth = size.width - _widest(figure) - _gap;
+    final fitted = name.fitting(labels, Size(namesWidth, words), largest: 1);
+    final names = [
+      for (final label in labels) _text(label, fitted, width: namesWidth),
+    ];
+    final high = math.max(
+      names.map((painter) => painter.height).reduce(math.max),
+      _text("0", figure).height,
+    );
+    final bar = (row * 0.9 - high - 4).clamp(_stroke, 200.0);
+    final zero = size.width * -_low / (_high - _low);
+    for (final (index, amount) in values.indexed) {
+      final shown = grown[index].clamp(0.0, 1.0);
+      final length = size.width * amount.abs() / (_high - _low) * shown;
+      final top = row * index + (row - high - 4 - bar) / 2;
+      final rect = amount >= 0
+          ? Rect.fromLTWH(zero, top + high + 4, length, bar)
+          : Rect.fromLTWH(zero - length, top + high + 4, length, bar);
+      canvas.drawRRect(_lying(rect, amount), Paint()..color = _barColor(index));
+      final written = _text(
+        _written(amount),
+        figure.copyWith(color: _valueColor(index, shown)),
+      );
+      written
+        ..paint(
+          canvas,
+          Offset(size.width - written.width, top + high - written.height),
+        )
+        ..dispose();
+      names[index]
+        ..paint(canvas, Offset(0, top + high - names[index].height))
+        ..dispose();
+      canvas.drawLine(
+        Offset(zero, rect.top - 4),
+        Offset(zero, rect.bottom + 4),
+        Paint()
+          ..color = ink
+          ..strokeWidth = 3,
+      );
+    }
   }
 
   /// A round step between the lines of the scale that gives about four.
