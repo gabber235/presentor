@@ -1,3 +1,4 @@
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -45,6 +46,53 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("Four large cars fit each replay strip on a phone", (
+    tester,
+  ) async {
+    const size = Size(390, 844);
+    final show = await tester.open(slide: 4, size: size);
+    show.jumpTo(const PresentationPosition(4, 2));
+    await tester.settle();
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byType(RepaintBoundary).first,
+    );
+    final pixels = await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      final data = await image.toByteData();
+      image.dispose();
+      return data!.buffer.asUint8List();
+    });
+    for (final time in [3.5, 4.5, 5.3]) {
+      final row = tester
+          .getCenter(find.byKey(ValueKey("Replay $time seconds")))
+          .dy
+          .round();
+      var cars = 0;
+      var onCar = false;
+      for (var x = 30; x < size.width; x++) {
+        var ink = 0;
+        for (var y = row - 15; y <= row + 15; y++) {
+          final i = (y * size.width.toInt() + x) * 4;
+          if (pixels![i + 1] < 210 && pixels[i + 2] < 150) ink++;
+        }
+        if (ink >= 28 && !onCar) cars++;
+        if (ink >= 28) onCar = true;
+        if (ink == 0) onCar = false;
+      }
+      expect(
+        cars,
+        4,
+        reason:
+            "At $time seconds, four distinct car bodies should each be at least 28 px tall",
+      );
+      expect(
+        onCar,
+        isFalse,
+        reason: "The leading car should fit within the screen",
+      );
+    }
+  });
+
   testWidgets("Brake again follows the model after slides move", (
     tester,
   ) async {
