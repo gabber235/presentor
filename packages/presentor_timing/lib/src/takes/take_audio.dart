@@ -1,6 +1,8 @@
 import "package:presentor_timing/src/clip_mix.dart";
+import "package:presentor_timing/src/placed_clip.dart";
 import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_sound.dart";
 import "package:presentor_timing/src/takes/take.dart";
 import "package:presentor_timing/src/takes/take_json.dart";
 import "package:presentor_timing/src/takes/take_resolved.dart";

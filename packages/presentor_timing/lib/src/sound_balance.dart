@@ -2,8 +2,10 @@ import "dart:math";
 
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/durations.dart";
+import "package:presentor_timing/src/placed_clip.dart";
 import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_sound.dart";
 
 /// How loud the sounds and the music of a talk play against its voice, the
 /// one rule the studio, its previews and a film follow. Nothing in it is a

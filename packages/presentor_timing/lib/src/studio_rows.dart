@@ -3,8 +3,10 @@ import "package:meta/meta.dart";
 import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_layer.dart";
 import "package:presentor_timing/src/studio_note.dart";
 import "package:presentor_timing/src/studio_setting.dart";
+import "package:presentor_timing/src/studio_sound.dart";
 import "package:presentor_timing/src/studio_table.dart";
 
 /// The rows of a talk's studio file by table, as the file stores them:

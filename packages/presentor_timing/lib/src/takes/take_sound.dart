@@ -1,3 +1,4 @@
+import "package:presentor_timing/src/placed_clip.dart";
 import "package:presentor_timing/src/sound_kind.dart";
 import "package:presentor_timing/src/sound_library.dart";
 import "package:presentor_timing/src/studio_clip.dart";

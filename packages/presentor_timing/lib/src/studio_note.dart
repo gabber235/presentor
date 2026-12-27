@@ -3,11 +3,13 @@ import "dart:convert";
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/durations.dart";
+import "package:presentor_timing/src/placed_clip.dart";
 import "package:presentor_timing/src/script_key.dart";
 import "package:presentor_timing/src/sound_library.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_rows.dart";
+import "package:presentor_timing/src/studio_sound.dart";
 import "package:presentor_timing/src/studio_table.dart";
 
 /// Whose turn a [StudioNote] is.

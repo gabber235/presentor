@@ -1,6 +1,6 @@
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/overrides.dart";
-import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_layer.dart";
 import "package:presentor_timing/src/studio_setting.dart";
 import "package:presentor_timing/src/takes/take_json.dart";
 

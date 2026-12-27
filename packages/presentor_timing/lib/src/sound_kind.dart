@@ -1,6 +1,5 @@
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/script_key.dart";
-import "package:presentor_timing/src/studio_clip.dart";
 
 /// How much a [SoundKind] stands out: only its level, in decibels on top of
 /// what brings the sound picked for it to the loudness of an effect

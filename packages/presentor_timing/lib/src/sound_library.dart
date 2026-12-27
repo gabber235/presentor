@@ -7,6 +7,7 @@ import "package:presentor_timing/src/durations.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_rows.dart";
+import "package:presentor_timing/src/studio_sound.dart";
 import "package:presentor_timing/src/studio_table.dart";
 
 /// The sound library of a talks folder, `sounds/library.db`: its [sounds]

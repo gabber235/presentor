@@ -1,5 +1,5 @@
 import "package:meta/meta.dart";
-import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/placed_clip.dart";
 import "package:presentor_timing/src/takes/take.dart";
 import "package:presentor_timing/src/takes/take_edit.dart";
 

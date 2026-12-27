@@ -3,7 +3,9 @@ import "dart:math";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/clip_mix.dart";
 import "package:presentor_timing/src/durations.dart";
+import "package:presentor_timing/src/placed_clip.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_sound.dart";
 
 /// How a level runs from one end of a change to the other.
 enum LevelLaw {

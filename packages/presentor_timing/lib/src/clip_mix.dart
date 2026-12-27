@@ -2,7 +2,7 @@ import "dart:math";
 
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/durations.dart";
-import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/placed_clip.dart";
 
 /// How one placed clip sounds in a mix that starts at a moment of the
 /// talk's clock: when it starts after the mix starts, where in its sound,
