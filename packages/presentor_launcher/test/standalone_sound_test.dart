@@ -175,14 +175,18 @@ class _Folder {
         ..apply(sounds.writing)
         ..close();
 
-  GatheredSound gather(Deck deck, {List<String> named = const []}) =>
-      gatherSound(
-        {"talk": deck},
-        folders: {"talk": talk},
-        library: library,
-        out: out,
-        named: {"talk": named},
-      );
+  GatheredSound gather(
+    Deck deck, {
+    List<String> named = const [],
+    bool forBrowsers = false,
+  }) => gatherSound(
+    {"talk": deck},
+    folders: {"talk": talk},
+    library: library,
+    out: out,
+    named: {"talk": named},
+    forBrowsers: forBrowsers,
+  );
 }
 
 void main() {
@@ -245,9 +249,10 @@ void main() {
     Directory(folder.library).deleteSync(recursive: true);
 
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    final studio = bundledStudios({
+    final studios = await bundledStudios({
       "talk": StudioLayer.fromJson(layer.toJson()),
-    }, folder: folder.out)["talk"]!;
+    }, folder: folder.out);
+    final studio = studios["talk"]!;
     debugDefaultTargetPlatformOverride = null;
     expect(
       studio.openSound,
@@ -337,7 +342,7 @@ void main() {
       )
       ..gather(_deck);
 
-    expect(SoundBundle.read(folder.out)!.files, [
+    expect(Directory(folder.out).readSoundBundle()!.files, [
       "talks/talk/${(heard.sound as TalkSound).sound.file}",
     ], reason: "muted, film only, unreached and unused audio should stay out");
     expect(
@@ -378,7 +383,7 @@ void main() {
       reason: "both should be told before the app is built",
     );
     expect(
-      SoundBundle.read(folder.out),
+      Directory(folder.out).readSoundBundle(),
       isNull,
       reason: "a bundle with problems should not look whole",
     );
@@ -398,12 +403,12 @@ void main() {
       reason: "both sounds are in the library",
     );
     expect(
-      SoundBundle.read(folder.out)!.files,
+      Directory(folder.out).readSoundBundle()!.files,
       unorderedEquals(["library/${fire.file}", "library/${cheer.file}"]),
       reason: "the bed and the sound the talk names should be carried",
     );
     expect(
-      SoundBundle.read(folder.out)!.library.sounds.keys,
+      Directory(folder.out).readSoundBundle()!.library.sounds.keys,
       unorderedEquals([fire.hash, cheer.hash]),
       reason: "the player finds a bed by name in the library",
     );
@@ -428,7 +433,7 @@ void main() {
         isEmpty,
         reason: "The private recording should be ready offline",
       );
-      expect(SoundBundle.read(folder.out)!.files, [
+      expect(Directory(folder.out).readSoundBundle()!.files, [
         "library/${voice.file}",
       ], reason: "Speech needs its audio file and no hidden video container");
     },
@@ -443,9 +448,7 @@ void main() {
     );
     final result = folder.gather(const Deck(title: "Talk", slides: [_Chime()]));
     expect(
-      SoundBundle.read(
-        folder.out,
-      )!.files.where((file) => file.contains("/pitched/")),
+      Directory(folder.out).readSoundBundle()!.files.where((file) => file.contains("/pitched/")),
       hasLength(4),
       reason:
           "an effect needs each pitch even when only heard once in the traversal",
@@ -457,7 +460,7 @@ void main() {
       reason: "A cue needs no list beside the script it is in",
     );
     expect(
-      SoundBundle.read(folder.out)!.files,
+      Directory(folder.out).readSoundBundle()!.files,
       containsAll(["library/${first.file}", "library/${second.file}"]),
       reason: "Both cues should sound in the show",
     );
@@ -475,7 +478,7 @@ void main() {
       isEmpty,
       reason: "a named script effect should bundle",
     );
-    final bundle = SoundBundle.read(folder.out)!;
+    final bundle = Directory(folder.out).readSoundBundle()!;
     expect(
       bundle.files,
       contains("library/${cheer.file}"),
@@ -510,10 +513,51 @@ void main() {
     layer.dispose();
   });
 
-  test("an app without sound has no studio", () {
+  test("a web page carries small files a browser plays", () {
+    final folder = _Folder();
+    final music = folder.sound("music", 220, folder: folder.talk);
+    folder.place([
+      StudioClip(
+        id: "music",
+        key: "Talk/one",
+        track: ClipTrack.music,
+        sound: TalkSound(music),
+      ),
+      StudioClip(
+        id: "stretched",
+        key: "Talk/one/move",
+        track: ClipTrack.sound,
+        sound: TalkSound(music),
+        fit: ClipFit.stretch,
+      ),
+    ]);
+    expect(
+      folder.gather(_deck, forBrowsers: true).problems,
+      isEmpty,
+      reason: "every sound is there",
+    );
+    final files = Directory(folder.out).readSoundBundle()!.files;
+    expect(files, hasLength(2), reason: "one as it is and one stretched");
+    for (final file in files) {
+      expect(
+        File(p.join(folder.out, file)).readAsBytesSync().take(3),
+        "ID3".codeUnits,
+        reason: "$file is an MP3",
+      );
+    }
+    expect(
+      files,
+      contains(
+        SoundBundle.forBrowsers(p.posix.join("talks", "talk", music.file)),
+      ),
+      reason: "the page finds it by the path a desktop app plays",
+    );
+  });
+
+  test("an app without sound has no studio", () async {
     final folder = _Folder();
     expect(
-      bundledStudios(const {}, folder: folder.out),
+      await bundledStudios(const {}, folder: folder.out),
       isEmpty,
       reason: "a run from the talks folder carries no bundle",
     );

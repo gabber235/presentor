@@ -145,8 +145,8 @@ async function onDesktop(visit) {
   if (first.equals(next)) visit.problems.push("the next step looks like the first");
 
   const { width, height } = devices.desktop.viewport;
-  await page.keyboard.press("Home");
-  await visit.expect("Home should go to the start", page, hashIs, "");
+  await page.evaluate(() => (location.hash = "#1"));
+  await visit.expect("a link should go to the start", page, hashIs, "");
   await page.mouse.click(width - 40, height / 2);
   await visit.expect("a click on the right edge should go on", page, hashIsNot, "");
   await page.mouse.click(40, height / 2);
@@ -166,7 +166,7 @@ async function onDesktop(visit) {
   await page.keyboard.press("f");
 
   const [presenter] = await Promise.all([
-    page.waitForEvent("popup", { timeout: 8_000 }),
+    visit.context.waitForEvent("page", { timeout: 8_000 }),
     page.keyboard.press("p"),
   ]).catch(() => [null]);
   if (!presenter) {
@@ -181,9 +181,10 @@ async function onDesktop(visit) {
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(1_200);
   await visit.picture(presenter, "6-presenter-after");
-  await page.keyboard.press("p");
-  await page.waitForTimeout(500);
-  if (!presenter.isClosed()) visit.problems.push("P again should close the presenter view");
+  await Promise.all([
+    presenter.waitForEvent("close", { timeout: 8_000 }),
+    page.keyboard.press("p"),
+  ]).catch(() => visit.problems.push("P again should close the presenter view"));
 }
 
 async function onPhone(visit) {

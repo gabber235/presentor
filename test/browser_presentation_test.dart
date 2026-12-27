@@ -4,6 +4,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/platform/browser.dart";
+import "package:presentor/src/presentation/browser_window.dart";
 
 class _Tab implements BrowserTab {
   @override
@@ -18,7 +19,6 @@ class _Tab implements BrowserTab {
   @override
   bool isPresenter = false;
 
-  bool allowsPopups = true;
   int opened = 0;
   bool isClosed = false;
   final _followers = <VoidCallback>[];
@@ -53,10 +53,7 @@ class _Tab implements BrowserTab {
   Future<void> setFullscreen({required bool on}) async => fullscreen.value = on;
 
   @override
-  bool openPresenter({required int width, required int height}) {
-    if (allowsPopups) opened++;
-    return allowsPopups;
-  }
+  void openPresenter({required int width, required int height}) => opened++;
 
   @override
   void close() => isClosed = true;
@@ -319,20 +316,15 @@ void main() {
       findsNothing,
       reason: "The slides stay on their own",
     );
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
-    await tester.pump();
-    tab.allowsPopups = false;
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
-    await tester.pump();
-    await tester.pump();
-    tab.allowsPopups = true;
+    await tester.pump(BrowserSideWindow.patience);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
     await tester.pump();
     expect(
       tab.opened,
       2,
-      reason: "After a browser refused, the next press asks again",
+      reason: "After a browser kept it shut, the next press asks again",
     );
+    await tester.pump(BrowserSideWindow.patience);
   });
 
   testWidgets("the presenter tab shows the presenter view and closes with it", (

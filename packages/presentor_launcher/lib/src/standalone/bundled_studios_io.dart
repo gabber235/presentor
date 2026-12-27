@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/standalone/sound_bundle.dart";
+import "package:presentor_launcher/src/standalone/sound_bundle_io.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_session_io.dart";
 
@@ -17,21 +18,21 @@ import "package:presentor_launcher/src/studio/studio_session_io.dart";
 /// logged and silences only its own clips.
 ///
 /// The bundle is read from [folder], or from the assets of the running app.
-Map<String, TalkStudio> bundledStudios(
+Future<Map<String, TalkStudio>> bundledStudios(
   Map<String, StudioLayer> built, {
   String? folder,
-}) {
+}) async {
   final assets = folder ?? _bundleFolder();
   if (assets == null) return const {};
   final SoundBundle? bundle;
   try {
-    bundle = SoundBundle.read(assets);
+    bundle = Directory(assets).readSoundBundle();
   } on Object catch (error) {
     debugPrint("sound: cannot read the sound of this app: $error");
     return const {};
   }
   if (bundle == null) return const {};
-  for (final file in bundle.missingIn(assets)) {
+  for (final file in Directory(assets).missingOf(bundle)) {
     debugPrint("sound: this app lacks $file");
   }
   final library = ValueNotifier(bundle.library);

@@ -14,7 +14,7 @@ enum BuildPlatform {
   /// A folder with an executable for Windows.
   windows,
 
-  /// A web page, which plays no sound of the studio.
+  /// A folder with a web page.
   web;
 
   /// The one called [name], or `null`.

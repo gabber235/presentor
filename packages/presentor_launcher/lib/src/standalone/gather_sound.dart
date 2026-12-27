@@ -4,6 +4,7 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/standalone/sound_bundle.dart";
+import "package:presentor_launcher/src/standalone/sound_bundle_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
 /// What came of [gatherSound]: the [problems] a build must not ship with,
@@ -13,7 +14,8 @@ typedef GatheredSound = ({List<String> problems, List<String> warnings});
 /// Runs [gatherSound] as `presentor build` asks in the JSON file at
 /// [request]: `folders`, each talk's folder by id; `library`, the folder of
 /// the sound library; `named`, by talk id, the sounds it asks for by name;
-/// and `out`, the folder of the bundle. Writes the problems and warnings to the file `report` names.
+/// `out`, the folder of the bundle; and `browsers`, whether it is for a web
+/// page. Writes the problems and warnings to the file `report` names.
 void gatherSoundFor(Map<String, Deck> talks, String request) {
   final asked =
       jsonDecode(File(request).readAsStringSync()) as Map<String, Object?>;
@@ -27,6 +29,7 @@ void gatherSoundFor(Map<String, Deck> talks, String request) {
         "$id": (names as List).cast<String>(),
     },
     out: asked["out"]! as String,
+    forBrowsers: asked["browsers"] == true,
   );
   File(
     asked["report"]! as String,
@@ -42,7 +45,8 @@ void gatherSoundFor(Map<String, Deck> talks, String request) {
 /// a live input starts: no muted clip, no clip at a
 /// fixed time of the film, which never plays live, no unused take and no
 /// library sound nothing picks. Pitch shifts, stretches and formats the
-/// player does not read are made ready here, as the studio makes them.
+/// player does not read are made ready here, as the studio makes them. With
+/// [forBrowsers] every sound is made an MP3 ([SoundBundle.forBrowsers]).
 ///
 /// A file that is missing, or whose bytes are not the sound's, such as a Git
 /// LFS pointer that was never pulled, is a problem. Nothing is written when
@@ -53,10 +57,12 @@ GatheredSound gatherSound(
   required String library,
   required String out,
   Map<String, List<String>> named = const {},
+  bool forBrowsers = false,
 }) {
   final gathering = _Gathering(
     library: library,
     out: out,
+    forBrowsers: forBrowsers,
     sounds: SoundLibrary.of(
       StudioStore.read(
         p.join(library, SoundLibrary.file),
@@ -76,10 +82,16 @@ GatheredSound gatherSound(
 }
 
 class _Gathering {
-  _Gathering({required this.library, required this.out, required this.sounds});
+  _Gathering({
+    required this.library,
+    required this.out,
+    required this.forBrowsers,
+    required this.sounds,
+  });
 
   final String library;
   final String out;
+  final bool forBrowsers;
   final SoundLibrary sounds;
 
   final problems = <String>{};
@@ -161,8 +173,14 @@ class _Gathering {
   void _take(String id, PlacedClip clip, AudioFolders from, AudioFolders to) {
     final source = from.sourceOf(clip);
     if (!_isSound(id, clip, source)) return;
-    _copy(source, to.sourceOf(clip));
     try {
+      if (forBrowsers) {
+        return _compress(
+          clip.rendered ? from.readyPathOf(clip) : source,
+          SoundBundle.forBrowsers(to.pathOf(clip)),
+        );
+      }
+      _copy(source, to.sourceOf(clip));
       if (clip.rendered) {
         _copy(from.readyPathOf(clip), to.pathOf(clip));
       } else if (!_played.contains(clip.sound.format)) {
@@ -195,16 +213,24 @@ class _Gathering {
     File(source).copySync(target);
   }
 
-  void _decode(String source, String target) {
+  void _compress(String source, String target) {
+    if (p.extension(source) == ".mp3") return _copy(source, target);
+    _convert(source, target, ["-c:a", "libmp3lame", "-q:a", "2"]);
+  }
+
+  void _decode(String source, String target) =>
+      _convert(source, target, ["-c:a", "pcm_s16le"]);
+
+  void _convert(String source, String target, List<String> codec) {
     if (!_files.add(p.relative(target, from: out))) return;
     Directory(p.dirname(target)).createSync(recursive: true);
     final result = Process.runSync("ffmpeg", [
       ...["-nostdin", "-loglevel", "error", "-y"],
       ...["-protocol_whitelist", "file,pipe", "-i", source],
-      ...["-map", "0:a:0", "-ar", "48000", "-c:a", "pcm_s16le", target],
+      ...["-map", "0:a:0", "-ar", "48000", ...codec, target],
     ]);
     if (result.exitCode != 0) {
-      throw FormatException("ffmpeg cannot decode $source: ${result.stderr}");
+      throw FormatException("ffmpeg cannot convert $source: ${result.stderr}");
     }
   }
 
@@ -222,13 +248,18 @@ class _Gathering {
         if (sounds.groupOf(kind) case final group when group.isNotEmpty)
           kind: [for (final sound in group) sound.hash],
     };
-    SoundBundle(
-      talks: _talks,
-      library: SoundLibrary({
-        for (final hash in {..._single, ...groups.values.expand((all) => all)})
-          hash: ?sounds.sounds[hash],
-      }, groups),
-      files: [for (final file in _files) p.posix.joinAll(p.split(file))],
-    ).write(out);
+    Directory(out).writeSoundBundle(
+      SoundBundle(
+        talks: _talks,
+        library: SoundLibrary({
+          for (final hash in {
+            ..._single,
+            ...groups.values.expand((all) => all),
+          })
+            hash: ?sounds.sounds[hash],
+        }, groups),
+        files: [for (final file in _files) p.posix.joinAll(p.split(file))],
+      ),
+    );
   }
 }

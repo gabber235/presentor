@@ -9,6 +9,7 @@ import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/playback.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
+import "package:presentor_launcher/src/studio/scheduled_voice.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
@@ -53,7 +54,11 @@ Future<String> _previewWav(String source, String destination) async {
 
 /// Plays the first voices as a group and schedules later starts against
 /// the same SoLoud clock, keeping distant effects out of the voice pool.
-class SoloudStudioAudio implements TakeAudioOutput, LiveSoundOutput {
+class SoloudStudioAudio
+    implements
+        TakeAudioOutput,
+        LiveSoundOutput,
+        VoiceEngine<AudioSource, SoundHandle> {
   /// Plays the audio files in [folders], the talk's and the library's.
   SoloudStudioAudio(this.folders);
 
@@ -471,9 +476,46 @@ class SoloudStudioAudio implements TakeAudioOutput, LiveSoundOutput {
     required Duration delay,
     bool loop = false,
   }) {
-    final voice = _SoloudVoice(this, clip, part, delay, loop: loop);
-    unawaited(voice._begin());
-    return voice;
+    return ScheduledVoice(this, clip, part: part, delay: delay, loop: loop);
+  }
+
+  @override
+  Duration get clock => _soloud.getEngineTime();
+
+  @override
+  bool get isClosed => _disposed;
+
+  @override
+  Future<AudioSource?> sourceOf(PlacedClip clip) => _sources.of(clip);
+
+  @override
+  SoundHandle schedule(
+    AudioSource source,
+    ClipMix mix, {
+    required LiveSoundPart part,
+    required Duration start,
+    required Duration elapsed,
+  }) {
+    _allowLiveVoices();
+    return _schedule(source, mix, start, elapsed, busId: _busId(part));
+  }
+
+  @override
+  bool isAlive(SoundHandle handle) =>
+      _soloud.isInitialized && _soloud.getIsValidVoiceHandle(handle);
+
+  @override
+  void end(SoundHandle handle, {required Duration fade}) {
+    _fading.remove(handle)?.cancel();
+    if (fade <= Duration.zero) return unawaited(_soloud.stop(handle));
+    _soloud
+      ..fadeVolume(handle, 0, fade)
+      ..scheduleStop(handle, fade);
+  }
+
+  void _allowLiveVoices() {
+    if (_soloud.getMaxActiveVoiceCount() >= _liveVoices) return;
+    _soloud.setMaxActiveVoiceCount(_liveVoices);
   }
 
   final _since = Stopwatch()..start();
@@ -504,9 +546,7 @@ class SoloudStudioAudio implements TakeAudioOutput, LiveSoundOutput {
     if (source == null) {
       throw StateError("${mix.placed.sound.name} is not loaded");
     }
-    if (_soloud.getMaxActiveVoiceCount() < _liveVoices) {
-      _soloud.setMaxActiveVoiceCount(_liveVoices);
-    }
+    _allowLiveVoices();
     final volume = mix.volume * mix.startsAt;
     final handle = _soloud.playScheduled(
       source,
@@ -624,170 +664,6 @@ class SoloudStudioAudio implements TakeAudioOutput, LiveSoundOutput {
       for (final source in _sources.loaded) _soloud.disposeSource(source),
     ]);
     _sources.clear();
-  }
-}
-
-/// A clip [SoloudStudioAudio] plays while a talk is presented: one voice of
-/// the engine, and for a loop one per round, each scheduled on the sample the
-/// one before it stops on.
-class _SoloudVoice implements LiveVoice {
-  _SoloudVoice(
-    this._audio,
-    this._clip,
-    this._part,
-    this._delay, {
-    required bool loop,
-  }) : _loops = loop;
-
-  final SoloudStudioAudio _audio;
-  final PlacedClip _clip;
-  final LiveSoundPart _part;
-  final Duration _delay;
-  final bool _loops;
-
-  /// How long it has been asked for, without the time it was paused.
-  final _since = Stopwatch()..start();
-  final _rounds = <({SoundHandle handle, Duration start})>[];
-  Timer? _next;
-  AudioSource? _source;
-  Duration? _start;
-  bool _startedAtPause = false;
-  bool _stopped = false;
-  bool _failed = false;
-
-  SoLoud get _soloud => _audio._soloud;
-
-  Duration get _length => _clip.end - _clip.start;
-
-  /// How long before a round ends the next one is scheduled.
-  static final _ahead = 1500.ms;
-
-  Future<void> _begin() async {
-    try {
-      final source = await _audio._sources.of(_clip);
-      if (source == null) {
-        _failed = true;
-        return;
-      }
-      _source = source;
-      if (_since.isRunning) _play(source);
-    } on Object catch (error) {
-      _fail(error);
-    }
-  }
-
-  void _fail(Object error) {
-    _failed = true;
-    debugPrint("sound: cannot play ${_clip.sound.name}: $error");
-  }
-
-  /// Schedules [source] from where [_since] says it is.
-  void _play(AudioSource source) {
-    if (_stopped || _audio._disposed) return;
-    if (_soloud.getMaxActiveVoiceCount() < SoloudStudioAudio._liveVoices) {
-      _soloud.setMaxActiveVoiceCount(SoloudStudioAudio._liveVoices);
-    }
-    final into = _since.elapsed - _delay;
-    final start = _start = _soloud.getEngineTime() - into;
-    final round = _loops && into > Duration.zero && _length > Duration.zero
-        ? into.inMicroseconds ~/ _length.inMicroseconds
-        : 0;
-    _round(source, start + _length * round, round);
-  }
-
-  void _round(AudioSource source, Duration start, int round) {
-    if (_stopped || _audio._disposed) return;
-    final again = _loops
-        ? _clip.withClip(
-            _clip.clip.copyWith(
-              fadeIn: round == 0 ? null : Duration.zero,
-              fadeOut: Duration.zero,
-            ),
-          )
-        : _clip;
-    final mix = [again].mixFrom(again.start).firstOrNull;
-    if (mix == null) return;
-    final elapsed = _soloud.getEngineTime() - start;
-    if (elapsed < mix.plays) {
-      _rounds
-        ..removeWhere((round) => !_soloud.getIsValidVoiceHandle(round.handle))
-        ..add((
-          handle: _audio._schedule(
-            source,
-            mix,
-            start,
-            elapsed,
-            busId: _audio._busId(_part),
-          ),
-          start: start,
-        ));
-    }
-    if (!_loops) return;
-    final over = start + mix.plays;
-    final wait = over - _soloud.getEngineTime() - _ahead;
-    _next = Timer(
-      wait.isNegative ? Duration.zero : wait,
-      () => _round(source, over, round + 1),
-    );
-  }
-
-  @override
-  bool get started => _since.isRunning
-      ? _start != null && _soloud.getEngineTime() >= _start!
-      : _startedAtPause;
-
-  @override
-  bool get ended =>
-      _stopped || _failed || !_loops && _since.elapsed > _delay + _length;
-
-  /// Lets go of the voices of the engine: its scheduled starts, stops and
-  /// fades run on while a voice is paused there, so a resume schedules new
-  /// ones.
-  @override
-  void pause({Duration fade = Duration.zero}) {
-    if (_stopped || !_since.isRunning) return;
-    _startedAtPause = started;
-    _since.stop();
-    _release(fade);
-  }
-
-  @override
-  void resume() {
-    if (_stopped || _since.isRunning) return;
-    _release(Duration.zero);
-    _rounds.clear();
-    _since.start();
-    final source = _source;
-    if (source == null || ended) return;
-    try {
-      _play(source);
-    } on Object catch (error) {
-      _fail(error);
-    }
-  }
-
-  @override
-  void stop({Duration fade = Duration.zero}) {
-    if (_stopped) return;
-    _stopped = true;
-    _release(fade);
-  }
-
-  void _release(Duration fade) {
-    _next?.cancel();
-    if (!_soloud.isInitialized) return;
-    final now = _soloud.getEngineTime();
-    for (final (:handle, :start) in _rounds) {
-      _audio._fading.remove(handle)?.cancel();
-      if (!_soloud.getIsValidVoiceHandle(handle)) continue;
-      if (fade <= Duration.zero || now < start) {
-        unawaited(_soloud.stop(handle));
-        continue;
-      }
-      _soloud
-        ..fadeVolume(handle, 0, fade)
-        ..scheduleStop(handle, fade);
-    }
   }
 }
 

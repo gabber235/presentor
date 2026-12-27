@@ -1,7 +1,6 @@
-/// The studio sound a built app carries where it can play it, and none on
-/// the web.
+/// The studio sound a built app or a built web page carries.
 library;
 
 export "bundled_studios_io.dart"
-    if (dart.library.js_interop) "bundled_studios_none.dart"
+    if (dart.library.js_interop) "bundled_studios_web.dart"
     show bundledStudios;

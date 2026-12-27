@@ -119,6 +119,16 @@ class Interaction extends HookWidget {
     final tool = useState<PresenterTool?>(null);
     final showHud = useState(false);
     final showPresenter = useState(browserTab?.isPresenter ?? false);
+    useEffect(() {
+      final tab = browserTab;
+      if (tab == null || !tab.isPresenter) return null;
+      void changed() {
+        if (!showPresenter.value) tab.close();
+      }
+
+      showPresenter.addListener(changed);
+      return () => showPresenter.removeListener(changed);
+    }, [showPresenter]);
     final isLinked = useState(false);
     final isUnmoved = useState(browserTab != null);
     useEffect(() {

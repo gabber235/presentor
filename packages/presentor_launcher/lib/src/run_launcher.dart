@@ -36,16 +36,20 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// file itself and follows it live ([followStudios]), so a change by an
 /// agent or a git checkout plays within a frame. A built app or a web page
 /// has no file to read: it plays the layer `presentor build` carries in the
-/// `PRESENTOR_STUDIO` define ([studioFromDefine]), and on a desktop the sound
-/// it carries in its assets, off until the presenter turns it on, as in the
-/// launcher.
+/// `PRESENTOR_STUDIO` define ([studioFromDefine]), and the sound it carries
+/// in its assets: on a desktop off until the presenter turns it on, as in the
+/// launcher, and on a web page from the first touch or key on, since a
+/// browser keeps a page silent until then.
 ///
 /// On a desktop with a talk's folder known, S opens the talk's studio,
 /// which writes its studio file ([TalkStudio.openSession]); a built app and a
 /// web page have no studio and never write.
 ///
 /// Throws an [ArgumentError] when `TALK` names no talk of [talks].
-void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
+Future<void> runLauncher(
+  Map<String, Deck> talks, {
+  String title = "Presentor",
+}) async {
   final built = studioFromDefine(_studio);
   final launcher = launcherOf(
     talks,
@@ -53,7 +57,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
     folders: kIsWeb ? const {} : talkFoldersFromDefine(_talkFolders),
     talksRoot: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
     built: built,
-    bundled: bundledStudios(built),
+    bundled: await bundledStudios(built),
     title: title,
   );
   runPresentor(launcher.app, title: launcher.title);

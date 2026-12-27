@@ -32,7 +32,8 @@ abstract final class ChromeColors {
 }
 
 /// Text styles of the chrome, all in IBM Plex Sans with figures of equal
-/// width so changing numbers do not shift.
+/// width so changing numbers do not shift. Signs of the keyboard it lacks come
+/// from JetBrains Mono.
 extension ChromeText on double {
   /// Text of this size in logical pixels.
   TextStyle chrome({
@@ -41,6 +42,7 @@ extension ChromeText on double {
     double height = 1.25,
   }) => TextStyle(
     fontFamily: ibmPlexSansFamily,
+    fontFamilyFallback: const [jetBrainsMonoFamily],
     fontSize: this,
     height: height,
     color: color,

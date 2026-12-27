@@ -51,8 +51,9 @@ abstract interface class BrowserTab {
   bool get canOpenPresenter;
 
   /// Opens this page again to show the presenter view, in a window that can
-  /// go to another screen. Returns whether the browser allowed it.
-  bool openPresenter({required int width, required int height});
+  /// go to another screen. The page there says hello on the line between the
+  /// tabs, unless the browser kept the window shut.
+  void openPresenter({required int width, required int height});
 
   /// Closes this tab, which only works for one that a page opened.
   void close();

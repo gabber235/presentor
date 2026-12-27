@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/platform/browser.dart";
@@ -49,13 +51,19 @@ class BrowserPresenting extends Presenting {
 /// the same page.
 ///
 /// The tab of the slides keeps showing them and opens that tab. There the
-/// same page shows the side window alone, and closes with it.
+/// same page shows the side window alone. When it is not there after
+/// [patience], the browser kept it shut.
 class BrowserSideWindow extends State<SideWindow> {
   /// The state for a page in [tab].
   BrowserSideWindow(this.tab);
 
   /// The tab this page is in.
   final BrowserTab tab;
+
+  /// How long the page of the side window may take to open.
+  static final patience = 20.seconds;
+
+  Timer? _waiting;
 
   @override
   void initState() {
@@ -67,20 +75,21 @@ class BrowserSideWindow extends State<SideWindow> {
   void didUpdateWidget(SideWindow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.window == null && widget.window != null) _opened();
-    if (oldWidget.window != null && widget.window == null) _closed();
+    if (widget.window == null || widget.isOpenElsewhere) _waiting?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _waiting?.cancel();
+    super.dispose();
   }
 
   void _opened() {
     if (tab.isPresenter || widget.isOpenElsewhere) return;
     final Size(:width, :height) = widget.size;
-    if (tab.openPresenter(width: width.round(), height: height.round())) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onCloseRequested();
-    });
-  }
-
-  void _closed() {
-    if (tab.isPresenter) tab.close();
+    tab.openPresenter(width: width.round(), height: height.round());
+    _waiting?.cancel();
+    _waiting = Timer(patience, () => widget.onCloseRequested());
   }
 
   @override

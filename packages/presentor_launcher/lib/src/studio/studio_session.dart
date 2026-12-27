@@ -31,7 +31,7 @@ class TalkStudio {
   final ValueListenable<SoundLibrary>? library;
 
   /// Opens what plays the talk's sound while it is presented, or null where
-  /// there is no audio to play, such as in an exported app or on the web.
+  /// there is no audio to play, such as on a phone.
   final LiveSoundOutput Function()? openSound;
 }
 

@@ -119,9 +119,12 @@ class LiveSoundChoice {
 /// What of one talk's sound plays while it is presented, as the presenter
 /// chose it, remembered between runs by [memory].
 class LiveSoundSetting extends ValueNotifier<LiveSoundChoice> {
-  /// Starts with what [memory] remembers, or without sound.
-  LiveSoundSetting({this.memory = LiveSoundMemory.none})
-    : super(memory.read() ?? const LiveSoundChoice());
+  /// Starts with what [memory] remembers, or as [fresh] says, which is
+  /// without sound.
+  LiveSoundSetting({
+    this.memory = LiveSoundMemory.none,
+    LiveSoundChoice fresh = const LiveSoundChoice(),
+  }) : super(memory.read() ?? fresh);
 
   /// Where the choice is kept between runs.
   final LiveSoundMemory memory;

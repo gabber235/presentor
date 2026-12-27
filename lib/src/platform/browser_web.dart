@@ -80,7 +80,9 @@ class _WebTab implements BrowserTab {
   }
 
   @override
-  bool get isTouchOnly => !window.matchMedia("(any-pointer: fine)").matches;
+  bool get isTouchOnly =>
+      window.matchMedia("(any-pointer: coarse)").matches &&
+      !window.matchMedia("(any-pointer: fine)").matches;
 
   @override
   late final String linkId = _givenLink ?? _keptLink();
@@ -113,17 +115,16 @@ class _WebTab implements BrowserTab {
       _broadcastChannel.isDefinedAndNotNull && !isTouchOnly;
 
   @override
-  bool openPresenter({required int width, required int height}) {
+  void openPresenter({required int width, required int height}) {
     final at = Uri.parse(window.location.href);
     final page = at.replace(
       queryParameters: {...at.queryParameters, _presenter: linkId},
     );
-    final opened = window.open(
+    window.open(
       "$page",
-      "presentor_$linkId",
-      "popup,width=$width,height=$height",
+      "_blank",
+      "noopener,popup,width=$width,height=$height",
     );
-    return opened != null;
   }
 
   @override

@@ -51,18 +51,11 @@ class StandaloneApp {
   /// package looks for it.
   static const soundFolder = "presentor_sound";
 
-  /// The platforms whose built app plays the studio's sound.
-  static const soundPlatforms = {
-    BuildPlatform.macos,
-    BuildPlatform.linux,
-    BuildPlatform.windows,
-  };
-
   /// The folder of the app.
   String get path => p.join(folder.root, "build", "standalone", name);
 
   /// Brings the app up to date with the launcher and its talks, with their
-  /// sound when it is built for a [platform] that plays it.
+  /// sound in a form that plays on [platform].
   ///
   /// Throws a [CommandException] when it cannot be built.
   Future<void> prepare(BuildPlatform platform) async {
@@ -71,11 +64,7 @@ class StandaloneApp {
     if (Directory(sound).existsSync()) {
       Directory(sound).deleteSync(recursive: true);
     }
-    if (soundPlatforms.contains(platform)) {
-      await _gatherSound(sound);
-    } else if (_mayHaveSound) {
-      stderr.writeln("The studio's sound does not play on ${platform.name}.");
-    }
+    await _gatherSound(sound, platform);
     File(p.join(path, talksFile)).writeAsStringSync(talksSource(talks));
     File(p.join(path, "pubspec.yaml")).writeAsStringSync(
       const JsonEncoder.withIndent("  ").convert(_pubspec(sound)),
@@ -93,7 +82,7 @@ class StandaloneApp {
 
   /// Plays the talks through headless in the launcher, which knows their
   /// decks, to gather what they play into [sound].
-  Future<void> _gatherSound(String sound) async {
+  Future<void> _gatherSound(String sound, BuildPlatform platform) async {
     if (!_mayHaveSound) return;
     final work = Directory(p.join(launcher.path, "build", "standalone_sound"))
       ..createSync(recursive: true);
@@ -105,6 +94,7 @@ class StandaloneApp {
           "library": folder.libraryFolder,
           "named": {for (final talk in talks) talk.id: talk.listedSounds},
           "out": sound,
+          "browsers": platform == BuildPlatform.web,
           "report": report.path,
         }),
       );

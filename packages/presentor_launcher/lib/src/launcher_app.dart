@@ -1,8 +1,10 @@
 import "dart:async";
 import "dart:ui" show AppExitResponse;
 
+import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/browser.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
@@ -23,6 +25,9 @@ import "package:presentor_launcher/src/studio/take_store.dart";
 /// S opens the studio of a talk whose studio opens a session ([studios]),
 /// at the stage the presentation shows, and closes it again, presenting
 /// from the stage at the studio's playhead.
+///
+/// In a browser each talk has a name in the address ([SlideLinks]), so a link
+/// opens the talk and slide it was copied from.
 class LauncherApp extends StatefulWidget {
   /// Creates the launcher for [talks].
   const LauncherApp({
@@ -59,11 +64,36 @@ class LauncherApp extends StatefulWidget {
 class _LauncherAppState extends State<LauncherApp> {
   DeckSelection? _started;
   late final _themeMode = ThemeModeSetting(memory: widget.themeMemory);
+  final _tab = browserTab;
+  VoidCallback? _stopLinks;
+
+  @override
+  void initState() {
+    super.initState();
+    _started = _linked;
+    _stopLinks = _tab?.onFragment(() {
+      final linked = _linked;
+      if (linked == null || linked.deck == _started?.deck) return;
+      setState(() => _started = linked);
+    });
+  }
 
   @override
   void dispose() {
+    _stopLinks?.call();
     _themeMode.dispose();
     super.dispose();
+  }
+
+  /// The talk the address of the page asks for, whose slides read the rest.
+  DeckSelection? get _linked {
+    final tab = _tab;
+    final name = tab == null ? null : SlideLinks.talkIn(tab);
+    if (name == null) return null;
+    final deck = widget.talks
+        .where((deck) => SlideLinks.nameOf(deck.title) == name)
+        .firstOrNull;
+    return deck == null ? null : DeckSelection(deck);
   }
 
   @override
@@ -83,15 +113,19 @@ class _LauncherAppState extends State<LauncherApp> {
                 DismissIntent: CallbackAction<DismissIntent>(
                   onInvoke: (intent) {
                     setState(() => _started = null);
+                    _tab?.replaceFragment("");
                     return null;
                   },
                 ),
               },
-              child: TalkView(
-                key: ObjectKey(started),
-                deck: started.deck,
-                studio: widget.studios[started.deck],
-                start: started.position,
+              child: SlideLinkScope(
+                talk: SlideLinks.nameOf(started.deck.title),
+                child: TalkView(
+                  key: ObjectKey(started),
+                  deck: started.deck,
+                  studio: widget.studios[started.deck],
+                  start: started.position,
+                ),
               ),
             ),
     );
@@ -175,6 +209,7 @@ class _TalkViewState extends State<TalkView> {
   late final AppLifecycleListener _exit;
   late final _soundSetting = LiveSoundSetting(
     memory: LiveSoundMemory.userFile(widget.deck.title),
+    fresh: const LiveSoundChoice(on: kIsWeb),
   );
   LiveSoundPlayer? _sound;
   TakeRecorder? _take;

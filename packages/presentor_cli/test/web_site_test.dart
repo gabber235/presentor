@@ -236,7 +236,7 @@ void main() {
       ]) {
         expect(
           () => WebBuild.parse(arguments),
-          throwsFormatException,
+          throwsA(isA<CommandException>()),
           reason: "$arguments has no address of the web",
         );
       }
