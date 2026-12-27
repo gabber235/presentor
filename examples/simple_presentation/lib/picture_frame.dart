@@ -21,7 +21,7 @@ class PictureFrameDemo extends Slide {
     yield ref.stage("start", (ref) sync* {});
 
     yield ref.stage("second_frame", (ref) sync* {
-      yield parallel([
+      yield [
         pictureFrameProperties(1, 1800.ms),
         pictureFrameProperties.interactiveViewers[1]
             .transform(
@@ -30,7 +30,7 @@ class PictureFrameDemo extends Slide {
               curve: Curves.easeOutCubic,
             )
             .delayed(1600.ms),
-      ]);
+      ].all();
     });
 
     yield ref.stage("rounded", (ref) sync* {

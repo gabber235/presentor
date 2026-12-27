@@ -48,29 +48,29 @@ class AnimatedStack extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("start", (ref) sync* {});
     yield ref.stage("scatter", (ref) sync* {
-      yield stagger([
+      yield [
         _boxes[0].to(const Place.at(Offset(100, 500)), 500.ms),
         _boxes[1].to(const Place.at(Offset(500, 100)), 500.ms, arc: true),
         _boxes[2].to(const Place.align(Alignment(0.5, 0.5)), 500.ms),
-      ]);
+      ].stagger();
 
-      yield stagger([
+      yield [
         _boxes[0].to(const Place.align(Alignment.topLeft), 1600.ms),
         _boxes[1].to(const Place.align(Alignment.topRight), 1600.ms),
         _boxes[2].to(const Place.align(Alignment(0.5, 1.0)), 1600.ms),
-      ]);
+      ].stagger();
 
-      yield stagger([
+      yield [
         _boxes[0].to(const Place.at(Offset(300, 200)), 1700.ms, arc: true),
         _boxes[1].to(const Place.at(Offset(200, 300)), 1700.ms),
         _boxes[2].to(const Place.at(Offset(400, 400)), 1700.ms, arc: true),
-      ]);
+      ].stagger();
 
-      yield stagger([
+      yield [
         _boxes[0].to(const Place.align(Alignment(0.2, 0.8)), 900.ms),
         _boxes[1].to(const Place.align(Alignment(0.8, 0.2)), 900.ms, arc: true),
         _boxes[2].to(const Place.align(Alignment(0.1, 0.1)), 900.ms),
-      ]);
+      ].stagger();
     });
   }
 }

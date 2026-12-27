@@ -20,12 +20,14 @@ class Loop extends Slide {
     yield ref.stage("wobble", (ref) sync* {
       yield ref.loop(
         "wobble",
-        () => transform
-            .scale(0.8, 200.ms)
-            .scaleTo(1.2)
-            .scaleTo(0.95)
-            .scaleTo(1)
-            .rotateTo(pi),
+        (_) => [
+          transform
+              .scale(0.8, 200.ms)
+              .scaleTo(1.2)
+              .scaleTo(0.95)
+              .scaleTo(1)
+              .rotateTo(pi),
+        ],
         times: 3,
       );
     });
@@ -33,11 +35,13 @@ class Loop extends Slide {
       yield transform.translate(1.seconds, x: -200, y: 200);
       looper = ref.loop(
         "circle",
-        () => transform
-            .translate(1.seconds, x: -200, y: -200)
-            .translateTo(x: 200, y: -200)
-            .translateTo(x: 200, y: 200)
-            .translateTo(x: -200, y: 200),
+        (_) => [
+          transform
+              .translate(1.seconds, x: -200, y: -200)
+              .translateTo(x: 200, y: -200)
+              .translateTo(x: 200, y: 200)
+              .translateTo(x: -200, y: 200),
+        ],
       );
       yield fork(looper);
     });

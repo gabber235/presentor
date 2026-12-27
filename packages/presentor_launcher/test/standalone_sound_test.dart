@@ -45,10 +45,10 @@ class _Chime extends _Talk {
       yield cue(const SoundTrack("first"));
     });
     yield ref.stage("second", (ref) sync* {
-      yield sequence([
+      yield [
         wait(120.ms),
         cue(const SoundTrack("second", pitchSpread: 24)),
-      ]);
+      ].sequence();
     });
   }
 }

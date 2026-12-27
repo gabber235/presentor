@@ -215,7 +215,7 @@ class RunningHeading extends BoxActor {
   /// input.
   ///
   /// ```dart
-  /// yield* runningHeading.introduce(ref, [stagger(cards, stagger: 150.ms)]);
+  /// yield* runningHeading.introduce(ref, [cards.stagger(150.ms)]);
   /// ```
   Iterable<Script> introduce(
     AnimationRef ref,

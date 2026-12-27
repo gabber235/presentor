@@ -1,6 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:matrix4_transform/matrix4_transform.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 class _MockSlide extends Slide {

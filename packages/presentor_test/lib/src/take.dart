@@ -77,7 +77,7 @@ class Take {
   );
 
   /// Shows [stage] [time] after next was pressed for it, rounded to the
-  /// frame grid ([Animator.onFrame]): the nearest moment a sixtieth of a
+  /// frame grid ([FrameTime.onFrame]): the nearest moment a sixtieth of a
   /// second apart, which [time] then reports.
   ///
   /// A stage past the end of the slide shows its last stage. A time past the
@@ -90,7 +90,7 @@ class Take {
     // shows. Off the grid every seek plays the slide again from its first
     // stage, so a take that looks at a stage every few hundred milliseconds
     // would cost seconds per look instead of milliseconds.
-    _time = Animator.onFrame(time);
+    _time = time.onFrame;
     await _repeatable(_show);
     _knobsRead.addAll(knobSettings.map((knob) => knob.name));
   }

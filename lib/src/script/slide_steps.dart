@@ -118,36 +118,28 @@ final class ScopedScript extends Script {
   Script _scaled(_Scale scale) => this;
 }
 
-/// Plays the scripts with a gap between successive starts.
-Script stagger(
-  Iterable<Script> scripts, {
-  Duration stagger = const Duration(milliseconds: 100),
-}) => scripts.stagger(stagger: stagger);
-
-Script _sequenceOf(Iterable<Script> scripts) => sequence(scripts);
-
-/// Composition of a group of scripts.
+/// Plays the scripts of a group together, in a row or one behind the other.
 extension ScriptGroup on Iterable<Script> {
-  /// Plays every branch at the same time.
-  Script all() => parallel(this);
+  /// Plays them beside each other and finishes when all of them have.
+  Script all() => ParallelScript([...this]);
 
-  /// Plays each script after the previous script ends.
-  Script sequence() => _sequenceOf(this);
+  /// Plays them one after the other, each once the one before it finished.
+  Script sequence() => SequenceScript([...this]);
 
-  /// Starts each script [stagger] after the last start.
-  Script stagger({Duration stagger = const Duration(milliseconds: 100)}) =>
-      parallel([
-        for (final (index, script) in indexed) script.delayed(stagger * index),
-      ]);
+  /// Plays them beside each other, each starting [apart] after the one
+  /// before it.
+  ///
+  /// ```dart
+  /// yield [title.fadeIn(), subtitle.fadeIn()].stagger(80.ms);
+  /// ```
+  Script stagger([Duration apart = const Duration(milliseconds: 100)]) => [
+    for (final (index, script) in indexed) script.delayed(apart * index),
+  ].all();
 }
 
-/// A script with a lead in or a repeated scope.
+/// A script with a lead in.
 extension ScriptTiming on Script {
   /// Waits [delay] before playing this script.
   Script delayed(Duration delay) =>
-      delay == Duration.zero ? this : sequence([wait(delay), this]);
-
-  /// Repeats with a separate Studio scope per round.
-  Script repeat(String name, {int? times}) =>
-      contextual((ref) => ref.loop(name, () => this, times: times));
+      delay == Duration.zero ? this : [wait(delay), this].sequence();
 }

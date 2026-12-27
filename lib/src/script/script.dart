@@ -1,6 +1,5 @@
 import "package:flutter/animation.dart";
 import "package:presentor/src/animation/animator.dart";
-import "package:presentor/src/animation/stage.dart";
 import "package:presentor/src/core/signal.dart";
 import "package:presentor/src/script/tween.dart";
 
@@ -14,12 +13,6 @@ typedef ScriptCondition = bool Function(SignalReader read);
 
 /// The script that does nothing and takes no time.
 const Script nothing = EmptyScript();
-
-/// Plays [steps] one after the other, each once the one before it finished.
-Script sequence(Iterable<Script> steps) => SequenceScript(steps);
-
-/// Plays [branches] beside each other and finishes when all of them have.
-Script parallel(Iterable<Script> branches) => ParallelScript(branches);
 
 /// Waits for [duration].
 Script wait(Duration duration) => WaitScript(duration);
@@ -166,7 +159,7 @@ final class EmptyScript extends Script {
   Script _scaled(_Scale scale) => this;
 }
 
-/// Plays its [steps] in order; see [sequence].
+/// Plays its [steps] in order; see [ScriptGroup.sequence].
 final class SequenceScript extends Script {
   /// Creates a script that plays [steps] in order.
   SequenceScript(Iterable<Script> steps) : steps = List.unmodifiable(steps);
@@ -191,7 +184,7 @@ final class SequenceScript extends Script {
   }
 }
 
-/// Plays its [branches] together; see [parallel].
+/// Plays its [branches] together; see [ScriptGroup.all].
 final class ParallelScript extends Script {
   /// Creates a script that plays [branches] together.
   ParallelScript(Iterable<Script> branches)
@@ -286,42 +279,11 @@ final class CueScript extends Script {
   Script _scaled(_Scale scale) => this;
 }
 
-/// Moves [signal] to [end] over [duration]. See [SignalScripts.tween].
+/// A move of [signal] to [end] over [duration].
+///
+/// Calling a signal makes one between fixed values, such as
+/// `height(1, 400.ms)` ([Signal.call]).
 final class TweenScript<T> extends Script with TweenChain<T> {
-  /// Creates a move of [signal] to [end].
-  TweenScript(
-    Signal<T> signal,
-    T end,
-    Duration duration, {
-    T? begin,
-    Curve curve = Curves.easeInOutCubic,
-    TweenBuilder<T>? builder,
-  }) : this.derived(
-         signal: signal,
-         end: (_) => end,
-         duration: duration,
-         begin: begin == null ? null : (_) => begin,
-         curve: curve,
-         builder: builder,
-       );
-
-  /// Creates a move between fixed values with named arguments.
-  TweenScript.constant({
-    required Signal<T> signal,
-    required T end,
-    required Duration duration,
-    T? begin,
-    Curve curve = Curves.easeInOutCubic,
-    TweenBuilder<T>? builder,
-  }) : this(
-         signal,
-         end,
-         duration,
-         begin: begin,
-         curve: curve,
-         builder: builder,
-       );
-
   /// Creates a move whose ends follow the signals they read. Once the move
   /// finishes, the signal continues to follow [end] until another write.
   TweenScript.derived({
@@ -650,22 +612,4 @@ abstract interface class ScriptTransaction {
   /// Stages what [change] makes of the value staged for [signal] before, or
   /// of the value it holds itself, without the bindings on it.
   void update<T>(Signal<T> signal, T Function(T value) change);
-}
-
-/// The scripts a signal makes.
-extension SignalScripts<T> on Signal<T> {
-  /// A script that moves this signal to [to] over [duration].
-  ///
-  /// It starts at [from], or without it wherever the signal is when the move
-  /// starts. A signal has one mover at a time: a later tween or decision that
-  /// writes the signal takes it over, and this move then runs out its time
-  /// without writing. Without a [builder] the tween is picked from the type
-  /// with [defaultTween].
-  TweenScript<T> tween(
-    T to,
-    Duration duration, {
-    T? from,
-    Curve curve = Curves.easeInOutCubic,
-    TweenBuilder<T>? builder,
-  }) => call(to, duration, from: from, curve: curve, builder: builder);
 }

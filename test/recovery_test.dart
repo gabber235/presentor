@@ -169,7 +169,7 @@ void main() {
     );
 
     show.player
-      ..play(sequence([wait(1.seconds), _award(5)]))
+      ..play([wait(1.seconds), _award(5)].sequence())
       ..seek(4.seconds);
     expect(show.score, 7, reason: "the seek should decide past the record");
     expect(
@@ -203,7 +203,7 @@ void main() {
     _Show(folder.path).player.play(
       act((tx) {
         tx.set(_glow, 1.0);
-        return _glow.tween(0, 1.seconds);
+        return _glow(0, 1.seconds);
       }),
     );
     expect(file.existsSync(), isFalse, reason: "no saved signal was written");
@@ -214,7 +214,7 @@ void main() {
     final report = FlutterError.onError;
     FlutterError.onError = (details) => reported.add(details.exception);
     try {
-      _Show(folder.path).player.play(_score.tween(5, 1.seconds));
+      _Show(folder.path).player.play(_score(5, 1.seconds));
     } finally {
       FlutterError.onError = report;
     }

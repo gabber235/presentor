@@ -44,7 +44,7 @@ void main() {
     final leave = step.beats.singleWhere((beat) => beat.key == "Launch/leave");
     expect(
       leave.start,
-      Animator.onFrame(3.seconds) + 250.ms,
+      3.seconds.onFrame + 250.ms,
       reason:
           "The exit starts at the 3 second hold of stage a, and its beat a "
           "quarter second later, on the clock of stage a",
@@ -79,7 +79,7 @@ void main() {
     );
     expect(
       exit.duration,
-      Animator.onFrame(750.ms),
+      750.ms.onFrame,
       reason: "The exit plays its wait and its beat",
     );
     expect(
@@ -93,7 +93,7 @@ void main() {
       reason: "Exit beats are timed on the clock of the last stage",
     );
     expect(exit.notes, [
-      ScriptNote("Goodbye.", at: step.length + Animator.onFrame(250.ms)),
+      ScriptNote("Goodbye.", at: step.length + 250.ms.onFrame),
     ], reason: "An exit note is said on the frame the exit reaches it");
     expect(
       step.notes.last,

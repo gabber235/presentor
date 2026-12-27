@@ -160,7 +160,7 @@ class LiveSoundPlayer implements LiveSound {
   Timer? _landing;
   final _turns = <Timer>[];
   final _voices = <_PlayingClip>[];
-  VoidCallback? _stopScripts;
+  VoidCallback? _stopListening;
   bool _hasScriptEffects = false;
   PlacedClip? _studioMusic;
   ({PlacedClip piece, LiveVoice voice})? _music;
@@ -188,44 +188,51 @@ class LiveSoundPlayer implements LiveSound {
   VoidCallback follow(Presentor presentor) {
     _leave();
     _presentor = presentor;
-    final stopWithdrawals = presentor.onWithdraw((keys) {
-      _voices.removeWhere((playing) {
-        if (playing.owner != null ||
-            playing.voice.started ||
-            !keys.contains(playing.key)) {
-          return false;
-        }
-        playing.voice.stop();
-        return true;
-      });
-    });
-    _stopScripts = presentor.addScriptListener(_script, includeReview: true);
+    _stopListening = presentor.listen(_hear);
     _at = presentor.parked.value ?? presentor.position.value;
     void moved() => _moved(presentor.position.value);
     presentor
-      ..addCueListener(_cued, includeReview: true)
-      ..hurries.addListener(_hurry)
       ..parked.addListener(_parkedChanged)
       ..position.addListener(moved);
     if (presentor.parked.value case final live?) _park(presentor, live);
     _begin();
     return () {
-      stopWithdrawals();
       presentor
-        ..removeCueListener(_cued)
-        ..hurries.removeListener(_hurry)
         ..parked.removeListener(_parkedChanged)
         ..position.removeListener(moved);
       if (_presentor == presentor) _leave();
     };
   }
 
+  void _hear(PresentationEvent event) {
+    switch (event) {
+      case PresentationCue(:final cue):
+        _cued(cue);
+      case PresentationWithdrawal(:final keys):
+        _withdraw(keys);
+      case PresentationHurry():
+        _hurry();
+      case PresentationScriptEvent(:final player, :final event):
+        _script(player, event);
+    }
+  }
+
+  void _withdraw(Set<String> keys) => _voices.removeWhere((playing) {
+    if (playing.owner != null ||
+        playing.voice.started ||
+        !keys.contains(playing.key)) {
+      return false;
+    }
+    playing.voice.stop();
+    return true;
+  });
+
   final _nextEffect = <String, int>{};
 
   void _leave() {
     _nextEffect.clear();
-    _stopScripts?.call();
-    _stopScripts = null;
+    _stopListening?.call();
+    _stopListening = null;
     _hasScriptEffects = false;
     _ahead?.cancel();
     _landing?.cancel();

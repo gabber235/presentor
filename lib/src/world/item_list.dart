@@ -261,13 +261,13 @@ class _ListShow extends ArrivingScript {
       "Every item in the spotlight $spotlight must be shown, of $visible",
     );
     final change = _change(ref);
-    return parallel([
+    return [
       // The list and its items come on stage at their presence, so the
       // room of an item can open before it arrives.
       list.fadeIn(duration: Duration.zero),
       change.rooms,
       if (spotlight != null) ..._spotlightShown(spotlight, change.adding),
-    ]);
+    ].all();
   }
 
   /// The items shown before that stay: those in [spotlight] come forward,
@@ -291,7 +291,7 @@ class _ListShow extends ArrivingScript {
     final dimDuration = _time * 0.7;
     return [
       if (focused.isNotEmpty)
-        stagger([
+        [
           for (final transition in focused)
             [
               transition.opacity(1.0, focusDuration),
@@ -302,20 +302,20 @@ class _ListShow extends ArrivingScript {
                 curve: Entrance.bump,
               ),
             ].all().delayed(_time - focusDuration),
-        ]),
+        ].stagger(),
       if (spotlight.isNotEmpty)
         for (final transition in dimmed)
-          parallel([
+          [
             transition.wash(dimmedWash, dimDuration),
             transition.transform.scale(
               0.9,
               dimDuration,
               curve: Curves.fastEaseInToSlowEaseOut,
             ),
-          ]),
+          ].all(),
       if (spotlight.isEmpty)
         for (final transition in staying)
-          parallel([
+          [
             transition.opacity(1.0, _time),
             transition.wash(0.0, _time),
             transition.transform.scale(
@@ -323,7 +323,7 @@ class _ListShow extends ArrivingScript {
               _time,
               curve: Curves.fastEaseInToSlowEaseOut,
             ),
-          ]),
+          ].all(),
     ];
   }
 }

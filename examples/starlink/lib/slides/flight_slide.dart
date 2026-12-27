@@ -168,7 +168,7 @@ class FlightSlide extends Slide {
       // fades. The view keeps drifting towards the house, so the click lands right
       // in the next scene.
       yield fork(
-        ref.loopScript("approach", (ref) sync* {
+        ref.loop("approach", (ref) sync* {
           yield flightApproach(1, 14.seconds, curve: Curves.easeInOutSine);
         }, times: 1),
       );

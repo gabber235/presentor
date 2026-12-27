@@ -598,10 +598,9 @@ class QueueActor extends PlacedActor<RailPlace> {
     PacketColours colours,
     Duration duration, {
     Curve curve = Curves.easeInOut,
-  }) => TweenScript.constant(
-    signal: this.colours,
-    end: colours,
-    duration: duration,
+  }) => this.colours(
+    colours,
+    duration,
     builder: PacketColours.tween,
     curve: curve,
   );
@@ -697,7 +696,7 @@ class QueueActor extends PlacedActor<RailPlace> {
   Script cueSteps(AnimationRef ref, {required int full}) {
     int note() => noteOf(ref.read(stage.queue).packets.length, full: full);
     var reached = note();
-    return ref.loopScript("growth", (ref) sync* {
+    return ref.loop("growth", (ref) sync* {
       yield waitUntil((_) => note() > reached);
       reached = note();
       yield fork(Beat("step", 100.ms, wait, sounds: [Sounds.join.on(reached)]));
@@ -814,7 +813,7 @@ class QueueActor extends PlacedActor<RailPlace> {
     final seen = {...before, for (final (packet, _) in events(ref)) packet};
     final waiting = <int>[];
     var over = false;
-    return ref.loopScript(name, (ref) sync* {
+    return ref.loop(name, (ref) sync* {
       yield waitUntil((_) {
         over = over || ref.read(traffic) != playing;
         if (over) return false;
@@ -933,14 +932,14 @@ class QueueActor extends PlacedActor<RailPlace> {
           yield fork(
             breath = ref.loop(
               "breath",
-              () => [
+              (_) => [
                 stage.railPressure(swell, 700.ms, curve: Curves.easeInOutSine),
                 stage.railPressure(
                   0.4 * swell,
                   700.ms,
                   curve: Curves.easeInOutSine,
                 ),
-              ].sequence(),
+              ],
             ),
           );
         }

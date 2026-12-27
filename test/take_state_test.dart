@@ -8,12 +8,15 @@ final _count = Signal.constant(0, debugLabel: "recorded count");
 final _mode = Signal.constant("waiting", debugLabel: "recorded mode");
 final _saved = [SavedSignal("count", _count), SavedSignal("mode", _mode)];
 
-class _Page extends ScriptSlide {
+class _Page extends Slide {
   const _Page();
   @override
   String get id => "demo";
   @override
-  List<ScriptStage> get stages => const [ScriptStage("go")];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("go", (ref) => const []);
+  }
+
   @override
   Widget build(BuildContext context) => const _StateView();
 }

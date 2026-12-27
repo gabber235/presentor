@@ -5,10 +5,6 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/platform/user_settings.dart";
 
-export "package:presentor/src/presentation/lane_play.dart";
-export "package:presentor/src/presentation/live_sounds.dart";
-export "package:presentor/src/presentation/sound_bed.dart";
-
 /// A part of a talk's sound the presenter hears or not while presenting.
 enum LiveSoundPart {
   /// The sounds of what moves on the slides.

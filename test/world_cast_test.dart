@@ -39,7 +39,7 @@ extension on Presentor {
   void pressNext() {
     nextStage();
     for (var frame = 0; frame < 60; frame++) {
-      tick(Animator.frameAfter(elapsed));
+      tick(elapsed.frameAfter);
     }
   }
 }
@@ -89,7 +89,7 @@ void main() {
     final a = _actor("a");
     final b = _actor("b");
     final harness = AnimationHarness((ref) sync* {
-      yield parallel([a.fadeIn(duration: 100.ms), b.fadeIn(duration: 100.ms)]);
+      yield [a.fadeIn(duration: 100.ms), b.fadeIn(duration: 100.ms)].all();
       yield a.leave(duration: 400.ms);
     })..run(300.ms);
 
@@ -112,9 +112,9 @@ void main() {
     final chart = _actor("chart");
     final everyone = [sky, card, queue, label, chart];
     final harness = AnimationHarness((ref) sync* {
-      yield parallel([
+      yield [
         for (final actor in everyone) actor.fadeIn(duration: 100.ms),
-      ]);
+      ].all();
       yield ref.leaveOthers([queue], duration: 200.ms);
     })..run(500.ms);
 
@@ -134,10 +134,10 @@ void main() {
     final card = _actor("card");
     final queue = _actor("queue", parent: card);
     final harness = AnimationHarness((ref) sync* {
-      yield parallel([
+      yield [
         card.fadeIn(duration: 100.ms),
         queue.fadeIn(duration: 100.ms),
-      ]);
+      ].all();
       yield [card].leaveOthers(duration: 100.ms);
     })..run(400.ms);
 
@@ -337,7 +337,7 @@ void main() {
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
     for (var frame = 0; frame < 60; frame++) {
-      presentor.tick(Animator.frameAfter(presentor.elapsed));
+      presentor.tick(presentor.elapsed.frameAfter);
     }
     expect(presentor.signals.read(Cast.onStage).players, [board, free]);
 
@@ -377,7 +377,7 @@ void main() {
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
     for (var frame = 0; frame < 60; frame++) {
-      presentor.tick(Animator.frameAfter(presentor.elapsed));
+      presentor.tick(presentor.elapsed.frameAfter);
     }
     final pages = presentor.playthrough.pages;
     final reader = DerivedSignals(signals: presentor.signals);
@@ -432,7 +432,7 @@ void main() {
     )..tick(Duration.zero);
     addTearDown(presentor.dispose);
     for (var frame = 0; frame < 60; frame++) {
-      presentor.tick(Animator.frameAfter(presentor.elapsed));
+      presentor.tick(presentor.elapsed.frameAfter);
     }
     expect(presentor.signals.read(clock.speed), 1.0);
 

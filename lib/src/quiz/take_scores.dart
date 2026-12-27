@@ -74,7 +74,9 @@ class TakeScores implements TakeSource {
     }
 
     final playing = <(ScriptPlayer, String), AwardId>{};
-    final stop = presentor?.addScriptListener((player, event) {
+    final stop = presentor?.listen((told) {
+      if (told is! PresentationScriptEvent || told.isReview) return;
+      final PresentationScriptEvent(:player, :event) = told;
       if (event.isReplay) return;
       final key = (player, event.id);
       if (event is ScriptStarted) {

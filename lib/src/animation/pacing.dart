@@ -15,7 +15,7 @@ import "package:presentor/presentor.dart";
 ///   without one, as [Autoplay] plays a deck.
 ///
 /// Next is pressed a whole number of frames after the stage began
-/// ([Animator.frameOf]), where a presentation and a film press it, and
+/// ([FrameTime.inFrames]), where a presentation and a film press it, and
 /// never before the frame the stage comes to rest on, so a stage whose
 /// motion takes longer stays up until it rests.
 @immutable
@@ -39,13 +39,11 @@ class StagePacing {
   /// stage that came to rest [rest] frames after that press, with its
   /// [hold] from the [Overrides] and its [planned] time, either of them
   /// null without one: the frame nearest to the time it stays up
-  /// ([Animator.frameOf]), and never before [rest].
+  /// ([FrameTime.inFrames]), and never before [rest].
   int pressAt({required int rest, Duration? hold, Duration? planned}) {
     final step = this.step;
     final wanted = hold ?? (step == null ? null : planned ?? step);
-    final press = wanted == null
-        ? rest + Animator.frameOf(past)
-        : Animator.frameOf(wanted);
+    final press = wanted == null ? rest + past.inFrames : wanted.inFrames;
     return press < rest ? rest : press;
   }
 

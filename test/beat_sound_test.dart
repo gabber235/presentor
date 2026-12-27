@@ -127,7 +127,9 @@ void main() {
     final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
     addTearDown(presentor.dispose);
     final cues = <StudioCue>[];
-    presentor.addCueListener(cues.add);
+    presentor.listen((event) {
+      if (event case PresentationCue(:final cue)) cues.add(cue);
+    });
 
     for (var time = Duration.zero; time <= 1500.ms; time += 50.ms) {
       presentor.tick(time);

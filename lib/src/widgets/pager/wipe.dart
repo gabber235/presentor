@@ -1,6 +1,7 @@
 import "package:flutter/rendering.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/widgets/effects/inner_shadow.dart";
 
 /// Wipes from one child to the next as [signal] moves between page indices.
 ///

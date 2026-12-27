@@ -3,21 +3,10 @@ import "dart:math";
 import "package:clock/clock.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/presentation/animator_host.dart";
 import "package:presentor/src/presentation/visit.dart";
 import "package:presentor/src/script/script_player.dart" show ScriptPeers;
-
-export "package:presentor/src/presentation/script_slide.dart";
-
-/// Told what happens in the scripts the audience sees play, and the player it
-/// happens in, since only that player knows the [ScriptEvent.run]
-/// ([Presentor.addScriptListener]).
-typedef PresentationScriptListener =
-    void Function(ScriptPlayer player, ScriptEvent event);
-
-/// Told the cue of a stage, beat or mark that started while a [Presentor]
-/// played forward: its key, which it is, and the moment it started on the
-/// clock of [Presentor.elapsed] ([Presentor.addCueListener]).
-typedef PresentationCueListener = void Function(StudioCue cue);
 
 /// Shows a deck as one script over one world: the [signals] hold the world,
 /// every slide is a chapter of the script, and a position is a chapter, a
@@ -116,7 +105,7 @@ class Presentor with ChangeNotifier {
   Duration _elapsed = Duration.zero;
 
   /// The real time ticked that no whole frame played yet, in microseconds
-  /// times [Animator.framesPerSecond], so frames are counted exactly and a
+  /// times [framesPerSecond], so frames are counted exactly and a
   /// long presentation never drifts off the talk's frame grid.
   int _partFrame = 0;
 
@@ -181,7 +170,10 @@ class Presentor with ChangeNotifier {
     ..listen((event) {
       if (event is ScriptDecided) _accepted.addAll(event.writes.keys);
     })
-    ..listen((event) => _tellScript(_scripts!, event));
+    ..listen(
+      (event) =>
+          _emit(PresentationScriptEvent(_scripts!, event, isReview: false)),
+    );
 
   /// What the presenter starts is the newest thing there is, so it takes its
   /// signals and keys from every slide script, also one that is [parked].
@@ -195,22 +187,6 @@ class Presentor with ChangeNotifier {
     for (final animator in _parked?.animators.values ?? const <Animator>[])
       ...animator.openPlayers,
   ];
-
-  /// Whom a script that [animator] plays shares its signals and keys with.
-  ///
-  /// The scripts of one animation always replace each other, so every way to
-  /// reach a position shows the same. [scripts] loses to them only where the
-  /// talk itself plays forward. A position that is shown again leaves them
-  /// be, and gives way to them once it plays on. Only the animator calls it.
-  @internal
-  ScriptPeers stagePeersOf(Animator animator) => ScriptPeers(
-    all: () => [...animator.openPlayers, ?_scripts],
-    overruled: () => [
-      ...animator.openPlayers,
-      if (_playingForward > 0 && _parked == null) ?_scripts,
-    ],
-    obeyed: () => [if (_playingForward > 0) ?_scripts],
-  );
 
   /// The signals an [act] of [scripts] wrote.
   final _accepted = <Signal>{};
@@ -245,55 +221,39 @@ class Presentor with ChangeNotifier {
     });
   }
 
-  final _scriptListeners =
-      <({PresentationScriptListener listener, bool includeReview})>[];
+  final _listeners = <void Function(PresentationEvent)>[];
   bool _hurrying = false;
 
-  /// Calls [listener] with what happens in every script the audience sees
-  /// play: those of [scripts] and those the slides play
-  /// ([Slide.script]), such as to sound their cues. The function
-  /// that comes back stops it.
+  /// Calls [listener] with what happens while the presentation plays forward,
+  /// by ticking or by pressing next: the cues of stages, beats and marks,
+  /// what happens in the scripts of the slides and of [scripts], and a press
+  /// that cuts a stage short. The function that comes back stops it.
   ///
-  /// Of the scripts of a slide it tells only what is played forward at its
-  /// own pace. Set [includeReview] to hear movements played forward while
-  /// looking back too. Rebuilding a position and skipping a movement stay
-  /// quiet. Releases still let the listener stop what it started.
-  VoidCallback addScriptListener(
-    PresentationScriptListener listener, {
-    bool includeReview = false,
-  }) {
-    final entry = (listener: listener, includeReview: includeReview);
-    _scriptListeners.add(entry);
-    return () => _scriptListeners.remove(entry);
+  /// ```dart
+  /// final stop = presentor.listen((event) {
+  ///   if (event case PresentationCue(:final cue)) play(cue.key);
+  /// });
+  /// ```
+  ///
+  /// What a jump or going back plays again to show a position is not told. A
+  /// stage pressed while the presentation rests starts on the tick that wakes
+  /// it, and is told then. A presentation plays no sound itself: an app that
+  /// does so live follows these events ([LiveSound]).
+  VoidCallback listen(void Function(PresentationEvent event) listener) {
+    void entry(PresentationEvent event) => listener(event);
+    _listeners.add(entry);
+    return () => _listeners.remove(entry);
   }
 
-  void _tellScript(
-    ScriptPlayer player,
-    ScriptEvent event, {
-    bool review = false,
-  }) {
-    for (final entry in List.of(_scriptListeners)) {
-      if (review && !entry.includeReview) continue;
-      entry.listener(player, event);
+  void _emit(PresentationEvent event) {
+    for (final listener in _listeners.toList()) {
+      listener(event);
     }
   }
 
-  /// Tells of [player], which plays a script of a slide
-  /// ([addScriptListener]). Only the animator calls it.
+  /// What the animators of the slides tell this presentor.
   @internal
-  void followStageScripts(ScriptPlayer player) {
-    bool? review;
-    player.listen((event) {
-      final isSeen = _playingForward > 0 && !_hurrying;
-      final isRelease =
-          event is ScriptEnded ||
-          event is ScriptPaused ||
-          event is ScriptResumed;
-      if (!isSeen && !(review != null && isRelease)) return;
-      if (isSeen) review = _parked != null;
-      _tellScript(player, event, review: review!);
-    });
-  }
+  late final AnimatorHost host = _Host(this);
 
   final _awake = ValueNotifier(true);
   bool _resuming = false;
@@ -353,33 +313,6 @@ class Presentor with ChangeNotifier {
 
   var _animators = <int, Animator>{};
 
-  final _hurries = _Hurries();
-
-  /// Tells its listeners when next is pressed on a stage that still moves,
-  /// just before that plays it to its end at once: what was to be heard or
-  /// shown at a later moment of the stage has no moment any more.
-  Listenable get hurries => _hurries;
-
-  final _withdrawals = <void Function(Set<String>)>{};
-
-  /// Observes announced cues that a cancelled script will never reach.
-  VoidCallback onWithdraw(void Function(Set<String>) listener) {
-    _withdrawals.add(listener);
-    return () => _withdrawals.remove(listener);
-  }
-
-  /// Withdraws future marks belonging to the current slide.
-  @internal
-  void withdraw(Animator owner, Set<String> keys) {
-    if (!identical(owner, _activeAnimator) || _parked != null) return;
-    _restingCues.removeWhere((cue) => keys.contains(cue.$1));
-    for (final listener in _withdrawals.toList()) {
-      listener(keys);
-    }
-  }
-
-  final _cueListeners =
-      <({PresentationCueListener listener, bool includeReview})>[];
   int _playingForward = 0;
 
   /// The cues told while the presentation rested, each with how long
@@ -387,54 +320,9 @@ class Presentor with ChangeNotifier {
   /// plays no time, so they started at that tick.
   var _restingCues = <RestingCue>[];
 
-  /// Calls [listener] with the cue of every stage, beat and mark that
-  /// starts while the presentation plays forward, by ticking or by pressing
-  /// next: its key, which it is, and the moment it started on the clock of
-  /// [elapsed], such as for the sounds of a film made of it. A beat's marks
-  /// and its end ([ScriptKey.end]) are told as the beat starts, with the
-  /// moments still to come. A presentation plays no sound itself: an app
-  /// that does so live follows these cues ([LiveSound]). A loop's beat calls
-  /// it each round, with its round in the key. A stage pressed while the
-  /// presentation rests starts on the tick that wakes it, and is told then.
-  /// What a jump or going back plays again to show a position is not told,
-  /// even with [includeReview], which also tells of stages that actually
-  /// play forward while the live visit is [parked].
-  void addCueListener(
-    PresentationCueListener listener, {
-    bool includeReview = false,
-  }) => _cueListeners.add((listener: listener, includeReview: includeReview));
-
-  /// Stops calling [listener] ([addCueListener]).
-  void removeCueListener(PresentationCueListener listener) {
-    final index = _cueListeners.indexWhere(
-      (entry) => entry.listener == listener,
-    );
-    if (index >= 0) _cueListeners.removeAt(index);
-  }
-
-  /// Tells every cue listener that [key] started [ago] before the moment
-  /// the presentation is playing to, while it plays forward
-  /// ([addCueListener]); a negative [ago] is a moment still to come, such
-  /// as the end of a beat. Only the animator calls it, as a stage or beat
-  /// starts.
-  @internal
-  void cue(String key, StudioKind kind, Duration ago) {
-    if (_playingForward == 0 || _cueListeners.isEmpty) return;
-    if (_parked != null && _hurrying) return;
-    if (!_awake.value) {
-      _restingCues.add((key, kind, ago));
-      return;
-    }
-    _tell(key, kind, _elapsed - ago);
-  }
-
-  void _tell(String key, StudioKind kind, Duration at) {
-    final cue = (key: key, kind: kind, at: at);
-    for (final entry in List.of(_cueListeners)) {
-      if (_parked != null && !entry.includeReview) continue;
-      entry.listener(cue);
-    }
-  }
+  void _tellCue(String key, StudioKind kind, Duration at) => _emit(
+    PresentationCue((key: key, kind: kind, at: at), isReview: _parked != null),
+  );
 
   /// Tells the cues held while the presentation rested, at the tick that
   /// woke it.
@@ -443,7 +331,7 @@ class Presentor with ChangeNotifier {
     final cues = List.of(_restingCues);
     _restingCues.clear();
     for (final (key, kind, ago) in cues) {
-      _tell(key, kind, _elapsed - ago);
+      _tellCue(key, kind, _elapsed - ago);
     }
   }
 
@@ -554,7 +442,7 @@ class Presentor with ChangeNotifier {
   /// [awake].
   ///
   /// The animation plays whole frames of the talk
-  /// ([Animator.framesPerSecond]): the frames nearest to the real time that
+  /// ([framesPerSecond]): the frames nearest to the real time that
   /// passed, so a press of the presenter lands on a frame of the talk's
   /// grid as a film's does.
   ///
@@ -571,7 +459,7 @@ class Presentor with ChangeNotifier {
     _elapsed = elapsed;
     _soughtTime = null;
     const second = 1000000;
-    _partFrame += deltaTime.inMicroseconds * Animator.framesPerSecond;
+    _partFrame += deltaTime.inMicroseconds * framesPerSecond;
     final frames = (_partFrame + second ~/ 2) ~/ second;
     _partFrame -= frames * second;
     _tellRestingCues();
@@ -949,7 +837,7 @@ class Presentor with ChangeNotifier {
     }
     _soughtTime = null;
     _hurrying = !animator.waitsForInput;
-    if (_hurrying) _hurries.tell();
+    if (_hurrying) _emit(PresentationHurry(isReview: _parked != null));
     final bool goesOn;
     try {
       goesOn = _forward(
@@ -1019,7 +907,7 @@ class Presentor with ChangeNotifier {
     signals.activity.removeListener(wake);
     _position.dispose();
     _parkedAt.dispose();
-    _hurries.dispose();
+    _listeners.clear();
     _awake.dispose();
     super.dispose();
   }
@@ -1028,6 +916,61 @@ class Presentor with ChangeNotifier {
 /// Whose time the presentation rested in before a change of visit.
 enum _RestedIn { parkedVisit, review }
 
-class _Hurries extends ChangeNotifier {
-  void tell() => notifyListeners();
+class _Host implements AnimatorHost {
+  const _Host(this._presentor);
+
+  final Presentor _presentor;
+
+  /// The scripts of one animation always replace each other, so every way to
+  /// reach a position shows the same. [Presentor.scripts] loses to them only
+  /// where the talk itself plays forward. A position that is shown again
+  /// leaves them be, and gives way to them once it plays on.
+  @override
+  ScriptPeers peersOf(Animator animator) => ScriptPeers(
+    all: () => [...animator.openPlayers, ?_presentor._scripts],
+    overruled: () => [
+      ...animator.openPlayers,
+      if (_presentor._playingForward > 0 && _presentor._parked == null)
+        ?_presentor._scripts,
+    ],
+    obeyed: () => [if (_presentor._playingForward > 0) ?_presentor._scripts],
+  );
+
+  @override
+  void follow(ScriptPlayer player) {
+    bool? isReview;
+    player.listen((event) {
+      final isSeen = _presentor._playingForward > 0 && !_presentor._hurrying;
+      final isRelease =
+          event is ScriptEnded ||
+          event is ScriptPaused ||
+          event is ScriptResumed;
+      if (!isSeen && !(isReview != null && isRelease)) return;
+      if (isSeen) isReview = _presentor._parked != null;
+      _presentor._emit(
+        PresentationScriptEvent(player, event, isReview: isReview!),
+      );
+    });
+  }
+
+  @override
+  void cue(String key, StudioKind kind, Duration ago) {
+    if (_presentor._playingForward == 0 || _presentor._listeners.isEmpty) {
+      return;
+    }
+    if (_presentor._parked != null && _presentor._hurrying) return;
+    if (!_presentor._awake.value) {
+      _presentor._restingCues.add((key, kind, ago));
+      return;
+    }
+    _presentor._tellCue(key, kind, _presentor._elapsed - ago);
+  }
+
+  @override
+  void withdraw(Animator owner, Set<String> keys) {
+    if (_presentor._parked != null) return;
+    if (!identical(owner, _presentor._activeAnimator)) return;
+    _presentor._restingCues.removeWhere((cue) => keys.contains(cue.$1));
+    _presentor._emit(PresentationWithdrawal(keys, isReview: false));
+  }
 }

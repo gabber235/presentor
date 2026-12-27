@@ -56,7 +56,7 @@ class PacketPathSlide extends Slide {
         ? traffic.downloadQueue
         : traffic.uploadQueue)[id];
     final trip = (downloading ? traffic.downloads : traffic.uploads)[id];
-    return ref.loopScript("journey", (ref) sync* {
+    return ref.loop("journey", (ref) sync* {
       for (final (name, at, sound) in [
         ("leave", trip.legs.first.start, Sounds.dispatch),
         ("queue", stay.joined + .25, Sounds.packet),

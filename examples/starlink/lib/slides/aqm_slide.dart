@@ -205,7 +205,7 @@ class AqmSlide extends Slide {
       yield fork(up.cueSteps(ref, full: _thousand));
       // The level shows as the queue reaches it, also while the step waits.
       yield fork(
-        ref.loopScript("level", (ref) sync* {
+        ref.loop("level", (ref) sync* {
           yield waitUntil((_) => up.holds(ref, _thousand));
           yield aqmThousand(1, 900.ms, curve: Curves.easeOut);
         }, times: 1),

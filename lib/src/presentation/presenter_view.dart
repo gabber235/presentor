@@ -8,11 +8,6 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/presentation/take_recorder.dart";
 
-export "presentation_history.dart"
-    hide PresentationHistoryScope, ProjectorSurface;
-export "presenter_interface.dart";
-export "typing_guard.dart";
-
 /// What the audience sees besides the slide, as the presenter view reports
 /// it: a [blank] screen of that color, the [overview] of all slides, or the
 /// slide with a presenter [tool] picked.

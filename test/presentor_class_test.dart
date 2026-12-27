@@ -322,7 +322,7 @@ void main() {
         );
         expect(
           presentor.animationRef.animator.elapsed,
-          equals(Animator.onFrame(initialTime + deltaTime)),
+          equals((initialTime + deltaTime).onFrame),
           reason:
               "Animator should play the whole frames nearest to the time "
               "that passed",

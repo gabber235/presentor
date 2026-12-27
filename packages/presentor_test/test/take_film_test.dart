@@ -17,7 +17,7 @@ import "package:presentor_test/src/video_frames.dart";
 const _team = Player("Team", id: "blue", color: Color(0xFF0000FF));
 final _lit = Signal.constant(false, debugLabel: "lit");
 
-class _Board extends ScriptSlide with QuestionSlide {
+class _Board extends Slide with QuestionSlide {
   const _Board();
 
   @override
@@ -41,9 +41,9 @@ class _Board extends ScriptSlide with QuestionSlide {
   );
 
   @override
-  List<ScriptStage> get stages => [
+  Iterable<Script> script(AnimationRef ref) => [
     for (final name in ["show", "skip", "end"])
-      ScriptStage(name, script: wait(1.seconds)),
+      ref.stage(name, (ref) => [wait(1.seconds)]),
   ];
 }
 

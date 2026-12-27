@@ -170,7 +170,7 @@ Script cueReconfigurations(
   AnimationRef ref, {
   required int times,
   required SoundKind sound,
-}) => ref.loopScript("reconfigurations", (ref) sync* {
+}) => ref.loop("reconfigurations", (ref) sync* {
   final next = ReconfiguredLink.tickOf(
     ReconfiguredLink.intervalAt(ref.read(reconfigTime)) + 1,
   );
@@ -404,7 +404,7 @@ class _AllottedQueue extends QueueActor {
 
   @override
   Iterable<Script> behaviour(AnimationRef ref) sync* {
-    yield fork(ref.loopScript("allot", _allot));
+    yield fork(ref.loop("allot", _allot));
     yield* super.behaviour(ref);
   }
 

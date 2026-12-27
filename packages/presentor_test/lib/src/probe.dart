@@ -533,8 +533,7 @@ extension TakeProbe on Take {
 /// [step] on the animator's frame grid, where taking them in order plays on
 /// instead of replaying, to [hold] past [end], and [end] itself.
 List<Duration> _times(Duration end, Duration hold, Duration step) => {
-  for (var time = Duration.zero; time <= end + hold; time += step)
-    Animator.onFrame(time),
+  for (var time = Duration.zero; time <= end + hold; time += step) time.onFrame,
   end,
 }.toList()..sort();
 

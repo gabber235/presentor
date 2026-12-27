@@ -163,7 +163,7 @@ class MarkScene extends TourScene {
       ref.set(planetTime.speed, 1.0);
       ref.set(tileTurn, mark.tileTurn - 3.2);
       Rect at(Rect part) => markPart(part, markCenter, markScale);
-      yield parallel([
+      yield [
         pickedLook.set(0),
         resetTexts(),
         codeFocus.set(0),
@@ -173,8 +173,8 @@ class MarkScene extends TourScene {
         standAt(tile, at(mark.tile).shift(const Offset(500, 700))),
         standAt(sun, at(mark.sun).shift(const Offset(380, -700))),
         wordmark.fadeIn(duration: Duration.zero),
-      ]);
-      yield parallel([
+      ].all();
+      yield [
         moveTo(
           backCard,
           at(mark.back),
@@ -211,7 +211,7 @@ class MarkScene extends TourScene {
         wordmarkText.type("Presentor", 1300.ms, span: 5).delayed(120.ms),
         wordmarkShine.play(1000.ms).delayed(1500.ms),
         stars.fadeIn(duration: 900.ms),
-      ]);
+      ].all();
     });
   }
 }
@@ -268,7 +268,7 @@ class AskScene extends TourScene {
         ..say("And it writes the deck.");
       // The prompt steps aside to the left as the code comes in beside it.
       final side = aroundCard(promptCardSide, promptUnit * promptSideScale);
-      yield parallel([
+      yield [
         runningHeading.show("Your agent writes the code"),
         codeFocus.set(0),
         moveTo(window, promptCardSide, 800.ms),
@@ -281,7 +281,7 @@ class AskScene extends TourScene {
           codeCard.enter(Entrance.pop),
           code.type(talkCode, 2200.ms),
         ].sequence(),
-      ]);
+      ].all();
     });
   }
 }
@@ -338,7 +338,7 @@ class CodeScene extends TourScene {
         ..say("Change a number, and the slide follows.");
       // The number rolls up from 1 to 4, growing large as it goes; once it
       // lands, the planet speeds up.
-      yield parallel([
+      yield [
         code.type(
           talkCode.replaceFirst("planet.spin, 1", "planet.spin, 4"),
           Duration.zero,
@@ -349,7 +349,7 @@ class CodeScene extends TourScene {
         planetTime
             .speed(fastSpin, 700.ms, curve: Curves.easeIn)
             .delayed(950.ms),
-      ]);
+      ].all();
     });
   }
 }
@@ -395,11 +395,11 @@ class MotionScene extends TourScene {
       ref
         ..plan(const Duration(milliseconds: 2400))
         ..say("And the one thing you talk about is the one thing that moves.");
-      yield parallel([
+      yield [
         miniLights(1, 1600.ms, curve: Curves.linear),
         miniFocus(1, 1300.ms).delayed(300.ms),
         planetTime.speed(0.35, 1300.ms).delayed(300.ms),
-      ]);
+      ].all();
     });
   }
 }
@@ -448,7 +448,7 @@ class LooksScene extends TourScene {
         center: cell.topRight + const Offset(-10, 6),
         radius: 42,
       );
-      yield parallel([
+      yield [
         standAt(sun, sunOn(picked).shift(const Offset(0, -700))),
         moveTo(sun, sunOn(picked), 600.ms, curve: Curves.easeOutBack),
         gridPicked(1, 1000.ms).delayed(600.ms),
@@ -464,7 +464,7 @@ class LooksScene extends TourScene {
           lookGrid.leave(duration: Duration.zero),
           sun.popOut(500.ms),
         ].sequence(),
-      ]);
+      ].all();
     });
   }
 }
@@ -559,7 +559,7 @@ class ChecksScene extends TourScene {
         width: 40,
         height: 40,
       );
-      yield parallel([
+      yield [
         lens.popOut(300.ms),
         agentRow.popOut(300.ms),
         filmStrip.leave(duration: 400.ms),
@@ -577,7 +577,7 @@ class ChecksScene extends TourScene {
           ].all(),
           tile.popOut(300.ms),
         ].sequence(),
-      ]);
+      ].all();
     });
   }
 }
@@ -634,27 +634,27 @@ class PresentScene extends TourScene {
         ..say("Present it on a second screen, with your notes beside it.");
       yield runningHeading.play();
       // The next slide plays on both screens at once, and the notes follow.
-      yield parallel([
+      yield [
         miniLights(1, 1200.ms),
         presenterNotes.type("The city lights come on.", 900.ms, span: 3),
-      ]);
+      ].all();
     });
 
     yield ref.stage("web_or_desktop", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 1800))
         ..say("On the web, or as a desktop app.");
-      yield parallel([
+      yield [
         browserFrame(1, 600.ms),
         appFrame(1, 600.ms).delayed(250.ms),
-      ]);
+      ].all();
     });
 
     yield ref.stage("handout", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2600))
         ..say("And hand it out after.");
-      yield parallel([
+      yield [
         backCard.slideOut(600.ms, offset: Edge.left.offset(160)),
         moveTo(audience, audienceRow.shift(const Offset(0, 260)), 500.ms),
         audience.presence(0, 400.ms),
@@ -665,7 +665,7 @@ class PresentScene extends TourScene {
           handout.fadeIn(duration: Duration.zero),
           [window.presence(0, 300.ms), handoutFan(1, 1100.ms)].all(),
         ].sequence(),
-      ]);
+      ].all();
     });
   }
 }
@@ -753,7 +753,7 @@ class SetupScene extends TourScene {
         ..say("Thanks for watching.");
       // The stage clears to the empty sky the first slide starts from, so
       // the film loops without a seam.
-      yield parallel([
+      yield [
         credit.enter(Entrance.item),
         [
           wait(1500.ms),
@@ -766,7 +766,7 @@ class SetupScene extends TourScene {
             stars.leave(duration: 900.ms).delayed(300.ms),
           ].all(),
         ].sequence(),
-      ]);
+      ].all();
     });
   }
 }

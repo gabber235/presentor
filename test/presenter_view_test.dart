@@ -95,11 +95,11 @@ class _RoomSlide extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("one", (ref) sync* {
-      yield parallel([
+      yield [
         _room.to(_roomSlot.inside(ref.page), Duration.zero),
         for (final actor in [_room, _anchor, _note])
           actor.fadeIn(duration: Duration.zero),
-      ]);
+      ].all();
     });
   }
 }

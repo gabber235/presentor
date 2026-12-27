@@ -67,20 +67,20 @@ class SlidePage extends Actor {
     ref.update(Cast.onStage, (cast) => cast.entered(this));
     final entrance = turn.entranceOf(this);
     if (entrance == null) ref.set(presence, 1.0);
-    yield parallel([
+    yield [
       ?entrance,
       for (final actor in before.actors) ?actor.onPageTurn(ref, this, turn),
       ...turn.beside,
-    ]);
+    ].all();
     // What stands in a page that leaves, such as the parts of a picture a
     // slide draws on its own page, leaves with it.
     final reader = DerivedSignals(signals: ref.signals);
     final pages = before.pages;
-    yield parallel([
+    yield [
       for (final actor in ref.read(Cast.onStage).actors)
         if (pages.any((page) => actor.isWithin(page, reader)))
           actor.leave(duration: Duration.zero),
-    ]);
+    ].all();
   }
 
   /// The page of the slide that plays stays when a scene clears the stage.

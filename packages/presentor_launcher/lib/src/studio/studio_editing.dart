@@ -539,9 +539,8 @@ extension StudioEditing on StudioController {
     if (last == null || last.key.isEmpty) return;
     final end = audioEnd;
     if (end <= timeline.length) return;
-    final frames = (end.inMicroseconds * Animator.framesPerSecond / 1000000)
-        .ceil();
-    setHold(last.key, Animator.timeOf(frames) - last.start);
+    final frames = (end.inMicroseconds * framesPerSecond / 1000000).ceil();
+    setHold(last.key, frames.frames - last.start);
   }
 
   /// Last audible placement, including recordings past the final stage.

@@ -53,7 +53,7 @@ class _Effects extends Slide with QuestionSlide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("go", (ref) sync* {
-      yield sequence([
+      yield [
         for (var i = 0; i < 6; i++) ...[
           cue(const SoundTrack("page")),
           if (i > 0) cue(const SoundTrack("frequent")),
@@ -64,7 +64,7 @@ class _Effects extends Slide with QuestionSlide {
           wait(i < 2 ? 300.ms : 6.seconds),
         ],
         cue(const SoundTrack("frequent")),
-      ]);
+      ].sequence();
     });
   }
 }

@@ -33,13 +33,15 @@ class LiveSounds {
     }
     var frame = 0;
     var where = "";
-    presentor.addScriptListener((player, event) {
+    presentor.listen((told) {
+      if (told is! PresentationScriptEvent) return;
+      final PresentationScriptEvent(:player, :event) = told;
       if (event is! ScriptCueReached || event.isReplay) return;
       final track = event.payload;
       if (track is! SoundTrack) return;
       effects.add(track);
       if (track.varies || track.levelIn(player.signals.read) == 0) return;
-      hits.add((name: track.name, at: Animator.timeOf(frame), where: where));
+      hits.add((name: track.name, at: frame.frames, where: where));
     });
     void look() {
       for (final lane in SoundLane.all) {
@@ -55,10 +57,10 @@ class LiveSounds {
           presentor
             ..jumpTo(PresentationPosition(chapter, stage), time: Duration.zero)
             ..restartStage()
-            ..tick(Animator.timeOf(frame++));
+            ..tick((frame++).frames);
           look();
           for (var left = step.endFrame - step.startFrame; left > 0; left--) {
-            presentor.tick(Animator.timeOf(frame++));
+            presentor.tick((frame++).frames);
             look();
           }
         }

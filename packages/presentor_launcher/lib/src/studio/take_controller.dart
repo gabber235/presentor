@@ -343,7 +343,7 @@ class StudioTakes extends ChangeNotifier {
     final shown = _resolved.shownAt(_playhead);
     final place = _places[shown?.visit.key];
     if (shown == null || place == null) return null;
-    return (position: place, time: Animator.onFrame(shown.within));
+    return (position: place, time: shown.within.onFrame);
   }
 
   /// Goes to [time] without telling what lies between.
@@ -376,8 +376,7 @@ class StudioTakes extends ChangeNotifier {
   }
 
   /// Goes [count] frames on.
-  void stepFrame(int count) =>
-      seek(Animator.onFrame(_playhead) + Animator.timeOf(1) * count);
+  void stepFrame(int count) => seek(_playhead.onFrame + 1.frames * count);
 
   /// Goes to the start of the next visit, or of this one or the one before.
   void jumpVisit({required bool forward}) {

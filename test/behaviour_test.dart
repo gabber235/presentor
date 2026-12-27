@@ -60,7 +60,7 @@ extension on Presentor {
   /// Plays [seconds] of frames.
   void play(int seconds) {
     for (var frame = 0; frame < seconds * 60; frame++) {
-      tick(Animator.frameAfter(elapsed));
+      tick(elapsed.frameAfter);
     }
   }
 
@@ -135,7 +135,7 @@ void main() {
       ..nextStage()
       ..play(3);
     final jumped = present(start: const PresentationPosition(1))..play(1);
-    jumped.tick(Animator.frameAfter(jumped.elapsed));
+    jumped.tick(jumped.elapsed.frameAfter);
 
     expect(
       Playthrough(deck).worldAt(1)[_beats]?.value,

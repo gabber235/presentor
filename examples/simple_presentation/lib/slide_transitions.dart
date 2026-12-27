@@ -51,10 +51,10 @@ class SlideTransitionsDemo extends Slide {
     });
 
     yield ref.stage("side_boxes", (ref) sync* {
-      yield stagger([
+      yield [
         _leftBox.slideIn(300.ms, from: Edge.left, distance: 30),
         _rightBox.slideIn(300.ms, from: Edge.right, distance: 30),
-      ]);
+      ].stagger();
     });
 
     yield ref.stage("center_box", (ref) sync* {
@@ -62,11 +62,11 @@ class SlideTransitionsDemo extends Slide {
     });
 
     yield ref.stage("slide_out", (ref) sync* {
-      yield parallel([
+      yield [
         _leftBox.slideOut(300.ms, to: Edge.left, distance: 50),
         _rightBox.slideOut(300.ms, to: Edge.right, distance: 50),
         _centerBox.slideOut(300.ms, to: Edge.top, distance: 50),
-      ]);
+      ].all();
     });
   }
 }

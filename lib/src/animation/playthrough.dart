@@ -3,6 +3,7 @@ import "dart:math";
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/animation/forecast.dart";
 
 /// A deck played through once from its first slide, the same way on every
@@ -318,7 +319,7 @@ class Playthrough {
     final moments = <LaneMoment>[];
     var frame = 0;
     for (final (chapter, lanes) in _lanes.indexed) {
-      final start = Animator.timeOf(frame);
+      final start = frame.frames;
       while (moments.isNotEmpty && moments.last.at >= start) {
         moments.removeLast();
       }

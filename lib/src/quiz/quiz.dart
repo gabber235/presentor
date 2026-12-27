@@ -3,6 +3,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 import "package:presentor/src/quiz/quiz_outcomes.dart";
+import "package:presentor/src/script/script.dart" show CueScript;
 import "package:presentor/takes.dart";
 
 /// Optional scoring, presentation controls and celebration behavior.

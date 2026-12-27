@@ -390,12 +390,12 @@ class EntranceScript extends ArrivingScript {
       for (var index = 0; index < transitions.length; index++)
         Arrival(entrance, progress: 0, index: index, first: first, last: last),
     ];
-    return parallel([
+    return [
       for (final (index, transition) in transitions.indexed) ...[
         transition.arrival.set(start[index]),
         transition.transform.scale(toScale, Duration.zero),
       ],
-      stagger([
+      [
         for (final (index, transition) in transitions.indexed)
           [
             transition.opacity(toOpacity, fade, from: 0, curve: Curves.easeOut),
@@ -407,8 +407,8 @@ class EntranceScript extends ArrivingScript {
               builder: ArrivalTween.new,
             ),
           ].all(),
-      ], stagger: entrance.apart),
-    ]);
+      ].stagger(entrance.apart),
+    ].all();
   }
 }
 
@@ -464,9 +464,9 @@ class InTurnScript extends ArrivingScript {
     if (parts.isEmpty) return nothing;
     final [first, ...rest] = parts;
     final beat = first.arrival(ref);
-    return parallel([
+    return [
       first,
       if (rest.isNotEmpty) InTurnScript(parts: rest).delayed(beat),
-    ]);
+    ].all();
   }
 }

@@ -119,7 +119,7 @@ void main() {
   test("a disposed input takes nothing and leaves what it started", () async {
     final input = LiveInput<int>(
       player: player,
-      script: (value) => sequence([wait(1.seconds), _count(value)]),
+      script: (value) => [wait(1.seconds), _count(value)].sequence(),
     );
     final events = StreamController<LiveEvent<int>>(sync: true);
     addTearDown(events.close);
@@ -166,10 +166,10 @@ void main() {
   test("a script that fails halfway is not done again by a retry", () {
     final input = LiveInput<int>(
       player: player,
-      script: (value) => sequence([
+      script: (value) => [
         _count(value),
         act((_) => throw StateError("The bell is broken")),
-      ]),
+      ].sequence(),
     );
     addTearDown(input.dispose);
 
@@ -227,8 +227,8 @@ void main() {
     addTearDown(input.dispose);
 
     player
-      ..play(_seconds.tween(20, 20.seconds, curve: Curves.linear))
-      ..play(sequence([wait(5.seconds), change(10)]))
+      ..play(_seconds(20, 20.seconds, curve: Curves.linear))
+      ..play([wait(5.seconds), change(10)].sequence())
       ..advance(7300.ms);
     input.add(30);
     player.advance(9.seconds);

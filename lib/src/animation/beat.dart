@@ -1,39 +1,13 @@
 import "dart:math" as math;
 
 import "package:presentor/presentor.dart";
-import "package:presentor/src/script/script.dart" show momentAt;
+import "package:presentor/src/script/script.dart" show ScopedScript, momentAt;
 
 /// Makes what a beat plays, given how long the beat lasts.
 typedef BeatBody = Script Function(Duration time);
 
 /// Beat blocks from an animation script.
 extension BeatExtension on AnimationRef {
-  /// Names a fixed script and its attached points for editing in Studio.
-  Script named(Script script, String name) {
-    ScriptKey.check(name, "script name");
-    final host = script is AttachedScript ? script.host : script;
-    final span = host.duration;
-    if (span == null || span <= Duration.zero) {
-      return contextual((ref) {
-        ref.animator.claim(ref.keyOf(name));
-        return script;
-      });
-    }
-    return Beat(
-      name,
-      span,
-      script.lasting,
-      followBody: true,
-      marks: {
-        if (script is AttachedScript)
-          for (final point in script.points)
-            if (point.name case final label?
-                when point.progress > 0 && point.progress < 1)
-              label: point.progress,
-      },
-    );
-  }
-
   /// The beat [name]: [body], given the beat's length, plays for exactly
   /// that long, after a [wait], hitting the sound kinds of [sounds]. See
   /// [Beat].
@@ -84,7 +58,7 @@ extension BeatExtension on AnimationRef {
 /// in [body] needs to change.
 ///
 /// The beat cues its start, each of its marks and its end
-/// ([Presentor.addCueListener]), its end under the reserved mark `end`
+/// ([Presentor.listen]), its end under the reserved mark `end`
 /// ([ScriptKey.end]), so a clip of the studio may play at any of them.
 ///
 /// [sounds] names the sound kinds the beat hits ([SoundKind]), each at its
@@ -114,7 +88,6 @@ class Beat extends ContextScript {
     this.length,
     this.body, {
     this.wait = Duration.zero,
-    this.followBody = false,
     this.marks = const {},
     this.sounds = const [],
   }) {
@@ -194,9 +167,6 @@ class Beat extends ContextScript {
 
   /// Makes what the beat plays, given how long the beat lasts.
   final BeatBody body;
-
-  /// Whether attached scripts keep this step open until they finish.
-  final bool followBody;
 
   static void _checkWait(Duration wait, String name) {
     if (!wait.isNegative) return;
@@ -279,12 +249,7 @@ class Beat extends ContextScript {
       local: bend == null ? null : (time) => map(time, bend.at),
       outer: bend == null ? null : (time) => map(time, bend.inverse),
     );
-    return ScopedScript(
-      ref,
-      scoped,
-      span: followBody ? null : length,
-      onCut: cut,
-    );
+    return ScopedScript(ref, scoped, span: length, onCut: cut);
   }
 }
 

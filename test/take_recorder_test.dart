@@ -32,9 +32,7 @@ class _Launch extends Slide {
 }
 
 class _Interrupted extends Slide {
-  const _Interrupted({required this.named});
-
-  final bool named;
+  const _Interrupted();
 
   @override
   String get id => "flight";
@@ -42,17 +40,12 @@ class _Interrupted extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("rise", (ref) sync* {
-      final motion = named
-          ? ref.named(
-              _height.tween(1, 1.seconds).at(.75, cue("bell"), name: "land"),
-              "jump",
-            )
-          : ref.beat(
-              "jump",
-              1.seconds,
-              (time) => _height(1.0, time),
-              marks: const {"land": .75},
-            );
+      final motion = ref.beat(
+        "jump",
+        1.seconds,
+        (time) => _height(1.0, time).at(.75, cue("bell")),
+        marks: const {"land": .75},
+      );
       yield fork(motion);
       yield wait(300.ms);
       ref.cancel(motion);
@@ -145,51 +138,46 @@ class _Show {
 void main() {
   setUp(Playthrough.forgetShared);
 
-  for (final named in [true, false]) {
-    test(
-      "cancelling a ${named ? 'named script' : 'beat'} cuts its future cues in the take",
-      () async {
-        final show = _Show(slides: [_Interrupted(named: named)]);
-        final heard = <Object>[];
-        show.presentor.addScriptListener((player, event) {
-          if (event is ScriptCueReached) heard.add(event.payload);
-        });
-        await show.run(() async {
-          await show.play(400.ms);
-          final stopped = show.presentor.signals.read(_height);
-          expect(
-            stopped,
-            inExclusiveRange(0, 1),
-            reason: "The motion should stop partway through",
-          );
-          await show.play(1.seconds);
-          expect(
-            show.presentor.signals.read(_height),
-            stopped,
-            reason:
-                "The cancelled run should leave the signal where it stopped",
-          );
-        });
-        const key = "flight/rise/jump";
-        expect(show.cues, [
-          ("flight/rise", true),
-          (key, true),
-          (ScriptKey.mark(key, "land"), false),
-          (ScriptKey.end(key), false),
-        ], reason: "Only the start should be reached in the recorded timeline");
-        expect(
-          heard,
-          isEmpty,
-          reason: "The cancelled landing should stay silent",
-        );
-        expect(
-          show.memory.take.visits,
-          hasLength(1),
-          reason: "The cut should leave the same visit in the saved log",
-        );
-      },
+  test("cancelling a beat cuts its future cues in the take", () async {
+    final show = _Show(slides: const [_Interrupted()]);
+    final heard = <Object>[];
+    show.presentor.listen((told) {
+      if (told case PresentationScriptEvent(
+        event: ScriptCueReached(:final payload),
+        isReview: false,
+      )) {
+        heard.add(payload);
+      }
+    });
+    await show.run(() async {
+      await show.play(400.ms);
+      final stopped = show.presentor.signals.read(_height);
+      expect(
+        stopped,
+        inExclusiveRange(0, 1),
+        reason: "The motion should stop partway through",
+      );
+      await show.play(1.seconds);
+      expect(
+        show.presentor.signals.read(_height),
+        stopped,
+        reason: "The cancelled run should leave the signal where it stopped",
+      );
+    });
+    const key = "flight/rise/jump";
+    expect(show.cues, [
+      ("flight/rise", true),
+      (key, true),
+      (ScriptKey.mark(key, "land"), false),
+      (ScriptKey.end(key), false),
+    ], reason: "Only the start should be reached in the recorded timeline");
+    expect(heard, isEmpty, reason: "The cancelled landing should stay silent");
+    expect(
+      show.memory.take.visits,
+      hasLength(1),
+      reason: "The cut should leave the same visit in the saved log",
     );
-  }
+  });
 
   test("a take holds each visit with the cues that came by in it", () async {
     final show = _Show();

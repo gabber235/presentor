@@ -46,9 +46,9 @@ class ManagedStackDemo extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("boxes", (ref) sync* {
-      yield parallel([
+      yield [
         for (final box in [_a, _b, _c]) box.fadeIn(duration: Duration.zero),
-      ]);
+      ].all();
     });
 
     yield ref.stage("move_a", (ref) sync* {
@@ -60,14 +60,14 @@ class ManagedStackDemo extends Slide {
           _b.to(Place.beside(anchor), 1600.ms, arc: true),
       ].sequence();
 
-      yield parallel([
+      yield [
         _c.to(
           Place.beside(_b, side: Alignment.centerLeft, gap: 4),
           1600.ms,
           arc: true,
         ),
         _a.to(const Place.align(Alignment(-0.4, 0.3)), 1600.ms),
-      ]);
+      ].all();
     });
   }
 }

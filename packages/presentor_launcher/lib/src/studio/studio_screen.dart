@@ -991,7 +991,7 @@ class _SlideView extends StatelessWidget {
   static (PresentationPosition, Duration)? moment(StudioController studio) {
     final shown = studio.shown;
     if (shown == null) return null;
-    return (shown.stage.position, Animator.onFrame(shown.within));
+    return (shown.stage.position, shown.within.onFrame);
   }
 
   @override

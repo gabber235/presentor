@@ -29,8 +29,7 @@ void main() {
       final title = Signal.constant("Ready", debugLabel: "title");
       final award = act((tx) {
         tx.update(points, (value) => value + 1);
-        return height
-            .tween(1.0, 1.seconds, from: 0.0, curve: Curves.linear)
+        return height(1.0, 1.seconds, from: 0.0, curve: Curves.linear)
             .at(0.5, cue("bell"), name: "land")
             .withBinding(title.bind((read) => "Score ${read(points)}"));
       });

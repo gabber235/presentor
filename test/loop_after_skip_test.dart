@@ -15,9 +15,9 @@ class _BackgroundLoop {
     yield ref.stage("one", (ref) sync* {});
     yield ref.stage("two", (ref) sync* {
       yield fork(
-        ref.loop("phase", () {
+        ref.loop("phase", (_) sync* {
           rounds++;
-          return _phase(1, 100.ms, from: 0, curve: Curves.linear);
+          yield _phase(1, 100.ms, from: 0, curve: Curves.linear);
         }),
       );
     });

@@ -1,5 +1,6 @@
 import "package:flutter/animation.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
@@ -29,7 +30,7 @@ void main() {
 
     test("does not modify an unmodifiable list of steps", () {
       final steps = List<Script>.unmodifiable([wait(50.ms)]);
-      final script = SequenceScript(steps);
+      final script = steps.sequence();
       final harness = AnimationHarness((ref) sync* {
         yield script;
       });
@@ -40,16 +41,16 @@ void main() {
         reason: "Running a sequence must not try to remove items from its list",
       );
       expect(
-        script.steps,
         steps,
-        reason: "The sequence should keep its steps after running",
+        hasLength(1),
+        reason: "The list should keep its steps after running",
       );
     });
 
     test("is played again for each loop iteration", () {
       final counting = CountingScript();
       AnimationHarness((ref) sync* {
-        yield [counting].sequence().repeat("count", times: 3);
+        yield [counting].sequence().loop(times: 3);
       }).run(100.ms);
 
       expect(
@@ -110,11 +111,11 @@ void main() {
     });
   });
 
-  group("repeat", () {
+  group("Script.loop", () {
     test("repeats its body the requested number of times", () {
       final counting = CountingScript();
       AnimationHarness((ref) sync* {
-        yield counting.repeat("count", times: 4);
+        yield counting.loop(times: 4);
       }).run(100.ms);
 
       expect(
@@ -127,7 +128,7 @@ void main() {
     test("survives an empty body that loops indefinitely", () {
       final harness = AnimationHarness((ref) sync* {
         yield ref.stage("one", (ref) sync* {
-          yield fork(ref.loop("empty", () => sequence(const [])));
+          yield fork(ref.loop("empty", (_) => const []));
         });
       });
 
@@ -141,12 +142,7 @@ void main() {
     test("chains iterations without losing time", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield value(
-          1,
-          100.ms,
-          from: 0,
-          curve: Curves.linear,
-        ).repeat("rise", times: 3);
+        yield value(1, 100.ms, from: 0, curve: Curves.linear).loop(times: 3);
       })..run(250.ms);
 
       expect(
@@ -161,9 +157,9 @@ void main() {
       var built = 0;
       final counting = CountingScript();
       AnimationHarness((ref) sync* {
-        yield ref.loop("count", () {
+        yield ref.loop("count", (_) sync* {
           built++;
-          return counting;
+          yield counting;
         }, times: 3);
       }).run(100.ms);
 
@@ -182,7 +178,7 @@ void main() {
     test("plays a script again for every round", () {
       final value = Signal.constant(0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield ref.loopScript("count", (ref) sync* {
+        yield ref.loop("count", (ref) sync* {
           ref.update(value, (old) => old + 1);
           yield wait(10.ms);
         }, times: 4);
@@ -191,7 +187,7 @@ void main() {
       expect(
         harness.read(value),
         equals(4),
-        reason: "loopScript should run the script once per round",
+        reason: "a loop should run the script once per round",
       );
     });
   });
@@ -200,11 +196,11 @@ void main() {
     test("plays scripts one after another", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield sequence([
+        yield [
           value(1, 100.ms, from: 0, curve: Curves.linear),
           wait(100.ms),
           value(0, 100.ms, curve: Curves.linear),
-        ]);
+        ].sequence();
       })..run(150.ms);
 
       expect(
@@ -221,10 +217,10 @@ void main() {
     test("a delayed tween starts from the value at the end of the delay", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield parallel([
+        yield [
           value(10, 500.ms, curve: Curves.linear),
           value(20, 500.ms, curve: Curves.linear).delayed(1.seconds),
-        ]);
+        ].all();
       })..run(1010.ms);
 
       expect(
@@ -238,10 +234,10 @@ void main() {
     test("a staggered tween starts from the value when its turn comes", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield stagger([
+        yield [
           value(10, 300.ms, curve: Curves.linear),
           value(20, 300.ms, curve: Curves.linear),
-        ], stagger: 400.ms);
+        ].stagger(400.ms);
       })..run(450.ms);
 
       expect(
@@ -255,10 +251,10 @@ void main() {
       final value = Signal.constant(0.0, debugLabel: "value");
       final captured = <double>[];
       AnimationHarness((ref) sync* {
-        yield parallel([
+        yield [
           value(1, 100.ms),
           _calling(() => captured.add(ref.read(value))).delayed(200.ms),
-        ]);
+        ].all();
       }).run(300.ms);
 
       expect(
@@ -276,7 +272,7 @@ void main() {
         yield [
           first(1, 100.ms, curve: Curves.linear),
           second(1, 100.ms, curve: Curves.linear),
-        ].stagger(stagger: 200.ms);
+        ].stagger(200.ms);
       })..run(250.ms);
 
       expect(
@@ -295,11 +291,11 @@ void main() {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
         yield ref.stage("one", (ref) sync* {
-          yield stagger([
+          yield [
             value(1, 100.ms),
             value(2, 100.ms),
             value(3, 100.ms),
-          ], stagger: 100.ms);
+          ].stagger(100.ms);
         });
       });
 

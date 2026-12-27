@@ -43,12 +43,12 @@ void main() {
     final press = animator.elapsed;
     expect(
       press,
-      Animator.onFrame(press),
+      press.onFrame,
       reason: "the second stage should begin on a whole frame of the talk",
     );
     expect(
       (press - elapsed).abs(),
-      lessThanOrEqualTo(Animator.timeOf(1)),
+      lessThanOrEqualTo(1.frames),
       reason: "the press should land at most a frame from when it came",
     );
   });
@@ -63,13 +63,13 @@ void main() {
       final time = animator.elapsed;
       expect(
         time,
-        Animator.onFrame(time),
+        time.onFrame,
         reason: "tick $tick should show a whole frame of the talk",
       );
     }
     expect(
       animator.elapsed,
-      Animator.onFrame(833300.microseconds),
+      833300.microseconds.onFrame,
       reason: "a hundred ticks of 8333 us should play the frames they span",
     );
   });

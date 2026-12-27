@@ -136,7 +136,7 @@ class TimestampSlide extends Slide {
         sounds: [Sounds.stamp.at("lands")],
       );
       // The stamped packet drifts on towards Starlink until the next click.
-      drift = ref.loopScript(
+      drift = ref.loop(
         "drift",
         (ref) => [probeHeroOut(0.85, 7.seconds, curve: Curves.linear)],
         times: 1,
@@ -188,7 +188,7 @@ class TimestampSlide extends Slide {
 
       var heard = -1;
       var afterLoss = false;
-      arrivals = ref.loopScript("arrivals", (ref) sync* {
+      arrivals = ref.loop("arrivals", (ref) sync* {
         yield waitUntil((_) => ref.read(probeLine) >= .8);
         final now = ref.read(probeTime);
         final probes = probesUntil(now + 12 * probeGap);
@@ -277,7 +277,7 @@ class TimestampSlide extends Slide {
         return step.sign == way || step.abs() > 1;
       }
 
-      counting = ref.loopScript("counting", (ref) sync* {
+      counting = ref.loop("counting", (ref) sync* {
         yield waitUntil((_) => moved());
         final now = inQueue();
         way = (now - counted).sign;

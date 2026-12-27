@@ -122,7 +122,7 @@ void main() {
     final quiz = _Quiz();
     quiz.player
       ..play(
-        parallel([for (final player in _players) awardAnswer(_answer(player))]),
+        [for (final player in _players) awardAnswer(_answer(player))].all(),
       )
       ..advance(100.ms);
     expect(quiz.shown, hasLength(3), reason: "none should drop another");
@@ -131,7 +131,7 @@ void main() {
   test("a sequence goes on when the celebration in it is corrected", () {
     final quiz = _Quiz();
     quiz.player
-      ..play(sequence([toggleAnswer("q1", _players[0]), cue("standings")]))
+      ..play([toggleAnswer("q1", _players[0]), cue("standings")].sequence())
       ..advance(100.ms)
       ..play(toggleAnswer("q1", _players[0]))
       ..advance(200.ms);

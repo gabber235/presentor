@@ -1,5 +1,6 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 final _gauge = Signal.constant(0.0, debugLabel: "gauge");
@@ -78,7 +79,7 @@ void _play(Actor actor, {int slides = 1}) {
   for (var slide = 0; slide < slides; slide++) {
     if (slide > 0) presentor.nextStage();
     for (final end = frame + 90; frame <= end; frame++) {
-      presentor.tick(Animator.timeOf(frame));
+      presentor.tick(frame.frames);
     }
   }
   presentor.dispose();

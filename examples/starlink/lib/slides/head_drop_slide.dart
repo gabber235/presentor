@@ -403,7 +403,7 @@ class HeadDropSlide extends Slide {
       ].all();
       var index = 0;
       yield fork(
-        ref.loopScript("pairs", (ref) sync* {
+        ref.loop("pairs", (ref) sync* {
           final packet = index++;
           final at = packet * _laneBeat + .13;
           yield waitUntil((_) => ref.read(headDropLaneTime) >= at);
@@ -423,7 +423,7 @@ class HeadDropSlide extends Slide {
       );
       // The receiver spots the gap of one lane long before the other's.
       yield fork(
-        ref.loopScript("notices", (ref) sync* {
+        ref.loop("notices", (ref) sync* {
           for (final (name, lost) in [
             ("head_drop_spotted", _headLost),
             ("tail_drop_spotted", _tailLost),
@@ -625,7 +625,7 @@ class HeadDropSlide extends Slide {
       yield fork(queue.cueSends(ref));
       var plotted = ref.read(headDropDrainFrom);
       yield fork(
-        ref.loopScript("points", (ref) sync* {
+        ref.loop("points", (ref) sync* {
           yield waitUntil(
             (_) => ref.read(queue.stage.pickedUp).length > plotted,
           );

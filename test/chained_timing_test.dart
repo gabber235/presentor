@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
@@ -115,7 +116,7 @@ void main() {
     final counting = _CountingSet();
     AnimationHarness((ref) sync* {
       yield ref.stage("one", (ref) sync* {
-        yield fork(ref.loop("count", () => counting));
+        yield fork(ref.loop("count", (_) => [counting]));
       });
     }).tick();
 

@@ -223,7 +223,7 @@ class TcpSlide extends Slide {
               .ceil();
       var wide = width();
       yield fork(
-        ref.loopScript("narrowing", (ref) sync* {
+        ref.loop("narrowing", (ref) sync* {
           yield waitUntil((_) => width() != wide);
           final from = wide;
           wide = width();

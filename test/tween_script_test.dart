@@ -64,7 +64,7 @@ void main() {
   test("a derived sample sees the other moves at the same instant", () {
     player
       ..play(
-        parallel([
+        [
           TweenScript<double>.derived(
             signal: x,
             end: (inputs) => inputs.read(right),
@@ -72,7 +72,7 @@ void main() {
             curve: Curves.linear,
           ),
           right(30, 200.ms, curve: Curves.linear),
-        ]),
+        ].all(),
       )
       ..advance(50.ms);
     expect(
@@ -95,8 +95,7 @@ void main() {
   });
 
   test("chaining preserves moving endpoints, timing and interpolation", () {
-    final chain = x
-        .tween(4, 100.ms, curve: Curves.linear)
+    final chain = x(4, 100.ms, curve: Curves.linear)
         .next((inputs) => inputs.read(right))
         .to(20)
         .extend(x(24, 50.ms, curve: Curves.linear));
@@ -142,7 +141,7 @@ void main() {
       builder: (a, b) =>
           ClosureTween(begin: a, end: b, closure: (t) => a + (b - a) * t * t),
     ).to(30);
-    player.play(sequence([wait(100.ms), move]));
+    player.play([wait(100.ms), move].sequence());
     signals.set(x, 2.0);
     player.advance(150.ms);
     expect(

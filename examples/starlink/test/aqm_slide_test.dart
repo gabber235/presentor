@@ -115,7 +115,11 @@ void main() {
       "packet", () {
     final cues = <String>[];
     final presentor = _scene()
-      ..addCueListener((cue) => cues.add(cue.key))
+      ..listen((event) {
+        if (event case PresentationCue(:final cue, isReview: false)) {
+          cues.add(cue.key);
+        }
+      })
       ..playTo(12.seconds);
     int cued(String beat) => cues.where((key) => key.endsWith(beat)).length;
     expect(

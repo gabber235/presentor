@@ -32,7 +32,7 @@ void main() {
     tx.set(score, after);
     return wait(
       400.ms,
-    ).at(0.5, sequence([cue("bell"), if (after == 10) cue("fanfare")]));
+    ).at(0.5, [cue("bell"), if (after == 10) cue("fanfare")].sequence());
   });
 
   test("describing has no effect and playing decides at once", () {
@@ -56,7 +56,7 @@ void main() {
 
   test("one large step crosses every moment in order and on time", () {
     player
-      ..play(sequence([wait(100.ms), award(), cue("next"), wait(50.ms)]))
+      ..play([wait(100.ms), award(), cue("next"), wait(50.ms)].sequence())
       ..advance(2.seconds);
     expect(cues, [
       (300, "bell"),
@@ -94,7 +94,7 @@ void main() {
 
   test("a cancel stamped at a mark's moment comes before the mark", () {
     final handle = player.play(award());
-    final other = player.play(sequence([wait(200.ms), cue("other")]));
+    final other = player.play([wait(200.ms), cue("other")].sequence());
     handle.cancel(at: 200.ms);
     expect(player.now, 200.ms, reason: "the player went up to the press");
     player.advance(1.seconds);
@@ -105,10 +105,10 @@ void main() {
   test("a sequence waits for its parallel branches and attachments", () {
     player
       ..play(
-        sequence([
-          parallel([wait(100.ms), x.tween(1, 200.ms).at(1, wait(50.ms))]),
+        [
+          [wait(100.ms), x(1, 200.ms).at(1, wait(50.ms))].all(),
           cue("done"),
-        ]),
+        ].sequence(),
       )
       ..advance(1.seconds);
     expect(cues, [(250, "done")], reason: "the join waits for the last part");
@@ -132,7 +132,7 @@ void main() {
 
   test("equal moments keep their order, and equal cues are both told", () {
     player
-      ..play(parallel([for (var i = 0; i < 3; i++) cue("bell"), cue("last")]))
+      ..play([for (var i = 0; i < 3; i++) cue("bell"), cue("last")].all())
       ..play(wait(100.ms).at(0.5, cue("a")).at(0.5, cue("b")))
       ..advance(100.ms);
     expect(
@@ -145,7 +145,7 @@ void main() {
   group("a tween", () {
     test("moves by its own time and ends exactly", () {
       player
-        ..play(x.tween(10, 100.ms, curve: Curves.linear))
+        ..play(x(10, 100.ms, curve: Curves.linear))
         ..advance(25.ms);
       expect(signals.read(x), 2.5, reason: "a quarter of the way");
       expect(player.isAnimating, isTrue, reason: "every frame looks different");
@@ -157,15 +157,15 @@ void main() {
     test("is where it should be when a decision reads it", () {
       double? read;
       player
-        ..play(x.tween(10, 100.ms, curve: Curves.linear))
+        ..play(x(10, 100.ms, curve: Curves.linear))
         ..play(
-          sequence([
+          [
             wait(50.ms),
             act((tx) {
               read = tx.read(x);
               return nothing;
             }),
-          ]),
+          ].sequence(),
         )
         ..advance(1.seconds);
       expect(read, 5, reason: "at 50 ms, whatever the frame time");
@@ -173,9 +173,9 @@ void main() {
 
     test("is taken over from where it is and never writes again", () {
       player
-        ..play(x.tween(10, 100.ms, curve: Curves.linear).at(1, cue("old")))
+        ..play(x(10, 100.ms, curve: Curves.linear).at(1, cue("old")))
         ..advance(50.ms)
-        ..play(x.tween(0, 100.ms, curve: Curves.linear))
+        ..play(x(0, 100.ms, curve: Curves.linear))
         ..advance(75.ms);
       expect(signals.read(x), 3.75, reason: "it turned round at 5");
       player.advance(100.ms);
@@ -185,7 +185,7 @@ void main() {
 
     test("yields to a decision that writes the signal", () {
       player
-        ..play(x.tween(10, 100.ms))
+        ..play(x(10, 100.ms))
         ..advance(50.ms)
         ..play(
           act((tx) {
@@ -201,10 +201,10 @@ void main() {
       final color = Signal.constant(const Color(0xFF000000));
       final count = Signal.constant(0);
       player.play(
-        parallel([
-          color.tween(const Color(0xFFFFFFFF), 100.ms, curve: Curves.linear),
-          count.tween(10, 100.ms, from: 4, curve: Curves.linear),
-        ]),
+        [
+          color(const Color(0xFFFFFFFF), 100.ms, curve: Curves.linear),
+          count(10, 100.ms, from: 4, curve: Curves.linear),
+        ].all(),
       );
       expect(signals.read(count), 4, reason: "it starts where it was told");
       player.advance(50.ms);
@@ -234,16 +234,16 @@ void main() {
     });
 
     test("that throws publishes nothing and stops only its own play", () {
-      final other = player.play(sequence([wait(200.ms), cue("other")]));
+      final other = player.play([wait(200.ms), cue("other")].sequence());
       final broken = player.play(
-        sequence([
+        [
           wait(100.ms),
           act((tx) {
             tx.set(score, 100);
             throw StateError("no such player");
           }),
           cue("never"),
-        ]).withBinding(music.bind((_) => "bound")),
+        ].sequence().withBinding(music.bind((_) => "bound")),
       );
       expect(
         () => player.advance(500.ms),
@@ -305,11 +305,11 @@ void main() {
       player
         ..addListener(() => changes.add(player.isActive))
         ..play(
-          sequence([
+          [
             waitUntil((read) => read(isOpen)),
             cue("open"),
             wait(100.ms),
-          ]),
+          ].sequence(),
         );
       expect(player.isActive, isFalse, reason: "waiting needs no time");
       expect(player.runs, hasLength(1), reason: "but the play is not over");
@@ -323,10 +323,10 @@ void main() {
     test("gives up after its timeout", () {
       player
         ..play(
-          sequence([
+          [
             waitUntil((read) => read(isOpen), timeout: 300.ms),
             cue("on"),
-          ]),
+          ].sequence(),
         )
         ..advance(1.seconds);
       expect(cues, [(300, "on")], reason: "an unattended film goes on");
@@ -334,8 +334,8 @@ void main() {
 
     test("sees what a decision beside it wrote, at that moment", () {
       player
-        ..play(sequence([waitUntil((read) => read(score) > 9), cue("ten")]))
-        ..play(sequence([wait(100.ms), award()]))
+        ..play([waitUntil((read) => read(score) > 9), cue("ten")].sequence())
+        ..play([wait(100.ms), award()].sequence())
         ..advance(150.ms);
       expect(cues, [(100, "ten")], reason: "not at the end of the frame");
     });
@@ -343,7 +343,7 @@ void main() {
 
   group("a loop", () {
     test("runs its rounds without drift until it is cancelled", () {
-      final handle = player.play(sequence([wait(33.ms), cue("tick")]).loop());
+      final handle = player.play([wait(33.ms), cue("tick")].sequence().loop());
       player.advance(330.ms);
       expect(cues, hasLength(10), reason: "ten rounds of 33 ms");
       expect(cues.last, (330, "tick"), reason: "each starts where one ended");
@@ -371,7 +371,7 @@ void main() {
 
     test("holds for its scope and is gone however that ends", () {
       player.play(
-        sequence([wait(100.ms), award(), wait(100.ms)]).withBinding(theme),
+        [wait(100.ms), award(), wait(100.ms)].sequence().withBinding(theme),
       );
       expect(signals.read(music), "quiz", reason: "the scope begins");
       player.advance(100.ms);
@@ -393,10 +393,10 @@ void main() {
     test("of a newer play lies on top until that play ends", () {
       player
         ..play(
-          sequence([
+          [
             wait(50.ms),
             wait(1.seconds).withBinding(music.bind((_) => "stage")),
-          ]),
+          ].sequence(),
         )
         ..play(wait(100.ms).withBinding(music.bind((_) => "presenter")))
         ..advance(60.ms);
@@ -406,10 +406,10 @@ void main() {
     });
 
     test("beside another on the same signal needs a priority", () {
-      Script branches({required int priority}) => parallel([
+      Script branches({required int priority}) => [
         wait(100.ms).withBinding(music.bind((_) => "a")),
         wait(100.ms).withBinding(music.bind((_) => "b", priority: priority)),
-      ]);
+      ].all();
       expect(
         () => player.play(branches(priority: 0)),
         throwsStateError,
@@ -435,7 +435,7 @@ void main() {
 
     test("inside a script replaces only that part", () {
       final outer = player.play(
-        sequence([wait(500.ms).keyed("cheer"), cue("after")]),
+        [wait(500.ms).keyed("cheer"), cue("after")].sequence(),
       );
       player
         ..advance(100.ms)
@@ -452,13 +452,14 @@ void main() {
 
   test("a paused play holds its phase and its binding, others go on", () {
     final paused = player.play(
-      x
-          .tween(10, 100.ms, curve: Curves.linear)
-          .at(0.5, cue("half"))
-          .withBinding(music.bind((_) => "bound")),
+      x(
+        10,
+        100.ms,
+        curve: Curves.linear,
+      ).at(0.5, cue("half")).withBinding(music.bind((_) => "bound")),
     );
     player
-      ..play(sequence([wait(60.ms), cue("other")]))
+      ..play([wait(60.ms), cue("other")].sequence())
       ..advance(20.ms);
     paused.pause();
     expect(paused.status, ScriptStatus.paused, reason: "the handle knows");
@@ -485,7 +486,7 @@ void main() {
         first.cancel();
       }
     });
-    first = player.play(sequence([wait(100.ms), cue("go"), cue("too late")]));
+    first = player.play([wait(100.ms), cue("go"), cue("too late")].sequence());
     player.advance(300.ms);
     expect(cues, [
       (100, "go"),
@@ -501,7 +502,7 @@ void main() {
     player.listen((event) {
       if (event is ScriptCueReached) throw StateError("mixer");
     });
-    final handle = player.play(sequence([cue("a"), cue("b")]));
+    final handle = player.play([cue("a"), cue("b")].sequence());
     expect(handle.status, ScriptStatus.finished, reason: "the script played");
     expect(reports, hasLength(2), reason: "both errors are reported");
   });
@@ -510,7 +511,7 @@ void main() {
     final events = <ScriptEvent>[];
     player.listen(events.add);
     final handle = player.play(
-      sequence([wait(100.ms), award().keyed("cheer")]),
+      [wait(100.ms), award().keyed("cheer")].sequence(),
       key: "round",
     );
     player.advance(1.seconds);
@@ -561,10 +562,10 @@ void main() {
   test("disposing cancels everything and lets go of the signals", () {
     final own = ScriptPlayer(signals);
     final handle = own.play(
-      parallel([
+      [
         waitUntil((read) => read(isOpen)),
-        x.tween(1, 1.seconds),
-      ]).withBinding(music.bind((_) => "bound")),
+        x(1, 1.seconds),
+      ].all().withBinding(music.bind((_) => "bound")),
     );
     own.dispose();
     expect(handle.status, ScriptStatus.cancelled, reason: "it was cut");

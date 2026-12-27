@@ -45,10 +45,10 @@ class _Linked extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("one", (ref) sync* {
-      yield parallel([
+      yield [
         for (final actor in [_board, _a, _b])
           actor.fadeIn(duration: Duration.zero),
-      ]);
+      ].all();
     });
   }
 }

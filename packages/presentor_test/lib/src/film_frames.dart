@@ -1,21 +1,21 @@
 import "package:presentor/presentor.dart";
 
-/// How many frames of the talk ([Animator.framesPerSecond]) one frame of a
+/// How many frames of the talk ([framesPerSecond]) one frame of a
 /// film at [fps] frames a second lasts.
 ///
 /// Throws an [ArgumentError] for an [fps] that does not divide the talk's
 /// frame rate, whose frames would fall between the frames a presentation
 /// presses next on.
 int talkFramesPerFilmFrame(int fps) {
-  if (fps <= 0 || Animator.framesPerSecond % fps != 0) {
+  if (fps <= 0 || framesPerSecond % fps != 0) {
     throw ArgumentError.value(
       fps,
       "fps",
       "A film's frame rate divides the talk's "
-          "${Animator.framesPerSecond} frames a second",
+          "$framesPerSecond frames a second",
     );
   }
-  return Animator.framesPerSecond ~/ fps;
+  return framesPerSecond ~/ fps;
 }
 
 /// The moment of frame [count] of a film at [fps] frames a second: a frame
@@ -23,7 +23,7 @@ int talkFramesPerFilmFrame(int fps) {
 ///
 /// Throws what [talkFramesPerFilmFrame] throws.
 Duration filmFrameTime(int count, int fps) =>
-    Animator.timeOf(count * talkFramesPerFilmFrame(fps));
+    (count * talkFramesPerFilmFrame(fps)).frames;
 
 /// The moment of every frame of a film at [fps] frames a second, from the
 /// start through [until] ([filmFrameTime]).
@@ -32,7 +32,7 @@ Duration filmFrameTime(int count, int fps) =>
 List<Duration> filmFramesUntil(Duration until, int fps) {
   final every = talkFramesPerFilmFrame(fps);
   return [
-    for (var count = 0; Animator.timeOf(count * every) <= until; count++)
-      Animator.timeOf(count * every),
+    for (var count = 0; (count * every).frames <= until; count++)
+      (count * every).frames,
   ];
 }

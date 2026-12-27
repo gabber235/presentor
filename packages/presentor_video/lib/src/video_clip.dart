@@ -163,10 +163,10 @@ class VideoClip {
   ///
   /// The clip counts as [ended] from then on, so coming back to this slide
   /// later does not play it, and its sound, again.
-  Script untilEnded(AnimationRef ref, {required Duration atMost}) => sequence([
+  Script untilEnded(AnimationRef ref, {required Duration atMost}) => [
     waitUntil((_) => hasEnded(ref), timeout: atMost),
     ended.set(true),
-  ]);
+  ].sequence();
 
   @override
   String toString() => "VideoClip($name)";

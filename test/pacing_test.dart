@@ -45,7 +45,7 @@ final _slides = [
 
 /// The moments, from the start, at which a presentor of [_slides] with
 /// [autoplay] and [overrides] moved on to each next stage, filmed a frame
-/// at a time on the frame grid ([Animator.timeOf]).
+/// at a time on the frame grid ([FrameCount.frames]).
 List<Duration> _filmedPresses(Autoplay autoplay, Overrides overrides) {
   final presentor = Presentor(
     signals: Signals(overrides: overrides),
@@ -56,7 +56,7 @@ List<Duration> _filmedPresses(Autoplay autoplay, Overrides overrides) {
   final presses = <Duration>[];
   var shown = presentor.position.value;
   for (var frame = 0; presses.length < 3 && frame < 2000; frame++) {
-    final time = Animator.timeOf(frame);
+    final time = frame.frames;
     presentor.tick(time);
     if (presentor.position.value == shown) continue;
     shown = presentor.position.value;
@@ -75,7 +75,7 @@ List<Duration> _plannedPresses(StagePacing pacing, Overrides overrides) {
   for (var slide = 0; slide < _slides.length; slide++) {
     final steps = play.steps(slide);
     for (final step in steps) {
-      presses.add(Animator.timeOf(slideFrame + step.endFrame));
+      presses.add((slideFrame + step.endFrame).frames);
     }
     slideFrame += steps.last.endFrame;
   }
@@ -140,7 +140,7 @@ void main() {
     );
     for (final step in [...first, second]) {
       Duration at(int frame) =>
-          Animator.timeOf(step.origin + frame) - Animator.timeOf(step.origin);
+          (step.origin + frame).frames - step.origin.frames;
       expect(
         (step.start, step.end, step.length, step.duration),
         (
@@ -162,11 +162,7 @@ void main() {
     ).steps(0);
     expect(
       [for (final step in steps) step.length],
-      [
-        Animator.onFrame(4.seconds),
-        Animator.onFrame(2.seconds),
-        Animator.onFrame(3.seconds),
-      ],
+      [4.seconds.onFrame, 2.seconds.onFrame, 3.seconds.onFrame],
       reason: "A hold wins, then a plan, and without either the step",
     );
   });
@@ -179,9 +175,9 @@ void main() {
     expect(
       [for (final step in steps) step.length],
       [
-        Animator.onFrame(1.seconds + 500.ms),
-        Animator.onFrame(1.seconds),
-        Animator.onFrame(2.seconds + 500.ms),
+        (1.seconds + 500.ms).onFrame,
+        1.seconds.onFrame,
+        (2.seconds + 500.ms).onFrame,
       ],
       reason: "Without a hold, next is pressed half a second after the rest",
     );

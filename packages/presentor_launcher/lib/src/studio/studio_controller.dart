@@ -409,9 +409,7 @@ class StudioController extends ChangeNotifier {
     final start = _bounded(a < b ? a : b);
     final end = _bounded(a < b ? b : a);
     _looping = false;
-    _range = end - start >= Animator.timeOf(1)
-        ? (start: start, end: end)
-        : null;
+    _range = end - start >= 1.frames ? (start: start, end: end) : null;
     _rangeIsNew = _range != null;
     if (glances) _glance = _bounded(b);
     notifyListeners();
@@ -435,7 +433,7 @@ class StudioController extends ChangeNotifier {
   void markRange({required bool start}) {
     if (waveform != null || recording) return;
     final at = _bounded(playhead);
-    final frame = Animator.timeOf(1);
+    final frame = 1.frames;
     final old = _range;
     final left = start
         ? at
@@ -505,7 +503,7 @@ class StudioController extends ChangeNotifier {
   /// Pauses and moves by whole frames on the animation clock.
   void stepFrame(int count) {
     if (_playing) togglePlay();
-    seek(Animator.timeOf(Animator.frameOf(_playhead) + count), sound: false);
+    seek((_playhead.inFrames + count).frames, sound: false);
   }
 
   /// Jumps to the adjacent stage, keeping one clock across slides.
@@ -1643,12 +1641,12 @@ class StudioController extends ChangeNotifier {
         : length > most
         ? most
         : length;
-    final lasts = Animator.onFrame(_hold(bounded));
+    final lasts = _hold(bounded).onFrame;
     return [...endEdit(stage, lasts), ...endEdit(next, both - lasts)];
   }
 
   static Duration _shortestOf(TimelineStage stage) =>
-      stage.rests * (stage.speed / StudioValue.fastest) + Animator.timeOf(2);
+      stage.rests * (stage.speed / StudioValue.fastest) + 2.frames;
 
   /// The edits that play the motion of [stage] at [speed] times as written.
   /// A stage that is not held past its motion keeps ending with it.
@@ -1675,7 +1673,7 @@ class StudioController extends ChangeNotifier {
   };
 
   static bool _isHeld(TimelineStage stage) =>
-      stage.length - stage.rests > Animator.timeOf(2);
+      stage.length - stage.rests > 2.frames;
 
   RowEdit? _paceEdit(TimelineStage stage, double speed) {
     final bounded = speed.clamp(StudioValue.slowest, StudioValue.fastest);

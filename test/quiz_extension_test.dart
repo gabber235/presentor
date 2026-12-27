@@ -7,7 +7,7 @@ import "package:presentor/quiz.dart";
 const _red = Player("Red", color: Color(0xFFFF0000));
 const _metadata = #testMetadata;
 
-class _Page extends ScriptSlide with QuestionSlide {
+class _Page extends Slide with QuestionSlide {
   const _Page({this.landing = nothing});
 
   final Script landing;
@@ -19,7 +19,9 @@ class _Page extends ScriptSlide with QuestionSlide {
   Question get question => Question(points: 2, landing: landing);
 
   @override
-  List<ScriptStage> get stages => const [ScriptStage("ask")];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("ask", (ref) => const []);
+  }
 
   @override
   Object? information(Object key) =>

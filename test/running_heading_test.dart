@@ -48,7 +48,7 @@ class _Scripted extends _Titled {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("one", (ref) sync* {
       yield* runningHeading.introduce(ref, [
-        stagger([card.fadeIn(400.ms)]),
+        [card.fadeIn(400.ms)].stagger(),
       ]);
     });
   }
@@ -359,7 +359,7 @@ void main() {
       for (final (stage, step) in steps.indexed) {
         final pressAt = played.elapsed + step.duration + hold;
         while (played.elapsed < pressAt) {
-          final next = Animator.frameAfter(played.elapsed);
+          final next = played.elapsed.frameAfter;
           played.tick(next < pressAt ? next : pressAt);
         }
         final jumped =

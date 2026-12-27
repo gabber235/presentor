@@ -1,5 +1,6 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
@@ -78,7 +79,7 @@ void main() {
       expect(steps, hasLength(2), reason: "Two stage blocks make two stages");
       expect(
         steps.first.duration,
-        Animator.onFrame(1.seconds),
+        1.seconds.onFrame,
         reason: "The first stage rests on the frame its block has played",
       );
       expect(steps.map((step) => step.key), [
@@ -105,21 +106,18 @@ void main() {
       );
     });
 
-    test("notes, plans and threads inside a block land in its stage", () {
+    test("notes and plans inside a block land in its stage", () {
       final steps = _steps(
         Launch((ref) sync* {
           yield ref.stage("intro", (ref) sync* {
             ref
               ..say("Hello")
-              ..plan(3.seconds)
-              ..plant("rocket");
+              ..plan(3.seconds);
             yield wait(200.ms);
           });
           yield ref.stage("liftoff", (ref) sync* {
             yield wait(100.ms);
-            ref
-              ..say("Up it goes")
-              ..payOff("rocket");
+            ref.say("Up it goes");
           });
         }),
       );
@@ -131,15 +129,9 @@ void main() {
         3.seconds,
         reason: "The first block's plan belongs to the first stage",
       );
-      expect(steps.first.plants, [
-        "rocket",
-      ], reason: "The plant belongs to the stage that made it");
       expect(steps.last.notes.map((note) => note.text), [
         "Up it goes",
       ], reason: "The second block's note belongs to the second stage");
-      expect(steps.last.payoffs, [
-        "rocket",
-      ], reason: "The payoff belongs to the second stage");
       expect(
         steps.last.planned,
         isNull,
@@ -546,8 +538,8 @@ void main() {
       );
       final values = <double>[harness.read(_height)];
       harness.tick();
-      for (var frame = 1; Animator.timeOf(frame) < 1.seconds; frame++) {
-        harness.tick(Animator.timeOf(frame) - Animator.timeOf(frame - 1));
+      for (var frame = 1; frame.frames < 1.seconds; frame++) {
+        harness.tick(frame.frames - (frame - 1).frames);
         values.add(harness.read(_height));
       }
       final speeds = [
@@ -559,7 +551,7 @@ void main() {
           (speeds[index] - speeds[index - 1]).abs(),
       ];
       final largest = jumps.reduce((a, b) => a > b ? a : b);
-      const frame = 1 / Animator.framesPerSecond;
+      const frame = 1 / framesPerSecond;
       final split = (0.5 / 0.3 - 0.5 / 0.7) * frame;
       expect(
         values[18],
@@ -600,7 +592,7 @@ void main() {
       );
       addTearDown(playing.dispose);
       for (final time in [100.ms, 400.ms, 700.ms, 1.seconds, 1500.ms]) {
-        final onFrame = Animator.onFrame(time);
+        final onFrame = time.onFrame;
         playing.jumpTo(const PresentationPosition(0, 1), time: onFrame);
         expect(
           playing.signals.read(_height),
@@ -662,7 +654,7 @@ void main() {
               "climb",
               1.seconds,
               (time) => _starting(
-                ref.loopScript("count", (ref) sync* {
+                ref.loop("count", (ref) sync* {
                   yield wait(100.ms);
                   ref.update(_rounds, (rounds) => rounds + 1);
                 }),
@@ -691,14 +683,14 @@ void main() {
           yield fork(
             ref.loop(
               "bounce",
-              () => [
+              (_) => [
                 Beat(
                   "drop",
                   300.ms,
                   (time) => _height(1.0, time * 2, curve: Curves.linear),
                 ),
                 _speed(1.0, 100.ms, curve: Curves.linear),
-              ].sequence(),
+              ],
             ),
           );
         });
@@ -760,12 +752,16 @@ void main() {
       );
     });
 
-    test("a beat repeated as a script counts its rounds", () {
+    test("a beat made by the ref of its round counts its rounds", () {
       expect(
         beatKeys(
           (ref) => [
             ref.stage("fall", (ref) sync* {
-              yield Beat("drop", 100.ms, _climb).repeat("bounce", times: 2);
+              yield ref.loop(
+                "bounce",
+                times: 2,
+                (ref) => [ref.beat("drop", 100.ms, _climb)],
+              );
             }),
           ],
         ),
@@ -777,7 +773,7 @@ void main() {
     test("beats in an actor's behaviour are keyed by the actor", () {
       final lamp = _lamp((ref) sync* {
         yield ref.beat("blink", 100.ms, _climb);
-        yield ref.loop("drop", () => Beat("fall", 100.ms, _climb), times: 2);
+        yield ref.loop("drop", (_) => [Beat("fall", 100.ms, _climb)], times: 2);
       });
       expect(
         beatKeys(
@@ -886,7 +882,7 @@ void main() {
       final slide = Launch((ref) sync* {
         yield ref.stage("liftoff", (ref) sync* {
           yield fork(
-            ref.loopScript("watch", (ref) sync* {
+            ref.loop("watch", (ref) sync* {
               yield waitUntil((_) => ref.read(_height) >= 0.5);
               yield _speed(1.0, 1.seconds, curve: Curves.linear);
             }, times: 1),
@@ -947,7 +943,9 @@ void main() {
         expect(
           () => _steps(
             Launch((ref) sync* {
-              yield fork(ref.loop(bad, () => Beat("drop", 100.ms, _climb)));
+              yield fork(
+                ref.loop(bad, (ref) => [Beat("drop", 100.ms, _climb)]),
+              );
             }),
           ),
           namesBad(bad),
@@ -977,7 +975,7 @@ void main() {
         Launch((ref) sync* {
           yield ref.stage("liftoff", (ref) sync* {
             yield fork(
-              ref.loopScript("orbit", (ref) sync* {
+              ref.loop("orbit", (ref) sync* {
                 yield ref.beat("lap", 100.ms, _climb);
               }, times: 3),
             );
@@ -1002,7 +1000,11 @@ void main() {
         Launch((ref) sync* {
           yield ref.stage("liftoff", (ref) sync* {
             yield fork(
-              ref.loop("pulse", () => Beat("beat", 100.ms, _climb), times: 2),
+              ref.loop(
+                "pulse",
+                (_) => [Beat("beat", 100.ms, _climb)],
+                times: 2,
+              ),
             );
             yield wait(250.ms);
           });
@@ -1038,7 +1040,7 @@ void main() {
           Launch((ref) sync* {
             yield ref.stage("liftoff", (ref) sync* {
               yield fork(
-                ref.loopScript("orbit", (ref) sync* {
+                ref.loop("orbit", (ref) sync* {
                   yield ref.beat("lap", 100.ms, _climb);
                 }, times: 4),
               );
@@ -1072,13 +1074,13 @@ void main() {
       );
       expect(
         steps.first.length,
-        Animator.onFrame(1500.ms),
+        1500.ms.onFrame,
         reason:
             "The stage stays up for its hold, on the frame a presentation presses next on",
       );
       expect(
         steps.last.start,
-        Animator.onFrame(1500.ms),
+        1500.ms.onFrame,
         reason: "The next stage starts on the frame of the hold",
       );
       expect(
@@ -1093,7 +1095,7 @@ void main() {
       );
       expect(
         short.last.start,
-        Animator.onFrame(1.seconds),
+        1.seconds.onFrame,
         reason: "A hold shorter than the stage's motion presses at its rest",
       );
     });
@@ -1103,7 +1105,7 @@ void main() {
       expect(steps.first.hold, isNull, reason: "No hold was given");
       expect(
         steps.last.start,
-        Animator.onFrame(1.seconds),
+        1.seconds.onFrame,
         reason: "Next is pressed as the stage comes to rest",
       );
     });
@@ -1268,7 +1270,7 @@ BoxActor _lamp(ScriptGenerator behaviour, {String name = "lamp"}) => BoxActor(
 );
 
 /// Starts [thread] beside it, then plays [move].
-Script _starting(Script thread, Script move) => sequence([fork(thread), move]);
+Script _starting(Script thread, Script move) => [fork(thread), move].sequence();
 
 Iterable<Script> _oneStage(AnimationRef ref) sync* {
   yield ref.stage("liftoff", (ref) sync* {

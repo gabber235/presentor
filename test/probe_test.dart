@@ -38,7 +38,7 @@ class _ProbedSlide extends Slide {
       yield wait(500.ms);
       ref.set(_lit, true);
       yield fork(
-        ref.loopScript("pulse", (ref) sync* {
+        ref.loop("pulse", (ref) sync* {
           yield _pulse(1.0, 200.ms);
           yield _pulse(0.0, 200.ms);
         }),
@@ -65,7 +65,7 @@ class _GlowingSlide extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("one", (ref) sync* {
       yield fork(
-        ref.loopScript("glow", (ref) sync* {
+        ref.loop("glow", (ref) sync* {
           yield _glow(1.0, 300.ms);
           yield _glow(0.0, 300.ms);
         }),
@@ -146,7 +146,7 @@ void main() {
     final onward = <Map<String, Object?>>[];
     for (final time in moments) {
       await take.seek(stage: 1, time: time);
-      expect(take.time, Animator.onFrame(time));
+      expect(take.time, time.onFrame);
       onward.add(take.values);
     }
     for (final (index, time) in moments.indexed) {

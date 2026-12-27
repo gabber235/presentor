@@ -251,13 +251,7 @@ abstract class PlacedActor<P> extends Actor {
     P place,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
-  }) => TweenScript.constant(
-    signal: this.place,
-    end: place,
-    duration: duration,
-    builder: tween,
-    curve: curve,
-  );
+  }) => this.place(place, duration, builder: tween, curve: curve);
 }
 
 /// A move of a box to [place], in the parent it stands in when the move
@@ -294,10 +288,9 @@ class _MoveKeepingParent extends ContextScript {
   Script resolve(AnimationRef ref) {
     final end = _endFrom(ref.read(signal));
     final page = ref.animator.page;
-    return TweenScript.constant(
-      signal: signal,
-      end: page == null ? end : end.withPage(page),
-      duration: travel,
+    return signal(
+      page == null ? end : end.withPage(page),
+      travel,
       builder: tween,
       curve: curve,
     );
@@ -316,10 +309,9 @@ class _OnPlayingPage extends ContextScript {
   Script resolve(AnimationRef ref) {
     final page = ref.animator.page;
     final now = ref.read(signal);
-    return TweenScript.constant(
-      signal: signal,
-      end: page == null ? now : now.withPage(page),
-      duration: Duration.zero,
+    return signal(
+      page == null ? now : now.withPage(page),
+      Duration.zero,
       builder: Place.tween,
     );
   }

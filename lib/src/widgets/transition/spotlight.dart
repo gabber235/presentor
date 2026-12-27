@@ -61,9 +61,9 @@ class SpotlightScript extends ContextScript {
     );
 
     if (focus.isEmpty) {
-      return parallel([
+      return [
         for (final transition in transitions)
-          parallel([
+          [
             transition.opacity(1.0, time),
             transition.wash(0.0, time),
             transition.transform.scale(
@@ -71,24 +71,24 @@ class SpotlightScript extends ContextScript {
               time,
               curve: Curves.fastEaseInToSlowEaseOut,
             ),
-          ]),
-      ]);
+          ].all(),
+      ].all();
     }
 
     final dimDuration = time * 0.7;
     final focusDuration = time * 0.8;
-    return parallel([
+    return [
       for (final (index, transition) in transitions.indexed)
         if (!focus.contains(index) && transition.isVisible(ref))
-          parallel([
+          [
             transition.wash(dimmedWash, dimDuration),
             transition.transform.scale(
               dimScale,
               dimDuration,
               curve: Curves.fastEaseInToSlowEaseOut,
             ),
-          ]),
-      stagger([
+          ].all(),
+      [
         for (final index in focus)
           [
             transitions[index].opacity(1.0, focusDuration),
@@ -99,7 +99,7 @@ class SpotlightScript extends ContextScript {
               curve: Entrance.bump,
             ),
           ].all().delayed(time - focusDuration),
-      ]),
-    ]);
+      ].stagger(),
+    ].all();
   }
 }

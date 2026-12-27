@@ -25,12 +25,9 @@ Iterable<Script> _bounces(AnimationRef ref) sync* {
   yield ref.stage("fall", (ref) sync* {
     yield ref.loop(
       "bounce",
-      () => Beat(
-        "drop",
-        200.ms,
-        (time) => _height(1.0, time),
-        marks: {"hit": 0.5},
-      ),
+      (_) => [
+        Beat("drop", 200.ms, (time) => _height(1.0, time), marks: {"hit": 0.5}),
+      ],
       times: 3,
     );
   });
@@ -43,7 +40,7 @@ Iterable<Script> _forever(AnimationRef ref) sync* {
     yield fork(
       ref.loop(
         "glow",
-        () => Beat("beat", 100.ms, (time) => _height(1.0, time)),
+        (_) => [Beat("beat", 100.ms, (time) => _height(1.0, time))],
       ),
     );
     yield wait(1.seconds);

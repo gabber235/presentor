@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
@@ -211,8 +212,8 @@ void main() {
   test("a wait for a step of a group ends when that step did", () {
     final moments = _play((ref) sync* {
       yield ref.stage("one", (ref) sync* {
-        yield fork(stagger([_x.set(1), _y.set(1)], stagger: 100.ms));
-        yield fork(parallel([_z(1, 130.ms), _landed(1, 900.ms)]));
+        yield fork([_x.set(1), _y.set(1)].stagger(100.ms));
+        yield fork([_z(1, 130.ms), _landed(1, 900.ms)].all());
         yield waitUntil((_) => ref.read(_y) == 1);
         ref.note();
         yield waitUntil((_) => ref.read(_z) == 1);
@@ -276,7 +277,7 @@ void main() {
     final pong = Signal.constant(0, debugLabel: "pong");
     final harness = AnimationHarness((ref) sync* {
       yield fork(
-        ref.loopScript("pong", (ref) sync* {
+        ref.loop("pong", (ref) sync* {
           yield waitUntil((_) => ref.read(ping) > ref.read(pong));
           ref.set(pong, ref.read(ping));
         }),

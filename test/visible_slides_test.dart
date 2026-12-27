@@ -223,10 +223,10 @@ void main() {
     await tester.pumpDeck([
       _Script((ref) sync* {
         yield ref.stage("one", (ref) sync* {
-          yield parallel([
+          yield [
             stays.fadeIn(duration: Duration.zero),
             leaves.fadeIn(duration: Duration.zero),
-          ]);
+          ].all();
         });
       }),
       _Script(

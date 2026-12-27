@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/script/script.dart" show AttachedScript;
 
 void main() {
   final x = Signal.constant(0.0, debugLabel: "x");
@@ -7,12 +8,12 @@ void main() {
   test("a script knows its duration where that can be known", () {
     expect(nothing.duration, Duration.zero, reason: "nothing takes no time");
     expect(
-      sequence([wait(100.ms), x.tween(1, 200.ms)]).duration,
+      [wait(100.ms), x(1, 200.ms)].sequence().duration,
       300.ms,
       reason: "a sequence adds up its steps",
     );
     expect(
-      parallel([wait(100.ms), wait(250.ms)]).duration,
+      [wait(100.ms), wait(250.ms)].all().duration,
       250.ms,
       reason: "parallel branches take as long as the longest",
     );
@@ -30,7 +31,7 @@ void main() {
       wait(100.ms).loop(),
       act((_) => nothing),
       waitUntil((_) => true),
-      sequence([wait(1.seconds), act((_) => nothing)]),
+      [wait(1.seconds), act((_) => nothing)].sequence(),
     ]) {
       expect(
         open.duration,
@@ -41,12 +42,12 @@ void main() {
   });
 
   test("a script made to last a time takes exactly that", () {
-    final script = sequence([
+    final script = [
       wait(100.ms),
       wait(100.ms).at(0.5, wait(170.ms)),
-      parallel([wait(33.ms), wait(71.ms)]),
+      [wait(33.ms), wait(71.ms)].all(),
       wait(7.ms).loop(times: 3),
-    ]);
+    ].sequence();
     for (final length in [1.ms, 333.ms, 1.seconds, 12345.ms]) {
       expect(
         script.lasting(length).duration,
@@ -55,9 +56,9 @@ void main() {
       );
     }
     expect(
-      sequence([
+      [
         for (var i = 0; i < 7; i++) wait(10.ms),
-      ]).lasting(100.ms).duration,
+      ].sequence().lasting(100.ms).duration,
       100.ms,
       reason: "steps that do not divide evenly must still add up",
     );

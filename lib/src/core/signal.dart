@@ -185,11 +185,11 @@ class Signal<T> {
     T? from,
     Curve curve = Curves.easeInOutCubic,
     TweenBuilder<T>? builder,
-  }) => TweenScript<T>(
-    this,
-    to,
-    duration,
-    begin: from,
+  }) => TweenScript<T>.derived(
+    signal: this,
+    end: (_) => to,
+    duration: duration,
+    begin: from == null ? null : (_) => from,
     curve: curve,
     builder: builder,
   );
@@ -197,7 +197,7 @@ class Signal<T> {
   /// Sets this signal to [value] as soon as the player reaches this step.
   ///
   /// ```dart
-  /// yield stagger([digit1.set(2), digit2.set(5)], stagger: 100.ms);
+  /// yield [digit1.set(2), digit2.set(5)].stagger(100.ms);
   /// ```
   TweenScript<T> set(T value) =>
       call(value, Duration.zero, builder: (_, end) => ConstantTween(end));

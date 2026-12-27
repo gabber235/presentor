@@ -95,7 +95,7 @@ void main() {
       final harness = AnimationHarness((ref) sync* {
         yield ref.stage("one", (ref) sync* {
           yield fork(
-            ref.loopScript("tick", (ref) sync* {
+            ref.loop("tick", (ref) sync* {
               yield wait(100.ms);
               ref.update(ticks, (count) => count + 1);
             }),

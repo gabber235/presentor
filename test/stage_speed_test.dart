@@ -52,13 +52,15 @@ StudioTimeline _timeline(Overrides overrides) => StudioTimeline.of(
   studio: StudioLayer.none,
 );
 
-Presentor _live(Overrides overrides, {PresentationCueListener? onCue}) {
+Presentor _live(Overrides overrides, {void Function(StudioCue)? onCue}) {
   final presentor = Presentor(
     signals: Signals(overrides: overrides),
     slides: _slides,
   );
   addTearDown(presentor.dispose);
-  if (onCue != null) presentor.addCueListener(onCue);
+  presentor.listen((event) {
+    if (event case PresentationCue(:final cue)) onCue?.call(cue);
+  });
   return presentor..tick(Duration.zero);
 }
 

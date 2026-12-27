@@ -101,7 +101,7 @@ class GraphEdgesVisibilityScript extends ContextScript {
       for (final edge in showing)
         if (!properties.isEdgeVisible(ref, edge))
           _animateShowEdges(edge, visibleNodes, properties.edge(edge), each),
-    ].stagger(stagger: stagger);
+    ].stagger(stagger);
   }
 }
 
@@ -154,7 +154,7 @@ class GraphCombinedVisibilityScript extends ContextScript {
               properties.edge(edge),
               each,
             ),
-      ].stagger(stagger: stagger),
+      ].stagger(stagger),
       _actorVisibility(ref),
       [
         for (final edge in showing)
@@ -165,7 +165,7 @@ class GraphCombinedVisibilityScript extends ContextScript {
               properties.edge(edge),
               each,
             ),
-      ].stagger(stagger: stagger),
+      ].stagger(stagger),
     ].sequence();
   }
 
@@ -209,10 +209,10 @@ class GraphCombinedVisibilityScript extends ContextScript {
       [
         for (final actor in adding)
           actor.enter(Entrance.pop.over(showDuration)).delayed(showDelay),
-      ].stagger(stagger: stagger),
+      ].stagger(stagger),
       [
         for (final actor in removing) actor.popOut(hideDuration),
-      ].stagger(stagger: stagger),
+      ].stagger(stagger),
     ].all();
   }
 }
@@ -275,10 +275,9 @@ extension GraphRewireExtension on GraphProperties {
     GraphWiring wiring,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
-  }) => TweenScript.constant(
-    signal: this.wiring,
-    end: wiring,
-    duration: duration,
+  }) => this.wiring(
+    wiring,
+    duration,
     curve: curve,
     builder: (begin, end) => GraphWiringTween(begin: begin, end: end),
   );
@@ -330,11 +329,11 @@ class DrawEdgesScript extends ArrivingScript {
       edges.isEmpty ? Duration.zero : apart * (edges.length - 1) + each;
 
   @override
-  Script resolve(AnimationRef ref) => stagger([
+  Script resolve(AnimationRef ref) => [
     for (final edge in edges)
       [
         edge.tailProgress(0, Duration.zero),
         edge.headProgress(1, each, from: 0, curve: curve),
       ].all(),
-  ], stagger: apart);
+  ].stagger(apart);
 }

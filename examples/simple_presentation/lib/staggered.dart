@@ -22,24 +22,23 @@ class Staggered extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("start", (ref) sync* {});
     yield ref.stage("rise", (ref) sync* {
-      yield stagger(
-        translations.map(
-          (translation) => translation
-              .translate(500.ms, y: -200)
-              .translateTo(y: 200, duration: 1000.ms)
-              .translateTo(y: 0, duration: 500.ms),
-        ),
-      );
-      yield stagger(
-        translations.map(
-          (translation) => translation
-              .scale(0.8, 200.ms)
-              .scaleTo(1.2)
-              .scaleTo(0.95)
-              .scaleTo(1),
-        ),
-        stagger: 20.ms,
-      );
+      yield translations
+          .map(
+            (translation) => translation
+                .translate(500.ms, y: -200)
+                .translateTo(y: 200, duration: 1000.ms)
+                .translateTo(y: 0, duration: 500.ms),
+          )
+          .stagger();
+      yield translations
+          .map(
+            (translation) => translation
+                .scale(0.8, 200.ms)
+                .scaleTo(1.2)
+                .scaleTo(0.95)
+                .scaleTo(1),
+          )
+          .stagger(20.ms);
     });
   }
 }

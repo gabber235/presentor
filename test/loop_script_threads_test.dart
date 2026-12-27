@@ -9,7 +9,7 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 
 /// A loop whose rounds start a one second animation in the background, as
 /// a main script would, then wait half a second.
-Script _sender(AnimationRef ref) => ref.loopScript("send", (ref) sync* {
+Script _sender(AnimationRef ref) => ref.loop("send", (ref) sync* {
   ref
     ..set(_rounds, ref.read(_rounds) + 1)
     ..set(_progress, 0.0);

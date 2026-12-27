@@ -87,8 +87,7 @@ class _Inspector extends StatelessWidget {
                       );
                       if (time is! Duration ||
                           time > studio.timeline.length ||
-                          (start ? r.end - time : time - r.start) <
-                              Animator.timeOf(1)) {
+                          (start ? r.end - time : time - r.start) < 1.frames) {
                         throw const FormatException("Outside range");
                       }
                       studio.selectRange(

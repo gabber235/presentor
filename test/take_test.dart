@@ -60,7 +60,7 @@ class _LoopingSlide extends Slide {
     yield ref.stage("one", (ref) sync* {
       _scriptStarts++;
       yield fork(
-        ref.loopScript("glow", (ref) sync* {
+        ref.loop("glow", (ref) sync* {
           yield _glow(1.0, 300.ms);
           ref.set(_seed, random.nextDouble());
           yield _glow(0.0, 170.ms);
@@ -235,7 +235,7 @@ extension on Take {
     Duration step = const Duration(milliseconds: 37),
   }) async {
     for (var time = from; time <= to; time += step) {
-      await seek(stage: stage, time: Animator.onFrame(time));
+      await seek(stage: stage, time: time.onFrame);
     }
   }
 }

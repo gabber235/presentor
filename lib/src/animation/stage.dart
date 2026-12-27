@@ -1,4 +1,5 @@
 import "package:presentor/presentor.dart";
+import "package:presentor/src/script/script.dart" show ScopedScript;
 
 /// A presenter stop and scoped repetitions within a slide.
 extension StageExtension on AnimationRef {
@@ -18,14 +19,16 @@ extension StageExtension on AnimationRef {
     });
   }
 
-  /// Makes a new script for each named round.
-  Script loop(String name, Script Function() build, {int? times}) =>
-      loopScript(name, (_) sync* {
-        yield build();
-      }, times: times);
-
-  /// Plays a sequence in a fresh scope per round.
-  Script loopScript(String name, ScriptGenerator build, {int? times}) {
+  /// Plays [build] again and again: [times] times, or until it is cancelled.
+  ///
+  /// Every round runs [build] anew in a scope of its own, such as `pulse#3`,
+  /// so its beats have keys of their own and it can choose something else
+  /// each time. To play one and the same script again, use [Script.loop].
+  ///
+  /// ```dart
+  /// yield fork(ref.loop("pulse", (ref) => [glow.pulse(1.seconds)]));
+  /// ```
+  Script loop(String name, ScriptGenerator build, {int? times}) {
     ScriptKey.check(name, "loop name");
     return contextual((_) {
       var index = 0;

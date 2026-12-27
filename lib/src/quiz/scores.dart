@@ -4,9 +4,6 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 
-export "awards.dart";
-export "score_memory.dart";
-
 /// Someone who answers the questions of a deck ([Quiz.players]), such as a
 /// team or a member of the audience.
 @immutable

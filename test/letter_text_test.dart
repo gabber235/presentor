@@ -1715,7 +1715,7 @@ void main() {
     final take = await tester.take(deck, 0);
     await take.seek(stage: 1, time: 111.ms);
     for (var time = 111; time <= 481; time += 37) {
-      await take.seek(stage: 1, time: Animator.onFrame(time.ms));
+      await take.seek(stage: 1, time: time.ms.onFrame);
     }
     final played = _shapes(take, "hello");
     final at = take.time;

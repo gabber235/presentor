@@ -6,12 +6,15 @@ import "package:presentor_launcher/src/recording_output.dart";
 import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/recorded_sound_output.dart";
 
-class _Page extends ScriptSlide {
+class _Page extends Slide {
   const _Page();
   @override
   String get id => "demo";
   @override
-  List<ScriptStage> get stages => const [ScriptStage("go")];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("go", (ref) => const []);
+  }
+
   @override
   Widget build(BuildContext context) => const SizedBox();
 }

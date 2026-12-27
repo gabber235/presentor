@@ -47,10 +47,10 @@ enum DeckCommand {
   }),
 
   /// Prints the talk as a table of what each slide says and does.
-  script(
-    "the talk as a table: says, moves, animates, plan, rehearsed, threads",
-    {DeckOption.slide, DeckOption.knob},
-  ),
+  script("the talk as a table: says, moves, animates, plan, rehearsed", {
+    DeckOption.slide,
+    DeckOption.knob,
+  }),
 
   /// Exports a handout PDF and one PNG per page.
   handout(
@@ -898,7 +898,7 @@ Duration parseMoment(String text) {
   return Duration(microseconds: (ms * 1000).round());
 }
 
-/// The frames a second a talk plays, `Animator.framesPerSecond` of the
+/// The frames a second a talk plays, `framesPerSecond` of the
 /// framework, which this plain Dart file cannot import: a film's frame rate
 /// divides it, so every film frame is a frame of the talk.
 const _talkFramesPerSecond = 60;

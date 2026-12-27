@@ -13,81 +13,81 @@ final _title = Signal.constant("quiz", debugLabel: "title");
 /// A point with a cheer of two seconds that rings halfway.
 Script _award() => act((tx) {
   tx.update(_score, (score) => score + 1);
-  return _cheer
-      .tween(1, 2.seconds, from: 0, curve: Curves.linear)
+  return _cheer(1, 2.seconds, from: 0, curve: Curves.linear)
       .at(0.5, cue("bell"), name: "land")
       .withBinding(_title.bind((read) => "point ${read(_score)}"));
 });
 
-class _Game extends ScriptSlide {
+class _Game extends Slide {
   const _Game();
 
   @override
   String get id => "Game";
 
   @override
-  List<ScriptStage> get stages => [
-    ScriptStage(
-      "reveal",
-      script: _height.tween(1, 1.seconds, curve: Curves.linear),
-      notes: const ["Here is the question."],
-      plan: 30.seconds,
-    ),
-    ScriptStage(
-      "award",
-      script: _award(),
-      beside: [_spin.tween(1, 1.seconds, from: 0).loop()],
-    ),
-    const ScriptStage("standings"),
-  ];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("reveal", (ref) sync* {
+      ref
+        ..say("Here is the question.")
+        ..plan(30.seconds);
+      yield ref.beat(
+        "rise",
+        1.seconds,
+        (time) => _height(1, time, curve: Curves.linear),
+      );
+    });
+    yield ref.stage("award", (ref) sync* {
+      yield fork(_spin(1, 1.seconds, from: 0).loop());
+      yield _award();
+    });
+    yield ref.stage("standings", (ref) sync* {});
+  }
 }
 
-class _Plain extends ScriptSlide {
+class _Plain extends Slide {
   const _Plain(this.id);
 
   @override
   final String id;
 
   @override
-  List<ScriptStage> get stages => const [ScriptStage("rest")];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("rest", (ref) sync* {});
+  }
 }
 
-class _Vote extends ScriptSlide {
+class _Vote extends Slide {
   const _Vote();
 
   @override
   String get id => "Vote";
 
   @override
-  List<ScriptStage> get stages => [
-    ScriptStage(
-      "open",
-      script: sequence([
-        waitUntil((read) => read(_voted), timeout: 5.seconds),
-        _height.tween(1, 1.seconds, curve: Curves.linear),
-      ]),
-    ),
-  ];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("open", (ref) sync* {
+      yield waitUntil((read) => read(_voted), timeout: 5.seconds);
+      yield _height(1, 1.seconds, curve: Curves.linear);
+    });
+  }
 }
 
-class _Watching extends ScriptSlide {
+class _Watching extends Slide {
   const _Watching();
 
   @override
   String get id => "Watching";
 
   @override
-  List<ScriptStage> get stages => [
-    ScriptStage(
-      "open",
-      beside: [
-        sequence([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("open", (ref) sync* {
+      yield fork(
+        [
           waitUntil((read) => read(_voted)),
-          _height.tween(1, 1.seconds, curve: Curves.linear),
-        ]),
-      ],
-    ),
-  ];
+          _height(1, 1.seconds, curve: Curves.linear),
+        ].sequence(),
+      );
+    });
+  }
 }
 
 class _Bounce extends Slide {
@@ -99,9 +99,11 @@ class _Bounce extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("jump", (ref) sync* {
-      yield ref.named(
-        _height.tween(1, 1.seconds).at(0.5, cue("bell"), name: "land"),
+      yield ref.beat(
         "bounce",
+        1.seconds,
+        (time) => _height(1, time).at(0.5, cue("bell")),
+        marks: {"land": 0.5},
       );
     });
   }
@@ -140,8 +142,13 @@ extension on Presentor {
 
   List<Object> hearCues() {
     final heard = <Object>[];
-    addScriptListener((player, event) {
-      if (event is ScriptCueReached) heard.add(event.payload);
+    listen((told) {
+      if (told case PresentationScriptEvent(
+        event: ScriptCueReached(:final payload),
+        isReview: false,
+      )) {
+        heard.add(payload);
+      }
     });
     return heard;
   }
@@ -169,20 +176,20 @@ void main() {
       expect(steps.first.planned, 30.seconds, reason: "The plan should count");
       expect(
         steps.first.beats.single.key,
-        "Game/reveal/script",
-        reason: "A script of known length should be a beat of its stage",
+        "Game/reveal/rise",
+        reason: "The beat should be listed with its stage",
       );
     });
 
     test("are retimed by the studio's keys", () {
       final overrides = Overrides({
-        StudioSetting.length.on("Game/reveal/script"): 3.seconds,
+        StudioSetting.length.on("Game/reveal/rise"): 3.seconds,
       });
       final steps = Playthrough(_slides, overrides: overrides).steps(1);
       expect(
         steps.first.duration,
         3.seconds,
-        reason: "The script should take the length the studio gives it",
+        reason: "The beat should take the length the studio gives it",
       );
     });
 
@@ -513,9 +520,7 @@ void main() {
     final before = shown()..scripts.play(_award());
     await tester.pump();
     await tester.pumpWidget(
-      talk(
-        Overrides({StudioSetting.length.on("Game/reveal/script"): 2.seconds}),
-      ),
+      talk(Overrides({StudioSetting.length.on("Game/reveal/rise"): 2.seconds})),
     );
     expect(
       shown(),

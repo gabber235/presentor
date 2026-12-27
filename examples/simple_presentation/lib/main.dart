@@ -73,12 +73,12 @@ class MovingBoxes extends Slide {
       yield transform.translate(x: 400, y: -200, 1.seconds);
     });
 
-    yield parallel([
+    yield [
       opacity(0.5, 1.seconds).to(1.0),
       transform
           .transform(Matrix4Transform().left(-200).scale(0.5), 1000.ms)
           .to(Matrix4Transform().up(-20).scale(1.0).matrix4),
-    ]);
+    ].all();
   }
 }
 

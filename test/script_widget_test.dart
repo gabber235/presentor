@@ -58,9 +58,12 @@ void main() {
     });
     Script award() => act((tx) {
       tx.update(score, (value) => value + 1);
-      return width
-          .tween(200, 400.ms, from: 100, curve: Curves.linear)
-          .at(0.5, cue("bell"));
+      return width(
+        200,
+        400.ms,
+        from: 100,
+        curve: Curves.linear,
+      ).at(0.5, cue("bell"));
     });
 
     await tester.pumpWidget(

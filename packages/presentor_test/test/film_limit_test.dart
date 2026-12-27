@@ -38,7 +38,7 @@ class _Crash extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("crash", (ref) sync* {
       yield wait(100.ms);
-      yield parallel([
+      yield [
         Beat("a", 300.ms, (time) => _height(1.0, time), sounds: [_Sounds.pop]),
         Beat("b", 300.ms, (time) => _height(1.0, time), sounds: [_Sounds.pop]),
         Beat(
@@ -47,7 +47,7 @@ class _Crash extends Slide {
           (time) => _height(1.0, time),
           sounds: [_Sounds.impact],
         ),
-      ]);
+      ].all();
       yield wait(500.ms);
     });
     yield ref.stage("after", (ref) sync* {

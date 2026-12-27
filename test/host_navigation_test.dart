@@ -21,7 +21,7 @@ class _Talk extends Slide {
     yield ref.stage("game", (ref) sync* {
       yield* ref.countdown(60.seconds, signal: _left);
       ref.set(_drawn, random.nextInt(1 << 30));
-      yield fork(ref.loop("beat", () => _beats(1, 700.ms, from: 0)));
+      yield fork(ref.loop("beat", (_) => [_beats(1, 700.ms, from: 0)]));
       yield _climb(2, 4.seconds, curve: Curves.linear);
       ref.set(_drawn, random.nextInt(1 << 30));
     });
@@ -121,7 +121,11 @@ void main() {
         final time = presentor.stageTime;
         final cues = <String>[];
         presentor
-          ..addCueListener((cue) => cues.add(cue.key))
+          ..listen((event) {
+            if (event case PresentationCue(:final cue, isReview: false)) {
+              cues.add(cue.key);
+            }
+          })
           ..previousStage()
           ..returnToLive();
         expect(
@@ -260,7 +264,11 @@ void main() {
       final presentor = _presentor()..enterGame();
       final cues = <String>[];
       presentor
-        ..addCueListener((cue) => cues.add(cue.key))
+        ..listen((event) {
+          if (event case PresentationCue(:final cue, isReview: false)) {
+            cues.add(cue.key);
+          }
+        })
         ..previousStage()
         ..previousStage()
         ..nextStage()
@@ -356,7 +364,11 @@ void main() {
         ..playFor(10.seconds);
       final cues = <String>[];
       presentor
-        ..addCueListener((cue) => cues.add(cue.key))
+        ..listen((event) {
+          if (event case PresentationCue(:final cue, isReview: false)) {
+            cues.add(cue.key);
+          }
+        })
         ..restartStage()
         ..playFor(20.ms);
       expect(

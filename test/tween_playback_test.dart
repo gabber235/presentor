@@ -25,9 +25,9 @@ void main() {
     return signals.read(signal);
   }
 
-  group("TweenScript", () {
+  group("a move of a signal", () {
     test("keeps what it is made with", () {
-      final move = TweenScript<double>(signal, 1.0, 1.seconds, begin: 0.0);
+      final move = signal(1, 1.seconds, from: 0);
 
       expect(move.signal, signal, reason: "It should move the given signal");
       expect(
@@ -43,12 +43,7 @@ void main() {
     });
 
     test("keeps a custom curve", () {
-      final move = TweenScript<double>(
-        signal,
-        1.0,
-        1.seconds,
-        curve: Curves.bounceIn,
-      );
+      final move = signal(1, 1.seconds, curve: Curves.bounceIn);
 
       expect(move.curve, Curves.bounceIn, reason: "The curve should be kept");
     });
@@ -415,7 +410,7 @@ void main() {
         signal(end, 500.ms, from: begin, curve: Curves.linear);
 
     test("starts the next segment when the previous one ended", () {
-      player.play(sequence([tween(0, 1), tween(1, 2)]));
+      player.play([tween(0, 1), tween(1, 2)].sequence());
 
       expect(
         valueAt(signal, 500.ms),
@@ -433,13 +428,13 @@ void main() {
 
     test("ends at the exact moment its last segment does", () {
       final after = Signal.constant(0.0);
-      final play = player.play(sequence([tween(0, 1), tween(1, 2)]));
+      final play = player.play([tween(0, 1), tween(1, 2)].sequence());
       player.play(
-        sequence([
+        [
           tween(0, 1),
           tween(1, 2),
           after(1, 1.seconds, curve: Curves.linear),
-        ]),
+        ].sequence(),
       );
       for (final time in [500, 600, 1100]) {
         player.advance(time.ms);

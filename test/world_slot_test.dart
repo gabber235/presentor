@@ -462,7 +462,7 @@ extension on Presentor {
   /// Plays frames until nothing moves by itself any more.
   void rest() {
     for (var frame = 0; awake.value && frame < 600; frame++) {
-      tick(Animator.frameAfter(elapsed));
+      tick(elapsed.frameAfter);
     }
     expect(awake.value, isFalse, reason: "The stage should come to rest");
   }

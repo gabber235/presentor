@@ -37,7 +37,7 @@ class _Launch extends Slide {
     });
     yield ref.stage("fall", (ref) sync* {
       yield fork(
-        ref.loopScript("bounce", (ref) sync* {
+        ref.loop("bounce", (ref) sync* {
           yield ref.beat("drop", 300.ms, (time) => _height(0.0, time));
         }),
       );
@@ -65,7 +65,7 @@ class _Relay extends Slide {
       ref.set(_clock.speed, 1.0);
       yield wait(50.ms);
       yield fork(
-        ref.loopScript("hop", times: 12, (ref) sync* {
+        ref.loop("hop", times: 12, (ref) sync* {
           final next = ref.read(_clock) + .05;
           yield waitUntil((_) => ref.read(_clock) >= next);
           yield ref.beat("hop", 50.ms, wait);
@@ -81,7 +81,7 @@ List<StudioClip> _none(StudioSound tick) => const [];
 const _fps = 30;
 
 /// One frame of the film: whole frames of the animator, as the film ticks.
-final _frame = Animator.timeOf(Animator.framesPerSecond ~/ _fps);
+final _frame = (framesPerSecond ~/ _fps).frames;
 
 /// The tones a test films with, made by ffmpeg into this folder.
 extension on Directory {

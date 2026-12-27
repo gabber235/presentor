@@ -215,7 +215,7 @@ void main() {
     await show.run(100.ms);
     final bell = cue(const SoundTrack("bell"));
     final scripts = show.presentor.scripts;
-    final first = scripts.play(sequence([bell, wait(2.seconds)]));
+    final first = scripts.play([bell, wait(2.seconds)].sequence());
     scripts
       ..play(bell)
       ..play(cue("bell"));
@@ -255,7 +255,7 @@ void main() {
     final show = _Show(tester, [_clip("bell", "Talk/four", length: 5.seconds)]);
     await show.run(1.seconds);
     await show.next();
-    final ring = sequence([cue(const SoundTrack("bell")), wait(2.seconds)]);
+    final ring = [cue(const SoundTrack("bell")), wait(2.seconds)].sequence();
     final first = show.presentor.scripts.play(ring);
     show.presentor.scripts.play(ring);
     show.presentor.previousStage();

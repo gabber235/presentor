@@ -653,7 +653,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
           context,
           frame.stage.slide,
           stage: frame.stage.index,
-          time: Animator.onFrame(frame.within),
+          time: frame.within.onFrame,
           playthrough: _studio.play,
           brightness: brightness,
         );
@@ -715,7 +715,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
             range: _useSelectionRange ? selectedRange : null,
           );
     final frames = stop - skip;
-    final length = Animator.timeOf(frames * (Animator.framesPerSecond ~/ _fps));
+    final length = (frames * (framesPerSecond ~/ _fps)).frames;
     final preview = _studio.monitorMix;
     final summary = [
       studioTime(length),
@@ -1010,7 +1010,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       ],
     );
     final at = _useSelectionRange && selectedRange != null
-        ? Animator.timeOf(skip * (Animator.framesPerSecond ~/ _fps))
+        ? (skip * (framesPerSecond ~/ _fps)).frames
         : _studio.playhead;
     return Column(
       mainAxisSize: MainAxisSize.min,

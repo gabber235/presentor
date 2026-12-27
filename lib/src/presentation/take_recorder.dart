@@ -4,6 +4,7 @@ import "dart:convert";
 import "package:clock/clock.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/presentation/visit.dart";
 import "package:presentor_timing/takes.dart";
 
@@ -149,9 +150,7 @@ class TakeRecorder extends ChangeNotifier {
       _watch.start();
     }
     presentor
-      ..addCueListener(_cued)
       ..addListener(_changed)
-      ..hurries.addListener(_hurry)
       ..position.addListener(_arrive)
       ..parked.addListener(_parked)
       ..awake.addListener(_rested)
@@ -163,7 +162,7 @@ class TakeRecorder extends ChangeNotifier {
     _record(before == null ? VisitEntry.start : VisitEntry.reload);
     _pausedOrNot();
     final ended = [
-      presentor.onWithdraw(_withdraw),
+      presentor.listen(_hear),
       for (final source in sources) source.record(this),
     ];
     scheduleMicrotask(_tell);
@@ -176,9 +175,7 @@ class TakeRecorder extends ChangeNotifier {
         end();
       }
       presentor
-        ..removeCueListener(_cued)
         ..removeListener(_changed)
-        ..hurries.removeListener(_hurry)
         ..position.removeListener(_arrive)
         ..parked.removeListener(_parked)
         ..awake.removeListener(_rested)
@@ -387,7 +384,7 @@ class TakeRecorder extends ChangeNotifier {
     return (
       slide: slide,
       stage: steps.length - 1,
-      within: Animator.timeOf(steps.last.lengthFrames),
+      within: steps.last.lengthFrames.frames,
     );
   }
 
@@ -464,6 +461,18 @@ class TakeRecorder extends ChangeNotifier {
       if (_visit != visit || _presentor == null) return;
       _local(running: _presentor!.awake.value);
     });
+  }
+
+  void _hear(PresentationEvent event) {
+    switch (event) {
+      case PresentationCue(:final cue, isReview: false):
+        _cued(cue);
+      case PresentationWithdrawal(:final keys):
+        _withdraw(keys);
+      case PresentationHurry():
+        _hurry();
+      case PresentationCue() || PresentationScriptEvent():
+    }
   }
 
   void _cued(StudioCue cue) {

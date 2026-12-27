@@ -338,7 +338,7 @@ void main() {
       ), reason: "selected range must parse into DeckRequest.range");
 
       final frame = subset.copyWith(
-        range: () => (start: Duration.zero, end: Animator.timeOf(1)),
+        range: () => (start: Duration.zero, end: 1.frames),
       );
       expect(
         DeckRequest.parse(frame.cliArguments.skip(1).toList()).range,
@@ -1422,8 +1422,7 @@ Future<void> main(List<String> args) async {
     testWidgets(
       "a film opens the saved revision and ignores the autoplay selection",
       (tester) async {
-        final studio = fixture.controller
-          ..selectRange(Duration.zero, Animator.timeOf(1));
+        final studio = fixture.controller..selectRange(Duration.zero, 1.frames);
         final takes = studio.takes!;
         final runner = _FakeRunner();
         await tester.runAsync(() async {
@@ -1561,8 +1560,7 @@ Future<void> main(List<String> args) async {
     testWidgets("export duration reflects the actual output frame rate", (
       tester,
     ) async {
-      final studio = fixture.controller
-        ..selectRange(Duration.zero, Animator.timeOf(1));
+      final studio = fixture.controller..selectRange(Duration.zero, 1.frames);
       await _openExportDialog(tester, studio: studio, runner: _FakeRunner());
       await tester.tap(find.byKey(const ValueKey("export_range_selection")));
       await tester.tap(find.byKey(const ValueKey("export_fps_30")));

@@ -277,18 +277,18 @@ Script _plan() {
       ..add(_change(change.input));
     before = change.at;
   }
-  return sequence(steps).keyed(_control);
+  return steps.sequence().keyed(_control);
 }
 
-Script _transfer() => sequence([
+Script _transfer() => [
   act((tx) {
     tx
       ..set(transferClock, Duration.zero)
       ..set(linkHistory, _newLink());
     return nothing;
   }),
-  parallel([
-    transferClock.tween(
+  [
+    transferClock(
       transferLength,
       transferLength,
       curve: Curves.linear,
@@ -299,8 +299,8 @@ Script _transfer() => sequence([
       ),
     ),
     _plan(),
-  ]),
-]);
+  ].all(),
+].sequence();
 
 /// Runs transfers in one presentation and takes the input for them.
 ///
@@ -309,7 +309,7 @@ Script _transfer() => sequence([
 class NetworkLab {
   NetworkLab._(this._presentor) {
     _presentor
-      ..addCueListener(_startOnCue)
+      ..listen(_startOnCue)
       ..position.addListener(_stopOnLeaving);
   }
 
@@ -354,11 +354,11 @@ class NetworkLab {
       scope: attempt,
       refuse: (_, read) =>
           videosNow(read) >= _mostVideos ? "The sofa is full" : whenStopped(),
-      script: (change) => sequence([
+      script: (change) => [
         _change(change),
         wait(5.seconds),
         _change(const VideoStopped()),
-      ]),
+      ].sequence(),
     )..listen(_household.stream, onReceipt: _keep);
     _run = _presentor.scripts.play(_transfer());
   }
@@ -390,8 +390,13 @@ class NetworkLab {
   }
 
   /// Only playing on tells cues, so thumbnails and jumps start nothing.
-  void _startOnCue(StudioCue cue) {
-    if (cue.key == "Download/transfer") start();
+  void _startOnCue(PresentationEvent event) {
+    if (event case PresentationCue(
+      :final cue,
+      isReview: false,
+    ) when cue.key == "Download/transfer") {
+      start();
+    }
   }
 
   /// Looking back at something earlier only holds the transfer.

@@ -121,7 +121,7 @@ class TakeFilm {
         deck: deck,
         slide: position.slide,
         stage: position.stage,
-        time: Animator.onFrame(shown.within),
+        time: shown.within.onFrame,
         playthrough: _play,
         resolved: resolved,
         at: at,

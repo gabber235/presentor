@@ -1,6 +1,7 @@
 import "dart:math";
 
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 
 /// A cue told while the presentation rested, with how long before the moment
 /// it plays to it started.

@@ -77,7 +77,7 @@ void main() {
     );
     expect(
       studio.script.first.length,
-      Animator.onFrame(6.seconds),
+      6.seconds.onFrame,
       reason: "the stage should stay up for the studio's hold, on its frame",
     );
     expect(
@@ -112,7 +112,7 @@ void main() {
 
     expect(
       voiced.script.first.length,
-      Animator.onFrame(3500.ms),
+      3500.ms.onFrame,
       reason: "the stage should hold until its voice clip ends",
     );
     expect(
@@ -155,7 +155,7 @@ void main() {
 
     expect(
       held.script.first.length,
-      Animator.onFrame(2.seconds),
+      2.seconds.onFrame,
       reason: "a hold set for the stage should win over its voice clip",
     );
   });

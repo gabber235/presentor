@@ -109,7 +109,7 @@ class PriorWorkSlide extends Slide {
         sounds: [Sounds.click.at("lit")],
       );
       yield fork(
-        ref.loopScript("breath", (ref) sync* {
+        ref.loop("breath", (ref) sync* {
           yield priorBreath(1, 1.seconds, curve: Curves.easeInOut);
           yield priorBreath(0, 1.seconds, curve: Curves.easeInOut);
         }),

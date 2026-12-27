@@ -25,7 +25,7 @@ class _Short extends _Hits {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("only", (ref) sync* {
-      ref.plan(Animator.timeOf(62));
+      ref.plan(62.frames);
       yield wait(100.ms);
     });
   }

@@ -22,7 +22,7 @@ void main() {
     test("works for values that cannot be interpolated", () {
       final label = Signal<String?>(() => null, debugLabel: "label");
       final harness = AnimationHarness((ref) sync* {
-        yield parallel([label.set("done")]);
+        yield [label.set("done")].all();
       })..tick();
 
       expect(
@@ -37,9 +37,9 @@ void main() {
         for (var i = 0; i < 3; i++) Signal<int?>(() => null, debugLabel: "d$i"),
       ];
       final harness = AnimationHarness((ref) sync* {
-        yield stagger([
+        yield [
           for (final (i, digit) in digits.indexed) digit.set(i + 1),
-        ], stagger: 100.ms);
+        ].stagger(100.ms);
       })..run(150.ms);
 
       expect(
@@ -148,10 +148,10 @@ void main() {
       final transition = TransitionProperties.hidden(debugLabel: "card");
       final harness = AnimationHarness((ref) sync* {
         yield ref.stage("one", (ref) sync* {
-          yield stagger([
+          yield [
             for (final (i, digit) in digits.indexed) digit.set(i + 1),
             transition.show(),
-          ], stagger: 100.ms);
+          ].stagger(100.ms);
         });
         yield ref.stage("two", (ref) sync* {
           ref.reset(digits);

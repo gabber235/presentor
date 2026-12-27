@@ -19,12 +19,12 @@ class _CountFrame extends ContextScript {
 
 /// A branch of [count] bare frames, one per tick.
 Script _bareFrames(int count) =>
-    sequence([for (var i = 0; i < count; i++) const _CountFrame()]);
+    [for (var i = 0; i < count; i++) const _CountFrame()].sequence();
 
-/// The ways to play branches at once: [parallel] and [stagger].
+/// The ways to play branches at once.
 final _together = <String, Script Function(List<Script>)>{
-  "parallel": parallel,
-  "stagger": (branches) => stagger(branches, stagger: Duration.zero),
+  "all": (branches) => branches.all(),
+  "stagger": (branches) => branches.stagger(Duration.zero),
 };
 
 extension on AnimationHarness {

@@ -31,22 +31,23 @@ void main() {
   test("a seek restores a moment in silence without deciding again", () {
     var decisions = 0;
     var threshold = 10;
-    final script = sequence(
-      [
-        wait(100.ms),
-        act((tx) {
-          decisions++;
-          final after = tx.read(score) + 1;
-          tx.set(score, after);
-          return sequence([
-            wait(200.ms),
-            cue("bell"),
-            if (after >= threshold) cue("fanfare"),
-          ]);
-        }),
-        wait(100.ms),
-      ],
-    ).withBinding(music.bind((read) => read(score) >= 10 ? "victory" : "quiz"));
+    final script =
+        [
+          wait(100.ms),
+          act((tx) {
+            decisions++;
+            final after = tx.read(score) + 1;
+            tx.set(score, after);
+            return [
+              wait(200.ms),
+              cue("bell"),
+              if (after >= threshold) cue("fanfare"),
+            ].sequence();
+          }),
+          wait(100.ms),
+        ].sequence().withBinding(
+          music.bind((read) => read(score) >= 10 ? "victory" : "quiz"),
+        );
     final handle = player.play(script);
     player.advance(500.ms);
     events.clear();
@@ -89,17 +90,17 @@ void main() {
       return signals.read(x);
     }
 
-    final sweep = player.play(x.tween(100, 1.seconds, curve: Curves.linear));
+    final sweep = player.play(x(100, 1.seconds, curve: Curves.linear));
     player
       ..advance(300.ms)
-      ..play(sequence([wait(100.ms), cue("press")]))
+      ..play([wait(100.ms), cue("press")].sequence())
       ..advance(350.ms);
     sweep.pause();
     player.advance(550.ms);
     sweep.resume();
     player
       ..advance(700.ms)
-      ..play(x.tween(0, 100.ms, curve: Curves.linear))
+      ..play(x(0, 100.ms, curve: Curves.linear))
       ..advance(750.ms);
     sweep.cancel();
     player.advance(1.seconds);
@@ -123,7 +124,7 @@ void main() {
 
   test("a wait that was answered from outside is answered in the replay", () {
     player
-      ..play(sequence([waitUntil((read) => read(isOpen)), cue("open")]))
+      ..play([waitUntil((read) => read(isOpen)), cue("open")].sequence())
       ..advance(400.ms);
     signals.set(isOpen, true);
     player.advance(500.ms);
@@ -141,7 +142,7 @@ void main() {
       return cue(tx.read(score) + 1);
     });
     player
-      ..play(sequence([wait(200.ms), award()]))
+      ..play([wait(200.ms), award()].sequence())
       ..advance(300.ms);
     final dropped = player.play(award());
     player.advance(400.ms);
@@ -167,14 +168,14 @@ void main() {
   test("seeking past the record decides on the way in silence", () {
     player
       ..play(
-        sequence([
+        [
           wait(100.ms),
           act((tx) {
             tx.set(score, 50);
             return cue("bell");
           }),
-          x.tween(1, 100.ms, curve: Curves.linear),
-        ]),
+          x(1, 100.ms, curve: Curves.linear),
+        ].sequence(),
       )
       ..seek(150.ms);
     expect(
@@ -189,7 +190,7 @@ void main() {
 
   test("a failure stays a failure and is not thrown twice", () {
     final handle = player.play(
-      sequence([wait(100.ms), act((_) => throw StateError("broken"))]),
+      [wait(100.ms), act((_) => throw StateError("broken"))].sequence(),
     );
     expect(() => player.advance(200.ms), throwsStateError, reason: "live");
     player.seek(50.ms);
@@ -202,7 +203,7 @@ void main() {
     final heard = <(int, int)>[];
     player
       ..play(
-        sequence([
+        [
           for (var i = 0; i < 5; i++) ...[
             wait(100.ms),
             act((tx) {
@@ -210,7 +211,7 @@ void main() {
               return nothing;
             }),
           ],
-        ]),
+        ].sequence(),
       )
       ..advance(1.seconds);
     signals.listen(score, (before, after) => heard.add((before, after)));
@@ -221,16 +222,17 @@ void main() {
   group("parking", () {
     test("keeps a visit while another plays, and returns to its phase", () {
       final visit = player.play(
-        x
-            .tween(100, 1.seconds, curve: Curves.linear)
-            .at(0.5, cue("half"))
-            .withBinding(music.bind((_) => "quiz")),
+        x(
+          100,
+          1.seconds,
+          curve: Curves.linear,
+        ).at(0.5, cue("half")).withBinding(music.bind((_) => "quiz")),
       );
       player.advance(400.ms);
       final parking = player.park();
       expect(signals.read(music), "room", reason: "its scope is lifted");
       expect(player.isActive, isFalse, reason: "nothing plays now");
-      final review = player.play(x.tween(0, 100.ms));
+      final review = player.play(x(0, 100.ms));
       player.advance(2.seconds);
       expect(signals.read(x), 0, reason: "the review shows its own picture");
       expect(review.status, ScriptStatus.finished, reason: "it played");
@@ -251,14 +253,12 @@ void main() {
 
     test("keeps corrections and what was told to go on", () {
       final fire = Signal.constant(0.0, debugLabel: "fire");
-      final ambience = player.play(
-        fire.tween(100, 1.seconds, curve: Curves.linear),
-      );
+      final ambience = player.play(fire(100, 1.seconds, curve: Curves.linear));
       player
         ..play(
           act((tx) {
             tx.set(score, 20);
-            return x.tween(100, 1.seconds, curve: Curves.linear);
+            return x(100, 1.seconds, curve: Curves.linear);
           }),
         )
         ..advance(100.ms);
@@ -296,7 +296,7 @@ void main() {
     });
 
     test("nests, and can be given up", () {
-      final first = player.play(x.tween(100, 1.seconds, curve: Curves.linear));
+      final first = player.play(x(100, 1.seconds, curve: Curves.linear));
       player.advance(100.ms);
       final outer = player.park();
       final second = player.play(
@@ -323,18 +323,18 @@ void main() {
       final length = (10 + random.nextInt(190)).ms;
       return switch (depth == 0 ? random.nextInt(4) : random.nextInt(9)) {
         0 => wait(length),
-        1 => x.tween(random.nextDouble() * 100, length),
+        1 => x(random.nextDouble() * 100, length),
         2 => cue(random.nextInt(100)),
         3 => act((tx) {
           final before = tx.read(score);
           tx.set(score, before + 1);
-          return before.isEven ? x.tween(before * 1.0, 50.ms) : wait(30.ms);
+          return before.isEven ? x(before * 1.0, 50.ms) : wait(30.ms);
         }),
-        4 => sequence([for (var i = 0; i < 3; i++) part(depth - 1)]),
-        5 => parallel([for (var i = 0; i < 3; i++) part(depth - 1)]),
+        4 => [for (var i = 0; i < 3; i++) part(depth - 1)].sequence(),
+        5 => [for (var i = 0; i < 3; i++) part(depth - 1)].all(),
         6 => wait(length).at(random.nextDouble(), part(depth - 1)),
         7 => part(depth - 1).keyed("key$depth"),
-        _ => sequence([part(depth - 1), wait(5.ms)]).loop(times: 2),
+        _ => [part(depth - 1), wait(5.ms)].sequence().loop(times: 2),
       };
     }
 

@@ -27,7 +27,7 @@ Iterable<Script> _runs(AnimationRef ref) sync* {
   yield ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 1.0);
     yield fork(
-      ref.loopScript("round", (ref) sync* {
+      ref.loop("round", (ref) sync* {
         yield wait(100.ms);
         ref.update(_rounds, (rounds) => rounds + 1);
       }),
@@ -55,7 +55,7 @@ const _hold = Duration(seconds: 1);
 /// second on the frame grid, to [_hold] past [end].
 List<Duration> _filmed(Duration end) => [
   for (var time = Duration.zero; time <= end + _hold; time += 33.ms)
-    Animator.onFrame(time),
+    time.onFrame,
 ];
 
 void main() {
@@ -153,7 +153,7 @@ void main() {
     for (var stage = 1; stage < steps.length; stage++) {
       final pressAt = live.elapsed - live.stageTime + steps[stage - 1].length;
       while (live.elapsed < pressAt) {
-        final next = Animator.frameAfter(live.elapsed);
+        final next = live.elapsed.frameAfter;
         live.tick(next < pressAt ? next : pressAt);
       }
       live.nextStage();

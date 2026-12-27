@@ -20,7 +20,7 @@ final _pixel = base64Decode(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
 );
 
-class _Slide extends ScriptSlide {
+class _Slide extends Slide {
   const _Slide();
 
   @override
@@ -35,9 +35,9 @@ class _Slide extends ScriptSlide {
   );
 
   @override
-  List<ScriptStage> get stages => [
-    ScriptStage("show", script: wait(1.seconds)),
-  ];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) => [wait(1.seconds)]);
+  }
 }
 
 const _deck = Deck(

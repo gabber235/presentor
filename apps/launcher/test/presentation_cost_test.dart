@@ -273,7 +273,7 @@ void main() {
   test(
     "every stage of a long deck lasts as long on the talk's frame grid as at 1000 fps",
     () {
-      final frame = Animator.timeOf(1);
+      final frame = 1.frames;
       var stages = 0;
       var worst = Duration.zero;
       var total = Duration.zero;

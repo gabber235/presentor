@@ -2287,7 +2287,7 @@ void main() {
     await tester.pump();
     expect(
       studio.range!.end,
-      1.seconds + Animator.timeOf(1),
+      1.seconds + 1.frames,
       reason: "Crossing the other edge should keep one frame selected",
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -2445,7 +2445,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     expect(
       studio.playhead,
-      Animator.timeOf(59),
+      59.frames,
       reason: "left arrow moves back one frame",
     );
   });
@@ -3395,7 +3395,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: filmed.build)));
     final presentor =
         tester.widget<PresentationData>(find.byType(PresentationData)).presentor
-          ..addCueListener(cues.add);
+          ..listen((event) {
+            if (event case PresentationCue(:final cue)) cues.add(cue);
+          });
     await tester.pump();
     final frame = (1000 / 60).ms;
     final start = presentor.elapsed;

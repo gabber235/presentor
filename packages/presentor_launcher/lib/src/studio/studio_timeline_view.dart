@@ -520,7 +520,7 @@ class _TimelineViewState extends State<StudioTimelineView>
     if (anchor == null || box == null) return;
     _rangeMoved = true;
     final at = _time(box.globalToLocal(_rangeAt).dx - _labels - _grabOffset);
-    final frame = Animator.timeOf(1);
+    final frame = 1.frames;
     final limit = (_adjustStart ?? false) ? anchor - frame : anchor + frame;
     _studio.selectRange(anchor, switch (_adjustStart) {
       true when at > limit => limit,

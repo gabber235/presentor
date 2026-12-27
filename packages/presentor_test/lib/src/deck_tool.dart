@@ -439,7 +439,7 @@ class _DeckTool {
     if (request.every case final every?) {
       return [
         for (var count = 0; every * count <= until; count++)
-          Animator.onFrame(every * count),
+          (every * count).onFrame,
       ];
     }
     if (request.at.isNotEmpty) return request.at;
@@ -749,8 +749,6 @@ class _DeckTool {
             "animates past plan",
           if (step.notes.isEmpty) "says nothing",
           if (step.moves.isEmpty) "moves nothing",
-          if (step.plants.isNotEmpty) "plants ${step.plants.join(", ")}",
-          if (step.payoffs.isNotEmpty) "pays ${step.payoffs.join(", ")}",
         ];
         planned += step.planned ?? Duration.zero;
         animates += step.duration;
@@ -779,32 +777,9 @@ class _DeckTool {
       "\nPlanned ${_clock(planned)} of ${_clock(deck.plannedDuration)}; "
       "animation alone ${_clock(animates)}",
     );
-    final threads = deck.threads(playthrough: _play);
-    if (threads.isNotEmpty) lines.add("\nThreads");
-    for (final thread in threads) {
-      final problem = switch (thread.problem) {
-        ThreadProblem.neverPaidOff => "  NEVER PAID OFF",
-        ThreadProblem.neverPlanted => "  NEVER PLANTED",
-        ThreadProblem.paidOffFirst => "  PAID OFF BEFORE IT IS PLANTED",
-        null => "",
-      };
-      lines.add(
-        "  ${thread.name}: planted ${thread.plants.join(", ")}"
-        "${thread.payoffs.isEmpty ? "" : ", paid off ${thread.payoffs.join(", ")}"}$problem",
-      );
-    }
     return _Report(lines.join("\n"), {
       "steps": steps,
       "plannedMs": planned.inMilliseconds,
-      "threads": [
-        for (final thread in threads)
-          {
-            "name": thread.name,
-            "plants": [for (final place in thread.plants) "$place"],
-            "payoffs": [for (final place in thread.payoffs) "$place"],
-            "problem": ?thread.problem?.name,
-          },
-      ],
     });
   }
 
@@ -1143,8 +1118,8 @@ class _DeckTool {
     final folders = _folders;
     final output = File(request.output!);
     final cues = <StudioCue>[];
-    void cue(StudioCue cue) => cues.add(cue);
     Presentor? listening;
+    VoidCallback? stopListening;
     late final Duration start;
     final frame = filmFrameTime(1, request.fps);
     tester.view
@@ -1165,11 +1140,12 @@ class _DeckTool {
             ),
           ),
         );
-        listening =
-            tester
-                .widget<PresentationData>(find.byType(PresentationData))
-                .presentor
-              ..addCueListener(cue);
+        final presentor = listening = tester
+            .widget<PresentationData>(find.byType(PresentationData))
+            .presentor;
+        stopListening = presentor.listen((event) {
+          if (event case PresentationCue(:final cue)) cues.add(cue);
+        });
         // The presentation starts ticking after its first frame, so that
         // frame is still empty; the film starts on the one after it, at the
         // same moment of the deck.
@@ -1190,9 +1166,7 @@ class _DeckTool {
       Future<void> play(int count) =>
           withClock(Clock.fixed(Take.now), () async {
             for (var talk = count * each; talk < (count + 1) * each; talk++) {
-              await tester.pump(
-                Animator.timeOf(talk + 1) - Animator.timeOf(talk),
-              );
+              await tester.pump((talk + 1).frames - talk.frames);
             }
           });
 
@@ -1213,7 +1187,7 @@ class _DeckTool {
       count = drawn.count;
       steps = drawn.steps;
     } finally {
-      listening?.removeCueListener(cue);
+      stopListening?.call();
     }
     final elapsed = filmFrameTime(count, request.fps);
     final offset = filmFrameTime(skip, request.fps);

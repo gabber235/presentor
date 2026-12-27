@@ -121,7 +121,7 @@ class _FlyingPast extends Slide {
       yield fork(
         ref.loop(
           "pass",
-          () => _passing(800.0, 1.seconds, from: 30, curve: Curves.linear),
+          (_) => [_passing(800.0, 1.seconds, from: 30, curve: Curves.linear)],
         ),
       );
     });
@@ -182,16 +182,18 @@ class _Flood extends Slide {
       yield fork(
         ref.loop(
           "flood",
-          () => [
-            for (final (index, letter) in _floodLetters.indexed)
-              [
-                letter.to(
-                  _hub.shift(Offset.fromDirection(index * 1.0, 300)),
-                  500.ms,
-                ),
-                letter.to(_hub, 500.ms),
-              ].sequence(),
-          ].all(),
+          (_) => [
+            [
+              for (final (index, letter) in _floodLetters.indexed)
+                [
+                  letter.to(
+                    _hub.shift(Offset.fromDirection(index * 1.0, 300)),
+                    500.ms,
+                  ),
+                  letter.to(_hub, 500.ms),
+                ].sequence(),
+            ].all(),
+          ],
         ),
       );
     });
@@ -278,7 +280,7 @@ class _DriftingOverflow extends Slide {
       yield fork(
         ref.loop(
           "drift",
-          () => _drift(400.0, 700.ms, from: 100, curve: Curves.linear),
+          (_) => [_drift(400.0, 700.ms, from: 100, curve: Curves.linear)],
         ),
       );
     });

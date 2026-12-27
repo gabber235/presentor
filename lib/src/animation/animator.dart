@@ -2,6 +2,7 @@ import "dart:core";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/script/script.dart" show ScopedScript;
 
 /// The script of an animation: a function that yields what to perform, step by step, given access to the presentation through [AnimationRef].
 typedef ScriptGenerator = Iterable<Script> Function(AnimationRef ref);
@@ -134,22 +135,6 @@ class AnimationRef {
     animator.plan(time);
   }
 
-  /// Marks that this stage sets up [thread]: something the audience should
-  /// remember until a later stage pays it off with [payOff], such as a clock
-  /// that comes back three slides later or questions the talk will answer.
-  ///
-  /// Like [say], it belongs to the stage in which the script reaches it.
-  /// [DeckScript.threads] follows every thread through a deck and finds
-  /// those that are never paid off.
-  void plant(String thread) {
-    animator.mark(thread, payoff: false);
-  }
-
-  /// Marks that this stage pays off [thread], set up earlier with [plant].
-  void payOff(String thread) {
-    animator.mark(thread, payoff: true);
-  }
-
   /// The page of the slide this script plays.
   SlidePage get page =>
       animator.page ??
@@ -176,11 +161,9 @@ class Animator {
   final _root = Object();
 
   /// Whether this play controls the stage the presenter advances.
-  @internal
   bool isStageScript(ScriptHandle handle) => identical(handle.key, _root);
 
   /// The slide player shares signal ownership with live scripts.
-  @internal
   Iterable<ScriptPlayer> get openPlayers => [?_player];
 
   /// Ends the slide and releases all its bindings.
@@ -225,7 +208,7 @@ class Animator {
   /// itself; 0 without one.
   ///
   /// Wherever it plays by itself, it ticks on the frames of the talk
-  /// ([timeOf] of frames counted from the talk's start), so a stage a
+  /// ([FrameCount.frames] of frames counted from the talk's start), so a stage a
   /// presentation or a film at 60 frames a second reaches on the same
   /// frame sees the same moments to the microsecond.
   late final int origin = _originOf?.call() ?? 0;
@@ -347,13 +330,13 @@ class Animator {
   }
 
   /// Tells the presentation of [ref] that [key], of [kind], starts [after]
-  /// the moment the next step starts, on its own clock ([Presentor.cue]).
+  /// the moment the next step starts, on its own clock ([AnimatorHost.cue]).
   void _cue(
     AnimationRef? ref,
     String key,
     StudioKind kind, {
     Duration after = Duration.zero,
-  }) => ref?.presentor.cue(key, kind, _now - _nextStart - after);
+  }) => ref?.presentor.host.cue(key, kind, _now - _nextStart - after);
 
   /// When the step after this one starts, in time of the talk.
   Duration get _nextStart =>
@@ -428,7 +411,7 @@ class Animator {
         speed: speed,
         cut: true,
       );
-      world?.presentor.withdraw(this, cancelled);
+      world?.presentor.host.withdraw(this, cancelled);
     };
   }
 
@@ -459,13 +442,6 @@ class Animator {
   // ignore: use_setters_to_change_properties
   void plan(Duration time) => _record(_reading).plan = time;
 
-  /// Marks that the stage the script is playing plants or pays off
-  /// [thread], as [AnimationRef.plant] and [AnimationRef.payOff].
-  void mark(String thread, {required bool payoff}) {
-    final stage = _record(_reading);
-    (payoff ? stage.payoffs : stage.plants).add(thread);
-  }
-
   /// The speaker notes of [stage] that the script has reached so far, in the
   /// order they were said.
   List<String> notesAt(int stage) => [
@@ -476,7 +452,7 @@ class Animator {
   /// Plays this animation through every stage to its end and returns the
   /// notes, the plan and the duration of each stage.
   ///
-  /// It plays a frame at a time on the frame grid ([onFrame]), so each
+  /// It plays a frame at a time on the frame grid ([FrameTime.onFrame]), so each
   /// stage has its duration and each note the moment it is said, from the
   /// start of its stage; a stage that still plays at [limit] throws, as in
   /// [finishStage]. Between stages it plays on until next is pressed as
@@ -486,8 +462,7 @@ class Animator {
   /// What the script plays after its last stage block, while the slide
   /// leaves, is the slide's exit: the last step carries it as
   /// [ScriptStep.exit], timed on the clock of the last stage, and folds
-  /// what it says, plans, plants, pays off, moves and starts into the
-  /// last stage.
+  /// what it says, plans, moves and starts into the last stage.
   ///
   /// [onRest] is called once per stage, when the signals show the stage as
   /// [skipTo] shows it: at its end, before next is pressed for the stage
@@ -550,8 +525,8 @@ class Animator {
   ///
   /// The exit plays when next is pressed on the last stage, so it becomes
   /// the step's [ScriptStep.exit], with its beats and notes moved onto the
-  /// clock of the stage, and what it says, plans, plants, pays off, moves
-  /// and starts is folded into the step.
+  /// clock of the stage, and what it says, plans, moves and starts is
+  /// folded into the step.
   ScriptStep _stepOf(Signals signals, int stage, {_StageRecord? exit}) {
     final record = _stages[stage];
     final rest = record.restFrames!;
@@ -562,8 +537,6 @@ class Animator {
       moves: [
         ...{...record.moves, ...?phase?.moves},
       ]..sort(),
-      plants: [...record.plants, ...?exit?.plants],
-      payoffs: [...record.payoffs, ...?exit?.payoffs],
       planned: exit?.plan ?? record.plan,
       key: record.key,
       origin: origin,
@@ -696,12 +669,12 @@ class Animator {
     final player = _player ??= ScriptPlayer(
       root.signals,
       stage: root,
-      peers: root.presentor.stagePeersOf(this),
+      peers: root.presentor.host.peersOf(this),
       onStep: () => _followCast(root),
     );
     if (_main == null) {
       player.advance(_elapsed);
-      root.presentor.followStageScripts(player);
+      root.presentor.host.follow(player);
       _main = player.play(steps(() => generator(root)), key: _root);
     } else {
       _followCast(root);
@@ -755,7 +728,6 @@ class Animator {
   static void debugForgetSpinWarnings() => _spinWarnings.clear();
 
   /// Warns once for a generator that never lets the clock advance.
-  @internal
   void warnSpinning(ScriptHandle handle) {
     if (kReleaseMode) return;
     final page = this.page;
@@ -895,12 +867,12 @@ class Animator {
 
   /// The moment of [frame] frames after this animation's start, on the
   /// talk's frame grid ([origin]).
-  Duration _timeAt(int frame) => timeOf(origin + frame) - timeOf(origin);
+  Duration _timeAt(int frame) => (origin + frame).frames - origin.frames;
 
   /// The first frame on the talk's frame grid ([origin]) at or after
   /// [time], both counted from this animation's start.
   int _frameFrom(Duration time) =>
-      ((timeOf(origin) + time).inMicroseconds * framesPerSecond + 999999) ~/
+      ((origin.frames + time).inMicroseconds * framesPerSecond + 999999) ~/
           1000000 -
       origin;
 
@@ -919,8 +891,8 @@ class Animator {
   /// The first moment on the talk's frame grid ([origin]) after [time],
   /// counted from this animation's start.
   Duration _frameAfter(Duration time) {
-    final talk = timeOf(origin);
-    return frameAfter(talk + time) - talk;
+    final talk = origin.frames;
+    return (talk + time).frameAfter - talk;
   }
 
   /// Plays the current stage to its end, as [finishStage], and returns
@@ -956,7 +928,7 @@ class Animator {
   /// Shows [stage] as it was [time] after it began, by playing this
   /// animation again from its start: every earlier stage to its end and on
   /// until its press ([pacing]), then [stage] a frame at a time. [time] is
-  /// played as its nearest whole frame ([frameOf]) of the talk after the
+  /// played as its nearest whole frame ([FrameTime.inFrames]) of the talk after the
   /// press ([origin]).
   ///
   /// Like going back a stage, this restores the signals the animation
@@ -986,43 +958,12 @@ class Animator {
   /// [time] after the stage began, as the nearest whole frame of the
   /// talk's frame grid ([origin]).
   Duration _sinceStage(Duration time) =>
-      _momentOf(_stage, frameOf(time)) - _momentOf(_stage, 0);
-
-  /// How many frames an animation plays a second.
-  ///
-  /// Stage lengths, rests and presses are whole frames, counted from a
-  /// start, and become time only through [timeOf], so a play, a
-  /// presentation and a film press next on the same frame however many
-  /// stages came before.
-  static const framesPerSecond = 60;
-
-  /// The moment [frame] frames after a start: the whole microsecond at or
-  /// below [frame] sixtieths of a second, where a presentation or a film
-  /// at 60 frames a second ticks.
-  static Duration timeOf(int frame) =>
-      Duration(microseconds: frame * 1000000 ~/ framesPerSecond);
-
-  /// The frame nearest to [time] after a start: [timeOf] of it is [time]
-  /// on the frame grid.
-  static int frameOf(Duration time) =>
-      (time.inMicroseconds * framesPerSecond / 1000000).round();
-
-  /// The first moment on the frame grid after [time].
-  static Duration frameAfter(Duration time) => timeOf(
-    (time.inMicroseconds * framesPerSecond + framesPerSecond - 1) ~/ 1000000 +
-        1,
-  );
-
-  /// [time] on the frame grid: [timeOf] the nearest frame ([frameOf]).
-  ///
-  /// [seek] and [playOn] tick on that grid, so moments on it are where
-  /// playing on and seeking from the start agree tick for tick.
-  static Duration onFrame(Duration time) => timeOf(frameOf(time));
+      _momentOf(_stage, time.inFrames) - _momentOf(_stage, 0);
 
   /// Plays the stage the last [seek] showed on to [time] after it began,
   /// from where it stands, without playing the animation again from its
   /// start. It shows what seeking to [time] shows, for a [time] no earlier
-  /// than the moment shown, both as their nearest whole frame ([frameOf]),
+  /// than the moment shown, both as their nearest whole frame ([FrameTime.inFrames]),
   /// at a cost that grows with the time played on instead of with the time
   /// since the start.
   void playOn(AnimationRef ref, Duration time) => _playingStage(
@@ -1074,7 +1015,7 @@ class Animator {
   /// input or the animation ends, and returns how long the stage has played
   /// by then.
   ///
-  /// It ticks on the frame grid ([onFrame]), or with a [frame], every
+  /// It ticks on the frame grid ([FrameTime.onFrame]), or with a [frame], every
   /// whole [frame] since the stage began, to measure a stage at another
   /// frame rate.
   ///
@@ -1181,11 +1122,11 @@ extension on Iterable<void> {
 
 /// What one stage of a play of the script came to: the key of its block,
 /// when it began and came to rest, and what the script said, planned,
-/// planted, paid off, moved and started in it.
+/// moved and started in it.
 ///
 /// The record after the last stage is the slide's exit: what the script
 /// plays once next is pressed on its last stage, such as the slide
-/// leaving, which [Animator.playThrough] folds into the last stage.
+/// leaving, which [Playthrough] folds into the last stage.
 class _StageRecord {
   /// When the stage was first entered, in [Presentor.visitTime]. It outlives
   /// replays of the script, so going back gives the stage the start it had.
@@ -1206,8 +1147,6 @@ class _StageRecord {
 
   final notes = <ScriptNote>[];
   Duration? plan;
-  final plants = <String>[];
-  final payoffs = <String>[];
   final beats = <ScriptBeat>[];
   List<String> moves = const [];
 
@@ -1219,8 +1158,6 @@ class _StageRecord {
     restFrames = null;
     notes.clear();
     plan = null;
-    plants.clear();
-    payoffs.clear();
     beats.clear();
     moves = const [];
   }

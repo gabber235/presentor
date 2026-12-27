@@ -1,6 +1,7 @@
 import "package:flutter/foundation.dart" show internal;
 import "package:flutter/widgets.dart";
 import "package:presentor/script.dart";
+import "package:presentor/src/quiz/awards.dart";
 import "package:presentor/src/quiz/celebration.dart";
 import "package:presentor/src/quiz/scores.dart";
 
@@ -34,7 +35,7 @@ final quizCelebrations = Signal<List<CelebrationRun>>.constant(
 ///
 /// ```dart
 /// presentor.scripts.play(awardAnswer(answer, landing: bell()));
-/// final demo = sequence([reveal(), awardAnswer(answer), standings()]);
+/// final demo = [reveal(), awardAnswer(answer), standings()].sequence();
 /// ```
 ///
 /// It plays where the [ScoreKeeper] of the deck is attached
@@ -70,9 +71,9 @@ Script clearScores() => act((tx) {
   tx
     ..set(quizScores, _scoresIn(tx).cleared())
     ..set(quizCelebrations, const <CelebrationRun>[]);
-  return parallel([
+  return [
     for (final run in tx.read(quizCelebrations)) nothing.keyed(run._key),
-  ]);
+  ].all();
 });
 
 Script _award(ScriptTransaction tx, Answer answer, Script landing) {
@@ -139,11 +140,11 @@ class CelebrationRun {
 
   _CelebrationKey get _key => _CelebrationKey(celebration.award!);
 
-  Script _script(Script landing) => progress
-      .tween(1, celebrationLength, curve: Curves.linear)
-      .at(0.2, landing, name: "land")
-      .withBinding(isShown.bind((_) => true))
-      .keyed(_key);
+  Script _script(Script landing) =>
+      progress(1, celebrationLength, curve: Curves.linear)
+          .at(0.2, landing, name: "land")
+          .withBinding(isShown.bind((_) => true))
+          .keyed(_key);
 }
 
 /// The award whose celebration is playing under [key], for the take recorder.

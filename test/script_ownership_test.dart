@@ -6,28 +6,47 @@ final _lift = Signal.constant(0.0, debugLabel: "lift");
 final _glow = Signal.constant(0.0, debugLabel: "glow");
 
 /// Lifts to 10 in four seconds and rings halfway.
-Script _rise() => _lift
-    .tween(10, 4.seconds, from: 0, curve: Curves.linear)
-    .at(0.5, cue("stage bell"));
+Script _rise() => _lift(
+  10,
+  4.seconds,
+  from: 0,
+  curve: Curves.linear,
+).at(0.5, cue("stage bell"));
 
 /// Sinks to -10 in two seconds and rings halfway.
-Script _sink() => _lift
-    .tween(-10, 2.seconds, from: 0, curve: Curves.linear)
-    .at(0.5, cue("control bell"));
+Script _sink() => _lift(
+  -10,
+  2.seconds,
+  from: 0,
+  curve: Curves.linear,
+).at(0.5, cue("control bell"));
 
-class _Show extends ScriptSlide {
+class _Stage {
+  const _Stage(this.name, {this.script = nothing, this.beside = nothing});
+
+  final String name;
+  final Script script;
+  final Script beside;
+}
+
+class _Show extends Slide {
   const _Show(this.stages);
 
+  final List<_Stage> stages;
+
   @override
-  final List<ScriptStage> stages;
+  Iterable<Script> script(AnimationRef ref) => [
+    for (final stage in stages)
+      ref.stage(stage.name, (ref) => [fork(stage.beside), stage.script]),
+  ];
 
   @override
   String get id => "Show";
 }
 
-const _rest = ScriptStage("rest");
+const _rest = _Stage("rest");
 
-Presentor _presentor(List<ScriptStage> stages) {
+Presentor _presentor(List<_Stage> stages) {
   final presentor = Presentor(signals: Signals(), slides: [_Show(stages)]);
   addTearDown(presentor.dispose);
   return presentor;
@@ -46,8 +65,13 @@ extension on Presentor {
 
   List<Object> hearCues() {
     final heard = <Object>[];
-    addScriptListener((player, event) {
-      if (event is ScriptCueReached) heard.add(event.payload);
+    listen((told) {
+      if (told case PresentationScriptEvent(
+        event: ScriptCueReached(:final payload),
+        isReview: false,
+      )) {
+        heard.add(payload);
+      }
     });
     return heard;
   }
@@ -57,7 +81,7 @@ void main() {
   group("A control during a stage script", () {
     test("replaces the stage script with its key, bell and all", () {
       final presentor = _presentor([
-        ScriptStage("rise", script: _rise().keyed("move")),
+        _Stage("rise", script: _rise().keyed("move")),
       ]);
       final heard = presentor.hearCues();
       presentor
@@ -86,7 +110,7 @@ void main() {
     });
 
     test("takes over a signal and leaves the rest of the stage in place", () {
-      final presentor = _presentor([ScriptStage("rise", script: _rise())]);
+      final presentor = _presentor([_Stage("rise", script: _rise())]);
       final heard = presentor.hearCues();
       presentor
         ..playFor(1.seconds)
@@ -111,7 +135,7 @@ void main() {
     });
 
     test("decides a value the stage does not write over", () {
-      final presentor = _presentor([ScriptStage("rise", script: _rise())])
+      final presentor = _presentor([_Stage("rise", script: _rise())])
         ..playFor(1.seconds)
         ..scripts.play(
           act((tx) {
@@ -126,7 +150,7 @@ void main() {
     });
 
     test("does not touch a presentor that shows the same deck", () {
-      final stages = [ScriptStage("rise", script: _rise().keyed("move"))];
+      final stages = [_Stage("rise", script: _rise().keyed("move"))];
       final preview = _presentor(stages)..playFor(1.seconds);
       final live = _presentor(stages)
         ..playFor(1.seconds)
@@ -146,7 +170,7 @@ void main() {
     test("replaces an older control with its key and signal", () {
       final presentor = _presentor([
         _rest,
-        ScriptStage("rise", script: _rise().keyed("move")),
+        _Stage("rise", script: _rise().keyed("move")),
       ])..playFor(100.ms);
       final heard = presentor.hearCues();
       final control = presentor.scripts.play(_sink(), key: "move");
@@ -170,8 +194,8 @@ void main() {
 
     test("replaces one beside it alike when played and when sought", () {
       final stages = [
-        ScriptStage("rise", beside: [_rise().keyed("move")]),
-        ScriptStage("sink", script: _sink().keyed("move")),
+        _Stage("rise", beside: _rise().keyed("move")),
+        _Stage("sink", script: _sink().keyed("move")),
       ];
       final played = _presentor(stages)
         ..playFor(1.seconds)
@@ -198,12 +222,12 @@ void main() {
   test("a jump shows its stage without ending a control, which goes on", () {
     final stages = [
       _rest,
-      ScriptStage(
+      _Stage(
         "rise",
-        script: parallel([
+        script: [
           _rise(),
-          _glow.tween(1, 4.seconds, from: 0, curve: Curves.linear),
-        ]).keyed("move"),
+          _glow(1, 4.seconds, from: 0, curve: Curves.linear),
+        ].all().keyed("move"),
       ),
     ];
     const target = PresentationPosition(0, 1);
@@ -240,8 +264,8 @@ void main() {
 
   group("A review", () {
     final stages = [
-      ScriptStage("first", beside: [_rise().keyed("move")]),
-      const ScriptStage("second"),
+      _Stage("first", beside: _rise().keyed("move")),
+      const _Stage("second"),
     ];
 
     test("leaves the parked control and its bell alone", () {
@@ -283,11 +307,10 @@ void main() {
     });
 
     test("gives a parked stage its signal back from a control in it", () {
-      final presentor =
-          _presentor([_rest, ScriptStage("rise", script: _rise())])
-            ..playFor(100.ms)
-            ..nextStage()
-            ..playFor(1.seconds);
+      final presentor = _presentor([_rest, _Stage("rise", script: _rise())])
+        ..playFor(100.ms)
+        ..nextStage()
+        ..playFor(1.seconds);
       final before = presentor.lift;
       presentor
         ..previousStage()

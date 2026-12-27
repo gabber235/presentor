@@ -44,7 +44,7 @@ Iterable<Script> _raiseFurther(AnimationRef ref) sync* {
 Iterable<Script> _counts(AnimationRef ref) sync* {
   yield ref.stage("one", (ref) sync* {
     yield fork(
-      ref.loopScript("round", (ref) sync* {
+      ref.loop("round", (ref) sync* {
         yield wait(100.ms);
         ref.update(_rounds, (rounds) => rounds + 1);
       }),
@@ -70,7 +70,7 @@ extension on Presentor {
     for (var press = 0; press < times; press++) {
       nextStage();
       for (var frame = 0; frame < 60; frame++) {
-        tick(Animator.frameAfter(elapsed));
+        tick(elapsed.frameAfter);
       }
     }
   }

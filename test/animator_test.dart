@@ -1,5 +1,6 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart" show frameOf;
@@ -169,7 +170,7 @@ void main() {
         final signal1 = Signal.constant(0);
         final signal2 = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield parallel([frameOf(signal1, 10), frameOf(signal2, 20)]);
+          yield [frameOf(signal1, 10), frameOf(signal2, 20)].all();
         });
         ref = AnimationRef(
           scope: "",
@@ -251,10 +252,10 @@ void main() {
           yield ref.stage("start", (ref) sync* {
             yield fork(gate(1, 500.ms));
             yield fork(
-              sequence([
+              [
                 waitUntil((read) => read(gate) >= 1),
                 level(1, 900.ms),
-              ]),
+              ].sequence(),
             );
           });
           yield ref.stage("continue", (ref) sync* {
@@ -607,9 +608,9 @@ void main() {
         final animator = Animator((ref) sync* {
           yield ref.stage("one", (ref) sync* {
             yield fork(
-              ref.loopScript("outer", (ref) sync* {
+              ref.loop("outer", (ref) sync* {
                 yield fork(
-                  ref.loopScript("inner", (ref) sync* {
+                  ref.loop("inner", (ref) sync* {
                     yield fork(frameOf(signal, 7));
                   }, times: 1),
                 );
@@ -635,7 +636,7 @@ void main() {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
           yield ref.stage("one", (ref) sync* {
-            yield fork(sequence([frameOf(signal, 10), frameOf(signal, 20)]));
+            yield fork([frameOf(signal, 10), frameOf(signal, 20)].sequence());
           });
         });
         ref = AnimationRef(
@@ -684,7 +685,7 @@ void main() {
 
       test("should cancel a fork", () {
         final signal = Signal.constant(0);
-        final script = sequence([frameOf(signal, 10), frameOf(signal, 20)]);
+        final script = [frameOf(signal, 10), frameOf(signal, 20)].sequence();
         final animator = Animator((ref) sync* {
           yield fork(script);
         });
@@ -743,7 +744,7 @@ void main() {
         final signal1 = Signal.constant(0);
         final signal2 = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield parallel([frameOf(signal1, 5), fork(frameOf(signal2, 10))]);
+          yield [frameOf(signal1, 5), fork(frameOf(signal2, 10))].all();
         });
         ref = AnimationRef(
           scope: "",
@@ -848,7 +849,7 @@ void main() {
     group("Edge Cases", () {
       test("should handle an empty parallel", () {
         final animator = Animator((ref) sync* {
-          yield parallel(const []);
+          yield const <Script>[].all();
         });
         ref = AnimationRef(
           scope: "",

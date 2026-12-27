@@ -39,10 +39,7 @@ class _Scene extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("one", (ref) sync* {
-      yield parallel([
-        _card.presence(1, 200.ms),
-        _label.fadeIn(duration: 200.ms),
-      ]);
+      yield [_card.presence(1, 200.ms), _label.fadeIn(duration: 200.ms)].all();
     });
     yield ref.stage("two", (ref) sync* {
       yield _camera(const Rect.fromLTWH(0, 0, 400, 225), 200.ms);

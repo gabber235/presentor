@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 class MockSlide extends Slide {
@@ -78,14 +79,14 @@ class AnimationHarness {
     return result;
   }
 
-  /// Ticks a frame at a time on the frame grid ([Animator.frameAfter]),
+  /// Ticks a frame at a time on the frame grid ([FrameTime.frameAfter]),
   /// as a presentation at 60 frames a second does, until [total] has
   /// passed.
   AnimatorResult playFrames(Duration total) {
     var result = tick();
     var time = Duration.zero;
     while (time < total) {
-      final next = Animator.frameAfter(time);
+      final next = time.frameAfter;
       final end = next < total ? next : total;
       result = tick(end - time);
       time = end;
@@ -107,7 +108,7 @@ class CountingScript extends ContextScript {
 
 /// Sets [signal] to [value] and takes one frame.
 Script frameOf<T>(Signal<T> signal, T value) =>
-    sequence([signal.set(value), nextFrame]);
+    [signal.set(value), nextFrame].sequence();
 
 /// Finders for widgets of package:material_ui, which flutter_test's own
 /// finders do not match because they look for the SDK's Material widgets.

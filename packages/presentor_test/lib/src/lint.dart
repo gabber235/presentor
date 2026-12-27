@@ -432,15 +432,14 @@ extension TakeLint on Take {
       final moments = [
         if (during)
           // On the frame grid, so each moment plays on from the last.
-          for (var time = Duration.zero; time < end; time += step)
-            Animator.onFrame(time),
+          for (var time = Duration.zero; time < end; time += step) time.onFrame,
         ...rest,
       ];
       for (final time in moments) {
         await seek(stage: stage, time: time);
         var findings = frame().lint();
         if (rest.contains(time)) {
-          await seek(stage: stage, time: Animator.onFrame(time + step));
+          await seek(stage: stage, time: (time + step).onFrame);
           final later = frame().shapes;
           findings = [
             for (final finding in findings)

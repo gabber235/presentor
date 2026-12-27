@@ -99,10 +99,10 @@ void main() {
       final cards = TransitionProperties.hiddenList(3, label: "card");
       final harness = AnimationHarness((ref) sync* {
         yield ref.stage("one", (ref) sync* {
-          yield stagger([for (final card in cards) card.fadeIn(100.ms)]);
+          yield [for (final card in cards) card.fadeIn(100.ms)].stagger();
         });
         yield ref.stage("two", (ref) sync* {
-          yield parallel([for (final card in cards) card.hide()]);
+          yield [for (final card in cards) card.hide()].all();
         });
       })..run(1.seconds);
 
