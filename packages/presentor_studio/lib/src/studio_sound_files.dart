@@ -3,6 +3,7 @@ import "dart:math";
 import "dart:typed_data";
 
 import "package:crypto/crypto.dart";
+import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 class _FileDigest implements Sink<Digest> {
@@ -111,10 +112,7 @@ extension StudioPitchFile on File {
       stretch,
       rate: rate,
     );
-    target.parent.createSync(recursive: true);
-    File("${target.path}.part")
-      ..writeAsBytesSync(_floatWav(shifted, rate))
-      ..renameSync(target.path);
+    target.replaceWithBytes(_floatWav(shifted, rate));
   }
 }
 

@@ -6,7 +6,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
-import "package:presentor_cli/src/deck_request.dart";
+import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export.dart";
 import "package:presentor_launcher/src/studio/studio_export_io.dart";
@@ -650,8 +650,9 @@ Can't load Kernel binary: Invalid SDK hash.
         final bundledDart = File(
           "${temp.path}/.devenv/flutter/bin/cache/dart-sdk/bin/dart.exe",
         )..createSync(recursive: true);
-        final dartBat = File("${temp.path}/.devenv/flutter/bin/dart.bat")
-          ..createSync(recursive: true);
+        File(
+          "${temp.path}/.devenv/flutter/bin/dart.bat",
+        ).createSync(recursive: true);
 
         final winNative = DesktopStudioExportRunner(
           operatingSystem: "windows",
@@ -686,8 +687,8 @@ Can't load Kernel binary: Invalid SDK hash.
         );
         expect(
           batCommand.executable,
-          dartBat.path,
-          reason: "should fall back to pinned dart.bat when dart.exe is absent",
+          "dart",
+          reason: "should leave finding dart.bat on the path to the shell",
         );
         expect(
           batCommand.runInShell,
@@ -944,7 +945,6 @@ import "dart:io";
 Future<void> main(List<String> args) async {
   final outIndex = args.indexOf("--output");
   final output = File(args[outIndex + 1]);
-  final mix = File("${output.path}.mix.mp4");
   final progress=File("build/studio_exports/${Platform.environment["PRESENTOR_STUDIO_JOB"]}/progress.json");
   progress.parent.createSync(recursive:true);
   File("${progress.parent.path}/shared/stretch_00000.mp4").createSync(recursive:true);
@@ -952,9 +952,7 @@ Future<void> main(List<String> args) async {
   output.writeAsBytesSync(List<int>.filled(2048, 7));
   await Future<void>.delayed(const Duration(milliseconds: 90));
   progress.writeAsStringSync(jsonEncode({"step":"finishing","frame":0,"total":0}));
-  mix.writeAsBytesSync(List<int>.filled(2048, 8));
   await Future<void>.delayed(const Duration(milliseconds: 90));
-  mix.renameSync(output.path);
   stdout.writeln(jsonEncode({
     "film": output.path,
     "theme": "light",
@@ -1110,14 +1108,13 @@ Future<void> main() async {
           ..writeAsStringSync("original movie bytes");
 
         final failScript = File("${temp.path}/partial_fail.dart")
-          ..writeAsStringSync(r"""
+          ..writeAsStringSync("""
 import "dart:io";
 
 void main(List<String> args) {
   final out = File(args[args.indexOf("--output") + 1]);
   out.parent.createSync(recursive: true);
   out.writeAsStringSync("corrupt partial video");
-  File("${out.path}.mix.mp4").writeAsStringSync("corrupt mix");
   stderr.writeln("ffmpeg crashed mid render");
   exit(1);
 }
@@ -1152,7 +1149,7 @@ void main(List<String> args) {
         );
         expect(targetDir.listSync().map((e) => e.path).toList(), [
           existing.path,
-        ], reason: "sibling temp and mix files must be deleted after failure");
+        ], reason: "the sibling temp file must be deleted after failure");
 
         final okScript = File("${temp.path}/ok_replace.dart")
           ..writeAsStringSync("""
@@ -1219,7 +1216,6 @@ import "dart:io";
 
 Future<void> main(List<String> args) async {
   final out = File(args[args.indexOf("--output") + 1]);
-  final mix = File("${out.path}.mix.mp4");
   final req = File("build/studio_exports/${Platform.environment["PRESENTOR_STUDIO_JOB"]}/request.json");
   req.parent.createSync(recursive: true);
   for (var i = 0; i < 15; i++) {
@@ -1227,8 +1223,7 @@ Future<void> main(List<String> args) async {
     out.writeAsBytesSync(List<int>.filled(512, i));
     await Future<void>.delayed(const Duration(milliseconds: 5));
     req.deleteSync();
-    mix.writeAsBytesSync(List<int>.filled(512, i));
-    mix.renameSync(out.path);
+    out.writeAsBytesSync(List<int>.filled(512, i));
     out.deleteSync();
   }
   out.writeAsBytesSync(List<int>.filled(1024, 9));

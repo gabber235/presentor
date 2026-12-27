@@ -9,6 +9,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_export_types.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_launcher/src/studio/take_store_io.dart";
+import "package:presentor_timing/host.dart";
 
 /// The local directory the film workers can open for this take.
 String? takeExportFolder(TakeStore store, String id) =>
@@ -193,9 +194,12 @@ class DesktopStudioExportRunner implements StudioExportRunner {
 
     final localCli = _resolveLocalCli(root);
     if (localCli != null) {
-      final dartBin = _resolveDartExecutable(devenvFlutterBin, effectivePath);
+      final pinned = File(p.join(devenvFlutterBin.path, "dart"));
+      final dart = _dart(devenvFlutterBin, effectivePath);
       return ResolvedExportCommand(
-        executable: dartBin,
+        executable: !_isWindows && pinned.existsSync()
+            ? pinned.path
+            : dart.executable,
         arguments: [
           "run",
           "--packages=${localCli.packageConfig}",
@@ -204,7 +208,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
         ],
         workingDirectory: root,
         environment: env,
-        runInShell: _isWindows && _needsWindowsShell(dartBin),
+        runInShell: dart.runInShell,
       );
     }
 
@@ -256,30 +260,15 @@ class DesktopStudioExportRunner implements StudioExportRunner {
     return null;
   }
 
-  String _resolveDartExecutable(
-    Directory devenvFlutterBin,
-    String effectivePath,
-  ) {
-    if (!_isWindows) {
-      final pinnedDart = File(p.join(devenvFlutterBin.path, "dart"));
-      return pinnedDart.existsSync() ? pinnedDart.path : "dart";
-    }
-    final flutterSdkDart = File(
-      p.join(devenvFlutterBin.path, "cache", "dart-sdk", "bin", "dart.exe"),
-    );
-    if (flutterSdkDart.existsSync()) return flutterSdkDart.path;
-    final pinnedExe = File(p.join(devenvFlutterBin.path, "dart.exe"));
-    if (pinnedExe.existsSync()) return pinnedExe.path;
-    for (final dir in effectivePath.split(";")) {
-      if (dir.isEmpty) continue;
-      final direct = File(p.join(dir, "dart.exe"));
-      if (direct.existsSync()) return direct.path;
-      final bundled = File(p.join(dir, "cache", "dart-sdk", "bin", "dart.exe"));
-      if (bundled.existsSync()) return bundled.path;
-    }
-    final pinnedBat = File(p.join(devenvFlutterBin.path, "dart.bat"));
-    return pinnedBat.existsSync() ? pinnedBat.path : "dart";
-  }
+  /// The `dart` of the workspace's own Flutter, or else the one on the path.
+  HostProgram _dart(Directory devenvFlutterBin, String effectivePath) =>
+      HostProgram.dart(
+        ProgramHost(
+          operatingSystem: _operatingSystem,
+          environment: {"PATH": "${devenvFlutterBin.path};$effectivePath"},
+          resolvedExecutable: "",
+        ),
+      );
 
   String _resolvePresentorExecutable(String effectivePath) {
     final sep = _isWindows ? ";" : ":";
@@ -536,9 +525,6 @@ class _DesktopExportJob implements StudioExportJob {
 
   File get _tempFile => File(tempOutputPath);
 
-  File get _mixFile =>
-      File("$tempOutputPath.mix${p.extension(tempOutputPath)}");
-
   @override
   Stream<StudioExportEvent> get events => _events.stream;
 
@@ -700,8 +686,6 @@ class _DesktopExportJob implements StudioExportJob {
         ),
       );
       return;
-    } finally {
-      _deleteIfExists(_mixFile);
     }
 
     final parsed = parseStudioExportReport(
@@ -779,7 +763,6 @@ class _DesktopExportJob implements StudioExportJob {
 
   void _cleanupTempFiles() {
     _deleteIfExists(_tempFile);
-    _deleteIfExists(_mixFile);
   }
 
   @override

@@ -1,5 +1,7 @@
 import "dart:io";
 
+import "package:presentor_timing/host.dart";
+
 /// One run of the deck tool shared by several testers, each a process of its
 /// own: they split its items, such as slides or stretches of a film, through
 /// the files of one [folder].
@@ -117,8 +119,6 @@ class SharedWork {
     }
   }
 
-  /// Writes under a name of its own first, so no worker reads half a file.
-  void _place(String name, String text) => _file("$name.$worker.part")
-    ..writeAsStringSync(text, flush: true)
-    ..renameSync(_file(name).path);
+  /// Writes a file no other worker reads half of.
+  void _place(String name, String text) => _file(name).replaceWithString(text);
 }

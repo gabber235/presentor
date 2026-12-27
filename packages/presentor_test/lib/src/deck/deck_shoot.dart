@@ -7,6 +7,7 @@ import "package:presentor_test/src/deck/contact_sheet.dart";
 import "package:presentor_test/src/deck/deck_session.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/take.dart";
+import "package:presentor_timing/host.dart";
 
 /// `presentor deck shoot`.
 extension DeckShoot on DeckSession {
@@ -164,11 +165,8 @@ extension DeckShoot on DeckSession {
     if (file.existsSync()) return;
     await take.seek(stage: moment.stage, time: moment.time);
     final png = await take.png(scale: request.scale);
-    // Written under a temporary name first, so an interrupted run never
-    // leaves a half written frame that a resumed run would keep.
-    File("${file.path}.part")
-      ..writeAsBytesSync(png)
-      ..renameSync(file.path);
+    // An interrupted run leaves no half frame for a resumed one to keep.
+    file.replaceWithBytes(png);
   }
 
   Map<String, Object?> _write(

@@ -1,5 +1,7 @@
 import "dart:io";
 
+import "package:presentor_timing/host.dart";
+
 /// The text of the file at [path], or null when there is none.
 ///
 /// Throws a [FileSystemException] when it is there but holds no readable text.
@@ -9,20 +11,8 @@ String? readSaved(String path) {
 }
 
 /// Puts [text] in the file at [path], all of it or nothing.
-///
-/// The text is flushed to a file beside it, which then takes its place.
-void replaceSaved(String path, String text) {
-  final part = File("$path.$pid.part");
-  part.parent.createSync(recursive: true);
-  try {
-    part
-      ..writeAsStringSync(text, flush: true)
-      ..renameSync(path);
-  } on FileSystemException {
-    if (part.existsSync()) part.deleteSync();
-    rethrow;
-  }
-}
+void replaceSaved(String path, String text) =>
+    File(path).replaceWithString(text);
 
 /// Renames the file at [path] to a free name beside it and returns that name,
 /// or null when there is no file.

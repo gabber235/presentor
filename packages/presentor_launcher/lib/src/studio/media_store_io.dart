@@ -3,18 +3,7 @@ import "dart:io";
 import "dart:isolate";
 import "dart:typed_data";
 import "package:presentor_launcher/src/studio/media_index.dart";
-
-Future<void> _write(File file, Object data) async {
-  await file.parent.create(recursive: true);
-  final temp = await file.parent.createTemp(".edit");
-  try {
-    await (await File(
-      "${temp.path}/data",
-    ).writeAsString(jsonEncode(data), flush: true)).rename(file.path);
-  } finally {
-    await temp.delete(recursive: true);
-  }
-}
+import "package:presentor_timing/host.dart";
 
 /// Reads the shared annotations for one content hash.
 Future<MediaLabels> readLabels(String root, String hash) async {
@@ -26,8 +15,8 @@ Future<MediaLabels> readLabels(String root, String hash) async {
 }
 
 /// Saves annotations separately from automatic cue groups.
-Future<void> writeLabels(String root, String hash, MediaLabels labels) =>
-    _write(File("$root/media/$hash.json"), labels);
+Future<void> writeLabels(String root, String hash, MediaLabels labels) async =>
+    File("$root/media/$hash.json").replaceWithString(jsonEncode(labels));
 
 /// Reads or computes the acoustic profile off the UI thread.
 Future<MediaProfile> indexAudio(String root, String hash, String path) async {
@@ -36,7 +25,7 @@ Future<MediaProfile> indexAudio(String root, String hash, String path) async {
   if (cached != null) return cached;
   final result = await _analyze(path);
   try {
-    await _write(cache, result);
+    cache.replaceWithString(jsonEncode(result));
   } on FileSystemException {
     return result;
   }

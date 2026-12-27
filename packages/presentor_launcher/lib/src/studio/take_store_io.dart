@@ -8,6 +8,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/host.dart";
 
 /// The takes of the talk [talkId] of the talks folder at [workspacePath], in
 /// the user's settings folder on this computer, or null where there is none.
@@ -223,9 +224,7 @@ class FileTakeStore implements TakeStore {
       } else if (kept != over) {
         throw TakeEditConflict(kept);
       }
-      final next = File("${file.path}.new");
-      await next.writeAsString(branch.encode(), flush: true);
-      await next.rename(file.path);
+      file.replaceWithString(branch.encode());
     } on FileSystemException catch (error) {
       throw TakeStoreException("The edits were not saved: ${error.message}");
     } finally {

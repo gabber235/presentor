@@ -1,5 +1,7 @@
 import "dart:io";
 
+import "package:presentor_timing/host.dart";
+
 /// The environment variables of the app's process.
 Map<String, String> get hostEnvironment => Platform.environment;
 
@@ -22,14 +24,10 @@ String? readTextSync(String path) {
 /// Writes [text] to the file at [path], creating its folder; does nothing
 /// when that fails.
 ///
-/// The text is written next to the file first and then moved over it, so
-/// the app stopping halfway leaves the file as it was, never half written.
+/// The app stopping halfway leaves the file as it was, never half written.
 void writeTextSync(String path, String text) {
   try {
-    final file = File(path)..parent.createSync(recursive: true);
-    File("$path.part")
-      ..writeAsStringSync(text, flush: true)
-      ..renameSync(file.path);
+    File(path).replaceWithString(text);
   } on FileSystemException {
     return;
   }
@@ -42,7 +40,6 @@ Future<String?> readText(String path) async {
   return file.readAsString();
 }
 
-/// Writes [text] to the file at [path].
-Future<void> writeText(String path, String text) async {
-  await File(path).writeAsString(text);
-}
+/// Puts [text] in the file at [path], all of it or nothing.
+Future<void> writeText(String path, String text) async =>
+    File(path).replaceWithString(text);
