@@ -34,7 +34,7 @@ if b"mfplat.dll\0" in plugin:
     sys.exit("The Windows loader requires Media Foundation before the first slide.")
 PYTHON
 
-if [[ ! -f "$(cygpath -u "$WINDIR")/System32/mfplat.dll" ]]; then
+if powershell -NoProfile -Command 'if ((Get-WindowsFeature Server-Media-Foundation).Installed) { exit 1 }'; then
   ffmpeg -loglevel error -y -i build/started/video/clip.mp4 -frames:v 1 build/started/video/poster.png
   VIDEO_POSTER="$(cygpath -m "$PWD/build/started/video")" dart run tool/start_app.dart "$app/launcher.exe" build/started/poster
   grep -F 'Passed poster' build/started/poster/app.log
