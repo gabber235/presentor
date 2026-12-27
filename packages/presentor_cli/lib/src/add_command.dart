@@ -7,6 +7,7 @@ import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/workspace.dart";
 import "package:presentor_timing/host.dart";
 import "package:yaml_edit/yaml_edit.dart";
 
@@ -77,10 +78,12 @@ Future<void> runAdd(List<String> arguments) async {
   };
   try {
     writeFiles(folder.root, template.talkFiles);
-    final root = File(p.join(folder.root, "pubspec.yaml"));
-    final editor = YamlEditor(root.readAsStringSync())
-      ..appendToList(["workspace"], talkFolder);
-    root.replaceWithString("$editor");
+    if (!Workspace.of(folder.root).folders.contains(target.path)) {
+      final root = File(p.join(folder.root, "pubspec.yaml"));
+      final editor = YamlEditor(root.readAsStringSync())
+        ..appendToList(["workspace"], talkFolder);
+      root.replaceWithString("$editor");
+    }
     await generate(TalksFolder.read(folder.root));
   } on Object {
     for (final MapEntry(key: file, value: text) in before.entries) {

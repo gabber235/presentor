@@ -263,7 +263,7 @@ Future<void> _make(
 
   stdout.writeln("Getting packages with flutter pub get");
   await HostProgram.flutter().output(["pub", "get"], root);
-  await generate(await TalksFolder.find(Directory(root)));
+  await generate(TalksFolder.find(Directory(root)));
 
   syncRunnerFiles(root);
   final setup = syncSetup(

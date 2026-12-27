@@ -70,7 +70,7 @@ Future<void> runSounds(
 }) async {
   final name = arguments.firstOrNull;
   final rest = arguments.skip(1).toList();
-  final command = _SoundsCommand(folder ?? await TalksFolder.find(), timeline);
+  final command = _SoundsCommand(folder ?? TalksFolder.find(), timeline);
   switch ((name, rest.length)) {
     case ("add", >= 2):
       await refusing(

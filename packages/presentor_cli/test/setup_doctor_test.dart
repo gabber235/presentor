@@ -144,6 +144,34 @@ void main() {
         if (finding.level == DoctorLevel.problem) finding,
     ];
 
+    test("finds nothing wrong when a glob lists the talks", () {
+      makeFolder();
+      final pubspec = read("pubspec.yaml");
+      write("pubspec.yaml", pubspec.replaceFirst("talks/intro", "talks/*"));
+      expect(read("pubspec.yaml"), isNot(pubspec), reason: "a glob is there");
+      expect(
+        problems(doctorFolder(root.path, flutterVersion: "3.50.3")),
+        isEmpty,
+        reason: "pub finds the talk, so the folder is healthy",
+      );
+    });
+
+    test("says which line of the managed files leads out of the folder", () {
+      makeFolder();
+      final list = "$stateFolder/managed.json";
+      write(
+        list,
+        read(list).replaceFirst('"launcher/', '"launcher/../../launcher/'),
+      );
+      expect(
+        problems(
+          doctorFolder(root.path, flutterVersion: "3.50.3"),
+        ).map((finding) => finding.message),
+        contains(contains("launcher/../../launcher/")),
+        reason: "doctor should name it and not crash",
+      );
+    });
+
     test("finds nothing wrong in a fresh folder", () {
       makeFolder();
       final findings = doctorFolder(root.path, flutterVersion: "3.50.3");
