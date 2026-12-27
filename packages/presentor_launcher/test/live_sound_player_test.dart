@@ -28,6 +28,26 @@ class _Talk extends Slide {
   }
 }
 
+/// A slide that takes a computer long to play to its end.
+class _Long extends Slide {
+  const _Long();
+
+  @override
+  String get id => "Long";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    for (var part = 0; part < 1000; part++) {
+      yield ref.stage("part$part", (ref) sync* {
+        yield _height(part.isEven ? 1 : 0, 9.minutes);
+      });
+    }
+  }
+}
+
 const _deck = Deck(
   title: "Talk",
   slides: [_Talk()],
@@ -82,9 +102,15 @@ const _on = LiveSoundChoice(
 );
 
 class _Show {
-  _Show(this.tester, List<StudioClip> clips, {LiveSoundChoice choice = _on})
-    : layer = ValueNotifier(StudioLayer(Overrides.none, clips)),
-      setting = LiveSoundSetting()..value = choice {
+  _Show(
+    this.tester,
+    List<StudioClip> clips, {
+    LiveSoundChoice choice = _on,
+    List<Slide> slides = const [_Talk()],
+    bool isPlayed = true,
+  }) : presentor = Presentor(signals: Signals(), slides: slides),
+       layer = ValueNotifier(StudioLayer(Overrides.none, clips)),
+       setting = LiveSoundSetting()..value = choice {
     player = LiveSoundPlayer(
       layer: layer,
       open: () {
@@ -93,7 +119,7 @@ class _Show {
       },
       setting: setting,
     );
-    presentor.playthrough.playAhead(() => true);
+    if (isPlayed) presentor.playthrough.playAhead(() => true);
     unfollow = player.follow(presentor);
     addTearDown(() async {
       unfollow();
@@ -108,7 +134,7 @@ class _Show {
   final ValueNotifier<StudioLayer> layer;
   final LiveSoundSetting setting;
   late final output = _Output(tester.binding.clock.now);
-  final presentor = Presentor(signals: Signals(), slides: const [_Talk()]);
+  final Presentor presentor;
   late final LiveSoundPlayer player;
   late final VoidCallback unfollow;
   int opened = 0;
@@ -235,6 +261,34 @@ void main() {
       reason: "changing a gain should replay nothing",
     );
     await show.run(250.ms);
+  });
+
+  testWidgets("a slide sounds before the rest of the talk is played", (
+    tester,
+  ) async {
+    final show = _Show(
+      tester,
+      [
+        _clip("song", "Talk/one", track: ClipTrack.music, loop: true),
+        _clip("ring", "Talk/two/move"),
+      ],
+      slides: const [_Talk(), _Long()],
+      isPlayed: false,
+    );
+    final play = show.presentor.playthrough;
+    play.playAhead(() => play.played == 0);
+    await show.run(1.seconds);
+    expect(show.output.playing, ["song"], reason: "The first stage is up");
+    await show.next();
+    expect(show.output.playing, [
+      "song",
+      "ring",
+    ], reason: "The next stage of a slide that is played sounds too");
+    expect(
+      play.isPlayed,
+      isFalse,
+      reason: "A long talk takes a slow computer half a minute to play",
+    );
   });
 
   testWidgets("each audible script cue advances its own rotation", (

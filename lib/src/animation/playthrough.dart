@@ -62,14 +62,16 @@ class Playthrough {
             pacing: before.pacing,
           ),
       ] {
-    _pagesOf = before.pages;
-    final kept = min(changed, before._steps.length);
-    if (kept == 0) return;
-    _open();
-    _worlds.addAll(before._worlds.sublist(1, kept + 1));
-    _steps.addAll(before._steps.take(kept));
-    _rests.addAll(before._rests.take(kept));
-    _lanes.addAll(before._lanes.take(kept));
+    _keep(before, min(changed, before._steps.length));
+  }
+
+  Playthrough._opening(Playthrough before, int chapters)
+    : slides = before.slides.sublist(0, chapters),
+      pacing = before.pacing,
+      _signals = Signals(overrides: before.overrides),
+      _start = before._start,
+      _forecast = null {
+    _keep(before, chapters);
   }
 
   /// The play of [slides] with [overrides] and [pacing] that everything
@@ -90,6 +92,16 @@ class Playthrough {
     overrides,
     pacing,
   ), () => Playthrough(slides, overrides: overrides, pacing: pacing));
+
+  void _keep(Playthrough before, int kept) {
+    _pagesOf = before.pages;
+    if (kept == 0) return;
+    _open();
+    _worlds.addAll(before._worlds.sublist(1, kept + 1));
+    _steps.addAll(before._steps.take(kept));
+    _rests.addAll(before._rests.take(kept));
+    _lanes.addAll(before._lanes.take(kept));
+  }
 
   /// This play with [overrides] in place of its own. It keeps the chapters
   /// before the first one they change, which play the same, and has only the
@@ -261,8 +273,18 @@ class Playthrough {
     return forecast[chapter];
   }
 
+  /// How many chapters have been played.
+  int get played => _steps.length;
+
   /// Whether every chapter has been played.
-  bool get isPlayed => _steps.length == slides.length;
+  bool get isPlayed => played == slides.length;
+
+  /// The first [chapters] of this play, which have been [played], as a play
+  /// that ends there: what is known of a talk while the rest still plays.
+  Playthrough opening(int chapters) {
+    RangeError.checkValueInInterval(chapters, 0, played, "chapters");
+    return Playthrough._opening(this, chapters);
+  }
 
   /// Plays the chapters that have not been played yet for as long as
   /// [goOn] says, which it asks every few frames, and returns whether all

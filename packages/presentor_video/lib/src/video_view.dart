@@ -13,16 +13,18 @@ import "package:video_player/video_player.dart";
 /// clip's signals say ([VideoClip.playing]).
 ///
 /// Live it opens the video, shows its first frame and plays it, with sound,
-/// whenever the script plays the clip; it sets [VideoClip.ended] when the
-/// clip played to its end or cannot play. A video that does not open within
-/// 10 seconds, or that stands still for 5 while it should play, counts as one
-/// that cannot play, so a script never waits for a player that hangs. It lets
-/// go of the player then, and when it leaves the slide. It needs a
-/// [Presentation] around it. The clip's poster stays under the video, so nothing blank shows until
-/// its first frame is there. Wherever live content is off ([LiveMode]), such as in a thumbnail,
-/// the presenter view, a golden test or `presentor deck shoot`, it shows
-/// the clip's poster or a plain stand-in. A film can supply synchronized
-/// asset frames through [TakeVideoFrames] without opening a player.
+/// whenever the script plays the clip; it sets [VideoClip.ended] when the clip
+/// played to its end or cannot play. A video that does not open within 10
+/// seconds, or that stands still for 5 while it should play, counts as one that
+/// cannot play, so a script never waits for a player that hangs. It lets go of
+/// the player then, and when it leaves the slide. A web page never plays a
+/// [VideoFile], since a browser opens no file of the computer by its path. It
+/// needs a [Presentation] around it. The clip's poster stays under the video,
+/// so nothing blank shows until its first frame is there. Wherever live content
+/// is off ([LiveMode]), such as in a thumbnail, the presenter view, a golden
+/// test or `presentor deck shoot`, it shows the clip's poster or a plain
+/// stand-in. A film can supply synchronized asset frames through
+/// [TakeVideoFrames] without opening a player.
 ///
 /// A [secret] clip is a [Secret]: while the secrets of a deck with
 /// [Deck.secrets] are hidden, it plays on silently behind a heavy blur, so
@@ -205,6 +207,7 @@ class _LiveVideoState extends State<_LiveVideo> {
     _released = false;
     _phase = _Phase.waiting;
     _controller = switch (_clip.source) {
+      VideoFile() when kIsWeb => VideoPlayerController.networkUrl(Uri()),
       VideoFile(:final path) => VideoPlayerController.file(File(path)),
       VideoAsset(:final name, :final package) => VideoPlayerController.asset(
         name,
@@ -212,6 +215,13 @@ class _LiveVideoState extends State<_LiveVideo> {
       ),
     }..addListener(_onVideo);
     final controller = _controller;
+    if (kIsWeb && _clip.source is VideoFile) {
+      return _fail(
+        controller,
+        "a page cannot open a file of the computer; bundle the video with "
+        "VideoClip.asset",
+      );
+    }
     _opening = Timer(_opensWithin, () => _fail(controller, "took too long"));
     unawaited(_prepare(controller));
   }
@@ -246,7 +256,7 @@ class _LiveVideoState extends State<_LiveVideo> {
       await controller.setVolume(_volume);
     } on Exception catch (error) {
       return _fail(controller, error);
-    } on UnimplementedError catch (error) {
+    } on UnsupportedError catch (error) {
       return _fail(controller, error);
     }
     if (!_isCurrent(controller)) return;

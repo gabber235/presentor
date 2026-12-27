@@ -218,8 +218,10 @@ class LiveSoundPlayer implements LiveSound {
   };
 
   /// Plays the talk to its end in short steps between the frames, so the
-  /// presentation never waits for it, and then plans what plays when. The
-  /// stage that is up by then gets what it has still to come.
+  /// presentation never waits for it, and plans what plays when: first of the
+  /// slide that is up and the next, as soon as those are played, and in the
+  /// end of all of it. A stage that was up before it was planned gets what it
+  /// has still to come.
   void _begin() {
     _ahead?.cancel();
     final presentor = _presentor;
@@ -229,11 +231,15 @@ class LiveSoundPlayer implements LiveSound {
       final spent = Stopwatch()..start();
       if (!play.playAhead(() => spent.elapsed < _slice)) {
         _ahead = Timer(_between, _begin);
-        return;
       }
     }
+    final planned = _plan?.slides ?? 0;
+    final wanted = presentor.position.value.slide + 1;
+    if (play.played == planned) return;
+    if (!play.isPlayed && (play.played < wanted || planned > wanted)) return;
+    final isNews = _plan?.stageAt(presentor.position.value) == null;
     _replan();
-    _join();
+    if (isNews) _join();
   }
 
   /// How far into a sound it may still start for a stage that was up
@@ -261,7 +267,8 @@ class LiveSoundPlayer implements LiveSound {
   void _replan() {
     final presentor = _presentor;
     if (presentor == null) return;
-    final plan = _plan = _LivePlan(presentor.playthrough, _layer);
+    final play = presentor.playthrough;
+    final plan = _plan = _LivePlan(play.opening(play.played), _layer);
     _offer(plan);
     if (_effectsOf(plan).toList() case final clips when clips.isNotEmpty) {
       unawaited(_ensureOutput().prepare(clips));
@@ -296,7 +303,9 @@ class LiveSoundPlayer implements LiveSound {
   void _offer(_LivePlan? plan) {
     final clips = {for (final clip in layer.value.clips) clip.id: clip};
     final found =
-        plan?.parts ??
+        (plan == null || plan.slides < _presentor!.slides.length
+            ? null
+            : plan.parts) ??
         {
           if (_layer.library.sounds.isNotEmpty) LiveSoundPart.effects,
           for (final clip in clips.values)
@@ -342,7 +351,10 @@ class LiveSoundPlayer implements LiveSound {
     }
     if (_plan == null) return _begin();
     _beds?.hear(_plays);
-    if (!previous.on) return _join();
+    if (!previous.on) {
+      _join();
+      return _begin();
+    }
     for (final part in [LiveSoundPart.effects, LiveSoundPart.voice]) {
       if (_plays(part)) continue;
       _stopMatching((playing) => playing.part == part);
@@ -517,6 +529,7 @@ class LiveSoundPlayer implements LiveSound {
     final (plan, at) = (_plan, _presentor?.position.value);
     if (plan == null || at == null || !setting.value.on) return;
     final stage = plan.stageAt(at);
+    if (stage == null && at.slide >= plan.slides) return;
     _beds?.fill(
       stage == null ? null : plan.musicAt(stage.end - 1.ms),
       again: again,
@@ -828,6 +841,7 @@ class _LivePlan {
       },
     };
     return _LivePlan._(
+      play.slides.length,
       stages,
       {
         for (final (index, stage) in timeline.stages.indexed)
@@ -862,6 +876,7 @@ class _LivePlan {
   }
 
   _LivePlan._(
+    this.slides,
     this.stages,
     this._positions,
     this.beds,
@@ -871,6 +886,8 @@ class _LivePlan {
     this.scriptSounds,
   );
 
+  /// How many slides of the talk it knows, from the first on.
+  final int slides;
   final List<_LiveStage> stages;
   final Map<PresentationPosition, int> _positions;
 

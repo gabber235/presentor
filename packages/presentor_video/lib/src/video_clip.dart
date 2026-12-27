@@ -6,7 +6,8 @@ sealed class VideoSource {
   const VideoSource();
 }
 
-/// A video file on the computer that presents, at [path].
+/// A video file on the computer that presents, at [path]. A talk that is
+/// also built for the web needs a [VideoAsset], which goes with it.
 final class VideoFile extends VideoSource {
   /// The file at [path].
   const VideoFile(this.path);

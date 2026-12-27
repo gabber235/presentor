@@ -101,6 +101,17 @@ class _FakeVideos extends VideoPlayerPlatform {
 /// A platform that has no video player.
 class _NoVideos extends VideoPlayerPlatform {}
 
+/// A platform whose player refuses where a clip comes from, as a browser
+/// does a file of the computer.
+class _RefusesFiles extends VideoPlayerPlatform {
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async =>
+      throw UnsupportedError("no files here");
+}
+
 final _clip = VideoClip.file("/movies/party.mov", name: "party");
 final _poster = VideoClip.file(
   "/movies/party.mov",
@@ -867,6 +878,26 @@ void main() {
       signals.read(_clip.ended),
       isTrue,
       reason: "a script should not wait where no video can play",
+    );
+    expect(
+      find.text("party could not play"),
+      findsOneWidget,
+      reason: "the clip should say so in its stand-in",
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a clip ends at once where files cannot be opened", (
+    tester,
+  ) async {
+    VideoPlayerPlatform.instance = _RefusesFiles();
+    final signals = await tester.showVideo(_clip);
+    await tester.settle();
+    expect(
+      signals.read(_clip.ended),
+      isTrue,
+      reason: "a script should not wait for a video that never opens",
     );
     expect(
       find.text("party could not play"),
