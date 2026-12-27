@@ -161,9 +161,15 @@ extension TakeRecordedAudio on ResolvedTake {
             repeat: repeat,
           );
         case "audio.pause@1":
-          voices[json.read("voice")]?.pause(at, pieces);
+          voices[json.read("voice")]?.pause(
+            at,
+            event.result["fadeUs"] == null
+                ? Duration.zero
+                : json.time("fadeUs"),
+            pieces,
+          );
         case "audio.resume@1":
-          voices[json.read("voice")]?.resume(at);
+          voices[json.read("voice")]?.resume(at, pieces);
         case "audio.stop@1":
           final voice = voices.remove(json.read("voice"));
           voice?.stop(at, json.time("fadeUs"), pieces);
@@ -239,16 +245,24 @@ class _AudioPiece {
 }
 
 class _AudioVoice {
-  _AudioVoice(this.mix, this.part, this.at, {required this.gain, this.repeat})
-    : _fades = List.of(mix.fades);
+  _AudioVoice(
+    this.mix,
+    this.part,
+    this.at, {
+    required this.gain,
+    this.repeat,
+    this.played = Duration.zero,
+    List<ClipFade>? fades,
+  }) : _fades = List.of(fades ?? mix.fades);
 
   final ClipMix mix;
   final String part;
   final Duration? repeat;
   final List<ClipFade> _fades;
   Duration at;
-  Duration played = Duration.zero;
+  Duration played;
   bool paused = false;
+  ({_AudioVoice voice, Duration end})? _tail;
   Duration pending = Duration.zero;
   double gain;
 
@@ -306,21 +320,46 @@ class _AudioVoice {
     at = time;
   }
 
-  void pause(Duration time, List<_AudioPiece> pieces) {
+  /// Pauses at [time], where it goes on from later, while what is heard
+  /// still fades out over [fade].
+  void pause(Duration time, Duration fade, List<_AudioPiece> pieces) {
     if (paused) return;
     pending = time < at ? at - time : Duration.zero;
     _emit(time, pieces);
+    if (time >= at && fade > Duration.zero) {
+      _tail = (
+        voice: _AudioVoice(
+          mix,
+          part,
+          time,
+          gain: gain,
+          repeat: repeat,
+          played: played,
+          fades: _fades,
+        )..level(time, 0, fade),
+        end: time + fade,
+      );
+    }
     paused = true;
   }
 
-  void resume(Duration time) {
+  void _endTail(Duration time, List<_AudioPiece> pieces) {
+    final tail = _tail;
+    if (tail == null) return;
+    _tail = null;
+    tail.voice._emit(_earlier(time, tail.end), pieces);
+  }
+
+  void resume(Duration time, List<_AudioPiece> pieces) {
     if (!paused) return;
+    _endTail(time, pieces);
     at = time + pending;
     pending = Duration.zero;
     paused = false;
   }
 
   void stop(Duration time, Duration fade, List<_AudioPiece> pieces) {
+    _endTail(time, pieces);
     if (paused || time < at) return;
     if (fade > Duration.zero) level(time, 0, fade);
     _emit(time + fade, pieces);
@@ -329,6 +368,7 @@ class _AudioVoice {
   void channel(Duration time, double next, List<_AudioPiece> pieces) {
     _emit(time, pieces);
     gain = next;
+    _tail?.voice.channel(_earlier(time, _tail!.end), next, pieces);
   }
 
   void level(Duration time, double target, Duration over) {

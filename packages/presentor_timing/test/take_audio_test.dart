@@ -118,6 +118,41 @@ void main() {
       reason: "a cancelled voice should finish its recorded release",
     );
   });
+  group("going back to an earlier stage", () {
+    PerformanceTake reviewed(Duration resumed) => take([
+      (Duration.zero, "audio.start@1", TakeAudio(_mix).toJson(part: "voice")),
+      (2.seconds, "audio.pause@1", {"voice": "a0", "fadeUs": 400000}),
+      (resumed, "audio.resume@1", {"voice": "a0"}),
+      (7.seconds, "audio.stop@1", {"voice": "a0", "fadeUs": 0}),
+    ]);
+
+    test("fades the sound out as it was heard, and goes on from the pause", () {
+      final mix = ResolvedTake(reviewed(5.seconds)).recordedSound;
+      expect(
+        [for (final clip in mix) (clip.delay, clip.seek, clip.plays)],
+        [
+          (Duration.zero, 1.seconds, 2.seconds),
+          (2.seconds, 3.seconds, 400.ms),
+          (5.seconds, 3.seconds, 2.seconds),
+        ],
+        reason: "the tail should not use up the recording",
+      );
+      expect(
+        [mix[1].levelAt(Duration.zero), mix[1].levelAt(200.ms)],
+        [closeTo(.8, .001), closeTo(.4, .001)],
+        reason: "the tail should fade from the level it had",
+      );
+    });
+
+    test("ends the fade when the sound goes on during it", () {
+      final mix = ResolvedTake(reviewed(2100.ms)).recordedSound;
+      expect(
+        [for (final clip in mix) (clip.delay, clip.plays)],
+        [(Duration.zero, 2.seconds), (2.seconds, 100.ms), (2100.ms, 4900.ms)],
+        reason: "the sound should never be heard twice at once",
+      );
+    });
+  });
   test("correction before a scheduled hit leaves it unheard", () {
     final delayed = ClipMix.levelled(
       _placed,

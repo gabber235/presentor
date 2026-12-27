@@ -352,7 +352,29 @@ class LiveSoundPlayer implements LiveSound {
   void _edited() {
     if (_plan == null) return _offer(null);
     _replan();
-    if (setting.value.on) _land();
+    if (setting.value.on) _catchUpMusic();
+  }
+
+  /// Has the music be what plays at this moment of the stage that is up, with
+  /// the changes that are still to come in it; outside a stage it entered,
+  /// what plays at the end of the stage it is on.
+  void _catchUpMusic() {
+    final (plan, entered, presentor) = (_plan, _entered, _presentor);
+    if (plan == null || entered == null || presentor == null) return _land();
+    if (_parked != null) return _land();
+    final stage = plan.stageOf(entered);
+    if (stage == null || plan.stageAt(presentor.position.value) != stage) {
+      return _land();
+    }
+    _playMusicFrom(plan, stage, presentor.visitTime - _stageAt);
+  }
+
+  void _playMusicFrom(_LivePlan plan, _LiveStage stage, Duration ago) {
+    _cancelTurns();
+    final last = stage.end - 1.ms;
+    final now = stage.start + ago;
+    _beds?.fill(plan.musicAt(now < last ? now : last));
+    _turnMusic(plan, stage, ago);
   }
 
   void _parkedChanged() {
@@ -406,7 +428,7 @@ class LiveSoundPlayer implements LiveSound {
     }
     _beds?.look();
     if (parked.joins) return _join();
-    if (parked.lands) return _land();
+    if (parked.lands) return _catchUpMusic();
     _beds?.fill(parked.music);
     if (parked.landing) _landing = Timer(_settles, _land);
     final (plan, entered) = (_plan, _entered);
@@ -533,9 +555,15 @@ class LiveSoundPlayer implements LiveSound {
       _hurried = false;
       if (!setting.value.on) return;
       if (_parked != null) return _musicAtPosition();
+      if (_entered case final entered?) _stageAt -= _lengthOf(entered);
       _land();
     });
   }
+
+  Duration _lengthOf(String stage) => switch (_plan?.stageOf(stage)) {
+    final stage? => stage.end - stage.start,
+    null => Duration.zero,
+  };
 
   void _dropWaiting() => _voices.removeWhere((playing) {
     if (playing.voice.started) return false;
@@ -561,9 +589,7 @@ class LiveSoundPlayer implements LiveSound {
       _hit(clip, delay);
     }
     if (_parked != null) return;
-    _cancelTurns();
-    _beds?.fill(plan.musicAt(joins ? stage.start + ago : stage.start));
-    _turnMusic(plan, stage, ago);
+    _playMusicFrom(plan, stage, ago);
   }
 
   /// Has the music change where it does in what is left of [stage], [ago]

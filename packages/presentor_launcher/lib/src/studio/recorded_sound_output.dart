@@ -135,7 +135,7 @@ class _RecordedVoice implements LiveVoice {
   bool get ended => voice.ended;
   @override
   void pause({Duration fade = Duration.zero}) {
-    output.control("audio.pause@1", id);
+    output.control("audio.pause@1", id, {"fadeUs": fade.inMicroseconds});
     voice.pause(fade: fade);
   }
 

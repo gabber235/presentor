@@ -128,6 +128,81 @@ class _Show {
 }
 
 void main() {
+  group("an edit while a later beat changes the music", () {
+    final clips = [
+      _clip("calm", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+      _clip(
+        "bright",
+        "Talk/two/rest",
+        track: ClipTrack.music,
+        length: 1.minutes,
+      ),
+    ];
+
+    Future<_Show> onTheFirstBeat(WidgetTester tester) async {
+      final show = _Show(tester, clips);
+      await show.run(1.seconds);
+      await show.next();
+      expect(show.output.playing, [
+        "calm",
+      ], reason: "Setup: the beat that changes the music has not started");
+      return show;
+    }
+
+    testWidgets("leaves that change where it is", (tester) async {
+      final show = await onTheFirstBeat(tester);
+      show.layer.value = StudioLayer(Overrides.none, [
+        ...clips,
+        _clip("ding", "Talk/four"),
+      ]);
+      expect(show.output.playing, [
+        "calm",
+      ], reason: "an effect of another stage has nothing to do with it");
+      expect(
+        show.output.ids.where((id) => id == "calm"),
+        hasLength(1),
+        reason: "the song that plays should play on",
+      );
+      await show.run(600.ms);
+      expect(show.output.playing, [
+        "bright",
+      ], reason: "the change should still come with its beat");
+    });
+
+    testWidgets("after a hurry it keeps the music of the end", (tester) async {
+      final show = await onTheFirstBeat(tester);
+      show.presentor.nextStage();
+      await show.run(50.ms);
+      final before = show.output.playing;
+      show.layer.value = StudioLayer(Overrides.none, [
+        ...clips,
+        _clip("ding", "Talk/four"),
+      ]);
+      await show.run(20.ms);
+      expect(
+        show.output.playing,
+        before,
+        reason: "an edit should not take the music back in time",
+      );
+    });
+
+    testWidgets("plays the song that took the place of another", (
+      tester,
+    ) async {
+      final show = await onTheFirstBeat(tester);
+      final other = _clip("other", "Talk/one", track: ClipTrack.music);
+      show.layer.value = StudioLayer(Overrides.none, [
+        clips.first.copyWith(sound: other.sound),
+        clips.last,
+      ]);
+      expect(
+        show.output.voices.last.clip.sound.name,
+        "other",
+        reason: "the song that is heard should be the one that was chosen",
+      );
+    });
+  });
+
   setUp(Playthrough.forgetShared);
 
   testWidgets("mixing updates the playing channels without another cue", (
