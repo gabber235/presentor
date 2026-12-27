@@ -448,6 +448,89 @@ void main() {
         reason: "a script cannot replace what it is part of",
       );
     });
+
+    test("ends a loop whose round it takes over", () {
+      for (final (name, round) in [
+        ("the whole round", x(1, 100.ms, from: 0).keyed("idle")),
+        (
+          "a step of the round",
+          [wait(10.ms), x(1, 100.ms, from: 0).keyed("idle")].sequence(),
+        ),
+      ]) {
+        final idle = player.play(round.loop());
+        player.advance(player.now + 50.ms);
+        final next = player.play(wait(1.seconds), key: "idle");
+        player.advance(player.now + 500.ms);
+        expect(
+          next.status,
+          ScriptStatus.running,
+          reason: "the newest script under a key should play on ($name)",
+        );
+        expect(
+          idle.status,
+          ScriptStatus.cancelled,
+          reason: "a loop that lost its key should not claim it back ($name)",
+        );
+        player.advance(player.now + 1.seconds);
+      }
+    });
+
+    test("goes on in a loop whose branches replace each other", () {
+      final handle = player.play(
+        [
+          wait(50.ms).keyed("cheer"),
+          [wait(10.ms), wait(50.ms).keyed("cheer")].sequence(),
+          cue("round"),
+        ].all().loop(times: 3),
+      );
+      player.advance(1.seconds);
+      expect(cues, hasLength(3), reason: "every round should be played");
+      expect(
+        handle.status,
+        ScriptStatus.finished,
+        reason: "a round may replace its own scripts",
+      );
+    });
+  });
+
+  test("a player without a record plays the same and cannot go back", () {
+    final live = ScriptPlayer(signals, keepsRecord: false);
+    addTearDown(live.dispose);
+    final bells = <Object>[];
+    live.listen((event) {
+      if (event case ScriptCueReached(:final payload)) bells.add(payload);
+    });
+    live
+      ..play(award())
+      ..advance(50.ms)
+      ..park().resume()
+      ..advance(2.seconds)
+      ..advance(3.seconds);
+    expect(bells, [
+      "bell",
+      "fanfare",
+    ], reason: "parking should not need the record");
+    expect(signals.read(score), 10, reason: "the point should count once");
+    expect(
+      () => live.seek(100.ms),
+      throwsStateError,
+      reason: "there is no record to rebuild an earlier moment from",
+    );
+  });
+
+  test("an event says what happened, where and when", () {
+    final told = <String>[];
+    player
+      ..listen((event) => told.add("$event"))
+      ..play([wait(120.ms), cue("bell").keyed("ring")].sequence())
+      ..advance(200.ms);
+    expect(told, [
+      "ScriptStarted(#1 at 0:00:00.000000)",
+      "ScriptStarted(#1/script/1 at 0:00:00.120000, key: ring)",
+      "ScriptCueReached(#1/script/1/body at 0:00:00.120000, payload: bell)",
+      "ScriptEnded(#1/script/1 at 0:00:00.120000, status: finished)",
+      "ScriptEnded(#1 at 0:00:00.120000, status: finished)",
+    ], reason: "a log of events should be readable");
   });
 
   test("a paused play holds its phase and its binding, others go on", () {

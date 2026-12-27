@@ -145,8 +145,8 @@ class ScriptPeers {
 /// [isActive], [isAnimating] or [nextDue] changes, so its owner can stop
 /// ticking and start again.
 ///
-/// The player remembers what it was asked and what every decision chose.
-/// With that, [seek] rebuilds any position in silence, and playing on from
+/// The player remembers what it was asked and what every decision chose,
+/// unless it was made to keep no record. With that, [seek] rebuilds any position in silence, and playing on from
 /// there repeats the same decisions, and tells their cues again. The first
 /// thing asked of it in the middle of its record starts a new course from
 /// there, and drops the rest of the record.
@@ -156,17 +156,23 @@ class ScriptPeers {
 /// of it.
 class ScriptPlayer extends ChangeNotifier {
   /// Creates a player at time zero with nothing to play.
+  ///
+  /// Without [keepsRecord] it forgets every play once it is over, so it can
+  /// play for hours, and [seek] cannot go back.
   ScriptPlayer(
     this.signals, {
+    bool keepsRecord = true,
     @internal ScriptPeers? peers,
     @internal this.stage,
     @internal this.onStep,
-  }) : _peers = peers;
+  }) : _peers = peers,
+       _keepsRecord = keepsRecord && stage == null;
 
   /// What the scripts read and write.
   final Signals signals;
 
   final ScriptPeers? _peers;
+  final bool _keepsRecord;
 
   /// The root scope for a player driven by a slide.
   @internal
@@ -323,6 +329,11 @@ class ScriptPlayer extends ChangeNotifier {
     }
     _checkIdle("seek");
     if (position == _now) return;
+    if (position < _now && !_keepsRecord) {
+      throw StateError(
+        "This player keeps no record to go back to $position in",
+      );
+    }
     final from = _now;
     _isQuiet = true;
     try {
@@ -421,7 +432,7 @@ class ScriptPlayer extends ChangeNotifier {
       while (_next(target, isInclusive: isInclusive)) {}
     } finally {
       _isDriving = false;
-      if (stage != null) {
+      if (!_keepsRecord) {
         _reached.clear();
         _outcomes.clear();
       }
@@ -517,7 +528,7 @@ class ScriptPlayer extends ChangeNotifier {
     entry
       ..at = _now
       ..step = _steps;
-    if (stage == null) _log.add(entry);
+    if (_keepsRecord) _log.add(entry);
     _cursor = _log.length;
     entry.apply(this);
   }
@@ -687,7 +698,7 @@ class ScriptPlayer extends ChangeNotifier {
     if (holder != null && frame.isInside(holder)) {
       throw StateError("A script keyed $key cannot replace itself from within");
     }
-    holder?.cut();
+    holder?.cut(successor: frame);
     _keys[key] = frame;
     for (final peer in _sharing(_peers?.overruled)) {
       final other = peer._keys[key];

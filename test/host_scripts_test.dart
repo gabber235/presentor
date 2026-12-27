@@ -481,23 +481,48 @@ void main() {
       );
     });
 
-    test("is cancelled when its parked visit is abandoned", () async {
-      final presentor = _presentor()..enterAward();
-      final handle = presentor.scripts.play(_award());
-      presentor
-        ..playFor(200.ms)
-        ..previousStage()
-        ..jumpTo(const PresentationPosition(2));
-      expect(
-        await handle.done,
-        ScriptStatus.cancelled,
-        reason: "Whoever waits for the script should hear it will not go on",
-      );
-      expect(
-        presentor.read(_title),
-        "quiz",
-        reason: "No binding of the abandoned visit should stay",
-      );
+    test("goes on when the talk leaves the visit it is parked with", () {
+      for (final (name, leave) in <(String, void Function(Presentor))>[
+        ("a jump", (it) => it.jumpTo(const PresentationPosition(2))),
+        (
+          "a jump to a moment",
+          (it) => it.jumpTo(const PresentationPosition(2), time: 100.ms),
+        ),
+        ("a restart", (it) => it.restartStage()),
+      ]) {
+        final presentor = _presentor()..enterAward();
+        final heard = presentor.hearCues();
+        final handle = presentor.scripts.play(_award());
+        presentor
+          ..playFor(200.ms)
+          ..previousStage()
+          ..scripts.play(
+            act((tx) {
+              tx.update(_score, (score) => score + 10);
+              return nothing;
+            }),
+          )
+          ..playFor(1.seconds);
+        expect(heard, isEmpty, reason: "Setup: it waits in a review ($name)");
+        leave(presentor);
+        expect(
+          handle.status,
+          ScriptStatus.running,
+          reason: "$name leaves live scripts alone, also from a review",
+        );
+        presentor.playFor(5.seconds);
+        expect(heard, contains("bell"), reason: "It should play out ($name)");
+        expect(
+          handle.status,
+          ScriptStatus.finished,
+          reason: "It should end by itself ($name)",
+        );
+        expect(
+          presentor.read(_score),
+          12,
+          reason: "Every point should count, also one of the review ($name)",
+        );
+      }
     });
   });
 

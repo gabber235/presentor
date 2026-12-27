@@ -101,9 +101,14 @@ sealed class Script {
 
   /// This script under [key]: starting it cuts short whatever still plays
   /// under an equal key in the same player.
+  ///
+  /// What stood around the script that was cut goes on without it, such as
+  /// the next step of a sequence. A [loop] it was cut in plays its round out
+  /// and ends there, so it never claims the key back.
   Script keyed(Object key) => KeyedScript(key, this);
 
-  /// This script again and again: [times] times, or until it is cancelled.
+  /// This script again and again: [times] times, until it is cancelled, or
+  /// until a script from outside the loop takes the key of one in it.
   Script loop({int? times}) => LoopScript(this, times: times);
 
   /// This script when all of it, which takes [from], is scaled to take [to].

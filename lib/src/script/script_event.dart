@@ -60,6 +60,31 @@ sealed class ScriptEvent {
 
   /// Whether this event happened in the script [scope] or in a part of it.
   bool isWithin(String scope) => id == scope || id.startsWith("$scope/");
+
+  /// What only this kind of event tells, by name.
+  Map<String, Object?> get _details => const {};
+
+  @override
+  String toString() {
+    final place = id.isEmpty ? "at $at" : "$id at $at";
+    final details = [
+      for (final MapEntry(:key, :value) in _details.entries)
+        if (value != null) ", $key: $value",
+    ];
+    return "$_name($place${details.join()})";
+  }
+
+  String get _name => switch (this) {
+    ScriptStarted() => "ScriptStarted",
+    ScriptEnded() => "ScriptEnded",
+    ScriptPaused() => "ScriptPaused",
+    ScriptResumed() => "ScriptResumed",
+    ScriptDecided() => "ScriptDecided",
+    ScriptMotionStarted() => "ScriptMotionStarted",
+    ScriptPointReached() => "ScriptPointReached",
+    ScriptCueReached() => "ScriptCueReached",
+    ScriptSought() => "ScriptSought",
+  };
 }
 
 /// A play, or a keyed part of one, started.
@@ -79,6 +104,9 @@ final class ScriptStarted extends ScriptEvent {
 
   /// What it is keyed by, or null for a play without a key.
   final Object? key;
+
+  @override
+  Map<String, Object?> get _details => {"key": key};
 }
 
 /// A play, or a keyed part of one, is over. Whatever still sounds or shows
@@ -96,6 +124,9 @@ final class ScriptEnded extends ScriptEvent {
 
   /// How it ended.
   final ScriptStatus status;
+
+  @override
+  Map<String, Object?> get _details => {"status": status.name};
 }
 
 /// A play is held where it is.
@@ -137,6 +168,14 @@ final class ScriptDecided extends ScriptEvent {
 
   /// What it chose to play.
   final Script next;
+
+  @override
+  Map<String, Object?> get _details => {
+    "writes": {
+      for (final MapEntry(key: signal, :value) in writes.entries)
+        signal.debugLabel ?? "a signal": value,
+    },
+  };
 }
 
 /// A signal started to move.
@@ -156,6 +195,13 @@ final class ScriptMotionStarted extends ScriptEvent {
 
   /// The value the move starts at.
   final Object? begin;
+
+  @override
+  Map<String, Object?> get _details => {
+    "signal": script.signal.debugLabel,
+    "from": begin,
+    "takes": script.duration,
+  };
 }
 
 /// A position attached with [Script.at] was reached.
@@ -171,6 +217,12 @@ final class ScriptPointReached extends ScriptEvent {
 
   /// The position.
   final ScriptPoint point;
+
+  @override
+  Map<String, Object?> get _details => {
+    "progress": point.progress,
+    "name": point.name,
+  };
 }
 
 /// A [cue] was reached.
@@ -186,6 +238,9 @@ final class ScriptCueReached extends ScriptEvent {
 
   /// What the cue asks for.
   final Object payload;
+
+  @override
+  Map<String, Object?> get _details => {"payload": payload};
 }
 
 /// The player moved to another position without playing what lies between, so
@@ -200,4 +255,7 @@ final class ScriptSought extends ScriptEvent {
 
   /// Where the player was before.
   final Duration from;
+
+  @override
+  Map<String, Object?> get _details => {"from": from};
 }

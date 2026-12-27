@@ -165,15 +165,16 @@ class Presentor with ChangeNotifier {
   ScriptPlayer get scripts => _scripts ??= _openScripts();
   ScriptPlayer? _scripts;
 
-  ScriptPlayer _openScripts() => ScriptPlayer(signals, peers: _controlPeers)
-    ..addListener(wake)
-    ..listen((event) {
-      if (event is ScriptDecided) _accepted.addAll(event.writes.keys);
-    })
-    ..listen(
-      (event) =>
-          _emit(PresentationScriptEvent(_scripts!, event, isReview: false)),
-    );
+  ScriptPlayer _openScripts() =>
+      ScriptPlayer(signals, keepsRecord: false, peers: _controlPeers)
+        ..addListener(wake)
+        ..listen((event) {
+          if (event is ScriptDecided) _accepted.addAll(event.writes.keys);
+        })
+        ..listen(
+          (event) =>
+              _emit(PresentationScriptEvent(_scripts!, event, isReview: false)),
+        );
 
   /// What the presenter starts is the newest thing there is, so it takes its
   /// signals and keys from every slide script, also one that is [parked].
@@ -625,7 +626,7 @@ class Presentor with ChangeNotifier {
   }
 
   void _abandonParked() {
-    _parked?.discard();
+    if (_parked case final visit?) _keepingAccepted(visit.abandon);
     _leaveReview();
   }
 
@@ -901,7 +902,7 @@ class Presentor with ChangeNotifier {
   @override
   void dispose() {
     talkClock.dispose();
-    _parked?.discard();
+    _parked?.abandon();
     _dropAnimators();
     _scripts?.dispose();
     signals.activity.removeListener(wake);

@@ -106,10 +106,18 @@ abstract class _Frame {
     parent.onSettled(this, status);
   }
 
-  /// Cancels this frame at once, and lets its parent go on in a step of its
-  /// own, so an error there stays with the run it belongs to.
-  void cut() {
+  /// Cancels this frame at once, for [successor] or for a script of another
+  /// player, and lets its parent go on in a step of its own, so an error
+  /// there stays with the run it belongs to.
+  ///
+  /// The loops around it that do not hold [successor] too start no further
+  /// round.
+  void cut({_Frame? successor}) {
     final parent = this.parent;
+    for (var frame = parent; frame != null; frame = frame.parent) {
+      if (frame is! _LoopFrame) continue;
+      if (successor == null || !successor.isInside(frame)) frame._isOver = true;
+    }
     if (parent == null) return settle(ScriptStatus.cancelled);
     _close(ScriptStatus.cancelled);
     parent.children.remove(this);
@@ -697,10 +705,14 @@ class _LoopFrame extends _Frame {
   int _idleRounds = 0;
   Duration? _roundStart;
 
+  /// Whether another script took a key in this loop.
+  bool _isOver = false;
+
   @override
   void start() => _next();
 
   void _next() {
+    if (_isOver) return settle(ScriptStatus.cancelled);
     if (_round == script.times) return finish();
     if (script.times == null &&
         _roundStart == player._now &&

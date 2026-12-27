@@ -27,12 +27,12 @@ class ParkedVisit {
     required ScriptPlayer? scripts,
     required Signals signals,
   }) : _world = signals.clone() {
-    signals.batch(
-      () => _parkings = [
-        ?scripts?.park(),
+    signals.batch(() {
+      _live = scripts?.park();
+      _stages = [
         for (final animator in animators.values) ...animator.parkScripts(),
-      ],
-    );
+      ];
+    });
   }
 
   /// Where the visit is in the talk.
@@ -55,20 +55,23 @@ class ParkedVisit {
   final List<RestingCue> restingCues;
 
   final Map<Signal, SignalData> _world;
-  late final List<ScriptParking> _parkings;
+  late final ScriptParking? _live;
+  late final List<ScriptParking> _stages;
 
   /// Shows the picture the visit was left with in [signals], and lets its
   /// scripts go on from the phase they were in.
   void restore(Signals signals) => signals.batch(() {
-    for (final parking in _parkings) {
+    for (final parking in [?_live, ..._stages]) {
       parking.resume();
     }
     signals.patchAll(_world);
   });
 
-  /// Gives up on coming back: cancels the scripts of the visit.
-  void discard() {
-    for (final parking in _parkings) {
+  /// Gives up on coming back: cancels the scripts of the stages, and lets
+  /// what the presenter started play on, as it does through a jump.
+  void abandon() {
+    _live?.resume();
+    for (final parking in _stages) {
       parking.discard();
     }
     for (final animator in animators.values) {
