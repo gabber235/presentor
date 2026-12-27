@@ -37,6 +37,10 @@ Set `length` to the measured duration. The clip keeps time from `play()` so a re
 
 Stills show the poster. A player that fails to open lets the talk continue. `VideoView(finish, secret: true)` keeps a protected clip blurred and silent while locked. Use a sound lane for audio needed in a recorded mix.
 
+## In a browser
+
+Use `VideoClip.asset` and a format the target browser plays, such as H.264 in MP4 or WebM. A local file path cannot travel with a page. For `VideoClip.file` the browser shows the poster or a placeholder, logs the problem and marks the clip ended.
+
 ## Local files on desktop
 
 For a file that stays on the presenting computer, use this declaration instead. Files outside the bundle show their poster in a performance film.
