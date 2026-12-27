@@ -1,9 +1,11 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_cli/src/deck/deck_run.dart";
 import "package:presentor_cli/src/deck_command.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -186,6 +188,28 @@ void main() {
       DeckRequest.parse(["shoot", "intro", "--every", "100ms"]).every,
       100.ms,
       reason: "The interval retains millisecond precision",
+    );
+  });
+
+  test("a run gets its times as exact as they were asked", () {
+    final request = DeckRequest.parse([
+      ...["shoot", "intro", "--every", "0.5ms", "--hold", "1.25ms"],
+    ]);
+    final run = DeckRequest.fromJson(
+      jsonDecode(jsonEncode(request.toJson())) as Map<String, Object?>,
+    );
+    expect(
+      [run.every, run.hold],
+      [500.microseconds, 1250.microseconds],
+      reason: "an interval cut to 0 would never end",
+    );
+    final at = DeckRequest.parse(["shoot", "intro", "--at", "0.75ms"]);
+    expect(
+      DeckRequest.fromJson(
+        jsonDecode(jsonEncode(at.toJson())) as Map<String, Object?>,
+      ).at,
+      [750.microseconds],
+      reason: "a moment is the one asked for",
     );
   });
 

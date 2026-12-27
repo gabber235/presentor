@@ -149,6 +149,19 @@ void main() {
     );
   });
 
+  testWidgets("steps shorter than a frame show every frame once", (
+    tester,
+  ) async {
+    final report = await deck(tester, [
+      ...["shoot", "my_talk", "--every", "0.01ms", "--hold", "0"],
+    ]);
+    expect(
+      report.text,
+      contains(" 19 moments"),
+      reason: "300 ms has 18 frames of a sixtieth of a second and a start",
+    );
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
   testWidgets("an unknown slide says how to see the names", (tester) async {
     final failure = await failureOf(tester, [
       ...["shoot", "my_talk", "--slide", "rubbish"],
