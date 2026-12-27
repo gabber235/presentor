@@ -5,6 +5,7 @@ import "dart:typed_data";
 import "package:crypto/crypto.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart" show MaterialApp;
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 import "package:presentor/recovery.dart";
@@ -14,6 +15,7 @@ import "package:presentor_test/presentor_test.dart";
 import "package:presentor_test/src/take_film.dart";
 import "package:presentor_test/src/video_frames.dart";
 
+const _rival = Player("Rival", id: "red", color: Color(0xFFFF0000));
 const _team = Player("Team", id: "blue", color: Color(0xFF0000FF));
 final _lit = Signal.constant(false, debugLabel: "lit");
 
@@ -197,6 +199,79 @@ TakeBranch _record(
   return branch;
 }
 
+/// A talk whose first stage says something after a second, with the points.
+class _Spoken extends Slide with QuestionSlide {
+  const _Spoken();
+
+  @override
+  String get id => "board";
+
+  @override
+  Question get question => const Question();
+
+  @override
+  Widget build(BuildContext context) => const Scoreboard();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) => [
+    ref.stage("show", (ref) sync* {
+      yield wait(1.seconds);
+      ref.say("One second in.");
+    }),
+    ref.stage("skip", (ref) => [wait(1.seconds)]),
+  ];
+}
+
+final _spokenDeck = Deck(
+  title: "Test",
+  designSize: const Size(1200, 400),
+  slides: const [_Spoken()],
+  extensions: const [
+    Quiz(players: [_team, _rival]),
+  ],
+);
+
+/// Saves [records] as a take of the talk, with [edits].
+void _save(
+  Directory folder,
+  List<TakeRecord> records, {
+  List<TakeEdit> edits = const [],
+}) {
+  final manifest = TakeManifest(
+    id: "sample",
+    title: "talk",
+    talk: "test",
+    started: DateTime.utc(2026),
+    slides: const ["board"],
+    played: Overrides.none,
+    studio: StudioLayer(Overrides.none, const []),
+  );
+  File(
+    "${folder.path}/take.jsonl",
+  ).writeAsStringSync(encodeTakeHeader(manifest) + encodeTakeBatch(records));
+  if (edits.isEmpty) return;
+  final branch = TakeBranch.of(PerformanceTake(manifest, records));
+  File(
+    "${folder.path}/edits.json",
+  ).writeAsStringSync(branch.adding(edits).encode());
+}
+
+TakeOutcome _award(int order, Duration at, Player player, int points) =>
+    TakeOutcome(
+      order: order,
+      at: at,
+      visit: "show",
+      id: "award$order",
+      origin: TakeOrigin.presenter,
+      operation: TakeScores.award,
+      result: {
+        "player": player.id,
+        "award": order,
+        "question": "board",
+        "points": points,
+      },
+    );
+
 Uint8List _decode(String file, List<String> options) {
   final result = Process.runSync("ffmpeg", [
     "-v",
@@ -229,6 +304,116 @@ void main() {
     ]).forRun(deck: "test", out: "${folder.path}/out");
   });
   tearDown(() => folder.deleteSync(recursive: true));
+
+  Future<List<String>> captionsOf(WidgetTester tester) async {
+    final spoken = DeckRequest.parse([
+      ...["film", "test", "--take", folder.path, "--fps", "10", "--captions"],
+      ...["--audio", "none", "--output", "${folder.path}/spoken.mp4"],
+    ]).forRun(deck: "test", out: "${folder.path}/spoken");
+    await runDeckRequest(tester, {"test": _spokenDeck}, spoken);
+    return [
+      for (final line in File("${folder.path}/spoken.srt").readAsLinesSync())
+        if (line.contains("-->")) line,
+    ];
+  }
+
+  testWidgets("the captions follow the cuts and the speed of a visit", (
+    tester,
+  ) async {
+    final records = [
+      _visit(1, Duration.zero, "show", 0),
+      _visit(2, 2.seconds, "skip", 1),
+      TakeEnd(order: 3, at: 2500.ms),
+    ];
+    _save(folder, records, edits: [TrimTake(500.ms, 2500.ms)]);
+    expect(await captionsOf(tester), [
+      "00:00:00,500 --> 00:00:01,500",
+    ], reason: "a second in is half a second after the trim");
+    _save(folder, records, edits: [RetimeVisit("show", 1.seconds)]);
+    expect(await captionsOf(tester), [
+      "00:00:00,500 --> 00:00:01,000",
+    ], reason: "twice as fast, a second in is half a second");
+  });
+
+  testWidgets("a stage shown again says its words again", (tester) async {
+    _save(folder, [
+      _visit(1, Duration.zero, "show", 0),
+      TakeVisit(
+        order: 2,
+        at: 1500.ms,
+        id: "again",
+        key: "board/show",
+        slide: 0,
+        stage: 0,
+        within: Duration.zero,
+        entry: VisitEntry.restart,
+      ),
+      TakeEnd(order: 3, at: 4.seconds),
+    ]);
+    expect(await captionsOf(tester), [
+      "00:00:01,000 --> 00:00:01,500",
+      "00:00:02,500 --> 00:00:03,700",
+    ], reason: "once in each visit, as it was heard");
+  });
+
+  testWidgets("a film of the scores glides on the recorded clock", (
+    tester,
+  ) async {
+    _save(folder, [
+      _visit(1, Duration.zero, "show", 0),
+      _award(2, 100.ms, _team, 10),
+      _award(3, 1.seconds, _rival, 30),
+      TakeEnd(order: 4, at: 3.seconds),
+    ]);
+    final film = TakeFilm.open(_spokenDeck, request);
+    Future<List<Object>> pictureAt(Duration at, {bool alone = false}) async {
+      if (alone) await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(home: film.pictureAt(at)));
+      final board = find.byType(Scoreboard);
+      final numbers = find.descendant(
+        of: board,
+        matching: find.textContaining(RegExp(r"^\d+$")),
+      );
+      return [
+        for (final name in ["Team", "Rival"])
+          tester.getTopLeft(find.text(name)).dy.round(),
+        for (final text in tester.widgetList<Text>(numbers)) text.data!,
+      ];
+    }
+
+    final times = [0, 100, 300, 800, 1000, 1200, 1700, 2500];
+    final played = [for (final at in times) await pictureAt(at.ms)];
+    final alone = [for (final at in times) await pictureAt(at.ms, alone: true)];
+    expect(
+      played,
+      alone,
+      reason: "a frame is the same whatever was drawn before it",
+    );
+    final [_, start, rising, team, _, passing, after, end] = [
+      for (final picture in played)
+        (int.parse("${picture[3]}"), int.parse("${picture[5]}")),
+    ];
+    expect(
+      (start, team, after, end),
+      ((0, 0), (10, 0), (10, 30), (10, 30)),
+      reason: "every total ends where the recording left it",
+    );
+    expect(
+      rising.$1,
+      inExclusiveRange(0, 10),
+      reason: "and counts up in between, as it did live",
+    );
+    expect(
+      passing.$2,
+      inExclusiveRange(0, 30),
+      reason: "and the other total counts up after its own award",
+    );
+    expect(
+      played.last[1] as int,
+      lessThan(played.last[0] as int),
+      reason: "the player with more points has gone to the top",
+    );
+  });
 
   test("a film samples the bundled video and holds the last picture", () {
     final assets = Directory("build/unit_test_assets")

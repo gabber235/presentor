@@ -109,6 +109,22 @@ class TakeFilm {
   PresentationPosition positionAt(Duration at) =>
       _places[resolved.segmentAt(at)!.visit.key]!;
 
+  /// What is said in each part that plays, at the moments of the edited
+  /// clock at which the performance reached it.
+  List<CaptionedStretch> get spoken => [
+    for (final part in resolved.segments)
+      (start: part.start, end: part.end, notes: _notesOf(part)),
+  ];
+
+  List<ScriptNote> _notesOf(TakeSegment part) {
+    final position = _places[part.visit.key]!;
+    return [
+      for (final note in _play.steps(position.slide)[position.stage].notes)
+        if (resolved.take.momentOf(part.visit, note.at) case final at?)
+          note.movedTo(part.outputAt(at) - part.start),
+    ];
+  }
+
   /// The same audience view Studio shows at [at].
   Widget pictureAt(Duration at) {
     final shown = resolved.shownAt(at)!;

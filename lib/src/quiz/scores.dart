@@ -574,6 +574,50 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
       context.getInheritedWidgetOfExactType<ScoresScope>()?.keeper;
 }
 
+/// The scores a take had until [ago].
+typedef ScoreChange = ({Scores before, Duration ago});
+
+/// What moves at one moment of a take: the celebrations and the totals that
+/// just changed, so a still shows them as far as they were.
+@immutable
+class RecordedScores {
+  /// Creates what moves at one moment.
+  const RecordedScores({required this.progress, required this.changes});
+
+  /// How long a [Scoreboard] takes to glide to a new total.
+  static final glide = 700.ms;
+
+  /// How far each celebration is, by its award.
+  final Map<AwardId, double> progress;
+
+  /// The changes a [Scoreboard] still glides for, the oldest first.
+  final List<ScoreChange> changes;
+
+  /// How far [value] of the scores, which are [scores] now, has glided along
+  /// [curve] as a live [Scoreboard] glides: from where it is when it changes.
+  double glided(
+    double Function(Scores scores) value,
+    Scores scores, {
+    required Curve curve,
+  }) {
+    if (changes.isEmpty) return value(scores);
+    var begin = value(changes.first.before);
+    var (end, since) = (begin, Duration.zero);
+    double at(Duration ago) {
+      final passed = (since - ago).inMicroseconds / glide.inMicroseconds;
+      return begin + (end - begin) * curve.transform(passed.clamp(0, 1));
+    }
+
+    for (final (index, (before: _, :ago)) in changes.indexed) {
+      final isLast = index == changes.length - 1;
+      final next = value(isLast ? scores : changes[index + 1].before);
+      if (next == end) continue;
+      (begin, end, since) = (at(ago), next, ago);
+    }
+    return at(Duration.zero);
+  }
+}
+
 /// Provides the [Scores] of a deck to the slides and widgets below it.
 ///
 /// A [Presentation] provides the live scores with their [keeper]; a still
@@ -585,7 +629,7 @@ class ScoresScope extends InheritedWidget {
     required this.scores,
     required super.child,
     this.keeper,
-    this.recordedProgress,
+    this.recorded,
     super.key,
   });
 
@@ -595,12 +639,12 @@ class ScoresScope extends InheritedWidget {
   /// What changes [scores], or `null` when they are fixed.
   final ScoreKeeper? keeper;
 
-  /// The celebrations in a still of a take, or null during a live show.
-  final Map<AwardId, double>? recordedProgress;
+  /// What moves in a still of a take, or null during a live show.
+  final RecordedScores? recorded;
 
   @override
   bool updateShouldNotify(ScoresScope oldWidget) =>
       !identical(scores, oldWidget.scores) ||
       keeper != oldWidget.keeper ||
-      recordedProgress != oldWidget.recordedProgress;
+      recorded != oldWidget.recorded;
 }

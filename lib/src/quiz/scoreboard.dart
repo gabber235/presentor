@@ -25,27 +25,24 @@ class Scoreboard extends StatelessWidget {
     final scores = Scores.of(context);
     final ranking = scores.ranking;
     if (ranking.isEmpty) return const SizedBox.shrink();
-    final best = ranking.first.total;
-    final order = {
-      for (final (index, score) in ranking.indexed) score.player.id: index,
-    };
     return SizedBox(
       height: ranking.length * rowHeight + (ranking.length - 1) * gap,
       child: Stack(
         children: [
           for (final player in scores.players)
-            AnimatedPositioned(
+            _Glide(
               key: ValueKey(player.id),
-              duration: _glide,
               curve: Curves.easeInOutCubic,
-              left: 0,
-              right: 0,
-              top: order[player.id]! * (rowHeight + gap),
-              height: rowHeight,
-              child: _Row(
-                score: ranking[order[player.id]!],
-                best: best,
+              value: (scores) => scores._placeOf(player) * (rowHeight + gap),
+              builder: (top) => Positioned(
+                left: 0,
+                right: 0,
+                top: top,
                 height: rowHeight,
+                child: _Row(
+                  score: ranking[scores._placeOf(player)],
+                  height: rowHeight,
+                ),
               ),
             ),
         ],
@@ -54,13 +51,49 @@ class Scoreboard extends StatelessWidget {
   }
 }
 
-final _glide = 700.ms;
+extension on Scores {
+  int _placeOf(Player player) =>
+      ranking.indexWhere((score) => score.player.id == player.id);
+
+  double _shareOf(Player player) {
+    final best = ranking.first.total;
+    return best == 0 ? 0 : totalOf(player) / best;
+  }
+}
+
+/// Glides to [value] of the scores when it changes: on the ticker during a
+/// show, and on the recorded clock in a still of a take.
+class _Glide extends StatelessWidget {
+  const _Glide({
+    required this.value,
+    required this.curve,
+    required this.builder,
+    super.key,
+  });
+
+  final double Function(Scores scores) value;
+  final Curve curve;
+  final Widget Function(double value) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<ScoresScope>()!;
+    if (scope.recorded case final recorded?) {
+      return builder(recorded.glided(value, scope.scores, curve: curve));
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: value(scope.scores)),
+      duration: RecordedScores.glide,
+      curve: curve,
+      builder: (_, value, _) => builder(value),
+    );
+  }
+}
 
 class _Row extends StatelessWidget {
-  const _Row({required this.score, required this.best, required this.height});
+  const _Row({required this.score, required this.height});
 
   final PlayerScore score;
-  final int best;
   final double height;
 
   @override
@@ -97,11 +130,10 @@ class _Row extends StatelessWidget {
             ),
             const SizedBox(width: 24),
             Expanded(
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: best == 0 ? 0 : score.total / best),
-                duration: _glide,
+              child: _Glide(
+                value: (scores) => scores._shareOf(player),
                 curve: Curves.easeOutCubic,
-                builder: (context, share, _) => _Bar(
+                builder: (share) => _Bar(
                   share: share,
                   color: player.color,
                   track: theme.muted.withValues(alpha: 0.16),
@@ -112,11 +144,10 @@ class _Row extends StatelessWidget {
             const SizedBox(width: 28),
             SizedBox(
               width: 120,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: score.total.toDouble()),
-                duration: _glide,
+              child: _Glide(
+                value: (scores) => scores.totalOf(player).toDouble(),
                 curve: Curves.easeOutCubic,
-                builder: (context, total, _) => Text(
+                builder: (total) => Text(
                   "${total.round()}",
                   textAlign: TextAlign.end,
                   style: theme.numbers.copyWith(fontSize: height * 0.4),

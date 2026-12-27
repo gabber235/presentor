@@ -98,10 +98,15 @@ class Quiz extends PresentationExtension with QuizOutcomes {
       state: {quizScores: quizScores.dataOf(scores)},
       child: ScoresScope(
         scores: scores,
-        recordedProgress: {
-          for (final item in celebrations)
-            ?item.celebration.award: item.progress,
-        },
+        recorded: replay == null
+            ? const RecordedScores(progress: {}, changes: [])
+            : RecordedScores(
+                progress: {
+                  for (final item in celebrations)
+                    ?item.celebration.award: item.progress,
+                },
+                changes: TakeScores.changesAt(replay.resolved, replay.at, deck),
+              ),
         child: Stack(
           fit: StackFit.expand,
           children: [
