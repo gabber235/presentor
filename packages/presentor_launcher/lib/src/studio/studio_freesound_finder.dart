@@ -1,4 +1,5 @@
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/freesound_finder.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";

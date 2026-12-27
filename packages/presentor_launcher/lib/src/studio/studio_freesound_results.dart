@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/freesound_finder.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
