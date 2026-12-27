@@ -22,12 +22,18 @@ class Presentation extends StatefulWidget {
     this.overrides = Overrides.none,
     this.extensions = const [],
     this.secrets = false,
+    this.reducesMotion,
     super.key,
   }) : assert(initialStage >= 0, "initialStage must not be negative");
 
   /// Whether the slides keep secrets, hidden every time the presentation
   /// starts until the presenter reveals them. See [Deck.secrets].
   final bool secrets;
+
+  /// Whether moves are cut to their end ([Presentor.reducesMotion]), or null,
+  /// the default, to follow what the system asks for
+  /// ([MediaQueryData.disableAnimations]).
+  final bool? reducesMotion;
 
   /// Optional domain behavior attached to this presentation.
   final List<PresentationExtension> extensions;
@@ -159,6 +165,7 @@ class _PresentationState extends State<Presentation> {
   late TalkTiming _talkTiming;
   final _secrets = SecretSwitch();
   bool _reassembled = false;
+  bool _reducesMotion = false;
 
   @override
   void initState() {
@@ -185,13 +192,16 @@ class _PresentationState extends State<Presentation> {
   }
 
   Presentor _createPresentor(PresentationPosition start) {
-    final presentor = Presentor(
-      signals: _signals,
-      slides: widget.slides,
-      start: start,
-      autoplay: widget.autoplay,
-      reviewAdvance: widget.reviewAdvance,
-    )..addListener(_rebuild);
+    final presentor =
+        Presentor(
+            signals: _signals,
+            slides: widget.slides,
+            start: start,
+            autoplay: widget.autoplay,
+            reviewAdvance: widget.reviewAdvance,
+          )
+          ..reducesMotion = _reducesMotion
+          ..addListener(_rebuild);
     presentor.position.addListener(_rememberPosition);
     return presentor;
   }
@@ -201,6 +211,15 @@ class _PresentationState extends State<Presentation> {
   void _rememberPosition() {
     widget.positionMemory.write(_presentor.position.value);
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion();
+  }
+
+  void _reduceMotion() => _presentor.reducesMotion = _reducesMotion =
+      widget.reducesMotion ?? MediaQuery.disableAnimationsOf(context);
 
   @override
   void reassemble() {
@@ -219,6 +238,7 @@ class _PresentationState extends State<Presentation> {
         oldWidget.reviewAdvance != widget.reviewAdvance) {
       _override();
     }
+    _reduceMotion();
   }
 
   /// Plays the deck again with the new [Presentation.overrides], from the

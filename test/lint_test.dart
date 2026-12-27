@@ -1,7 +1,14 @@
+import "dart:convert";
+
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/presentor_test.dart";
+
+/// A picture of one pixel.
+final _dot = base64Decode(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+);
 
 /// Shows [children] on a slide with nothing else on it.
 class _Still extends Slide {
@@ -991,6 +998,34 @@ void main() {
       reason:
           "The card the caption is written on hides the older card's "
           "edge, so nothing reaches under the caption",
+    );
+  });
+
+  testWidgets("warns about a picture that says nothing", (tester) async {
+    Image picture({String? label, bool decorates = false}) => Image(
+      image: MemoryImage(_dot),
+      width: 100,
+      height: 100,
+      semanticLabel: label,
+      excludeFromSemantics: decorates,
+    );
+    final take = await tester.takeOf(
+      _Still([
+        picture(),
+        picture(label: "A map of the city"),
+        picture(decorates: true),
+        Semantics(label: "The team", child: picture()),
+        ExcludeSemantics(child: picture()),
+      ]),
+    );
+    final findings = await take.lint();
+    expect(
+      [
+        for (final finding in findings)
+          if (finding.rule == "alt") finding.level,
+      ],
+      [LintLevel.warning],
+      reason: "only the first picture leaves out who cannot see it",
     );
   });
 

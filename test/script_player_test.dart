@@ -497,10 +497,10 @@ void main() {
     final live = ScriptPlayer(signals, keepsRecord: false);
     addTearDown(live.dispose);
     final bells = <Object>[];
-    live.listen((event) {
-      if (event case ScriptCueReached(:final payload)) bells.add(payload);
-    });
     live
+      ..listen((event) {
+        if (event case ScriptCueReached(:final payload)) bells.add(payload);
+      })
       ..play(award())
       ..advance(50.ms)
       ..park().resume()

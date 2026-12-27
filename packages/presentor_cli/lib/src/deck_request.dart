@@ -77,6 +77,7 @@ enum DeckCommand {
       DeckOption.fps,
       DeckOption.output,
       DeckOption.audio,
+      DeckOption.captions,
       DeckOption.range,
       DeckOption.take,
       DeckOption.takeRevision,
@@ -145,6 +146,13 @@ enum DeckOption {
   fps(
     "30",
     "frames per second of a film, a divisor of 60 (default 30; deck film 60)",
+  ),
+
+  /// Also writes what the film says as captions.
+  captions(
+    null,
+    "also write what the talk says, timed to the film, beside it as .srt "
+    "and .vtt",
   ),
 
   /// Which audio lanes to mix.
@@ -290,6 +298,7 @@ class DeckRequest {
     this.film = false,
     this.fps = 30,
     this.audio = allAudio,
+    this.captions = false,
     this.range,
     this.take,
     this.takeRevision,
@@ -333,6 +342,7 @@ class DeckRequest {
     ({String knob, List<Object?> values})? vary;
     var film = false;
     var audio = allAudio;
+    var captions = false;
     ({Duration start, Duration end})? range;
     var fps = command == DeckCommand.film ? 60 : 30;
     var resume = false;
@@ -446,6 +456,8 @@ class DeckRequest {
           reveal = true;
         case DeckOption.json:
           json = true;
+        case DeckOption.captions:
+          captions = true;
         case DeckOption.audio:
           audio = switch (text) {
             "all" => allAudio,
@@ -588,6 +600,7 @@ class DeckRequest {
       film: film,
       fps: fps,
       audio: audio,
+      captions: captions,
       range: range,
       take: take,
       takeRevision: takeRevision,
@@ -627,6 +640,7 @@ class DeckRequest {
     film: json["film"]! as bool,
     fps: json["fps"]! as int,
     audio: (json["audio"] as List?)?.cast<String>().toSet() ?? allAudio,
+    captions: json["captions"] as bool? ?? false,
     take: json["take"] as String?,
     takeRevision: json["takeRevision"] as int?,
     range: switch (json["range"]) {
@@ -698,6 +712,9 @@ class DeckRequest {
 
   /// Lanes included in this film. An empty set makes a silent video.
   final Set<String> audio;
+
+  /// Whether what the film says is written beside it as captions.
+  final bool captions;
 
   /// The interval to render, or null for a full loop.
   final ({Duration start, Duration end})? range;
@@ -787,6 +804,7 @@ class DeckRequest {
     film: film,
     fps: fps,
     audio: audio,
+    captions: captions,
     range: range,
     take: take ?? this.take,
     takeRevision: takeRevision,
@@ -825,6 +843,7 @@ class DeckRequest {
     "film": film,
     "fps": fps,
     if (audio.length != allAudio.length) "audio": audio.toList(),
+    if (captions) "captions": true,
     if (range case final r?)
       "range": [r.start.inMicroseconds, r.end.inMicroseconds],
     "take": ?take,

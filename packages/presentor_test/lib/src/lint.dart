@@ -1,7 +1,7 @@
 import "dart:math";
 
 import "package:flutter/foundation.dart";
-import "package:flutter/painting.dart";
+import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/src/frame.dart";
 import "package:presentor_test/src/moment.dart";
@@ -400,6 +400,45 @@ extension FrameLint on Frame {
 
 /// Layout checks of a slide over time.
 extension TakeLint on Take {
+  /// The pictures shown now that tell nothing to whoever cannot see them.
+  ///
+  /// An [Image] says what it shows with its [Image.semanticLabel]. One that
+  /// only decorates says so with [Image.excludeFromSemantics]. A label on
+  /// something around it, such as a [Semantics] widget, covers it too.
+  Iterable<LintFinding> _undescribed() sync* {
+    final pictures = <Image>[];
+    void look(Element element) {
+      switch (element.widget) {
+        case ExcludeSemantics(excluding: true) ||
+            Offstage(offstage: true) ||
+            Opacity(opacity: 0):
+          return;
+        case Semantics(:final properties)
+            when properties.label?.isNotEmpty ?? false:
+          return;
+        case final Image image:
+          if (image.semanticLabel == null && !image.excludeFromSemantics) {
+            pictures.add(image);
+          }
+          return;
+        default:
+          element.visitChildElements(look);
+      }
+    }
+
+    canvasElement.visitChildElements(look);
+    for (final image in pictures) {
+      yield LintFinding(
+        rule: "alt",
+        level: LintLevel.warning,
+        message:
+            "${image.image} says nothing to who cannot see it: give it a "
+            "semanticLabel, or excludeFromSemantics when it only decorates",
+        shapes: const [],
+      );
+    }
+  }
+
   /// The layout problems of every stage of the slide, or of each of
   /// [stages] when given, counting from 0, each reported once with the
   /// stage and moment it was first seen. Stages past the slide's end are
@@ -437,7 +476,7 @@ extension TakeLint on Take {
       ];
       for (final time in moments) {
         await seek(stage: stage, time: time);
-        var findings = frame().lint();
+        var findings = [...frame().lint(), ..._undescribed()];
         if (rest.contains(time)) {
           await seek(stage: stage, time: (time + step).onFrame);
           final later = frame().shapes;
@@ -572,6 +611,7 @@ extension on LintFinding {
   /// move on, or a row that gains a member, are not reported again.
   String get _key => [
     rule,
+    if (shapes.isEmpty) message,
     ...{
       for (final shape in shapes)
         "${shape.kind.name}:${FrameLint._family(shape.label ?? "")}:"

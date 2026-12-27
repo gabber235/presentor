@@ -47,6 +47,7 @@ export "src/handout/handout_pdf.dart"
     if (dart.library.js_interop) "src/handout/handout_none.dart";
 export "src/hooks/use_ticker.dart";
 export "src/presentation/autoplay.dart";
+export "src/presentation/captions.dart";
 export "src/presentation/chrome/chrome.dart";
 export "src/presentation/chrome/presenter_dock.dart";
 export "src/presentation/clock.dart";

@@ -1017,6 +1017,47 @@ class _DeckTool {
     }
   }
 
+  /// Writes what the film in [output] says beside it, when asked to.
+  Future<void> _writeCaptions(
+    File output,
+    Iterable<CaptionedStretch> stages, {
+    required Duration from,
+    required Duration until,
+  }) async {
+    if (!request.captions) return;
+    final captions = stages
+        .captions(includeSecrets: request.reveal)
+        .within(from, until);
+    final name = output.path.replaceFirst(RegExp(r"\.[^./\\]+$"), "");
+    await _really(() async {
+      await File("$name.srt").writeAsString(captions.toSrt());
+      await File("$name.vtt").writeAsString(captions.toVtt());
+    });
+  }
+
+  /// The stages an edited take shows in its first [frames], with their notes.
+  List<CaptionedStretch> _visits(
+    PresentationPosition Function(int count) positionAt, {
+    required int frames,
+  }) {
+    final starts = <(int, PresentationPosition)>[];
+    for (var count = 0; count < frames; count++) {
+      final position = positionAt(count);
+      if (position != starts.lastOrNull?.$2) starts.add((count, position));
+    }
+    return [
+      for (final (index, (count, position)) in starts.indexed)
+        (
+          start: filmFrameTime(count, request.fps),
+          end: filmFrameTime(
+            index + 1 < starts.length ? starts[index + 1].$1 : frames,
+            request.fps,
+          ),
+          notes: _play.steps(position.slide)[position.stage].notes,
+        ),
+    ];
+  }
+
   Future<_Report?> _filmTake() async {
     if (work.leads) _tell(const FilmProgress(FilmStep.timing));
     final film = TakeFilm.open(deck, request);
@@ -1070,6 +1111,12 @@ class _DeckTool {
         ),
       );
     }
+    await _writeCaptions(
+      output,
+      _visits((count) => film.positionAt(at(count)), frames: stop),
+      from: at(skip),
+      until: at(stop),
+    );
     final frames = stop - skip;
     final seconds = length.inMicroseconds / Duration.microsecondsPerSecond;
     return _Report(
@@ -1249,6 +1296,19 @@ class _DeckTool {
               beds: bedMix,
             ),
           );
+    await _writeCaptions(
+      output,
+      [
+        for (final stage in timeline.stages)
+          (
+            start: stage.start - start,
+            end: stage.end - start,
+            notes: timeline.play.steps(stage.slide)[stage.index].notes,
+          ),
+      ],
+      from: offset,
+      until: elapsed,
+    );
     final lines = [
       "${deck.title}: ${range == null ? "one loop" : "selection"}, ${theme.name}, $count frames at "
           "${request.fps} fps (${seconds.toStringAsFixed(2)}s)",

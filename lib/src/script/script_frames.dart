@@ -548,6 +548,19 @@ class _TweenFrame extends _Frame {
   late Duration started;
   double? _sampled;
 
+  /// Whether it repeats without an end, so it shows nothing that matters by
+  /// itself, and cutting it to its ends would blink.
+  late final bool _isEndless = _isInEndlessLoop();
+
+  bool _isInEndlessLoop() {
+    for (var frame = parent; frame != null; frame = frame.parent) {
+      if (frame is _LoopFrame && frame.script.times == null) return true;
+    }
+    return false;
+  }
+
+  bool get _isReduced => player._reducesMotion?.call() ?? false;
+
   bool get _writes =>
       isLive && !run.isHeld && identical(player._writers[script.signal], this);
 
@@ -574,7 +587,12 @@ class _TweenFrame extends _Frame {
     );
     if (!isLive) return;
     final isInstant = script.duration == Duration.zero;
-    if (isInstant ||
+    if (_isReduced) {
+      if (sample() case final data?) {
+        player._publish(run, {script.signal: data});
+      }
+      player._noteWriter(run, script.signal);
+    } else if (isInstant ||
         script.begin != null ||
         player.signals.signalData(script.signal) is ReactiveSignalData) {
       player._publish(run, {script.signal: sample()!});
@@ -598,9 +616,13 @@ class _TweenFrame extends _Frame {
   /// Its data for the player's moment, or null when it has nothing to write.
   SignalData? sample() {
     if (!_writes) return null;
+    final isReduced = _isReduced;
+    if (isReduced && _isEndless) return null;
     final length = script.duration.inMicroseconds;
     final passed = (time - started).inMicroseconds;
-    final progress = length == 0 ? 1.0 : (passed / length).clamp(0.0, 1.0);
+    final progress = isReduced || length == 0
+        ? 1.0
+        : (passed / length).clamp(0.0, 1.0);
     if (progress == _sampled) return null;
     _sampled = progress;
     return _track(progress);

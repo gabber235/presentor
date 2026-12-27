@@ -165,7 +165,9 @@ class ScriptPlayer extends ChangeNotifier {
     @internal ScriptPeers? peers,
     @internal this.stage,
     @internal this.onStep,
-  }) : _peers = peers,
+    @internal bool Function()? reducesMotion,
+  }) : _reducesMotion = reducesMotion,
+       _peers = peers,
        _keepsRecord = keepsRecord && stage == null;
 
   /// What the scripts read and write.
@@ -173,6 +175,9 @@ class ScriptPlayer extends ChangeNotifier {
 
   final ScriptPeers? _peers;
   final bool _keepsRecord;
+
+  /// Whether every move is cut to its end now, null for never.
+  final bool Function()? _reducesMotion;
 
   /// The root scope for a player driven by a slide.
   @internal

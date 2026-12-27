@@ -113,6 +113,9 @@ class Take {
   RenderRepaintBoundary get canvas =>
       _tester.renderObject<RenderRepaintBoundary>(find.byKey(stillKey));
 
+  /// The element of [canvas], for tools that walk the widgets on screen.
+  Element get canvasElement => _tester.element(find.byKey(stillKey));
+
   /// The moment shown now as a PNG of the canvas drawn at [scale].
   Future<Uint8List> png({double scale = 0.5}) async {
     final bytes = await _tester.runAsync(() async {

@@ -671,6 +671,7 @@ class Animator {
       stage: root,
       peers: root.presentor.host.peersOf(this),
       onStep: () => _followCast(root),
+      reducesMotion: () => root.presentor.reducesMotion,
     );
     if (_main == null) {
       player.advance(_elapsed);

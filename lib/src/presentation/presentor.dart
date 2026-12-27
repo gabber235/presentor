@@ -91,6 +91,19 @@ class Presentor with ChangeNotifier {
   /// What Forward does on reaching the saved visit unless a slide overrides it.
   final ReviewAdvance reviewAdvance;
 
+  /// Whether moves are cut, for viewers whom motion makes unwell.
+  ///
+  /// Every move of a signal then shows its end from its start on, and an
+  /// endless loop stands still. All the rest keeps its time and its order:
+  /// the stages, the beats, the sounds, the waits and the countdowns.
+  bool get reducesMotion => _reducesMotion;
+  bool _reducesMotion = false;
+  set reducesMotion(bool value) {
+    if (value == _reducesMotion) return;
+    _reducesMotion = value;
+    wake();
+  }
+
   /// The values of every signal, the world the slides show.
   final Signals signals;
 
@@ -166,7 +179,12 @@ class Presentor with ChangeNotifier {
   ScriptPlayer? _scripts;
 
   ScriptPlayer _openScripts() =>
-      ScriptPlayer(signals, keepsRecord: false, peers: _controlPeers)
+      ScriptPlayer(
+          signals,
+          keepsRecord: false,
+          peers: _controlPeers,
+          reducesMotion: () => reducesMotion,
+        )
         ..addListener(wake)
         ..listen((event) {
           if (event is ScriptDecided) _accepted.addAll(event.writes.keys);

@@ -33,6 +33,7 @@ class Deck {
     this.scriptEffects = const [],
     this.extensions = const [],
     this.secrets = false,
+    this.reducesMotion,
     this.presenter = PresenterInterface.standard,
   });
 
@@ -117,6 +118,11 @@ class Deck {
   /// secrets, the default, every [Secret] shows its content.
   final bool secrets;
 
+  /// Whether moves are cut to their end ([Presentor.reducesMotion]), or null,
+  /// the default, to follow what the system asks for
+  /// ([MediaQueryData.disableAnimations]).
+  final bool? reducesMotion;
+
   /// What the deck adds to the presenter's tools: actions with a button and
   /// a shortcut, panels in the presenter view, or a layout of its own.
   final PresenterInterface presenter;
@@ -193,6 +199,7 @@ class Deck {
     scriptEffects: scriptEffects,
     extensions: extensions,
     secrets: secrets,
+    reducesMotion: reducesMotion,
     presenter: presenter,
   );
 
@@ -246,6 +253,7 @@ class Deck {
       overrides: presentedOverrides,
       extensions: extensions,
       secrets: secrets,
+      reducesMotion: reducesMotion,
     );
     final builder = this.builder;
     return PresentorCreditScope(
