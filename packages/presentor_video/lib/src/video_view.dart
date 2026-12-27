@@ -1,8 +1,6 @@
 import "dart:async";
 import "dart:io";
 
-import "package:flutter/foundation.dart";
-import "package:fvp/fvp.dart" as fvp;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart" show TakeVideoFrames;
@@ -186,8 +184,6 @@ class _LiveVideoState extends State<_LiveVideo> {
 
   VideoClip get _clip => widget.clip;
 
-  static bool _configured = false;
-
   double get _volume => widget.muted ? 0 : _clip.volume;
 
   @override
@@ -197,17 +193,6 @@ class _LiveVideoState extends State<_LiveVideo> {
   }
 
   void _open() {
-    if (!_configured &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.linux) {
-      fvp.registerWith(
-        options: const {
-          "platforms": ["linux"],
-          "video.decoders": ["FFmpeg"],
-        },
-      );
-      _configured = true;
-    }
     _ready = false;
     _failed = false;
     _released = false;

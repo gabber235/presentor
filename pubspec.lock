@@ -349,14 +349,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.2.0"
-  fvp:
-    dependency: transitive
-    description:
-      name: fvp
-      sha256: b39b13732d789eb6d00b35a1bbd862b2ab51076869316617a60f163a87891a5c
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.41.0"
   glob:
     dependency: transitive
     description:
@@ -914,6 +906,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.12.6"
+  video_player_linux:
+    dependency: transitive
+    description:
+      name: video_player_linux
+      sha256: a120197b6b6d757e5b8f5e5dc7e2f6e6b5994d5332ee31b111ac55a892a386d4
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.1"
   video_player_platform_interface:
     dependency: transitive
     description:
@@ -1012,4 +1012,4 @@ packages:
     version: "2.2.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.50.0"
+  flutter: ">=3.50.0 <3.51.0"

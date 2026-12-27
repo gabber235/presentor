@@ -166,6 +166,24 @@ void main() {
       );
     });
 
+    test("a Linux video talk needs GStreamer headers to build", () {
+      makeFolder();
+      const path = "talks/intro/pubspec.yaml";
+      write(
+        path,
+        read(path).replaceFirst(
+          "dependencies:",
+          "dependencies:\n  presentor_video: any",
+        ),
+      );
+      final findings = doctorFolder(root.path, flutterVersion: "3.50.3");
+      expect(
+        findings.map((finding) => finding.check),
+        contains("GStreamer"),
+        reason: "a video talk needs to know whether it can build and play",
+      );
+    }, skip: !Platform.isLinux);
+
     test("names each problem with a fix", () {
       makeFolder();
       write(

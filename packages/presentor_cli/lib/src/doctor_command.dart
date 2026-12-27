@@ -19,6 +19,8 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:pub_semver/pub_semver.dart";
 import "package:yaml/yaml.dart";
 
+part "video_doctor.dart";
+
 /// How serious a finding of `presentor doctor` is.
 enum DoctorLevel {
   /// All is well.
@@ -85,6 +87,9 @@ List<DoctorFinding> doctorFolder(
     ...findings,
     _structure(root),
     _launcher(folder),
+    if (Platform.isLinux &&
+        folder.packages.any((p) => p.dependencies.contains("presentor_video")))
+      _linuxVideo(),
     talks,
     ...style,
     if (talks.level != DoctorLevel.problem &&
