@@ -8,8 +8,6 @@ Keep a diagram on screen while the story moves on. Pause to take a question, go 
 
 You need **Flutter 3.50 or newer** and desktop build tools. Use Xcode on macOS, Visual Studio with Desktop development with C++ on Windows, or the Flutter Linux toolchain with GTK development files. The first build can take several minutes.
 
-We test Flutter 3.50. Presentor enables Flutter's experimental windowing support for the presenter view. Use FFmpeg with ffprobe for audio editing and films.
-
 Give your agent this request.
 
 ```text
@@ -24,7 +22,7 @@ Or follow [setup](SETUP.md) and [make your first slide](doc/guide.md#your-first-
 * **Keep a diagram in view.** [Move the same object between slides](doc/actors.md) or [compare values in a chart](doc/charts.md).
 * **Take a question.** [Keep notes and controls on your own screen](doc/presenter.md). Press R after a detour to resume.
 * **Host a quiz.** [Run two rounds](doc/quiz.md#quiz-night) with music, hidden answers and a private scoreboard. Correct a point without restarting.
-* **Edit the sound.** In [Studio](doc/studio.md), trim a voice recording, line up an effect with a landing or [carry music across slides](doc/music.md).
+* **Edit the sound.** In [Studio](doc/studio.md), the sound and timing editor, trim a voice recording, line up an effect with a landing or [carry music across slides](doc/music.md).
 * **Share the talk.** [Record a performance](doc/takes.md), cut a detour and export a film. You can also make a PDF handout, [build a desktop app](doc/standalone.md) or [publish a page of talks](doc/web.md).
 
 ## Explore the examples
@@ -37,6 +35,6 @@ Or follow [setup](SETUP.md) and [make your first slide](doc/guide.md#your-first-
 
 ## Working with the code
 
-The CLI installs skills for planning, PowerPoint sources, slide code, style and upgrades. A talks folder has a launcher and one Flutter package per talk. Run `presentor talks` to list them, `presentor add demo` to add one and `presentor deck check demo` to see every step.
+The CLI installs skills (instructions for your coding agent) for planning, PowerPoint sources, slide code, style and upgrades. A talks folder has a launcher and one Flutter package per talk. Run `presentor talks` to list them, `presentor add demo` to add one and `presentor deck check demo` to see every step.
 
 Before opening a talk from someone else, read the [trust guidance](SECURITY.md). Presentor is open source under the [MIT licence](LICENSE). See [Contributing](CONTRIBUTING.md) to work on the framework.

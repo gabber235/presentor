@@ -9,7 +9,7 @@ For Studio requests go straight to [studio.md](studio.md). It covers `SoundKind`
 
 1. For a new story use `talk` first. With Flutter and the CLI installed, run `presentor create Talks --talk relay` and open `Talks`. In an existing talks folder use `presentor talks`, then `presentor add relay` only if needed.
 2. Edit `talks/relay/lib/relay.dart`. Keep its top level `relayDeck`, style import, colours and background. Replace the starter slides. Use the actual package and deck names from the talk's pubspec.
-3. Find `presentor` in `.dart_tool/package_config.json`. Resolve its `rootUri` relative to that file. Open `doc/guide.md` there, or `doc/quiz.md` for a quiz. See [recipes.md](recipes.md) for a first script, actors and charts.
+3. Find `presentor` in `.dart_tool/package_config.json`. Resolve `rootUri` relative to that file and treat it as a directory. Open `doc/guide.md` there, or `doc/quiz.md` for a quiz. See [recipes.md](recipes.md) for a first script, actors and charts.
 4. Run `flutter analyze` and the talk's `flutter test` in its package. From the root run `presentor deck check relay --theme both`. Read notes against the plan and inspect every changed picture. Apply the `style` checklist.
 5. For motion run `presentor deck lint relay --during` and `presentor deck shoot relay --every 250ms`. Inspect halfway and at rest. Explain each remaining finding. Check Back, R to resume and Shift + R to restart. Report anything you could not verify.
 
