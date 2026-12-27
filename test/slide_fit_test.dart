@@ -12,6 +12,7 @@ extension on WidgetTester {
     Widget child, {
     Size room = const Size(400, 200),
     double largest = 2,
+    double stretch = 1,
     Alignment alignment = Alignment.topLeft,
   }) => pumpWidget(
     Directionality(
@@ -20,7 +21,12 @@ extension on WidgetTester {
         alignment: Alignment.topLeft,
         child: SizedBox.fromSize(
           size: room,
-          child: SlideFit(largest: largest, alignment: alignment, child: child),
+          child: SlideFit(
+            largest: largest,
+            stretch: stretch,
+            alignment: alignment,
+            child: child,
+          ),
         ),
       ),
     ),
@@ -131,6 +137,55 @@ void main() {
       text.localToGlobal(Offset.zero),
       equals(const Offset(360, 180)),
       reason: "The words should stand in the bottom right corner of the room",
+    );
+  });
+
+  testWidgets("a column that spreads opens up over spare room", (tester) async {
+    await tester.pumpFit(
+      const Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text("Hi", style: _style),
+          Text("Ho", style: _style),
+        ],
+      ),
+      largest: 1,
+      stretch: 1.5,
+    );
+
+    expect(
+      tester.getTopLeft(find.text("Ho")).dy,
+      equals(40),
+      reason:
+          "Two 20 high lines need 40 and may take 60 of the 200 high room, "
+          "so the second line should stand at the bottom of those 60",
+    );
+  });
+
+  testWidgets("a column that fills its room is not stretched", (tester) async {
+    await tester.pumpFit(
+      const Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text("Hi", style: _style),
+          Text("Ho", style: _style),
+        ],
+      ),
+      largest: 5,
+      stretch: 1.5,
+    );
+
+    expect(
+      tester.scale,
+      equals(5),
+      reason: "Two lines of two letters fill the 200 high room at 5 times",
+    );
+    expect(
+      tester.getSize(find.byType(Column)).height,
+      equals(40),
+      reason: "A column that already fills the room has nothing to spread",
     );
   });
 

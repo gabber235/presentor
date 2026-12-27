@@ -14,6 +14,11 @@ import "package:presentor/presentor.dart";
 /// the middle does not fit. The child is never drawn larger than [largest]
 /// times its own size.
 ///
+/// A child that is as large as it may be and still leaves room below it
+/// is laid out up to [stretch] times as high as it needs, so a column
+/// that spreads its children (`MainAxisAlignment.spaceBetween`) opens up
+/// over the room instead of standing as a small block in it.
+///
 /// The room is the most the parent allows, so give it a bounded one, such
 /// as an [Expanded] or a [SizedBox]. The child stands in it by
 /// [alignment]. Without a bounded room the child is shown at its own size.
@@ -32,24 +37,31 @@ class SlideFit extends SingleChildRenderObjectWidget {
   const SlideFit({
     required Widget super.child,
     this.largest = 2,
+    this.stretch = 1,
     this.alignment = Alignment.topLeft,
     super.key,
-  }) : assert(largest > 0, "largest must be more than 0");
+  }) : assert(largest > 0, "largest must be more than 0"),
+       assert(stretch >= 1, "stretch must be at least 1");
 
   /// The most the child is enlarged.
   final double largest;
+
+  /// How many times as high as it needs the child is laid out at most,
+  /// when the room has that height to spare.
+  final double stretch;
 
   /// Where the child stands in the room it does not fill.
   final Alignment alignment;
 
   @override
   RenderSlideFit createRenderObject(BuildContext context) =>
-      RenderSlideFit(largest: largest, alignment: alignment);
+      RenderSlideFit(largest: largest, stretch: stretch, alignment: alignment);
 
   @override
   void updateRenderObject(BuildContext context, RenderSlideFit renderObject) {
     renderObject
       ..largest = largest
+      ..stretch = stretch
       ..alignment = alignment;
   }
 }
@@ -57,9 +69,13 @@ class SlideFit extends SingleChildRenderObjectWidget {
 /// See [SlideFit].
 class RenderSlideFit extends RenderProxyBox {
   /// Creates the render object of a [SlideFit].
-  RenderSlideFit({required double largest, required Alignment alignment})
-    : _largest = largest,
-      _alignment = alignment;
+  RenderSlideFit({
+    required double largest,
+    required Alignment alignment,
+    double stretch = 1,
+  }) : _largest = largest,
+       _stretch = stretch,
+       _alignment = alignment;
 
   /// Each size tried is this share of the one before.
   static const step = 0.92;
@@ -73,6 +89,15 @@ class RenderSlideFit extends RenderProxyBox {
   set largest(double value) {
     if (value == _largest) return;
     _largest = value;
+    markNeedsLayout();
+  }
+
+  /// How many times as high as it needs the child is laid out at most.
+  double get stretch => _stretch;
+  double _stretch;
+  set stretch(double value) {
+    if (value == _stretch) return;
+    _stretch = value;
     markNeedsLayout();
   }
 
@@ -142,6 +167,16 @@ class RenderSlideFit extends RenderProxyBox {
     _steps = steps;
     final scale = at(steps);
     _scale = scale;
+    final stretched = math.min(
+      room.height / scale,
+      child.size.height * stretch,
+    );
+    if (stretched > child.size.height) {
+      child.layout(
+        BoxConstraints(maxWidth: room.width / scale, minHeight: stretched),
+        parentUsesSize: true,
+      );
+    }
     final drawn = child.size * scale;
     size = constraints.constrain(drawn);
     _origin = alignment.alongOffset((size - drawn) as Offset);
@@ -252,17 +287,15 @@ extension ReadableTextStyle on TextStyle {
   }
 }
 
-/// Keeps the heading of a slide in the lead over the words below it.
+/// Keeps the words of a slide from outgrowing its heading.
 extension HeadingLeads on SlideTheme {
-  /// The share of the heading's size that the words below it grow to.
-  static const below = 0.8;
-
-  /// The most [style] is enlarged under the running heading ([title]), so
-  /// the heading stays clearly the largest words of the slide.
+  /// The most [style] is enlarged under the running heading ([title]):
+  /// up to the heading's own size, which then still leads by its weight,
+  /// its place and its mark.
   double largestUnderHeading(TextStyle style) {
     final heading = title.fontSize;
     final size = style.fontSize;
     if (heading == null || size == null || size <= 0) return 1;
-    return heading * below / size;
+    return heading / size;
   }
 }
