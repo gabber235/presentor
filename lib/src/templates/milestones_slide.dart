@@ -1,3 +1,5 @@
+import "dart:math" as math;
+
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
@@ -54,6 +56,9 @@ class MilestonesSlide extends Slide {
   /// The narrowest room a milestone needs to stand beside the others.
   static const _narrowest = 260.0;
 
+  /// The most a moment is enlarged: a year reads as the figure of its stop.
+  static const _largestMoment = 5.0;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
@@ -65,29 +70,40 @@ class MilestonesSlide extends Slide {
         builder: (context, constraints) {
           final room = constraints.biggest;
           final base = DefaultTextStyle.of(context).style;
-          final dot = spacing.xl;
+          final body = base.merge(tokens.body);
           final gap = spacing.md;
-          final wide = _Track.across(room, count, dot: dot, gap: gap);
+          final wide = _Track.across(room, count, gap: gap);
           final fits = count <= _mostAcross && room.width / count >= _narrowest;
-          final track = fits && _readsAcross(wide, base.merge(tokens.body))
+          final track = fits && _readsAcross(wide, body, tokens)
               ? wide
-              : _Track.down(room, count, dot: dot, gap: gap);
+              : _Track.down(room, count, gap: gap);
           final across = track.across;
-          final moments = track.moments;
           final when = base
               .merge(tokens.heading)
               .fitting(
                 [for (final (moment, _) in milestones) moment],
-                moments,
-                largest: 3.4,
+                track.moments,
+                largest: _largestMoment,
               );
-          final what = base
-              .merge(tokens.body)
-              .fitting(
-                [for (final (_, text) in milestones) text],
-                track.words,
-                largest: 2,
-              );
+          final what = body.fitting(
+            [for (final (_, text) in milestones) text],
+            track.words,
+            largest: tokens.largestUnderHeading(body),
+          );
+          final moments = across
+              ? Size(
+                  track.moments.width,
+                  _middle(
+                    room.height - track.mark - gap * 2,
+                    above: when.tallest([
+                      for (final (moment, _) in milestones) moment,
+                    ], track.moments.width),
+                    below: what.tallest([
+                      for (final (_, text) in milestones) text,
+                    ], track.words.width),
+                  ),
+                )
+              : track.moments;
           return Flex(
             direction: across ? Axis.horizontal : Axis.vertical,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -97,7 +113,11 @@ class MilestonesSlide extends Slide {
                   child: _Milestone(
                     across: across,
                     properties: _stops[index],
-                    color: tokens.shape(index),
+                    mark: TileMark(
+                      "$title $index",
+                      size: track.mark,
+                      color: tokens.shape(index),
+                    ),
                     moment: Text(
                       moment,
                       textAlign: across ? TextAlign.left : TextAlign.right,
@@ -107,7 +127,7 @@ class MilestonesSlide extends Slide {
                     ),
                     words: Text(text, style: what),
                     moments: moments,
-                    dot: dot,
+                    dot: track.mark,
                     gap: gap,
                     last: index == count - 1,
                   ),
@@ -119,13 +139,18 @@ class MilestonesSlide extends Slide {
     );
   }
 
+  /// How much of [room] stands above a line that has [above] over it and
+  /// [below] under it, so the two together stand in the middle.
+  double _middle(double room, {required double above, required double below}) =>
+      above + math.max(0, room - above - below) / 2;
+
   /// Whether the words read well side by side on [track]: at the size
   /// they get there, none takes more than two lines.
-  bool _readsAcross(_Track track, TextStyle style) {
+  bool _readsAcross(_Track track, TextStyle style, SlideTheme tokens) {
     final fitted = style.fitting(
       [for (final (_, text) in milestones) text],
       track.words,
-      largest: 2,
+      largest: tokens.largestUnderHeading(style),
     );
     return milestones.every((milestone) {
       final painter = TextPainter(
@@ -156,31 +181,47 @@ class MilestonesSlide extends Slide {
 /// line runs across or down.
 class _Track {
   /// The line runs across [room], with the moments above it.
-  _Track.across(
-    Size room,
-    int count, {
-    required double dot,
-    required double gap,
-  }) : across = true,
-       moments = Size(
-         room.width / count - gap,
-         room.height * 0.45 - dot / 2 - gap,
-       ),
-       words = Size(
-         room.width / count - gap,
-         room.height * 0.55 - dot / 2 - gap,
-       );
+  factory _Track.across(Size room, int count, {required double gap}) {
+    final mark = math.min(room.width / count * 0.36, room.height * 0.26);
+    return _Track._(
+      across: true,
+      mark: mark,
+      moments: Size(
+        room.width / count - gap,
+        room.height * 0.44 - mark / 2 - gap,
+      ),
+      words: Size(
+        room.width / count - gap,
+        room.height * 0.56 - mark / 2 - gap,
+      ),
+    );
+  }
 
   /// The line runs down [room], with the moments before it.
-  _Track.down(Size room, int count, {required double dot, required double gap})
-    : across = false,
-      moments = Size(room.width * 0.26, room.height / count - gap),
-      words = Size(
-        room.width * 0.74 - dot - gap * 2,
+  factory _Track.down(Size room, int count, {required double gap}) {
+    final mark = math.min(room.height / count * 0.62, room.width * 0.08);
+    return _Track._(
+      across: false,
+      mark: mark,
+      moments: Size(room.width * 0.26, room.height / count - gap),
+      words: Size(
+        room.width * 0.74 - mark - gap * 2,
         room.height / count - gap,
-      );
+      ),
+    );
+  }
+
+  const _Track._({
+    required this.across,
+    required this.mark,
+    required this.moments,
+    required this.words,
+  });
 
   final bool across;
+
+  /// How large the tile of each stop is.
+  final double mark;
   final Size moments;
   final Size words;
 }
@@ -191,7 +232,7 @@ class _Milestone extends StatelessWidget {
   const _Milestone({
     required this.across,
     required this.properties,
-    required this.color,
+    required this.mark,
     required this.moment,
     required this.words,
     required this.moments,
@@ -202,7 +243,9 @@ class _Milestone extends StatelessWidget {
 
   final bool across;
   final TransitionProperties properties;
-  final Color color;
+
+  /// The tile that marks the stop on the line.
+  final Widget mark;
   final Widget moment;
   final Widget words;
 
@@ -213,7 +256,7 @@ class _Milestone extends StatelessWidget {
   final bool last;
 
   /// How thick the line is.
-  static const _line = 6.0;
+  static const _line = 10.0;
 
   @override
   Widget build(BuildContext context) {
@@ -236,11 +279,6 @@ class _Milestone extends StatelessWidget {
           ),
         );
       },
-    );
-    final mark = Container(
-      width: dot,
-      height: dot,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
     return Stack(
       children: [

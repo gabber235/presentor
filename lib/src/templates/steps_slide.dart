@@ -50,6 +50,7 @@ class StepsSlide extends Slide {
       child: CardGrid(
         items: steps,
         entrances: _cards,
+        largest: tokens.largestUnderHeading(tokens.body),
         picture: (context, index, size) {
           final color = tokens.shape(index);
           return ColoredBox(

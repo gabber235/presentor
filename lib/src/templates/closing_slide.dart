@@ -97,7 +97,7 @@ class ClosingSlide extends Slide {
                       child: Transition(
                         properties: _details,
                         child: SlideFit(
-                          largest: 1.2,
+                          largest: 1,
                           alignment: Alignment.bottomLeft,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -107,9 +107,9 @@ class ClosingSlide extends Slide {
                               for (final detail in details)
                                 Text(
                                   detail,
-                                  style: tokens.small.copyWith(
-                                    color: tokens.muted,
-                                  ),
+                                  style: tokens.small
+                                      .readableOn(page)
+                                      .copyWith(color: tokens.muted),
                                 ),
                             ],
                           ),

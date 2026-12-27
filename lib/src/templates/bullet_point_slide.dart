@@ -1,11 +1,13 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
-/// A slide template for a title with bullet points, as large as fits the
-/// page: three short points are huge and ten long ones are small but whole.
+/// A slide template for a title with bullet points beside a picture: the
+/// points are as large as fits below the heading, and ten long ones are
+/// smaller but whole. Their lines are balanced, so no word stands alone.
 ///
-/// With an [image] the points stand beside the picture on a wide page and
-/// above it on an upright one.
+/// The picture is the [image], or without one a wall of tiles picked from
+/// the title. It stands beside the points on a wide page and below them on
+/// an upright one. [alt] says what the image shows to who cannot see it.
 ///
 /// The title is the running heading ([RunningHeading]) and the bullets come
 /// in as items of a list ([Entrance.item]), following [reveal]: by default
@@ -26,6 +28,7 @@ class BulletPointSlide extends Slide {
     required this.title,
     required this.bullets,
     this.image,
+    this.alt,
     this.reveal = Reveal.staggered,
   });
 
@@ -38,8 +41,11 @@ class BulletPointSlide extends Slide {
   /// The bullet points, in order.
   final List<String> bullets;
 
-  /// A picture shown next to the bullets, if any.
+  /// A picture shown next to the bullets, in place of the wall of tiles.
   final ImageProvider? image;
+
+  /// What the [image] shows, in words, for who cannot see it.
+  final String? alt;
 
   /// How the parts enter: together, one after another, or one per click.
   final Reveal reveal;
@@ -56,8 +62,12 @@ class BulletPointSlide extends Slide {
     final spacing = tokens.spacing;
     final image = this.image;
     final page = MediaQuery.sizeOf(context);
+    final upright = page.height > page.width;
+    final style = DefaultTextStyle.of(context).style.merge(tokens.body);
+    final line = style.fontSize! * (style.height ?? 1.2);
+    final mark = style.fontSize! * _markScale;
     final points = SlideFit(
-      largest: 2.6,
+      largest: tokens.largestUnderHeading(style),
       alignment: Alignment.centerLeft,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -67,37 +77,53 @@ class BulletPointSlide extends Slide {
           for (final (index, bullet) in bullets.indexed)
             Transition(
               properties: _bullets[index],
-              child: Bullet(
-                bullet,
-                leading: BulletMarker.shape(seed: "$title $index", scale: 0.6),
-                gap: spacing.lg,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: spacing.lg,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(top: (line - mark) / 2),
+                    child: TileMark("$title $index", size: mark),
+                  ),
+                  Expanded(
+                    child: BalancedLines(child: Text(bullet, style: style)),
+                  ),
+                ],
               ),
             ),
         ],
       ),
     );
     return SlideFrame.titled(
-      child: image == null
-          ? points
-          : Flex(
-              direction: page.height > page.width
-                  ? Axis.vertical
-                  : Axis.horizontal,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: spacing.xl,
-              children: [
-                Expanded(flex: 6, child: points),
-                Expanded(
-                  flex: 5,
-                  child: Transition(
-                    properties: _picture,
-                    child: PictureCard(image),
-                  ),
-                ),
-              ],
+      child: Flex(
+        direction: upright ? Axis.vertical : Axis.horizontal,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: spacing.xl,
+        children: [
+          Expanded(flex: image == null ? 7 : 6, child: points),
+          Expanded(
+            flex: image == null ? 4 : 5,
+            child: Transition(
+              properties: _picture,
+              child: image == null
+                  ? ClipRRect(
+                      borderRadius:
+                          tokens.card.borderRadius ?? BorderRadius.zero,
+                      child: TileWall(
+                        title,
+                        tile: page.shortestSide / TileWallPage.tilesAcross,
+                      ),
+                    )
+                  : PictureCard(image, alt: alt),
             ),
+          ),
+        ],
+      ),
     );
   }
+
+  /// How large the tile before a point is, as a share of its text size.
+  static const _markScale = 0.6;
 
   @override
   Turn turn(AnimationRef ref) => const Turn.slide();
@@ -105,7 +131,7 @@ class BulletPointSlide extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield* reveal.play(ref, [
-      if (image != null) (Entrance.block, [_picture]),
+      if (bullets.isEmpty) (Entrance.block, [_picture]),
       (Entrance.item, _bullets),
     ]);
   }
@@ -115,5 +141,9 @@ class BulletPointSlide extends Slide {
     label: "$id bullet",
   );
 
-  late final _picture = TransitionProperties.hidden(debugLabel: "$id picture");
+  /// The picture comes with the first point, so a reveal per click does
+  /// not spend a click on it.
+  late final _picture =
+      _bullets.firstOrNull ??
+      TransitionProperties.hidden(debugLabel: "$id picture");
 }

@@ -54,6 +54,7 @@ class CardGridSlide extends Slide {
     child: CardGrid(
       items: items,
       entrances: _cards,
+      largest: context.slide.largestUnderHeading(context.slide.body),
       picture: (context, index, size) =>
           _TileBand(seed: "$title $index", index: index, size: size),
     ),
@@ -89,6 +90,7 @@ class CardGrid extends StatelessWidget {
     required this.items,
     required this.picture,
     this.entrances,
+    this.largest = 2.4,
     super.key,
   }) : assert(
          entrances == null || entrances.length == items.length,
@@ -106,6 +108,10 @@ class CardGrid extends StatelessWidget {
   /// simply there.
   final List<TransitionProperties>? entrances;
 
+  /// The most the text is enlarged, as in [SlideFit.largest]. Under a
+  /// heading, give [HeadingLeads.largestUnderHeading].
+  final double largest;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
@@ -117,6 +123,7 @@ class CardGrid extends StatelessWidget {
           style: DefaultTextStyle.of(context).style.merge(tokens.body),
           gap: tokens.spacing.md,
           border: tokens.card.padding.collapsedSize,
+          largest: largest,
         );
         return Column(
           spacing: grid.gap,
@@ -244,6 +251,7 @@ class _CardGrid {
     required TextStyle style,
     required double gap,
     required Size border,
+    required double largest,
   }) {
     final most = (room.width / narrowest).floor().clamp(1, 4);
     final grids = [
@@ -259,11 +267,12 @@ class _CardGrid {
           style: style,
           gap: gap,
           border: border,
+          largest: largest,
         ),
     ];
-    final largest = grids.map((grid) => grid.style.fontSize!).reduce(math.max);
+    final size = grids.map((grid) => grid.style.fontSize!).reduce(math.max);
     final close = grids.where(
-      (grid) => grid.style.fontSize! >= largest * RenderSlideFit.step,
+      (grid) => grid.style.fontSize! >= size * RenderSlideFit.step,
     );
     return close.reduce(
       (best, grid) =>
@@ -278,6 +287,7 @@ class _CardGrid {
     required TextStyle style,
     required double gap,
     required Size border,
+    required double largest,
   }) {
     final rows = (items.length / columns).ceil();
     final card = Size(
@@ -305,7 +315,7 @@ class _CardGrid {
           words.width - padding * 2 - border.width,
           words.height - padding * 2 - border.height,
         ),
-        largest: 2.4,
+        largest: largest,
       ),
     );
   }

@@ -88,15 +88,14 @@ class ComparisonSlide extends Slide {
             cell.width - pad * 2,
             cell.height * (stacked ? 1 - _nameShare : 1) - pad * 2,
           );
-          final value = base
-              .merge(tokens.body)
-              .fitting(
-                [
-                  for (final (_, left, right) in rows) ...[left, right],
-                ],
-                inside,
-                largest: 2.2,
-              );
+          final body = base.merge(tokens.body);
+          final value = body.fitting(
+            [
+              for (final (_, left, right) in rows) ...[left, right],
+            ],
+            inside,
+            largest: tokens.largestUnderHeading(body),
+          );
           final head = value
               .fitting(
                 [comparison.left, comparison.right],

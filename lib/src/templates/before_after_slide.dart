@@ -6,9 +6,10 @@ import "package:presentor/presentor.dart";
 /// open beside it.
 ///
 /// Each card says what it is ([beforeLabel] and [afterLabel]) and shows
-/// its text as large as fits. With [beforeImage] and [afterImage] each
-/// card has its picture on top, with the text below it. On an upright page the
-/// cards stand under each other.
+/// its text as large as fits below the heading. With [beforeImage] and
+/// [afterImage] each card has its picture on top, with the text below it,
+/// which is also what the picture says to who cannot see it. On an upright
+/// page the cards stand under each other.
 ///
 /// ```dart
 /// BeforeAfterSlide(
@@ -81,24 +82,25 @@ class BeforeAfterSlide extends Slide {
           final pad = spacing.lg;
           final base = DefaultTextStyle.of(context).style;
           final pictured = beforeImage != null || afterImage != null;
-          final heading = base.merge(tokens.heading);
-          final name = heading.copyWith(
-            height: 1.2,
-            fontSize: heading.fontSize! * (pictured ? 1 : 1.5),
-          );
+          final name = base
+              .merge(tokens.heading)
+              .readableOn(
+                MediaQuery.sizeOf(context),
+                share: ReadableTextStyle.leading,
+              )
+              .copyWith(height: 1.2);
           final named = name.fontSize! * 1.2 + pad;
-          final text = base
-              .merge(tokens.body)
-              .fitting(
-                [before, after],
-                Size(
-                  card.width - pad * 2,
-                  card.height * (pictured ? 1 - _Side.pictureShare : 1) -
-                      named -
-                      pad * 2,
-                ),
-                largest: pictured ? 1.4 : 2.6,
-              );
+          final body = base.merge(tokens.body);
+          final text = body.fitting(
+            [before, after],
+            Size(
+              card.width - pad * 2,
+              card.height * (pictured ? 1 - _Side.pictureShare : 1) -
+                  named -
+                  pad * 2,
+            ),
+            largest: tokens.largestUnderHeading(body),
+          );
           return Flex(
             direction: upright ? Axis.vertical : Axis.horizontal,
             spacing: gap,
@@ -222,7 +224,11 @@ class _Side extends StatelessWidget {
           if (image != null)
             SizedBox(
               height: size.height * pictureShare,
-              child: Image(image: image, fit: BoxFit.cover),
+              child: Image(
+                image: image,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
             ),
           Padding(
             padding: EdgeInsets.fromLTRB(padding, padding, padding, 0),

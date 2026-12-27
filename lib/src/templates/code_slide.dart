@@ -76,7 +76,15 @@ class CodeSlide extends Slide {
         final base = DefaultTextStyle.of(context).style.merge(tokens.code);
         final style = base.copyWith(
           fontSize:
-              base.fontSize! * _scaleIn(constraints.biggest, base, padding),
+              base.fontSize! *
+              _scaleIn(
+                constraints.biggest,
+                base,
+                padding,
+                title == null
+                    ? _largest
+                    : math.min(_largest, tokens.largestUnderHeading(base)),
+              ),
         );
         return Center(
           child: Transition(
@@ -120,8 +128,9 @@ class CodeSlide extends Slide {
   static const _gutter = "  ";
 
   /// How much larger than [style] the code is drawn to fill [room], less
-  /// the [padding] of the card: every line whole, none wrapped.
-  double _scaleIn(Size room, TextStyle style, double padding) {
+  /// the [padding] of the card, up to [largest]: every line whole, none
+  /// wrapped.
+  double _scaleIn(Size room, TextStyle style, double padding, double largest) {
     final digits = "${_lines.length}".length;
     final painter = TextPainter(
       text: TextSpan(
@@ -142,7 +151,7 @@ class CodeSlide extends Slide {
     );
     if (natural.isEmpty || inside.isEmpty || !inside.isFinite) return 1;
     return math.min(
-      _largest,
+      largest,
       math.min(inside.width / natural.width, inside.height / natural.height),
     );
   }

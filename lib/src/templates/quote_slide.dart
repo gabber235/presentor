@@ -24,6 +24,7 @@ class QuoteSlide extends Slide {
     required this.quote,
     this.attribution,
     this.image,
+    this.alt,
   });
 
   @override
@@ -37,6 +38,9 @@ class QuoteSlide extends Slide {
 
   /// A picture beside the quote, such as a portrait, if any.
   final ImageProvider? image;
+
+  /// What the picture shows, in words, for who cannot see it.
+  final String? alt;
 
   @override
   String get label => quote;
@@ -79,18 +83,18 @@ class QuoteSlide extends Slide {
               child: SlideFit(
                 largest: 2.2,
                 alignment: Alignment.centerLeft,
-                child: Text(quote, style: tokens.display),
+                child: BalancedLines(child: Text(quote, style: tokens.display)),
               ),
             ),
           ),
           if (attribution != null) ...[
             SizedBox(height: spacing.lg),
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: page.height * 0.12),
+              constraints: BoxConstraints(maxHeight: page.height * 0.16),
               child: Transition(
                 properties: _attribution,
                 child: SlideFit(
-                  largest: 1,
+                  largest: 1.2,
                   alignment: Alignment.bottomLeft,
                   child: Text(
                     attribution,
@@ -115,7 +119,7 @@ class QuoteSlide extends Slide {
           child: Transition(
             properties: _picture,
             child: ClipRect(
-              child: Image(image: image, fit: BoxFit.cover),
+              child: Image(image: image, fit: BoxFit.cover, semanticLabel: alt),
             ),
           ),
         ),
