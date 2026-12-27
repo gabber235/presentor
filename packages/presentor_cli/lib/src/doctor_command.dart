@@ -59,7 +59,7 @@ Future<void> runDoctor(List<String> arguments) async {
         ? "\nNo problems in $root."
         : "\n$problems ${problems == 1 ? "problem" : "problems"} in $root.",
   );
-  if (problems > 0) exitCode = 1;
+  if (problems > 0) throw const CommandException.reported(1);
 }
 
 /// The version of the Flutter on the path, or `null` without one.

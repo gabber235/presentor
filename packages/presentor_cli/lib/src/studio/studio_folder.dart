@@ -53,7 +53,7 @@ class StudioFolder {
   /// changed just before is changed from there, never written over. A
   /// change that cannot be worked out, such as a clip that is not there,
   /// throws its [FormatException].
-  AppliedChange update(
+  void update(
     Talk talk,
     StudioChange Function(StudioHeld held) change, {
     required Iterable<String> Function(AppliedChange applied) said,
@@ -61,7 +61,7 @@ class StudioFolder {
   }) {
     final store = writable(talk);
     try {
-      return writeStudioChange(store, change, said: said, folder: folder);
+      writeStudioChange(store, change, said: said, folder: folder);
     } finally {
       store.close();
     }

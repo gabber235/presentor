@@ -333,10 +333,10 @@ void main() {
       folder = TalksFolder.read(root.path);
       talk = folder.talks.single;
       timelines.clear();
-      exitCode = 0;
+      failedWith = 0;
     });
     tearDown(() {
-      exitCode = 0;
+      failedWith = 0;
       root.deleteSync(recursive: true);
     });
 
@@ -345,14 +345,14 @@ void main() {
     Future<void> studio(
       List<String> arguments, {
       Map<String, Object?> timeline = _timeline,
-    }) => runStudio(
+    }) => (() => runStudio(
       arguments,
       folder: folder,
       timeline: (arguments) async {
         timelines.add(talk.readStudio((store) => store.overrides.cells.length));
         return DeckReport(text: "timeline\n", json: timeline);
       },
-    );
+    )).coded();
 
     /// A sine tone that lasts [length] after [silence], made by ffmpeg
     /// outside the talk.
@@ -417,7 +417,7 @@ void main() {
           "track=sound",
         ]);
 
-        expect(exitCode, 0, reason: "both clips should be added");
+        expect(failedWith, 0, reason: "both clips should be added");
         final [added, sound] = clips();
         final hash = File(voice).sha256Hex;
         expect(
@@ -468,23 +468,23 @@ void main() {
       final tick = tone("tick.wav", 100.ms);
 
       await studio(["clip", "add", "intro", "Launch/intro/rize", voice]);
-      expect(exitCode, 64, reason: "an unknown key should be refused");
+      expect(failedWith, 64, reason: "an unknown key should be refused");
       expect(
         Directory(p.join(talk.package.path, "audio")).existsSync(),
         isFalse,
         reason: "a refused clip should copy nothing",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["clip", "add", "intro", "Launch/intro/rise", voice]);
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a voice clip belongs to a stage, never a beat",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["clip", "add", "intro", "Launch/intro", voice, "id=take"]);
-      expect(exitCode, 64, reason: "a voice takes its stage as its id");
-      exitCode = 0;
+      expect(failedWith, 64, reason: "a voice takes its stage as its id");
+      failedWith = 0;
 
       await studio(["clip", "add", "intro", "Launch/intro", voice]);
       await studio([
@@ -501,7 +501,7 @@ void main() {
         ...["tick", "key=Launch/fall/bounce/drop", "in=10ms"],
         ...["fadein=5ms", "fadeout=0.02s"],
       ]);
-      expect(exitCode, 0, reason: "a batch of valid changes should be set");
+      expect(failedWith, 0, reason: "a batch of valid changes should be set");
       expect(
         [
           for (final clip in clips())
@@ -528,26 +528,26 @@ void main() {
         ["Launch/intro", "gain=-1dB", "tick", "fit=sideways"],
       ]) {
         await studio(["clip", "set", "intro", ...words]);
-        expect(exitCode, 64, reason: "${words.last} should be refused");
+        expect(failedWith, 64, reason: "${words.last} should be refused");
         expect(
           clips(),
           before,
           reason: "a refused batch should write none of its clips",
         );
-        exitCode = 0;
+        failedWith = 0;
       }
 
       await studio(["clip", "rm", "intro", "Launch/intro", "nosuch"]);
-      expect(exitCode, 64, reason: "an unknown clip should be refused");
+      expect(failedWith, 64, reason: "an unknown clip should be refused");
       expect(clips(), before, reason: "a refused rm should remove nothing");
-      exitCode = 0;
+      failedWith = 0;
 
       await studio([
         ...["clip", "set", "intro", "tick", "track=music", "loop=yes"],
         ...["until=Launch/nowhere"],
       ]);
-      expect(exitCode, 64, reason: "music cannot stop where nothing plays");
-      exitCode = 0;
+      expect(failedWith, 64, reason: "music cannot stop where nothing plays");
+      failedWith = 0;
       await studio([
         ...["clip", "set", "intro", "tick", "track=music", "loop=yes"],
         ...["until=Launch/fall", "handover=2s"],
@@ -589,7 +589,7 @@ void main() {
 
       final checked = await outputOf(["check", "intro"]);
 
-      expect(exitCode, 0, reason: "an unplayed sound is a note, no failure");
+      expect(failedWith, 0, reason: "an unplayed sound is a note, no failure");
       expect(
         checked,
         allOf(
@@ -601,7 +601,7 @@ void main() {
 
       final pruned = await outputOf(["sound", "prune", "intro"]);
 
-      expect(exitCode, 0, reason: "sound prune should run");
+      expect(failedWith, 0, reason: "sound prune should run");
       expect(
         pruned,
         contains("Removed the sound intro (${introVoice.file})"),
@@ -732,14 +732,14 @@ void main() {
       final take = tone("my take.wav", 300.ms);
       await studio(["clip", "add", "intro", "Launch/intro", take]);
       await studio(["clip", "add", "intro", "Launch/fall", take]);
-      expect(exitCode, 0, reason: "two voices of one sound should be added");
+      expect(failedWith, 0, reason: "two voices of one sound should be added");
 
       await studio([
         ...["clip", "set", "intro", "Launch/intro", "track=sound"],
         ...["Launch/fall", "track=sound"],
       ]);
 
-      expect(exitCode, 0, reason: "both voices should move to the sounds");
+      expect(failedWith, 0, reason: "both voices should move to the sounds");
       expect(
         [for (final clip in clips()) (clip.id, clip.key, clip.track)],
         unorderedEquals([
@@ -759,7 +759,7 @@ void main() {
       ]);
 
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a sound may not take a stage that has a voice",
       );
@@ -795,14 +795,14 @@ void main() {
         final second = tone("second.wav", 500.ms);
         await studio(["clip", "add", "intro", "Launch/intro", first]);
         await studio(["clip", "add", "intro", "Launch/fall", second]);
-        expect(exitCode, 0, reason: "a voice on each of two stages is added");
+        expect(failedWith, 0, reason: "a voice on each of two stages is added");
 
         await studio([
           ...["clip", "set", "intro", "Launch/fall", "key=Launch/land"],
           ...["Launch/intro", "key=Launch/fall"],
         ], timeline: landing);
 
-        expect(exitCode, 0, reason: "both voices should move one stage on");
+        expect(failedWith, 0, reason: "both voices should move one stage on");
         expect(
           [for (final clip in clips()) (clip.key, clip.played.name)],
           unorderedEquals([
@@ -829,10 +829,9 @@ void main() {
       await studio(["clip", "rm", "intro", gone.id]);
       final lines = <String>[];
       final store = StudioStore.create(talk.studioFile);
-      AppliedChange? applied;
       try {
         await IOOverrides.runZoned(
-          () async => applied = writeStudioChange(
+          (() async => writeStudioChange(
             store,
             (_) => StudioChange([
               for (final clip in [gone, kept])
@@ -842,7 +841,7 @@ void main() {
               for (final clip in [gone, kept])
                 if (applied.wroteClip(clip.id)) "Set the gain of ${clip.id}.",
             ],
-          ),
+          )).coded,
           stdout: () => _Lines(lines),
           stderr: () => _Lines(lines),
         );
@@ -850,12 +849,7 @@ void main() {
         store.close();
       }
 
-      expect(
-        applied?.skipped.edits,
-        hasLength(1),
-        reason: "the patch of the removed clip should be skipped",
-      );
-      expect(exitCode, 1, reason: "a skipped edit should fail the command");
+      expect(failedWith, 1, reason: "a skipped edit should fail the command");
       expect(lines, [
         "Set the gain of ${kept.id}.\n",
         allOf(contains("Skipped"), contains(gone.id)),
@@ -891,7 +885,11 @@ void main() {
         ...["key=Launch/intro", "sound=oops"],
       ]);
 
-      expect(exitCode, 64, reason: "a sound the talk lacks should be refused");
+      expect(
+        failedWith,
+        64,
+        reason: "a sound the talk lacks should be refused",
+      );
       expect(
         "${git(["status", "--porcelain"]).stdout}",
         isEmpty,
@@ -912,7 +910,7 @@ void main() {
           stdout: () => _Lines(out),
         );
 
-        expect(exitCode, 0, reason: "a second voice should be taken");
+        expect(failedWith, 0, reason: "a second voice should be taken");
         expect(
           [for (final clip in clips()) (clip.id, clip.played.name)],
           [("Launch/intro", "take2")],
@@ -948,7 +946,7 @@ void main() {
         ...["clip", "add", "intro", "Launch/intro", copy, "track=sound"],
       ]);
 
-      expect(exitCode, 0, reason: "both clips should be added");
+      expect(failedWith, 0, reason: "both clips should be added");
       expect(
         [for (final clip in clips()) (clip.id, clip.played.hash)],
         [("click", File(tick).sha256Hex), ("tick", File(tick).sha256Hex)],
@@ -974,7 +972,7 @@ void main() {
         ...["clip", "set", "intro", "Launch/fall", "track=sound"],
       ]);
 
-      expect(exitCode, 0, reason: "a voice can become a sound");
+      expect(failedWith, 0, reason: "a voice can become a sound");
       final sound = clips().single;
       expect(
         (sound.id, sound.track),
@@ -1004,7 +1002,7 @@ void main() {
       final errors = await errorsOf(["check", "intro"]);
 
       expect(
-        exitCode,
+        failedWith,
         1,
         reason: "a clip whose sound is gone should fail check",
       );
@@ -1016,10 +1014,10 @@ void main() {
         ),
         reason: "check should name the row and the command that removes it",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["clip", "rm", "intro", "lost"]);
       await studio(["check", "intro"]);
-      expect(exitCode, 0, reason: "the printed command should fix the file");
+      expect(failedWith, 0, reason: "the printed command should fix the file");
     });
 
     test("out past the file end and non finite gain refused", () async {
@@ -1033,11 +1031,11 @@ void main() {
         (["gain=NaN"], "is no gain"),
         (["gain=-Infinity"], "is no gain"),
       ]) {
-        exitCode = 0;
+        failedWith = 0;
         final errors = await errorsOf([
           ...["clip", "set", "intro", "Launch/intro", ...words],
         ]);
-        expect(exitCode, 64, reason: "$words should be refused");
+        expect(failedWith, 64, reason: "$words should be refused");
         expect(
           errors,
           allOf(contains(says), contains("Nothing was written")),
@@ -1045,12 +1043,12 @@ void main() {
         );
         expect(clips(), before, reason: "$words should write nothing");
       }
-      exitCode = 0;
+      failedWith = 0;
       final errors = await errorsOf([
         ...["clip", "add", "intro", "Launch/fall", voice, "track=sound"],
         "out=60s",
       ]);
-      expect(exitCode, 64, reason: "clip add should refuse a late out too");
+      expect(failedWith, 64, reason: "clip add should refuse a late out too");
       expect(
         errors,
         contains("past its end"),
@@ -1079,7 +1077,7 @@ void main() {
         stderr: () => _Lines(errors),
       );
 
-      expect(exitCode, 1, reason: "clips no play reaches should fail check");
+      expect(failedWith, 1, reason: "clips no play reaches should fail check");
       expect(
         errors.join(),
         allOf(
@@ -1118,7 +1116,7 @@ void main() {
 
       await studio(["set", "intro", "Launch/intro", "hold=6s"]);
 
-      expect(exitCode, 0, reason: "set on an older file should work");
+      expect(failedWith, 0, reason: "set on an older file should work");
       expect(timelines, [
         1,
       ], reason: "the timeline should read the upgraded file, with its row");
@@ -1261,7 +1259,7 @@ void main() {
       await done;
 
       expect(
-        exitCode,
+        failedWith,
         0,
         reason: "the clip set should be written, not refused",
       );

@@ -215,22 +215,17 @@ void main() {
   /// Runs `presentor studio` with [words] in this process, with a timeline
   /// of [_timeline], in the repository, and returns its exit code.
   Future<int> studio(List<String> words) async {
-    exitCode = 0;
-    final previous = Directory.current;
-    Directory.current = root;
-    try {
-      await runStudio(
+    failedWith = 0;
+    await IOOverrides.runZoned(
+      (() => runStudio(
         words,
         folder: TalksFolder.read(root.path),
         timeline: (_) async =>
             const DeckReport(text: "timeline\n", json: _timeline),
-      );
-    } finally {
-      Directory.current = previous;
-    }
-    final code = exitCode;
-    exitCode = 0;
-    return code;
+      )).coded,
+      getCurrentDirectory: () => root,
+    );
+    return failedWith;
   }
 
   /// Runs [command] as printed, each part of an `&&` chain in turn:
@@ -725,14 +720,16 @@ void main() {
               [(chosen.sound, chosen.gain)],
               reason: "the pick should hold the side $pick chose",
             );
-            exitCode = 0;
-            await runSounds(["prune"], folder: TalksFolder.read(root.path));
+            failedWith = 0;
+            await (() => runSounds([
+              "prune",
+            ], folder: TalksFolder.read(root.path))).coded();
             expect(
-              exitCode,
+              failedWith,
               0,
               reason: "prune should run once the pick conflict is resolved",
             );
-            exitCode = 0;
+            failedWith = 0;
           }, timeout: Timeout(3.minutes));
         }
 

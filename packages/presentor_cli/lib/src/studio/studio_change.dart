@@ -1,19 +1,19 @@
 import "dart:async";
 import "dart:io";
 
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// Writes the change [change] works out of what [store] holds
 /// ([StudioStore.update]), with the audio it copies into [folder], and says
-/// what it wrote, the lines [said] gives of what it did; returns what it
-/// did.
+/// what it wrote, the lines [said] gives of what it did.
 ///
 /// Throws the [FormatException] of a change that cannot be worked out, and
 /// writes nothing. An edit the file skips, such as a patch of a clip another
 /// process removed, is named on stderr after what was written, with
 /// exit 1.
-AppliedChange writeStudioChange(
+void writeStudioChange(
   StudioStore store,
   StudioChange Function(StudioHeld held) change, {
   required Iterable<String> Function(AppliedChange applied) said,
@@ -22,13 +22,12 @@ AppliedChange writeStudioChange(
   final applied = store.update(change, folder: folder);
   said(applied).forEach(stdout.writeln);
   final skipped = applied.skipped.edits;
-  if (skipped.isEmpty) return applied;
+  if (skipped.isEmpty) return;
   stderr.writeln(
     "Skipped ${[for (final edit in skipped) "the ${edit.table.name} row ${edit.key.join(" ")}"].join(", ")}: "
     "the file did not hold what the change was made from.",
   );
-  exitCode = 1;
-  return applied;
+  throw const CommandException.reported(1);
 }
 
 /// Runs [change], a command that writes studio data. One it refuses with a
@@ -38,7 +37,7 @@ Future<void> refusing(FutureOr<void> Function() change) async {
     await change();
   } on FormatException catch (error) {
     stderr.writeln("${error.message}\nNothing was written.");
-    exitCode = 64;
+    throw const CommandException.reported(64);
   }
 }
 

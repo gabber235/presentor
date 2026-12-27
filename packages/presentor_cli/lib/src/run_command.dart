@@ -24,7 +24,7 @@ Future<void> runRun(List<String> arguments) async {
   final folders = [
     for (final talk in folder.talks) "${talk.id}=${talk.package.path}",
   ].join(",");
-  exitCode = await HostProgram.flutter().found(
+  final code = await HostProgram.flutter().found(
     () => HostProgram.flutter().runHere([
       "run",
       "--dart-define=TALK_DIRS=$folders",
@@ -34,6 +34,7 @@ Future<void> runRun(List<String> arguments) async {
       ...flags,
     ], folder: launcher.path),
   );
+  if (code != 0) throw CommandException.reported(code);
 }
 
 /// `presentor build <talk> [platform] [flutter build flags]`: builds an app
@@ -63,7 +64,7 @@ Future<void> runBuild(List<String> arguments) async {
   await flutter.output(["pub", "get"], launcher.path);
   await standalone.prepare(platform);
 
-  exitCode = await flutter.found(
+  final code = await flutter.found(
     () => flutter.runHere([
       "build",
       platform.name,
@@ -72,7 +73,7 @@ Future<void> runBuild(List<String> arguments) async {
       ...flags,
     ], folder: standalone.path),
   );
-  if (exitCode != 0) return;
+  if (code != 0) throw CommandException.reported(code);
   final app = BuiltApp.of(
     platform: platform,
     launcher: launcher.name,

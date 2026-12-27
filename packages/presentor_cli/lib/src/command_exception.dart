@@ -9,7 +9,11 @@ class CommandException implements Exception {
   /// Stops a command that was called in a way it cannot run.
   const CommandException.usage(this.message) : code = 64;
 
-  /// What went wrong and what to do about it.
+  /// Stops a command that said itself what went wrong, with [code].
+  const CommandException.reported(this.code) : message = "";
+
+  /// What went wrong and what to do about it, or nothing when the command
+  /// said so already.
   final String message;
 
   /// The exit code of the command.

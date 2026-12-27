@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -28,8 +29,7 @@ extension StudioUpkeepCommands on StudioFolder {
           "Resolve each conflict (presentor studio check $id names how) or "
           "remove the rows that do not read, then prune again.",
         );
-      exitCode = 64;
-      return;
+      throw const CommandException.reported(64);
     }
     final store = writable(talk);
     final List<StudioSound> pruned;

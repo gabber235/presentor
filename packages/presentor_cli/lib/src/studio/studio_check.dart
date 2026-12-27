@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -174,7 +175,7 @@ extension StudioCheck on StudioFolder {
         ),
       );
     }
-    exitCode = 1;
+    throw const CommandException.reported(1);
   }
 }
 

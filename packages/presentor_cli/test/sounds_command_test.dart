@@ -20,6 +20,8 @@ import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
+import "studio_test_files.dart";
+
 /// A deck timeline of one slide whose beats hit sound kinds: whoosh at the
 /// start of rise, pop at the end of land, and whoosh at drop in both
 /// rounds of the loop bounce. Its kinds are read from `kinds` alone.
@@ -75,10 +77,10 @@ void main() {
     );
     folder = TalksFolder.read(root.path);
     talk = folder.talks.single;
-    exitCode = 0;
+    failedWith = 0;
   });
   tearDown(() {
-    exitCode = 0;
+    failedWith = 0;
     root.deleteSync(recursive: true);
   });
 
@@ -99,16 +101,16 @@ void main() {
   }
 
   Future<void> sounds(List<String> arguments) =>
-      runSounds(arguments, folder: folder);
+      (() => runSounds(arguments, folder: folder)).coded();
 
   Future<void> studio(
     List<String> arguments, {
     Map<String, Object?> timeline = _timeline,
-  }) => runStudio(
+  }) => (() => runStudio(
     arguments,
     folder: folder,
     timeline: (_) async => DeckReport(text: "timeline\n", json: timeline),
-  );
+  )).coded();
 
   SoundLibrary library() => folder.readLibrary((store) => store.library);
 
@@ -123,7 +125,7 @@ void main() {
         ...["source=own", "license=CC0-1.0", "author=B"],
       ]);
 
-      expect(exitCode, 0, reason: "both sounds should be added");
+      expect(failedWith, 0, reason: "both sounds should be added");
       final group = library().groupOf("whoosh");
       expect([for (final sound in group) sound.name]..sort(), [
         "loud",
@@ -199,7 +201,7 @@ void main() {
         () => sounds(["add", "pop", wav("bubble", 800)]),
       );
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a sound without its license should be refused",
       );
@@ -295,7 +297,7 @@ void main() {
       final pinned = library().groupOf("whoosh").last;
 
       await studio(["pin", "intro", "Launch/intro/rise", pinned.name]);
-      expect(exitCode, 0, reason: "the pin should be written");
+      expect(failedWith, 0, reason: "the pin should be written");
       final (clips, held) = talk.readStudio(
         (store) => (store.clips, store.sounds),
       );
@@ -372,14 +374,14 @@ void main() {
         reason: "a refusal should name what the kind has",
       );
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a sound the library lacks should be refused",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["pin", "intro", "Launch/intro/still", "whoosh_a"]);
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a beat that hits no kind has no pick to pin",
       );
@@ -398,23 +400,23 @@ void main() {
           ...["key=Launch/intro/rise", "sound=${"a" * 64}"],
         ],
       ]) {
-        exitCode = 0;
+        failedWith = 0;
         final said = await outputOf(() => studio(words));
-        expect(exitCode, 64, reason: "${words.join(" ")} should be refused");
+        expect(failedWith, 64, reason: "${words.join(" ")} should be refused");
         expect(
           said,
           contains("presentor studio pin"),
           reason: "the refusal of ${words.join(" ")} should point to pin",
         );
       }
-      exitCode = 0;
+      failedWith = 0;
       await studio([
         ...["clip", "put", "intro", "Launch/intro/rise", "track=pick"],
         ...["key=Launch/intro/rise", "gain=-3"],
       ]);
       final clip = talk.readStudio((store) => store.clips).single;
       expect(
-        (exitCode, clip.sound, clip.gain),
+        (failedWith, clip.sound, clip.gain),
         (0, pinned, -3.0),
         reason: "a put of a pick without its sound should keep its pin",
       );
@@ -433,7 +435,7 @@ void main() {
           .where((clip) => clip.key == "Launch/intro/bounce#2/drop")
           .single;
       expect(
-        (exitCode, round.sound, round.gain),
+        (failedWith, round.sound, round.gain),
         (0, pinned, -3.0),
         reason:
             "a put of a round without its sound should keep the pin of the "
@@ -448,7 +450,7 @@ void main() {
         () => studio(["clip", "set", "intro", "Launch/intro/rise", "in=500ms"]),
       );
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a cut past the 300 ms pinned sound should be refused",
       );
@@ -521,7 +523,7 @@ void main() {
 
     test("check names a kind with no group, which stays silent", () async {
       final said = await outputOf(() => studio(["check", "intro"]));
-      expect(exitCode, 1, reason: "a silent kind should fail the check");
+      expect(failedWith, 1, reason: "a silent kind should fail the check");
       expect(
         said,
         allOf(contains("rise"), contains("presentor sounds")),
@@ -557,7 +559,11 @@ void main() {
           },
         ),
       );
-      expect(exitCode, 1, reason: "an orphaned row and a lost pin should fail");
+      expect(
+        failedWith,
+        1,
+        reason: "an orphaned row and a lost pin should fail",
+      );
       expect(
         said,
         allOf(
@@ -755,7 +761,7 @@ void main() {
       await sounds(["rm", "whoosh", whooshes.last.name]);
       final said = await outputOf(() => sounds(["prune"]));
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "prune should refuse while a conflict stands",
       );

@@ -402,11 +402,13 @@ final _calls = <String, _StudioCall>{
   ),
   "merge": _StudioCall(
     ["<base>", "<ours>", "<theirs>"],
-    (_, words) => exitCode = runStudioMerge(
-      words[0],
-      words[1],
-      words[2],
-      words.elementAtOrNull(3) ?? words[1],
+    (_, words) => _merged(
+      runStudioMerge(
+        words[0],
+        words[1],
+        words[2],
+        words.elementAtOrNull(3) ?? words[1],
+      ),
     ),
     then: "[<path>]",
     most: 4,
@@ -414,12 +416,8 @@ final _calls = <String, _StudioCall>{
   ),
   "merge-inner": _StudioCall(
     ["<base>", "<ours>", "<theirs>"],
-    (_, words) => exitCode = runStudioMerge(
-      words[0],
-      words[1],
-      words[2],
-      words[1],
-      inner: true,
+    (_, words) => _merged(
+      runStudioMerge(words[0], words[1], words[2], words[1], inner: true),
     ),
     most: 3,
     example: "base.db ours.db theirs.db",
@@ -438,6 +436,11 @@ final _calls = <String, _StudioCall>{
   ),
 };
 
+/// Hands git the exit [code] of a merge.
+void _merged(int code) {
+  if (code != 0) throw CommandException.reported(code);
+}
+
 /// The clean filter: drains what git sends, then gives it the file at
 /// [path] read under a shared lock ([studioClean]). When the copy fails,
 /// such as when a writer holds the lock past the busy timeout, it says so
@@ -455,6 +458,6 @@ Future<void> _clean(String path) async {
       "presentor studio clean: could not copy $path under a lock "
       "(${error.message}); nothing was staged. Try git add again.",
     );
-    exitCode = 1;
+    throw const CommandException.reported(1);
   }
 }

@@ -106,7 +106,7 @@ Future<void> main(List<String> arguments) async {
   try {
     await command.$2(arguments.sublist(1));
   } on CommandException catch (error) {
-    stderr.writeln(error.message);
+    if (error.message.isNotEmpty) stderr.writeln(error.message);
     exitCode = error.code;
   } on StudioFileException catch (error) {
     stderr.writeln(error.message);

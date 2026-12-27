@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/sounds/starter.g.dart";
 import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -78,7 +79,7 @@ Future<void> runSounds(List<String> arguments, {TalksFolder? folder}) async {
       stdout.write(soundsUsage);
     default:
       stderr.write(soundsUsage);
-      exitCode = 64;
+      throw const CommandException.reported(64);
   }
 }
 
@@ -219,8 +220,7 @@ class _SoundsCommand {
           "Resolve each conflict (presentor studio check <talk> names how) "
           "or remove the rows that do not read, then prune again.",
         );
-      exitCode = 64;
-      return;
+      throw const CommandException.reported(64);
     }
     final pinned = _pinned();
     final store = _writable();

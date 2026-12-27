@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 
 /// Overwrites the second page of the SQLite file at [path] with noise,
 /// keeping its header and length, as a save stopped halfway can.
@@ -65,4 +66,22 @@ Map<String, String> installPresentor(Directory folder, String program) {
   final path = Platform.environment["PATH"] ?? "";
   final separator = Platform.isWindows ? ";" : ":";
   return {"PATH": "${bin.path}$separator$path"};
+}
+
+/// The exit code of the last command run with [CommandRun.coded] that failed
+/// after saying why, or 0. The `exitCode` of dart:io is no use to a test: it
+/// belongs to the whole process, in which other test files run too.
+int failedWith = 0;
+
+/// Runs a command of the command line in the process of the test.
+extension CommandRun on Future<void> Function() {
+  /// Runs this command and keeps its exit code in [failedWith].
+  Future<void> coded() async {
+    try {
+      await this();
+    } on CommandException catch (error) {
+      if (error.message.isNotEmpty) rethrow;
+      failedWith = error.code;
+    }
+  }
 }
