@@ -23,7 +23,7 @@ Tap the bottom edge for controls on a single screen. For scoring and secret answ
 
 ## Rehearse
 
-The clock starts on your first move. Open it for pause, resume or restart. Choose **Start rehearsal** and move on. **Stop rehearsal** ends the run. With `presentor run` the times go in the talk’s `rehearsals.json`. `presentor rehearsals relay` compares the median of the latest five runs with each plan. Paused time and visits shorter than two seconds are left out.
+The clock starts on your first move. Open it for pause, resume or restart. Choose **Start rehearsal** and move on. **Stop rehearsal** ends the run. With `presentor run` the times go in the talk's `rehearsals.json`. `presentor rehearsals relay` compares the median of the latest five runs with each plan. Paused time and visits shorter than two seconds are left out.
 
 If the clock says **Rehearsals are not saved**, check disk space and permissions. The next step or rehearsal retries the save. A file with invalid rehearsal data counts as an empty history. Presentor keeps it with an `.old` suffix before writing a fresh history.
 
@@ -72,34 +72,26 @@ class Turns extends ConsumerWidget {
 Pass `presenter: controls` to a deck with slide id `wheel`.
 
 * `onInvoke` receives the running `Presentor`. A shortcut in either window triggers the action once. `PresenterActionButton` greys out while `isAvailable` is false and lights up when `isActive` is true. Both checks run every frame. Keep them free of side effects. The button checks availability again on use.
-* For a second press set `confirmation: "Close the round?"`. Use the same key or **Confirm**. Escape, **Cancel**, a new step or three seconds dismisses the question. It stays in the presenter view. On a single screen the dock asks “Are you sure?” unless you give it a safe `publicConfirmation`.
+* For a second press set `confirmation: "Close the round?"`. Use the same key or **Confirm**. Escape, **Cancel**, a new step or three seconds dismisses the question. It stays in the presenter view. On a single screen the dock asks "Are you sure?" unless you give it a safe `publicConfirmation`.
 * Built in keys such as Space, Escape and B have priority. Flutter reports clashes when the deck opens. A digit runs an available action first, then falls back to scoring or slide numbers.
 * A longer reaction can call `show.scripts.play(cheer)`. Actions work during review. To disable one then, check `show.parked.value == null` in `isAvailable`.
 
 ## Going back, returning and playing again
 
-- **Back** opens a review. The presenter view says where the talk was left.
-- **Return** (R, or the pill in the top bar) goes on from that exact moment.
-  Next does the same once it reaches that step.
-- **Play this step again** (Shift + R) starts the step anew. During a review
-  the talk then goes on from there.
-- **Going to a slide**, by its number, the overview or the strip, gives the
-  left place up.
+* **Back** opens a review. The presenter view shows where you left off.
+* Press **R** or choose **Return** to resume from that moment. **Next** also resumes when you reach that step.
+* **Play this step again** (Shift + R) restarts the step. During a review the talk continues from there.
+* Jumping to a slide by number, overview or strip clears the saved position.
 
 ## Panels
 
-The quiz already supplies **Standings**. For other information add panels as above.
+The quiz supplies **Standings**. Add your own panels as in the example above. They sit to the right of the notes and scroll together.
 
-Panels stand right of the notes and scroll together. A panel reads the
-presentation with `PresenterScene.of(context)`: the `presentor`, the `slide`,
-`stage` and `next` step, and what the audience sees. Signals and `Scores`
-work as on a slide.
+Use `PresenterScene.of(context)` to read the `presentor`, `slide`, `stage`, `next` step and what the audience sees. Signals and `Scores` work as on a slide.
 
-A text field in a panel or a slide keeps its keys: typing a B blanks nothing.
-Page Up and Page Down still move the presentation, since a clicker sends
-them, and Escape leaves the field. A clicker that sends Space or arrows types
-those into the field. Put `ChromeTheme` around controls, which otherwise take
-the colors of the slides.
+When a text field has focus, B types a letter. Space and arrow keys also go to the field, even from a clicker. Page Up and Page Down still move the talk. Escape leaves the field.
+
+Wrap controls in `ChromeTheme` to use the presenter's colours. Otherwise they use the slide colours.
 
 ## A layout of your own
 
@@ -134,15 +126,11 @@ final layout = PresenterInterface(
 | `PresenterToolbar` | Moving on, playing a step again, pen, laser, sound, blank screen, fullscreen |
 | `PresenterActions`, `PresenterPanels` | The deck's own actions and panels |
 
-The keys and the questions sit outside the layout, so they work whatever it
-leaves out.
+Shortcuts and confirmation prompts work in any layout.
 
 ## What previews may show
 
-The overview, the next step and the slide strip keep every `Secret` covered,
-also after the secrets are revealed, since they can show an answer the room
-has not reached. Name a secret with a `Disclosure` to uncover it there once
-the audience has seen it:
+The overview, next step and slide strip keep each `Secret` covered, even after you unlock answers. They can show questions the audience has yet to see. Use `Disclosure` to uncover an item in previews once the audience has seen it.
 
 ```dart
 import "package:flutter/widgets.dart";
@@ -156,25 +144,13 @@ Widget clue(ImageProvider photo) => Column(
 );
 ```
 
-- Leave after the photo and the answer stays covered.
-- A question that was skipped stays covered, also between two finished ones.
-- Hiding the secrets again (Shift + H) covers everything. A later reveal
-  brings back what was seen.
-- A changed `revision` has to be shown again.
+* Leave after the photo and the answer stays covered.
+* A skipped question stays covered even between two finished ones.
+* Shift + H covers everything again. A later reveal brings back what the audience has seen.
+* A changed `revision` must be shown again.
 
-Something counts as seen when at least half of it, or a quarter of the
-screen, was on the audience's screen at half its opacity or more, with the
-secrets revealed and no blank screen up. What shows while something earlier
-is reviewed does not count. A thumbnail or the presenter's own
-live picture never counts. A widget drawn over it is not noticed, unless it
-is an opaque actor. The history is not saved: every start of the app begins
-with nothing seen.
+An item counts as seen when at least half the item or a quarter of the screen is visible at half opacity or more. Secrets must be unlocked and the screen unblanked. Reviews, thumbnails and the presenter's live picture never count. Only opaque actors count as obstructions. Each app launch starts with an empty history.
 
-`SlidePicture` follows these rules. Put `SpoilerSafe` around a panel that
-lists answers to give it the same ones, or read
-`PresentationHistory.maybeOf(context)?.wasPresented("paris/answer")`.
+`SlidePicture` follows these rules. Wrap an answer panel in `SpoilerSafe` to do the same, or check `PresentationHistory.maybeOf(context)?.wasPresented("paris/answer")`.
 
-A layout, a panel and an action are code of the deck and see everything it
-sees. These rules guard against showing something by accident; they do not
-keep content away from code, and an app that carries a hidden picture can be
-opened to find it.
+These rules prevent accidental spoilers. Layouts, panels and actions can still read everything in the deck. Anyone with the app files can find hidden pictures.

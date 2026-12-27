@@ -22,7 +22,7 @@ The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces): one 
 
 ### Optional: devenv
 
-[devenv](https://devenv.sh) gives the pinned Flutter, every tool (such as `ffmpeg`, which the studio clip tests make and measure audio with, and `git-lfs`, which the setup tests install hooks with), and git hooks that keep commits formatted, conventional and free of secrets. Run `devenv shell`; it lists its commands:
+[devenv](https://devenv.sh) installs the pinned Flutter and tools such as `ffmpeg` and `git-lfs`. Its Git hooks check formatting, commit messages and secrets. Run `devenv shell` to see the available commands.
 
 ```sh
 check         # locked dependencies, formatting, analysis, every test (what CI runs)
@@ -109,7 +109,9 @@ The framework is organised by feature under `lib/src/`. Start with `package:pres
 
 ### Commit messages
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org): `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`, `chore: ...`, with a scope where it helps (`feat(cli): ...`). Releases, version numbers and changelogs are made from them by release-please, so the type matters: `feat` is a new feature, `fix` a bug fix, and `!` or a `BREAKING CHANGE:` footer a breaking change.
+Follow [Conventional Commits](https://www.conventionalcommits.org). Use `feat` for a feature and `fix` for a bug. Other types include `docs`, `test` and `chore`. Add a scope when it helps, as in `fix(cli): show help before building`.
+
+Mark a breaking change with `!` or a `BREAKING CHANGE:` footer. Release Please uses these messages to set versions and write changelogs.
 
 ### Style
 

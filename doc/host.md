@@ -1,23 +1,6 @@
 # Playing scripts in a presentation
 
-## Optional presentation behavior
-
-`Deck.extensions` and `Presentation.extensions` install optional behavior.
-Each `PresentationExtension` builds a wrapper around the live presentation
-and a separate `preview` wrapper for quiet frames. Its widget owns its
-resources and releases them when that presentation leaves.
-
-`PresentationContributions` adds a canvas overlay, presenter header content,
-public dock controls or key handling. Presenter actions run first. A key left unhandled reaches
-slide numbering. Several extensions can contribute independently. In a
-preview, the same scope can provide signal state to reconstruct the frame
-without accepting live input.
-
-The quiz library uses these hooks for scoring and celebrations. A plain
-presentation creates no score keeper and reserves no scoring keys.
-
-A `Script` describes what to do over time. A presentation plays it in one of
-two places, and the choice says who owns it.
+A `Script` describes what to do over time. Where you start it determines how long it runs.
 
 | | From a slide | From the presenter or the audience |
 | --- | --- | --- |
@@ -92,6 +75,22 @@ void Function() watchLive(Presentor show, void Function(ScriptEvent) send) {
 ```
 
 Call the returned function to stop. Use the event's `player` to distinguish runs. `PresentationCue` can announce future marks. Cancel them on `PresentationWithdrawal`. `PresentationHurry` means the presenter skipped the remaining motion. Reconstruction is silent. `presentor.scripts.listen` follows only scripts started on that player.
+
+## Optional presentation behavior
+
+`Deck.extensions` and `Presentation.extensions` install optional behavior.
+Each `PresentationExtension` builds a wrapper around the live presentation
+and a separate `preview` wrapper for quiet frames. Its widget owns its
+resources and releases them when that presentation leaves.
+
+`PresentationContributions` adds a canvas overlay, presenter header content,
+public dock controls or key handling. Presenter actions run first. A key left unhandled reaches
+slide numbering. Several extensions can contribute independently. In a
+preview, the same scope can provide signal state to reconstruct the frame
+without accepting live input.
+
+The quiz library uses these hooks for scoring and celebrations. A plain
+presentation creates no score keeper and reserves no scoring keys.
 
 ## Drive playback in a tool
 

@@ -89,7 +89,9 @@ A value has to be of the signal's own type: `tx.set(lift, 1)` on a `Signal<doubl
 
 ### Points and length
 
-`at` places a script at a progress from 0 to 1. The host with its attachments is finished when all of them are, and cancelling it cancels a bell that did not ring yet. A script of unknown length has only the points 0 and 1: one that holds an `act`, a `waitUntil`, an endless loop, a `steps` or something built when it starts, such as a named loop or `contextual`.
+`at` attaches a script at a point from 0 to 1. The host waits for all its attachments to finish. Cancelling it also cancels a bell that has yet to ring.
+
+For a script of unknown length, only 0 and 1 are available. This includes `act`, `waitUntil`, endless loops and `steps`. It also covers scripts built at playback, such as a named loop or `contextual`.
 
 `bounce.at(0.5, bell)` is a script like any other, so it can be delayed, staggered or sequenced together with its sound. The cue then follows any change to the length of the bounce.
 
