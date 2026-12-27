@@ -10,6 +10,7 @@ import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/web/web_build.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
 
@@ -44,11 +45,19 @@ Future<void> runRun(List<String> arguments) async {
 /// The app holds only the talks it opens and, on a desktop, the studio
 /// sound they play live ([StandaloneApp]). Audio that is missing stops the
 /// build.
+///
+/// For the web the copy is a folder to put on any host, in any folder there:
+/// it holds only what a browser asks for and says which talk it is, also
+/// where its link is shared. `--url <address>` gives the address it will
+/// have, which such a link needs to show the picture of the first slide
+/// ([WebBuild]).
 Future<void> runBuild(List<String> arguments) async {
   final folder = await TalksFolder.find();
   final (talk, rest) = folder._talkAndRest(arguments);
-  final (platform, flags) = _platformAndFlags(rest);
+  final (platform, given) = _platformAndFlags(rest);
   if (platform == BuildPlatform.linux) await checkLinuxLibraries();
+  final web = platform == BuildPlatform.web ? WebBuild.parse(given) : null;
+  final flags = web?.flutterFlags ?? given;
   final launcher = await generate(folder);
   final name = talk?.id ?? launcher.name;
   final talks = talk == null ? folder.talks : [talk];
@@ -63,6 +72,7 @@ Future<void> runBuild(List<String> arguments) async {
   await flutter.output(["pub", "get"], launcher.path);
   await standalone.prepare(platform);
 
+  final page = web == null ? null : WebBuild.pageOf(launcher, talk);
   final code = await flutter.found(
     () => flutter.runHere([
       "build",
@@ -72,6 +82,7 @@ Future<void> runBuild(List<String> arguments) async {
       ...flags,
     ], folder: standalone.path),
   );
+  final described = await page;
   if (code != 0) throw CommandException.reported(code);
   final app = BuiltApp.of(
     platform: platform,
@@ -83,6 +94,9 @@ Future<void> runBuild(List<String> arguments) async {
     product: standalone.product,
   );
   await app.copy();
+  if (described != null) {
+    web!.finish(app.app, app: standalone.path, page: described);
+  }
   stdout.writeln("Built $name for ${platform.name}: ${app.app}");
 }
 

@@ -1,12 +1,14 @@
 {
     "name": "Presentor",
     "short_name": "Presentor",
-    "start_url": ".",
+    "id": "./",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "Runs every Presentor lesson from one app.",
-    "orientation": "portrait-primary",
+    "background_color": "#11151c",
+    "theme_color": "#11151c",
+    "description": "Talks made with Presentor.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

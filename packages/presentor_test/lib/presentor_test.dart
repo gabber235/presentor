@@ -14,3 +14,4 @@ export "src/moment.dart";
 export "src/picture_name.dart";
 export "src/probe.dart" hide jsonValueOf;
 export "src/take.dart";
+export "src/talk_page.dart";
