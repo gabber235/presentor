@@ -125,22 +125,31 @@ class Visit {
   }
 
   async opened(page) {
-    await page.waitForFunction(
-      () => document.querySelector("flutter-view") && !document.querySelector("#opening"),
-      null,
-      { timeout: patience },
-    );
+    this.step = "opening a page";
+    const isOpen = () =>
+      document.querySelector("flutter-view") !== null &&
+      document.querySelector("#opening") === null;
+    try {
+      await page.waitForFunction(isOpen, null, { timeout: patience, polling: 200 });
+    } catch (error) {
+      const found = await page
+        .evaluate(() => `${document.visibilityState}, ${document.body.innerText.trim()}`)
+        .catch(() => "closed");
+      throw new Error(`${page.url()} did not open: ${found}`, { cause: error });
+    }
     await page.waitForTimeout(700);
   }
 
   async picture(page, name) {
+    this.step = `picture ${name}`;
     const path = values.pictures && join(values.pictures, `${this.name}-${name}.png`);
     return page.screenshot(path ? { path } : {});
   }
 
   async expect(what, page, holds, argument) {
+    this.step = what;
     try {
-      await page.waitForFunction(holds, argument, { timeout: 8_000 });
+      await page.waitForFunction(holds, argument, { timeout: 8_000, polling: 100 });
     } catch {
       const at = page.isClosed() ? "a closed page" : page.url();
       this.problems.push(`${what} (it is at ${at})`);
@@ -223,6 +232,9 @@ async function onDesktop(visit) {
   );
   await page.keyboard.press("f");
 
+  // Two windows that draw without a graphics chip starve each other, so the
+  // slides stay small beside the presenter view.
+  await page.setViewportSize({ width: 320, height: 180 });
   const [presenter] = await Promise.all([
     visit.context.waitForEvent("page", { timeout: 8_000 }),
     page.keyboard.press("p"),
@@ -278,7 +290,7 @@ async function visit(browser, engine, device, home) {
   try {
     await visits[device](seen);
   } catch (error) {
-    seen.problems.push(`stopped: ${error.message.split("\n")[0]}`);
+    seen.problems.push(`stopped at "${seen.step}": ${error.message.split("\n")[0]}`);
   }
   await context.close();
   return seen;
@@ -293,9 +305,10 @@ const seen = await Promise.all(
       ...engines[engine],
       headless: !values.headed,
     });
-    const both = await Promise.all(
-      Object.keys(devices).map((device) => visit(browser, engine, device, home)),
-    );
+    const both = [];
+    for (const device of Object.keys(devices)) {
+      both.push(await visit(browser, engine, device, home));
+    }
     await browser.close();
     return both;
   }),
