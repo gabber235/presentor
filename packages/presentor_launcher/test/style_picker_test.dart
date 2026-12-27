@@ -5,6 +5,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
+import "package:presentor_launcher/src/run_launcher.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 import "package:presentor_launcher/src/style_choice.dart";
 import "package:presentor_launcher/src/style_file_io.dart";
@@ -242,11 +243,21 @@ void main() {
       final pubspec = File("${folder.path}/pubspec.yaml")
         ..writeAsStringSync(_pubspec);
 
-      final path = await saveFolderStyle(
+      final talk = Directory("${folder.path}/inherited")..createSync();
+      final local = File("${talk.path}/pubspec.yaml")
+        ..writeAsStringSync("name: inherited\npresentor:\n  deck: talk\n");
+
+      final path = await saveStyle(
         folder.path,
         const StyleChoice(colors: "ember", background: "sky"),
+        talk: talk.path,
       );
 
+      expect(
+        local.readAsStringSync(),
+        isNot(contains("style:")),
+        reason: "a talk that inherits the style must continue to follow it",
+      );
       expect(
         path,
         pubspec.path,
@@ -541,6 +552,51 @@ void main() {
       await tester.tap(find.text("Copy YAML"));
       await tester.pump();
       expect(copied, yaml, reason: "Copy should put the section on the board");
+      await tester.settleThumbnails();
+    });
+
+    testWidgets("a talk with its own style saves only in that talk", (
+      tester,
+    ) async {
+      final root = Directory.systemTemp.createTempSync("styled_talk");
+      addTearDown(() => root.deleteSync(recursive: true));
+      final folder = Directory("${root.path}/tiles")..createSync();
+      final shared = File("${root.path}/pubspec.yaml")
+        ..writeAsStringSync(_pubspec);
+      final local = File("${folder.path}/pubspec.yaml")
+        ..writeAsStringSync(
+          "name: tiles\npresentor:\n  style:\n    colors: ocean\n",
+        );
+      final launcher = launcherOf(
+        {"tiles": _starter},
+        folders: {"tiles": folder.path},
+        talksRoot: root.path,
+        follow: (_, {start = const {}, library}) => {},
+      );
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(launcher.app);
+      await tester.pump();
+      await tester.tap(find.text("Style"));
+      await tester.pump();
+      await tester.tap(find.text("Ember"));
+      await tester.pump();
+      final picker = tester.widget<StylePicker>(find.byType(StylePicker));
+      await tester.runAsync(
+        () =>
+            picker.save!(const StyleChoice(colors: "ember", background: "sky")),
+      );
+      expect(
+        shared.readAsStringSync(),
+        _pubspec,
+        reason: "other talks must retain the shared style",
+      );
+      expect(
+        local.readAsStringSync(),
+        contains("colors: ember"),
+        reason: "the selected talk must play the new colours",
+      );
       await tester.settleThumbnails();
     });
 

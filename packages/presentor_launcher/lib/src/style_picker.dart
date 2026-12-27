@@ -343,7 +343,7 @@ class _StylePickerState extends State<StylePicker> {
               ? StyleYaml(choice: _choice, scale: scale)
               : Text(
                   _confirming
-                      ? "This replaces your own colours in the folder's "
+                      ? "This replaces your own colours in "
                             "pubspec.yaml with ${_choice.colors}. Press "
                             "Replace to go on."
                       : _saved ?? "",
