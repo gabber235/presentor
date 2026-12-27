@@ -69,6 +69,12 @@ class _Store implements TakeStore {
   /// Why nothing can be written, or null.
   String? failure;
 
+  /// Holds the last of a performance until it completes.
+  Completer<void>? closing;
+
+  /// Why a performance cannot be saved, or null.
+  String? closingFailure;
+
   @override
   Future<List<TakeEntry>> list() async => [
     for (final MapEntry(key: id, value: log) in logs.entries)
@@ -85,7 +91,9 @@ class _Store implements TakeStore {
   @override
   TakeSink begin(TakeManifest manifest) {
     logs[manifest.id] = encodeTakeHeader(manifest);
-    return _Sink((records) {
+    return _Sink((records) async {
+      await closing?.future;
+      if (closingFailure case final failure?) throw TakeStoreException(failure);
       logs[manifest.id] = logs[manifest.id]! + encodeTakeBatch(records);
     });
   }
@@ -168,14 +176,14 @@ class _PinnedAudio extends SilentStudioAudio {
 class _Sink implements TakeSink {
   _Sink(this.write);
 
-  final void Function(List<TakeRecord> records) write;
+  final Future<void> Function(List<TakeRecord> records) write;
   final _records = <TakeRecord>[];
 
   @override
   void add(TakeRecord record) => _records.add(record);
 
   @override
-  Future<void> close() async => write(_records);
+  Future<void> close() => write(_records);
 }
 
 class _File implements StudioFile {
@@ -517,6 +525,93 @@ void main() {
       reason: "the take should open on its first slide with its first scores",
     );
     expect(takes.warnings, isEmpty, reason: "the talk is still the same");
+  });
+
+  group("quitting after a performance", () {
+    Future<AppExitResponse?> Function() quitting(WidgetTester tester) {
+      AppExitResponse? response;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((said) => response = said),
+      );
+      return () async {
+        await tester.pump(500.ms);
+        return response;
+      };
+    }
+
+    testWidgets("waits until it is saved", (tester) async {
+      final store = _Store()..closing = Completer();
+      await tester.perform(store);
+      final answer = quitting(tester);
+      expect(
+        await answer(),
+        isNull,
+        reason: "its last events are not on disk yet",
+      );
+      expect(
+        find.text("Saving before closing"),
+        findsOneWidget,
+        reason: "the presenter should see why the window stays",
+      );
+      store.closing!.complete();
+      expect(
+        await answer(),
+        AppExitResponse.exit,
+        reason: "nothing is left to save",
+      );
+      expect(
+        readTakeLog(store.logs.values.single).take!.isClosed,
+        isTrue,
+        reason: "the whole performance should be kept",
+      );
+    });
+
+    testWidgets("stays while it cannot be saved, and saves it once it can", (
+      tester,
+    ) async {
+      final store = _Store()..closingFailure = "The disk is full";
+      await tester.perform(store);
+      expect(
+        find.textContaining("The disk is full"),
+        findsOneWidget,
+        reason: "the presenter should read why it is not saved",
+      );
+      expect(
+        await quitting(tester)(),
+        AppExitResponse.cancel,
+        reason: "quitting would lose the performance",
+      );
+      store.closingFailure = null;
+      await tester.tapOn("take_save_performance");
+      expect(
+        readTakeLog(store.logs.values.single).take!.isClosed,
+        isTrue,
+        reason: "a second try should save all of it",
+      );
+      expect(
+        await quitting(tester)(),
+        AppExitResponse.exit,
+        reason: "nothing is left to save",
+      );
+    });
+
+    testWidgets("goes on without it when the presenter lets go of it", (
+      tester,
+    ) async {
+      final store = _Store()..closingFailure = "The disk is full";
+      await tester.perform(store);
+      await tester.tapOn("take_leave_performance");
+      expect(
+        find.textContaining("The disk is full"),
+        findsNothing,
+        reason: "the presenter decided",
+      );
+      expect(
+        await quitting(tester)(),
+        AppExitResponse.exit,
+        reason: "nothing waits any more",
+      );
+    });
   });
 
   testWidgets("scrubbing shows the scores of each moment", (tester) async {

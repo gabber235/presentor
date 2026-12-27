@@ -9,6 +9,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
+import "package:presentor_launcher/src/picker_chrome.dart";
 import "package:presentor_launcher/src/playback_meter.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
@@ -214,7 +215,21 @@ class _TalkViewState extends State<TalkView> {
   );
   LiveSoundPlayer? _sound;
   TakeRecorder? _take;
+
+  /// The performance that ended and is not on disk yet, kept until it is or
+  /// the presenter lets go of it.
+  TakeRecorder? _unsaved;
+  Future<bool>? _savingTake;
+  OverlayEntry? _unsavedNote;
   bool _showTakes = false;
+
+  late OverlayState _overlay;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _overlay = Overlay.of(context, rootOverlay: true);
+  }
 
   @override
   void initState() {
@@ -225,10 +240,8 @@ class _TalkViewState extends State<TalkView> {
 
   @override
   void dispose() {
-    _exit.dispose();
-    final studio = _studio;
-    if (studio != null) unawaited(studio.end().logged());
-    unawaited(_endTake());
+    if (_studio case final studio?) _ending.add(studio.end().logged());
+    unawaited(_endAfterLeaving());
     _closeSound();
     _soundSetting.dispose();
     super.dispose();
@@ -258,16 +271,31 @@ class _TalkViewState extends State<TalkView> {
     );
   }
 
-  /// Ends the open studio and waits for every studio still closing, so a
-  /// take being kept is written before the app exits. The app stays while the
-  /// studio needs a decision first ([StudioController.settle]).
-  Future<AppExitResponse> _endBeforeExit() async {
+  /// Goes on guarding the exit of the app until what this talk still saves
+  /// is on disk.
+  Future<void> _endAfterLeaving() async {
+    if (!await _endTake()) return;
+    await Future.wait(_ending);
+    _exit.dispose();
+  }
+
+  Future<AppExitResponse>? _exiting;
+
+  /// Ends the open studio and waits for every studio still closing and for
+  /// the performance, so all of it is on disk before the app exits. The app
+  /// stays while the studio needs a decision first
+  /// ([StudioController.settle]) or the performance is not saved.
+  Future<AppExitResponse> _endBeforeExit() =>
+      _exiting ??= _saveBeforeExit().whenComplete(() => _exiting = null);
+
+  Future<AppExitResponse> _saveBeforeExit() async {
     final slow = Timer(300.ms, _tellSaving);
     try {
       if (_studio case final studio? when !await studio.settle()) {
         return AppExitResponse.cancel;
       }
-      await Future.wait([?_studio?.end().logged(), _endTake(), ..._ending]);
+      if (!await _endTake()) return AppExitResponse.cancel;
+      await Future.wait([?_studio?.end().logged(), ..._ending]);
       return AppExitResponse.exit;
     } finally {
       slow.cancel();
@@ -279,17 +307,23 @@ class _TalkViewState extends State<TalkView> {
   OverlayEntry? _savingNote;
 
   void _tellSaving() {
-    if (!mounted) return;
-    final note = _savingNote = OverlayEntry(
+    _savingNote = _tell(Text("Saving before closing", style: 15.0.chrome()));
+  }
+
+  /// Shows [content] over the talk or the studio until it is removed.
+  OverlayEntry? _tell(Widget content) {
+    if (!_overlay.mounted) return null;
+    final note = OverlayEntry(
       builder: (context) => Align(
         alignment: const Alignment(0, -.8),
         child: ChromeSurface(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          child: Text("Saving before closing", style: 15.0.chrome()),
+          child: content,
         ),
       ),
     );
-    Overlay.of(context, rootOverlay: true).insert(note);
+    _overlay.insert(note);
+    return note;
   }
 
   void _openStudio(PresentationPosition at) {
@@ -312,21 +346,18 @@ class _TalkViewState extends State<TalkView> {
 
   /// Saves the take that was recorded and opens it in [studio].
   Future<void> _showTake(String id, StudioController studio) async {
-    final failure = await _endTake();
+    final isSaved = await _endTake();
     final takes = studio.takes;
     if (takes == null || studio.closed) return;
     await takes.refresh();
-    if (studio.closed) return;
-    if (failure == null) return takes.open(id);
-    takes.tell("$failure");
+    if (isSaved && !studio.closed) return takes.open(id);
   }
 
   /// Leaves the studio and records the performance that follows.
   Future<void> _perform() async {
     final store = _studio?.session.takes;
     if (store == null) return;
-    await _endTake();
-    if (!mounted || _studio == null) return;
+    if (!await _endTake() || !mounted || _studio == null) return;
     _take = TakeRecorder(
       capturesAudio: true,
       id: "take_${DateTime.now().toUtc().microsecondsSinceEpoch}",
@@ -340,21 +371,73 @@ class _TalkViewState extends State<TalkView> {
     await _closeStudio();
   }
 
-  /// Ends the take being recorded and gives why it was not saved, or null.
-  /// The recorder is let go once nothing below shows it any more.
-  Future<Object?> _endTake() async {
-    final take = _take;
+  /// Ends the take being recorded and says whether every performance is on
+  /// disk. When one is not, the presenter reads why, with a way to try again
+  /// or to go on without it.
+  Future<bool> _endTake() {
+    _unsaved ??= _take;
     _take = null;
-    if (take == null) return null;
-    Object? failure;
+    return _savingTake ??= _saveTake().whenComplete(() => _savingTake = null);
+  }
+
+  Future<bool> _saveTake() async {
+    final take = _unsaved;
+    if (take == null) return true;
     try {
       await take.close();
     } on TakeStoreException catch (error) {
       debugPrint("studio: $error");
-      failure = error;
+      _tellUnsaved(take, "$error");
+      return false;
     }
+    _letGoOf(take);
+    return true;
+  }
+
+  /// Lets go of [take], once nothing below shows it any more.
+  void _letGoOf(TakeRecorder take) {
+    _unsavedNote?.remove();
+    _unsavedNote = null;
+    _unsaved = null;
     WidgetsBinding.instance.addPostFrameCallback((_) => take.dispose());
-    return failure;
+  }
+
+  void _tellUnsaved(TakeRecorder take, String reason) {
+    _unsavedNote?.remove();
+    _unsavedNote = _tell(
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Text(reason, style: 15.0.chrome()),
+          ),
+          PickerButton(
+            key: const ValueKey("take_save_performance"),
+            label: "Try again",
+            scale: .7,
+            onPressed: () => unawaited(_saveAgain(take)),
+          ),
+          PickerButton(
+            key: const ValueKey("take_leave_performance"),
+            label: "Go on without it",
+            scale: .7,
+            kind: PickerButtonKind.secondary,
+            onPressed: () {
+              _letGoOf(take);
+              if (!mounted) unawaited(_endAfterLeaving());
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveAgain(TakeRecorder take) async {
+    if (!mounted) return _endAfterLeaving();
+    if (_studio case final studio?) return _showTake(take.id, studio);
+    await _endTake();
   }
 
   Future<void> _closeStudio() async {

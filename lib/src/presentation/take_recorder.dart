@@ -13,7 +13,8 @@ abstract interface class TakeSink {
   /// Adds [record]. It returns at once and is saved soon after.
   void add(TakeRecord record);
 
-  /// Saves what is left and lets go of the take.
+  /// Saves what is left and lets go of the take. After it failed, calling it
+  /// again tries what is left once more.
   Future<void> close();
 }
 
@@ -121,14 +122,15 @@ class TakeRecorder extends ChangeNotifier {
   bool _moved = false;
   int _burst = 0;
   bool _burstOpen = false;
-  Future<void>? _closed;
+  bool _ended = false;
+  Future<void>? _saving;
   final _due = <_DueCue>[];
   _Aside? _aside;
   final _outcomes = <String>{};
   final _deliveries = <String, String>{};
 
   /// Whether a performance is being recorded.
-  bool get isRecording => _sink != null && _closed == null;
+  bool get isRecording => _sink != null && !_ended;
 
   /// How long the take is so far.
   Duration get elapsed => _watch.elapsed;
@@ -141,7 +143,7 @@ class TakeRecorder extends ChangeNotifier {
     Presentor presentor, {
     List<TakeSource> sources = const [],
   }) {
-    if (_closed != null) return () {};
+    if (_ended) return () {};
     _unfollow?.call();
     final before = _presentor;
     _presentor = presentor;
@@ -202,7 +204,7 @@ class TakeRecorder extends ChangeNotifier {
       );
 
   void _tell() {
-    if (_closed == null) notifyListeners();
+    if (!_ended) notifyListeners();
   }
 
   void _add(
@@ -210,7 +212,7 @@ class TakeRecorder extends ChangeNotifier {
     Duration? at,
   ]) {
     final sink = _sink;
-    if (sink == null || _closed != null) return;
+    if (sink == null || _ended) return;
     final moment = at ?? _watch.elapsed;
     if (moment > _last) _last = moment;
     sink.add(record(++_order, _last));
@@ -540,20 +542,35 @@ class TakeRecorder extends ChangeNotifier {
     at,
   );
 
-  /// Stops recording and saves the take. Safe to call more than once.
-  Future<void> close() => _closed ??= _close();
+  /// Stops recording and saves the take. Safe to call more than once: after
+  /// it failed, it tries to save what is left again.
+  Future<void> close() {
+    if (!_ended) _end();
+    return _saving ??= _save();
+  }
 
-  Future<void> _close() {
-    final sink = _sink;
-    if (sink == null) return Future.value();
+  Future<void> _save() async {
+    try {
+      await _sink?.close();
+    } on Object {
+      _saving = null;
+      rethrow;
+    }
+  }
+
+  void _end() {
+    if (_sink == null) {
+      _ended = true;
+      return;
+    }
     _playDue();
     _cut(_due);
     _abandonAside();
     _unfollow?.call();
     _add((order, at) => TakeEnd(order: order, at: at));
+    _ended = true;
     _watch.stop();
     scheduleMicrotask(notifyListeners);
-    return sink.close();
   }
 }
 
@@ -626,7 +643,7 @@ class TakeRecorderButton extends StatelessWidget {
               label: "Recording this performance, stop and save it",
               keyLabel: "Rec",
               active: true,
-              onPressed: () => unawaited(recorder.close()),
+              onPressed: () => recorder.close().ignore(),
             )
           : const SizedBox.shrink(),
     );

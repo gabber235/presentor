@@ -76,6 +76,34 @@ void main() {
     );
   });
 
+  test(
+    "a performance that could not be written is saved by a second try",
+    () async {
+      final sink = store.begin(_manifest("later"))..add(_visit);
+      final log = fileOf("later", "take.jsonl");
+      while (!log.existsSync() || log.lengthSync() == 0) {
+        await Future<void>.delayed(5.ms);
+      }
+      Process.runSync("chmod", ["a-w", log.path]);
+      sink.add(const TakeEnd(order: 2, at: Duration(seconds: 3)));
+      await expectLater(
+        sink.close(),
+        throwsA(isA<TakeStoreException>()),
+        reason: "the presenter should hear that it is not saved",
+      );
+      Process.runSync("chmod", ["u+w", log.path]);
+      log.writeAsStringSync('{"half": "a li', mode: FileMode.append);
+      await sink.close();
+      final stored = await store.open("later");
+      expect(
+        (stored.take.isClosed, stored.take.visits.single.key, stored.isDamaged),
+        (true, _visit.key, false),
+        reason: "the second try should save what the first could not",
+      );
+    },
+    testOn: "!windows",
+  );
+
   test("recording closes only after its source archive is complete", () async {
     final workspace = Directory("${root.path}/workspace")..createSync();
     final config = File("${workspace.path}/.dart_tool/package_config.json");
