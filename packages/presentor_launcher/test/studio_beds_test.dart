@@ -3,7 +3,7 @@ import "dart:async";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_launcher/src/studio/live_beds.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
@@ -102,7 +102,7 @@ class _File implements StudioFile {
 
 /// Audio that remembers what it was asked to play, without the files of
 /// [absent].
-class _Audio implements StudioAudio, LiveBedOutput {
+class _Audio implements StudioAudio, LiveSoundOutput {
   final played = <List<ClipMix>>[];
   final absent = <String>{};
 
@@ -262,6 +262,9 @@ void main() {
       ..togglePlay();
     await tester.pump();
     file.change(arrive: 2.seconds);
+    for (var frame = 0; frame < 50; frame++) {
+      await tester.pump();
+    }
     await tester.pump(500.ms);
     await tester.pump(500.ms);
     expect(audio.heard["carol"], (

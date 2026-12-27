@@ -6,7 +6,7 @@ import "dart:ui" show Color;
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_launcher/src/studio/live_beds.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -334,7 +334,7 @@ class StudioController extends ChangeNotifier {
       _play.laneMoments,
       SoundBook(_layer),
       playable: (source) => switch (audio) {
-        final LiveBedOutput output => output.has(
+        final LiveSoundOutput output => output.has(
           source.placedAt(Duration.zero),
         ),
         _ => true,

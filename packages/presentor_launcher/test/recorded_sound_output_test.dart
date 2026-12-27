@@ -3,7 +3,6 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/recording_output.dart";
-import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/recorded_sound_output.dart";
 
 class _Page extends Slide {
@@ -32,27 +31,6 @@ class _Sink implements TakeMediaSink {
   Future<void> close() async {}
   PerformanceTake get take =>
       readTakeLog(encodeTakeHeader(manifest) + encodeTakeBatch(records)).take!;
-}
-
-class _Output extends RecordingOutput implements LiveBedOutput {
-  _Output(super.clock);
-  @override
-  bool has(PlacedClip clip) => true;
-  @override
-  Future<bool> load(PlacedClip clip) async => true;
-  @override
-  LiveBedVoice playBed(
-    ClipMix mix, {
-    required LiveSoundPart part,
-    required Duration at,
-  }) => _Bed();
-}
-
-class _Bed implements LiveBedVoice {
-  @override
-  void fadeTo(double level, {required Duration over}) {}
-  @override
-  void stop({Duration fade = Duration.zero}) {}
 }
 
 PlacedClip _clip(int cents) {
@@ -91,7 +69,7 @@ void main() {
         open: (manifest) => sink = _Sink(manifest),
       )..follow(show);
       final output = recordSoundOutput(
-        _Output(tester.binding.clock.now),
+        RecordingOutput(tester.binding.clock.now),
         () => recorder,
       )..setVolume(LiveSoundPart.music, .5);
       final first = output.start(
@@ -115,11 +93,10 @@ void main() {
         startsAt: 0,
         fades: const [],
       );
-      final beds = output as LiveBedOutput;
-      final bed = beds.playBed(
+      final bed = output.playBed(
         mix,
         part: LiveSoundPart.music,
-        at: beds.now + 60.ms,
+        at: output.now + 60.ms,
       )..fadeTo(1, over: 500.ms);
       await tester.pump(1.seconds);
       first.pause();

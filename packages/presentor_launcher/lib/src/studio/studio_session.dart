@@ -2,7 +2,7 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 
 /// One talk's studio file as the launcher follows it: its layer, [live],

@@ -1,16 +1,13 @@
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
-import "package:presentor_launcher/src/studio/live_beds.dart";
-import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 
 /// Adds a take observer to the actual output, after source selection.
 LiveSoundOutput recordSoundOutput(
   LiveSoundOutput output,
   TakeRecorder? Function() recorder, {
   bool Function(ClipMix mix, LiveSoundPart part)? isSecret,
-}) => output is LiveBedOutput
-    ? _RecordedBeds(output, output as LiveBedOutput, recorder, isSecret)
-    : _RecordedOutput(output, recorder, isSecret);
+}) => _RecordedOutput(output, recorder, isSecret);
 
 class _RecordedOutput implements LiveSoundOutput {
   _RecordedOutput(this.output, this.recorder, this.isSecret);
@@ -93,6 +90,36 @@ class _RecordedOutput implements LiveSoundOutput {
   }
 
   @override
+  Duration get now => output.now;
+
+  @override
+  bool has(PlacedClip clip) => output.has(clip);
+
+  @override
+  Future<bool> load(PlacedClip clip) => output.load(clip);
+
+  @override
+  LiveBedVoice playBed(
+    ClipMix mix, {
+    required LiveSoundPart part,
+    required Duration at,
+  }) {
+    final heard = ClipMix.levelled(
+      mix.placed,
+      delay: at - now,
+      seek: mix.seek,
+      plays: mix.plays,
+      startsAt: mix.startsAt,
+      fades: mix.fades,
+    );
+    return _RecordedBedVoice(
+      this,
+      output.playBed(mix, part: part, at: at),
+      begin(heard, part),
+    );
+  }
+
+  @override
   Future<void> dispose() => output.dispose();
 }
 
@@ -125,44 +152,11 @@ class _RecordedVoice implements LiveVoice {
   }
 }
 
-class _RecordedBeds extends _RecordedOutput implements LiveBedOutput {
-  _RecordedBeds(super.output, this.beds, super.recorder, super.isSecret);
-  final LiveBedOutput beds;
-  @override
-  Duration get now => beds.now;
-  @override
-  bool has(PlacedClip clip) => beds.has(clip);
-  @override
-  Future<bool> load(PlacedClip clip) => beds.load(clip);
-  @override
-  LiveBedVoice playBed(
-    ClipMix mix, {
-    required LiveSoundPart part,
-    required Duration at,
-  }) {
-    final heard = ClipMix.levelled(
-      mix.placed,
-      delay: at - now,
-      seek: mix.seek,
-      plays: mix.plays,
-      startsAt: mix.startsAt,
-      fades: mix.fades,
-    );
-    return _RecordedBedVoice(
-      this,
-      beds.playBed(mix, part: part, at: at),
-      begin(heard, part),
-      part,
-    );
-  }
-}
-
 class _RecordedBedVoice implements LiveBedVoice {
-  _RecordedBedVoice(this.output, this.voice, this.id, this.part);
+  _RecordedBedVoice(this.output, this.voice, this.id);
   final _RecordedOutput output;
   final LiveBedVoice voice;
   final String? id;
-  final LiveSoundPart part;
   @override
   void fadeTo(double level, {required Duration over}) {
     output.control("audio.level@1", id, {

@@ -1,5 +1,5 @@
 import "package:presentor/presentor.dart";
-import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 
 /// A silent output driven by the widget test clock.
 class RecordingOutput implements LiveSoundOutput {
@@ -15,13 +15,17 @@ class RecordingOutput implements LiveSoundOutput {
   /// The current volume for each channel.
   final levels = <LiveSoundPart, double>{};
 
-  /// The channel that most recently received each clip.
+  /// Every file of a bed in the order received, including stopped ones.
+  final beds = <RecordedBed>[];
+
+  /// The channel that most recently received each clip, by its id, and each
+  /// file of a bed, by the name of its sound.
   final routes = <String, LiveSoundPart>{};
 
   /// Whether the player has released this output.
   bool disposed = false;
 
-  /// Time since the output opened.
+  @override
   Duration get now => _clock().difference(_began);
 
   @override
@@ -44,7 +48,90 @@ class RecordingOutput implements LiveSoundOutput {
   }
 
   @override
+  bool has(PlacedClip clip) => true;
+
+  @override
+  Future<bool> load(PlacedClip clip) async => true;
+
+  @override
+  RecordedBed playBed(
+    ClipMix mix, {
+    required LiveSoundPart part,
+    required Duration at,
+  }) {
+    final bed = RecordedBed(this, mix, part, at);
+    routes[bed.name] = part;
+    beds.add(bed);
+    return bed;
+  }
+
+  @override
   Future<void> dispose() async => disposed = true;
+}
+
+/// One file of a bed, with every level it was brought to.
+class RecordedBed implements LiveBedVoice {
+  /// Records a file that starts [at] on the output clock.
+  RecordedBed(this._output, this.mix, this.part, this.at)
+    : level = mix.startsAt,
+      _from = mix.startsAt,
+      _since = at;
+
+  final RecordingOutput _output;
+
+  /// What was asked to play.
+  final ClipMix mix;
+
+  /// The channel carrying it.
+  final LiveSoundPart part;
+
+  /// Its start on the output clock.
+  final Duration at;
+
+  /// The levels it was brought to since its start.
+  final levels = <double>[];
+
+  /// The level it was last brought to.
+  double level;
+
+  /// Whether it was stopped.
+  bool stopped = false;
+
+  double _from;
+  Duration _since;
+  Duration _over = Duration.zero;
+
+  /// The name of its sound.
+  String get name => mix.placed.sound.name;
+
+  /// How loud it is now, with its fades and without the mixer.
+  double get gain {
+    final now = _output.now;
+    if (now < at || now >= at + mix.plays) return 0;
+    if (now >= _since + _over) return level;
+    return _from +
+        (level - _from) *
+            ((now - _since).inMicroseconds / _over.inMicroseconds);
+  }
+
+  @override
+  void fadeTo(double level, {required Duration over}) {
+    levels.add(level);
+    _bring(level, over);
+  }
+
+  @override
+  void stop({Duration fade = Duration.zero}) {
+    stopped = true;
+    _bring(0, fade);
+  }
+
+  void _bring(double level, Duration over) {
+    _from = gain;
+    _since = _output.now;
+    _over = over;
+    this.level = level;
+  }
 }
 
 /// One request, including the wait before a scheduled start.

@@ -2,38 +2,7 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
-
-/// Plays the files of the beds of a talk ([SoundBed]) while it is presented,
-/// on a clock of its own.
-abstract interface class LiveBedOutput {
-  /// The time on the clock of the output, which only runs forward.
-  Duration get now;
-
-  /// Whether the audio of [clip] is there to be loaded.
-  bool has(PlacedClip clip);
-
-  /// Loads the audio of [clip] and says whether it can be played.
-  Future<bool> load(PlacedClip clip);
-
-  /// Plays [mix], whose audio is loaded, from [at] on: from where in its
-  /// sound the mix starts, at the level it starts at, until it ends. Its fades
-  /// are left to [LiveBedVoice.fadeTo], since more may change on the way. Two
-  /// that start at one [at] start on one sample.
-  LiveBedVoice playBed(
-    ClipMix mix, {
-    required LiveSoundPart part,
-    required Duration at,
-  });
-}
-
-/// One file a [LiveBedOutput] plays.
-abstract interface class LiveBedVoice {
-  /// Brings it to [level], a share of its volume, over [over].
-  void fadeTo(double level, {required Duration over});
-
-  /// Stops it, over [fade] when it sounds already.
-  void stop({Duration fade});
-}
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 
 /// Has the lanes of a talk ([SoundLane]) play what their signals say.
 ///
@@ -41,16 +10,17 @@ abstract interface class LiveBedVoice {
 /// works out the level and the place of every file at every moment, and this
 /// starts, fades and stops the files to match. It owns every voice it starts.
 ///
+/// It is also the one that says what the music of the talk is: what a lane of
+/// music holds, or else the piece of the studio it was told to [fill] in with.
+///
 /// Its clock keeps running through review. Changes of destination are
 /// ordinary changes of lane, including when a fade is still in progress.
 class LiveBeds {
   /// Plays [lanes] over [output]. It asks [voices] for the recorded voices
-  /// that play or are to, which the lanes make room for, and calls [onHeld]
-  /// when the music of a lane starts or stops standing in for other music.
+  /// that play or are to, which the lanes make room for.
   LiveBeds({
     required this.output,
     required this.voices,
-    required this.onHeld,
     this.voiceAudible,
     Iterable<SoundLane>? lanes,
   }) : lanes = List.unmodifiable(lanes ?? SoundLane.all) {
@@ -58,13 +28,10 @@ class LiveBeds {
   }
 
   /// What plays the files.
-  final LiveBedOutput output;
+  final LiveSoundOutput output;
 
   /// The voices that speak now, by whether each has started.
   final Iterable<bool> Function() voices;
-
-  /// Told when [holdsMusic] changes.
-  final VoidCallback onHeld;
 
   /// Whether the voice bus can be heard at its current mixer volume.
   final bool Function()? voiceAudible;
@@ -100,10 +67,11 @@ class LiveBeds {
   final _failed = <String>{};
   final _reported = <String>{};
   final _playing = <BedPart, _Playing>{};
+  PlacedClip? _piece;
+  ({PlacedClip piece, LiveVoice voice})? _filling;
 
   Timer? _timer;
   bool _asked = false;
-  bool _held = false;
   bool _disposed = false;
   bool _secretsHidden = true;
   bool Function(LiveSoundPart part) _hears = (_) => true;
@@ -115,8 +83,44 @@ class LiveBeds {
     _gate();
   }
 
-  /// Whether a lane of the talk's music holds a bed.
-  bool get holdsMusic => _held;
+  /// The piece of the studio that belongs to where the talk is, whether it
+  /// is heard or a bed plays instead of it.
+  PlacedClip? get piece => _piece;
+
+  /// Has [piece] be the music while no lane of the talk's music holds a bed.
+  /// It plays as the studio placed it, from its start each time it is its
+  /// turn, and what played before goes over [over], or over its own
+  /// [StudioClip.handover]. With [again] a piece that played to its end starts
+  /// over.
+  void fill(PlacedClip? piece, {Duration? over, bool again = false}) {
+    if (_disposed) return;
+    _piece = piece;
+    _fill(over: over, again: again);
+  }
+
+  void _fill({Duration? over, bool again = false}) {
+    final next = _hears(LiveSoundPart.music) && !_holdsMusic ? _piece : null;
+    final now = _filling;
+    final isSame =
+        next?.clip.id == now?.piece.clip.id &&
+        next?.sound.hash == now?.piece.sound.hash;
+    if (isSame && !(again && (now?.voice.ended ?? false))) return;
+    now?.voice.stop(fade: over ?? now.piece.clip.handover);
+    _filling = next == null
+        ? null
+        : (
+            piece: next,
+            voice: output.start(
+              next,
+              part: LiveSoundPart.music,
+              delay: Duration.zero,
+              loop: next.clip.loop,
+            ),
+          );
+  }
+
+  bool get _holdsMusic =>
+      _wanted.keys.any((lane) => lane.part == LiveSoundPart.music);
 
   Duration get _now => output.now;
 
@@ -170,6 +174,7 @@ class LiveBeds {
         over: private || lane.runs.isEmpty ? Duration.zero : switches,
       );
     }
+    _fill();
     look();
   }
 
@@ -314,11 +319,6 @@ class LiveBeds {
     _listen();
     _gate();
     if (signals != null) _desk.level(at: _now, read: signals.read);
-    final held = _wanted.keys.any((lane) => lane.part == LiveSoundPart.music);
-    if (held != _held) {
-      _held = held;
-      onHeld();
-    }
     look();
   }
 
@@ -419,6 +419,8 @@ class LiveBeds {
       playing.voice.stop();
     }
     _playing.clear();
+    _filling?.voice.stop();
+    _filling = null;
   }
 }
 

@@ -60,28 +60,8 @@ class _Evening extends Slide {
   }
 }
 
-class _BedVoice implements LiveBedVoice {
-  _BedVoice(this.mix, this.at) : level = mix.startsAt;
-
-  final ClipMix mix;
-  final Duration at;
-  final levels = <double>[];
-  double level;
-  bool stopped = false;
-
-  String get name => mix.placed.sound.name;
-
-  @override
-  void fadeTo(double level, {required Duration over}) =>
-      levels.add(this.level = level);
-
-  @override
-  void stop({Duration fade = Duration.zero}) => stopped = true;
-}
-
-class _Output extends RecordingOutput implements LiveBedOutput {
+class _Output extends RecordingOutput {
   _Output(super.clock);
-  final beds = <_BedVoice>[];
 
   /// The sounds whose file is not there, and those that do not load.
   final absent = <String>{};
@@ -96,7 +76,7 @@ class _Output extends RecordingOutput implements LiveBedOutput {
         voice.name: double.parse(voice.level.toStringAsFixed(2)),
   };
 
-  _BedVoice operator [](String name) =>
+  RecordedBed operator [](String name) =>
       beds.lastWhere((voice) => voice.name == name);
 
   @override
@@ -106,18 +86,6 @@ class _Output extends RecordingOutput implements LiveBedOutput {
   Future<bool> load(PlacedClip clip) async {
     await slow[clip.sound.name]?.future;
     return !broken.contains(clip.sound.name);
-  }
-
-  @override
-  LiveBedVoice playBed(
-    ClipMix mix, {
-    required LiveSoundPart part,
-    required Duration at,
-  }) {
-    routes[mix.placed.sound.name] = part;
-    final voice = _BedVoice(mix, at);
-    beds.add(voice);
-    return voice;
   }
 }
 
@@ -217,7 +185,7 @@ void main() {
       syncTo: (_) => output.now,
     );
     signals.set(SoundLane.voice, speech);
-    final beds = LiveBeds(output: output, voices: () => [], onHeld: () {});
+    final beds = LiveBeds(output: output, voices: () => []);
     addTearDown(beds.dispose);
     beds
       ..hear((_) => true)
@@ -279,7 +247,7 @@ void main() {
       SoundTrack("song", from: 2.seconds),
       syncTo: (_) => position,
     );
-    final beds = LiveBeds(output: output, voices: () => [], onHeld: () {});
+    final beds = LiveBeds(output: output, voices: () => []);
     addTearDown(beds.dispose);
     signals.set(SoundLane.music, song);
     beds.follow(signals, SoundBook(StudioLayer.none.withLibrary(_library)));
@@ -309,7 +277,7 @@ void main() {
     final loading = Completer<void>();
     output.slow["song"] = loading;
     final signals = Signals();
-    final beds = LiveBeds(output: output, voices: () => [], onHeld: () {});
+    final beds = LiveBeds(output: output, voices: () => []);
     addTearDown(beds.dispose);
     signals.set(
       SoundLane.voice,
@@ -725,6 +693,71 @@ void main() {
       show.output.voices.where((voice) => !voice.ended),
       hasLength(1),
       reason: "the studio's piece should take over when the lane is empty",
+    );
+  });
+
+  testWidgets("the lanes alone decide what the music is", (tester) async {
+    final output = _Output(tester.binding.clock.now);
+    final signals = Signals();
+    final beds = LiveBeds(output: output, voices: () => []);
+    addTearDown(beds.dispose);
+    PlacedClip piece(String sound) {
+      final clip = StudioClip(
+        id: "score",
+        key: "Evening/arrive",
+        track: ClipTrack.music,
+        sound: TalkSound(_sound(sound, 1.minutes)),
+      );
+      return PlacedClip(
+        clip,
+        _sound(sound, 1.minutes),
+        clip.key,
+        Duration.zero,
+      );
+    }
+
+    List<String> playing() => [
+      for (final voice in output.voices)
+        if (!voice.ended) voice.clip.sound.name,
+    ];
+
+    beds
+      ..follow(signals, SoundBook(StudioLayer.none.withLibrary(_library)))
+      ..fill(piece("score"));
+    await tester.pump(100.ms);
+    expect(playing(), [
+      "score",
+    ], reason: "a piece should fill a lane that holds nothing");
+
+    signals.set(SoundLane.music, _song);
+    await tester.pump(100.ms);
+    expect(playing(), isEmpty, reason: "a bed should take the piece's place");
+    expect(
+      output.voices.single.faded,
+      piece("score").clip.handover,
+      reason: "the piece should go over its own handover",
+    );
+
+    beds.fill(piece("score"));
+    await tester.pump(100.ms);
+    expect(playing(), isEmpty, reason: "a piece should wait under a bed");
+
+    signals.set(SoundLane.music, null);
+    await tester.pump(100.ms);
+    expect(playing(), [
+      "score",
+    ], reason: "the piece should come back once the lane is empty");
+
+    beds.fill(piece("rescored"));
+    expect(playing(), [
+      "rescored",
+    ], reason: "a clip that got another sound should play that one");
+
+    beds.hear((part) => part != LiveSoundPart.music);
+    expect(
+      playing(),
+      isEmpty,
+      reason: "the presenter's music switch should silence the piece too",
     );
   });
 

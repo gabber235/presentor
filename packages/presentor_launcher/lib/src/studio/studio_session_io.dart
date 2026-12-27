@@ -8,8 +8,7 @@ import "package:flutter_soloud/flutter_soloud.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/playback.dart";
-import "package:presentor_launcher/src/studio/live_beds.dart";
-import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/take_store_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -119,8 +118,7 @@ Future<String> _previewWav(String source, String destination) async {
 
 /// Plays the first voices as a group and schedules later starts against
 /// the same SoLoud clock, keeping distant effects out of the voice pool.
-class SoloudStudioAudio
-    implements TakeAudioOutput, LiveSoundOutput, LiveBedOutput {
+class SoloudStudioAudio implements TakeAudioOutput, LiveSoundOutput {
   /// Plays the audio files in [folders], the talk's and the library's.
   SoloudStudioAudio(this.folders);
 

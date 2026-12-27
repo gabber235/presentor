@@ -5,49 +5,8 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/live_beds.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/recorded_sound_output.dart";
-
-/// Plays placed clips one by one, as a presenter gets to them.
-abstract interface class LiveSoundOutput {
-  /// Makes the audio of [clips] ready, so each plays at once when it is
-  /// asked for.
-  Future<void> prepare(Iterable<PlacedClip> clips);
-
-  /// Plays [clip] after [delay], or from as far into it as a negative delay
-  /// says; with [loop] again and again until it is stopped.
-  LiveVoice start(
-    PlacedClip clip, {
-    required LiveSoundPart part,
-    required Duration delay,
-    bool loop,
-  });
-
-  /// Scales current and future sounds of [part] by [gain], including beds.
-  void setVolume(LiveSoundPart part, double gain);
-
-  /// Lets go of every sound.
-  Future<void> dispose();
-}
-
-/// One clip a [LiveSoundOutput] plays.
-abstract interface class LiveVoice {
-  /// Whether it sounds already.
-  bool get started;
-
-  /// Whether it played to its end or was stopped.
-  bool get ended;
-
-  /// Holds it where it is, silent after [fade], or before its start when it
-  /// still waits for that. It keeps what it says of [started] and [ended].
-  void pause({Duration fade});
-
-  /// Goes on from where [pause] held it, with what was left of its wait. Does
-  /// nothing to one that is not held.
-  void resume();
-
-  /// Stops it, over [fade] when it sounds already.
-  void stop({Duration fade});
-}
 
 /// Plays the sound of a talk while it is presented, at the pace of the
 /// presenter.
@@ -65,9 +24,9 @@ abstract interface class LiveVoice {
 /// forward in review sounds the movements again. Returning resumes the live
 /// sounds and waits. A jump or restart discards them.
 ///
-/// What the talk puts on its lanes ([SoundLane]) plays next to that, when the
-/// output can play it ([LiveBedOutput]); a bed on the music lane stands in for
-/// the pieces of the studio for as long as it is there ([LiveBeds]).
+/// What the talk puts on its lanes ([SoundLane]) plays next to that; a bed on
+/// the music lane stands in for the pieces of the studio for as long as it is
+/// there ([LiveBeds]).
 class LiveSoundPlayer implements LiveSound {
   /// Plays the clips of [layer], and what [library] picks for the kinds of
   /// the talk, over an output [open] gives, which it opens once sound is
@@ -163,8 +122,6 @@ class LiveSoundPlayer implements LiveSound {
   final _voices = <_PlayingClip>[];
   VoidCallback? _stopListening;
   bool _hasScriptEffects = false;
-  PlacedClip? _studioMusic;
-  ({PlacedClip piece, LiveVoice voice})? _music;
   PresentationPosition? _at;
   String? _entered;
   final _planned = <String>{};
@@ -247,11 +204,12 @@ class LiveSoundPlayer implements LiveSound {
   }
 
   void _silence() {
-    _beds?.hear((_) => false);
+    _beds
+      ?..fill(null, over: leave)
+      ..hear((_) => false);
     _stopMatching((_) => true);
     _planned.clear();
     _cancelTurns();
-    _switchTo(null, over: leave);
   }
 
   StudioLayer get _layer => switch (library) {
@@ -318,10 +276,8 @@ class LiveSoundPlayer implements LiveSound {
   }
 
   void _followBeds(_LivePlan plan, Presentor presentor) {
-    final output = _ensureOutput();
-    if (output is! LiveBedOutput) return;
     (_beds ??= LiveBeds(
-        output: output as LiveBedOutput,
+        output: _ensureOutput(),
         voices: () => [
           for (final (:part, :voice, owner: _, key: _) in _voices)
             if (part == LiveSoundPart.voice &&
@@ -330,7 +286,6 @@ class LiveSoundPlayer implements LiveSound {
               voice.started,
         ],
         voiceAudible: () => setting.value.volumeOf(LiveSoundPart.voice) > 0,
-        onHeld: _syncMusic,
       ))
       ..secretsHidden(_secretsHidden)
       ..hear(_plays)
@@ -392,7 +347,6 @@ class LiveSoundPlayer implements LiveSound {
       if (_plays(part)) continue;
       _stopMatching((playing) => playing.part == part);
     }
-    _syncMusic();
   }
 
   void _edited() {
@@ -426,7 +380,7 @@ class LiveSoundPlayer implements LiveSound {
       rested: !presentor.awake.value,
       turns: _turns.any((turn) => turn.isActive),
       landing: _landing?.isActive ?? false,
-      music: _studioMusic,
+      music: _beds?.piece,
       cursor: presentor.position.value,
       voices: List.of(_voices),
       planned: Set.of(_planned),
@@ -453,7 +407,7 @@ class LiveSoundPlayer implements LiveSound {
     _beds?.look();
     if (parked.joins) return _join();
     if (parked.lands) return _land();
-    _switchTo(parked.music);
+    _beds?.fill(parked.music);
     if (parked.landing) _landing = Timer(_settles, _land);
     final (plan, entered) = (_plan, _entered);
     if (!parked.turns || plan == null || entered == null) return;
@@ -541,7 +495,7 @@ class LiveSoundPlayer implements LiveSound {
     final (plan, at) = (_plan, _presentor?.position.value);
     if (plan == null || at == null || !setting.value.on) return;
     final stage = plan.stageAt(at);
-    _switchTo(
+    _beds?.fill(
       stage == null ? null : plan.musicAt(stage.end - 1.ms),
       again: again,
     );
@@ -608,7 +562,7 @@ class LiveSoundPlayer implements LiveSound {
     }
     if (_parked != null) return;
     _cancelTurns();
-    _switchTo(plan.musicAt(joins ? stage.start + ago : stage.start));
+    _beds?.fill(plan.musicAt(joins ? stage.start + ago : stage.start));
     _turnMusic(plan, stage, ago);
   }
 
@@ -618,7 +572,7 @@ class LiveSoundPlayer implements LiveSound {
     for (final turn in plan.turnsIn(stage)) {
       if (turn - stage.start < ago) continue;
       _turns.add(
-        Timer(turn - stage.start - ago, () => _switchTo(plan.musicAt(turn))),
+        Timer(turn - stage.start - ago, () => _beds?.fill(plan.musicAt(turn))),
       );
     }
   }
@@ -699,34 +653,6 @@ class LiveSoundPlayer implements LiveSound {
       turn.cancel();
     }
     _turns.clear();
-  }
-
-  void _switchTo(PlacedClip? piece, {Duration? over, bool again = false}) {
-    _studioMusic = piece;
-    _syncMusic(over: over, again: again);
-  }
-
-  void _syncMusic({Duration? over, bool again = false}) {
-    final held = _beds?.holdsMusic ?? false;
-    final next = _plays(LiveSoundPart.music) && !held ? _studioMusic : null;
-    final now = _music;
-    if (next?.clip.id == now?.piece.clip.id &&
-        !(again && next != null && now!.voice.ended)) {
-      now?.voice.resume();
-      return;
-    }
-    now?.voice.stop(fade: over ?? now.piece.clip.handover);
-    _music = next == null
-        ? null
-        : (
-            piece: next,
-            voice: _output!.start(
-              next,
-              part: LiveSoundPart.music,
-              delay: Duration.zero,
-              loop: next.clip.loop,
-            ),
-          );
   }
 
   /// Stops every sound and lets go of the output.
