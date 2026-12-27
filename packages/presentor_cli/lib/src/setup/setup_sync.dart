@@ -41,8 +41,7 @@ and replaced on every upgrade; put your own notes outside it.
   `powerpoint` to rebuild a .pptx, `presentor` for slides and Studio, the `style`
   skill to change a look or check the house style, and the `upgrade` skill
   to update Presentor. They are in this folder for each agent (such as
-  `.claude/skills/` and `.agents/skills/`). In Cursor, open a rule's
-  reference files in the folder beside it with the same name as the rule.
+  `.claude/skills/` and `.agents/skills/`).
 - **Files Presentor manages** (the launcher's runner files and the skills)
   are listed in `.presentor/managed.json`. Change them only when needed:
   `presentor upgrade` replaces untouched ones and leaves a changed one
@@ -239,13 +238,12 @@ List<ManagedChange> syncRunnerFiles(String root) {
 const setupUsage = """
 presentor setup sync [--agent <name>]...
 
-Writes Presentor's skills into this talks folder for each coding agent it
-finds (or those named), the Presentor part of AGENTS.md between the
-presentor markers, a line pointing to AGENTS.md in CLAUDE.md or
-GEMINI.md, and the git setup of studio files: the studio.db lines of
-.gitattributes and .gitignore, and the local git config of the merge
-driver, the clean filter and the diff (each clone needs it once). Your own text outside the markers stays as it is; a skill file
-you changed is kept, with the new one next to it as <file>.presentor-new.
+Installs the skills, updates the Presentor block in AGENTS.md and points
+CLAUDE.md or GEMINI.md to it. Run once after git init or in each clone
+to set up Git LFS and the merge, clean and diff tools for Studio.
+
+Your text outside the block stays in place. If you changed a skill,
+the new version goes beside it as <file>.presentor-new.
 
 Options
   --agent <name>   claude, codex, gemini, cursor or all; may repeat or be a

@@ -34,8 +34,8 @@ class AgentTarget {
   /// [skill], when it is not `<skill>/<file>`.
   final String Function(String skill, String file)? skillPath;
 
-  /// [text] of [file] of a skill as this agent reads it, when it differs.
-  final String Function(String file, String text)? convert;
+  /// [text] at [path] (`<skill>/<file>`) as this agent reads it.
+  final String Function(String path, String text)? convert;
 
   /// The agent's own instructions file, which should point to `AGENTS.md`,
   /// or `null` when the agent reads `AGENTS.md` itself.
@@ -45,7 +45,7 @@ class AgentTarget {
   /// repository's `.claude/skills`), by their path below the root.
   Map<String, String> filesFor(Map<String, String> skills) => {
     for (final MapEntry(key: path, value: text) in skills.entries)
-      _place(path): convert?.call(p.posix.basename(path), text) ?? text,
+      _place(path): convert?.call(path, text) ?? text,
   };
 
   /// Whether [path] (below the root, with `/`) is one of this agent's
@@ -134,18 +134,31 @@ String _cursorPath(String skill, String file) =>
 
 /// A skill's `SKILL.md` as a Cursor rule: the frontmatter keeps the
 /// description, which Cursor uses to decide when to apply it.
-String _cursorRule(String file, String text) {
-  if (file != "SKILL.md") return text;
+String _cursorRule(String path, String text) {
+  if (p.posix.basename(path) != "SKILL.md") return text;
   final match = RegExp(r"^---\n(.*?)\n---\n", dotAll: true).firstMatch(text);
   if (match == null) return text;
   final description = RegExp(
     r"^description:\s*(.*)$",
     multiLine: true,
   ).firstMatch(match.group(1)!)?.group(1);
+  final body = text.substring(match.end).replaceAllMapped(
+    RegExp(r"\]\(([^)]+)\)"),
+    (link) {
+      final target = Uri.tryParse(link[1]!);
+      if (target == null ||
+          target.hasScheme ||
+          target.hasAbsolutePath ||
+          target.path.isEmpty) {
+        return link[0]!;
+      }
+      return "](${p.posix.dirname(path)}/$target)";
+    },
+  );
   return "---\n"
       "description: ${description ?? ""}\n"
       "globs:\n"
       "alwaysApply: false\n"
       "---\n"
-      "${text.substring(match.end)}";
+      "$body";
 }

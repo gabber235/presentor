@@ -7,6 +7,7 @@ import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/doctor/folder_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/setup/agents.dart";
 import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
@@ -33,6 +34,38 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   group("syncSetup", () {
+    test("every agent can follow the installed skill links", () {
+      syncSetup(root.path, agents: ["all"]);
+      final links = RegExp(r"\]\(([^)]+)\)");
+      for (final agent in agents.values) {
+        final folder = Directory(p.join(root.path, agent.skillsFolder));
+        final missing = <String>[];
+        var count = 0;
+        for (final file in folder.listSync(recursive: true).whereType<File>()) {
+          if (![".md", ".mdc"].contains(p.extension(file.path))) continue;
+          for (final match in links.allMatches(file.readAsStringSync())) {
+            final link = Uri.parse(match[1]!);
+            if (link.hasScheme || link.path.isEmpty) continue;
+            count++;
+            final target = file.uri.resolveUri(link).removeFragment();
+            if (!File.fromUri(target).existsSync()) {
+              missing.add("${file.path} links to $link");
+            }
+          }
+        }
+        expect(
+          count,
+          isPositive,
+          reason: "${agent.name} should get the skill references",
+        );
+        expect(
+          missing,
+          isEmpty,
+          reason: "${agent.name} should find each linked file",
+        );
+      }
+    });
+
     test("writes skills, the AGENTS.md block and pointers", () {
       final report = syncSetup(root.path, agents: ["claude", "codex"]);
       expect(report.agents, {
