@@ -9,6 +9,7 @@ extension on WidgetTester {
     Size size = const Size(1280, 720),
     int slide = 0,
     bool reduced = false,
+    List<Slide>? slides,
   }) async {
     view
       ..physicalSize = size
@@ -18,7 +19,7 @@ extension on WidgetTester {
       MaterialApp(
         theme: trafficJamDeck.effectiveTheme,
         home: Presentation(
-          slides: trafficJamDeck.slides,
+          slides: slides ?? trafficJamDeck.slides,
           initialSlide: slide,
           positionMemory: PositionMemory.none,
           reducesMotion: reduced,
@@ -44,6 +45,27 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("Brake again follows the model after slides move", (
+    tester,
+  ) async {
+    final reordered = trafficJamDeck.slides.toList()..removeAt(0);
+    final show = await tester.open(slide: 6, slides: reordered);
+    await tester.tap(find.byKey(const ValueKey("Rewind to two seconds")));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey("Brake again")));
+    await tester.settle();
+    expect(
+      show.currentSlide?.id,
+      "model",
+      reason: "The car picker belongs to the model wherever the talk puts it",
+    );
+    expect(
+      show.position.value.stage,
+      1,
+      reason: "The audience should be ready to choose a car",
+    );
+  });
+
   testWidgets("the deck lays out the road within reach on a phone", (
     tester,
   ) async {

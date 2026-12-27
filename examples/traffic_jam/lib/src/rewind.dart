@@ -128,14 +128,18 @@ class _PanelState extends State<_Panel> {
   }
 
   void replace() {
+    final show = widget.show;
+    if (show == null) return;
+    final model = show.slides.indexWhere((slide) => slide.id == "model");
+    if (model < 0) return;
     playback?.cancel();
-    widget.show?.scripts.play(
+    show.scripts.play(
       act((tx) {
         tx.resetRun();
         return nothing;
       }),
     );
-    widget.show?.jumpTo(const PresentationPosition(3, 1));
+    show.jumpTo(PresentationPosition(model, 1));
   }
 
   @override
