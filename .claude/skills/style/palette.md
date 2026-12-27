@@ -18,4 +18,22 @@ Use two to five `shapes`. Put a deep colour first for white type. `paper` is the
 
 Use the supplied brand values or sample the original vector. Resolve contrast warnings from `presentor generate`. Aim for at least 4.5 to 1 for text. Use `context.slide.textOn(fill)` for text on a coloured surface.
 
-For fonts, start with `buildTheme(Brightness.light, colors: talkColors)` and its dark counterpart. Give both to `Deck` as `theme` and `darkTheme` after your changes. Explicit themes take precedence over generated colours.
+## Supply missing letters
+
+For a `font` finding, choose a licensed font that covers the letters. Put the file and licence in the talk's `fonts/`. In its `pubspec.yaml` register the family under `flutter` and run `flutter pub get`.
+
+```yaml
+flutter:
+  fonts:
+    - family: LakeJP
+      fonts:
+        - asset: fonts/NotoSansJP.ttf
+```
+
+On the affected text use `context.slide.body.copyWith(fontFamilyFallback: const ["packages/relay/LakeJP"])`. Replace `relay` with the talk package and `LakeJP` with the registered family.
+
+In the talk's `test/flutter_test_config.dart` use `await loadAppFonts(package: "relay");` so tests see the same font names as the launcher. Run the tests and check the pictures again.
+
+## Change the theme
+
+For a custom `ThemeData`, run `flutter pub add material_ui` in the talk and import `package:material_ui/material_ui.dart`. Start with `buildTheme(Brightness.light, colors: talkColors)` and its dark counterpart. Give both to `Deck` as `theme` and `darkTheme` after your changes. Explicit themes take precedence over generated colours.

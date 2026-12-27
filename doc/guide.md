@@ -119,6 +119,20 @@ A `Deck` in 1.0 uses `designSize: const Size(1920, 1080)` by default. The live v
 * For a drawing the audience can press, use [SlideButton](live_input.md#make-a-drawing-pressable).
 * Describe pictures with `alt:` on `ImageSlide`, `PhotoSlide`, `BulletPointSlide` and `QuoteSlide`. On a Flutter `Image` use `semanticLabel:`. Reduced motion follows the system unless `Deck.reducesMotion` overrides it. Moves show their end at each cue. Endless loops stand still. Clocks, including animated `Signal<Duration>` values, keep time. So do waits and sound. For your own drawings check `Presentation.maybePresentorOf(context)?.reducesMotion ?? MediaQuery.disableAnimationsOf(context)`.
 
+### Pictures and fonts
+
+Put pictures in `talks/relay/assets/`. List the folder in the talk's `pubspec.yaml` and run `flutter pub get`.
+
+```yaml
+flutter:
+  assets:
+    - assets/
+```
+
+Use `AssetImage("assets/lake.png", package: "relay")` from `package:flutter/widgets.dart`. Substitute your filename and talk package. The launcher needs the package name even when the talk's own tests pass.
+
+Check for missing letters with `presentor deck check relay`. A [`font` finding](checks.md#missing-letters) names the text that needs a fallback.
+
 ### Choose a layout
 
 Every template needs `id:`. You can [add notes and a planned time](charts.md#add-notes-and-a-time-to-a-template) to any template. Give it plain data and let the text fit its room. Under a heading the type grows up to the heading size. On a narrow page the chart puts names above the bars. Use `Reveal.perClick` for separate stops where the template offers `reveal`.
@@ -132,6 +146,7 @@ Every template needs `id:`. You can [add notes and a planned time](charts.md#add
 | An ordered history | `MilestonesSlide` with pairs of dates and events |
 | Values or trends | [`ChartSlide.bars` and `ChartSlide.lines`](charts.md) |
 | Code, a whole diagram or a photo that fills the page | `CodeSlide`, `ImageSlide`, `PhotoSlide` |
+| A table | `ContentSlide` with a Flutter `Table` inside a `SlideCard` |
 | Your own widget | `ContentSlide` with a `body` |
 
 An empty `CardGrid` takes no space. With `CodeSlide` the first line arrives with the card. Poster slides and photos keep moving while you speak.

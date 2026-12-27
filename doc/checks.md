@@ -1,6 +1,6 @@
 # Check a talk
 
-From the talks folder run `presentor deck check relay --theme both`. Read the lint, the words on each slide and the notes against the plan. Open the pictures in `build/deck/relay/check`. The CLI counts from one. Dart indices count from zero.
+From the talks folder run `presentor deck check relay --theme both`. Check the problem count even when the command succeeds. Read the lint, the words on each slide and the notes against the plan. Open the pictures in `build/deck/relay/check`. The CLI counts from one. Dart indices count from zero.
 
 | Question | Command |
 | --- | --- |
@@ -16,9 +16,41 @@ On a deck with `secrets: true`, `deck probe` masks the text in signals in both t
 
 When comparing `deck shoot --knob` values, each row shows the same moment across values. A shorter run can have a **no picture** cell. Without `--every` or `--at`, each value reaches its own rest for that stage.
 
+## Missing letters
+
+The `font` rule flags letters missing from a text's bundled fonts, even during motion. A missing letter can appear as an empty box in pictures, films and handouts.
+
+Choose a font that covers those letters. Keep its licence with it in the talk's `fonts/` directory. Register the family in the talk's `pubspec.yaml`.
+
+```yaml
+flutter:
+  fonts:
+    - family: LakeJP
+      fonts:
+        - asset: fonts/NotoSansJP.ttf
+```
+
+Run `flutter pub get`. Set the fallback on the affected text. Replace `relay` with your talk's package name and `LakeJP` with your font family.
+
+```dart
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+
+Widget greeting(BuildContext context) => Text(
+  "ようこそ",
+  style: context.slide.body.copyWith(
+    fontFamilyFallback: const ["packages/relay/LakeJP"],
+  ),
+);
+```
+
+In the talk's `test/flutter_test_config.dart` use `await loadAppFonts(package: "relay");` with your package name so tests see the same font names as the launcher. Run `flutter test` in the talk.
+
+Run `presentor deck check relay --theme both` again and look at the pictures. Lint skips emoji, signs, icons, hidden answers and text that relies on system fonts. For custom painting use [`paintWords`](charts.md#paint-your-own-labels).
+
 ## Handouts
 
-`presentor deck handout relay` writes a PDF and slide images. Inside a stage use `ref.skipInHandout()` to leave out just that page. The export prepares the pages in a temporary folder. A cancelled render leaves the previous handout in place. A completed export replaces the PDF and removes obsolete page files such as `slide_03_2.png`. Keep other pictures with that naming pattern elsewhere. Unrelated files stay in place.
+`presentor deck handout relay` writes a PDF and slide images. Inside a stage use `ref.skipInHandout()` to leave out just that page. The export prepares the pages in a temporary folder. A cancelled render leaves the previous handout in place. A completed export replaces the PDF and removes obsolete page files such as `slide_03_2.png`. Keep other pictures with that naming pattern elsewhere. Unrelated files stay in place. If the launcher says **Could not open the folder**, the handout is saved. Open the displayed path yourself.
 
 ## Keep a packet inside a rail
 
