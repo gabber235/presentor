@@ -11,5 +11,6 @@ export "src/frame/frame.dart";
 export "src/lint.dart";
 export "src/linux_goldens.dart";
 export "src/moment.dart";
+export "src/picture_name.dart";
 export "src/probe.dart" hide jsonValueOf;
 export "src/take.dart";

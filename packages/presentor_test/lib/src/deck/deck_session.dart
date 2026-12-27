@@ -7,6 +7,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_test/src/film_frames.dart";
 import "package:presentor_test/src/moment.dart";
+import "package:presentor_test/src/picture_name.dart";
 import "package:presentor_test/src/shared_work.dart";
 import "package:presentor_test/src/take.dart";
 
@@ -260,18 +261,8 @@ class DeckSession {
 
   /// The name of the picture of [slide] in [theme], without its extension.
   String stillName(int slide, Brightness theme) =>
-      "${fileName(slide)}_${theme.name}";
-
-  /// The name of the files of [slide], without their extension.
-  String fileName(int slide) =>
-      "${"${slide + 1}".padLeft(2, "0")}_${_snake(deck.slides[slide].id)}";
+      "${deck.pictureName(slide)}_${theme.name}";
 }
-
-String _snake(String id) => id
-    .replaceAll(RegExp("^_"), "")
-    .replaceAllMapped(RegExp("(?<=[a-z0-9])([A-Z])"), (match) => "_${match[0]}")
-    .toLowerCase()
-    .replaceAll(RegExp("[^a-z0-9_]"), "_");
 
 /// What a run found.
 class ToolReport {

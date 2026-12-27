@@ -1,6 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/picture_name.dart";
 import "package:presentor_test/src/take.dart";
 
 /// Golden screenshot tests for the slides of a [Deck].
@@ -9,11 +10,11 @@ extension DeckGoldens on Deck {
   /// slide at its last stage, or at every stage when [stages] is set, with a
   /// PNG in [directory], relative to the test file.
   ///
-  /// Every image is named after the slide index, the slide's id
+  /// Every image is named after the number of the slide, the slide's id
   /// ([Slide.id], its class name unless it has an id of its own) and the
-  /// stage, such as `03_problem_gap_slide_2.png` ([goldenName]). Slides are drawn light;
-  /// with [dark] each slide is also drawn dark at its last stage, named like
-  /// `03_problem_gap_slide_dark.png`. Slides are shown with
+  /// stage, such as `04_problem_gap_slide_2.png` ([PictureName.pictureName]).
+  /// Slides are drawn light; with [dark] each slide is also drawn dark at its
+  /// last stage, named like `04_problem_gap_slide_dark.png`. Slides are shown with
   /// [buildSlide] at [canvasSize], drawn at [scale] to keep the files small,
   /// with their images loaded, live content ([LiveOnly]) replaced by its
   /// placeholder, the clock fixed at [now], or at [Take.now], and [random]
@@ -37,11 +38,11 @@ extension DeckGoldens on Deck {
     final fixedNow = now ?? Take.now;
     for (final (index, slide) in slides.indexed) {
       final id = slide.id;
-      final name = goldenName(index, slide);
+      final name = pictureName(index);
       final reason = skip[id];
       final skipped = reason == null ? "" : ": $reason";
       testWidgets(
-        "$title slide $index ($id)$skipped",
+        "$title slide ${index + 1} ($id)$skipped",
         skip: reason != null,
         (tester) => tester.compareGoldens(
           this,
@@ -54,7 +55,7 @@ extension DeckGoldens on Deck {
       );
       if (!dark) continue;
       testWidgets(
-        "$title slide $index ($id) dark$skipped",
+        "$title slide ${index + 1} ($id) dark$skipped",
         skip: reason != null,
         (tester) => tester.compareGoldens(
           this,
@@ -69,21 +70,6 @@ extension DeckGoldens on Deck {
     }
   }
 }
-
-/// The name of the golden images of [slide] at [index] in its deck: the
-/// index and the slide's id in snake case, such as `03_problem_gap_slide`
-/// for a `ProblemGapSlide` or `03_goals` for a slide with the id `goals`.
-/// Characters a file name should not hold become `_`.
-String goldenName(int index, Slide slide) =>
-    "${index.toString().padLeft(2, "0")}_${_snakeCase(slide.id)}";
-
-String _snakeCase(String id) => id
-    .replaceAllMapped(
-      RegExp("(?<=[a-z0-9])([A-Z])|(?<=[A-Z])([A-Z])(?=[a-z])"),
-      (match) => "_${match[0]}",
-    )
-    .toLowerCase()
-    .replaceAll(RegExp("[^a-z0-9_]"), "_");
 
 extension on WidgetTester {
   /// Compares slide [index] of [deck] with `$path.png`, or with
