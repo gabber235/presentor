@@ -40,7 +40,8 @@ and replaced on every upgrade; put your own notes outside it.
   `powerpoint` to rebuild a .pptx, `presentor` for slides and Studio, the `style`
   skill to change a look or check the house style, and the `upgrade` skill
   to update Presentor. They are in this folder for each agent (such as
-  `.claude/skills/` and `.agents/skills/`).
+  `.claude/skills/` and `.agents/skills/`). In Cursor, open a rule's
+  reference files in the folder beside it with the same name as the rule.
 - **Files Presentor manages** (the launcher's runner files and the skills)
   are listed in `.presentor/managed.json`. Change them only when needed:
   `presentor upgrade` replaces untouched ones and leaves a changed one

@@ -96,7 +96,7 @@ For an impact sound, add a `SoundKind` on a beat. `presentor sounds` manages the
 
 ## Slide design system
 
-For a fixed scene use `designSize: const Size(1920, 1080)` as above. The live view scales it to fit. Omit it for a responsive layout. A preview still defaults to 1920 by 1080, so test other window sizes.
+A `Deck` in 1.0 uses `designSize: const Size(1920, 1080)` by default. The live view scales it to fit. For a responsive layout set `designSize: null` and test different window sizes. A preview still uses 1920 by 1080. A standalone `Presentation` fills its window unless you give it a size.
 
 * **Style** in the launcher compares light and dark. Set `presentor.style.colors` to `sky`, `ocean`, `ember` or `graphite` and `background` to `paper` or `sky`. A talk can override a folder setting. Run `presentor generate`.
 * To follow those choices in the first slide, import `package:relay/style.g.dart` and add `colors: talkColors` and `background: talkBackground` to `Deck`. The example above uses the built in theme so it also works outside a talks folder.

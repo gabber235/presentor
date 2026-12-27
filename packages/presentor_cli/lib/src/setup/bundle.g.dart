@@ -136,7 +136,7 @@ For custom colours and fonts see [palette.md](palette.md). For layout and drawin
 * Start motion on the click. Let the audience read in peace.
 * Show the idea. Keep labels and units. Put the explanation in spoken notes.
 * Use the theme's type and colours. Check contrast on cards and paper. Use real logo files. Avoid pill labels.
-* For fixed coordinates set `designSize: const Size(1920, 1080)` on the deck. Without it, design for the live window. A preview alone cannot tell you how that will fit.
+* For fixed coordinates keep the 1.0 deck default, `designSize: const Size(1920, 1080)`. With `designSize: null` test the live window at several sizes. A preview alone cannot tell you how that will fit.
 
 Use `presentor` for the visual checks.
 ''',
@@ -281,6 +281,7 @@ class LaunchSlide extends Slide {
 
 | In 0.1.3 | Write in 1.0 |
 | --- | --- |
+| `Deck` without `designSize` | Add `designSize: null` to keep sizing to the live window. The new default scales a 1920 by 1080 scene to fit. A direct `Presentation` keeps its old default. |
 | Slide named by its class | Add `@override String get id => "LaunchSlide"` ending with a semicolon. Keep the old class name as the id when possible. |
 | Several instances of one slide | Give each a unique `@override final String id` set by its constructor. For a repeat use `slide.withId("again")`. |
 | Templates with no id | Give every constructor `id:`, including both `ContentSlide` instances in an old starter. Use different ids such as `"steps"` and `"count"`. |
@@ -333,18 +334,22 @@ If a new template clashes with your own type, rename the local one or hide the i
 | `SignalMultiTweenChoreographer(signal: s, choreographers: moves)` | `TweenSequenceScript(signal: s, tweens: moves)`. Read `tweens`. Keep `to`, `next` and `extend`. |
 | `SignalTweenChoreographerExtension` | `TweenChain`. The matrix extensions `Matrix4SignalTweenChoreographerExtension` and `Matrix4SignalMultiTweenChoreographerExtension` become `Matrix4TweenChain`. |
 | `AllChoreographerExtension`, `SequenceChoreographerExtension`, `StaggeredChoreographerExtension` | `ScriptGroup`. For `DelayedChoreographerExtension` and `LoopChoreographerExtension` call the script methods directly. |
-| `DelayedAnimationRefExtension`, `WaitExtension`, `WaitForInputExtension`, `LoopPerformerExtension` | Use the delay, wait, stage and loop forms above. |
+| `DelayedAnimationRefExtension`, `DelayedPerformerExtension`, `StaggeredPerformerExtension`, `WaitExtension`, `WaitForInputExtension`, `LoopPerformerExtension` | Use the delay, wait, stage and loop forms above. |
 | `LeaveOthersPerformerExtension` | `LeaveOthersScriptExtension`. Call `yield ref.leaveOthers([card])`. |
 | `Choreographer`, `Performer`, `PerformerFactory` | Hold a `Script`. Write a generator with `steps(() sync* { ... })`. For a custom `generate(ref)` extend `ContextScript` and implement `Script resolve(AnimationRef ref)`. |
 | `ArrivingChoreographer`, `EntranceChoreographer`, `InTurnChoreographer` | `ArrivingScript`, `EntranceScript`, `InTurnScript`. Call `resolve` through playback. |
 | `DrawEdgesChoreographer`, `GraphEdgesVisibilityChoreographer`, `GraphCombinedVisibilityChoreographer` | `DrawEdgesScript`, `GraphEdgesVisibilityScript`, `GraphCombinedVisibilityScript` |
 | `LeaveOthersChoreographer`, `SpotlightChoreographer` | `LeaveOthersScript`, `SpotlightScript` |
+| `duration` on `RoomChange`, `SpotlightChoreographer`, `LeaveOthersChoreographer` and both graph visibility types | Read `travel` on the room change, `time` on the spotlight and `each` on the others. Keep the `duration:` constructor argument. |
 | `CountdownFrame(signal, duration)` | `CountdownScript(signal, duration)` with `length`, or `yield* ref.countdown(duration)` |
 | `FramePerformer`, `SignalFrame`, `EmptyPerformer` | `nextFrame`, `signal.set(value)`, `nothing` |
 | `TweenPerformer`, `DerivedTweenPerformer`, `LazyPerformer` | Signal moves, `TweenScript.derived`, `contextual((ref) => script)` |
 | `AllPerformer`, `MultiPerformer`, `SequencePerformer`, `SequenceChoreographerPerformer`, `SimultaneousPerformer`, `StaggeredPerformer` | Use a list of scripts with `sequence()`, `all()` or `stagger(time)` as above. |
 | `DelayedPerformer`, `LoopPerformer`, `WaitPerformer`, `WaitForInputPerformer`, `WaitingPerformer` | Use `delayed`, `loop`, `wait` or a stage block. |
-| `TimedPerformer`, the matching `...PerformerFactory` types, `PerformerExtension.performers`, `ToIterators.toIterators`, `BranchMove`, `SequencePerformerExtension` | Remove iterator plumbing. Let `ScriptPlayer` drive the scripts. Use `ScriptHandle` for cancellation. |
+| `TimedPerformer`, `PerformerExtension.performers`, `ToIterators.toIterators`, `BranchMove`, `SequencePerformerExtension` | Remove iterator plumbing. Let `ScriptPlayer` drive the scripts. Use `ScriptHandle` for cancellation. |
+| `DelayedPerformerFactory`, `DerivedTweenPerformerFactory`, `LazyPerformerFactory`, `LoopPerformerFactory` and `TweenPerformerFactory` | Keep the script itself. Use `ref.cancel(script)` or `animator.cancel(script)` on the fork you started. |
+| `SequenceChoreographerPerformerFactory`, `SequencePerformerFactory`, `SimultaneousPerformerFactory`, `StaggeredPerformerFactory` | Keep the sequence, parallel group or stagger as a `Script`. |
+| `WaitForInputPerformerFactory`, `WaitPerformerFactory` | End a stage or use `wait(time)`. |
 | `Actor.behaviour`, `BoxActor` or `LayerActor` callbacks, `SlidePage.script`, `Reveal.play` and countdown generators | Return `Iterable<Script>`, nullable where previously nullable. |
 | `Room` enter and leave, `RoomChange` arriving and leaving, `Turn.beside`, `Actor.arrival` and `onPageTurn` | Replace the element type `Choreographer` with `Script`. Keep the method names. |
 
@@ -368,7 +373,7 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `Animator.onFrame(time)` | `time.onFrame`. Convert back with `time.inFrames`. The rate is `framesPerSecond`. |
 | `Animator`, `AnimatorResult`, `Running`, `Waiting`, `Finished` | Import `package:presentor/engine.dart` only for engine tools. This library can change between releases. |
 | `AnimatorTime`, `animator.animatorTime` | Use `animator.elapsed`, `stageTime` or `presentor.visitTime` for the relevant clock. Use `waitUntil` for milestones. |
-| `Animator(hold: time)`, `Playthrough(hold: time)`, `playthrough.hold` | Use `pacing: StagePacing.afterRest(time)` and read `pacing.past`. |
+| `Animator(hold: time)`, `animator.hold`, `Playthrough(hold: time)`, `playthrough.hold` | Use `pacing: StagePacing.afterRest(time)` and read `pacing.past`. |
 | `Autoplay.durationOf` | Use `autoplay.pacing.pressAt(rest: frames, hold: hold, planned: plan).frames`. |
 | `AnimationRef(...)` | Add `scope: ""` outside slides. Within a slide use the supplied ref. |
 | `ScriptStep(duration: time, notes: notes)` | `ScriptStep(restFrames: time.inFrames, notes: notes)`. The last step owns `exit`. |
@@ -383,7 +388,7 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `testGoldens(skip: {MySlide: "why"})` | `testGoldens(skip: {"MySlide": "why"})` using the slide id. |
 | Zero based golden names | `deck.pictureName(index)` starts at `01_`. Rename in descending order, adding one, and match the new id spelling. Compare every changed image. |
 | `runDeckTool(decks)` | `runDeckTool(decks, request: path)` where `path` points to a JSON deck request. |
-| `ref.plant`, `ref.payOff`, `deck.threads`, `ScriptStep.plants` and `payoffs`, `ScriptThread`, `ScriptPlace`, `ThreadProblem` | Remove the annotations and their reports. Keep callbacks in story notes. |
+| `ref.plant`, `ref.payOff`, `DeckScript.threads` (`deck.threads`), `ScriptStep.plants` and `payoffs`, `ScriptThread`, `ScriptPlace`, `ThreadProblem` | Remove the annotations and their reports. Keep callbacks in story notes. |
 | `ListX.indices`, `IntExtension.indices`, `IterableX.randomElement()` and `randomOrNull()` | Iterate `items.indexed` or use an index loop. For a nonempty list use `items[random.nextInt(items.length)]`. Check emptiness first. |
 | `SizeExtensions.mainAxisSize` and `crossAxisSize` | Choose `size.width` or `size.height` according to the axis. |
 | `StringX.titleCase()`, `InnerShadow`, `RenderInnerShadow`, `paintInnerShadow` | Supply the exact title text. Use a local decoration or painter if that shadow matters. |
@@ -399,7 +404,28 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | An old Studio Git setup | Run `presentor setup sync` once per clone. Close the launcher on Windows before Git replaces a database. |
 | A command that prunes immediately | Inspect `presentor sounds prune` or `presentor studio sound prune <talk>` and add `--yes` only when removal is intended. |
 
-For a folder that followed development builds, remove `Deck.scriptEffects`. The launcher discovers slide effects. List effects reached only by live input under `presentor: sounds:` or return them from `PresentationExtension.liveEffects`. Use `presentor.listen` and filter `event.isReview` for live events. Store whole shows through **Performances**. Keep `.presentor/performances_key` in the talks folder. Export a film for sharing.
+## Only for folders pinned to development builds
+
+Skip this table when coming straight from the published 0.1.3.
+
+| Before 1.0 | Write in 1.0 |
+| --- | --- |
+| `height.tween(1, 400.ms)`, `TweenScript(height, 1, 400.ms, begin: 0)`, `TweenScript.constant` | `height(1.0, 400.ms, from: 0.0)`. Keep `TweenScript.derived` for computed endpoints. |
+| `parallel([a, b])`, `sequence([a, b])`, `stagger(items, stagger: 80.ms)` | `[a, b].all()`, `[a, b].sequence()`, `items.stagger(80.ms)` |
+| `ref.loopScript("x", build)`, `ref.loop("x", () => move)`, `move.repeat("x", times: 3)` | `ref.loop("x", build)`, `ref.loop("x", (ref) => [move])`, `move.loop(times: 3)` |
+| `ScriptSlide` with `ScriptStage` | Extend `Slide` and yield `ref.stage` blocks as above. |
+| `ref.named(move, "rise")`, `Beat.followBody` | `ref.beat("rise", 800.ms, (time) => height(1.0, time))`. Set `marks:` on the beat. |
+| `SequenceScript`, `ScopedScript`, `StepsScript`, `CueScript` | Store the value as a `Script`. |
+| `Animator.framesPerSecond`, `Animator.timeOf(n)`, `Animator.frameOf(time)`, `Animator.frameAfter(time)` | `framesPerSecond`, `n.frames`, `time.inFrames`, `time.frameAfter` |
+| `addCueListener`, `removeCueListener`, `addScriptListener`, `onWithdraw`, `hurries` and `includeReview:` | `final stop = presentor.listen((event) { ... })`. Check `event.isReview`. Handle `PresentationCue`, `PresentationWithdrawal`, `PresentationHurry` or `PresentationScriptEvent`. Call `stop()` to unsubscribe. |
+| `Deck.scriptEffects` | Remove it. The launcher discovers slide effects. List effects reached only by live input under `presentor: sounds:` or return them from `PresentationExtension.liveEffects`. |
+| `TALK_DIRS`, `presentor_studio.json`, `studioDefines`, `studioDefinesFile` | `PRESENTOR_TALKS`, `presentor_launcher.json`, `launcherDefines`, `launcherDefinesFile` |
+| `studioGitConfig`, `StudioFolder.soundPrune(id)`, `runSounds` | Call `studioGitConfig()`. Supply `remove` to `soundPrune` and `timeline` to `runSounds`. |
+| `StudioStore.migrate`, `StudioStore.migrations`, `StudioSchema.migrations` | Remove the calls. Keep an original copy. Schema 4 is the first public format. Older files report `StudioFileProblem.older`. An empty file throws `StudioFileException`. |
+| `StudioFileProblem.unreadable` or `SqliteException` for a busy database | Handle `StudioFileProblem.locked` and retry later. Use `db.waitForWriters(wait)` on the connection. |
+| `NamedSounds.of(report)` | `NamedSounds.of(talks, report: report)` includes `Talk.listedSounds`. |
+| `snapshotTakeSources(workspace, destination)` | Supply `shared: SharedFiles(folder)` as well. Use `userDataFolder` for recordings. |
+| `PublicTake`, `TakeDisclosure`, `TakeExporter` and `recordedSounds` | Store whole shows through **Performances**. Keep `.presentor/performances_key` in the talks folder. Export a film for sharing. |
 
 ## Rehearsals and final checks
 

@@ -17,6 +17,6 @@ For custom colours and fonts see [palette.md](palette.md). For layout and drawin
 * Start motion on the click. Let the audience read in peace.
 * Show the idea. Keep labels and units. Put the explanation in spoken notes.
 * Use the theme's type and colours. Check contrast on cards and paper. Use real logo files. Avoid pill labels.
-* For fixed coordinates set `designSize: const Size(1920, 1080)` on the deck. Without it, design for the live window. A preview alone cannot tell you how that will fit.
+* For fixed coordinates keep the 1.0 deck default, `designSize: const Size(1920, 1080)`. With `designSize: null` test the live window at several sizes. A preview alone cannot tell you how that will fit.
 
 Use `presentor` for the visual checks.

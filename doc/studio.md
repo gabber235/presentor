@@ -89,6 +89,7 @@ On Linux use `secret-tool` from `libsecret-tools` to store a key, or launch with
 Studio writes `studio.db` in the talk folder. Keep the database, library, credits and audio together. Run `presentor setup sync` once per trusted clone for Git merges and LFS. On Windows close the launcher before Git replaces an open database.
 
 * Use `presentor studio check relay` to locate missing files, unused settings and merge conflicts. Run the printed resolution command after checking which value to keep.
+* Another program may be saving the file. Studio waits up to five seconds and retries a locked file automatically. Let the other save finish.
 * For a damaged file Studio offers **Restore the copy** with a date, or **Start a new file** if no copy exists. The damaged original stays under `build/studio_backup/`.
 * `presentor sounds prune` and `presentor studio sound prune relay` list candidates. Inspect the list before adding `--yes` to remove files. Preserve sounds referenced only by live controls through [explicit declarations](standalone.md).
 
