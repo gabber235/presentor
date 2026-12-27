@@ -94,6 +94,23 @@ void main() {
     source.writeAsStringSync("const title = 1;\n");
     store = FileTakeStore("${root.path}/launch", workspacePath: workspace.path);
     await record("archived");
+    await record("again");
+    final code = [
+      for (final id in ["archived", "again"])
+        File("${store.folder}/$id/source/lib/launch.dart"),
+    ];
+    expect(
+      code.first.resolveSymbolicLinksSync(),
+      code.last.resolveSymbolicLinksSync(),
+      reason: "two performances of one talk should keep its code once",
+    );
+    final entry = (await store.list()).first;
+    expect(
+      entry.bytes,
+      greaterThan(fileOf(entry.id, "take.jsonl").lengthSync()),
+      reason: "the size of a performance should count the code it keeps",
+    );
+    await store.delete("again");
     final recorded = await store.open("archived");
     expect(
       recorded.take.manifest.initial["sourceSnapshot"],

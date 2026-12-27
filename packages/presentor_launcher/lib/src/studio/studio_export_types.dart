@@ -540,16 +540,6 @@ abstract interface class StudioExportRunner {
   String get revealActionLabel;
 }
 
-/// Formats [bytes] into a compact size string such as `4.2 MB`.
-String formatExportBytes(int bytes) {
-  if (bytes < 1024) return "$bytes B";
-  final kb = bytes / 1024;
-  if (kb < 1024) return "${kb.toStringAsFixed(1)} KB";
-  final mb = kb / 1024;
-  if (mb < 1024) return "${mb.toStringAsFixed(1)} MB";
-  return "${(mb / 1024).toStringAsFixed(2)} GB";
-}
-
 /// Says about how long [left] is, such as `About 12 min left`.
 String formatExportLeft(Duration left) {
   if (left < 50.seconds) return "Less than a minute left";

@@ -60,7 +60,12 @@ void main() {
         ],
       }),
     );
-    await snapshotTakeSources(workspace, snapshot, talk: "lesson");
+    await snapshotTakeSources(
+      workspace,
+      snapshot,
+      talk: "lesson",
+      shared: SharedFiles(p.join(folder.path, ".files")),
+    );
     verifyTakeSources(snapshot);
     expect(
       Directory(p.join(snapshot, "private")).existsSync(),
@@ -129,7 +134,11 @@ void main() {
           ],
         }),
       );
-      await snapshotTakeSources(workspace, snapshot);
+      await snapshotTakeSources(
+        workspace,
+        snapshot,
+        shared: SharedFiles(p.join(folder.path, ".files")),
+      );
       verifyTakeSources(snapshot);
       expect(
         takeSourcesMatch(snapshot, workspace),

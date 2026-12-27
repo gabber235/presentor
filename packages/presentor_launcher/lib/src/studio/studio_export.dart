@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/file_size.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/studio_export_none.dart"
@@ -1353,7 +1354,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       if (result.frames case final frames?) "$frames frames",
       "${result.fps} fps",
       result.theme.label,
-      if (result.fileSizeBytes case final bytes?) formatExportBytes(bytes),
+      if (result.fileSizeBytes case final bytes?) bytes.asFileSize,
     ].join(" · ");
 
     return Column(

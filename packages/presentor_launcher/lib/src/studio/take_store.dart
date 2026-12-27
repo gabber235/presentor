@@ -11,6 +11,7 @@ class TakeEntry {
     this.started,
     this.length,
     this.visits = 0,
+    this.bytes = 0,
     this.isWhole = true,
   });
 
@@ -25,6 +26,10 @@ class TakeEntry {
 
   /// How many visits it has.
   final int visits;
+
+  /// How large it is with the code, assets and sounds it plays, which takes
+  /// share where they are the same.
+  final int bytes;
 
   /// Whether it was recorded to its end and reads back undamaged.
   final bool isWhole;

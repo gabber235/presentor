@@ -3,13 +3,17 @@ import "dart:io";
 
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
+import "package:presentor_studio/src/shared_files.dart";
 import "package:yaml/yaml.dart";
 
-/// Pins the local code, package resolution and assets used by a performance.
-/// External packages retain the versions of the copied lockfile.
+/// Pins the local code, package resolution and assets used by a performance
+/// in [destination]. Code and assets are kept once in [shared]; what the
+/// tools rewrite in place, such as the lockfile, is a copy. External packages
+/// retain the versions of the copied lockfile.
 Future<void> snapshotTakeSources(
   String workspace,
   String destination, {
+  required SharedFiles shared,
   String? talk,
 }) async {
   final root = p.canonicalize(workspace);
@@ -27,17 +31,20 @@ Future<void> snapshotTakeSources(
   final hashes = <String, String>{};
   final copied = <String>{};
 
-  Future<void> copy(File source) async {
+  Future<void> copy(File source, {bool own = false}) async {
     final path = p.normalize(source.absolute.path);
     if (!p.isWithin(root, path) || !copied.add(path)) return;
     final relative = p.relative(path, from: root);
     final bytes = await source.readAsBytes();
-    final to = File(p.join(destination, relative));
-    await to.parent.create(recursive: true);
-    await to.writeAsBytes(bytes, flush: true);
-    hashes[p.posix.joinAll(p.split(relative))] = sha256
-        .convert(bytes)
-        .toString();
+    final to = p.join(destination, relative);
+    final name = p.posix.joinAll(p.split(relative));
+    if (!own) {
+      hashes[name] = shared.place(bytes, to);
+      return;
+    }
+    await Directory(p.dirname(to)).create(recursive: true);
+    await File(to).writeAsBytes(bytes, flush: true);
+    hashes[name] = sha256.convert(bytes).toString();
   }
 
   Future<void> tree(String path) async {
@@ -101,7 +108,7 @@ Future<void> snapshotTakeSources(
   for (final packageRoot in roots) {
     final pubspec = File(p.join(packageRoot, "pubspec.yaml"));
     if (!pubspec.existsSync()) continue;
-    await copy(pubspec);
+    await copy(pubspec, own: true);
     await tree(p.join(packageRoot, "lib"));
     await tree(p.join(packageRoot, "bin"));
     final yaml = loadYaml(await pubspec.readAsString());
@@ -138,7 +145,7 @@ Future<void> snapshotTakeSources(
   }
   for (final name in ["pubspec.lock", ".flutter-version"]) {
     final file = File(p.join(root, name));
-    if (file.existsSync()) await copy(file);
+    if (file.existsSync()) await copy(file, own: true);
   }
   Future<void> saveConfig(String name, Object data) async {
     final file = File(p.join(destination, ".dart_tool", name));

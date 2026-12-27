@@ -1,53 +1,42 @@
 import "dart:async";
-import "dart:convert";
 import "dart:io";
 import "dart:isolate";
 
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
+import "package:presentor_launcher/src/studio/performances_key.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
 
 /// The takes of the talk [talkId] of the talks folder at [workspacePath], in
-/// the user's settings folder on this computer, or null where there is none.
+/// the user's data folder on this computer, or null where there is none.
 TakeStore? takeStoreOf({
   required String? workspacePath,
   required String? talkId,
   AudioFolders? audioFolders,
 }) {
-  final settings = userSettingsFolder;
-  if (settings == null || workspacePath == null || talkId == null) return null;
-  final workspace = p.canonicalize(workspacePath);
+  final data = userDataFolder;
+  if (data == null || workspacePath == null || talkId == null) return null;
+  final key = PerformancesKey(workspacePath);
+  final folder = Directory(p.join(data, "takes", key.value));
+  if (folder.existsSync()) key.keep();
   return FileTakeStore(
-    p.join(
-      settings,
-      "takes",
-      "${Uri.encodeComponent(p.basename(workspace))}-${_fingerprint(workspace)}",
-      Uri.encodeComponent(talkId),
-    ),
+    p.join(folder.path, Uri.encodeComponent(talkId)),
     sources: audioFolders,
     workspacePath: workspacePath,
+    key: key,
   );
-}
-
-/// A short name for [text] that stays the same, to tell folders with equal
-/// names apart.
-String _fingerprint(String text) {
-  var hash = 0x811c9dc5;
-  for (final byte in utf8.encode(text)) {
-    hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
-  }
-  return hash.toRadixString(16).padLeft(8, "0");
 }
 
 /// Keeps takes in [folder], each in a folder named after its id: the
 /// recording in `take.jsonl`, which only grows, and the edits in
-/// `edits.json`.
+/// `edits.json`. The code, assets and sounds that takes play are kept once for
+/// all of them ([SharedFiles]).
 class FileTakeStore implements TakeStore {
   /// Keeps takes in [folder], made once the first is recorded.
-  FileTakeStore(this.folder, {this.sources, this.workspacePath});
+  FileTakeStore(this.folder, {this.sources, this.workspacePath, this.key});
 
   /// Where the takes are.
   final String folder;
@@ -57,6 +46,12 @@ class FileTakeStore implements TakeStore {
 
   /// The workspace whose local definitions and assets a take retains.
   final String? workspacePath;
+
+  /// The name the talks folder finds its takes by, written into it once the
+  /// first take is recorded.
+  final PerformancesKey? key;
+
+  SharedFiles get _shared => SharedFiles(p.join(folder, ".files"));
 
   static const _log = "take.jsonl";
   static const _edits = "edits.json";
@@ -92,10 +87,12 @@ class FileTakeStore implements TakeStore {
     } on FileSystemException {
       return TakeEntry(id: id, isWhole: false);
     }
+    final bytes = await _sizeOf(file.parent);
     final take = reading.take;
-    if (take == null) return TakeEntry(id: id, isWhole: false);
+    if (take == null) return TakeEntry(id: id, bytes: bytes, isWhole: false);
     return TakeEntry(
       id: id,
+      bytes: bytes,
       started: take.manifest.started,
       length: take.length,
       visits: take.visits.length,
@@ -104,13 +101,27 @@ class FileTakeStore implements TakeStore {
     );
   }
 
+  static Future<int> _sizeOf(Directory take) async {
+    var bytes = 0;
+    await for (final entity in take.list(recursive: true, followLinks: false)) {
+      if (entity is Directory) continue;
+      final stat = await FileStat.stat(entity.path);
+      if (stat.type == FileSystemEntityType.file) bytes += stat.size;
+    }
+    return bytes;
+  }
+
   @override
-  TakeSink begin(TakeManifest manifest) => _FileSink(
-    File(_pathOf(manifest.id, _log)),
-    manifest,
-    sources,
-    workspacePath,
-  );
+  TakeSink begin(TakeManifest manifest) {
+    key?.keep();
+    return _FileSink(
+      File(_pathOf(manifest.id, _log)),
+      manifest,
+      sources,
+      workspacePath,
+      _shared,
+    );
+  }
 
   @override
   Future<StoredTake> open(String id) async {
@@ -260,6 +271,8 @@ class FileTakeStore implements TakeStore {
     final path = _pathOf(id);
     try {
       await Directory(path).delete(recursive: true);
+      final (shared, users) = (_shared, folder);
+      await Isolate.run(() => shared.sweep(users));
     } on FileSystemException catch (error) {
       throw TakeStoreException(
         "The performance was not removed: ${error.message}",
@@ -275,6 +288,7 @@ class _FileSink implements TakeMediaSink {
     TakeManifest manifest,
     this.sources,
     String? workspace,
+    this._shared,
   ) {
     _writing = _write(() async {
       if (_file.existsSync()) {
@@ -300,6 +314,7 @@ class _FileSink implements TakeMediaSink {
                 workspace,
                 p.join(_file.parent.path, "source"),
                 manifest.talk,
+                _shared,
               ),
             ),
           );
@@ -309,35 +324,41 @@ class _FileSink implements TakeMediaSink {
     String workspace,
     String destination,
     String talk,
+    SharedFiles shared,
   ) => Isolate.run(
-    () => snapshotTakeSources(workspace, destination, talk: talk),
+    () =>
+        snapshotTakeSources(workspace, destination, talk: talk, shared: shared),
   );
 
   static Future<void> _copySound(
     AudioFolders from,
     AudioFolders destination,
-    PlacedClip clip, {
+    PlacedClip clip,
+    SharedFiles shared, {
     required bool original,
     required bool rendered,
   }) => Isolate.run(() {
     if (original) {
-      final target = File(destination.sourceOf(clip));
-      target.parent.createSync(recursive: true);
-      File(from.sourceOf(clip)).copySync(target.path);
-      if (target.sha256Hex != clip.sound.hash) {
+      final hash = shared.place(
+        File(from.sourceOf(clip)).readAsBytesSync(),
+        destination.sourceOf(clip),
+      );
+      if (hash != clip.sound.hash) {
         throw TakeStoreException(
           "The recorded sound ${clip.sound.name} is missing or changed",
         );
       }
     }
     if (!rendered) return;
-    final target = File(destination.pathOf(clip));
-    target.parent.createSync(recursive: true);
-    File(from.readyPathOf(clip)).copySync(target.path);
+    shared.place(
+      File(from.readyPathOf(clip)).readAsBytesSync(),
+      destination.pathOf(clip),
+    );
   });
 
   final File _file;
   final AudioFolders? sources;
+  final SharedFiles _shared;
   final _pinned = <String>{};
   final _waiting = <TakeRecord>[];
   late Future<void> _writing;
@@ -373,6 +394,7 @@ class _FileSink implements TakeMediaSink {
           from,
           destination,
           clip,
+          _shared,
           original: original,
           rendered: rendered,
         ),

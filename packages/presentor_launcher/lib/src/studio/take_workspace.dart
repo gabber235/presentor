@@ -235,6 +235,14 @@ class _TakeList extends StatelessWidget {
             onPressed: onPerform,
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          child: Text(
+            "Each one keeps a copy of the code, pictures and sounds of this "
+            "talk on this computer, so it plays the same later.",
+            style: 12.0.chrome(color: ChromeColors.muted, height: 1.4),
+          ),
+        ),
         if (takes.opened == null)
           if (takes.message case final message?)
             Padding(
@@ -303,6 +311,7 @@ class _TakeRow extends StatelessWidget {
                     [
                       if (entry.length case final length?) length.browserLabel,
                       if (entry.length != null) "${entry.visits} visits",
+                      if (entry.bytes > 0) entry.bytes.asFileSize,
                       if (!entry.isWhole) "not whole",
                     ].join(", "),
                     style: 12.0.chrome(
