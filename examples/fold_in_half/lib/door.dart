@@ -31,8 +31,10 @@ extension _Printer on Canvas {
       translate(-164, 238);
       rotate(-.72);
       translate(168, 187);
+    } else {
+      translate(-63, 76);
     }
-    translate(-630 * (1 - reach), 235 * (1 - reach));
+    translate(-1010 * (1 - reach), 330 * (1 - reach));
     translate(-1014, -529);
     if (front) {
       drawPath(
@@ -124,13 +126,15 @@ extension _Printer on Canvas {
 }
 
 extension _Door on _Table {
-  Offset get palm => tall ? at(.512, .378) : at(.528, .49);
+  Offset get palm => tall ? at(.5, .378) : at(.528, .49);
   Offset get restart =>
       at(.5, .91).translate(tall ? 0 : w * .36, tall ? 0 : -h * .41);
   Rect get offered => palm.sheet(printWidth);
-  double get comparisonWidth => tall ? printWidth * .92 : printWidth * .824;
-  Offset get gap =>
-      Offset(tall ? 0 : comparisonWidth * .101, comparisonWidth * .185);
+  double get comparisonWidth => tall ? printWidth * .92 : printWidth * .80;
+  Offset get gap => Offset(
+    tall ? 0 : comparisonWidth * .101,
+    comparisonWidth * (tall ? .185 : .224),
+  );
   Rect get taken => (centre + gap).sheet(comparisonWidth);
   Rect get behind => (centre - gap).sheet(comparisonWidth);
   void door(

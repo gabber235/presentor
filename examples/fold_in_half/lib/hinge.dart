@@ -41,11 +41,13 @@ extension _Hinge on Canvas {
     final drop = turn.projection;
     final height = turn.rise * moving.height;
     final offset = height * .19;
-    save();
-    clipRect(fixed);
-    front();
-    light(r);
-    restore();
+    if (turn < 1) {
+      save();
+      clipRect(fixed);
+      front();
+      light(r);
+      restore();
+    }
     if (height > .001) {
       final tip = Offset(height * .46, moving.height * drop + height * .34);
       drawPath(

@@ -23,7 +23,7 @@ extension _Fit on _Table {
 
   void impressions(Canvas c, double press, double match, double angle) {
     final turn = press.between(.12, .58);
-    final ink = press.between(.5, 1);
+    final ink = press.between(.58, 1);
     if (turn == 0) {
       fold(
         c,
@@ -55,7 +55,7 @@ extension _Fit on _Table {
     final master = large.shift(
       (tall ? Offset(0, -h * .64) : Offset(-w * .68, 0)) * (1 - turn),
     );
-    c.printFace(master, _yellow);
+    if (match < 1) c.printFace(master, _yellow);
     final pivot = Offset.lerp(
       old.topCenter.translate(0, old.height / 4),
       small.center,

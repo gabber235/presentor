@@ -22,10 +22,10 @@ extension _Original on _Table {
   Rect get original => printCentre.sheet(printWidth);
 
   Rect folding(double angle) {
-    final wide = min(h * .693, w * .51);
+    final wide = min(h * .68, w * .51);
     final start = tall
         ? at(.5, .628).sheet(min(w * .90, h * .455))
-        : at(.724, .512).sheet(wide);
+        : at(.724, .5).sheet(wide);
     final width = tall ? w * .923 : min(w * .598, h * 1.075);
     final end = (tall ? at(.5, .54) : at(.67, .497))
         .translate(0, width * sqrt2 / 4)
@@ -35,6 +35,24 @@ extension _Original on _Table {
       end,
       Curves.easeInOut.transform(angle.between(.28, 1)),
     )!;
+  }
+
+  double angleAt(double y) {
+    if (y <= folding(1).top) return 1;
+    if (y >= folding(0).bottom) return 0;
+    var low = 0.0;
+    var high = 1.0;
+    while (high - low > .00001) {
+      final angle = (low + high) / 2;
+      final sheet = folding(angle);
+      final edge = sheet.center.dy + sheet.height / 2 * angle.projection;
+      if (edge > y) {
+        low = angle;
+      } else {
+        high = angle;
+      }
+    }
+    return (low + high) / 2;
   }
 
   void fold(Canvas c, double angle, {double label = 1, bool creased = false}) {
@@ -110,10 +128,7 @@ void _fold(_Table t) {
       }
       bend(angle > .5 ? 0 : 1, 850);
     },
-    drag: (p) => bend(
-      acos(((p.dy - r.center.dy) / (r.height / 2)).clamp(-1, 1)) / pi,
-      0,
-    ),
+    drag: (p) => bend(t.angleAt(p.dy), 0),
     adjust: (d) => bend((angle + d * .125).clamp(0, 1), 320),
   );
 }

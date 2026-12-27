@@ -53,7 +53,7 @@ extension _Press on Canvas {
           fontSize: 200,
           fontWeight: FontWeight.bold,
           fontStyle: italic ? FontStyle.italic : FontStyle.normal,
-          letterSpacing: -11,
+          letterSpacing: word.startsWith("A") ? -3 : -11,
           color: color,
         ),
       ),
@@ -121,6 +121,9 @@ extension _Press on Canvas {
         leaf,
       );
       restore();
+    }
+    flower(Offset(0, y * impression), _mix(.8, short ? .8 : 1, impression));
+    if (impression > 0) {
       type(
         "Bloom",
         Offset(0, -bottom + (short ? 110 : 145)),
@@ -128,7 +131,6 @@ extension _Press on Canvas {
         color: _ink.withValues(alpha: impression),
       );
     }
-    flower(Offset(0, y * impression), _mix(.8, short ? .8 : 1, impression));
     restore();
   }
 

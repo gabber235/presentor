@@ -96,7 +96,7 @@ extension _PaperLight on Canvas {
     block(r.translate(2, 5), const Color(0xffb3a78a));
   }
 
-  void light(Rect r, {double strength = 1}) {
+  void light(Rect r) {
     drawRect(
       r,
       Paint()
@@ -104,9 +104,9 @@ extension _PaperLight on Canvas {
           r.topLeft,
           r.bottomRight,
           [
-            _white.withValues(alpha: .085 * strength),
+            _white.withValues(alpha: .085),
             const Color(0x00ffffff),
-            _ink.withValues(alpha: .074 * strength),
+            _ink.withValues(alpha: .074),
           ],
           const [0, .42, 1],
         ),

@@ -211,11 +211,11 @@ extension _Measure on _Table {
 
   Rect sizeAt(int i) {
     if (i == 1) return parent(sqrt2);
-    final pivot = tall ? at(.5, .635) : at(.315, .51);
+    final pivot = tall ? at(.5, .635) : at(.315, .5);
     if (i.isEven) {
       return pivot.sheet(tall ? w * .961 : min(w * .585, h * 1.17), 1 / sqrt2);
     }
-    return pivot.sheet(tall ? min(w * .92, h * .448) : min(w * .53, h * .696));
+    return pivot.sheet(tall ? min(w * .92, h * .448) : min(w * .53, h * .68));
   }
 
   void cuts(Canvas c, double number) {

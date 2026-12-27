@@ -35,6 +35,44 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("Bringing the free edge to the zoomed top finishes the fold", (
+    tester,
+  ) async {
+    await tester.start();
+    await tester.go(2);
+    await tester.timedDragFrom(
+      const Offset(195, 754),
+      const Offset(0, -431),
+      480.ms,
+    );
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel("Unfold A1"),
+      findsOneWidget,
+      reason: "The fold lands when the finger reaches the visible top edge",
+    );
+  });
+
+  testWidgets("The length demonstration separates and reunites the edges", (
+    tester,
+  ) async {
+    await tester.start();
+    tester.show.jumpTo(const PresentationPosition(5), time: 2030.ms);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp("Ratio 1.630")),
+      findsOneWidget,
+      reason: "The mismatch must be visible even without a drag",
+    );
+    await tester.go(5);
+    expect(
+      find.bySemanticsLabel(RegExp("Ratio 1.414")),
+      findsOneWidget,
+      reason: "The two edges should meet again before the next fold",
+    );
+  });
+
   testWidgets("A sheet can be raised from its colour and put back", (
     tester,
   ) async {

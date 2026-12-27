@@ -70,7 +70,7 @@ extension _Poster on _Table {
         );
       }
     });
-    if (order == 0) return;
+    if (order == 0 || withdraw >= 1) return;
     final ticket = Offset(
       _mix(w + 230, min(w - 165, r.right + 93), order),
       r.bottom - r.height * .19,
