@@ -560,10 +560,7 @@ class Animator {
     return ScriptExit(
       start: start,
       duration: _timeAt(press + (exit.restFrames ?? 0)) - _timeAt(press),
-      notes: [
-        for (final note in exit.notes)
-          ScriptNote(note.text, at: start + note.at, secret: note.secret),
-      ],
+      notes: [for (final note in exit.notes) note.movedTo(start + note.at)],
       beats: [
         for (final beat in exit.beats)
           ScriptBeat(

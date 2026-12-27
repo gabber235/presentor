@@ -100,10 +100,7 @@ ScriptStep _forecast(
       : ScriptExit(
           start: exit.start + later,
           duration: exit.duration,
-          notes: [
-            for (final note in exit.notes)
-              ScriptNote(note.text, at: note.at + later),
-          ],
+          notes: [for (final note in exit.notes) note.movedTo(note.at + later)],
           beats: [
             for (final beat in exit.beats)
               _retimed(beat, before, after, by: later),

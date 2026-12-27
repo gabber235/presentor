@@ -314,6 +314,39 @@ void main() {
       }),
     };
 
+    test("a forecast keeps a secret of the exit secret", () {
+      final slides = [
+        _Chapter((ref) sync* {
+          yield ref.stage("ask", (ref) => [wait(100.ms)]);
+          ref.say("It is Paris.", secret: true);
+          yield wait(100.ms);
+        }, id: "quiz"),
+      ];
+      final before = Playthrough(slides)..playAhead(() => true);
+      final sliced = before.withOverrides(
+        Overrides({StudioSetting.hold.on("quiz/ask"): 3.seconds}),
+      );
+      final expected = sliced.expectedSteps(0).last;
+      expect(
+        sliced.isPlayed,
+        isFalse,
+        reason: "these steps are a forecast and not a play",
+      );
+      expect(
+        [
+          ...expected.notes,
+          ...expected.exit!.notes,
+        ].map((it) => it.covered.text),
+        everyElement("A secret note"),
+        reason: "moving a note in time should not give its answer away",
+      );
+      expect(
+        expected.exit!.notes.single.at,
+        greaterThan(before.steps(0).last.exit!.notes.single.at),
+        reason: "the note moves with the longer hold",
+      );
+    });
+
     for (final MapEntry(key: name, value: overrides) in changes.entries) {
       test("$name plays as a play of its own does, in slices too", () {
         final before = Playthrough(slides)..playAhead(() => true);
