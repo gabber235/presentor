@@ -40,3 +40,7 @@ class Relay extends Slide {
 Use unique slide ids and stable names for stages, beats and loops. Avoid `/`, `#` and `@`. Each stage ends at a click. `yield` waits. `yield fork(script)` lets the rest continue. Give any wait for a person a timeout and a useful outcome when nobody answers.
 
 Keep state in signals so seeking can rebuild it. For motion across slides see `doc/actors.md`. For a live decision use `act` from `doc/scripts.md`. For a vote with retries see `doc/live_input.md`.
+
+## Compare two values
+
+Use `ChartSlide.bars(id: "walks", title: "Walking time", values: {"Before": 12, "After": 8}, unit: " min", highlight: "After")` in the generated slide list. Preserve the leading space in the unit. Use a shared zero and name the baseline. For a second click or custom labels follow `doc/charts.md` in the installed package. Check both the data and the rendered labels.
