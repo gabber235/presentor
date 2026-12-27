@@ -63,30 +63,21 @@ class Tile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _TilePainter(shape, color, background, turns),
-    );
+    return CustomPaint(size: Size.square(size), painter: _TilePainter(this));
   }
-}
 
-class _TilePainter extends CustomPainter {
-  _TilePainter(this.shape, this.color, this.background, this.turns);
-
-  final TileShape shape;
-  final Color color;
-  final Color? background;
-  final int turns;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    final square = Offset.zero & size;
+  /// Paints this tile on [canvas] with its top left corner at [origin], for
+  /// painters that draw many tiles at once.
+  void paint(Canvas canvas, Offset origin) {
+    final s = size;
+    final square = Offset.zero & Size.square(s);
+    canvas
+      ..save()
+      ..translate(origin.dx, origin.dy);
     if (background case final background?) {
       canvas.drawRect(square, Paint()..color = background);
     }
     canvas
-      ..save()
       ..translate(s / 2, s / 2)
       ..rotate(turns * math.pi / 2)
       ..translate(-s / 2, -s / 2);
@@ -153,13 +144,23 @@ class _TilePainter extends CustomPainter {
     }
     canvas.restore();
   }
+}
+
+class _TilePainter extends CustomPainter {
+  _TilePainter(this.tile);
+
+  final Tile tile;
+
+  @override
+  void paint(Canvas canvas, Size size) => tile.paint(canvas, Offset.zero);
 
   @override
   bool shouldRepaint(_TilePainter old) =>
-      old.shape != shape ||
-      old.color != color ||
-      old.background != background ||
-      old.turns != turns;
+      old.tile.shape != tile.shape ||
+      old.tile.color != tile.color ||
+      old.tile.background != tile.background ||
+      old.tile.turns != tile.turns ||
+      old.tile.size != tile.size;
 }
 
 /// Picks tiles at random from [colors], always with a shape that stands out
