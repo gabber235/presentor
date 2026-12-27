@@ -1,7 +1,7 @@
 import "dart:async";
 import "dart:io";
 
-import "package:flutter/foundation.dart" show defaultTargetPlatform;
+import "package:flutter/foundation.dart" show defaultTargetPlatform, kIsWeb;
 import "package:flutter/services.dart" show OptionalMethodChannel;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
