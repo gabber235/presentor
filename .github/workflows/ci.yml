@@ -190,6 +190,12 @@ jobs:
         run: |
           ${{ matrix.platform == 'linux' && 'xvfb-run -s "-screen 0 1280x720x24"' || '' }} \
             dart run tool/start_app.dart "build/apps/presentor_tour/${{ matrix.platform }}/${{ matrix.app }}" build/started
+      - name: Build the video launcher and check startup before installing media support
+        if: matrix.platform == 'windows'
+        timeout-minutes: 12
+        run: |
+          choco install ffmpeg --no-progress -y
+          bash .github/scripts/check_video.sh
       - name: Enable Windows video and audio
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -198,11 +204,12 @@ jobs:
             Install-WindowsFeature Server-Media-Foundation
           }
           Start-Service Audiosrv
-          choco install ffmpeg --no-progress -y
       - name: Play two clips in the Windows launcher
         if: matrix.platform == 'windows'
         timeout-minutes: 12
-        run: bash .github/scripts/check_video.sh
+        run: |
+          export VIDEO_CHECK="$(cygpath -m "$PWD/build/started/video")"
+          dart run tool/start_app.dart apps/launcher/build/windows/x64/runner/Release/launcher.exe build/started/video
       - name: Keep the picture and the log
         if: always()
         uses: actions/upload-artifact@v4

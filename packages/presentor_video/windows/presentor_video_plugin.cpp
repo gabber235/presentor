@@ -24,6 +24,40 @@ using Microsoft::WRL::ComPtr;
 using Value = flutter::EncodableValue;
 using List = flutter::EncodableList;
 
+class MediaFoundation {
+ public:
+  ~MediaFoundation() {
+    if (started_) shutdown_();
+    if (library_) FreeLibrary(library_);
+  }
+
+  HRESULT Start() {
+    if (started_) return S_OK;
+    if (!library_) {
+      library_ = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+      if (!library_) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+      startup_ = reinterpret_cast<decltype(startup_)>(GetProcAddress(library_, "MFStartup"));
+      shutdown_ = reinterpret_cast<decltype(shutdown_)>(GetProcAddress(library_, "MFShutdown"));
+      create_ = reinterpret_cast<decltype(create_)>(GetProcAddress(library_, "MFCreateAttributes"));
+    }
+    if (!startup_ || !shutdown_ || !create_) return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
+    HRESULT hr = startup_(MF_VERSION, MFSTARTUP_FULL);
+    started_ = SUCCEEDED(hr);
+    return hr;
+  }
+
+  HRESULT CreateAttributes(IMFAttributes** attributes) {
+    return create_(attributes, 2);
+  }
+
+ private:
+  HMODULE library_ = nullptr;
+  decltype(&MFStartup) startup_ = nullptr;
+  decltype(&MFShutdown) shutdown_ = nullptr;
+  decltype(&MFCreateAttributes) create_ = nullptr;
+  bool started_ = false;
+};
+
 class Events final : public Microsoft::WRL::RuntimeClass<
                          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
                          IMFMediaEngineNotify> {
@@ -81,10 +115,10 @@ class Player {
 
   int64_t id = -1;
 
-  HRESULT Open(const std::string& uri) {
+  HRESULT Open(MediaFoundation& media, const std::string& uri) {
     if (!events_ || !textures_) return E_FAIL;
     ComPtr<IMFAttributes> attributes;
-    HRESULT hr = MFCreateAttributes(&attributes, 2);
+    HRESULT hr = media.CreateAttributes(&attributes);
     if (FAILED(hr)) return hr;
     hr = attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, events_.Get());
     if (FAILED(hr)) return hr;
@@ -195,6 +229,12 @@ class VideoPlugin final : public flutter::Plugin {
       }
       Value reply;
       HRESULT hr = Handle(call.method_name(), args->at(0), args->at(1), &reply);
+      if (hr == HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND) ||
+          hr == HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND) || hr == REGDB_E_CLASSNOTREG) {
+        result->Error("cannot_play", "Media Foundation is unavailable. Install the "
+                                     "Windows Media Feature Pack to play video.");
+        return;
+      }
       if (FAILED(hr)) {
         result->Error("cannot_play", "Media Foundation " + call.method_name() +
                                       " failed with " + std::to_string(hr));
@@ -207,7 +247,6 @@ class VideoPlugin final : public flutter::Plugin {
   ~VideoPlugin() override {
     channel_.SetMethodCallHandler(nullptr);
     players_.clear();
-    if (started_) MFShutdown();
   }
 
  private:
@@ -223,13 +262,10 @@ class VideoPlugin final : public flutter::Plugin {
         }
       }
       if (!has_window) return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
-      if (!started_) {
-        HRESULT hr = MFStartup(MF_VERSION);
-        if (FAILED(hr)) return hr;
-        started_ = true;
-      }
+      HRESULT hr = media_.Start();
+      if (FAILED(hr)) return hr;
       auto player = std::make_unique<Player>(registrar_->texture_registrar());
-      HRESULT hr = player->Open(std::get<std::string>(value));
+      hr = player->Open(media_, std::get<std::string>(value));
       if (FAILED(hr)) return hr;
       *reply = Value(player->id);
       players_.emplace(player->id, std::move(player));
@@ -247,8 +283,8 @@ class VideoPlugin final : public flutter::Plugin {
 
   flutter::PluginRegistrarWindows* registrar_;
   flutter::MethodChannel<Value> channel_;
+  MediaFoundation media_;
   std::unordered_map<int64_t, std::unique_ptr<Player>> players_;
-  bool started_ = false;
 };
 
 }

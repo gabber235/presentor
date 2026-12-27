@@ -21,4 +21,18 @@ void main() => runLauncher({"playback": playback});
 DART
   flutter build windows --release --no-pub -t lib/check_video.dart --dart-define=TALK=playback
 )
-dart run tool/start_app.dart apps/launcher/build/windows/x64/runner/Release/launcher.exe build/started/video
+app=apps/launcher/build/windows/x64/runner/Release
+python - "$app/presentor_video_plugin.dll" <<'PYTHON'
+import pathlib, sys
+plugin = pathlib.Path(sys.argv[1]).read_bytes().lower()
+if b"mfplat.dll\0" in plugin:
+    sys.exit("The Windows loader requires Media Foundation before the first slide.")
+PYTHON
+
+if [[ ! -f "$WINDIR/System32/mfplat.dll" ]]; then
+  ffmpeg -loglevel error -y -i build/started/video/clip.mp4 -frames:v 1 build/started/video/poster.png
+  unset VIDEO_CHECK
+  VIDEO_POSTER="$(cygpath -m "$PWD/build/started/video")" dart run tool/start_app.dart "$app/launcher.exe" build/started/poster
+  grep -F 'Passed poster' build/started/poster/app.log
+  grep -F 'Media Feature Pack' build/started/poster/app.log
+fi
