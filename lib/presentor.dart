@@ -79,6 +79,7 @@ export "src/presentation/theme_mode.dart";
 export "src/presentation/typing_guard.dart";
 export "src/presentation/windows.dart";
 export "src/script/tween.dart";
+export "src/templates/balanced_lines.dart";
 export "src/templates/before_after_slide.dart";
 export "src/templates/big_number_slide.dart";
 export "src/templates/big_text_slide.dart";
