@@ -44,6 +44,156 @@ extension on WidgetTester {
 }
 
 void main() {
+  for (final (size, reduced) in [
+    (const Size(1280, 720), false),
+    (const Size(1024, 768), false),
+    (const Size(390, 844), true),
+  ]) {
+    testWidgets("every click there and back at $size", (tester) async {
+      final show = await tester.open(size: size, reduced: reduced);
+      const stops = [1, 2, 3, 3, 3, 2, 3, 1, 2, 2];
+      final path = [
+        for (final (slide, count) in stops.indexed)
+          for (var stage = 0; stage < count; stage++)
+            PresentationPosition(slide, stage),
+      ];
+      for (final position in path.skip(1)) {
+        await tester.stepWith(LogicalKeyboardKey.pageDown);
+        expect(
+          show.position.value,
+          position,
+          reason: "Next must reach $position without input",
+        );
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: "the stage must fit at $size",
+        );
+      }
+      expect(
+        find.text("A wave."),
+        findsOneWidget,
+        reason: "the post should reveal the answer even without a tap",
+      );
+      for (final position in path.reversed.skip(1)) {
+        await tester.stepWith(LogicalKeyboardKey.pageUp);
+        expect(
+          show.position.value,
+          position,
+          reason: "Back must return to $position",
+        );
+      }
+      expect(
+        find.textContaining("Where’s"),
+        findsOneWidget,
+        reason: "review should restore the opening question",
+      );
+    });
+  }
+  testWidgets("the controller, post and circular arrow respond", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 8);
+    await tester.tap(
+      find.byKey(const ValueKey("Engage automatic speed control")),
+    );
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(8, 1),
+      reason: "the white vehicle should engage its controller",
+    );
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    await tester.tap(find.byKey(const ValueKey("What went past you?")));
+    await tester.settle();
+    expect(
+      find.text("A wave."),
+      findsOneWidget,
+      reason: "the fixed post should reveal the answer",
+    );
+    await tester.tap(find.byKey(const ValueKey("Start over")));
+    await tester.settle();
+    expect(
+      show.position.value,
+      PresentationPosition.start,
+      reason: "the arrow should take us back to the queue",
+    );
+  });
+
+  testWidgets("parking a running plot preserves its playhead on Back", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 7);
+    final plot = tester.getRect(find.byKey(const ValueKey("Seek"))).deflate(24);
+    await tester.tapAt(plot.center);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey("Resume this history")));
+    await tester.pump();
+    await tester.pump(2.seconds);
+    expect(
+      find.text("17 s"),
+      findsOneWidget,
+      reason: "play resumes from the chosen time",
+    );
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    expect(
+      show.currentSlideIndex,
+      8,
+      reason: "the controller is a separate experiment",
+    );
+    await tester.stepWith(LogicalKeyboardKey.pageUp);
+    expect(
+      find.text("17 s"),
+      findsOneWidget,
+      reason: "leaving the plot should park it",
+    );
+  });
+
+  testWidgets("seek, erase the tap, then try another car", (tester) async {
+    final show = await tester.open(slide: 7, size: const Size(390, 844));
+    final plot = tester.getRect(find.byKey(const ValueKey("Seek"))).deflate(24);
+    await tester.dragFrom(
+      plot.bottomRight.translate(0, 8),
+      Offset(-.4 * plot.width, 0),
+    );
+    await tester.pump();
+    expect(
+      find.text("18 s"),
+      findsOneWidget,
+      reason: "the plot and the handle should seek together",
+    );
+    await tester.tap(find.byKey(const ValueKey("Rewind to two seconds")));
+    await tester.pump();
+    expect(
+      find.text("2 s"),
+      findsOneWidget,
+      reason: "rewind goes to the last frame before braking",
+    );
+    await tester.tap(find.text("Let it run"), warnIfMissed: false);
+    await tester.settle();
+    expect(
+      find.text("30 s"),
+      findsOneWidget,
+      reason: "the even run should finish without more input",
+    );
+    expect(
+      show.currentSlideIndex,
+      7,
+      reason: "playing the model should never advance the deck",
+    );
+  });
+  testWidgets("a replacement starts at the car picker", (tester) async {
+    final show = await tester.open(slide: 7);
+    await tester.tap(find.byKey(const ValueKey("Rewind to two seconds")));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey("Brake again")));
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 1),
+      reason: "the new run should start without the previous selection",
+    );
+  });
   testWidgets("select either direction and pull out both traces", (
     tester,
   ) async {

@@ -8,11 +8,14 @@ import "package:presentor/takes.dart";
 import "package:traffic_jam/src/traffic.dart";
 
 part "src/art.dart";
+part "src/control.dart";
 part "src/experiment.dart";
+part "src/front.dart";
 part "src/handoff.dart";
 part "src/history.dart";
 part "src/model.dart";
 part "src/queue.dart";
+part "src/rewind.dart";
 part "src/wave.dart";
 
 final _stage = Signal.constant(0, debugLabel: "story step");
@@ -27,6 +30,8 @@ final trafficJamDeck = Deck(
   credit: false,
   builder: (_, child) => TakeSignals(
     saved: [
+      SavedSignal("control.replay", _controlReplay),
+      SavedSignal("history.even", _steady),
       SavedSignal("history.time", _time),
       SavedSignal("wave.follow", _follow),
       SavedSignal("wave.clock", _waveClock),
@@ -129,6 +134,42 @@ final trafficJamDeck = Deck(
         7800.ms,
       ),
     ]),
+    _Scene("rewind", "Take back the tap", _rewind, [
+      _Step(
+        "seek",
+        "Go back to just before your tap. Now let them go round without it. Our identical little drivers can keep this up forever. Real people vary a little, even when they're trying very hard.",
+        30,
+        580.ms,
+      ),
+    ]),
+    _Scene("control", "A second experiment", _control, [
+      _Step(
+        "one",
+        "Another team tried something lovely. They had more than twenty vehicles going round a track.",
+        8,
+        1400.ms,
+      ),
+      _Step(
+        "steady",
+        "They let a controller adjust the speed of just one of them. In their tests that was enough to damp the wave.",
+        11,
+        9600.ms,
+      ),
+    ], cycle: 14.seconds),
+    _Scene("front", "The front again", _front, [
+      _Step(
+        "post",
+        "So what did you pass on the way out of that jam?",
+        9,
+        8300.ms,
+      ),
+      _Step(
+        "wave",
+        "A wave. By the time you looked back, someone else was in it.",
+        6,
+        850.ms,
+      ),
+    ]),
   ],
 );
 
@@ -157,6 +198,8 @@ class _Scene extends Slide {
   final String label;
   @override
   bool get hasFooter => false;
+  @override
+  bool get movesWhileWaiting => cycle != null;
   final void Function(_Page) draw;
   final List<_Step> steps;
   final Duration? cycle;
