@@ -6,6 +6,17 @@ import "package:presentor/quiz.dart";
 import "package:presentor/src/platform/files.dart";
 import "package:presentor/src/platform/settings_folder.dart";
 
+/// What a show does with the scores its [ScoreMemory] kept of the last one.
+enum ScoreStart {
+  /// Starts without points, so a rehearsal does not count in the show. Until
+  /// the first point is given, the presenter can bring the last scores back,
+  /// such as after a crash.
+  fresh,
+
+  /// Goes on with the last scores, for a quiz that runs over several shows.
+  lastScores,
+}
+
 /// Remembers the awards of a deck, so its scores survive a crash or a
 /// restart of the app in the middle of a show.
 abstract class ScoreMemory {

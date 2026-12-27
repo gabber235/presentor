@@ -3,13 +3,25 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 import "package:presentor/src/quiz/quiz_outcomes.dart";
+import "package:presentor/src/quiz/quiz_scripts.dart" show resumeScores;
 import "package:presentor/src/script/script.dart" show CueScript;
 import "package:presentor/takes.dart";
 
 /// Optional scoring, presentation controls and celebration behavior.
+///
+/// On a slide with a question, the digit of a player marks them, and once
+/// more takes the mark back. A digit without a player starts a slide number,
+/// as it does on other slides. N, or Go to slide in the presenter view, makes
+/// the next digit a slide number whoever it belongs to.
 class Quiz extends PresentationExtension with QuizOutcomes {
   /// Adds a quiz to a deck through its extensions.
-  const Quiz({required this.players, this.memory, this.celebration});
+  const Quiz({
+    required this.players,
+    this.memory,
+    this.start = ScoreStart.fresh,
+    this.celebration,
+    this.showsStandings = true,
+  });
 
   /// Who can answer, in digit key order.
   @override
@@ -18,8 +30,14 @@ class Quiz extends PresentationExtension with QuizOutcomes {
   /// Where scores survive a relaunch, or the deck's default when null.
   final ScoreMemory? memory;
 
+  /// What a show does with the scores of the last one.
+  final ScoreStart start;
+
   /// The audience celebration for an accepted answer.
   final CelebrationBuilder? celebration;
+
+  /// Whether the presenter view has a panel with the [QuizStandings].
+  final bool showsStandings;
 
   /// The quiz configured on [deck], when it has one.
   static Quiz? of(Deck deck) => deck.extensions.whereType<Quiz>().firstOrNull;
@@ -142,7 +160,9 @@ class _QuizSessionState extends State<_QuizSession> {
     players: widget.quiz.players,
     slides: widget.presentor.slides,
     memory: widget.quiz.memory ?? ScoreMemory.userFile(widget.title ?? "quiz"),
+    start: widget.quiz.start,
   );
+  String? numberingOn;
   VoidCallback? detach;
   TakeSources? inheritedSources;
 
@@ -184,7 +204,18 @@ class _QuizSessionState extends State<_QuizSession> {
     widget.presentor.scripts.play(toggleAnswer(slide.id, player));
   }
 
+  bool numbers(Presentor presentor) =>
+      numberingOn != null && numberingOn == presentor.currentSlide?.id;
+
+  void toggleNumbering(Presentor presentor) {
+    numberingOn = numbers(presentor) ? null : presentor.currentSlide?.id;
+  }
+
   bool key(KeyEvent event) {
+    if (numbers(widget.presentor)) {
+      numberingOn = null;
+      return event.logicalKey == LogicalKeyboardKey.escape;
+    }
     final digit = event.digit;
     if (digit == null) return false;
     final slide = widget.presentor.currentSlide;
@@ -192,7 +223,8 @@ class _QuizSessionState extends State<_QuizSession> {
       return false;
     }
     final player = keeper.value.playerOfDigit(digit);
-    if (player != null) toggle(player);
+    if (player == null) return false;
+    toggle(player);
     return true;
   }
 
@@ -225,8 +257,36 @@ class _QuizSessionState extends State<_QuizSession> {
                 isAvailable: (_) => scores.players.isNotEmpty,
                 onInvoke: (presentor) => presentor.scripts.play(clearScores()),
               ),
+              PresenterAction(
+                id: "quiz.goToSlide",
+                label: "Go to slide",
+                icon: Icons.pin_outlined,
+                shortcuts: const [
+                  SingleActivator(
+                    LogicalKeyboardKey.keyN,
+                    includeRepeats: false,
+                  ),
+                ],
+                isActive: numbers,
+                onInvoke: toggleNumbering,
+              ),
+              if (keeper.last case final last?)
+                PresenterAction(
+                  id: "quiz.resume",
+                  label: "Resume last scores",
+                  icon: Icons.restore,
+                  onInvoke: (presentor) =>
+                      presentor.scripts.play(resumeScores(last)),
+                ),
             ],
-            panels: interface.panels,
+            panels: [
+              ...interface.panels,
+              if (widget.quiz.showsStandings)
+                PresenterPanel(
+                  title: "Standings",
+                  builder: (_) => const QuizStandings(),
+                ),
+            ],
             layout: interface.layout,
             parameters: interface.parameters,
             outcomeFields: interface.outcomeFields,

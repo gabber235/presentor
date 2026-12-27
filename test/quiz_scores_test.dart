@@ -49,6 +49,7 @@ extension on WidgetTester {
     List<Slide> slides = _deck,
     List<Player> players = _players,
     ScoreMemory scoreMemory = ScoreMemory.none,
+    ScoreStart scoreStart = ScoreStart.fresh,
     CelebrationBuilder? celebration,
     int start = 0,
   }) async {
@@ -60,6 +61,7 @@ extension on WidgetTester {
             Quiz(
               players: players,
               memory: scoreMemory,
+              start: scoreStart,
               celebration: celebration,
             ),
           ],
@@ -79,12 +81,53 @@ extension on WidgetTester {
     await pump(16.ms);
   }
 
+  /// Shows the presenter view of a deck with [quiz], with the presentation's
+  /// own handling of keys and buttons around it, as the presenter's window
+  /// has.
+  Future<Presentor> openPresenterView(Quiz quiz, {int start = 0}) async {
+    view
+      ..physicalSize = const Size(1440, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(view.reset);
+    final presentor = Presentor(signals: Signals(), slides: _deck)
+      ..jumpTo(PresentationPosition(start));
+    addTearDown(presentor.dispose);
+    await pumpWidget(
+      MaterialApp(
+        home: PresentationData(
+          presentor: presentor,
+          signals: presentor.signals,
+          child: Builder(
+            builder: (context) => quiz.build(
+              context,
+              presentor: presentor,
+              title: null,
+              child: Scaffold(
+                body: Interaction(
+                  presentor: presentor,
+                  child: PresenterView(
+                    presentor: presentor,
+                    canvasSize: const Size(1920, 1080),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await pump();
+    return presentor;
+  }
+
   /// Lets every celebration and page turn play out.
   Future<void> settle() => pump(2.seconds);
 
   Scores get scores =>
       widget<ScoresScope>(find.byType(ScoresScope).first).scores;
 }
+
+Finder _action(String id) => find.byKey(ValueKey(("action", id)));
 
 final _slideNumber = find.byKey(const ValueKey("slide_number"));
 
@@ -207,32 +250,6 @@ void main() {
       reason:
           "each total should add the points of the questions answered "
           "right",
-    );
-  });
-
-  testWidgets("digits on a question slide never type a slide number, and "
-      "0 and digits past the players do nothing", (tester) async {
-    final presentor = await tester.present(start: 1);
-
-    for (final key in [LogicalKeyboardKey.digit0, LogicalKeyboardKey.digit3]) {
-      await tester.pressKey(key);
-      expect(
-        _slideNumber,
-        findsNothing,
-        reason: "$key should not start typing a slide number on a question",
-      );
-    }
-    await tester.pressKey(LogicalKeyboardKey.enter);
-    await tester.settle();
-    expect(
-      tester.scores.marks,
-      isEmpty,
-      reason: "0 and 3 should mark nobody with two players",
-    );
-    expect(
-      presentor.currentSlideIndex,
-      equals(1),
-      reason: "no jump should happen on a question slide",
     );
   });
 
@@ -407,7 +424,7 @@ void main() {
     setUp(() => folder = Directory.systemTemp.createTempSync("scores"));
     tearDown(() => folder.deleteSync(recursive: true));
 
-    testWidgets("keeps the marks for the next run of the deck", (tester) async {
+    testWidgets("a new run of the deck starts fresh", (tester) async {
       final memory = ScoreMemory.file("${folder.path}/quiz.json");
       await tester.present(start: 2, scoreMemory: memory);
       await tester.pressKey(LogicalKeyboardKey.digit2);
@@ -416,14 +433,86 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.present(start: 0, scoreMemory: memory);
       expect(
+        tester.scores.awards,
+        isEmpty,
+        reason: "the show should not open with the points of a rehearsal",
+      );
+    });
+
+    testWidgets("keeps the marks for the next run of the deck", (tester) async {
+      final memory = ScoreMemory.file("${folder.path}/quiz.json");
+      await tester.present(start: 2, scoreMemory: memory);
+      await tester.pressKey(LogicalKeyboardKey.digit2);
+      await tester.settle();
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.present(
+        start: 0,
+        scoreMemory: memory,
+        scoreStart: ScoreStart.lastScores,
+      );
+      expect(
         tester.scores.markedOn("q2"),
         equals([_blue]),
-        reason: "a new run should start with the marks of the last one",
+        reason: "a quiz over several shows should go on where it was",
       );
       expect(
         find.text("intro red=0 blue=3"),
         findsOneWidget,
         reason: "the totals should follow from the remembered marks",
+      );
+    });
+
+    testWidgets("offers the last scores until the first point", (tester) async {
+      final memory = ScoreMemory.file("${folder.path}/quiz.json")
+        ..write(
+          Scores.forDeck(
+            players: _players,
+            slides: _deck,
+          ).toggled("q2", _blue).record,
+        );
+      final quiz = Quiz(players: _players, memory: memory);
+      await tester.openPresenterView(quiz, start: 1);
+      await tester.tap(_action("quiz.resume"));
+      await tester.settle();
+      expect(
+        tester.scores.markedOn("q2"),
+        equals([_blue]),
+        reason: "after a crash the presenter should get the scores back",
+      );
+      expect(
+        _action("quiz.resume"),
+        findsNothing,
+        reason: "resumed scores need no second offer",
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.openPresenterView(quiz, start: 1);
+      await tester.pressKey(LogicalKeyboardKey.digit1);
+      await tester.settle();
+      expect(
+        _action("quiz.resume"),
+        findsNothing,
+        reason: "last scores should not replace a game that has begun",
+      );
+      expect(
+        memory.read()!.awards.map((award) => award.answer.player),
+        equals(["red"]),
+        reason: "the new game should be the one that is kept",
+      );
+    });
+
+    testWidgets("offers nothing when nobody scored last time", (tester) async {
+      await tester.openPresenterView(
+        Quiz(
+          players: _players,
+          memory: ScoreMemory.file("${folder.path}/quiz.json"),
+        ),
+      );
+      expect(
+        _action("quiz.resume"),
+        findsNothing,
+        reason: "there is nothing to go on with",
       );
     });
 
@@ -532,6 +621,159 @@ void main() {
       reason: "a closed question must ignore a correction too",
     );
     await tester.settle();
+  });
+
+  testWidgets("a digit without a player starts a slide number on a question", (
+    tester,
+  ) async {
+    final show = await tester.present(start: 1);
+    await tester.pressKey(LogicalKeyboardKey.digit4);
+    expect(
+      _slideNumber,
+      findsOneWidget,
+      reason: "4 marks nobody in a quiz for two, so it should start a jump",
+    );
+    await tester.pressKey(LogicalKeyboardKey.enter);
+    await tester.settle();
+    expect(
+      show.position.value.slide,
+      equals(3),
+      reason: "Enter should go to the typed slide",
+    );
+    expect(tester.scores.awards, isEmpty, reason: "a jump should mark nobody");
+  });
+
+  testWidgets("N makes the digit of a player a slide number", (tester) async {
+    final show = await tester.present(start: 1);
+    await tester.pressKey(LogicalKeyboardKey.keyN);
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    expect(
+      tester.scores.awards,
+      isEmpty,
+      reason: "after N, 1 should be a slide number and mark nobody",
+    );
+    await tester.pressKey(LogicalKeyboardKey.enter);
+    await tester.settle();
+    expect(
+      show.position.value.slide,
+      equals(0),
+      reason: "Enter should go to slide 1",
+    );
+  });
+
+  testWidgets("N holds for one number, and Escape or another slide ends it", (
+    tester,
+  ) async {
+    final show = await tester.present(start: 1);
+    await tester.pressKey(LogicalKeyboardKey.keyN);
+    await tester.pressKey(LogicalKeyboardKey.escape);
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    expect(
+      tester.scores.markedOn("q1"),
+      equals([_red]),
+      reason: "after Escape a digit should mark its player again",
+    );
+
+    await tester.pressKey(LogicalKeyboardKey.keyN);
+    show.skipToNextSlide();
+    await tester.settle();
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    expect(
+      tester.scores.markedOn("q2"),
+      equals([_red]),
+      reason: "a digit on the next question should mark its player",
+    );
+    await tester.settle();
+  });
+
+  testWidgets("the presenter view goes to a slide by its number", (
+    tester,
+  ) async {
+    final show = await tester.openPresenterView(
+      const Quiz(players: _players, memory: ScoreMemory.none),
+      start: 1,
+    );
+    await tester.tap(_action("quiz.goToSlide"));
+    await tester.pump();
+    await tester.pressKey(LogicalKeyboardKey.digit1);
+    await tester.pressKey(LogicalKeyboardKey.enter);
+    await tester.settle();
+    expect(
+      show.position.value.slide,
+      equals(0),
+      reason: "the button should make the next digits a slide number",
+    );
+  });
+
+  group("the standings in the presenter view", () {
+    const quiz = Quiz(players: _players, memory: ScoreMemory.none);
+
+    testWidgets("follow every mark, the leader first", (tester) async {
+      await tester.openPresenterView(quiz, start: 2);
+      expect(
+        find.text("Standings"),
+        findsOneWidget,
+        reason: "a deck with a quiz should show its scores to the presenter",
+      );
+      await tester.pressKey(LogicalKeyboardKey.digit2);
+      await tester.settle();
+      final standings = find.byType(QuizStandings);
+      final blue = find.descendant(of: standings, matching: find.text("blue"));
+      final red = find.descendant(of: standings, matching: find.text("red"));
+      expect(
+        tester.getTopLeft(blue).dy,
+        lessThan(tester.getTopLeft(red).dy),
+        reason: "blue has 3 points and should lead",
+      );
+      expect(
+        find.descendant(of: standings, matching: find.text("3")),
+        findsOneWidget,
+        reason: "the points of blue should show",
+      );
+    });
+
+    testWidgets("cover a face while the secrets are hidden", (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SecretMode(
+            hidden: true,
+            child: ScoresScope(
+              scores: Scores.forDeck(
+                players: const [
+                  Player(
+                    "red",
+                    color: Color(0xFFE5484D),
+                    faces: [AssetImage("faces/red.png")],
+                  ),
+                ],
+                slides: _deck,
+              ),
+              child: const Material(child: QuizStandings()),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.bySemanticsLabel(RegExp("Hidden")),
+        findsOneWidget,
+        reason: "a face should stay a surprise for a presenter who hides them",
+      );
+    });
+
+    testWidgets("stay away when the deck turns them off", (tester) async {
+      await tester.openPresenterView(
+        const Quiz(
+          players: _players,
+          memory: ScoreMemory.none,
+          showsStandings: false,
+        ),
+      );
+      expect(
+        find.byType(QuizStandings),
+        findsNothing,
+        reason: "a deck with standings of its own should not show them twice",
+      );
+    });
   });
 
   testWidgets("the presenter view shows who is marked on the slide and "

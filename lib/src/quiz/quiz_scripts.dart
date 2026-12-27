@@ -76,6 +76,15 @@ Script clearScores() => act((tx) {
   ].all();
 });
 
+/// A script that goes on with the scores of the [last] show, unless this one
+/// gave a point already.
+@internal
+Script resumeScores(Scores last) => act((tx) {
+  final now = _scoresIn(tx);
+  if (now.record.nextAward == 1) tx.set(quizScores, now.resumed(last));
+  return nothing;
+});
+
 Script _award(ScriptTransaction tx, Answer answer, Script landing) {
   final before = _scoresIn(tx);
   if (before.awardFor(answer) != null) return nothing;

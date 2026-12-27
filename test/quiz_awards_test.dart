@@ -207,6 +207,7 @@ void main() {
         players: players,
         slides: slides ?? [_asks("q1"), _asks("q2", const Question(points: 3))],
         memory: ScoreMemory.file(file.path),
+        start: ScoreStart.lastScores,
       );
       addTearDown(keeper.dispose);
       return keeper;

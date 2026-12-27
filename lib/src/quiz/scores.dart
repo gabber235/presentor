@@ -293,6 +293,10 @@ class Scores {
     revision: revision + 1,
   );
 
+  /// These scores with the awards of [last], an earlier show of the same
+  /// deck.
+  Scores resumed(Scores last) => _with(last.record);
+
   Scores _with(ScoreRecord record) => Scores._(
     players: players,
     questions: questions,
@@ -379,21 +383,33 @@ class _Ids {
 /// A [Quiz] owns one for its deck's players and provides its scores
 /// to the slides with a [ScoresScope].
 class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
-  /// Keeps the scores of [players] on the questions of [slides], starting
-  /// from what [memory] remembers. Marks of an older file become awards and
-  /// are remembered as such right away.
+  /// Keeps the scores of [players] on the questions of [slides]. What
+  /// [memory] remembers of the last show is where they [start], or what
+  /// [last] offers. Marks of an older file become awards.
   ///
   /// Throws an [ArgumentError] for a deck [Scores.forDeck] refuses.
   ScoreKeeper({
     required List<Player> players,
     required List<Slide> slides,
     this.memory = ScoreMemory.none,
+    ScoreStart start = ScoreStart.fresh,
   }) {
     final record = players.isEmpty ? null : memory.read();
-    _value = Scores.forDeck(players: players, slides: slides, record: record);
+    final last = Scores.forDeck(
+      players: players,
+      slides: slides,
+      record: record,
+    );
+    switch (start) {
+      case ScoreStart.fresh:
+        _value = Scores.forDeck(players: players, slides: slides);
+        _last = last;
+      case ScoreStart.lastScores:
+        _value = last;
+    }
     if (record == null) return;
-    _rememberResolved(record.unresolved);
-    if (_value.record.unresolved case final left when left.isNotEmpty) {
+    if (start == ScoreStart.lastScores) _rememberResolved(record.unresolved);
+    if (last.record.unresolved case final left when left.isNotEmpty) {
       debugPrint(
         "Presentor: ${left.length} remembered marks belong to no question or "
         "player of this deck: ${left.join(", ")}. They count for nothing "
@@ -406,10 +422,19 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
   final ScoreMemory memory;
 
   late Scores _value;
+  Scores? _last;
   final _attached = <Signals>{};
 
   @override
   Scores get value => _value;
+
+  /// The scores of the last show, to go on with instead of these. `null`
+  /// once this show gave a point, and when there is nothing to go on with.
+  Scores? get last {
+    final last = _last;
+    if (last == null || last.awards.isEmpty) return null;
+    return _value.record.nextAward == 1 ? last : null;
+  }
 
   /// Lets scripts such as [awardAnswer] change these scores through [signals],
   /// until the function that comes back is called.
@@ -477,6 +502,7 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
   }) {
     final before = _value.record.unresolved;
     _value = _value.forDeck(players: players, slides: slides);
+    _last = _last?.forDeck(players: players, slides: slides);
     _rememberResolved(before);
     _publish();
   }
