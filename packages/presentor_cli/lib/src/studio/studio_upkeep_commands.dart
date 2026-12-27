@@ -1,7 +1,6 @@
 import "dart:convert";
 import "dart:io";
 
-import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/studio/named_sounds.dart";
@@ -21,28 +20,14 @@ extension StudioUpkeepCommands on StudioFolder {
       stdout.writeln("$id has no studio file, so no sound to prune.");
       return;
     }
-    final unsettled = talk.readStudio((store) => store.unsettled);
-    if (unsettled.isNotEmpty) {
-      stderr
-        ..writeln(
-          "A prune cannot know every sound $id needs, so it removed none:",
-        )
-        ..writeln([for (final line in unsettled) "  $line"].join("\n"))
-        ..writeln(
-          "Resolve each conflict (presentor studio check $id names how) or "
-          "remove the rows that do not read, then prune again.",
-        );
-      throw const CommandException.reported(64);
-    }
+    talk.readStudio((store) => _checkSettled(id, store.unsettled));
     final (unplayed, sounds) = talk.readStudio(
       (store) => (store.pruning, store.sounds),
     );
-    final pruning = unplayed.isEmpty
-        ? unplayed
-        : NamedSounds.of(
-            [talk],
-            report: (await timeline([id])).json,
-          ).leaveOut(unplayed, sounds: sounds);
+    final named = unplayed.isEmpty
+        ? NamedSounds.none
+        : NamedSounds.of([talk], report: (await timeline([id])).json);
+    final pruning = named.leaveOut(unplayed, sounds: sounds);
     if (pruning.isEmpty) {
       stdout.writeln(
         "Every sound of $id is played by a clip, a note or its code; none "
@@ -65,19 +50,32 @@ extension StudioUpkeepCommands on StudioFolder {
     final store = writable(talk);
     final List<StudioSound> pruned;
     try {
-      pruned = [
-        for (final row
-            in store.apply(pruning).undo.putsInto(StudioTable.sounds))
-          StudioSound.ofRow(row),
-      ];
+      pruned = store.prune((held) {
+        _checkSettled(id, held.unsettled);
+        return pruning.within(held.pruning);
+      }, folder: talk.package.path);
     } finally {
       store.close();
     }
     for (final sound in pruned) {
-      final audio = File(p.join(talk.package.path, sound.file));
-      if (audio.existsSync()) audio.deleteSync();
       stdout.writeln("Removed the sound ${sound.name} (${sound.file}).");
     }
+  }
+
+  /// Refuses a prune of the talk [id] while [unsettled] keeps it from knowing
+  /// every sound the talk needs.
+  void _checkSettled(String id, List<String> unsettled) {
+    if (unsettled.isEmpty) return;
+    stderr
+      ..writeln(
+        "A prune cannot know every sound $id needs, so it removed none:",
+      )
+      ..writeln([for (final line in unsettled) "  $line"].join("\n"))
+      ..writeln(
+        "Resolve each conflict (presentor studio check $id names how) or "
+        "remove the rows that do not read, then prune again.",
+      );
+    throw const CommandException.reported(64);
   }
 
   /// Keeps ours of a value a merge left a conflict on.

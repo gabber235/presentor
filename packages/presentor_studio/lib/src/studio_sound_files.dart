@@ -132,8 +132,7 @@ extension StudioReadyAudio on AudioFolders {
       source.pitchedTo(File(path), placed.cents, stretch: placed.stretch);
       return path;
     }
-    final decoded = File("$path.decoded.wav");
-    decoded.parent.createSync(recursive: true);
+    final decoded = File(path).partBeside();
     try {
       final result = Process.runSync("ffmpeg", [
         ...["-nostdin", "-loglevel", "error", "-y"],
