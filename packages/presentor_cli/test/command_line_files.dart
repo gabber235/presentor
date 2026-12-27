@@ -6,8 +6,8 @@ import "package:path/path.dart" as p;
 import "studio_test_files.dart";
 
 /// The `presentor` program, built from this package, with stand-ins for
-/// `flutter` and the parts of `dart` that need a network or a whole Flutter
-/// app, each of which can be told to fail.
+/// `flutter`, `ffmpeg` and the parts of `dart` that need a network or a whole
+/// Flutter app, each of which can be told to fail.
 class CommandLine {
   CommandLine._(this._folder);
 
@@ -19,7 +19,11 @@ class CommandLine {
       ...["-o", p.join(folder.path, "built")],
     ]);
     if (made.exitCode != 0) throw StateError("${made.stdout}${made.stderr}");
-    for (final (name, script) in [("flutter", _flutter), ("dart", _dart)]) {
+    for (final (name, script) in [
+      ("flutter", _flutter),
+      ("dart", _dart),
+      ("ffmpeg", _start),
+    ]) {
       final file = File(p.join(folder.path, "sdk", name))
         ..createSync(recursive: true)
         ..writeAsStringSync(script);

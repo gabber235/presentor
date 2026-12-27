@@ -1506,6 +1506,7 @@ class _Lines implements Stdout {
 /// as the studio writing that clip while a command runs.
 void _holdAndNudge(String path, SendPort ready) {
   final db = sqlite3.open(path)
+    ..execute("PRAGMA busy_timeout = 5000")
     ..execute("BEGIN IMMEDIATE")
     ..execute("UPDATE clips SET offset_ms = 30 WHERE id = 'tick'");
   ready.send(true);
