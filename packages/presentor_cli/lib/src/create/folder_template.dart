@@ -64,6 +64,12 @@ class FolderTemplate {
   /// The lowest Flutter version the folder runs on.
   static const flutterVersion = ">=3.50.0";
 
+  /// The Flutter releases this version of Presentor was checked with. A newer
+  /// one may change how windows open, which Presentor reaches into Flutter
+  /// for. pub ignores such a limit in a package a talk depends on, so doctor
+  /// tells it.
+  static const checkedFlutter = ">=3.50.0 <3.51.0";
+
   /// Whether [name] is a valid Dart package name.
   static bool isPackageName(String name) =>
       RegExp(r"^[a-z][a-z0-9_]*$").hasMatch(name) && !_reserved.contains(name);

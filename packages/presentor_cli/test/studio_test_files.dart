@@ -1,5 +1,7 @@
 import "dart:io";
 
+import "package:path/path.dart" as p;
+
 /// Overwrites the second page of the SQLite file at [path] with noise,
 /// keeping its header and length, as a save stopped halfway can.
 void damageStudioFile(String path) {
@@ -22,4 +24,45 @@ String get dartExecutable {
   final running = Platform.resolvedExecutable;
   final name = running.split(Platform.pathSeparator).last;
   return name == "dart" || name == "dart.exe" ? running : "dart";
+}
+
+/// A POSIX shell: the one git brings along on Windows, which has none.
+final posixShell = () {
+  if (!Platform.isWindows) return "/bin/sh";
+  final git = Process.runSync("git", ["--exec-path"]).stdout as String;
+  return p.normalize(p.join(git.trim(), "..", "..", "..", "bin", "sh.exe"));
+}();
+
+/// The words a POSIX shell splits [command] into, without running it.
+List<String> shellWords(String command) {
+  final result = Process.runSync(posixShell, [
+    "-c",
+    "set -- $command; for a; do printf '%s\\0' \"\$a\"; done",
+  ]);
+  return (result.stdout as String).split("\u0000")..removeLast();
+}
+
+/// How git config names a file.
+extension GitPath on String {
+  /// This path as git's shell reads it, also on Windows.
+  String get forGit => "'${replaceAll(r"\", "/")}'";
+}
+
+/// Puts [program] in [folder] as the `presentor` that `dart pub global
+/// activate` installs, a batch file on Windows and a script elsewhere, and
+/// returns the environment that has it on the path.
+Map<String, String> installPresentor(Directory folder, String program) {
+  final bin = Directory(p.join(folder.path, "pub_bin"))..createSync();
+  if (Platform.isWindows) {
+    File(
+      p.join(bin.path, "presentor.bat"),
+    ).writeAsStringSync('@echo off\r\n"$program.exe" %*\r\n');
+  } else {
+    final script = File(p.join(bin.path, "presentor"))
+      ..writeAsStringSync('#!/bin/sh\nexec "$program" "\$@"\n');
+    Process.runSync("chmod", ["+x", script.path]);
+  }
+  final path = Platform.environment["PATH"] ?? "";
+  final separator = Platform.isWindows ? ";" : ":";
+  return {"PATH": "${bin.path}$separator$path"};
 }

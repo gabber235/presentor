@@ -7,6 +7,8 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
+import "windows_files.dart";
+
 void main() {
   late Directory folder;
   late String path;
@@ -400,7 +402,7 @@ void main() {
       ["Intro/title/rise@top"],
       reason: "a write after the switch should land in the new file",
     );
-  });
+  }, skip: replacedWhileOpen);
 
   test("a write right after a replace lands in the new file", () {
     final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
@@ -421,7 +423,7 @@ void main() {
       }),
       reason: "the store should check the file before it writes, not after",
     );
-  });
+  }, skip: replacedWhileOpen);
 
   group("a non atomic replace, as git checks out a file", () {
     late List<int> branch;
@@ -470,7 +472,7 @@ void main() {
         9.seconds,
         reason: "the store should read the checked out file once it is whole",
       );
-    });
+    }, skip: replacedWhileOpen);
 
     test("a write waits for the file git is writing and lands in it", () async {
       final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
@@ -501,7 +503,7 @@ void main() {
         },
         reason: "the write should land in the checked out file, after git",
       );
-    });
+    }, skip: replacedWhileOpen);
 
     test("a write while no file is there fails and makes none", () {
       final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
@@ -517,7 +519,7 @@ void main() {
         isFalse,
         reason: "a write should never make a file git is about to check out",
       );
-    });
+    }, skip: replacedWhileOpen);
 
     test("a reader of a missing or empty file makes nothing", () {
       final missing = StudioStore.open(path);
@@ -617,7 +619,7 @@ void main() {
       6.seconds,
       reason: "the store should still write after a failed reopen",
     );
-  });
+  }, skip: replacedWhileOpen);
 
   test("reading a file of an older schema says what brings it up", () {
     sqlite3.open(path)

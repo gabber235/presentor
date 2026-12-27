@@ -111,4 +111,4 @@ The [agent guide](AGENTS.md) lists the code and writing rules; they hold for peo
 
 ## Releases
 
-The four packages share one version. release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) keeps one release pull request open from the conventional commits on `main`. Merging it tags every package, and each tag publishes its package to pub.dev (`.github/workflows/publish.yml`). [doc/releasing.md](doc/releasing.md) has the details and the one-time setup.
+The packages share one version. release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) keeps one release pull request open from the conventional commits on `main`. Merging it tags every package, and each tag publishes its package to pub.dev (`.github/workflows/publish.yml`). [doc/releasing.md](doc/releasing.md) has the details, the one-time setup and what a new package needs.

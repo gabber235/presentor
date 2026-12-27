@@ -160,7 +160,7 @@ void main() {
               .cast<Map>();
       expect(
         config.uri.resolve(packages[1]["rootUri"] as String).toFilePath(),
-        "${p.join(snapshot, "packages/kit")}/",
+        "${p.join(snapshot, "packages", "kit")}${p.separator}",
         reason: "the compiler should resolve the archived local package",
       );
       expect(

@@ -107,7 +107,7 @@ Future<int?> _pictureOf(int process, String folder) async {
       : await _run("sh", [
           "-c",
           r'import -window root "$0/picture.png" && '
-              r'convert "$0/picture.png" BMP3:"$0/picture.bmp"',
+              r'convert "$0/picture.png" -type TrueColor BMP3:"$0/picture.bmp"',
           folder,
         ]);
   if (!script || !bitmap.existsSync()) return null;
@@ -188,6 +188,7 @@ int _coloursIn(Uint8List bitmap) {
   final data = ByteData.sublistView(bitmap);
   final start = data.getUint32(10, Endian.little);
   final step = data.getUint16(28, Endian.little) ~/ 8;
+  if (step < 3) return 0;
   return {
     for (var at = start; at + 2 < bitmap.length; at += step)
       bitmap[at] << 16 | bitmap[at + 1] << 8 | bitmap[at + 2],

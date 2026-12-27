@@ -24,16 +24,25 @@ const studioIgnores = ["studio.db-journal", "sounds/library.db-journal"];
 
 /// The local git config that defines the merge driver, the merge of
 /// criss cross bases, the clean filter and the diff of studio files.
-const studioGitConfig = {
-  "merge.presentor-studio.name": "Presentor studio row merge",
-  "merge.presentor-studio.driver": "presentor studio merge %O %A %B %P",
-  "merge.presentor-studio.recursive": "presentor-studio-inner",
-  "merge.presentor-studio-inner.name": "Presentor studio merge of merge bases",
-  "merge.presentor-studio-inner.driver":
-      "presentor studio merge-inner %O %A %B",
-  "filter.presentor-studio.clean": "presentor studio clean %f",
-  "diff.presentor-studio.textconv": "presentor studio textconv",
-};
+///
+/// git runs them in its own shell. On Windows pub installs a batch file, and
+/// that shell only finds one by its whole name.
+Map<String, String> studioGitConfig({bool? windows}) {
+  final presentor = windows ?? Platform.isWindows
+      ? "presentor.bat"
+      : "presentor";
+  return {
+    "merge.presentor-studio.name": "Presentor studio row merge",
+    "merge.presentor-studio.driver": "$presentor studio merge %O %A %B %P",
+    "merge.presentor-studio.recursive": "presentor-studio-inner",
+    "merge.presentor-studio-inner.name":
+        "Presentor studio merge of merge bases",
+    "merge.presentor-studio-inner.driver":
+        "$presentor studio merge-inner %O %A %B",
+    "filter.presentor-studio.clean": "$presentor studio clean %f",
+    "diff.presentor-studio.textconv": "$presentor studio textconv",
+  };
+}
 
 /// What the talks folder at [root] lacks of the git setup of studio files
 /// ([studioGitRequirements]); empty when it has it all or is not in a git
@@ -54,7 +63,7 @@ List<GitRequirement> studioGitRequirements(String root) => [
   const GitLine(".gitattributes", studioAttributes),
   const GitLine(".gitattributes", libraryAttributes),
   for (final line in studioIgnores) GitLine(".gitignore", line),
-  for (final MapEntry(:key, :value) in studioGitConfig.entries)
+  for (final MapEntry(:key, :value) in studioGitConfig().entries)
     GitConfig(key, value),
 ];
 

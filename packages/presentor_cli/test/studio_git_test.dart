@@ -623,7 +623,7 @@ void main() {
         [
           "config",
           "merge.presentor-studio.driver",
-          "sh $driver $cli %O %A %B %P",
+          "sh ${driver.forGit} ${cli.forGit} %O %A %B %P",
         ],
       ]) {
         git(arguments);
@@ -709,7 +709,7 @@ void main() {
       String take(String key) =>
           conflicts[key]!.commandsIn("intro", db).takeTheirs;
 
-      expect(_argv(take("Intro/my title")), [
+      expect(shellWords(take("Intro/my title")), [
         "presentor",
         "studio",
         "set",
@@ -717,11 +717,13 @@ void main() {
         "Intro/my title",
         "hold=2500ms",
       ], reason: "a key with a space should stay one argument");
-      expect(_argv(take(shell.key)).sublist(4), [
+      expect(shellWords(take(shell.key)).sublist(4), [
         shell.key,
         "hold=2500ms",
       ], reason: r"a key holding $(...) should reach the command as written");
-      final other = _argv(conflicts["c1"]!.commandsIn("intro", db).keepOurs);
+      final other = shellWords(
+        conflicts["c1"]!.commandsIn("intro", db).keepOurs,
+      );
       expect(
         other.sublist(1),
         ["studio", "resolve", "intro", "settings", '["c1","tempo"]'],
@@ -882,16 +884,6 @@ Map<String, List<String>> _rows(String path) {
   } finally {
     db.close();
   }
-}
-
-/// The arguments a POSIX shell splits [command] into, without running it.
-List<String> _argv(String command) {
-  final result = Process.runSync("/bin/sh", [
-    "-c",
-    "set -- $command; for a; do printf '%s\\0' \"\$a\"; done",
-  ]);
-  final out = result.stdout as String;
-  return out.split("\u0000")..removeLast();
 }
 
 /// The overrides and conflicts of the studio file at [path], read once.

@@ -438,6 +438,31 @@ void main() {
       expect(style.message, contains('Bad colour "blue"'), reason: "says why");
     });
 
+    test("warns about a Flutter this Presentor was not checked with", () {
+      makeFolder();
+      DoctorFinding flutter(String version) => doctorFolder(
+        root.path,
+        flutterVersion: version,
+      ).firstWhere((finding) => finding.check == "Flutter");
+      final pinned = File("../../.flutter-version").readAsStringSync().trim();
+      expect(
+        flutter(pinned).level,
+        DoctorLevel.ok,
+        reason: "The release the checks run with is one that was checked",
+      );
+      final next = flutter("3.51.0");
+      expect(
+        next.level,
+        DoctorLevel.warning,
+        reason: "A newer Flutter may work, so it is no problem yet",
+      );
+      expect(
+        next.fix,
+        contains("presentor upgrade"),
+        reason: "A newer Presentor is the way to a newer Flutter",
+      );
+    });
+
     test("reports a missing Flutter, launcher and talks", () {
       write("pubspec.yaml", "name: empty\nworkspace: []\n");
       final found = {

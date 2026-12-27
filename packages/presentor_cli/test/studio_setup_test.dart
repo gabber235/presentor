@@ -53,7 +53,7 @@ void main() {
           ".gitattributes: $studioAttributes",
           ".gitattributes: $libraryAttributes",
           for (final line in studioIgnores) ".gitignore: $line",
-          for (final MapEntry(:key, :value) in studioGitConfig.entries)
+          for (final MapEntry(:key, :value) in studioGitConfig().entries)
             "git config $key: $value",
         ]),
         reason: "every missing part should be named",
@@ -72,7 +72,7 @@ void main() {
         "build/\n${studioIgnores.join("\n")}\n",
         reason: "the side files should be ignored after the folder's own lines",
       );
-      for (final MapEntry(:key, :value) in studioGitConfig.entries) {
+      for (final MapEntry(:key, :value) in studioGitConfig().entries) {
         expect(config(key), value, reason: "git config $key should be set");
       }
       expect(
@@ -99,12 +99,25 @@ void main() {
         ],
         [
           "git config filter.presentor-studio.clean: "
-              "${studioGitConfig["filter.presentor-studio.clean"]}",
+              "${studioGitConfig()["filter.presentor-studio.clean"]}",
         ],
         reason: "a changed git config value should be found",
       );
     },
   );
+
+  test("on Windows git runs the batch file that pub installs", () {
+    for (final MapEntry(:key, :value) in studioGitConfig(
+      windows: true,
+    ).entries) {
+      if (key.endsWith(".name") || key.endsWith(".recursive")) continue;
+      expect(
+        value,
+        startsWith("presentor.bat studio "),
+        reason: "git's shell finds no presentor without its extension: $key",
+      );
+    }
+  });
 
   test("a folder outside git needs no git setup", () {
     final plain = Directory.systemTemp.createTempSync("studio_plain");

@@ -8,6 +8,8 @@ import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
+import "windows_files.dart";
+
 /// A mono 16 bit WAV at [rate] of [silent] silence, [loud] of a tone and
 /// [silent] silence again.
 Uint8List _wav({int rate = 48000, Duration? silent, Duration? loud}) {
@@ -95,8 +97,10 @@ void main() {
     );
     expect(
       sound.end.inMilliseconds,
-      closeTo(800, 5),
-      reason: "Silence at the end can be trimmed for effects",
+      closeTo(800, 13),
+      reason:
+          "Silence at the end can be trimmed for effects, to half the 26 ms "
+          "of an MP3 frame, which ffmpeg releases decode to different ends",
     );
     expect(
       sound.loudness,
@@ -275,5 +279,5 @@ void main() {
       isFalse,
       reason: "audio copied for a clip that was not written is removed",
     );
-  });
+  }, skip: replacedWhileOpen);
 }

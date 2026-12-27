@@ -7,6 +7,8 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
+import "windows_files.dart";
+
 final _hold = StudioSetting.hold.on("Launch/orbit");
 final _length = StudioSetting.length.on("Launch/intro/rise");
 
@@ -336,7 +338,7 @@ void main() {
           "rows of the old file should never stay as what the new file "
           "holds",
     );
-  });
+  }, skip: replacedWhileOpen);
 
   test("a field edit merged onto a row that no longer reads as a clip is "
       "skipped and never written", () {

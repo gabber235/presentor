@@ -142,8 +142,10 @@ void main() {
       ),
       reason: "a pending schema conflict should stop the upgrade with a fix",
     );
+    final refused = sqlite3.open(path);
+    addTearDown(refused.close);
     expect(
-      sqlite3.open(path).userVersion,
+      refused.userVersion,
       2,
       reason: "a refused upgrade should leave the file at schema 2",
     );

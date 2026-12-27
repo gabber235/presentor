@@ -95,8 +95,24 @@ DoctorFinding _flutter(String root, String? version) {
     );
   }
   try {
-    if (VersionConstraint.parse(wanted).allows(Version.parse(version))) {
-      return DoctorFinding(check, DoctorLevel.ok, "Flutter $version ($wanted)");
+    final found = Version.parse(version);
+    if (VersionConstraint.parse(wanted).allows(found)) {
+      final checked = VersionConstraint.parse(FolderTemplate.checkedFlutter);
+      if (checked.allows(found)) {
+        return DoctorFinding(
+          check,
+          DoctorLevel.ok,
+          "Flutter $version ($wanted)",
+        );
+      }
+      return DoctorFinding(
+        check,
+        DoctorLevel.warning,
+        "Flutter $version is not one this Presentor was checked with "
+            "(${FolderTemplate.checkedFlutter}), so the launcher may not build.",
+        "Run presentor upgrade for a Presentor that knows it, or switch to a "
+            "Flutter release that matches ${FolderTemplate.checkedFlutter}.",
+      );
     }
   } on FormatException {
     return DoctorFinding(

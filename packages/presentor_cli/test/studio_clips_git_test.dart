@@ -10,6 +10,7 @@ import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -88,7 +89,7 @@ extension on StudioClip {
 
 void main() {
   late Directory scratch;
-  late String driver;
+  late Map<String, String> installed;
   final tones = <StudioSound, File>{};
 
   setUpAll(() {
@@ -98,7 +99,10 @@ void main() {
       ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
     ]);
     if (compiled.exitCode != 0) throw StateError("${compiled.stderr}");
-    driver = "${p.join(built, "bundle", "bin", "presentor")} studio merge";
+    installed = installPresentor(
+      scratch,
+      p.join(built, "bundle", "bin", "presentor"),
+    );
   });
   tearDownAll(() => scratch.deleteSync(recursive: true));
 
@@ -122,8 +126,12 @@ void main() {
   late Directory root;
   late Talk talk;
 
-  ProcessResult git(List<String> arguments) =>
-      Process.runSync("git", arguments, workingDirectory: root.path);
+  ProcessResult git(List<String> arguments) => Process.runSync(
+    "git",
+    arguments,
+    workingDirectory: root.path,
+    environment: installed,
+  );
 
   File audioOf(StudioSound sound) =>
       File(p.join(talk.package.path, sound.file));
@@ -165,13 +173,14 @@ void main() {
       ["init", "-q", "-b", "main"],
       ["config", "user.email", "studio@example.com"],
       ["config", "user.name", "studio"],
-      ["config", "merge.presentor-studio.driver", "$driver %O %A %B %P"],
+      for (final MapEntry(:key, :value) in studioGitConfig().entries)
+        ["config", key, value],
     ]) {
       git(arguments);
     }
-    File(p.join(root.path, ".gitattributes")).writeAsStringSync(
-      "studio.db -text merge=presentor-studio\n*.wav -text\n",
-    );
+    File(
+      p.join(root.path, ".gitattributes"),
+    ).writeAsStringSync("$studioAttributes\n*.wav -text\n");
     apply(base);
     git(["add", "."]);
     git(["commit", "-qm", "base"]);
@@ -235,9 +244,9 @@ void main() {
       }
       return;
     }
-    final words = _argv(command);
+    final words = shellWords(command);
     if (words.take(2).join(" ") != "presentor studio") {
-      final result = Process.runSync("/bin/sh", [
+      final result = Process.runSync(posixShell, [
         "-c",
         command,
       ], workingDirectory: root.path);
@@ -831,16 +840,6 @@ void main() {
       }
     });
   }
-}
-
-/// The arguments a POSIX shell splits [command] into, without running it.
-List<String> _argv(String command) {
-  final result = Process.runSync("/bin/sh", [
-    "-c",
-    "set -- $command; for a; do printf '%s\\0' \"\$a\"; done",
-  ]);
-  final out = result.stdout as String;
-  return out.split("\u0000")..removeLast();
 }
 
 /// A [Stdout] that writes into [buffer].
