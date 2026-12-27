@@ -245,7 +245,10 @@ extension _Measure on _Table {
       c.hinge(
         face,
         turn,
-        front: () => c.block(face, _stocks[n]),
+        front: () {
+          c.block(face, _stocks[n]);
+          c.light(face);
+        },
         back: (r) => c.block(r, _stocks[n + 1]),
       );
     });

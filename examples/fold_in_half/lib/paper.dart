@@ -91,6 +91,7 @@ extension _Press on Canvas {
 
   void printFace(Rect sheet, Color stock, {double impression = 1}) {
     block(sheet, stock);
+    light(sheet);
     save();
     clipRect(sheet);
     translate(sheet.center.dx, sheet.center.dy);

@@ -180,7 +180,6 @@ extension _Door on _Table {
       c.around(paper.center, tilt, () {
         c.contact(paper, lift: 54 * flight * (1 - take));
         c.printFace(paper, color);
-        c.light(paper);
       });
     }
 

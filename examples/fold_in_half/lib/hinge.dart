@@ -31,7 +31,6 @@ extension _Hinge on Canvas {
   }) {
     if (turn == 0) {
       front();
-      light(r);
       if (creased) crease(r);
       return;
     }
@@ -45,7 +44,6 @@ extension _Hinge on Canvas {
       save();
       clipRect(fixed);
       front();
-      light(r);
       restore();
     }
     if (height > .001) {

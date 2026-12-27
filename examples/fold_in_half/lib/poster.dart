@@ -32,7 +32,6 @@ extension _Poster on _Table {
       c.save();
       c.clipRect(Rect.fromLTRB(r.left, r.top, r.right, r.bottom - hem));
       c.printFace(r, _yellow);
-      c.light(r);
       c.restore();
       if (hem > 0) {
         final fold = Rect.fromLTRB(
