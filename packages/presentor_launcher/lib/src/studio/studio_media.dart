@@ -868,7 +868,7 @@ class _MediaState extends State<_Media> {
             const SizedBox(height: 12),
             Text(
               sounds.isEmpty
-                  ? "Import audio in Studio to get started."
+                  ? "Every sound of this talk and its library is here. Import one in Studio to start."
                   : "No matching recordings",
               style: 15.0.chrome(),
             ),
@@ -1154,7 +1154,7 @@ class _MediaState extends State<_Media> {
       if (l == null || range == null) return;
       final name = (await _ask(
         "Name this range",
-        "Take ${l.saved.length + 1}",
+        "Part ${l.saved.length + 1}",
       ))?.trim();
       if (name == null || name.isEmpty || !mounted) return;
       await _save(
@@ -1427,7 +1427,7 @@ class _MediaState extends State<_Media> {
                     child: Row(
                       children: [
                         for (final (i, r) in regions.indexed)
-                          take("Take ${i + 1}", r),
+                          take("Part ${i + 1}", r),
                       ],
                     ),
                   );
@@ -1440,7 +1440,7 @@ class _MediaState extends State<_Media> {
                         Positioned(
                           left: left(r),
                           width: 72,
-                          child: take("Take ${i + 1}", r),
+                          child: take("Part ${i + 1}", r),
                         ),
                     ],
                   ),

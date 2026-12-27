@@ -848,8 +848,10 @@ class _StudioBrowserState extends State<StudioBrowser> {
                       message: searching
                           ? "No matches"
                           : switch (_source) {
-                              _Source.talk => "Drop audio here",
-                              _Source.library => "No shared sounds yet",
+                              _Source.talk =>
+                                "The sounds of this talk. Drop audio here",
+                              _Source.library =>
+                                "Sounds for all your talks. None yet",
                             },
                       onImport: searching || _source == _Source.library
                           ? null
