@@ -46,16 +46,14 @@ void useTabLink({
   }, [tab, title, ...keys]);
 }
 
-/// What a deck adds to the presenter's tools ([PresenterAction]): one that
-/// is picked in the presenter tab is done where the slides are, and what it
-/// changes comes back.
-class LinkedActions extends LinkedState {
-  /// Does the action with an id through [invoke] when the presenter tab asks
-  /// for it.
-  LinkedActions(this.invoke);
+/// Requests from the presenter tab run where the slides are. What changes
+/// there comes back through the other linked states.
+class LinkedActions<T> extends LinkedState {
+  /// Calls [invoke] when the presenter tab sends a request on [name].
+  LinkedActions(this.name, this.invoke);
 
-  /// Does the action with this id.
-  void Function(String id) invoke;
+  /// Handles one request.
+  void Function(T request) invoke;
 
   void Function(Object? change)? _tell;
 
@@ -63,7 +61,7 @@ class LinkedActions extends LinkedState {
   bool hasSlides = false;
 
   @override
-  String get name => "actions";
+  final String name;
 
   @override
   bool get isWhole => false;
@@ -81,16 +79,16 @@ class LinkedActions extends LinkedState {
   }
 
   @override
-  void apply(Object? change) => invoke(change! as String);
+  void apply(Object? change) => invoke(change as T);
 
   @override
   void restore(Object? snapshot) {}
 
-  /// Has the slides do the action [id], and says whether they are asked.
-  bool ask(String id) {
+  /// Sends [request] and says whether the slides were there to receive it.
+  bool ask(T request) {
     final tell = _tell;
     if (tell == null || !hasSlides) return false;
-    tell(id);
+    tell(request);
     return true;
   }
 }

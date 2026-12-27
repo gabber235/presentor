@@ -414,63 +414,76 @@ class _DeckPickerState extends State<DeckPicker> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final scale = constraints.pickerScale;
-            final listWidth = (constraints.maxWidth * 0.33).clamp(
-              (constraints.maxWidth * .42).clamp(0.0, 380 * scale),
+            final size = BoxConstraints(
+              minWidth: 640,
+              minHeight: 360 * scale,
+            ).constrain(constraints.biggest);
+            final listWidth = (size.width * 0.33).clamp(
+              (size.width * .42).clamp(0.0, 380 * scale),
               500 * scale,
             );
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: listWidth,
-                  child: ColoredBox(
-                    color: PickerColors.panel,
-                    child: SafeArea(right: false, child: _buildPanel(scale)),
-                  ),
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox.fromSize(
+                size: size,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: listWidth,
+                      child: ColoredBox(
+                        color: PickerColors.panel,
+                        child: SafeArea(
+                          right: false,
+                          child: _buildPanel(scale),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: SafeArea(
+                        left: false,
+                        child: switch ((
+                          _searchResults.isEmpty,
+                          _exporting,
+                          _styling,
+                        )) {
+                          (true, _, _) => EmptyStage(scale: scale),
+                          (_, _, true) => StylePicker(
+                            key: ValueKey(_selection.deck),
+                            deck: _selection.deck,
+                            slide: _selection.slide,
+                            scale: scale,
+                            save: _styleSaver,
+                            onClosed: _closeStyle,
+                          ),
+                          (_, true, _) => handoutExport(
+                            key: ValueKey(_selection.deck),
+                            deck: _selection.deck,
+                            scale: scale,
+                            onClosed: () => setState(() => _exporting = false),
+                          ),
+                          _ => DeckStage(
+                            selection: _selection,
+                            stills: _stills,
+                            scale: scale,
+                            filmstripFocus: _filmstripFocus,
+                            onFilmstripKey: _onFilmstripKey,
+                            onSelectSlide: _tapSlide,
+                            stageFocus: _stageFocus,
+                            onStageKey: _onStageKey,
+                            onSelectStage: _tapStage,
+                            onStart: _start,
+                            onExport: canExportHandouts
+                                ? () => setState(() => _exporting = true)
+                                : null,
+                            onStyle: () => setState(() => _styling = true),
+                          ),
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: SafeArea(
-                    left: false,
-                    child: switch ((
-                      _searchResults.isEmpty,
-                      _exporting,
-                      _styling,
-                    )) {
-                      (true, _, _) => EmptyStage(scale: scale),
-                      (_, _, true) => StylePicker(
-                        key: ValueKey(_selection.deck),
-                        deck: _selection.deck,
-                        slide: _selection.slide,
-                        scale: scale,
-                        save: _styleSaver,
-                        onClosed: _closeStyle,
-                      ),
-                      (_, true, _) => handoutExport(
-                        key: ValueKey(_selection.deck),
-                        deck: _selection.deck,
-                        scale: scale,
-                        onClosed: () => setState(() => _exporting = false),
-                      ),
-                      _ => DeckStage(
-                        selection: _selection,
-                        stills: _stills,
-                        scale: scale,
-                        filmstripFocus: _filmstripFocus,
-                        onFilmstripKey: _onFilmstripKey,
-                        onSelectSlide: _tapSlide,
-                        stageFocus: _stageFocus,
-                        onStageKey: _onStageKey,
-                        onSelectStage: _tapStage,
-                        onStart: _start,
-                        onExport: canExportHandouts
-                            ? () => setState(() => _exporting = true)
-                            : null,
-                        onStyle: () => setState(() => _styling = true),
-                      ),
-                    },
-                  ),
-                ),
-              ],
+              ),
             );
           },
         ),

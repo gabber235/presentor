@@ -166,6 +166,7 @@ final _dock = find.byKey(const ValueKey("presenter_dock"));
 
 extension on WidgetTester {
   Future<Presentor> present({
+    bool Function({required bool skipSlide})? canAdvance,
     String? talk,
     VoidCallback? onTap,
     int? initialSlide,
@@ -180,9 +181,12 @@ extension on WidgetTester {
     );
     await pumpWidget(
       MaterialApp(
-        home: talk == null
-            ? presentation
-            : SlideLinkScope(talk: talk, child: presentation),
+        home: PresentationContributions(
+          canAdvance: canAdvance,
+          child: talk == null
+              ? presentation
+              : SlideLinkScope(talk: talk, child: presentation),
+        ),
       ),
     );
     await pump(1.seconds);
@@ -241,6 +245,137 @@ void main() {
     debugBrowserTab = tab;
     addTearDown(() => debugBrowserTab = null);
   }
+
+  testWidgets("a touch link clears the dock after opening and reloading", (
+    tester,
+  ) async {
+    inBrowser();
+    tab
+      ..isTouchOnly = true
+      ..fragment = "2";
+    for (var load = 0; load < 2; load++) {
+      final show = await tester.present();
+      expect(
+        show.currentSlideIndex,
+        1,
+        reason: "The link opens the second slide",
+      );
+      await tester.pump(6.seconds);
+      expect(
+        tester.dockOpacity,
+        0,
+        reason: "Slide controls must be reachable before moving",
+      );
+      await tester.tapShare(const Offset(.5, .99), PointerDeviceKind.touch);
+      expect(
+        tester.dockOpacity,
+        1,
+        reason: "Touching the bottom still brings back Next",
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets("every live Next asks before moving", (tester) async {
+    inBrowser();
+    final requests = <bool>[];
+    var allowed = false;
+    final show = await tester.present(
+      canAdvance: ({required skipSlide}) {
+        requests.add(skipSlide);
+        return allowed;
+      },
+    );
+    for (final key in [
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.space,
+      LogicalKeyboardKey.pageDown,
+    ]) {
+      await tester.sendKeyEvent(key);
+    }
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.tapShare(const Offset(.9, .5), PointerDeviceKind.mouse);
+    await tester.tapShare(const Offset(.9, .5), PointerDeviceKind.touch);
+    await tester.flingFrom(const Offset(600, 300), const Offset(-300, 0), 900);
+    await tester.pressShifted(LogicalKeyboardKey.pageDown);
+    await tester.pressShifted(LogicalKeyboardKey.arrowRight);
+    expect(requests, [
+      ...List.filled(7, false),
+      true,
+      true,
+    ], reason: "Keys, dock, click, tap, swipe and skips each ask once");
+    expect(
+      show.position.value,
+      PresentationPosition.start,
+      reason: "No request was allowed",
+    );
+    allowed = true;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(300.ms);
+    expect(
+      show.position.value,
+      const PresentationPosition(0, 1),
+      reason: "The decision is made afresh on each input",
+    );
+  });
+
+  testWidgets("the presenter sends Next to the live slide for a decision", (
+    tester,
+  ) async {
+    inBrowser();
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tab.isPresenter = true;
+    final notes = await tester.present();
+    tab.hear("here");
+    await tester.pump();
+    await tester.tap(
+      find.byIcon(Icons.arrow_forward_rounded).hitTestable().first,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pressShifted(LogicalKeyboardKey.arrowRight);
+    final requests = tab.told("advance");
+    expect(requests, [
+      false,
+      false,
+      true,
+    ], reason: "Toolbar, clicker and skip go to the slide tab");
+    expect(
+      notes.position.value,
+      PresentationPosition.start,
+      reason: "The presenter waits for the slides",
+    );
+    await tester.pumpWidget(const SizedBox());
+    tab.isPresenter = false;
+    var allowed = false;
+    final slides = await tester.present(
+      canAdvance: ({required skipSlide}) => allowed,
+    );
+    tab.hear("hello");
+    for (final request in requests) {
+      tab.hear("change", {"advance": request});
+    }
+    expect(
+      slides.position.value,
+      PresentationPosition.start,
+      reason: "The slide can veto every presenter request",
+    );
+    allowed = true;
+    tab.hear("change", {"advance": requests.first});
+    await tester.pump(300.ms);
+    expect(
+      slides.position.value,
+      const PresentationPosition(0, 1),
+      reason: "An accepted request moves the slides",
+    );
+    expect(
+      tab.told("moves"),
+      hasLength(1),
+      reason: "Only the accepted move goes back to the presenter",
+    );
+  });
 
   testWidgets("a finger moves the talk by tapping an edge", (tester) async {
     final presentor = await tester.present();

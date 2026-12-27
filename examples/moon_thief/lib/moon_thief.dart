@@ -1,4 +1,3 @@
-import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/answer.dart";
 import "package:moon_thief/case.dart";
@@ -53,14 +52,9 @@ class _LiveDecision extends PresentationExtension {
     required String? title,
     required Widget child,
   }) => PresentationContributions(
-    onKey: (event) =>
-        presentor.currentSlide is AccusationSlide &&
-        presentor.position.value.stage > 0 &&
-        const [
-          LogicalKeyboardKey.pageDown,
-          LogicalKeyboardKey.arrowRight,
-          LogicalKeyboardKey.space,
-        ].contains(event.logicalKey),
+    canAdvance: ({required skipSlide}) =>
+        presentor.currentSlide is! AccusationSlide ||
+        !skipSlide && presentor.position.value.stage == 0,
     child: child,
   );
 }

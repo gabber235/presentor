@@ -145,6 +145,7 @@ class _FakeRunner implements StudioExportRunner {
   final Completer<void>? cancelGate;
   final started = <StudioExportRequest>[];
   final revealed = <String>[];
+  bool cannotOpen = false;
   final jobs = <_ControlledJob>[];
 
   @override
@@ -184,7 +185,10 @@ class _FakeRunner implements StudioExportRunner {
   }
 
   @override
-  Future<void> revealInFileManager(String path) async => revealed.add(path);
+  Future<void> revealInFileManager(String path) async {
+    if (cannotOpen) throw const ProcessException("xdg-open", []);
+    revealed.add(path);
+  }
 
   @override
   String get revealActionLabel => "Show in Finder";
@@ -726,47 +730,48 @@ void main() {
       },
     );
 
-    test(
-      "revealInFileManager tolerates missing file manager helpers",
-      () async {
-        final calls = <(String, List<String>)>[];
-        final linuxRunner = DesktopStudioExportRunner(
-          operatingSystem: "linux",
-          runProcess: (executable, arguments) {
-            calls.add((executable, arguments));
-            throw ProcessException(executable, arguments, "No such file", 2);
-          },
-        );
-        await linuxRunner.revealInFileManager("${temp.path}/video.mp4");
-        expect(
-          calls.single.$1,
-          "xdg-open",
-          reason: "Linux reveal should invoke xdg-open",
-        );
-        expect(calls.single.$2, [
-          temp.path,
-        ], reason: "Linux reveal should open the parent folder");
+    test("revealInFileManager reports missing file manager helpers", () async {
+      final calls = <(String, List<String>)>[];
+      final linuxRunner = DesktopStudioExportRunner(
+        operatingSystem: "linux",
+        runProcess: (executable, arguments) {
+          calls.add((executable, arguments));
+          throw ProcessException(executable, arguments, "No such file", 2);
+        },
+      );
+      await expectLater(
+        linuxRunner.revealInFileManager("${temp.path}/video.mp4"),
+        throwsA(isA<ProcessException>()),
+        reason: "The dialog needs to know when the helper is missing",
+      );
+      expect(
+        calls.single.$1,
+        "xdg-open",
+        reason: "Linux reveal should invoke xdg-open",
+      );
+      expect(calls.single.$2, [
+        temp.path,
+      ], reason: "Linux reveal should open the parent folder");
 
-        final existing = File("${temp.path}/clip.mp4")..writeAsStringSync("ok");
-        calls.clear();
-        final winRunner = DesktopStudioExportRunner(
-          operatingSystem: "windows",
-          runProcess: (executable, arguments) async {
-            calls.add((executable, arguments));
-            return ProcessResult(0, 0, "", "");
-          },
-        );
-        await winRunner.revealInFileManager(existing.path);
-        expect(
-          calls.single.$1,
-          "explorer",
-          reason: "Windows reveal should invoke explorer",
-        );
-        expect(calls.single.$2, [
-          "/select,${existing.path}",
-        ], reason: "Windows reveal should select an existing file in explorer");
-      },
-    );
+      final existing = File("${temp.path}/clip.mp4")..writeAsStringSync("ok");
+      calls.clear();
+      final winRunner = DesktopStudioExportRunner(
+        operatingSystem: "windows",
+        runProcess: (executable, arguments) async {
+          calls.add((executable, arguments));
+          return ProcessResult(0, 0, "", "");
+        },
+      );
+      await winRunner.revealInFileManager(existing.path);
+      expect(
+        calls.single.$1,
+        "explorer",
+        reason: "Windows reveal should invoke explorer",
+      );
+      expect(calls.single.$2, [
+        "/select,${existing.path}",
+      ], reason: "Windows reveal should select an existing file in explorer");
+    });
 
     test("resolves presentor from PATH when no local CLI exists", () {
       final binDir = Directory("${temp.path}/bin")..createSync();
@@ -1864,6 +1869,19 @@ Future<void> main(List<String> args) async {
         expect(runner.revealed, [
           "${fixture.workspacePath}/exports/sample_talk.mp4",
         ], reason: "clicking Show in Finder should reveal the written video");
+        runner.cannotOpen = true;
+        await tester.tap(find.byKey(const ValueKey("export_reveal")));
+        await tester.pump();
+        expect(
+          find.text("Could not open the folder."),
+          findsOneWidget,
+          reason: "The system could not open the film folder",
+        );
+        expect(
+          find.byKey(const ValueKey("export_success_path")),
+          findsOneWidget,
+          reason: "The film path must still be available",
+        );
       },
     );
 

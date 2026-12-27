@@ -154,6 +154,15 @@ extension _ExportProgress on _StudioExportDialogState {
     );
   }
 
+  Future<void> _reveal(String path) async {
+    try {
+      await _runner.revealInFileManager(path);
+      if (mounted) _redraw(() => _cannotOpen = false);
+    } on Exception {
+      if (mounted) _redraw(() => _cannotOpen = true);
+    }
+  }
+
   Widget _buildSucceeded(_SucceededView state) {
     final result = state.result;
     final metrics = [
@@ -215,6 +224,13 @@ extension _ExportProgress on _StudioExportDialogState {
             ),
           ),
         ),
+        if (_cannotOpen) ...[
+          const SizedBox(height: 10),
+          Text(
+            "Could not open the folder.",
+            style: 13.0.chrome(color: const Color(0xFFFFBF78)),
+          ),
+        ],
         if (result.audioClipCount case final count? when count > 0) ...[
           const SizedBox(height: 10),
           Text(
@@ -239,8 +255,7 @@ extension _ExportProgress on _StudioExportDialogState {
               key: const ValueKey("export_reveal"),
               label: _runner.revealActionLabel,
               icon: Icons.folder_open_rounded,
-              onPressed: () =>
-                  unawaited(_runner.revealInFileManager(result.outputPath)),
+              onPressed: () => unawaited(_reveal(result.outputPath)),
             ),
             const SizedBox(width: 10),
             _ExportButton(

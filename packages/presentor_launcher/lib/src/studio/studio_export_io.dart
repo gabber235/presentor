@@ -6,6 +6,7 @@ import "package:file_selector/file_selector.dart";
 import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/file_manager.dart";
 import "package:presentor_launcher/src/studio/studio_export_types.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_launcher/src/studio/take_store_io.dart";
@@ -63,10 +64,6 @@ class ResolvedExportCommand {
 typedef ExportProcessStarter =
     Future<Process> Function(ResolvedExportCommand command);
 
-/// Runs a one-shot helper process (such as `open`, `explorer`, or `xdg-open`).
-typedef ExportProcessRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
-
 /// Desktop [StudioExportRunner] that invokes `presentor deck film` from the
 /// talks folder root, writes into a sibling temporary file, and atomically
 /// replaces the destination only on success.
@@ -74,7 +71,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   /// Creates a desktop export runner.
   DesktopStudioExportRunner({
     ExportProcessStarter? startProcess,
-    ExportProcessRunner? runProcess,
+    FileManagerRunner? runProcess,
     Map<String, String>? environment,
     Duration pollInterval = const Duration(milliseconds: 400),
     bool? platformSupported,
@@ -87,7 +84,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
        _operatingSystem = operatingSystem ?? Platform.operatingSystem;
 
   final ExportProcessStarter _startProcess;
-  final ExportProcessRunner _runProcess;
+  final FileManagerRunner _runProcess;
   final Map<String, String> _environment;
   final Duration _pollInterval;
   final bool? _platformSupported;
@@ -108,11 +105,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
             "macOS, Linux, and Windows.";
 
   @override
-  String get revealActionLabel => switch (_operatingSystem) {
-    "macos" => "Show in Finder",
-    "windows" => "Show in Explorer",
-    _ => "Open folder",
-  };
+  String get revealActionLabel => _operatingSystem.revealLabel;
 
   String? get _home => _environment["HOME"] ?? _environment["USERPROFILE"];
 
@@ -411,25 +404,8 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   }
 
   @override
-  Future<void> revealInFileManager(String path) async {
-    try {
-      final file = File(path);
-      final folder = file.parent.path;
-      final (String executable, List<String> arguments) = _isMacOS
-          ? ("open", file.existsSync() ? ["-R", file.path] : [folder])
-          : _isWindows
-          ? (
-              "explorer",
-              file.existsSync() ? ["/select,${file.path}"] : [folder],
-            )
-          : ("xdg-open", [folder]);
-      await _runProcess(executable, arguments);
-    } on ProcessException {
-      return;
-    } on FileSystemException {
-      return;
-    }
-  }
+  Future<void> revealInFileManager(String path) =>
+      File(path).reveal(run: _runProcess, operatingSystem: _operatingSystem);
 
   String _expandTilde(String path) {
     final home = _home;

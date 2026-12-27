@@ -88,19 +88,19 @@ void main() {
       var onCar = false;
       for (var x = 30; x < size.width; x++) {
         var ink = 0;
-        for (var y = row - 15; y <= row + 15; y++) {
+        for (var y = row - 20; y <= row + 20; y++) {
           final i = (y * size.width.toInt() + x) * 4;
           if (pixels![i + 1] < 210 && pixels[i + 2] < 150) ink++;
         }
-        if (ink >= 28 && !onCar) cars++;
-        if (ink >= 28) onCar = true;
+        if (ink >= 34 && !onCar) cars++;
+        if (ink >= 34) onCar = true;
         if (ink == 0) onCar = false;
       }
       expect(
         cars,
         4,
         reason:
-            "At $time seconds, four distinct car bodies should each be at least 28 px tall",
+            "At $time seconds, four distinct car bodies should each be at least 34 px tall",
       );
       expect(
         onCar,

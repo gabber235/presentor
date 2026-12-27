@@ -131,7 +131,7 @@ class Interaction extends HookWidget {
       return () => showPresenter.removeListener(changed);
     }, [showPresenter]);
     final isLinked = useState(false);
-    final isUnmoved = useState(browserTab != null);
+    final isUnmoved = useState(browserTab?.isTouchOnly == false);
     useEffect(() {
       void moved() => isUnmoved.value = false;
       presentor.position.addListener(moved);
@@ -192,7 +192,12 @@ class Interaction extends HookWidget {
       );
       return null;
     }, [interface]);
-    final linkedActions = useMemoized(() => LinkedActions((_) {}));
+    final linkedActions = useMemoized(
+      () => LinkedActions<String>("actions", (_) {}),
+    );
+    final linkedAdvance = useMemoized(
+      () => LinkedActions<bool>("advance", (_) {}),
+    );
     final pending = useState<PendingConfirmation?>(null);
     final questionOf = useRef<PendingConfirmation? Function(String)>(
       (_) => null,
@@ -204,6 +209,7 @@ class Interaction extends HookWidget {
       onPeer: (there) {
         isLinked.value = there;
         linkedActions.hasSlides = there && (browserTab?.isPresenter ?? false);
+        linkedAdvance.hasSlides = linkedActions.hasSlides;
         if (browserTab?.isPresenter ?? false) return;
         showPresenter.value = there;
       },
@@ -217,6 +223,7 @@ class Interaction extends HookWidget {
           isPresenter: browserTab?.isPresenter ?? false,
         ),
         linkedActions,
+        linkedAdvance,
         LinkedValue.toggle("presenter", showPresenter),
         LinkedValue.toggle("timer", showTimer),
         LinkedValue.toggle("overview", showOverview),
@@ -381,6 +388,17 @@ class Interaction extends HookWidget {
       return true;
     }
 
+    void advance(bool skipSlide) {
+      if (unblank() || linkedAdvance.ask(skipSlide)) return;
+      for (final item in contributions) {
+        if (item.canAdvance?.call(skipSlide: skipSlide) == false) return;
+      }
+      if (skipSlide) return presentor.skipToNextSlide();
+      presentor.nextStage();
+    }
+
+    linkedAdvance.invoke = advance;
+
     void jumpTo(int slide) {
       showOverview.value = false;
       presentor.jumpTo(PresentationPosition(slide));
@@ -448,16 +466,10 @@ class Interaction extends HookWidget {
               },
             ),
             NextStage: CallbackAction<NextStage>(
-              onInvoke: (intent) {
-                if (!unblank()) presentor.nextStage();
-                return null;
-              },
+              onInvoke: (intent) => advance(false),
             ),
             SkipToNextSlide: CallbackAction<SkipToNextSlide>(
-              onInvoke: (intent) {
-                if (!unblank()) presentor.skipToNextSlide();
-                return null;
-              },
+              onInvoke: (intent) => advance(true),
             ),
             SkipToPreviousSlide: CallbackAction<SkipToPreviousSlide>(
               onInvoke: (intent) {
@@ -653,6 +665,7 @@ class Interaction extends HookWidget {
                     fit: StackFit.expand,
                     children: [
                       PresenterDock(
+                        showInitially: browserTab?.isTouchOnly ?? false,
                         pinned:
                             typed.value.isNotEmpty ||
                             publicAsking != null ||
@@ -723,7 +736,7 @@ class Interaction extends HookWidget {
                               if (showHud.value && !(secrets?.hidden ?? false))
                                 DebugHud(presentor: presentor),
                             ],
-                            if (showTimer.value)
+                            if (showTimer.value && !showOverview.value)
                               TimerOverlay(presentor: presentor),
                           ],
                         ),

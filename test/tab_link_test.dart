@@ -142,7 +142,7 @@ class _Tab {
   /// real app as soon as it is there.
   final presenterView = ValueNotifier(false);
   final peers = <bool>[];
-  final actions = LinkedActions((_) {});
+  final actions = LinkedActions<String>("actions", (_) {});
   late final ScoreKeeper keeper;
   late final TabLink link;
   Duration _time = Duration.zero;

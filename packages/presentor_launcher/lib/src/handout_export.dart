@@ -3,6 +3,7 @@ import "dart:math";
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/file_manager.dart";
 import "package:presentor_launcher/src/picker_chrome.dart";
 
 /// Where the launcher saves a deck's handout.
@@ -44,6 +45,7 @@ class HandoutExport extends StatefulWidget {
     required this.folder,
     required this.scale,
     required this.onClosed,
+    this.runProcess = Process.run,
     super.key,
   });
 
@@ -52,6 +54,9 @@ class HandoutExport extends StatefulWidget {
 
   /// The folder the PDF and page images are written into.
   final Directory folder;
+
+  /// Runs the system file manager.
+  final FileManagerRunner runProcess;
 
   /// How much to scale the screen, see [PickerScale.pickerScale].
   final double scale;
@@ -66,6 +71,19 @@ class HandoutExport extends StatefulWidget {
 class _HandoutExportState extends State<HandoutExport> {
   SavedHandout? _saved;
   Object? _error;
+  bool _cannotOpen = false;
+
+  Future<void> _reveal(SavedHandout saved) async {
+    try {
+      await saved.pdf.reveal(
+        run: widget.runProcess,
+        operatingSystem: Platform.operatingSystem,
+      );
+      if (mounted) setState(() => _cannotOpen = false);
+    } on Exception {
+      if (mounted) setState(() => _cannotOpen = true);
+    }
+  }
 
   Deck get _deck => widget.deck;
 
@@ -81,6 +99,8 @@ class _HandoutExportState extends State<HandoutExport> {
       ),
       child: switch ((_saved, _error)) {
         (final saved?, _) => _SavedView(
+          onReveal: () => _reveal(saved),
+          cannotOpen: _cannotOpen,
           deck: _deck,
           saved: saved,
           scale: scale,
@@ -216,24 +236,7 @@ extension on SavedHandout {
         Platform.environment["HOME"] ?? Platform.environment["USERPROFILE"];
     return home == null ? folder.path : folder.path.replaceFirst(home, "~");
   }
-
-  /// Opens the folder of the handout in the file manager of the system.
-  Future<void> reveal() async {
-    final command = switch (Platform.operatingSystem) {
-      "macos" => "open",
-      "windows" => "explorer",
-      _ => "xdg-open",
-    };
-    await Process.run(command, [folder.path]);
-  }
 }
-
-/// What the file manager is called on this system, for its button.
-String get _fileManagerAction => switch (Platform.operatingSystem) {
-  "macos" => "Show in Finder",
-  "windows" => "Show in Explorer",
-  _ => "Open folder",
-};
 
 extension on List<int> {
   /// The slide numbers, counting from 1, such as "Slides 2, 4 and 7".
@@ -249,6 +252,8 @@ extension on List<int> {
 /// open its folder.
 class _SavedView extends StatelessWidget {
   const _SavedView({
+    required this.onReveal,
+    required this.cannotOpen,
     required this.deck,
     required this.saved,
     required this.scale,
@@ -257,6 +262,8 @@ class _SavedView extends StatelessWidget {
 
   final Deck deck;
   final SavedHandout saved;
+  final VoidCallback onReveal;
+  final bool cannotOpen;
   final double scale;
   final VoidCallback onClosed;
 
@@ -267,62 +274,84 @@ class _SavedView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          "Handout saved",
-          style: scale.plex(
-            size: 28,
-            weight: 650,
-            height: 1.15,
-            color: PickerColors.onStage,
+        Flexible(
+          child: CustomScrollView(
+            shrinkWrap: true,
+            slivers: [
+              SliverList.list(
+                children: [
+                  Text(
+                    "Handout saved",
+                    style: scale.plex(
+                      size: 28,
+                      weight: 650,
+                      height: 1.15,
+                      color: PickerColors.onStage,
+                    ),
+                  ),
+                  SizedBox(height: 6 * scale),
+                  Text(
+                    "${pages == 1 ? "1 page" : "$pages pages"} as PNG images and one PDF "
+                    "in ${saved.shortPath}",
+                    style: scale.plex(
+                      size: 15,
+                      color: PickerColors.onStageMuted,
+                    ),
+                  ),
+                  if (placeholders.isNotEmpty) ...[
+                    SizedBox(height: 4 * scale),
+                    Text(
+                      "${placeholders.numberList} "
+                      "${placeholders.length == 1 ? "shows" : "show"} live content, "
+                      "such as a web page, that cannot be saved as an image. "
+                      "${placeholders.length == 1 ? "Its page says" : "Their pages say"} "
+                      "so instead.",
+                      style: scale.plex(
+                        size: 15,
+                        color: PickerColors.onStageMuted,
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: 24 * scale),
+                ],
+              ),
+              SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 260 * scale,
+                  mainAxisSpacing: 16 * scale,
+                  crossAxisSpacing: 16 * scale,
+                  childAspectRatio: deck.canvasSize.aspectRatio,
+                ),
+                itemCount: pages,
+                itemBuilder: (context, index) => ClipRRect(
+                  borderRadius: BorderRadius.circular(5 * scale),
+                  child: Image.file(
+                    saved.pages[index],
+                    fit: BoxFit.cover,
+                    cacheWidth: (260 * scale * 2).round(),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        SizedBox(height: 6 * scale),
-        Text(
-          "${pages == 1 ? "1 page" : "$pages pages"} as PNG images and one PDF "
-          "in ${saved.shortPath}",
-          style: scale.plex(size: 15, color: PickerColors.onStageMuted),
-        ),
-        if (placeholders.isNotEmpty) ...[
-          SizedBox(height: 4 * scale),
+        if (cannotOpen) ...[
+          SizedBox(height: 8 * scale),
           Text(
-            "${placeholders.numberList} "
-            "${placeholders.length == 1 ? "shows" : "show"} live content, "
-            "such as a web page, that cannot be saved as an image. "
-            "${placeholders.length == 1 ? "Its page says" : "Their pages say"} "
-            "so instead.",
-            style: scale.plex(size: 15, color: PickerColors.onStageMuted),
+            "Could not open the folder.",
+            style: scale.plex(size: 15, color: PickerColors.onStage),
           ),
         ],
         SizedBox(height: 24 * scale),
-        Flexible(
-          child: GridView.builder(
-            shrinkWrap: true,
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 260 * scale,
-              mainAxisSpacing: 16 * scale,
-              crossAxisSpacing: 16 * scale,
-              childAspectRatio: deck.canvasSize.aspectRatio,
-            ),
-            itemCount: pages,
-            itemBuilder: (context, index) => ClipRRect(
-              borderRadius: BorderRadius.circular(5 * scale),
-              child: Image.file(
-                saved.pages[index],
-                fit: BoxFit.cover,
-                cacheWidth: (260 * scale * 2).round(),
-              ),
-            ),
-          ),
-        ),
-        SizedBox(height: 24 * scale),
-        Row(
+        Wrap(
+          spacing: 12 * scale,
+          runSpacing: 8 * scale,
           children: [
             PickerButton(
-              label: _fileManagerAction,
+              label: Platform.operatingSystem.revealLabel,
               scale: scale,
-              onPressed: saved.reveal,
+              onPressed: onReveal,
             ),
-            SizedBox(width: 12 * scale),
             PickerButton(
               label: "Back to the deck",
               kind: PickerButtonKind.secondary,

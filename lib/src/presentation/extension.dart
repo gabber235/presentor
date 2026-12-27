@@ -39,6 +39,7 @@ class PresentationContributions extends InheritedWidget {
     this.dock,
     this.presenterHeader,
     this.onKey,
+    this.canAdvance,
     this.state = const {},
     this.linked = const [],
     super.key,
@@ -54,7 +55,15 @@ class PresentationContributions extends InheritedWidget {
   final Widget? presenterHeader;
 
   /// Handles an input after presenter actions and before slide numbering.
+  /// Use [canAdvance] to hold a slide across all input devices.
   final bool Function(KeyEvent event)? onKey;
+
+  /// Whether the live controls may go on. Every contribution must agree.
+  ///
+  /// `skipSlide` is true for Shift + Right or Shift + Page Down. Choosing
+  /// a slide by number or in Overview and moves made by the slide itself
+  /// are independent of these controls.
+  final bool Function({required bool skipSlide})? canAdvance;
 
   /// Values restored by an extension for a still or recorded frame.
   final Map<Signal, SignalData> state;
@@ -99,5 +108,6 @@ class PresentationContributions extends InheritedWidget {
       dock != oldWidget.dock ||
       presenterHeader != oldWidget.presenterHeader ||
       onKey != oldWidget.onKey ||
+      canAdvance != oldWidget.canAdvance ||
       state != oldWidget.state;
 }

@@ -106,6 +106,9 @@ abstract interface class TakeStore {
   /// The takes, newest first.
   Future<List<TakeEntry>> list();
 
+  /// Whether a writer still holds the lock on this recording.
+  bool isWriting(String id);
+
   /// Begins to keep the take of [manifest]. What is recorded is written in
   /// short batches, each whole or not there, so a crash costs about the last
   /// second. The sink's `close` throws a [TakeStoreException] when something
