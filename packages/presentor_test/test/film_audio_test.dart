@@ -92,6 +92,7 @@ extension on Directory {
     required int hertz,
     required Duration length,
     double? volume,
+    String? codec,
   }) {
     final file = File("$path/$name");
     final result = Process.runSync("ffmpeg", [
@@ -100,6 +101,7 @@ extension on Directory {
       "sine=frequency=$hertz:sample_rate=48000:"
           "duration=${length.inMicroseconds / 1000000}",
       if (volume != null) ...["-af", "volume=$volume"],
+      if (codec != null) ...["-c:a", codec],
       file.path,
     ]);
     if (result.exitCode != 0) throw StateError("ffmpeg: ${result.stderr}");
@@ -113,6 +115,7 @@ extension on Directory {
     required int hertz,
     required Duration length,
     double? volume,
+    String? codec,
   }) {
     final made = Directory("$path/made")..createSync(recursive: true);
     final file = made.tone(
@@ -120,6 +123,7 @@ extension on Directory {
       hertz: hertz,
       length: length,
       volume: volume,
+      codec: codec,
     );
     final sound = StudioSound(
       hash: sha256.convert(file.readAsBytesSync()).toString(),
@@ -703,6 +707,46 @@ void main() {
       mp4.loudnessNear(2000, from: 200.ms, to: 260.ms),
       greaterThan(-40),
       reason: "the tone should be heard where its clip starts",
+    );
+  });
+
+  testWidgets("film plays a stretched WAV of a compressed kind", (
+    tester,
+  ) async {
+    final slow = talk.sound(
+      "slow",
+      hertz: 2000,
+      length: 200.ms,
+      volume: 0.5,
+      codec: "pcm_mulaw",
+    );
+    StudioStore.create(studio)
+      ..apply(
+        StudioChange([
+          RowEdit.clip(
+            "slow",
+            StudioClip(
+              id: "slow",
+              track: ClipTrack.sound,
+              key: "Launch/intro",
+              sound: TalkSound(slow),
+              offset: 200.ms,
+              fit: ClipFit.stretch,
+              length: 400.ms,
+            ),
+          ),
+        ]),
+      )
+      ..close();
+
+    await film(tester, "slow.mp4");
+
+    expect(
+      File(
+        "${talk.path}/slow.mp4",
+      ).loudnessNear(2000, from: 450.ms, to: 550.ms),
+      greaterThan(-40),
+      reason: "the tone should still be heard past its own 200 ms",
     );
   });
 

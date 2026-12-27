@@ -115,6 +115,49 @@ void main() {
     );
   });
 
+  test("a compressed WAV that is imported can be stretched", () {
+    final folders = AudioFolders(
+      talk: folder.path,
+      library: "${folder.path}/library",
+    );
+    final wav = File("${folder.path}/plain.wav")..writeAsBytesSync(_wav());
+    final compressed = File("${folder.path}/compressed.wav");
+    final encoded = Process.runSync("ffmpeg", [
+      ...["-loglevel", "error", "-i", wav.path],
+      ...["-c:a", "pcm_mulaw", compressed.path],
+    ]);
+    expect(encoded.exitCode, 0, reason: "The fixture must encode");
+    final sound = compressed.measured(name: "Take");
+    Directory("${folder.path}/audio").createSync();
+    compressed.copySync("${folder.path}/${sound.file}");
+    final placed = PlacedClip(
+      StudioClip(
+        id: "take",
+        track: ClipTrack.narration,
+        key: StudioClip.fixed,
+        sound: TalkSound(sound),
+        cutIn: 200.ms,
+        cutOut: 700.ms,
+        fit: ClipFit.stretch,
+        length: 1.seconds,
+      ),
+      sound,
+      StudioClip.fixed,
+      Duration.zero,
+    );
+    final ready = File(folders.readyPathOf(placed));
+    expect(
+      ready.measuredWav(name: "Ready").length,
+      2.seconds,
+      reason: "What Studio accepts it should also play slower",
+    );
+    expect(
+      ready.parent.listSync(),
+      hasLength(1),
+      reason: "No half made file should stay behind",
+    );
+  });
+
   test("a WAV is measured in Dart: its length and where it sounds", () {
     final file = File("${folder.path}/take.wav")..writeAsBytesSync(_wav());
     final sound = file.measuredWav(name: "take");
