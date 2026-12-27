@@ -110,7 +110,9 @@ class UpgradePlan {
 /// as given ([ManagedState.migrated]) once they were printed, so a next run
 /// prints them however far this one got.
 Future<void> runUpgrade(List<String> arguments) async {
-  if (arguments case ["--notes", final version]) return _printNotes(version);
+  if (arguments case ["--notes", final version] when !arguments.askForHelp) {
+    return _printNotes(version);
+  }
   if (arguments.helpOr(upgradeUsage, known: const {"--check"})) return;
 
   final root = TalksFolder.rootOf();

@@ -110,11 +110,12 @@ Future<void> main(List<String> arguments) async {
     exitCode = 64;
     return;
   }
-  final notice = _noUpdateCheck.contains(arguments.first)
+  final words = arguments.sublist(1);
+  final notice = words.askForHelp || _noUpdateCheck.contains(arguments.first)
       ? Future<String?>.value()
       : startUpdateCheck();
   try {
-    await command.$2(arguments.sublist(1));
+    await command.$2(words);
   } on CommandException catch (error) {
     if (error.message.isNotEmpty) stderr.writeln(error.message);
     exitCode = error.code;

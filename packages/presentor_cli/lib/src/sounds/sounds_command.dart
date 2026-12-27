@@ -68,6 +68,10 @@ Future<void> runSounds(
   TalksFolder? folder,
   StudioTimelineRun timeline = deckTimeline,
 }) async {
+  if (arguments.askForHelp) {
+    stdout.write(soundsUsage);
+    return;
+  }
   final name = arguments.firstOrNull;
   final rest = arguments.skip(1).toList();
   final command = _SoundsCommand(folder ?? TalksFolder.find(), timeline);
@@ -86,8 +90,6 @@ Future<void> runSounds(
       await command.prune(remove: true);
     case ("starter", 0):
       command.starter();
-    case ("help" || "-h" || "--help", _):
-      stdout.write(soundsUsage);
     default:
       stderr.write(soundsUsage);
       throw const CommandException.reported(64);

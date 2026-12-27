@@ -150,8 +150,6 @@ For merges
                                 no command writes, such as a setting of a
                                 newer Presentor
 
-A write first brings a studio file of an older Presentor up to date.
-
 For git (presentor setup sync wires them; presentor doctor checks)
   merge <base> <ours> <theirs> [<path>]   three way row merge driver; keeps
                                           conflicts in the file's conflicts

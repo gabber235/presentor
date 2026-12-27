@@ -27,7 +27,10 @@ class CommandException implements Exception {
 extension CommandArguments on List<String> {
   /// Whether they ask for help.
   bool get askForHelp =>
-      isNotEmpty && const {"help", "-h", "--help"}.contains(first);
+      firstOrNull == "help" ||
+      takeWhile(
+        (word) => word != "--",
+      ).any((word) => word == "-h" || word == "--help");
 
   /// Prints [usage] and returns true when they ask for help. Throws a
   /// [CommandException] that names the first one not among [known], so a

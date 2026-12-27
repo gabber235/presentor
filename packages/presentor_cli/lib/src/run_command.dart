@@ -13,9 +13,29 @@ import "package:presentor_cli/src/web/web_build.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
 
+/// The usage of `presentor run`.
+const runUsage = """
+presentor run [talk] [flutter run flags]
+
+Open the launcher or start one talk. Use -d to choose a device.
+""";
+
+/// The usage of `presentor build`.
+const buildUsage = """
+presentor build [talk] [macos|windows|linux|web] [--url <address>] [flutter build flags]
+
+Build one talk or the whole launcher in build/apps.
+The default target is this computer. For web, use --url to set the
+address for link previews.
+""";
+
 /// `presentor run [talk] [flutter run flags]`: opens the launcher with every
 /// talk, or straight into one talk.
 Future<void> runRun(List<String> arguments) async {
+  if (arguments.askForHelp) {
+    stdout.write(runUsage);
+    return;
+  }
   final folder = TalksFolder.find();
   final (talk, flags) = folder._talkAndRest(arguments);
   final launcher = await generate(folder);
@@ -49,6 +69,10 @@ Future<void> runRun(List<String> arguments) async {
 /// have, which such a link needs to show the picture of the first slide
 /// ([WebBuild]).
 Future<void> runBuild(List<String> arguments) async {
+  if (arguments.askForHelp) {
+    stdout.write(buildUsage);
+    return;
+  }
   final folder = TalksFolder.find();
   final (talk, rest) = folder._talkAndRest(arguments);
   final (platform, given) = _platformAndFlags(rest);

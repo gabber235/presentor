@@ -71,6 +71,97 @@ void main() {
       );
     });
 
+    for (final command in [
+      "create",
+      "add",
+      "talks",
+      "run",
+      "deck",
+      "studio",
+      "sounds",
+      "rehearsals",
+      "build",
+      "generate",
+      "setup",
+      "upgrade",
+      "doctor",
+      "setup sync",
+      "deck shoot",
+      "sounds add",
+      "studio clip set",
+      "studio sound prune",
+      "studio note offer",
+      "upgrade --notes",
+    ]) {
+      test("$command --help works without a talks folder", () async {
+        final words = command.split(" ");
+        final result = await presentor.run([
+          ...words,
+          "--help",
+        ], folder: scratch.path);
+        expect(
+          result.exitCode,
+          0,
+          reason: "help should succeed: ${result.stderr}",
+        );
+        expect(
+          result.stdout,
+          startsWith("presentor ${words.first}"),
+          reason: "help should describe the Presentor command",
+        );
+        expect(presentor.calls, isEmpty, reason: "help should start no tools");
+        expect(
+          scratch.listSync(),
+          isEmpty,
+          reason: "help should write no files",
+        );
+      });
+    }
+
+    for (final command in ["run", "build", "setup sync"]) {
+      test("$command --help leaves a talks folder alone", () async {
+        final folder = await made();
+        final result = await presentor.run([
+          ...command.split(" "),
+          "--help",
+        ], folder: folder);
+        expect(
+          presentor.calls,
+          isEmpty,
+          reason: "help should never start Flutter",
+        );
+        expect(
+          result.exitCode,
+          0,
+          reason: "help should succeed: ${result.stderr}",
+        );
+        expect(
+          result.stdout,
+          startsWith("presentor $command "),
+          reason: "help should show the command syntax",
+        );
+        expect(
+          Directory(p.join(folder, "build", "standalone")).existsSync(),
+          isFalse,
+          reason: "help should never prepare an app",
+        );
+      });
+    }
+
+    test("studio help does not promise to upgrade old files", () async {
+      final result = await presentor.run([
+        "studio",
+        "help",
+      ], folder: scratch.path);
+      expect(
+        result.stdout,
+        isNot(
+          contains("brings a studio file of an older Presentor up to date"),
+        ),
+        reason: "Studio refuses to write older schemas",
+      );
+    });
+
     for (final command in ["talks", "generate", "doctor", "upgrade"]) {
       test("$command refuses a flag it does not know", () async {
         final folder = await made();
