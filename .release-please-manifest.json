@@ -1,8 +1,8 @@
 {
-  ".": "0.1.3",
-  "packages/presentor_cli": "0.1.3",
-  "packages/presentor_launcher": "0.1.3",
-  "packages/presentor_studio": "0.1.3",
-  "packages/presentor_test": "0.1.3",
-  "packages/presentor_timing": "0.1.3"
+  ".": "1.0.0",
+  "packages/presentor_cli": "1.0.0",
+  "packages/presentor_launcher": "1.0.0",
+  "packages/presentor_studio": "1.0.0",
+  "packages/presentor_test": "1.0.0",
+  "packages/presentor_timing": "1.0.0"
 }
