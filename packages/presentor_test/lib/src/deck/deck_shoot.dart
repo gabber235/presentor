@@ -1,3 +1,4 @@
+import "dart:collection";
 import "dart:io";
 import "dart:math";
 import "dart:typed_data";
@@ -12,7 +13,10 @@ import "package:presentor_timing/host.dart";
 /// `presentor deck shoot`.
 extension DeckShoot on DeckSession {
   /// A contact sheet per slide and theme: rows of moments, or with a knob
-  /// to vary, one row per moment and one column per value.
+  /// to vary, one row per moment and one column per value. A row holds the
+  /// same moment for every value, and where each value brings the stage to
+  /// rest when no moments were asked for. A value whose take does not reach
+  /// a moment has a cell without a picture there.
   Future<ToolReport?> shoot() async {
     final results = await bySlide(
       shootSlide,
@@ -35,8 +39,9 @@ extension DeckShoot on DeckSession {
     final files = <Map<String, Object?>>[];
     final vary = request.vary;
     final values = vary?.values ?? const [null];
+    final sampled = request.every != null || request.at.isNotEmpty;
     for (final theme in themes) {
-      final columns = <List<SheetCell>>[];
+      final columns = <Map<Moment, SheetCell>>[];
       try {
         Take? take;
         for (final value in values) {
@@ -48,36 +53,42 @@ extension DeckShoot on DeckSession {
                 ? play
                 : playWith({...request.knobs, vary.knob: value}),
           );
-          final cells = <SheetCell>[];
+          final cells = <Moment, SheetCell>{};
           columns.add(cells);
           for (final moment in moments(take)) {
+            final row = sampled ? moment : Moment(moment.stage);
+            if (cells.containsKey(row)) continue;
             await take.seek(stage: moment.stage, time: moment.time);
             final label = vary == null
                 ? "$moment"
                 : "${vary.knob}=$value  $moment";
-            cells.add(SheetCell(label, await take.image(scale: request.scale)));
+            cells[row] = SheetCell(
+              label,
+              await take.image(scale: request.scale),
+            );
           }
           noteKnobs(take);
         }
-        if (columns.first.isEmpty) {
+        final shown = SplayTreeSet.of(columns.expand((cells) => cells.keys));
+        if (shown.isEmpty) {
           lines.add(noStages(slide, take!));
           continue;
         }
+        final only = [...columns.first.values];
         final rows = vary == null
             ? [
-                for (
-                  var row = 0;
-                  row < columns.single.length;
-                  row += sheetColumns
-                )
-                  columns.single.sublist(
-                    row,
-                    min(row + sheetColumns, columns.single.length),
-                  ),
+                for (var row = 0; row < only.length; row += sheetColumns)
+                  only.sublist(row, min(row + sheetColumns, only.length)),
               ]
             : [
-                for (var row = 0; row < columns.first.length; row++)
-                  [for (final column in columns) column[row]],
+                for (final moment in shown)
+                  [
+                    for (final (index, cells) in columns.indexed)
+                      cells[moment] ??
+                          SheetCell.blank(
+                            "${vary.knob}=${values[index]}  no picture",
+                          ),
+                  ],
               ];
         final name = [
           stillName(slide, theme),
@@ -92,7 +103,7 @@ extension DeckShoot on DeckSession {
           ),
         );
         lines.add(
-          "${slideName(slide)} ${theme.name}: ${columns.first.length} moments"
+          "${slideName(slide)} ${theme.name}: ${shown.length} moments"
           "${vary == null ? "" : ", ${vary.knob} = ${vary.values.join(", ")}"}",
         );
         if (request.film && vary == null) {
@@ -103,9 +114,9 @@ extension DeckShoot on DeckSession {
           });
         }
       } finally {
-        for (final column in columns) {
-          for (final cell in column) {
-            cell.image.dispose();
+        for (final cells in columns) {
+          for (final cell in cells.values) {
+            cell.image?.dispose();
           }
         }
       }

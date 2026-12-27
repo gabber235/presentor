@@ -1,5 +1,6 @@
 import "dart:convert";
 import "dart:io";
+import "dart:typed_data";
 
 import "package:clock/clock.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -81,6 +82,26 @@ class _Calendar extends Slide {
   }
 }
 
+final _time = Knob.duration("time", 1.seconds);
+
+/// Waits as long as its knob says.
+class _Timed extends Slide {
+  const _Timed();
+
+  @override
+  String get id => "timed";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("go", (ref) sync* {
+      yield wait(ref.read(_time));
+    });
+  }
+}
+
 final _answer = Signal.constant("SIGNALLED", debugLabel: "answer");
 
 /// Answers too small to read, each hidden in its own way.
@@ -159,6 +180,62 @@ void main() {
     }
     return null;
   }
+
+  /// The size of the picture in the PNG [file].
+  Size sizeOf(File file) {
+    final data = ByteData.sublistView(file.readAsBytesSync());
+    return Size(data.getUint32(16).toDouble(), data.getUint32(20).toDouble());
+  }
+
+  testWidgets("shoot compares knob values whose takes differ in length", (
+    tester,
+  ) async {
+    final sheets = <Size>[];
+    for (final values in ["1s,500ms", "500ms,1s"]) {
+      final report = await deck(
+        tester,
+        [
+          ...["shoot", "my_talk", "--knob", "time=$values"],
+          ...["--every", "250ms", "--hold", "0ms"],
+        ],
+        slides: const [_Timed()],
+      );
+      expect(
+        report.text,
+        contains("5 moments"),
+        reason:
+            "time=$values: the take of 1 s has five moments 250 ms apart "
+            "and the take of 500 ms three, so the sheet should have a row "
+            "for each of the five",
+      );
+      final file = (report.json["files"]! as List).single as Map;
+      sheets.add(sizeOf(File(file["path"] as String)));
+    }
+    expect(
+      sheets.first,
+      equals(sheets.last),
+      reason: "The order of the values should not change the sheet's size",
+    );
+  });
+
+  testWidgets("shoot keeps the rest of a stage on one row for every value", (
+    tester,
+  ) async {
+    final report = await deck(
+      tester,
+      [
+        ...["shoot", "my_talk", "--knob", "time=1s,500ms"],
+      ],
+      slides: const [_Timed()],
+    );
+    expect(
+      report.text,
+      contains("1 moments"),
+      reason:
+          "The stage comes to rest at another time for each value, and "
+          "those two pictures belong side by side",
+    );
+  });
 
   testWidgets("lint never writes what a slide hides", (tester) async {
     final report = await deck(
