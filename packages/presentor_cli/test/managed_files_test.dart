@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:test/test.dart";
 
@@ -282,6 +283,132 @@ void main() {
         reason: "records outside the group are not this sync's to drop",
       );
     });
+
+    for (final path in [
+      "app/../../outside.txt",
+      "app/./../../outside.txt",
+      "/outside.txt",
+      r"app\..\..\outside.txt",
+      r"app/..\..\outside.txt",
+      "C:/outside.txt",
+      r"C:\outside.txt",
+      r"\\server\share\outside.txt",
+      "app/.. /.. /outside.txt",
+      "app//outside.txt",
+      "app/a.txt:hidden",
+      "app/",
+      "",
+    ]) {
+      test('a list that names "$path" is refused whole', () {
+        final folder = Directory(p.join(root.path, "a", "b"))
+          ..createSync(recursive: true);
+        final outside = File(p.join(root.path, "outside.txt"))
+          ..writeAsStringSync("o1");
+        final gone = File(p.join(folder.path, "app", "gone.txt"))
+          ..createSync(recursive: true)
+          ..writeAsStringSync("g1");
+        ManagedState(
+          files: {
+            "app/gone.txt": ManagedRecord.fresh(hashOf(utf8.encode("g1"))),
+            path: ManagedRecord.fresh(hashOf(utf8.encode("o1"))),
+          },
+        ).write(folder.path);
+
+        expect(
+          () => ManagedState.read(folder.path),
+          throwsA(
+            isA<CommandException>().having(
+              (error) => error.message,
+              "message",
+              contains("managed.json"),
+            ),
+          ),
+          reason: "a copied list must not say which files to delete elsewhere",
+        );
+        expect(
+          [outside.existsSync(), gone.existsSync()],
+          [true, true],
+          reason: "nothing of a list that is refused is carried out",
+        );
+      });
+    }
+
+    test("a folder that links out of the talks folder is refused whole", () {
+      final outside = Directory.systemTemp.createTempSync("outside");
+      addTearDown(() => outside.deleteSync(recursive: true));
+      final theirs = File(p.join(outside.path, "deep", "x.txt"))
+        ..createSync(recursive: true)
+        ..writeAsStringSync("x1");
+      final proposal = File("${theirs.path}$proposalSuffix")
+        ..writeAsStringSync("mine");
+      sync({"app/a.txt": "a1"});
+      Link(p.join(root.path, "app", "linked")).createSync(outside.path);
+      ManagedState.read(root.path)
+        ..files["app/linked/deep/x.txt"] = ManagedRecord.fresh(
+          hashOf(utf8.encode("x1")),
+        )
+        ..write(root.path);
+
+      expect(
+        () => sync({"app/a.txt": "a2"}),
+        throwsA(
+          isA<CommandException>().having(
+            (error) => error.message,
+            "message",
+            contains(p.join("app", "linked")),
+          ),
+        ),
+        reason: "the link should be named, for a person to take it away",
+      );
+      expect(
+        [theirs.existsSync(), proposal.existsSync(), read("app/a.txt")],
+        [true, true, "a1"],
+        reason: "every place is looked at before the first file changes",
+      );
+    });
+
+    test("a folder that links to another one in the talks folder is fine", () {
+      Directory(p.join(root.path, "shared")).createSync();
+      Link(p.join(root.path, "app")).createSync("shared");
+      sync({"app/a.txt": "a1"});
+      expect(
+        read("shared/a.txt"),
+        "a1",
+        reason: "two agents may share one folder with skills",
+      );
+    });
+
+    test("a managed file that is a link is let go of, not its target", () {
+      final outside = Directory.systemTemp.createTempSync("outside");
+      addTearDown(() => outside.deleteSync(recursive: true));
+      final target = File(p.join(outside.path, "x.txt"))
+        ..writeAsStringSync("a1");
+      sync({"app/a.txt": "a1"});
+      File(p.join(root.path, "app", "a.txt")).deleteSync();
+      Link(p.join(root.path, "app", "a.txt")).createSync(target.path);
+      sync({});
+      expect(
+        [exists("app/a.txt"), target.existsSync()],
+        [false, true],
+        reason: "only what is in the talks folder is Presentor's to remove",
+      );
+    });
+
+    for (final (name, end) in [("Unix", "\n"), ("Windows", "\r\n")]) {
+      test("a sync keeps other lines of its .gitignore with $name ends", () {
+        const ignore = "$stateFolder/.gitignore";
+        final own = "# Mine$end/private/${end}notes.txt";
+        write(ignore, own);
+        for (var turn = 0; turn < 2; turn++) {
+          sync({"app/a.txt": "a1"});
+          expect(
+            read(ignore),
+            "$own${end}update-check.json$end",
+            reason: "what the person hides from git should stay hidden",
+          );
+        }
+      });
+    }
 
     test("the state survives a round trip through managed.json", () {
       ManagedState(

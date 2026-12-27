@@ -4,6 +4,7 @@ import "dart:io";
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_timing/host.dart";
 
 /// The folder at the root of a talks folder where Presentor keeps its state.
@@ -212,24 +213,35 @@ class ManagedState {
 
   /// Reads the state of the folder at [root]; an empty state when it has
   /// none. Throws a [CommandException] that names the file when it is not
-  /// valid.
+  /// valid, also when it lists a file that is not below [root] on every
+  /// system, since what it lists may be deleted.
   factory ManagedState.read(String root) {
     final source = File(p.join(root, file));
     if (!source.existsSync()) return ManagedState();
+    const fix =
+        "Bring back its last good version, such as with git checkout -- "
+        "$file, or delete it and run presentor upgrade, which keeps every "
+        "file that differs.";
+    final ManagedState state;
     try {
-      return ManagedState._of(
+      state = ManagedState._of(
         jsonDecode(source.readAsStringSync()) as Map<String, Object?>,
       );
     } on Object catch (error) {
       if (error is! FormatException && error is! TypeError) rethrow;
       throw CommandException(
         "${source.path} cannot be read, so Presentor does not know which "
-        "files you changed.\n"
-        "Bring back its last good version, such as with git checkout -- "
-        "$file, or delete it and run presentor upgrade, which keeps every "
-        "file that differs.",
+        "files you changed.\n$fix",
       );
     }
+    for (final path in state.files.keys) {
+      if (path._staysBelow) continue;
+      throw CommandException(
+        '${source.path} lists "$path", which is no file of this folder, so '
+        "nothing was changed.\n$fix",
+      );
+    }
+    return state;
   }
 
   factory ManagedState._of(Map<String, Object?> json) {
@@ -270,15 +282,12 @@ class ManagedState {
   /// The managed files by their path below the root, with `/` separators.
   final Map<String, ManagedRecord> files;
 
-  /// Writes the state to the folder at [root], with the `.gitignore` that
-  /// keeps the update check's cache out of version control.
+  /// Writes the state to the folder at [root], and keeps the update check's
+  /// cache out of version control.
   void write(String root) {
-    final folder = Directory(p.join(root, stateFolder))
-      ..createSync(recursive: true);
-    File(p.join(folder.path, ".gitignore")).writeAsStringSync(
-      "# Written by presentor: the daily update check's cache stays local.\n"
-      "update-check.json\n",
-    );
+    Directory(p.join(root, stateFolder)).createSync(recursive: true);
+    const ignored = GitLine("$stateFolder/.gitignore", "update-check.json");
+    if (!ignored.metIn(root)) ignored.writeIn(root);
     final sorted = files.keys.toList()..sort();
     File(p.join(root, file)).replaceWithString(
       "${const JsonEncoder.withIndent("  ").convert({
@@ -315,6 +324,9 @@ class ManagedChange {
 /// file that [owns] claims for the group but that is no longer among them.
 /// [stock] holds, by path, the hashes of content that counts as untouched
 /// (see [decideManaged]).
+///
+/// Throws a [CommandException] when a link leads one of them out of the
+/// folder.
 List<ManagedChange> planManaged(
   String root,
   Map<String, List<int>> templates,
@@ -324,6 +336,7 @@ List<ManagedChange> planManaged(
 }) {
   final paths = {...templates.keys, ...state.files.keys.where(owns)}.toList()
     ..sort();
+  _refuseLinksOut(root, [...paths, ManagedState.file]);
   return [
     for (final path in paths)
       ManagedChange(
@@ -387,6 +400,42 @@ List<String> describeManaged(List<ManagedChange> changes) => [
       "  ${change.path}: ${change.outcome.label}"
           "${change.outcome == ManagedOutcome.needsMerge ? "; new template in ${change.path}$proposalSuffix" : ""}",
 ];
+
+/// Throws a [CommandException] when a folder on the way to one of [paths],
+/// below [root], is a link that does not end in [root].
+void _refuseLinksOut(String root, Iterable<String> paths) {
+  final home = Directory(root).resolveSymbolicLinksSync();
+  for (final folder in {for (final path in paths) p.posix.dirname(path)}) {
+    var place = root;
+    for (final part in p.posix.split(folder)) {
+      place = p.join(place, part);
+      if (!FileSystemEntity.isLinkSync(place)) continue;
+      if (_endOf(place) case final end? when p.isWithin(home, end)) continue;
+      throw CommandException(
+        "$place is a link that leads out of this talks folder, so nothing was "
+        "changed.\n"
+        "Put a folder in its place, then run the command again.",
+      );
+    }
+  }
+}
+
+String? _endOf(String link) {
+  try {
+    return Link(link).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    return null;
+  }
+}
+
+extension on String {
+  /// Whether this path, with `/` separators, is one below the folder it
+  /// starts from on every system. Windows also takes `\` and `:` for
+  /// separators, and leaves out dots and spaces at the end of a name.
+  bool get _staysBelow =>
+      split("/").every((name) => RegExp(r"[^\\:. ]$").hasMatch(name)) &&
+      !contains(RegExp(r"[\\:]"));
+}
 
 String? _hashOfFile(String path) {
   final file = File(path);

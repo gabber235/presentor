@@ -233,8 +233,9 @@ class GitLine extends GitRequirement {
   void writeIn(String root) {
     final target = File(p.join(root, file));
     final before = target.existsSync() ? target.readAsStringSync() : "";
-    final joint = before.isEmpty || before.endsWith("\n") ? "" : "\n";
-    target.writeAsStringSync("$before$joint$text\n");
+    final end = before.contains("\r\n") ? "\r\n" : "\n";
+    final joint = before.isEmpty || before.endsWith("\n") ? "" : end;
+    target.writeAsStringSync("$before$joint$text$end");
   }
 }
 
