@@ -466,21 +466,27 @@ extension StudioEditing on StudioController {
     }
   }
 
-  /// Moves a clip without changing its audible bounds or its followers.
+  /// Moves a clip without changing its audible bounds or its followers. Off
+  /// the music track, music that loops plays one round, and music that stops
+  /// at a key ends where it did.
   void moveTo(PlacedClip p, ClipTrack track, {Duration? offset}) {
     final clip = p.clip;
     if (clip.track == ClipTrack.pick || track.onePerKey) return;
     if (track == clip.track && offset == null) return;
-    final moved = clip.copyWith(
+    final heard = p.end - p.start;
+    final stopped = track.playsOn || clip.until == null ? null : p.fadeAt;
+    final kept = stopped != null && heard >= 1.ms && heard < p.kept
+        ? _partBefore(p, heard).copyWith(fadeOut: p.end - stopped)
+        : clip;
+    final sameTrim = clip.track.trimmed == track.trimmed;
+    final moved = kept.copyWith(
       track: track,
       id: clip.track.onePerKey ? _newId() : clip.id,
       offset: offset == null ? null : StudioController._rounded(offset),
-      cutIn: () => clip.track.trimmed == track.trimmed
-          ? clip.cutIn
-          : clip.fromIn(p.sound),
-      cutOut: () => clip.track.trimmed == track.trimmed
-          ? clip.cutOut
-          : clip.toIn(p.sound),
+      cutIn: () => sameTrim ? kept.cutIn : kept.fromIn(p.sound),
+      cutOut: () => sameTrim ? kept.cutOut : kept.toIn(p.sound),
+      loop: track.playsOn ? null : false,
+      until: track.playsOn ? null : () => null,
     );
     if (moved.id == clip.id) {
       setClip(moved);

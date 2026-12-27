@@ -1270,6 +1270,69 @@ void main() {
     },
   );
 
+  for (final (way, name, track) in [
+    ("the menu", "Voice", ClipTrack.narration),
+    ("a drag", "Sounds", ClipTrack.sound),
+  ]) {
+    testWidgets("looping music that stops at a key leaves Music by $way", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      final stop = studio.timeline.stages.last;
+      studio.insert(talk.voice, ClipTrack.music, stop.start - 300.ms);
+      await tester.pumpAndSettle();
+      final id = studio.placement!.clip.id;
+      studio.setClip(
+        studio.placement!.clip.copyWith(
+          loop: true,
+          until: () => stop.key,
+          handover: 100.ms,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final music = studio.placement!;
+      expect(
+        music.fadeAt,
+        isNotNull,
+        reason: "the music should stop at the key before its sound ends",
+      );
+      if (way == "the menu") {
+        await tester.tap(clipBlock(id), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Move to $name"));
+      } else {
+        final lane = tester.getCenter(find.byKey(ValueKey("track:$name")));
+        await tester.drag(
+          clipBlock(id),
+          Offset(0, lane.dy - tester.getCenter(clipBlock(id)).dy),
+        );
+      }
+      await tester.pumpAndSettle();
+      final moved = studio.placement!;
+      expect(moved.clip.track, track, reason: "it should be on the new track");
+      expect(
+        (moved.clip.loop, moved.clip.until),
+        (false, null),
+        reason: "only music loops or stops at a key",
+      );
+      expect(
+        (moved.start, moved.end),
+        (music.start, music.end),
+        reason: "it should be heard exactly when it was",
+      );
+      expect(
+        moved.end - moved.fadeOut,
+        music.fadeAt,
+        reason: "it should fade out from the key it stopped at",
+      );
+      expect(
+        talk.read().clips.firstWhere((clip) => clip.id == id).track,
+        track,
+        reason: "the move should be in the studio file",
+      );
+    });
+  }
+
   testWidgets("a vertical drag changes tracks and leaves the timing alone", (
     tester,
   ) async {
