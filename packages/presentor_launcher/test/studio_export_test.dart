@@ -1606,6 +1606,34 @@ Future<void> main(List<String> args) async {
       );
     });
 
+    testWidgets("the preview opens on a finished stage and can be moved", (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.reset);
+      final studio = fixture.controller..seek(Duration.zero, sound: false);
+      await _openExportDialog(tester, studio: studio, runner: _FakeRunner());
+      Slider time() => tester.widget<Slider>(
+        find.byKey(const ValueKey("export_poster_time")),
+      );
+      final first = studio.timeline.stages.first.end;
+      final last = studio.timeline.length - 1.frames;
+      expect(
+        time().value.round().microseconds,
+        first < last ? first : last,
+        reason: "the first stage should have built all it shows",
+      );
+
+      time().onChanged!(time().min);
+      await tester.pump();
+      expect(
+        (time().value, studio.playhead),
+        (0, Duration.zero),
+        reason: "moving the preview should leave the playhead alone",
+      );
+    });
+
     testWidgets("export keeps its actions in reach on short windows", (
       tester,
     ) async {

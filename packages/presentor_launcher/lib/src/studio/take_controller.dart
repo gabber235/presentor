@@ -470,11 +470,11 @@ class StudioTakes extends ChangeNotifier {
     await refresh();
   }
 
-  /// The slide, stage and time at the playhead, or null for a stage the talk
-  /// does not have any more or a take with nothing to play.
-  ({PresentationPosition position, Duration time})? get shown {
+  /// The slide, stage and time that play at [at], or null for a stage the
+  /// talk does not have any more or a take with nothing to play.
+  ({PresentationPosition position, Duration time})? shownAt(Duration at) {
     final open = _open!;
-    final shown = open.resolved.shownAt(open.playhead);
+    final shown = open.resolved.shownAt(at);
     final place = open.places[shown?.visit.key];
     if (shown == null || place == null) return null;
     return (position: place, time: shown.within.onFrame);

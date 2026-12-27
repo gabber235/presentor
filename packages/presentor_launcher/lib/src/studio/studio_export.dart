@@ -237,7 +237,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       ..addListener(_onOutputChanged);
     _studio.addListener(_onStudioChanged);
     _takes?.addListener(_onStudioChanged);
-    _pausedPreview = _takes?.preview;
+    _pausedPreview = _takes?.preview?..want(_firstPicture(.zero));
   }
 
   @override
@@ -257,7 +257,9 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   /// Lets the preview draw again once nothing of [job] runs.
   Future<void> _letPreviewGo(StudioExportJob? job) async {
     await job?.cancel();
-    _pausedPreview?.resume();
+    _pausedPreview
+      ?..want(widget.studio.takes?.playhead ?? .zero)
+      ..resume();
   }
 
   void _onOutputChanged() {
@@ -639,12 +641,28 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       _view is _ConfigureView &&
       _unavailableReason == null;
 
+  /// The moment of the film its preview shows, or null until the presenter
+  /// moves it.
+  Duration? _poster;
+
+  /// The end of the first stage in the film from [start], where all it builds
+  /// is there, so the preview does not open on an empty slide.
+  Duration _firstPicture(Duration start) => switch (_takes) {
+    final takes? => takes.resolved.segmentAt(start)?.end ?? start,
+    null => _studio.timeline.at(start)?.stage.end ?? start,
+  };
+
+  void _movePoster(Duration at) {
+    setState(() => _poster = at);
+    _takes?.preview?.want(at);
+  }
+
   Widget? _posterPicture(Duration at) {
     final brightness = _theme == StudioExportTheme.dark
         ? Brightness.dark
         : Brightness.light;
     if (_takes case final takes?) {
-      return TakePicture(takes: takes, brightness: brightness);
+      return TakePicture(takes: takes, at: at, brightness: brightness);
     }
     final frame = _studio.timeline.at(at);
     if (frame == null) return null;
@@ -660,8 +678,15 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
         );
   }
 
-  Widget _poster(String summary, Duration at) {
+  Widget _posterPanel(String summary, Duration start, Duration end) {
     final deck = _studio.deck;
+    final last = end - 1.frames > start ? end - 1.frames : start;
+    final chosen = _poster ?? _firstPicture(start);
+    final at = chosen < start
+        ? start
+        : chosen > last
+        ? last
+        : chosen;
     return SizedBox(
       width: 254,
       child: Column(
@@ -679,7 +704,46 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            if (last > start)
+              Row(
+                children: [
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 6,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 14,
+                        ),
+                      ),
+                      child: Slider(
+                        key: const ValueKey("export_poster_time"),
+                        padding: const EdgeInsets.only(left: 7, right: 12),
+                        value: at.inMicroseconds.toDouble(),
+                        min: start.inMicroseconds.toDouble(),
+                        max: last.inMicroseconds.toDouble(),
+                        semanticFormatterCallback: (value) =>
+                            studioTime(value.round().microseconds),
+                        activeColor: const Color(0xFFC4B8FF),
+                        inactiveColor: ChromeColors.line,
+                        onChanged: (value) =>
+                            _movePoster(value.round().microseconds.onFrame),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    studioTime(at),
+                    style: 12.0
+                        .chrome(color: ChromeColors.muted)
+                        .copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 10),
           ],
           Text(
             deck.title,
@@ -1010,9 +1074,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
         _buildAdvancedDisclosure(),
       ],
     );
-    final at = _useSelectionRange && selectedRange != null
-        ? (skip * (framesPerSecond ~/ _fps)).frames
-        : _studio.playhead;
+    final from = (skip * (framesPerSecond ~/ _fps)).frames;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1029,7 +1091,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _poster(summary, at),
+                      _posterPanel(summary, from, from + length),
                       const SizedBox(width: 26),
                       Expanded(child: settings),
                     ],

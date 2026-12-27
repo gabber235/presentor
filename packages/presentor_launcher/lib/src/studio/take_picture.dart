@@ -4,17 +4,19 @@ import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
 
-/// What the audience saw at the playhead of the open take of [takes], with
-/// the edits: the picture Studio and its film agree on.
+/// What the audience saw at a moment of the open take of [takes], with the
+/// edits: the picture Studio and its film agree on.
 ///
 /// The slides of this app draw it while they are the recorded ones. Once the
 /// talk changed, the archived code draws it ([StudioTakes.preview]) and until
 /// it did this says so; the changed slides never stand in for it. Secrets
 /// stay locked either way, as in the film.
 class TakePicture extends StatelessWidget {
-  /// Shows [takes], with [draft] in place of its edits when given.
+  /// Shows [takes] at [at], or at its playhead without one, with [draft] in
+  /// place of its edits when given.
   const TakePicture({
     required this.takes,
+    this.at,
     this.draft,
     this.brightness,
     super.key,
@@ -22,6 +24,11 @@ class TakePicture extends StatelessWidget {
 
   /// The takes, one of which is open.
   final StudioTakes takes;
+
+  /// The moment to show, or null for the playhead.
+  final Duration? at;
+
+  Duration get _at => at ?? takes.playhead;
 
   /// Edits being tried that are not saved. Archived code draws only what is
   /// saved, so this then shows the take without them and says that.
@@ -37,7 +44,7 @@ class TakePicture extends StatelessWidget {
   );
 
   Widget _live(BuildContext context) {
-    final shown = takes.shown;
+    final shown = takes.shownAt(_at);
     if (shown == null) {
       return const _Note("The talk does not have this stage any more");
     }
@@ -50,7 +57,7 @@ class TakePicture extends StatelessWidget {
         time: shown.time,
         playthrough: takes.play,
         resolved: draft ?? takes.resolved,
-        at: takes.playhead,
+        at: _at,
         slice: StudioController.pictureSlice,
       ),
     );
@@ -71,7 +78,7 @@ class TakePicture extends StatelessWidget {
     if (brightness case final wanted? when wanted != preview.brightness) {
       return _Note("The film draws the recorded slides in ${wanted.name}");
     }
-    final picture = preview.pictureAt(takes.playhead);
+    final picture = preview.pictureAt(_at);
     if (picture == null) {
       return _Note(
         preview.problem ?? preview.status ?? "Waiting for the recorded slides",
