@@ -207,13 +207,27 @@ class _ChartPainter extends CustomPainter {
     return high == _low ? _low + 1 : high;
   }
 
-  String _written(num value) {
-    final decimals = value == value.roundToDouble()
-        ? 0
-        : value * 10 == (value * 10).roundToDouble()
-        ? 1
-        : 2;
-    return "${value.toStringAsFixed(decimals)}$unit";
+  /// [value] as the chart writes it: with as few decimals as say it
+  /// exactly, up to three figures that say something, and as a power of
+  /// ten when it is too small or too large to write out. [like] is the
+  /// value that decides between the two, such as the step of a scale,
+  /// whose lines then all read alike.
+  String _written(num value, {num? like}) {
+    if (value == 0) return "0$unit";
+    final size = (like ?? value).abs();
+    final power = size < 1e-4 || size >= 1e15;
+    final most = power
+        ? 2
+        : math.max(2, 2 - (math.log(value.abs()) / math.ln10).floor());
+    String write(int decimals) => power
+        ? value.toStringAsExponential(decimals)
+        : value.toStringAsFixed(decimals);
+    final decimals = Iterable<int>.generate(most).firstWhere(
+      (decimals) =>
+          (double.parse(write(decimals)) - value).abs() <= value.abs() * 1e-9,
+      orElse: () => most,
+    );
+    return "${write(decimals)}$unit";
   }
 
   TextPainter _text(
@@ -487,12 +501,14 @@ class _ChartPainter extends CustomPainter {
 
   void _paintLines(Canvas canvas, Size size) {
     final step = _step;
-    final low = (_low / step).floor() * step;
-    final high = (_high / step).ceil() * step;
+    final first = (_low / step).floor();
+    final last = (_high / step).ceil();
+    final low = first * step;
+    final high = last * step;
     final scale = tick.copyWith(color: muted);
     final marks = [
-      for (var mark = low; mark <= high + step / 2; mark += step)
-        _text(_written(mark), scale),
+      for (var mark = first; mark <= last; mark++)
+        _text(_written(mark * step, like: step), scale),
     ];
     final marksWidth = marks.map((painter) => painter.width).reduce(math.max);
     final legend = value.fitting(
@@ -528,14 +544,14 @@ class _ChartPainter extends CustomPainter {
         plot.bottom - plot.height * (amount - low) / (high - low);
 
     for (final (index, painter) in marks.indexed) {
-      final mark = low + step * index;
-      final y = up(mark);
+      final zero = first + index == 0;
+      final y = up((first + index) * step);
       canvas.drawLine(
         Offset(plot.left, y),
         Offset(plot.right, y),
         Paint()
-          ..color = ink.withValues(alpha: mark == 0 ? 1 : 0.1)
-          ..strokeWidth = mark == 0 ? 3 : 2,
+          ..color = ink.withValues(alpha: zero ? 1 : 0.1)
+          ..strokeWidth = zero ? 3 : 2,
       );
       painter
         ..paintNamed(

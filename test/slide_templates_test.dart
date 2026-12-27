@@ -68,6 +68,17 @@ extension on WidgetTester {
     await settle();
   }
 
+  /// The words [slide] has painted or laid out once it stands still, each
+  /// with its name and its place.
+  Future<List<Shape>> wordsOf(Slide slide) async {
+    final take = await this.take(Deck(title: "Templates", slides: [slide]), 0);
+    await take.seek(stage: 0, time: 12.seconds);
+    return [
+      for (final shape in take.frame().shapes)
+        if (shape.kind == ShapeKind.text && shape.label != null) shape,
+    ];
+  }
+
   Future<void> click() async {
     await sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await settle();
@@ -853,6 +864,69 @@ void main() {
       ),
       throwsAssertionError,
       reason: "A line with more values than labels has points without a name",
+    );
+  });
+
+  testWidgets("a chart writes small values apart", (tester) async {
+    final bars = await tester.wordsOf(
+      ChartSlide.bars(
+        id: "small",
+        title: "Small",
+        values: const {"Sea": 0.001, "Land": 0.002, "Ice": -0.003},
+        unit: "%",
+      ),
+    );
+    expect(
+      [for (final word in bars) word.label],
+      containsAll(["0.001%", "0.002%", "-0.003%"]),
+      reason: "Each bar should carry its own value, not a rounded zero",
+    );
+
+    final lines = await tester.wordsOf(
+      ChartSlide.lines(
+        id: "fine",
+        title: "Fine",
+        labels: const ["2025", "2026"],
+        series: const {
+          "Sea": [0.001, 0.002],
+          "Land": [-0.001, 0.0005],
+        },
+      ),
+    );
+    expect(
+      [for (final word in lines) word.label],
+      containsAll(["-0.001", "0", "0.001", "0.002"]),
+      reason: "Each line of the scale should carry its own value",
+    );
+
+    final tiny = await tester.wordsOf(
+      ChartSlide.bars(
+        id: "tiny",
+        title: "Tiny",
+        values: const {"Sea": 0.0000003, "Land": -0.00000025, "Ice": 0},
+      ),
+    );
+    expect(
+      [for (final word in tiny) word.label],
+      containsAll(["3e-7", "-2.5e-7", "0"]),
+      reason:
+          "A value too small to write out should read as a power of ten, "
+          "and zero as zero",
+    );
+
+    final thirds = await tester.wordsOf(
+      ChartSlide.bars(
+        id: "thirds",
+        title: "Thirds",
+        values: const {"Sea": 1 / 3, "Land": 0.125, "Ice": 94.5, "Sky": 620},
+      ),
+    );
+    expect(
+      [for (final word in thirds) word.label],
+      containsAll(["0.333", "0.125", "94.5", "620"]),
+      reason:
+          "A value should keep three figures that say something and no "
+          "zeros that say nothing",
     );
   });
 }
