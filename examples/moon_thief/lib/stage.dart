@@ -1,5 +1,6 @@
 import "dart:math" as math;
 
+import "package:flutter/foundation.dart" show listEquals;
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
 import "package:moon_thief/case.dart";
@@ -409,7 +410,8 @@ class Stars extends ConsumerWidget {
     final time = ref.watch(still) ? 0.0 : ref.watch(night);
     return RepaintBoundary(
       child: PageArt(
-        state: (time, quiet),
+        state: time,
+        regions: quiet,
         paint: (canvas, size) => paintStars(canvas, size, time, quiet),
       ),
     );
@@ -426,7 +428,12 @@ class _GiltPainter extends CustomPainter {
 
 /// A drawing that fills the page, in the page's own units.
 class PageArt extends StatelessWidget {
-  const PageArt({required this.paint, this.state, super.key});
+  const PageArt({
+    required this.paint,
+    this.state,
+    this.regions = const [],
+    super.key,
+  });
 
   /// Draws on a page [size] large.
   final void Function(Canvas canvas, Size size) paint;
@@ -434,17 +441,22 @@ class PageArt extends StatelessWidget {
   /// What the drawing depends on: it is drawn again when this changes.
   final Object? state;
 
+  /// The rectangles that affect the drawing, compared by their coordinates.
+  final List<Rect> regions;
+
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: CustomPaint(
-      painter: _PagePainter(paint, state),
+      painter: _PagePainter(paint, state, regions),
       size: Size.infinite,
     ),
   );
 }
 
 class _PagePainter extends CustomPainter {
-  const _PagePainter(this.paintPage, this.state);
+  const _PagePainter(this.paintPage, this.state, this.regions);
+
+  final List<Rect> regions;
 
   final void Function(Canvas canvas, Size size) paintPage;
   final Object? state;
@@ -453,7 +465,8 @@ class _PagePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) => paintPage(canvas, size);
 
   @override
-  bool shouldRepaint(_PagePainter old) => old.state != state;
+  bool shouldRepaint(_PagePainter old) =>
+      old.state != state || !listEquals(old.regions, regions);
 }
 
 /// Draws the theatre's curtain on a page [size] large: the swags tied

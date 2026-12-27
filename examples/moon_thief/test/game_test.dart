@@ -96,6 +96,30 @@ void main() {
     });
   }
 
+  testWidgets("Equal gallery layouts keep the wall painting", (tester) async {
+    Future<CustomPainter> wall(double x) async {
+      await tester.pumpWidget(
+        Gallery.portrait.wall(
+          frames: [Rect.fromLTWH(x, 90, 120, 190)],
+          quiet: [const Rect.fromLTWH(300, 0, 500, 130)],
+        ),
+      );
+      return tester.widget<CustomPaint>(find.byType(CustomPaint)).painter!;
+    }
+
+    final original = await wall(40);
+    expect(
+      (await wall(40)).shouldRepaint(original),
+      isFalse,
+      reason: "An equal list of rectangles leaves the wallpaper unchanged",
+    );
+    expect(
+      (await wall(70)).shouldRepaint(original),
+      isTrue,
+      reason: "The shadow follows a moved frame",
+    );
+  });
+
   testWidgets("the front door has room for a fingertip on a phone", (
     tester,
   ) async {
