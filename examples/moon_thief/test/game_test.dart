@@ -96,6 +96,33 @@ void main() {
     });
   }
 
+  testWidgets("Tab draws a visible outline around the photograph", (
+    tester,
+  ) async {
+    const size = Size(1280, 720);
+    final show = await tester.open(size);
+    show.jumpTo(const PresentationPosition(3));
+    await tester.play(1.seconds);
+    final before = await tester.pixels();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump();
+    final after = await tester.pixels();
+    final area = size.photoCorner.inflate(18);
+    var changed = 0;
+    for (var y = area.top.ceil(); y < area.bottom.floor(); y++) {
+      for (var x = area.left.ceil(); x < area.right.floor(); x++) {
+        final index = y * size.width.toInt() + x;
+        if (before[index] != after[index]) changed++;
+      }
+    }
+    expect(
+      changed,
+      greaterThan(500),
+      reason: "The print must leave the focus ring visible",
+    );
+  });
+
   testWidgets("Reduced motion keeps the pause after the shutter", (
     tester,
   ) async {
@@ -108,8 +135,7 @@ void main() {
     expect(
       question(),
       0,
-      reason:
-          "The 200 ms pause should keep the question back until 1990 ms",
+      reason: "The 200 ms pause should keep the question back until 1990 ms",
     );
     await tester.play(250.ms);
     expect(

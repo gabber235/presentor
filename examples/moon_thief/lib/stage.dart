@@ -525,9 +525,12 @@ class PhotoDesk extends ConsumerWidget {
       children: [
         Positioned.fromRect(rect: corner, child: SlotBox(printCorner)),
         Positioned.fromRect(
-          rect: corner.reachable,
+          rect: corner.inflate(corner.longestSide * .04 + 6).reachable,
           child: SlideButton(
-            focusBorder: giltRing,
+            focusBorder: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(9)),
+              side: BorderSide(color: Tint.cream, width: 3),
+            ),
             label: "Look at the photograph. $photoLabel",
             onTap: show == null ? null : () => show.scripts.play(openPhoto()),
           ),
