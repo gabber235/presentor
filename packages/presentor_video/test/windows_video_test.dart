@@ -21,6 +21,38 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test("a hot restart stops looping clips from the old isolate", () async {
+    final active = <int>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case "open":
+          active.add(7);
+          return 7;
+        case "init":
+          active.clear();
+        case "dispose":
+          active.remove((call.arguments as List).first);
+      }
+      return null;
+    });
+    final previous = WindowsVideo();
+    final id = await previous.createWithOptions(asset);
+    final events = previous.videoEventsFor(id).listen((_) {});
+    await Future<void>.delayed(Duration.zero);
+    await previous.setLooping(id, true);
+    await previous.play(id);
+    expect(active, {7}, reason: "a player must be running before the restart");
+    await WindowsVideo().init();
+    final remaining = active.toSet();
+    await events.cancel();
+    await previous.dispose(id);
+    expect(
+      remaining,
+      isEmpty,
+      reason: "the new isolate must silence old players without their ids",
+    );
+  });
+
   testWidgets("closing while Windows opens releases a late texture", (
     tester,
   ) async {

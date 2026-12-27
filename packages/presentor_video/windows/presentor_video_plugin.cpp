@@ -183,6 +183,11 @@ class VideoPlugin final : public flutter::Plugin {
         channel_(registrar->messenger(), "presentor/video",
                  &flutter::StandardMethodCodec::GetInstance()) {
     channel_.SetMethodCallHandler([this](const auto& call, auto result) {
+      if (call.method_name() == "init") {
+        players_.clear();
+        result->Success();
+        return;
+      }
       const auto* args = call.arguments() ? std::get_if<List>(call.arguments()) : nullptr;
       if (!args || args->size() != 2) {
         result->Error("invalid_request", "Expected an identifier and a value.");
