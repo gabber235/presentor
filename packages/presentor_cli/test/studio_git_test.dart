@@ -282,14 +282,12 @@ void main() {
     ], reason: "a clean change in another table should still merge");
   });
 
-  test("every side is brought to this schema before the merge", () {
-    sides("PRAGMA user_version = 1", "PRAGMA user_version = 2");
-    merge();
-    expect(
-      _pragma(at("ours.db"), "user_version"),
-      StudioStore.schemaVersion,
-      reason: "the merged file should be of this Presentor's schema",
+  test("a side that lacks a column is given it before the merge", () {
+    sides(
+      "ALTER TABLE clips DROP COLUMN muted",
+      "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
     );
+    merge();
     final store = StudioStore.open(at("ours.db"));
     try {
       expect(
@@ -302,68 +300,24 @@ void main() {
     }
   });
 
-  test("a schema 2 file merges with a schema 3 file into a readable one", () {
-    void schema2(String path, String hold) {
-      final db = sqlite3.open(path);
-      try {
-        db.execute("PRAGMA journal_mode = DELETE");
-        StudioStore.migrate(db, to: 2);
-        db.execute(
-          "INSERT INTO settings VALUES ('Launch/intro', 'hold', $hold)",
-        );
-      } finally {
-        db.close();
-      }
-    }
-
-    schema2(at("base.db"), "1000");
-    schema2(at("ours.db"), "2000");
-    File(at("base.db")).copySync(at("theirs.db"));
-    final tick = StudioSound(
-      hash: "a" * 64,
-      name: "tick",
-      format: "wav",
-      length: 400.ms,
+  test("a side of an older schema stops the merge", () {
+    sides("", "PRAGMA user_version = ${StudioStore.schemaVersion - 1}");
+    final before = File(at("ours.db")).readAsBytesSync();
+    expect(
+      merge,
+      throwsStateError,
+      reason: "a file no released Presentor made should not be merged",
     );
-    final clip = StudioClip(
-      id: "tick",
-      track: ClipTrack.sound,
-      key: "Launch/intro",
-      sound: TalkSound(tick),
+    expect(
+      File(at("ours.db")).readAsBytesSync(),
+      before,
+      reason: "ours should stay as it was",
     );
-    StudioStore.create(at("theirs.db"))
-      ..apply(StudioChange([RowEdit.clip(clip.id, clip)]))
-      ..close();
-
-    expect(merge(), isEmpty, reason: "the two sides changed different rows");
-    final store = StudioStore.open(at("ours.db"));
-    try {
-      expect(
-        store.error,
-        isNull,
-        reason: "the merged file should read, conflicts table and all",
-      );
-      expect(
-        [
-          store.settings.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
-          store.clips,
-          store.broken,
-        ],
-        [
-          2.seconds,
-          [clip],
-          isEmpty,
-        ],
-        reason: "ours' setting and theirs' clip should both be in it",
-      );
-    } finally {
-      store.close();
-    }
   });
 
   test("a merge that fails leaves every side as it was", () {
     sides(
-      "PRAGMA user_version = 2",
+      "ALTER TABLE clips DROP COLUMN muted",
       "CREATE TABLE mine (id INTEGER PRIMARY KEY)",
     );
     final names = ["base.db", "ours.db", "theirs.db"];

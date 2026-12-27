@@ -1194,83 +1194,26 @@ void main() {
       );
     });
 
-    void olderFile(Map<String, int> holds) {
-      final db = sqlite3.open(talk.studioFile);
-      StudioStore.migrate(db, to: 2);
-      for (final MapEntry(:key, :value) in holds.entries) {
-        db.execute("INSERT INTO settings VALUES (?, 'hold', ?)", [key, value]);
-      }
-      db
-        ..userVersion = 1
+    test("every command refuses a file of an older schema", () {
+      sqlite3.open(talk.studioFile)
+        ..userVersion = StudioStore.schemaVersion - 1
         ..close();
-    }
-
-    int schemaOf(String path) {
-      final db = sqlite3.open(path, mode: OpenMode.readOnly);
-      try {
-        return db.userVersion;
-      } finally {
-        db.close();
-      }
-    }
-
-    test("set brings an older file up to date before the timeline", () async {
-      olderFile({"Launch/fall": 2000});
-
-      await studio(["set", "intro", "Launch/intro", "hold=6s"]);
-
-      expect(failedWith, 0, reason: "set on an older file should work");
-      expect(timelines, [
-        1,
-      ], reason: "the timeline should read the upgraded file, with its row");
-      expect(
-        schemaOf(talk.studioFile),
-        StudioStore.schemaVersion,
-        reason: "the file should be at this Presentor's schema",
-      );
-      expect(
-        talk.readStudio((store) => store.overrides),
-        Overrides({
-          StudioSetting.hold.on("Launch/fall"): 2.seconds,
-          StudioSetting.hold.on("Launch/intro"): 6.seconds,
-        }),
-        reason: "the older row and the new one should both be there",
-      );
-    });
-
-    test("unset brings an older file up to date", () async {
-      olderFile({"Launch/fall": 2000, "Launch/intro": 1000});
-
-      await studio(["unset", "intro", "Launch/fall:hold"]);
-
-      expect(
-        schemaOf(talk.studioFile),
-        StudioStore.schemaVersion,
-        reason: "the file should be at this Presentor's schema",
-      );
-      expect(
-        talk.readStudio((store) => store.overrides),
-        Overrides({StudioSetting.hold.on("Launch/intro"): 1.seconds}),
-        reason: "unset should remove the named cell of the upgraded file",
-      );
-    });
-
-    test("a reader of an older file names the command that works", () {
-      olderFile({"Launch/fall": 2000});
       for (final command in [
         ["show", "intro"],
         ["check", "intro"],
+        ["set", "intro", "Launch/intro", "hold=6s"],
+        ["unset", "intro", "Launch/fall:hold"],
       ]) {
         expect(
           () => studio(command),
           throwsA(
             isA<StudioFileException>().having(
-              (error) => error.message,
-              "message",
-              contains("presentor studio set"),
+              (error) => error.problem,
+              "problem",
+              StudioFileProblem.older,
             ),
           ),
-          reason: "${command.first} should not read an older file",
+          reason: "${command.first} should leave an older file alone",
         );
       }
     });

@@ -208,51 +208,5 @@ void main() {
         reason: "the library should keep the license of every sound",
       );
     });
-
-    test(
-      "a talk file of schema 3 gains the pick track and the muted column",
-      () {
-        final path = "${folder.path}/studio.db";
-        final db = sqlite3.open(path);
-        StudioStore.migrate(db, to: 3);
-        db
-          ..execute("DROP TABLE clips")
-          ..execute(
-            "CREATE TABLE clips (id TEXT NOT NULL, key TEXT NOT NULL, track "
-            "TEXT NOT NULL, sound TEXT NOT NULL, offset_ms INTEGER NOT NULL "
-            "DEFAULT 0, gain_db REAL NOT NULL DEFAULT 0, in_ms INTEGER, out_ms "
-            "INTEGER, PRIMARY KEY (id))",
-          )
-          ..close();
-
-        final store = StudioStore.create(path);
-        addTearDown(store.close);
-        store.apply(
-          StudioChange([
-            RowEdit.clip(
-              "S/a",
-              StudioClip(
-                track: ClipTrack.pick,
-                key: "S/a",
-                sound: const AutoSound(),
-                muted: true,
-              ),
-            ),
-          ]),
-        );
-        expect(
-          store.clips.single,
-          StudioClip(
-            track: ClipTrack.pick,
-            key: "S/a",
-            sound: const AutoSound(),
-            muted: true,
-          ),
-          reason:
-              "a file brought up from schema 3 should hold a pick row whose "
-              "sound is left to the library",
-        );
-      },
-    );
   });
 }

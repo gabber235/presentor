@@ -82,7 +82,7 @@ void main() {
     );
   });
 
-  test("migrates a file of an older schema and refuses a newer one", () {
+  test("makes an empty file whole and refuses one of a newer schema", () {
     sqlite3.open(path)
       ..execute("PRAGMA user_version = 0")
       ..close();
@@ -92,7 +92,7 @@ void main() {
     expect(
       raw.userVersion,
       StudioStore.schemaVersion,
-      reason: "an older file should be brought to the current schema",
+      reason: "a file without tables should become a studio file",
     );
 
     final newer = "${folder.path}/newer.db";
@@ -752,21 +752,26 @@ void main() {
     );
   }, skip: replacedWhileOpen);
 
-  test("reading a file of an older schema says what brings it up", () {
+  test("a file of an older schema is refused and left as it is", () {
     sqlite3.open(path)
-      ..execute("PRAGMA user_version = 1")
+      ..execute("PRAGMA user_version = ${StudioStore.schemaVersion - 1}")
       ..close();
+    final before = File(path).readAsBytesSync();
+
+    for (final (what, call) in [
+      ("a read", () => StudioStore.read(path, (store) => store.overrides)),
+      ("a write", () => StudioStore.create(path)),
+    ]) {
+      expect(
+        call,
+        throwsA(_problem(StudioFileProblem.older, "move it away")),
+        reason: "$what of an older file should say what to do with it",
+      );
+    }
     expect(
-      () => StudioStore.read(path, (store) => store.overrides),
-      throwsA(_problem(StudioFileProblem.older, "presentor studio set")),
-      reason:
-          "a reader should not migrate, and should name the command that does",
-    );
-    StudioStore.create(path).close();
-    expect(
-      StudioStore.read(path, (store) => store.overrides),
-      Overrides.none,
-      reason: "create should bring the older file up to date",
+      File(path).readAsBytesSync(),
+      before,
+      reason: "a refused file should keep every byte",
     );
   });
 

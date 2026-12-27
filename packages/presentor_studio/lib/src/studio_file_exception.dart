@@ -5,7 +5,7 @@ enum StudioFileProblem {
   /// The file has a schema of a newer Presentor.
   newer,
 
-  /// The file has an older schema, which a write brings up to date.
+  /// The file has an older schema, which this Presentor does not read.
   older,
 
   /// SQLite finds the file's pages broken, such as after a save that was
@@ -70,8 +70,8 @@ class StudioFileException implements Exception {
     StudioFileProblem.newer =>
       "$summary Upgrade Presentor to read it: presentor upgrade.",
     StudioFileProblem.older =>
-      "$summary Any presentor studio set or presentor studio unset of its "
-          "talk brings it up to date.",
+      "$summary Open it with the Presentor that made it, or move it away: "
+          "the next edit makes a new one.",
     StudioFileProblem.damaged ||
     StudioFileProblem.notWhole ||
     StudioFileProblem.empty => "$summary $_restore",

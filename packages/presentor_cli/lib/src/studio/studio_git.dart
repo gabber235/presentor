@@ -24,9 +24,9 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// with the merged file, and a write of the value or row resolves one. The
 /// conflicts table itself is merge state, not data, so it is never merged.
 ///
-/// Each side, and the base, is first brought to this Presentor's schema
-/// ([StudioStore.bringUp]), so a file of an older Presentor merges with a
-/// newer one into a file of the newer schema.
+/// Each side, and the base, is first given the tables and columns it lacks
+/// ([StudioStore.bringUp]), so a file from before a new column merges with
+/// one that has it.
 ///
 /// A change, an added row or a removed row on one side is taken from that
 /// side; the same change on both sides is taken once. Two different values

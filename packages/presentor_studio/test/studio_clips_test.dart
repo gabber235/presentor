@@ -41,20 +41,6 @@ final _tick = StudioClip(
   offset: -40.ms,
 );
 
-Set<String> _tables(String path) {
-  final db = sqlite3.open(path);
-  try {
-    return {
-      for (final row in db.select(
-        "SELECT name FROM sqlite_master WHERE type = 'table'",
-      ))
-        row["name"] as String,
-    };
-  } finally {
-    db.close();
-  }
-}
-
 void main() {
   late Directory folder;
   late String path;
@@ -76,81 +62,6 @@ void main() {
     return store;
   }
 
-  test("schema 3 adds sounds and clips and types the conflicts of 2", () {
-    final db = sqlite3.open(path);
-    StudioStore.migrate(db, to: 2);
-    db
-      ..execute(
-        "INSERT INTO settings (key, setting, value) "
-        "VALUES ('Launch/intro', 'hold', 6000)",
-      )
-      ..execute(
-        "INSERT INTO conflicts (key, setting, base, ours, theirs) "
-        "VALUES ('Launch/intro', 'hold', 1000, 6000, 7000)",
-      )
-      ..close();
-    final before = _tables(path);
-
-    StudioStore.create(path).close();
-
-    expect(
-      _tables(path).difference(before),
-      {StudioTable.sounds.name, StudioTable.clips.name, StudioTable.notes.name},
-      reason:
-          "schema 3 should add the sounds and clips tables, and every "
-          "file gets the notes table",
-    );
-    final (settings, conflicts) = StudioStore.read(
-      path,
-      (store) => (store.settings, store.conflicts),
-    );
-    expect(
-      settings.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
-      6.seconds,
-      reason: "the settings of schema 2 should stay as they were",
-    );
-    expect(conflicts, [
-      StudioConflict(
-        table: StudioTable.settings.name,
-        key: const ["Launch/intro", "hold"],
-        column: SettingField.value.columnName,
-        base: 1000,
-        ours: 6000,
-        theirs: 7000,
-      ),
-    ], reason: "a conflict of schema 2 should come over as a typed conflict");
-  });
-
-  test("a schema conflict of schema 2 is refused, not brought over", () {
-    final db = sqlite3.open(path);
-    StudioStore.migrate(db, to: 2);
-    db
-      ..execute(
-        "INSERT INTO conflicts (key, setting, base, ours, theirs) "
-        "VALUES ('table settings', '(schema)', 'a', 'b', 'c')",
-      )
-      ..close();
-
-    expect(
-      () => StudioStore.create(path),
-      throwsA(
-        isA<StudioFileException>().having(
-          (error) => error.message,
-          "message",
-          contains("finish or abort that merge"),
-        ),
-      ),
-      reason: "a pending schema conflict should stop the upgrade with a fix",
-    );
-    final refused = sqlite3.open(path);
-    addTearDown(refused.close);
-    expect(
-      refused.userVersion,
-      2,
-      reason: "a refused upgrade should leave the file at schema 2",
-    );
-  });
-
   test("every table of a new file is made from its description", () {
     StudioStore.create(path).close();
     final db = sqlite3.open(path);
@@ -168,9 +79,8 @@ void main() {
   });
 
   test("a file brought up gets the columns a description adds", () {
-    final db = sqlite3.open(path);
-    StudioStore.migrate(db);
-    db
+    StudioStore.create(path).close();
+    sqlite3.open(path)
       ..execute("DROP TABLE clips")
       ..execute(
         "CREATE TABLE clips (id TEXT NOT NULL, key TEXT NOT NULL, track TEXT "

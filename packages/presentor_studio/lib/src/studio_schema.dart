@@ -60,23 +60,6 @@ class StudioSchema {
   /// What `PRAGMA application_id` holds in a file of it.
   final int applicationId;
 
-  /// The steps that bring a file of it from each version to the next.
-  List<void Function(Database db)> get migrations =>
-      this == talk ? StudioStore.migrations : _libraryMigrations;
-
-  static final List<void Function(Database db)> _libraryMigrations = [
-    (db) {
-      for (final table in StudioTable.library) {
-        db.execute(
-          table.schema.replaceFirst(
-            "CREATE TABLE ",
-            "CREATE TABLE IF NOT EXISTS ",
-          ),
-        );
-      }
-    },
-  ];
-
   @override
   String toString() => "StudioSchema($name)";
 }
