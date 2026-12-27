@@ -33,3 +33,7 @@ flutter:
     platforms:
       linux:
         ffiPlugin: true
+      windows:
+        pluginClass: PresentorVideoPluginCApi
+        dartPluginClass: WindowsVideo
+        dartFileName: src/windows_video.dart
