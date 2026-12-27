@@ -185,7 +185,7 @@ class _ChartPainter extends CustomPainter {
   final List<Color> colors;
 
   static const _gap = 16.0;
-  static const _stroke = 6.0;
+  static const _stroke = 8.0;
 
   Iterable<double> get _values =>
       series.values.expand((values) => values.map((value) => value.toDouble()));
@@ -224,14 +224,16 @@ class _ChartPainter extends CustomPainter {
     if (size.isEmpty || labels.isEmpty) return;
     if (lines) return _paintLines(canvas, size);
     final slot = size.width / labels.length;
-    final upright = labels.every((label) {
-      final painter = _text(label, name, width: slot * 0.92);
-      final fits =
-          painter.minIntrinsicWidth <= slot * 0.92 &&
-          painter.computeLineMetrics().length <= 2;
-      painter.dispose();
-      return fits;
-    });
+    final upright =
+        _widestValue <= slot * 0.92 &&
+        labels.every((label) {
+          final painter = _text(label, name, width: slot * 0.92);
+          final fits =
+              painter.minIntrinsicWidth <= slot * 0.92 &&
+              painter.computeLineMetrics().length <= 2;
+          painter.dispose();
+          return fits;
+        });
     if (upright) return _paintColumns(canvas, size);
     _paintRows(canvas, size);
   }
@@ -306,29 +308,59 @@ class _ChartPainter extends CustomPainter {
     );
   }
 
+  /// The width below which the name of a lying bar stands above it.
+  static const _narrow = 900.0;
+
+  /// The least share of the width lying bars need beside their names,
+  /// below which the names stand above them.
+  static const _least = 0.3;
+
+  /// The width of the widest written value of the bars.
+  double get _widestValue => series.values.first
+      .map((amount) {
+        final painter = _text(_written(amount), value);
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      })
+      .reduce(math.max);
+
   void _paintRows(Canvas canvas, Size size) {
     final values = series.values.first;
     final row = size.height / labels.length;
-    final names = [
+    final widest = _widestValue;
+    final beside = [
       for (final label in labels) _text(label, name, width: size.width * 0.36),
     ];
-    final namesWidth = names.map((painter) => painter.width).reduce(math.max);
-    final widest = values
-        .map((amount) {
-          final painter = _text(_written(amount), value);
-          final width = painter.width;
-          painter.dispose();
-          return width;
-        })
-        .reduce(math.max);
-    final left = namesWidth + _gap + (_low < 0 ? widest + _gap : 0);
+    final besideWidth = beside.map((painter) => painter.width).reduce(math.max);
+    for (final painter in beside) {
+      painter.dispose();
+    }
+    final stacked =
+        size.width < _narrow ||
+        size.width - besideWidth - (widest + _gap) * (_low < 0 ? 2 : 1) <
+            size.width * _least;
+    final room = stacked
+        ? Size(size.width, row * 0.36)
+        : Size(size.width * 0.36, row * 0.9);
+    final fitted = name.fitting(labels, room, largest: 1);
+    final names = [
+      for (final label in labels) _text(label, fitted, width: room.width),
+    ];
+    final namesWidth = stacked
+        ? 0.0
+        : names.map((painter) => painter.width).reduce(math.max) + _gap;
+    final namesHeight = stacked
+        ? names.map((painter) => painter.height).reduce(math.max)
+        : 0.0;
+    final left = namesWidth + (_low < 0 ? widest + _gap : 0);
     final usable = size.width - left - widest - _gap;
     final zero = left + usable * -_low / (_high - _low);
-    final bar = math.min(row * 0.62, 120.0);
+    final bar = (row * 0.62 - namesHeight).clamp(_stroke * 2, 120.0);
     for (final (index, amount) in values.indexed) {
       final shown = grown[index].clamp(0.0, 1.0);
       final length = usable * amount.abs() / (_high - _low) * shown;
-      final middle = row * (index + 0.5);
+      final middle = row * (index + 0.5) + namesHeight / 2;
       final rect = amount >= 0
           ? Rect.fromLTWH(zero, middle - bar / 2, length, bar)
           : Rect.fromLTWH(zero - length, middle - bar / 2, length, bar);
@@ -354,7 +386,12 @@ class _ChartPainter extends CustomPainter {
         )
         ..dispose();
       names[index]
-        ..paint(canvas, Offset(0, middle - names[index].height / 2))
+        ..paint(
+          canvas,
+          stacked
+              ? Offset(0, rect.top - names[index].height - 4)
+              : Offset(0, middle - names[index].height / 2),
+        )
         ..dispose();
     }
     canvas.drawLine(
@@ -369,15 +406,16 @@ class _ChartPainter extends CustomPainter {
   /// A round step between the lines of the scale that gives about four.
   double get _step {
     final rough = (_high - _low) / 4;
-    final power = math.pow(10, (math.log(rough) / math.ln10).floor());
+    final power = math
+        .pow(10, (math.log(rough) / math.ln10).floor())
+        .toDouble();
     return const [
-          1,
-          2,
-          2.5,
-          5,
-          10,
-        ].map((round) => round * power).firstWhere((step) => step >= rough)
-        as double;
+      1.0,
+      2.0,
+      2.5,
+      5.0,
+      10.0,
+    ].map((round) => round * power).firstWhere((step) => step >= rough);
   }
 
   void _paintLines(Canvas canvas, Size size) {
@@ -394,8 +432,7 @@ class _ChartPainter extends CustomPainter {
       for (final (index, title) in series.keys.indexed)
         _text(
           title,
-          name.copyWith(
-            fontWeight: FontWeight.w700,
+          value.copyWith(
             color: colors[index % colors.length].withValues(
               alpha: ((grown[index] - 0.8) / 0.2).clamp(0.0, 1.0),
             ),
@@ -481,7 +518,7 @@ class _ChartPainter extends CustomPainter {
             ..strokeJoin = StrokeJoin.round
             ..strokeCap = StrokeCap.round,
         )
-        ..drawCircle(end, _stroke * 1.6, Paint()..color = color);
+        ..drawCircle(end, _stroke * 1.4, Paint()..color = color);
     }
 
     final order = [for (var index = 0; index < named.length; index++) index]
@@ -490,10 +527,9 @@ class _ChartPainter extends CustomPainter {
     for (final index in order) {
       final painter = named[index];
       final top = math.max(ends[index] - painter.height / 2, free);
-      painter
-        ..paint(canvas, Offset(plot.right + _gap * 1.5, top))
-        ..dispose();
+      painter.paint(canvas, Offset(plot.right + _gap * 1.5, top));
       free = top + painter.height;
+      painter.dispose();
     }
   }
 

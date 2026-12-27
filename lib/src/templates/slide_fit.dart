@@ -189,13 +189,14 @@ extension FittingTextStyle on TextStyle {
     if (base == null || room.isEmpty || !room.isFinite) return this;
     bool fits(TextStyle style) {
       for (final text in texts) {
+        // A word is only measured whole when the text has all the room.
         final painter = TextPainter(
           text: TextSpan(text: text, style: style),
           textDirection: TextDirection.ltr,
-        )..layout(maxWidth: room.width);
-        final whole =
-            painter.height <= room.height + 0.5 &&
-            painter.minIntrinsicWidth <= room.width + 0.5;
+        )..layout();
+        final unbroken = painter.minIntrinsicWidth <= room.width + 0.5;
+        painter.layout(maxWidth: room.width);
+        final whole = unbroken && painter.height <= room.height + 0.5;
         painter.dispose();
         if (!whole) return false;
       }

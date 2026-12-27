@@ -5,11 +5,7 @@ import "package:presentor_test/presentor_test.dart";
 
 /// A starter deck made of templates only, with no styling of its own.
 List<Slide> _starter() => [
-  const SplashScreenSlide(
-    id: "SplashScreenSlide",
-    title: "Tiles",
-    subtitle: "A starter deck",
-  ),
+  TitleSlide(id: "TitleSlide", title: "Tiles", subtitle: "A starter deck"),
   SectionSlide(id: "SectionSlide", title: "Why tiles", kicker: "Part one"),
   ContentSlide(id: "kinds", title: "Three kinds", body: const _Cards()),
   ContentSlide(
@@ -121,11 +117,7 @@ void main() {
       ),
     ),
     slides: [
-      const SplashScreenSlide(
-        id: "SplashScreenSlide",
-        title: "Tiles",
-        subtitle: "A starter deck",
-      ),
+      TitleSlide(id: "TitleSlide", title: "Tiles", subtitle: "A starter deck"),
       ContentSlide(
         id: "ContentSlide",
         title: "Packets per second",

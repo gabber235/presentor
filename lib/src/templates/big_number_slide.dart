@@ -45,6 +45,10 @@ class BigNumberSlide extends Slide {
   @override
   bool get movesWhileWaiting => true;
 
+  /// The line height at which no ink of the display font leaves its line,
+  /// so a number that fills its room stays clear of the caption below.
+  static const _lineHeight = 1.3;
+
   /// How long the number takes to count up.
   static const counting = Duration(milliseconds: 1400);
 
@@ -53,9 +57,9 @@ class BigNumberSlide extends Slide {
     final tokens = context.slide;
     final spacing = tokens.spacing;
     final paper = Theme.of(context).colorScheme.surface;
-    final figures = tokens.numbers.copyWith(
+    final figures = tokens.display.copyWith(
       color: tokens.readable(tokens.shapes.first, on: paper),
-      height: 1,
+      height: _lineHeight,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     return TileWallPage(
@@ -75,10 +79,7 @@ class BigNumberSlide extends Slide {
                   alignment: Alignment.bottomLeft,
                   child: Stack(
                     children: [
-                      Text(
-                        number,
-                        style: figures.copyWith(color: const Color(0x00000000)),
-                      ),
+                      Opacity(opacity: 0, child: Text(number, style: figures)),
                       ConsumerBuilder(
                         builder: (context, ref) => Text(
                           _count.at(ref.watch(_counted)),
@@ -96,7 +97,7 @@ class BigNumberSlide extends Slide {
               child: Transition(
                 properties: _words,
                 child: SlideFit(
-                  largest: 1.6,
+                  largest: 2.2,
                   child: Text(caption, style: tokens.subtitle),
                 ),
               ),

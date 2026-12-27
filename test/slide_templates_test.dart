@@ -6,6 +6,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/presentor_test.dart";
 
 final _pixel = MemoryImage(
   base64Decode(
@@ -25,11 +26,11 @@ extension on WidgetTester {
     if (typing.text == text) {
       return typing.progress * signals.read(runningHeading.presence);
     }
-    expect(
-      find.text(text),
-      findsOneWidget,
-      reason: "\"$text\" should be on the slide",
-    );
+    final plain = find.text(text);
+    final target = plain.evaluate().isEmpty
+        ? find.textContaining(text, findRichText: true)
+        : plain;
+    expect(target, findsOneWidget, reason: "\"$text\" should be on the slide");
     // A view of an actor is as opaque as its world paints it, which counts
     // the presence of every actor it stands in.
     final painted = <RenderObject, double>{};
@@ -37,7 +38,7 @@ extension on WidgetTester {
       world.visitPainted((view, opacity) => painted[view] = opacity);
     }
     var visibility = 1.0;
-    for (RenderObject? node = renderObject(find.text(text)); node != null;) {
+    for (RenderObject? node = renderObject(target); node != null;) {
       if (node case RenderOpacity(:final opacity)) visibility *= opacity;
       if (node.parent is RenderWorld) return visibility * (painted[node] ?? 0);
       node = node.parent;
@@ -176,56 +177,74 @@ void main() {
         ),
         ["Part B", "Networks", "How?"],
       ),
-      "two columns": (
-        TwoColumnSlide(
-          id: "TwoColumnSlide",
-          title: "Two sides",
-          left: const Text("Left"),
-          right: const Text("Right"),
-        ),
-        ["Two sides", "Left", "Right"],
-      ),
       "quote": (
-        QuoteSlide(
-          id: "QuoteSlide",
-          quote: "Learning is doing",
-          attribution: "Speaker",
-        ),
-        ["Learning is doing", "Speaker"],
-      ),
-      "code": (
-        CodeSlide(
-          id: "CodeSlide",
-          title: "Code",
-          code: "int a = 1;\nint b = 2;\n",
-        ),
-        ["Code", "int a = 1;", "int b = 2;"],
+        QuoteSlide(id: "QuoteSlide", quote: "Less.", attribution: "Someone"),
+        ["Less.", "Someone"],
       ),
       "closing": (
         ClosingSlide(
           id: "ClosingSlide",
-          title: "Thank you!",
+          title: "Thanks",
           subtitle: "Questions?",
-          details: const ["hello@example.com"],
+          details: const ["mail@example.com"],
         ),
-        ["Thank you!", "Questions?", "hello@example.com"],
-      ),
-      "content": (
-        ContentSlide(
-          id: "ContentSlide",
-          title: "Core",
-          body: const Text("Middle"),
-        ),
-        ["Core", "Middle"],
+        ["Thanks", "Questions?", "mail@example.com", PresentorCredit.text],
       ),
       "image": (
         ImageSlide(
           id: "ImageSlide",
+          title: "Picture",
           image: _pixel,
-          title: "Photo",
-          caption: "Source: example",
+          caption: "A dot",
         ),
-        ["Photo", "Source: example"],
+        ["Picture", "A dot"],
+      ),
+      "card grid": (
+        CardGridSlide(
+          id: "CardGridSlide",
+          title: "Kinds",
+          items: const ["Sea", "Land"],
+        ),
+        ["Kinds", "Sea", "Land"],
+      ),
+      "steps": (
+        StepsSlide(
+          id: "StepsSlide",
+          title: "Recipe",
+          steps: const ["Mix", "Bake"],
+          reveal: Reveal.staggered,
+        ),
+        ["Recipe", "1", "Mix", "2", "Bake"],
+      ),
+      "milestones": (
+        MilestonesSlide(
+          id: "MilestonesSlide",
+          title: "History",
+          milestones: const [("2019", "Start"), ("2026", "Now")],
+        ),
+        ["History", "2019", "Start", "2026", "Now"],
+      ),
+      "big number": (
+        BigNumberSlide(id: "BigNumberSlide", number: "7", caption: "seas"),
+        ["seas"],
+      ),
+      "photo": (
+        PhotoSlide(
+          id: "PhotoSlide",
+          image: _pixel,
+          title: "Village",
+          caption: "In spring",
+        ),
+        ["Village", "In spring"],
+      ),
+      "before and after": (
+        BeforeAfterSlide(
+          id: "BeforeAfterSlide",
+          title: "Speed",
+          before: "Slow",
+          after: "Fast",
+        ),
+        ["Speed", "Before", "Slow"],
       ),
     };
 
@@ -268,16 +287,16 @@ void main() {
     );
   });
 
-  testWidgets("splash screen takes its authors and artwork as arguments", (
+  testWidgets("title slide takes its authors and artwork as arguments", (
     tester,
   ) async {
     await tester.present(
-      const SplashScreenSlide(
-        id: "SplashScreenSlide",
+      TitleSlide(
+        id: "TitleSlide",
         title: "Talk",
         subtitle: "Intro",
-        authors: ["Speaker A", "Speaker B"],
-        artwork: Icon(Icons.pets),
+        authors: const ["Speaker A", "Speaker B"],
+        artwork: const Icon(Icons.pets),
       ),
     );
 
@@ -301,11 +320,7 @@ void main() {
     );
 
     await tester.present(
-      const SplashScreenSlide(
-        id: "SplashScreenSlide",
-        title: "Talk",
-        subtitle: "Intro",
-      ),
+      TitleSlide(id: "TitleSlide", title: "Talk", subtitle: "Intro"),
     );
     expect(
       find.byIcon(Icons.pets),
@@ -315,14 +330,14 @@ void main() {
     expect(
       find.textContaining("Speaker"),
       findsNothing,
-      reason: "Without authors the splash screen should not name anyone",
+      reason: "Without authors the title slide should not name anyone",
     );
   });
 
-  testWidgets("splash screen keeps a long word on one line", (tester) async {
+  testWidgets("title slide keeps a long word on one line", (tester) async {
     await tester.present(
-      const SplashScreenSlide(
-        id: "SplashScreenSlide",
+      TitleSlide(
+        id: "TitleSlide",
         title: "Internationalization",
         subtitle: "Talk",
       ),
@@ -337,14 +352,10 @@ void main() {
     );
   });
 
-  testWidgets("splash screen shows the date of the clock", (tester) async {
+  testWidgets("title slide shows the date of the clock", (tester) async {
     await withClock(Clock.fixed(DateTime(2026, 1, 5)), () async {
       await tester.present(
-        const SplashScreenSlide(
-          id: "SplashScreenSlide",
-          title: "Talk",
-          subtitle: "Intro",
-        ),
+        TitleSlide(id: "TitleSlide", title: "Talk", subtitle: "Intro"),
       );
     });
 
@@ -355,66 +366,114 @@ void main() {
     );
   });
 
-  testWidgets("prompt slide numbers steps", (tester) async {
+  testWidgets("title slide shows the date it is given, or none", (
+    tester,
+  ) async {
     await tester.present(
-      PromptSlide(
-        id: "PromptSlide",
-        prompt: "What will you learn?",
-        items: const ["First", "Then"],
-        marks: PromptItems.steps,
+      TitleSlide(id: "TitleSlide", title: "Talk", date: "12 March 2027"),
+    );
+    expect(
+      find.text("12 March 2027"),
+      findsOneWidget,
+      reason: "A date in words should show as written",
+    );
+
+    await tester.present(TitleSlide(id: "TitleSlide", title: "Talk", date: ""));
+    expect(
+      find.textContaining("20"),
+      findsNothing,
+      reason: "An empty date should leave the date line out",
+    );
+  });
+
+  testWidgets("steps slide numbers its steps and waits for a click each", (
+    tester,
+  ) async {
+    await tester.present(
+      StepsSlide(
+        id: "StepsSlide",
+        title: "What will you do?",
+        steps: const ["First", "Then"],
       ),
     );
 
     expect(
-      (tester.visibility("What will you learn?"), tester.visibility("Then")),
+      (tester.visibility("1"), tester.visibility("First")),
       equals((1.0, 1.0)),
-      reason: "The prompt and its steps should be shown",
+      reason: "The first step should come with the slide, with its number",
     );
     expect(
-      find.byType(StepBadge),
-      findsNWidgets(2),
-      reason: "Every step should be numbered",
+      tester.visibility("Then"),
+      equals(0),
+      reason: "The second step should wait for a click",
+    );
+
+    await tester.click();
+    expect(
+      (tester.visibility("2"), tester.visibility("Then")),
+      equals((1.0, 1.0)),
+      reason: "A click should bring the second step with its number",
     );
   });
 
-  testWidgets("prompt slide marks points with shapes", (tester) async {
-    await tester.present(
-      PromptSlide(
-        id: "PromptSlide",
-        prompt: "What will you learn?",
-        items: const ["Something", "More"],
-      ),
-    );
-
-    expect(
-      (
-        find.byType(StepBadge).evaluate().length,
-        find.byType(Bullet).evaluate().length,
-      ),
-      equals((0, 2)),
-      reason: "Points without an order should get shape bullets",
-    );
-  });
-
-  testWidgets("card grid gives every item a card, two per row", (tester) async {
+  testWidgets("a few short cards stand side by side and fill the page", (
+    tester,
+  ) async {
     await tester.present(
       CardGridSlide(
         id: "CardGridSlide",
         title: "Why",
-        items: const ["a", "b", "c"],
+        items: const ["Sea", "Land", "Ice"],
       ),
     );
-    final cards = [
-      for (final text in ["a", "b", "c"])
-        tester.getRect(
-          find.ancestor(of: find.text(text), matching: find.byType(SlideCard)),
-        ),
+    final texts = [
+      for (final text in ["Sea", "Land", "Ice"])
+        tester.getRect(find.text(text)),
     ];
 
     expect(
-      (cards[0].top == cards[1].top, cards[2].top > cards[0].bottom),
-      equals((true, true)),
-      reason: "The first two cards share a row and the third starts the next",
+      texts.map((rect) => rect.top).toSet(),
+      hasLength(1),
+      reason: "Three short cards should share one row",
+    );
+    expect(
+      texts.last.left - texts.first.left,
+      greaterThan(1000),
+      reason: "The row of cards should span the page",
+    );
+  });
+
+  testWidgets("long cards lie under each other with one text size", (
+    tester,
+  ) async {
+    const items = [
+      "Explaining to others deepens your own understanding of it",
+      "Doing something works better than listening to someone",
+      "What you practise yourself stays with you much longer",
+      "Short",
+    ];
+    await tester.present(
+      CardGridSlide(id: "CardGridSlide", title: "Why", items: items),
+    );
+    final sizes = {
+      for (final text in items)
+        tester.widget<Text>(find.text(text)).style!.fontSize,
+    };
+
+    expect(
+      sizes,
+      hasLength(1),
+      reason: "Every card should have the same text size",
+    );
+    expect(
+      tester.getRect(find.text(items[1])).top,
+      greaterThan(tester.getRect(find.text(items[0])).bottom),
+      reason: "Long texts should get a row each",
+    );
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "Long cards should lay out without overflow",
     );
   });
 
@@ -474,6 +533,263 @@ void main() {
       rect.center.dy,
       greaterThan(540),
       reason: "The body should not crowd the top of the slide",
+    );
+  });
+
+  testWidgets("a big number counts up to the number as it was written", (
+    tester,
+  ) async {
+    final deck = Deck(
+      title: "Numbers",
+      slides: [
+        BigNumberSlide(
+          id: "BigNumberSlide",
+          number: "€ 12.480,50",
+          caption: "per year",
+        ),
+      ],
+    );
+    final take = await tester.take(deck, 0);
+
+    await take.seek(stage: 0, time: 400.ms);
+    final counting = tester
+        .widgetList<Text>(find.textContaining("€"))
+        .map((text) => text.data!)
+        .toSet()
+        .difference({"€ 12.480,50"});
+    expect(
+      counting.single,
+      matches(RegExp(r"^€ (\d{1,3})(\.\d{3})*,\d{2}$")),
+      reason: "On the way up the number should keep its sign, marks and cents",
+    );
+
+    await take.seek(stage: 0, time: 5.seconds);
+    expect(
+      tester
+          .widgetList<Text>(find.textContaining("€"))
+          .map((text) => text.data),
+      everyElement(equals("€ 12.480,50")),
+      reason: "The number should rest exactly as it was written",
+    );
+  });
+
+  testWidgets("a number without digits shows as it is", (tester) async {
+    await tester.present(
+      BigNumberSlide(id: "BigNumberSlide", number: "Zero", caption: "bugs"),
+    );
+
+    expect(
+      find.text("Zero"),
+      findsWidgets,
+      reason: "Text that cannot count should simply show",
+    );
+  });
+
+  testWidgets("the after card opens on a click", (tester) async {
+    await tester.present(
+      BeforeAfterSlide(
+        id: "BeforeAfterSlide",
+        title: "Speed",
+        before: "Slow",
+        after: "Fast",
+      ),
+    );
+    double opened() => tester
+        .getSize(
+          find
+              .ancestor(of: find.text("Fast"), matching: find.byType(ClipRect))
+              .first,
+        )
+        .width;
+
+    expect(
+      opened(),
+      equals(0),
+      reason: "The after card should stay closed until a click",
+    );
+
+    await tester.click();
+    expect(
+      opened(),
+      greaterThan(600),
+      reason: "The open after card should be as wide as half the page",
+    );
+  });
+
+  testWidgets("milestones run down when their words do not fit side by side", (
+    tester,
+  ) async {
+    await tester.present(
+      MilestonesSlide(
+        id: "MilestonesSlide",
+        title: "History",
+        milestones: const [("2019", "Start"), ("2026", "Now")],
+      ),
+    );
+    expect(
+      tester.getRect(find.text("Start")).top,
+      equals(tester.getRect(find.text("Now")).top),
+      reason: "A few short milestones should stand side by side",
+    );
+
+    const long = [
+      ("March 2019", "The first tile, a blue square, drawn on a whiteboard"),
+      ("June 2020", "Tiles get shapes: rings, halves and quarter circles"),
+      ("May 2023", "Light and dark looks share the very same set of tiles"),
+      ("July 2024", "Walls of tiles that keep turning while a slide is held"),
+      ("May 2025", "Every sea of every planet is exactly one tile wide"),
+    ];
+    await tester.present(
+      MilestonesSlide(
+        id: "MilestonesSlide",
+        title: "History",
+        milestones: long,
+      ),
+    );
+    expect(
+      tester.getRect(find.text(long[1].$2)).top,
+      greaterThan(tester.getRect(find.text(long[0].$2)).bottom),
+      reason: "Long milestones should stand under each other",
+    );
+  });
+
+  testWidgets("a photo fills the page and keeps drifting while it is held", (
+    tester,
+  ) async {
+    final deck = Deck(
+      title: "Photos",
+      slides: [PhotoSlide(id: "PhotoSlide", image: _pixel, title: "Village")],
+    );
+    final take = await tester.take(deck, 0);
+    Matrix4 drift() => tester
+        .widget<Transform>(
+          find.ancestor(
+            of: find.byType(Image),
+            matching: find.byType(Transform),
+          ),
+        )
+        .transform;
+
+    await take.seek(stage: 0, time: 2.seconds);
+    final early = drift();
+    expect(
+      tester.getSize(find.byType(Image)),
+      equals(take.deck.canvasSize),
+      reason: "The photo should reach every edge of the page",
+    );
+
+    await take.seek(stage: 0, time: 14.seconds);
+    expect(
+      drift(),
+      isNot(equals(early)),
+      reason: "The photo should have moved on while the slide was held",
+    );
+    expect(
+      deck.slides.single.movesWhileWaiting,
+      isTrue,
+      reason: "A drifting photo should keep the slide drawing between clicks",
+    );
+  });
+
+  testWidgets("an image slide shows the whole picture in its own shape", (
+    tester,
+  ) async {
+    await tester.present(ImageSlide(id: "ImageSlide", image: _pixel));
+    final card = tester.getSize(
+      find.descendant(
+        of: find.byType(PictureCard),
+        matching: find.byType(ClipRRect),
+      ),
+    );
+
+    expect(
+      card.width,
+      moreOrLessEquals(card.height, epsilon: 1),
+      reason: "A square picture should get a square card, not a cropped one",
+    );
+    expect(
+      card.height,
+      greaterThan(800),
+      reason: "The picture should be as large as the page allows",
+    );
+  });
+
+  testWidgets("a quote with a picture gives the picture a side of the page", (
+    tester,
+  ) async {
+    await tester.present(
+      QuoteSlide(id: "QuoteSlide", quote: "Less.", image: _pixel),
+    );
+    final picture = tester.getRect(find.byType(Image));
+
+    expect(
+      (picture.right, picture.top, picture.bottom),
+      equals((1920.0, 0.0, 1080.0)),
+      reason: "The picture should reach the top, right and bottom page edge",
+    );
+    expect(
+      tester.getRect(find.text("Less.")).right,
+      lessThan(picture.left),
+      reason: "The quote should stand beside the picture, not on it",
+    );
+  });
+
+  testWidgets("a chart draws one value, zeros and values below zero", (
+    tester,
+  ) async {
+    final charts = [
+      ChartSlide.bars(id: "one", title: "One", values: const {"Sea": 4}),
+      ChartSlide.bars(
+        id: "zeros",
+        title: "Zeros",
+        values: const {"Sea": 0, "Land": 0},
+      ),
+      ChartSlide.bars(
+        id: "below",
+        title: "Below",
+        values: const {"Sea": -4, "Land": -2.5},
+        unit: "%",
+      ),
+      ChartSlide.lines(
+        id: "point",
+        title: "Point",
+        labels: const ["2026"],
+        series: const {
+          "Sea": [3],
+        },
+      ),
+      ChartSlide.lines(
+        id: "flat",
+        title: "Flat",
+        labels: const ["2025", "2026"],
+        series: const {
+          "Sea": [0, 0],
+          "Land": [-1, -1],
+        },
+      ),
+    ];
+    for (final chart in charts) {
+      await tester.present(chart);
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "The chart \"${chart.title}\" should draw without errors",
+      );
+    }
+  });
+
+  test("a line chart wants one value per label for every line", () {
+    expect(
+      () => ChartSlide.lines(
+        id: "lines",
+        title: "Lines",
+        labels: const ["2025", "2026"],
+        series: const {
+          "Sea": [1, 2, 3],
+        },
+      ),
+      throwsAssertionError,
+      reason: "A line with more values than labels has points without a name",
     );
   });
 }
