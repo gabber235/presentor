@@ -5,6 +5,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 import "package:presentor/src/platform/browser.dart";
 import "package:presentor/src/presentation/browser_window.dart";
 
@@ -71,6 +72,30 @@ class _Tab implements BrowserTab {
   VoidCallback onLeave(VoidCallback listener) => () {};
 }
 
+extension on _Tab {
+  /// Has the other tab of the talk send [kind] with [state].
+  void hear(String kind, [Map<String, Object?> state = const {}]) =>
+      channels.last.onMessage!(
+        jsonEncode({
+          "kind": kind,
+          "from": "other",
+          "presenter": !isPresenter,
+          "count": 100,
+          "state": state,
+        }),
+      );
+
+  /// What this page told the other tab of [name], the oldest first.
+  List<Object?> told(String name) => [
+    for (final message in channels.last.sent)
+      if (jsonDecode(message) case {
+        "kind": "change",
+        "state": final Map<String, Object?> state,
+      } when state.containsKey(name))
+        state[name],
+  ];
+}
+
 class _Channel implements TabChannel {
   _Channel(this.name);
 
@@ -116,6 +141,27 @@ class _Steps extends Slide {
         );
 }
 
+class _Asked extends Slide with QuestionSlide {
+  const _Asked(this.id);
+
+  @override
+  final String id;
+
+  @override
+  Question get question => const Question();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {}
+
+  @override
+  Widget build(BuildContext context) => Text(id);
+}
+
+const _players = [
+  Player("Ann", color: Color(0xFF0000FF)),
+  Player("Bo", color: Color(0xFFFF0000)),
+];
+
 final _dock = find.byKey(const ValueKey("presenter_dock"));
 
 extension on WidgetTester {
@@ -143,6 +189,36 @@ extension on WidgetTester {
     return widget<PresentationData>(
       find.byType(PresentationData).first,
     ).presentor;
+  }
+
+  Future<Presentor> presentQuiz({int start = 0}) async {
+    view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(view.reset);
+    await pumpWidget(
+      MaterialApp(
+        home: Presentation(
+          slides: const [_Asked("one"), _Asked("two"), _Asked("three")],
+          extensions: const [Quiz(players: _players, memory: ScoreMemory.none)],
+          positionMemory: PositionMemory.none,
+          initialSlide: start,
+          secrets: true,
+          title: "Quiz",
+        ),
+      ),
+    );
+    await pump(1.seconds);
+    return widget<PresentationData>(
+      find.byType(PresentationData).first,
+    ).presentor;
+  }
+
+  Future<void> pressShifted(LogicalKeyboardKey key) async {
+    await sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await sendKeyEvent(key);
+    await sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await pump();
   }
 
   Future<void> tapShare(Offset share, PointerDeviceKind kind) async {
@@ -294,18 +370,16 @@ void main() {
   ) async {
     inBrowser();
     tab.fragment = "other/2";
-    final presentor = await tester.present(
-      talk: SlideLinks.nameOf(" Queues & Flow: día 1 "),
-    );
+    final presentor = await tester.present(talk: "queues");
     expect(
       presentor.position.value,
       PresentationPosition.start,
       reason: "A link into another talk is not for this one",
     );
-    expect(tab.fragment, "queues-flow-día-1/1", reason: "It has its name");
+    expect(tab.fragment, "queues/1", reason: "It has its name");
     expect(
       SlideLinks.talkIn(tab),
-      "queues-flow-día-1",
+      "queues",
       reason: "The page can find the talk back",
     );
   });
@@ -374,5 +448,128 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
     await tester.pump();
     expect(tab.isClosed, isTrue, reason: "P closes the tab");
+  });
+
+  testWidgets("N in the presenter tab makes its next digit a slide number", (
+    tester,
+  ) async {
+    inBrowser();
+    tab.isPresenter = true;
+    final presentor = await tester.presentQuiz(start: 2);
+    tab.hear("here");
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.pump();
+    expect(
+      presentor.signals.read(quizScores).awards,
+      isEmpty,
+      reason: "The digit marks nobody",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(
+      presentor.position.value,
+      PresentationPosition.start,
+      reason: "It is the number of a slide",
+    );
+    expect(tab.told("scores"), isEmpty, reason: "No point goes to the slides");
+    expect(tab.told("moves"), hasLength(1), reason: "The move does");
+    await tester.pump(5.seconds);
+  });
+
+  testWidgets("a question asked on the slides is up in the presenter tab", (
+    tester,
+  ) async {
+    inBrowser();
+    await tester.presentQuiz();
+    tab.hear("hello");
+    await tester.pump();
+    await tester.pressShifted(LogicalKeyboardKey.backspace);
+    final [asked] = tab.told("asking");
+    expect(asked, isNotNull, reason: "The presenter tab hears of it");
+    expect(
+      find.byType(ConfirmationPrompt),
+      findsNothing,
+      reason: "The audience does not",
+    );
+    await tester.pumpWidget(const SizedBox());
+
+    inBrowser();
+    tab.isPresenter = true;
+    await tester.presentQuiz();
+    tab
+      ..hear("here")
+      ..hear("change", {"asking": asked});
+    await tester.pump();
+    expect(
+      find.text("Clear every score?"),
+      findsOneWidget,
+      reason: "The presenter reads what is asked",
+    );
+    await tester.pressShifted(LogicalKeyboardKey.backspace);
+    expect(tab.told("asking"), [null], reason: "It is answered in both tabs");
+    expect(tab.told("actions"), [
+      "quiz.clear",
+    ], reason: "The slides clear the scores");
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a question is gone in both tabs when its time is over", (
+    tester,
+  ) async {
+    inBrowser();
+    await tester.presentQuiz();
+    tab.hear("hello");
+    await tester.pump();
+    await tester.pressShifted(LogicalKeyboardKey.keyH);
+    expect(tab.told("asking"), hasLength(1), reason: "Secrets are asked for");
+    await tester.pump(10.seconds);
+    expect(tab.told("asking").last, isNull, reason: "Nobody answered");
+    expect(tab.told("secrets"), isEmpty, reason: "They stay hidden");
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("the presenter tab waits for slides that reload slowly", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    inBrowser();
+    tab.isPresenter = true;
+    await tester.present();
+    tab
+      ..hear("here")
+      ..hear("bye");
+    await tester.pump(30.seconds);
+    expect(tab.isClosed, isFalse, reason: "It holds what they go on with");
+    tab.hear("hello");
+    await tester.pump(2.minutes);
+    expect(tab.isClosed, isFalse, reason: "They are back");
+    tab.hear("bye");
+    await tester.pump(2.minutes);
+    expect(tab.isClosed, isTrue, reason: "Slides that stay away are closed");
+  });
+
+  test("a link that is not written right is no link", () {
+    for (final (hash, fragment) in [
+      ("", ""),
+      ("#", ""),
+      ("#3.2", "3.2"),
+      ("#queues%2F2", "queues/2"),
+      ("#%", ""),
+      ("#%4", ""),
+      ("#%zz", ""),
+      ("#%FF", ""),
+      ("#3%C3%28", ""),
+    ]) {
+      expect(
+        BrowserTab.fragmentIn(hash),
+        fragment,
+        reason: "$hash should not keep the talk from opening",
+      );
+    }
   });
 }

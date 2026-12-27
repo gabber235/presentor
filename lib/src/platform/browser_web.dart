@@ -32,19 +32,11 @@ class _WebTab implements BrowserTab {
   final _fullscreen = ValueNotifier(document.fullscreenElement != null);
 
   @override
-  String get fragment {
-    final hash = window.location.hash;
-    if (hash.isEmpty) return "";
-    try {
-      return Uri.decodeComponent(hash.substring(1));
-    } on ArgumentError {
-      return "";
-    }
-  }
+  String get fragment => BrowserTab.fragmentIn(window.location.hash);
 
   @override
   void replaceFragment(String fragment) {
-    if (fragment == this.fragment) return;
+    if (fragment == this.fragment && fragment.isNotEmpty) return;
     final at = window.location;
     window.history.replaceState(
       window.history.state,

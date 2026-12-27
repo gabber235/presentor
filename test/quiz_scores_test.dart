@@ -272,6 +272,30 @@ void main() {
     );
   });
 
+  for (final (keys, enter) in [
+    ([LogicalKeyboardKey.digit0], LogicalKeyboardKey.enter),
+    ([LogicalKeyboardKey.digit0], LogicalKeyboardKey.numpadEnter),
+    (
+      List.filled(4, LogicalKeyboardKey.numpad0),
+      LogicalKeyboardKey.numpadEnter,
+    ),
+  ]) {
+    testWidgets("${keys.length} times 0 and ${enter.keyLabel} goes to the "
+        "first slide", (tester) async {
+      final show = await tester.present(start: 3);
+      for (final key in keys) {
+        await tester.pressKey(key);
+      }
+      await tester.pressKey(enter);
+      await tester.settle();
+      expect(
+        show.position.value,
+        PresentationPosition.start,
+        reason: "There is no slide before the first",
+      );
+    });
+  }
+
   testWidgets("a deck without players keeps the slide number jump on its "
       "question slides", (tester) async {
     await tester.present(players: const [], start: 1);
