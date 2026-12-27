@@ -2,6 +2,51 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 
+/// Touch scoring on the shared display, without the presenter's notes.
+class QuizBoard extends StatefulWidget {
+  /// Shows the player switch and, when selected, the current marks.
+  const QuizBoard({required this.slideId, super.key});
+
+  /// The slide the audience is seeing.
+  final String slideId;
+
+  @override
+  State<QuizBoard> createState() => _QuizBoardState();
+}
+
+class _QuizBoardState extends State<QuizBoard> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (Scores.of(context).players.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        DockButton(
+          icon: Icons.groups_rounded,
+          label: "Players",
+          keyLabel: "",
+          active: _open,
+          onPressed: () => setState(() => _open = !_open),
+        ),
+        if (_open) ...[
+          QuizAnswers(slideId: widget.slideId),
+          DockButton(
+            icon: Icons.restart_alt,
+            label: "Clear all scores",
+            keyLabel: "⇧⌫",
+            onPressed: () => Actions.maybeInvoke(
+              context,
+              const InvokePresenterAction("quiz.clear"),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// Who is marked as right on a slide that takes answers: every player with
 /// their digit key, lit when marked. A click marks or unmarks them, as
 /// their digit does. Nothing on a slide that asks nothing.
@@ -27,8 +72,7 @@ class QuizAnswers extends ConsumerWidget {
         label: marked.isEmpty
             ? "Nobody marked right"
             : "Marked right: ${marked.map((player) => player.name).join(", ")}",
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Wrap(
           children: [
             for (final (index, player) in scores.players.indexed)
               _AnswerButton(
@@ -56,52 +100,72 @@ class _AnswerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: digit == null ? player.name : "${player.name}: press $digit",
-      textStyle: 13.0.chrome(),
-      decoration: BoxDecoration(
-        color: ChromeColors.raised,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          key: ValueKey(("answer", player.id)),
-          onTap: () => Actions.maybeInvoke(context, ToggleAnswer(player)),
-          customBorder: const CircleBorder(),
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: AnimatedOpacity(
-              duration: 150.ms,
-              opacity: marked ? 1 : 0.35,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  PlayerFace(player: player, size: 40),
-                  Positioned(
-                    right: -4,
-                    bottom: -4,
-                    child: !marked && digit == null
-                        ? const SizedBox.shrink()
-                        : Container(
-                            width: 20,
-                            height: 20,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: marked
-                                  ? const Color(0xFF3FBF7F)
-                                  : ChromeColors.navy,
-                              shape: BoxShape.circle,
-                            ),
-                            child: marked
-                                ? const Icon(Icons.check_rounded, size: 14)
-                                : Text(
-                                    "$digit",
-                                    style: 12.0.chrome(weight: 700),
-                                  ),
-                          ),
+    void toggle() => Actions.maybeInvoke(context, ToggleAnswer(player));
+    return Semantics(
+      button: true,
+      toggled: marked,
+      label: player.name,
+      onTap: toggle,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: digit == null ? player.name : "${player.name}: press $digit",
+        textStyle: 13.0.chrome(),
+        decoration: BoxDecoration(
+          color: ChromeColors.raised,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: ValueKey(("answer", player.id)),
+            onTap: toggle,
+            customBorder: const CircleBorder(),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    width: 2,
+                    color: marked
+                        ? const Color(0xFF3FBF7F)
+                        : ChromeColors.muted,
                   ),
-                ],
+                ),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    PlayerFace(player: player, size: 40),
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: !marked && digit == null
+                          ? const SizedBox.shrink()
+                          : Container(
+                              width: 20,
+                              height: 20,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: marked
+                                    ? const Color(0xFF3FBF7F)
+                                    : ChromeColors.navy,
+                                shape: BoxShape.circle,
+                              ),
+                              child: marked
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 16,
+                                      color: ChromeColors.navy,
+                                    )
+                                  : Text(
+                                      "$digit",
+                                      style: 12.0.chrome(weight: 700),
+                                    ),
+                            ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

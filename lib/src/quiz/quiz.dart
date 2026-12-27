@@ -221,6 +221,7 @@ class _QuizSessionState extends State<_QuizSession> {
                   ),
                 ],
                 confirmation: "Clear every score?",
+                publicConfirmation: "Clear all scores?",
                 isAvailable: (_) => scores.players.isNotEmpty,
                 onInvoke: (presentor) => presentor.scripts.play(clearScores()),
               ),
@@ -240,6 +241,9 @@ class _QuizSessionState extends State<_QuizSession> {
               },
               child: PresentationContributions(
                 onKey: key,
+                dock: QuizBoard(
+                  slideId: widget.presentor.currentSlide?.id ?? "",
+                ),
                 overlay: QuizCelebrations(builder: widget.quiz.celebration),
                 presenterHeader: QuizAnswers(
                   slideId: widget.presentor.currentSlide?.id ?? "",

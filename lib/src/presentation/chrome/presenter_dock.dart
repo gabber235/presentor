@@ -341,7 +341,7 @@ class DockButton extends StatelessWidget {
     required this.label,
     required this.keyLabel,
     required this.onPressed,
-    this.active = false,
+    this.active,
     super.key,
   });
 
@@ -358,7 +358,7 @@ class DockButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   /// Whether what the button toggles is on.
-  final bool active;
+  final bool? active;
 
   @override
   Widget build(BuildContext context) {
@@ -367,7 +367,7 @@ class DockButton extends StatelessWidget {
       toggled: active,
       label: label,
       child: Tooltip(
-        message: "$label ($keyLabel)",
+        message: keyLabel.isEmpty ? label : "$label ($keyLabel)",
         excludeFromSemantics: true,
         textStyle: 13.0.chrome(),
         decoration: BoxDecoration(
@@ -375,7 +375,7 @@ class DockButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
         ),
         child: Material(
-          color: active ? ChromeColors.accent : Colors.transparent,
+          color: (active ?? false) ? ChromeColors.accent : Colors.transparent,
           borderRadius: BorderRadius.circular(11),
           child: InkWell(
             onTap: onPressed,
@@ -401,7 +401,7 @@ class DockButton extends StatelessWidget {
                       keyLabel,
                       style: 10.0.chrome(
                         weight: 600,
-                        color: active
+                        color: (active ?? false)
                             ? const Color(0xFFCFE5FF)
                             : ChromeColors.muted,
                       ),

@@ -159,6 +159,7 @@ class PresenterAction {
     this.isAvailable = _always,
     this.isActive = _never,
     this.confirmation,
+    this.publicConfirmation,
   });
 
   static bool _always(Presentor presentor) => true;
@@ -193,6 +194,9 @@ class PresenterAction {
   /// it at once. The presenter answers by using the action again or with
   /// the button in the question, within a few seconds and on the same step.
   final String? confirmation;
+
+  /// An audience safe question for a shared screen. Defaults to a generic prompt.
+  final String? publicConfirmation;
 
   /// Does it, on the presentation as it runs now.
   final void Function(Presentor presentor) onInvoke;

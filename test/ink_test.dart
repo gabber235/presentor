@@ -107,7 +107,7 @@ extension on WidgetTester {
     find.byWidgetPredicate(
       (widget) => widget is DockButton && widget.label == label,
     ),
-  ).active;
+  ).active!;
 
   SlideInk get ink => widget<InkLayer>(find.byType(InkLayer)).ink;
 

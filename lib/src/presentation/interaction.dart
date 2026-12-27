@@ -9,168 +9,9 @@ import "package:presentor/src/presentation/presentation_history.dart";
 import "package:presentor/src/presentation/take_recorder.dart";
 import "package:presentor/src/presentation/take_signals.dart";
 
-/// Goes back one stage.
-class PreviousStage extends Intent {
-  /// Creates the intent.
-  const PreviousStage();
-}
-
-/// Goes on to the next stage.
-class NextStage extends Intent {
-  /// Creates the intent.
-  const NextStage();
-}
-
-/// Goes on to the first stage of the next slide, skipping the stages left
-/// on this one ([Presentor.skipToNextSlide]).
-class SkipToNextSlide extends Intent {
-  /// Creates the intent.
-  const SkipToNextSlide();
-}
-
-/// Goes back to the first stage of the slide before, skipping the stages of
-/// this one ([Presentor.skipToPreviousSlide]).
-class SkipToPreviousSlide extends Intent {
-  /// Creates the intent.
-  const SkipToPreviousSlide();
-}
-
-/// Ends the review of something earlier and takes the talk up where the
-/// presenter left it ([Presentor.returnToLive]).
-class ReturnToLive extends Intent {
-  /// Creates the intent.
-  const ReturnToLive();
-}
-
-/// Plays the step shown again from its start as a new visit
-/// ([Presentor.restartStage]).
-class RestartStage extends Intent {
-  /// Creates the intent.
-  const RestartStage();
-}
-
-/// Hides the secrets of the deck ([Secret]) when they show, and reveals
-/// them when invoked twice within a few seconds while they are hidden; the
-/// first time, the dock asks to press again. Does nothing in a deck
-/// without [Deck.secrets].
-class ToggleSecrets extends Intent {
-  /// Creates the intent.
-  const ToggleSecrets();
-}
-
-/// Covers the presentation with [color] until any key is pressed.
-class BlankScreen extends Intent {
-  /// Creates the intent to cover the slides with [color].
-  const BlankScreen(this.color);
-
-  /// The color that covers the slides.
-  final Color color;
-}
-
-/// Takes away the cover of [BlankScreen], showing the slides again.
-class ShowSlides extends Intent {
-  /// Creates the intent.
-  const ShowSlides();
-}
-
-/// Shows [slide] from its first step, counting from 0.
-class GoToSlide extends Intent {
-  /// Creates the intent to go to [slide].
-  const GoToSlide(this.slide);
-
-  /// The index of the slide to go to, from 0.
-  final int slide;
-}
-
-/// Enters fullscreen, or leaves it when the window is fullscreen.
-class ToggleFullscreen extends Intent {
-  /// Creates the intent.
-  const ToggleFullscreen();
-}
-
-/// Enters fullscreen.
-class EnterFullscreen extends Intent {
-  /// Creates the intent.
-  const EnterFullscreen();
-}
-
-/// Swaps the screens of the slides and the presenter view while both are
-/// fullscreen on screens of their own.
-class SwapScreens extends Intent {
-  /// Creates the intent.
-  const SwapScreens();
-}
-
-/// Leaves fullscreen, or sends a [DismissIntent] up the tree when the window
-/// is not fullscreen, so an app around the presentation can close it.
-class ExitFullscreen extends Intent {
-  /// Creates the intent.
-  const ExitFullscreen();
-}
-
-/// Shows or hides the [TimerOverlay].
-class ToggleTimer extends Intent {
-  /// Creates the intent.
-  const ToggleTimer();
-}
-
-/// Switches the slides to the next [ThemeMode] of the [ThemeModeScope]:
-/// light, dark, system. Does nothing without a scope.
-class CycleThemeMode extends Intent {
-  /// Creates the intent.
-  const CycleThemeMode();
-}
-
-/// Turns the sound of the talk on or off, where a [LiveSoundScope] gives
-/// one.
-class ToggleSound extends Intent {
-  /// Creates the intent.
-  const ToggleSound();
-}
-
-/// Turns [part] of the talk's sound on or off. Does nothing while the sound
-/// is off.
-class ToggleSoundPart extends Intent {
-  /// Creates the intent to toggle [part].
-  const ToggleSoundPart(this.part);
-
-  /// The part to hear or not.
-  final LiveSoundPart part;
-}
-
-/// Opens or closes the [SlideOverview].
-class ToggleOverview extends Intent {
-  /// Creates the intent.
-  const ToggleOverview();
-}
-
-/// Picks [tool], or puts it away when it is already picked.
-class ToggleTool extends Intent {
-  /// Creates the intent to toggle [tool].
-  const ToggleTool(this.tool);
-
-  /// The tool to pick or put away.
-  final PresenterTool tool;
-}
-
-/// Opens or closes the [PresenterView] in a window of its own. Does nothing
-/// without [canOpenWindows].
-class TogglePresenterView extends Intent {
-  /// Creates the intent.
-  const TogglePresenterView();
-}
-
-/// Shows or hides the [DebugHud]. Does nothing in release builds.
-class ToggleDebugHud extends Intent {
-  /// Creates the intent.
-  const ToggleDebugHud();
-}
-
-/// Removes the drawing from the current slide.
-class ClearInk extends Intent {
-  /// Creates the intent.
-  const ClearInk();
-}
+part "presentation_bar.dart";
+part "presentation_commands.dart";
+part "swiper.dart";
 
 /// Handles the presenter's keyboard, clicker and swipe input.
 ///
@@ -182,9 +23,6 @@ class ClearInk extends Intent {
 /// | Shift + Left, Shift + Page Up | First stage of the slide before |
 /// | R, after going back | Return to where the talk was left |
 /// | Shift + R | Play this step again from its start |
-/// | 1 to 9, on a slide with a question | Mark or unmark that player as right |
-/// | Shift + Backspace, twice | Clear every score of the deck |
-/// | Shift + H, twice | Reveal the secrets of a deck with secrets; once more hides them |
 /// | B or `.` | Black screen |
 /// | W or `,` | White screen |
 /// | Any key while blank | Back to the slides |
@@ -210,14 +48,6 @@ class ClearInk extends Intent {
 ///
 /// An optional extension can consume digit keys before slide numbering.
 /// Other presenter actions take priority over extension input.
-///
-/// Clearing the scores asks first: the dock asks to press Shift + Backspace
-/// again, and only a second press within a few seconds clears them.
-///
-/// In a deck with [Deck.secrets], the secrets start hidden ([SecretMode])
-/// and the dock shows a lock while they are. Revealing them asks first,
-/// the same way: only a second press of Shift + H within a few seconds
-/// shows them. Hiding them again takes one press.
 ///
 /// The shortcuts of the deck's own [PresenterAction]s work next to these,
 /// and cannot take a key of the table except the digits. Escape also takes
@@ -270,60 +100,6 @@ class Interaction extends HookWidget {
   /// The presentation, which the input handling wraps.
   final Widget child;
 
-  static const _shortcuts = <SingleActivator, Intent>{
-    SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousStage(),
-    SingleActivator(LogicalKeyboardKey.pageUp): PreviousStage(),
-    SingleActivator(LogicalKeyboardKey.arrowRight): NextStage(),
-    SingleActivator(LogicalKeyboardKey.space): NextStage(),
-    SingleActivator(LogicalKeyboardKey.pageDown): NextStage(),
-    SingleActivator(LogicalKeyboardKey.arrowRight, shift: true):
-        SkipToNextSlide(),
-    SingleActivator(LogicalKeyboardKey.pageDown, shift: true):
-        SkipToNextSlide(),
-    SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true):
-        SkipToPreviousSlide(),
-    SingleActivator(LogicalKeyboardKey.pageUp, shift: true):
-        SkipToPreviousSlide(),
-    SingleActivator(
-      LogicalKeyboardKey.keyH,
-      shift: true,
-      includeRepeats: false,
-    ): ToggleSecrets(),
-    SingleActivator(LogicalKeyboardKey.keyB): BlankScreen(Colors.black),
-    SingleActivator(LogicalKeyboardKey.period): BlankScreen(Colors.black),
-    SingleActivator(LogicalKeyboardKey.keyW): BlankScreen(Colors.white),
-    SingleActivator(LogicalKeyboardKey.comma): BlankScreen(Colors.white),
-    SingleActivator(LogicalKeyboardKey.keyF): ToggleFullscreen(),
-    SingleActivator(LogicalKeyboardKey.f5): EnterFullscreen(),
-    SingleActivator(LogicalKeyboardKey.f5, shift: true): EnterFullscreen(),
-    SingleActivator(LogicalKeyboardKey.keyX): SwapScreens(),
-    SingleActivator(LogicalKeyboardKey.escape): ExitFullscreen(),
-    SingleActivator(LogicalKeyboardKey.keyR): ReturnToLive(),
-    SingleActivator(
-      LogicalKeyboardKey.keyR,
-      shift: true,
-      includeRepeats: false,
-    ): RestartStage(),
-    SingleActivator(LogicalKeyboardKey.keyT): ToggleTimer(),
-    SingleActivator(LogicalKeyboardKey.keyM): CycleThemeMode(),
-    SingleActivator(LogicalKeyboardKey.keyA): ToggleSound(),
-    SingleActivator(LogicalKeyboardKey.keyE): ToggleSoundPart(
-      LiveSoundPart.effects,
-    ),
-    SingleActivator(LogicalKeyboardKey.keyU): ToggleSoundPart(
-      LiveSoundPart.music,
-    ),
-    SingleActivator(LogicalKeyboardKey.keyV): ToggleSoundPart(
-      LiveSoundPart.voice,
-    ),
-    SingleActivator(LogicalKeyboardKey.keyO): ToggleOverview(),
-    SingleActivator(LogicalKeyboardKey.keyL): ToggleTool(PresenterTool.laser),
-    SingleActivator(LogicalKeyboardKey.keyD): ToggleTool(PresenterTool.pen),
-    SingleActivator(LogicalKeyboardKey.keyC): ClearInk(),
-    SingleActivator(LogicalKeyboardKey.keyP): TogglePresenterView(),
-    SingleActivator(LogicalKeyboardKey.keyH): ToggleDebugHud(),
-  };
-
   /// Whether [shortcut] belongs to the presentation itself, so a
   /// [PresenterAction] cannot take it.
   static bool reserves(SingleActivator shortcut) =>
@@ -339,6 +115,20 @@ class Interaction extends HookWidget {
     final showHud = useState(false);
     final showPresenter = useState(false);
     useListenable(fullscreen);
+    useEffect(() {
+      var previous = fullscreen.screenCount;
+      void screensChanged() {
+        final count = fullscreen.screenCount;
+        if (fullscreen.isFullscreen && canOpenWindows) {
+          if (previous > 1 && count < 2) showPresenter.value = false;
+          if (previous < 2 && count > 1) showPresenter.value = true;
+        }
+        previous = count;
+      }
+
+      fullscreen.addListener(screensChanged);
+      return () => fullscreen.removeListener(screensChanged);
+    }, [fullscreen]);
     final ink = useMemoized(SlideInk.new);
     useEffect(() => ink.dispose, [ink]);
     final dockFlash = useState(0);
@@ -434,7 +224,7 @@ class Interaction extends HookWidget {
         PendingConfirmation(
           operation: "presenter_action:$id",
           question: question,
-          publicQuestion: "Are you sure?",
+          publicQuestion: action.publicConfirmation ?? "Are you sure?",
           keys: interface.shortcutsOf(action).firstOrNull?.keyLabels ?? [],
           again: "again to confirm",
           presentor: presentor,
@@ -745,6 +535,7 @@ class Interaction extends HookWidget {
                             tool: tool.value,
                             overview: showOverview.value,
                             onOtherScreen: fullscreen.onTwoScreens,
+                            fullscreen: fullscreen.isFullscreen,
                             asking: asking,
                           ),
                           ink: ink,
@@ -774,6 +565,7 @@ class Interaction extends HookWidget {
                                   overview: showOverview.value,
                                   timer: showTimer.value,
                                   presenterView: showPresenter.value,
+                                  fullscreen: fullscreen.isFullscreen,
                                   tool: tool.value,
                                   ink: ink,
                                   secrets: secrets,
@@ -855,257 +647,3 @@ const _maxDigits = 4;
 
 /// How long the answer to a question may take.
 final _confirmTime = 3.seconds;
-
-/// The buttons of the [PresenterDock]: where the presentation is, and the
-/// presenter tools with their keys.
-class _DockControls extends StatelessWidget {
-  const _DockControls({
-    required this.presentor,
-    required this.presenterView,
-    required this.overview,
-    required this.timer,
-    required this.tool,
-    required this.ink,
-    required this.secrets,
-  });
-
-  final Presentor presentor;
-
-  /// The switch of the deck's secrets, to show whether they are hidden, or
-  /// `null` in a deck without secrets.
-  final SecretSwitch? secrets;
-  final bool overview;
-  final bool timer;
-  final bool presenterView;
-  final PresenterTool? tool;
-
-  /// The drawings, to offer clearing the current slide while it has one.
-  final SlideInk ink;
-
-  @override
-  Widget build(BuildContext context) {
-    void invoke(Intent intent) => Actions.maybeInvoke(context, intent);
-    final count = presentor.slides.length;
-    final slide = (presentor.currentSlideIndex + 1).clamp(1, count);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          button: true,
-          label: "Slide $slide of $count, show all slides",
-          excludeSemantics: true,
-          child: InkWell(
-            onTap: () => invoke(const ToggleOverview()),
-            borderRadius: BorderRadius.circular(11),
-            hoverColor: ChromeColors.raised,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: "$slide", style: 16.0.chrome(weight: 650)),
-                    TextSpan(
-                      text: " / $count",
-                      style: 16.0.chrome(color: ChromeColors.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        const DockSeparator(),
-        if (presentor.parked.value != null)
-          DockButton(
-            icon: Icons.keyboard_return_rounded,
-            label: "Return to where the talk was left",
-            keyLabel: "R",
-            active: true,
-            onPressed: () => invoke(const ReturnToLive()),
-          ),
-        DockButton(
-          icon: Icons.grid_view_rounded,
-          label: "All slides",
-          keyLabel: "O",
-          active: overview,
-          onPressed: () => invoke(const ToggleOverview()),
-        ),
-        DockButton(
-          icon: Icons.edit_rounded,
-          label: "Pen",
-          keyLabel: "D",
-          active: tool == PresenterTool.pen,
-          onPressed: () => invoke(const ToggleTool(PresenterTool.pen)),
-        ),
-        ListenableBuilder(
-          listenable: ink,
-          builder: (context, _) {
-            final drawn = ink.strokesOf(presentor.currentSlideIndex).isNotEmpty;
-            if (tool != PresenterTool.pen && !drawn) {
-              return const SizedBox.shrink();
-            }
-            return DockButton(
-              icon: Icons.cleaning_services_rounded,
-              label: "Clear drawing",
-              keyLabel: "C",
-              onPressed: () => invoke(const ClearInk()),
-            );
-          },
-        ),
-        DockButton(
-          icon: Icons.highlight_rounded,
-          label: "Laser",
-          keyLabel: "L",
-          active: tool == PresenterTool.laser,
-          onPressed: () => invoke(const ToggleTool(PresenterTool.laser)),
-        ),
-        const DockSeparator(),
-        DockButton(
-          icon: Icons.timer_outlined,
-          label: "Timer",
-          keyLabel: "T",
-          active: timer,
-          onPressed: () => invoke(const ToggleTimer()),
-        ),
-        if (canOpenWindows)
-          DockButton(
-            icon: Icons.co_present_rounded,
-            label: "Presenter view",
-            keyLabel: "P",
-            active: presenterView,
-            onPressed: () => invoke(const TogglePresenterView()),
-          ),
-        if (ThemeModeScope.maybeOf(context) case final setting?)
-          DockButton(
-            icon: switch (setting.value) {
-              ThemeMode.light => Icons.light_mode_rounded,
-              ThemeMode.dark => Icons.dark_mode_rounded,
-              ThemeMode.system => Icons.brightness_auto_rounded,
-            },
-            label: switch (setting.value) {
-              ThemeMode.light => "Light slides, switch to dark",
-              ThemeMode.dark => "Dark slides, switch to system",
-              ThemeMode.system => "Slides follow the system, switch to light",
-            },
-            keyLabel: "M",
-            onPressed: () => invoke(const CycleThemeMode()),
-          ),
-        const LiveSoundButtons(),
-        const TakeRecorderButton(),
-        if (secrets case final secrets?)
-          DockButton(
-            key: const ValueKey("secrets"),
-            icon: secrets.hidden ? Icons.lock_rounded : Icons.lock_open_rounded,
-            label: secrets.hidden
-                ? "Secrets hidden, reveal them"
-                : "Secrets shown, hide them",
-            keyLabel: "⇧H",
-            active: secrets.hidden,
-            onPressed: () => invoke(const ToggleSecrets()),
-          ),
-        DockButton(
-          icon: Icons.fullscreen_rounded,
-          label: "Fullscreen",
-          keyLabel: "F",
-          onPressed: () => invoke(const ToggleFullscreen()),
-        ),
-      ],
-    );
-  }
-}
-
-/// The slide number being typed, in place of the dock buttons.
-class _SlideNumberField extends StatelessWidget {
-  const _SlideNumberField({required this.number, required this.slideCount});
-
-  final String number;
-  final int slideCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = 17.0.chrome(color: ChromeColors.muted);
-    return Padding(
-      key: const ValueKey("slide_number"),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text("Go to slide", style: label),
-          const SizedBox(width: 12),
-          Container(
-            constraints: const BoxConstraints(minWidth: 52),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: ChromeColors.raised,
-              border: Border.all(color: ChromeColors.accentLight, width: 2),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              number,
-              textAlign: TextAlign.center,
-              style: 22.0.chrome(weight: 650),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text("of $slideCount", style: label),
-          const SizedBox(width: 14),
-          const ChromeKeyHint(keys: ["Enter"], label: "go"),
-        ],
-      ),
-    );
-  }
-}
-
-/// For shortcuts to work there must be a focused widget.
-/// This widget is a hack to ensure that there is always a focused widget.
-class AlwaysFocused extends HookWidget {
-  /// Keeps [child] in a focused scope.
-  const AlwaysFocused({required this.child, super.key}) : super();
-
-  /// What gets the focus.
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return FocusScope(autofocus: true, canRequestFocus: true, child: child);
-  }
-}
-
-/// How fast a horizontal drag must end, in logical pixels per second, to count as a swipe.
-const double minimalSwipeVelocity = 200;
-
-/// Moves between stages when the presenter swipes left or right, as on a touch screen.
-class Swiper extends HookWidget {
-  /// Creates a swiper around [child].
-  const Swiper({required this.child, this.enabled = true, super.key});
-
-  /// Whether swipes move between stages. When `false`, [child] gets every
-  /// drag, for example to scroll or draw.
-  final bool enabled;
-
-  /// What the swipes are detected over.
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      // A swipe moves on wherever it starts, also where nothing is drawn,
-      // such as while a page is still turning in.
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragEnd: enabled
-          ? (details) => _swipe(context, details)
-          : null,
-      child: child,
-    );
-  }
-
-  void _swipe(BuildContext context, DragEndDetails details) {
-    final velocity = details.primaryVelocity ?? 0;
-    if (velocity.abs() < minimalSwipeVelocity) return;
-    if (velocity > 0) {
-      Actions.invoke(context, const PreviousStage());
-    } else {
-      Actions.invoke(context, const NextStage());
-    }
-  }
-}

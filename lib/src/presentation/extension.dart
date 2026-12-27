@@ -34,6 +34,7 @@ class PresentationContributions extends InheritedWidget {
   const PresentationContributions({
     required super.child,
     this.overlay,
+    this.dock,
     this.presenterHeader,
     this.onKey,
     this.state = const {},
@@ -42,6 +43,9 @@ class PresentationContributions extends InheritedWidget {
 
   /// Content above the audience canvas, in the deck's design coordinates.
   final Widget? overlay;
+
+  /// Optional public touch controls in the slide dock.
+  final Widget? dock;
 
   /// Content at the right of the presenter's top row.
   final Widget? presenterHeader;
@@ -84,6 +88,7 @@ class PresentationContributions extends InheritedWidget {
   @override
   bool updateShouldNotify(PresentationContributions oldWidget) =>
       overlay != oldWidget.overlay ||
+      dock != oldWidget.dock ||
       presenterHeader != oldWidget.presenterHeader ||
       onKey != oldWidget.onKey ||
       state != oldWidget.state;

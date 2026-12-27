@@ -6,6 +6,8 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 
+import "_test_helpers.dart";
+
 const _red = Player("red", color: Color(0xFFE5484D));
 const _blue = Player("blue", color: Color(0xFF3E63DD));
 const _players = [_red, _blue];
@@ -87,6 +89,66 @@ extension on WidgetTester {
 final _slideNumber = find.byKey(const ValueKey("slide_number"));
 
 void main() {
+  testWidgets("the board marks players and confirms a public reset", (
+    tester,
+  ) async {
+    await tester.present(start: 1);
+    await tester.tapAt(const Offset(400, 590));
+    await tester.pump();
+    await tester.pump(300.ms);
+    await tester.tap(find.tooltip("Players"));
+    await tester.pump();
+    final red = find.byKey(const ValueKey(("answer", "red")));
+    bool? marked() => tester
+        .widget<Semantics>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.label == _red.name &&
+                (w.properties.button ?? false),
+          ),
+        )
+        .properties
+        .toggled;
+    expect(
+      marked(),
+      isFalse,
+      reason: "The board should announce an unmarked player",
+    );
+    await tester.tap(red);
+    await tester.pump();
+    expect(
+      marked(),
+      isTrue,
+      reason: "The awarded player must announce their mark",
+    );
+    expect(
+      tester.scores.isMarked("q1", _red),
+      isTrue,
+      reason: "A touch should award the player without opening notes",
+    );
+    await tester.tap(find.tooltip("Clear all scores (⇧⌫)"));
+    await tester.pump();
+    expect(
+      find.text("Clear all scores?"),
+      findsOneWidget,
+      reason: "The public prompt should explain what is being cleared",
+    );
+    expect(
+      tester.scores.awards,
+      isNotEmpty,
+      reason: "A stray tap must never erase the scores",
+    );
+    await tester.tap(find.text("Confirm"));
+    await tester.pump();
+    expect(
+      tester.scores.awards,
+      isEmpty,
+      reason: "Confirm should clear the score",
+    );
+    await tester.settle();
+  });
+
   testWidgets("a digit marks its player on a question slide and again "
       "unmarks them", (tester) async {
     await tester.present(start: 1);

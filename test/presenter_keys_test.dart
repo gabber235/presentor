@@ -3,6 +3,8 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart";
+
 final _stage = Signal.constant(0, debugLabel: "stage");
 
 class _StagedSlide extends Slide {
@@ -49,6 +51,7 @@ class _FakeFullscreen extends ChangeNotifier implements FullscreenController {
   Future<void> enter() async {
     calls.add("enter");
     isFullscreen = true;
+    notifyListeners();
   }
 
   @override
@@ -105,6 +108,77 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("touch can blank both ways and close overview in place", (
+    tester,
+  ) async {
+    await tester.pumpDeck();
+    await tester.pressKey(LogicalKeyboardKey.arrowRight);
+    for (final (name, color) in [
+      ("Black", Colors.black),
+      ("White", Colors.white),
+    ]) {
+      await tester.tapAt(const Offset(400, 590));
+      await tester.pump();
+      await tester.pump(300.ms);
+      await tester.tap(find.tooltip("Black or white screen (B W)"));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel("$name screen"));
+      await tester.pump();
+      expect(
+        tester.blankColor,
+        color,
+        reason: "The swatch should cover the board",
+      );
+      await tester.tap(_blank);
+      await tester.pump();
+    }
+    await tester.tap(find.tooltip("All slides (O)"));
+    await tester.pump();
+    await tester.tap(find.text("Back"));
+    await tester.pump();
+    expect(
+      find.text("stage 1"),
+      findsOneWidget,
+      reason: "Back should leave the step unchanged",
+    );
+  });
+
+  testWidgets(
+    "only switches announce a state and fullscreen follows the window",
+    (tester) async {
+      final window = await tester.pumpDeck();
+      await tester.pressKey(LogicalKeyboardKey.keyD);
+      await tester.pump(300.ms);
+      bool? state(String label) => tester
+          .widget<Semantics>(
+            find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.label == label,
+            ),
+          )
+          .properties
+          .toggled;
+      expect(
+        state("Clear drawing"),
+        isNull,
+        reason: "Clear drawing performs an action",
+      );
+      await tester.pressKey(LogicalKeyboardKey.keyF);
+      await tester.pump();
+      expect(
+        state("Fullscreen"),
+        isTrue,
+        reason: "The dock must announce the actual window state",
+      );
+      window.leaveFromOutside();
+      await tester.pump();
+      expect(
+        state("Fullscreen"),
+        isFalse,
+        reason: "An external exit must clear the switch",
+      );
+    },
+  );
+
   testWidgets("B and . black out the screen", (tester) async {
     await tester.pumpDeck();
 
