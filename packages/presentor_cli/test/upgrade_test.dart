@@ -186,6 +186,77 @@ dependencies:
       );
     });
 
+    for (final (name, pubspec, installed, target) in [
+      (
+        "any version, on an older release",
+        "presentor: any",
+        {"presentor": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "no version, on an older release",
+        "presentor:",
+        {"presentor": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "any version, on this release",
+        "presentor: any",
+        {"presentor": cliVersion},
+        null,
+      ),
+      (
+        "any version, not fetched yet",
+        "presentor: any",
+        const <String, String>{},
+        cliVersion,
+      ),
+      (
+        "an older version of one package",
+        "presentor: ^$cliVersion\n  presentor_video: ^0.0.1",
+        {"presentor": cliVersion, "presentor_video": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "no version of one package, on an older release",
+        "presentor: ^$cliVersion\n  presentor_video:",
+        {"presentor": cliVersion, "presentor_video": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "another server and no version",
+        "presentor: {hosted: https://pub.example.org}",
+        {"presentor": "0.0.1"},
+        cliVersion,
+      ),
+    ]) {
+      test("looks at a folder that asks for $name", () {
+        final text = "name: a\ndependencies:\n  $pubspec\n";
+        final plan = UpgradePlan(
+          frameworkUseOf(text),
+          cliVersion,
+          asked: hostedFrameworkOf(text),
+          installed: installed,
+        );
+        expect(
+          plan.target,
+          target,
+          reason: "every package should come to this release, and stay there",
+        );
+        if (target == null) return;
+        expect(
+          {
+            for (final (_, use) in hostedFrameworkOf(
+              bumpFramework(text, target),
+            ))
+              use.constraint,
+          },
+          {"^$target"},
+          reason: "pub keeps an old version that a pubspec still allows",
+        );
+      });
+    }
+
     test("stops when the command line itself is behind", () {
       final plan = UpgradePlan(const HostedUse("^0.1.0"), "99.0.0");
       expect(plan.cliBehind, isTrue, reason: "pub.dev is ahead of the CLI");

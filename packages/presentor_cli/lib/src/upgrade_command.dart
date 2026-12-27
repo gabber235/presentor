@@ -59,8 +59,15 @@ List<(String, String)> notesBetween(
 /// What `presentor upgrade` would change in a folder: the framework version
 /// to move to, and whether the command line itself is behind.
 class UpgradePlan {
-  /// A plan for a folder using [use], with [latest] on pub.dev.
-  const UpgradePlan(this.use, this.latest);
+  /// A plan for a folder using [use], with [latest] on pub.dev. Its pubspecs
+  /// ask a server for the framework packages [asked], of which pub fetched the
+  /// versions [installed], by package.
+  const UpgradePlan(
+    this.use,
+    this.latest, {
+    this.asked = const [],
+    this.installed = const {},
+  });
 
   /// How the folder gets the framework, or `null` when no package uses it.
   final FrameworkUse? use;
@@ -68,16 +75,33 @@ class UpgradePlan {
   /// The latest version on pub.dev, or `null` when unknown.
   final String? latest;
 
+  /// Each framework package a pubspec asks a server for, and what it asks.
+  final List<(String, HostedUse)> asked;
+
+  /// The version of each framework package that pub fetched last.
+  final Map<String, String> installed;
+
   /// Whether a later version than this command line is published, so the
   /// command line must be updated first.
   bool get cliBehind => isNewer(latest, cliVersion);
 
+  /// What the folder asks for that is older than [latest], or `null`. A
+  /// constraint without a lowest version, such as `any`, keeps what pub
+  /// fetched, so that version counts.
+  (String, HostedUse)? get behind =>
+      [
+        if (use case final HostedUse hosted) ("presentor", hosted),
+        ...asked,
+      ].where((entry) {
+        final (package, use) = entry;
+        if (use.floor case final floor?) return isNewer(latest, floor);
+        final fetched = installed[package];
+        return latest != null && (fetched == null || isNewer(latest, fetched));
+      }).firstOrNull;
+
   /// The version to set the hosted packages to, or `null` to keep them.
-  String? get target => switch (use) {
-    final HostedUse hosted when !cliBehind && isNewer(latest, hosted.floor) =>
-      latest,
-    _ => null,
-  };
+  String? get target =>
+      use is HostedUse && !cliBehind && behind != null ? latest : null;
 }
 
 /// `presentor upgrade [--check | --notes <version>]`; see [upgradeUsage].
@@ -95,7 +119,16 @@ Future<void> runUpgrade(List<String> arguments) async {
   final use = _useOf(folder, pubspecs);
   final check = arguments.isNotEmpty;
   final latest = use is HostedUse || check ? await latestFromPubDev() : null;
-  final plan = UpgradePlan(use, latest);
+  final lock = File(p.join(root, "pubspec.lock"));
+  Map<String, String> resolved() =>
+      lock.existsSync() ? resolvedFramework(lock.readAsStringSync()) : const {};
+  final plan = UpgradePlan(
+    use,
+    latest,
+    asked: _askedOf(root, pubspecs),
+    installed: resolved(),
+  );
+  checkManaged(root);
   final state = ManagedState.read(root);
   if (check) return _printCheck(plan, state);
   if (plan.cliBehind) throw CommandException(_cliBehind(plan.latest!));
@@ -115,19 +148,20 @@ Future<void> runUpgrade(List<String> arguments) async {
   }
 
   stdout.writeln("Getting packages");
-  final lock = File(p.join(root, "pubspec.lock"));
-  Map<String, String> resolved() =>
-      lock.existsSync() ? resolvedFramework(lock.readAsStringSync()) : const {};
   await HostProgram.flutter().output([
     "pub",
     if (use is GitUse) ...["upgrade", ...resolved().keys] else "get",
   ], root);
-  final installed = resolved()["presentor"];
-  if (use is HostedUse && installed != null && installed != cliVersion) {
+  final got = resolved();
+  final other = {
+    "presentor",
+    for (final (package, _) in plan.asked) package,
+  }.where((package) => (got[package] ?? cliVersion) != cliVersion).firstOrNull;
+  if (use is HostedUse && other != null) {
     throw CommandException(
-      "This folder got Presentor $installed, but this command is $cliVersion, "
+      "This folder got $other ${got[other]}, but this command is $cliVersion, "
       "so nothing else was changed. "
-      "${latest == null ? "Run presentor upgrade again once pub.dev can be reached." : "Run flutter pub upgrade presentor, then presentor upgrade again."}",
+      "${latest == null ? "Run presentor upgrade again once pub.dev can be reached." : "Run flutter pub upgrade $other, then presentor upgrade again."}",
     );
   }
 
@@ -136,7 +170,7 @@ Future<void> runUpgrade(List<String> arguments) async {
   stdout.writeln("Runner files");
   describeManaged(runner).forEach(stdout.writeln);
   printSetupReport(setup);
-  await generate(await TalksFolder.find(Directory(root)));
+  await generate(TalksFolder.find(Directory(root)));
   stdout.writeln("Applying dart fix");
   await HostProgram.dart().output(["fix", "--apply"], root);
 
@@ -163,6 +197,23 @@ FrameworkUse? _useOf(TalksFolder folder, Iterable<String> pubspecs) => [
   ])
     if (File(file).existsSync()) ?frameworkUseOf(File(file).readAsStringSync()),
 ].firstOrNull;
+
+/// The framework packages that the packages in [pubspecs] get from a server,
+/// without those the folder at [root] gets from elsewhere.
+List<(String, HostedUse)> _askedOf(String root, Iterable<String> pubspecs) {
+  final elsewhere = {
+    for (final name in ["pubspec_overrides.yaml", "pubspec.yaml"])
+      if (File(p.join(root, name)) case final file when file.existsSync())
+        ...overriddenFramework(file.readAsStringSync()),
+  };
+  return [
+    for (final dir in pubspecs)
+      for (final entry in hostedFrameworkOf(
+        File(p.join(dir, "pubspec.yaml")).readAsStringSync(),
+      ))
+        if (!elsewhere.contains(entry.$1)) entry,
+  ];
+}
 
 void _printLeft({
   required List<String> merges,
@@ -218,7 +269,8 @@ void _printCheck(UpgradePlan plan, ManagedState state) {
     switch (plan.use) {
       _ when plan.target != null =>
         "Presentor ${plan.target} is out (this folder asks for "
-            "${(plan.use! as HostedUse).constraint}); run presentor upgrade.",
+            "${plan.behind!.$1} ${plan.behind!.$2.constraint}); run "
+            "presentor upgrade.",
       HostedUse(:final constraint) when plan.latest == null =>
         "Could not reach pub.dev to check for a newer Presentor "
             "(this folder asks for $constraint).",
