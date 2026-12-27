@@ -1,8 +1,9 @@
 # Quizzes
 
-A deck can keep score of who answers its questions right. Give it players,
-put questions on slides, and the digit keys mark who was right. The scores
-survive a restart, and scripts can award, correct and react to them.
+The optional quiz extension keeps score of who answers its questions right.
+Add it to a deck's extensions and associate questions with slides. The digit
+keys mark who was right. Scores survive a restart, and scripts can award,
+correct and react to them. Ordinary presentations have no scoring runtime.
 
 ```dart
 import "package:presentor/presentor.dart";
@@ -10,9 +11,11 @@ import "package:presentor/quiz.dart";
 
 final deck = Deck(
   title: "Quiz night",
-  players: const [
-    Player("Red", id: "red", color: Color(0xFFE5484D)),
-    Player("Blue", id: "blue", color: Color(0xFF3E63DD)),
+  extensions: const [
+    Quiz(players: [
+      Player("Red", id: "red", color: Color(0xFFE5484D)),
+      Player("Blue", id: "blue", color: Color(0xFF3E63DD)),
+    ]),
   ],
   slides: [
     BigTextSlide(id: "capital", text: "The capital of France?")
@@ -22,6 +25,10 @@ final deck = Deck(
 ```
 
 ## Players and questions
+
+A custom slide adds `with QuestionSlide` and implements its `question`
+getter. Templates can use the `withQuestion` extension. Question metadata
+survives `withId` through the same metadata mechanism other extensions use.
 
 - **A player** has a name, a colour, pictures if you like, and an `id`.
   Awards remember the id, so give one when a name may change. Without an id
@@ -36,6 +43,11 @@ To wait for an answer reveal, give `Question` or `QuizQuestion` a condition
 such as `accepting: (read) => read(revealed)`. Until it holds, the player
 buttons stay hidden, digits stay reserved and `toggleAnswer` ignores marks
 and corrections. Scripts can still award and correct directly.
+
+Set `landing: cue(const SoundTrack("bell"))` on a question to ring a bell
+when an award lands. Include the track in `Deck.scriptEffects`. Correcting
+the mark before it lands cancels that player's bell. Restoring the score
+or rebuilding a portrait plays nothing.
 
 ## Awards
 
@@ -94,7 +106,7 @@ final detach = keeper.attach(signals);
 
 ## Your own celebration
 
-`Deck(celebration: (context, celebration, progress) => ...)` replaces the
+`Quiz(celebration: (context, celebration, progress) => ...)` replaces the
 card. `progress` runs from 0 to 1. The builder is called for every
 celebration that plays, each in a layer over the whole slide, so leave the
 rest of the slide clear when several should show at once.
@@ -109,7 +121,7 @@ card with `celebration: (_, _, _) => const SizedBox.shrink()`.
 ## The scores file
 
 By default every change is written at once to `scores/<deck title>.json` in Presentor's
-settings folder. Pass `scoreMemory` to `Deck` or `Presentation` to choose
+settings folder. Set `Quiz.memory` to choose
 where scores go. `ScoreMemory.file(path)` picks another file and
 `ScoreMemory.none` keeps nothing between shows.
 

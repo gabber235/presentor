@@ -6,10 +6,17 @@ short introduction.
 
 Presentor builds slide presentations in Flutter. A **signal** holds a value,
 a **script** describes what to do, and a **binding** supplies a value while
-its script is active. The same script can play from a stage or a control.
-Existing slides can keep their choreography while adopting live scripts.
+its script is active. The same script can play from a stage or a control,
+since one player runs everything that moves: slides, actors and live input.
 
 ## Live scripts
+
+Private recorded speech can use `SoundLane.voice` with a
+`SoundBed.once(SoundTrack("voice"), secret: true)`.
+It follows the live Voice mixer and the host's secret lock. A `syncTo`
+clock joins the recording at the current word when it becomes audible.
+Clear the lane at the passage's authored end so a failed load cannot hold
+navigation. See [music.md](music.md) for recording balance and export.
 
 The following script brightens a light and sends a bell cue halfway through.
 While the light moves, the gauge follows it. A button can play the same
@@ -34,8 +41,32 @@ void onPressed(Presentor show) {
 
 The string cue announces a moment to the player’s listeners. To hear a live
 effect in the desktop launcher, use `cue(const SoundTrack("bell"))` with
-a sound named bell in the talk or library. The gauge returns to its underlying value when the
-script finishes or is cancelled. Use `act` for a decision based on the
+a sound named bell in the talk or library. List the tracks in
+`Deck.scriptEffects` to include them in a standalone app and make the
+effects slider available before the first cue plays.
+
+For repeated sounds, try `const SoundTrack("bell", pitchSpread: 30,
+alternatives: ["soft_bell", "glass_bell"])`. Either option works alone.
+The launcher rotates through the recordings and varies the pitch within
+30 cents above and below the original. A semitone is 100 cents. Muted
+hits do not advance the rotation. These settings apply to script cues
+only. A standalone build prepares the same versions for offline use.
+
+`presentor doctor` uses `LiveSounds.of` with the timeline of each talk.
+It suggests variation for three identical effects within four seconds,
+six within thirty seconds or a direct award cue for three or more players.
+Interactive paths outside that play can still need a rehearsal.
+
+Use `SoundBed.once(track, syncTo: (signals) => signals.read(elapsed).seconds)`
+to join an opening score at the same time as a recording on a live return.
+The position in `SoundDesk.show` and `BedLane.select` is measured from the
+trimmed start when switching beds.
+
+For a cue that follows a motion, attach it to the motion with
+`lift.tween(1.0, 400.ms).at(0.5, bell)`, where `bell` is the cue script. A
+`Question` can set `landing: bell` to play it with each accepted award. The
+gauge returns to its underlying value when the script finishes or is
+cancelled. Use `act` for a decision based on the
 current state. It stages signal writes and returns the next script.
 Reading a binding or building a widget must never award a point or play
 a sound.
@@ -62,8 +93,9 @@ class Lights extends ScriptSlide {
 }
 ```
 
-In an existing `Slide.animation`, use `yield* ref.play(flash, name: "shine")`
-inside a stage. To hear cues from both the stage and live controls, register
+In a slide that writes its `script` as a generator, use `yield flash;` inside
+a stage, or `yield ref.named(flash, "shine");` to give it a key the
+studio can retime. To hear cues from both the stage and live controls, register
 one `show.addScriptListener((player, event) { ... })` and handle
 `ScriptCueReached`. The returned callback stops listening.
 
@@ -234,8 +266,9 @@ dependencies:
 The examples in this repository use a path dependency, `path: ../../`.
 
 Create slides by extending the `Slide` class. A slide provides a widget tree via
-`build(BuildContext context)`, its page, and defines its animation with the
-`animation()` method.
+`build(BuildContext context)`, its page, and says what happens on it with the
+`script()` method. Each `yield` plays a script to its end before the next
+line runs.
 
 ```dart
 final opacity = Signal(defaultOpacity);
@@ -257,10 +290,10 @@ class MySlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("still", (ref) sync* {});
-    yield* ref.stage("slide", (ref) sync* {
-      yield* ref(transform.translate(x: 200, 1.seconds));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("still", (ref) sync* {});
+    yield ref.stage("slide", (ref) sync* {
+      yield transform.translate(x: 200, 1.seconds);
     });
   }
 }
@@ -300,7 +333,7 @@ class MyWidget extends ConsumerWidget {
 ```
 
 During a presentation, the arrow keys (or swipe gestures) move between stages and
-slides. Each stage block (`ref.stage`, see "Stages and beats") the animation
+slides. Each stage block (`ref.stage`, see "Stages and beats") the script
 reaches is a stage.
 
 | Key | Action |
@@ -350,20 +383,20 @@ without a window of its own: see `macos/Runner/AppDelegate.swift`,
 
 ### Speaker notes
 
-Write what you say in the animation script, next to the motion it explains,
+Write what you say in the slide's script, next to the motion it explains,
 with `ref.say`. Each note belongs to the step in which the script reaches it,
 and the presenter view (P) shows the notes of every step of the slide, the
 current step large:
 
 ```dart
-Iterable<Performer> animation(AnimationRef ref) sync* {
-  yield* ref.stage("frame", (ref) sync* {
+Iterable<Script> script(AnimationRef ref) sync* {
+  yield ref.stage("frame", (ref) sync* {
     ref.say("A frame starts at the left computer.");
-    yield* ref(message.enter(Entrance.pop));
+    yield message.enter(Entrance.pop);
   });
-  yield* ref.stage("mac", (ref) sync* {
+  yield ref.stage("mac", (ref) sync* {
     ref.say("The switch reads the MAC address, not the IP.");
-    yield* ref(message.to(Place.beside(bigSwitch), 600.ms));
+    yield message.to(Place.beside(bigSwitch), 600.ms);
   });
 }
 ```
@@ -401,37 +434,42 @@ Inside it, a beat names a stretch of time: it hands its length to the move
 it plays and ends exactly at that length.
 
 ```dart
-Iterable<Performer> animation(AnimationRef ref) sync* {
-  yield* ref.stage("liftoff", (ref) sync* {
+Iterable<Script> script(AnimationRef ref) sync* {
+  yield ref.stage("liftoff", (ref) sync* {
     ref.say("Up it goes.");
-    yield* ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
-    yield* ref.beat("turn", 400.ms, (time) => rocket.turn(0.25, time));
+    yield ref.beat("climb", 1.2.seconds, (time) => rocket.moveTo(orbit, time));
+    yield ref.beat("turn", 400.ms, (time) => rocket.turn(0.25, time));
   });
-  yield* ref.stage("orbit", (ref) sync* {
+  yield ref.stage("orbit", (ref) sync* {
     ref.say("And it stays up.");
-    yield ref.loop("spin", () => Beat("lap", 2.seconds, (time) => earth.spin(time)));
+    yield fork(
+      ref.loop("spin", () => Beat("lap", 2.seconds, (time) => earth.spin(time))),
+    );
   });
 }
 ```
 
+`yield` waits for what it plays. `yield fork(...)` starts it beside the
+script and goes on at once, so a loop without an end always needs a `fork`:
+yielded by itself, it keeps its stage from ever coming to rest.
+
 A move longer than its beat plays on beside the script, and the next beat
-still starts on time. Threads and loops started inside a beat keep steady
-time. `Beat("drop", 300.ms, (time) => ...)` is the same beat as a
-choreographer, for sequences and simulations:
-`[Beat("drop", 300.ms, fall), bounce].sequence()`. Stage blocks follow one
+still starts on time. `Beat("drop", 300.ms, (time) => ...)` is the same beat
+as a script of its own, for sequences and simulations:
+`sequence([Beat("drop", 300.ms, fall), bounce])`. Stage blocks follow one
 another at the top of a slide's script, not inside each other, a loop or a
-thread beside the script; a Dart `for` over the stages is fine. A script
+fork; a Dart `for` over the stages is fine. A script
 that plays anything needs at least one stage block: a script that plays
 without one throws a `StateError` that says to wrap it in `ref.stage`. A
-slide whose `animation` yields nothing has no script and shows as it is.
+slide whose `script` yields nothing shows as it is.
 What the script plays after its last stage block, such as a slide leaving,
 is the slide's exit: it plays when the presenter presses next on that
 stage.
 
 A pause before a beat is its `wait`:
 `ref.beat("land", 200.ms, land, wait: 1.5.seconds)`. The studio can then make
-it longer or shorter, where a pause of the script itself (`ref.waitFor`)
-stays as it is.
+it longer or shorter, where a pause of the script itself
+(`yield wait(1.5.seconds)`) stays as it is.
 
 A beat's `marks` name moments of it as a share of its length:
 `ref.beat("climb", 1.2.seconds, fly, marks: {"arrive": 0.42})`. Moving a mark
@@ -440,12 +478,13 @@ monotone cubic through the start, every mark and the end. The moment of the
 move at 42 percent then plays at the mark's new time, the speed never jumps,
 and nothing inside the move changes.
 
-Every loop has a name: `ref.loop("spin", build)`,
-`ref.loopScript("orbit", (ref) sync* { ... })` and, for a choreographer,
-`Beat("drop", 300.ms, fall).loop("bounce")`, with `times: 3` for a loop that
+A loop that holds beats has a name: `ref.loop("spin", build)`,
+`ref.loopScript("orbit", (ref) sync* { ... })` and, on a script,
+`Beat("drop", 300.ms, fall).repeat("bounce")`, with `times: 3` for a loop that
 ends. Each round plays in a scope of its own, the name and the round counted
 from 1, so a beat in the third round is `.../orbit#3/lap`. A loop script
-gets the `ref` of its round, as a stage body does.
+gets the `ref` of its round, as a stage body does. `script.loop(times: 3)`
+repeats a script without a name, for motion that has no keys to tell apart.
 
 #### Keys
 
@@ -463,8 +502,8 @@ A key comes from the `ref` its stage, beat or loop is made with, so it
 follows from where the code is written. The script of a slide gets a `ref`
 in the slide's scope, a stage body one in the stage's scope and a loop's
 round one in the round's scope. Whatever is made through a `ref` keeps its
-scope when it plays later, such as the next step of a sequence or a thread
-started inside a stage, so a beat in it is keyed in that stage.
+scope when it plays later, such as the next step of a sequence or a script
+forked inside a stage, so a beat in it is keyed in that stage.
 
 The first part is the slide's `id`, which every slide declares: a slide
 class names it in a getter, `@override String get id => "Launch";`, and
@@ -495,7 +534,7 @@ loop name may not be empty or hold `/`, `#` or `@`: each throws an
 `ArgumentError` naming the text where it is made.
 
 The steps of a play list the keys it reached with their times:
-`ScriptStep.key`, `start` (from the start of the slide's animation),
+`ScriptStep.key`, `start` (from the start of the slide's script),
 `duration` (when it comes to rest), `length` and `end` (when the next press
 comes as the slide plays by itself), `hold`, and `beats`, each a
 `ScriptBeat` with its `key`, `start` in the stage, `length`, `wait` and
@@ -505,6 +544,40 @@ The last step also has the slide's `exit`, a `ScriptExit` with its `start`
 Every time of the exit is on the clock of the last stage, from the press
 that started it, and its notes and beats are also listed with the step's
 own.
+
+#### Controls in Studio
+
+Expose a knob in **Behavior** with `PresenterInterface.parameters`. A choice
+saves its id, so changing a label or reordering the list is safe. For a
+number, give the limits your action accepts.
+
+```dart
+final recipient = StudioParameter.choice(
+  "owner", "Send to",
+  fallback: "blue", choices: {"blue": "Blue team", "red": "Red team"},
+);
+final amount = StudioParameter.integer(
+  "amount", "Tokens", fallback: 2, min: 1, max: 10,
+);
+final tools = PresenterInterface(
+  parameters: [recipient, amount],
+  outcomeFields: {"give@1": [recipient, amount]},
+);
+```
+
+Give the deck `presenter: tools`. Read `tx.read(recipient)` and
+`tx.read(amount)` inside an action's `act` to decide who gets the tokens
+and how many. A presenter callback can also read
+`show.signals.read(recipient)`. Apply saves the settings in `studio.db`
+as one undoable change. Restore removes a setting so the deck supplies its
+value again. Keep names unique across the deck. A retired choice or a
+number outside the current limits uses the fallback at playback.
+
+`outcomeFields` is separate. If the action [records](takes.md) a
+`give@1` result with fields `owner` and `amount`, the editor can change
+them for just that occurrence. The replay should read the edited result
+from `TakeReplayScope`. Extensions can implement `TakeOutcomeEditor` to
+check an edit against the rest of the performance and describe its effects.
 
 #### Overrides
 
@@ -547,7 +620,7 @@ by them, so two plays with equal overrides share one play of the deck.
 `a.merge(b)` gives one value with the cells of both, those of `b` winning.
 `toJson` and `Overrides.fromJson` carry it as JSON, per key each setting's
 name and value. `Deck`, `Presentation`, `SlideAtStage`, `Playthrough`,
-`deck.buildSlide`, `Slide.script` and the takes and stills of
+`deck.buildSlide` and the takes and stills of
 `presentor_test` all take one; `deck.buildSlide` and the takes and stills
 merge the one they are given over the deck's, so a knob tried in a test
 keeps the deck's times, and `deck.copyWith(overrides: overrides)` copies a
@@ -827,10 +900,10 @@ abstract final class Sounds {
   static const impact = SoundKind("impact", importance: SoundImportance.high);
 }
 
-yield* ref.beat("rise", 600.ms, (time) => _height(1.0, time),
+yield ref.beat("rise", 600.ms, (time) => _height(1.0, time),
     marks: {"fastest": 0.5},
     sounds: [Sounds.whoosh.at("fastest")]);      // when it moves the most
-yield* ref.beat("land", 400.ms, body, marks: {"touch": 0.25},
+yield ref.beat("land", 400.ms, body, marks: {"touch": 0.25},
     sounds: [Sounds.pop.at("touch"), Sounds.impact.atEnd]); // a mark, the end
 ```
 
@@ -949,21 +1022,28 @@ so again.
 #### Sound while presenting
 
 A talk presented in the launcher on a desktop is silent until you turn its
-sound on, with A or the speaker in the dock. Effects (E), music (U) and voice
-(V) then have a switch each; the voice starts off, since you speak. The choice
-is kept per talk on this computer (`LiveSoundSetting`).
+sound on, with A or the speaker in the dock. Hover over the speaker to show
+the mixer above it. On a touch screen, turning on sound opens it too.
+With sound on, Tab to the speaker and then to a slider. The arrow keys
+adjust its volume. Escape closes the mixer.
+Use the icons or keys to toggle effects (E), music (U) and voice (V).
+Voice starts off. Each slider adjusts the sounds already playing and the
+ones to come, from 0% to 150%. Click the percentage to restore the original
+level. Muting keeps the level. The app remembers the mix for each talk on
+this computer (`LiveSoundSetting`).
 
-Only what is linked to a stage, a beat or a mark plays, and the automatic
-sounds of the beats. A clip at a fixed time of the film has no moment in a talk
+The launcher plays script effects, sound beds, automatic beat sounds
+and clips linked to a stage, beat or mark. A clip at a fixed time of the film has no moment in a talk
 you pace yourself, so it stays silent, as does one that follows such a clip. A
 switch whose part has nothing linked is dim. Link a clip by dragging it onto
 the timeline's stages, beats or marks.
 
 - **Effects** land on their moment as in the film. When pressing next leaves
   no time for the run up of a whoosh, it starts part way in.
-- **Back** fades the live sound to silence and pauses playback, including
-  the wait for any sound due to start. Press R to resume at the saved
-  position. A jump or restart discards the paused effects and voice.
+- **Back** keeps the music and ambience of the stage in view. Speech,
+  effects and their waits pause with the live visit. Moving forward in
+  review plays effects with the movements you see. R resumes the saved
+  visit. A jump or restart discards the paused effects and voice.
 - **Next** while a stage still moves ends its movement and drops the
   effects it had still to play.
 - **Music** is the piece that belongs to where the talk is, also after a jump.
@@ -1268,9 +1348,13 @@ A failed or cancelled Studio render leaves an existing movie in place.
 presentor deck film launch --output launch.mp4
 presentor deck film launch --range 2s..12s --audio voice,sounds --output excerpt.mp4
 presentor deck film launch --audio none --output silent.mp4
+presentor deck film launch --take /path/to/recording --output performance.mp4
 ```
 
-The range uses the talk clock. A clip already playing at the start of the
+For a [recorded performance](takes.md#exporting-a-film), use **Export film**
+in the take editor or pass its local folder with `--take`. The range then
+uses the edited performance clock. Other exports use the talk clock.
+A clip already playing at the start of the
 range continues from the corresponding point in its recording. The end
 is exclusive. Studio and the renderer use `StudioTimeline.filmFrames` to
 round the selection to output frames. A short selection always gets at
@@ -1362,8 +1446,8 @@ final deck = Deck(
   slides: [...],
 );
 
-Iterable<Performer> animation(AnimationRef ref) sync* {
-  yield* ref.stage("frame", (ref) sync* {
+Iterable<Script> script(AnimationRef ref) sync* {
+  yield ref.stage("frame", (ref) sync* {
     ref
       ..plan(const Duration(seconds: 40))
       ..say("A frame starts at the left computer.");
@@ -1436,7 +1520,7 @@ Presentation(initialSlide: 7, initialStage: 2, slides: [...]);
 or without changing code: `flutter run --dart-define=PRESENTOR_START=7:2`.
 Slides and stages count from 0. In debug builds the deck also remembers
 where you were and continues there after a hot restart. A hot reload
-replays the current slide up to the same stage, so changes to its animation
+replays the current slide up to the same stage, so changes to its script
 show at once, and it stays on that slide when slides are added or removed
 around it. Going back from any of these starts works as usual.
 
@@ -1458,11 +1542,17 @@ the remembered position, the first slide. Pass
 its own memory.
 
 Back opens a review of earlier material. Advancing to the parked stage
-resumes the live visit at the point where it was left. A control can call
-`returnToLive()` directly. Use `restartStage()` to play the stage anew.
+normally resumes the live visit at the point where it was left. Set
+`reviewAdvance: ReviewAdvance.replay` on the deck to play that stage
+from its start on Forward. A slide can override `reviewAdvance` with
+either `ReviewAdvance.resume` or `ReviewAdvance.replay`. An explicit
+`returnToLive()` still resumes the saved moment. Use `restartStage()` to play the stage anew.
 A deliberate `jumpTo` abandons the parked position.
 
 ### Quizzes: players and scores
+
+Import `package:presentor/quiz.dart` and install the optional `Quiz`
+extension. The presentation host has no player, question or scoring rules.
 
 A deck can keep score of who answers its questions right, such as in a
 quiz run from a laptop with a clicker. The first nine players have digit
@@ -1472,13 +1562,13 @@ a colour and optionally a set of portraits.
 ```dart
 Deck(
   title: "Family quiz",
-  players: [
+  extensions: [Quiz(players: [
     Player("red", color: const Color(0xFFE5484D), faces: [
       const AssetImage("assets/red_1.jpg"),
       const AssetImage("assets/red_2.jpg"),
     ]),
     const Player("blue", color: Color(0xFF3E63DD)),
-  ],
+  ])],
   slides: [...],
 );
 ```
@@ -1488,7 +1578,7 @@ says otherwise. A slide class asks it in a getter, and any slide, such as
 a template, asks one with `withQuestion`:
 
 ```dart
-class Capital extends Slide {
+class Capital extends Slide with QuestionSlide {
   @override
   Question get question => const Question(points: 2);
   ...
@@ -1508,7 +1598,7 @@ Scores keep the points awarded at the time of each answer.
 Use stable player and question IDs when labels or slide order can change.
 Each award starts its own celebration. The player's portraits appear
 in turn on a card with their name and the points, in the slide theme.
-`Deck(celebration: (context, celebration,
+`Quiz(celebration: (context, celebration,
 progress) => ...)` builds your own in its place; `progress` runs from 0 to
 1, and `PlayerCelebration` is the default to wrap or reuse. Unmarking
 shows nothing. The presenter view shows every player's face on a slide
@@ -1529,8 +1619,9 @@ in the middle of the show keeps them: `scores/<deck title>.json` in
 Presentor's settings folder (on macOS `~/Library/Application
 Support/Presentor`), in debug and release builds. Shift + Backspace clears
 every score, after asking: the dock asks to press it again, and only a
-second press within three seconds clears them. Both `Deck` and `Presentation` take a
-custom `scoreMemory`, such as `ScoreMemory.file(path)` or `ScoreMemory.none`.
+second press within three seconds clears them. Choose another place with
+`Quiz(memory: ...)`, such as `ScoreMemory.file(path)` or `ScoreMemory.none`.
+See [quiz.md](quiz.md) for awards in scripts and your own celebration.
 
 ### Video
 
@@ -1562,11 +1653,11 @@ class Party extends Slide {
   Widget build(BuildContext context) => VideoView(party);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("still", (ref) sync* {});
-    yield* ref.stage("play", (ref) sync* {
-      yield* ref(party.play());
-      yield* party.untilEnded(ref, atMost: 4.seconds);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("still", (ref) sync* {});
+    yield ref.stage("play", (ref) sync* {
+      yield party.play();
+      yield party.untilEnded(ref, atMost: 4.seconds);
       ref.say("And that was the party.");
     });
   }
@@ -1587,6 +1678,21 @@ the clip's `poster`, or a plain stand-in without one. Live, the poster
 stays under the video until its first frame is there. `VideoView(clip,
 secret: true)` makes the clip a secret: it plays on silently behind a
 blur while the secrets are hidden (see "Secrets").
+
+When a clip accompanies a timed animation, give the clip a clock such as
+`syncTo: (signals) => signals.read(wordsElapsed).seconds`. The player reads
+it when starting and before restoring sound on a reveal. If the clip is
+more than 50 ms out of step at reveal, it seeks before restoring sound,
+allowing for the startup delay measured during muted playback. Clips
+without a clock keep their own playback position.
+
+A film of a recorded take samples a bundled `VideoClip.asset` with
+`syncTo` at each frame. Drive that clock from the script and let it stop
+at the length of the clip to hold its last frame. `TakeVideoFrames`
+supplies those pictures to `VideoView` during export. Protected video
+stays on its obscured poster unless the film includes private content.
+Files outside the bundle and clips without a clock use their posters.
+Use a sound lane for audio that should be in the recorded mix.
 
 ### Secrets
 
@@ -1651,14 +1757,12 @@ final card = BoxActor(
   (context) => const SlideCard(),
 );
 
-// animation() of one slide
-yield* ref(card.enter());
+// script() of one slide
+yield card.enter();
 
-// animation() of a later slide: the card is still there
-yield* ref(
-  card.to(Place.rect(const Rect.fromLTWH(0, 0, 1920, 1080)), 800.ms),
-);
-yield* ref.leaveOthers([card]);
+// script() of a later slide: the card is still there
+yield card.to(Place.rect(const Rect.fromLTWH(0, 0, 1920, 1080)), 800.ms);
+yield ref.leaveOthers([card]);
 ```
 
 The deck draws one world: the actors on stage (`Cast.onStage`), in the
@@ -1685,8 +1789,8 @@ final zoomed = Pose([
   card.at(Place.rect(const Rect.fromLTWH(440, 330, 1410, 520))),
 ]);
 
-yield* ref(zoomed(1400.ms));
-yield* ref(resting(900.ms, curve: Curves.easeOut));
+yield zoomed(1400.ms);
+yield resting(900.ms, curve: Curves.easeOut);
 ```
 
 An actor a pose does not name stays where it is, and every actor moves
@@ -1715,8 +1819,8 @@ Row(children: [SlotBox(byNetwork, of: anne), const Network()])
 // build() of a slide whose board fills what is left below the title
 SlideFrame.titled(child: SlotBox(belowTitle))
 
-// animation(): one line, no rects
-yield* ref(anne.slideIn(byNetwork, 280.ms, offset: Edge.left.offset(18)));
+// script(): one line, no rects
+yield anne.slideIn(byNetwork, 280.ms, offset: Edge.left.offset(18));
 
 // turn() of the next slide: Anne steps aside as the page turns
 Turn turn(AnimationRef ref) => Turn.slide(beside: [anne.to(byComputers, 600.ms)]);
@@ -1791,8 +1895,8 @@ Stack(
   ],
 )
 
-// animation(): she slides in over the page and then stands in it
-yield* ref(anne.slideIn(byServers, 300.ms, offset: Edge.left.offset(16)));
+// script(): she slides in over the page and then stands in it
+yield anne.slideIn(byServers, 300.ms, offset: Edge.left.offset(16));
 ```
 
 - **In the page** means all of it: what the page paints after the box is
@@ -1848,7 +1952,7 @@ final queue = BoxActor(
   (context) => const QueueRail(),
   behaviour: (ref) sync* {
     while (true) {
-      yield* ref.waitUntil(() => ref.read(clock) >= ref.read(sent) + 1);
+      yield waitUntil((read) => read(clock) >= read(sent) + 1);
       ref.update(sent, (sent) => sent + 1);
     }
   },
@@ -1857,21 +1961,24 @@ final queue = BoxActor(
 
 A behaviour starts again from the signals when a slide starts and after
 going back or a jump, so it has to pick up from them alone: keep its time
-in a `ClockSignal` and wait for the clock with `ref.waitUntil`, instead of
-counting in local variables or waiting a fixed time.
+in a `ClockSignal` and wait for the clock with `waitUntil`, instead of
+counting in local variables or waiting a fixed time. A behaviour that acts
+every frame yields `nextFrame` in each round, which goes on at the next tick.
+Presentor warns about a script that plays a thousand steps in one frame
+without time passing.
 
 A script and a behaviour hand work to each other through signals: the
 script sets what the actor should do and waits for the world to get there,
 and the behaviour waits for what the script sets.
 
 ```dart
-// animation() of a slide
+// script() of a slide
 ref.set(queue.traffic, const Flooding());
-yield* ref.waitUntil(() => queue.isFull(ref));
-yield* ref(chart.enter());
+yield waitUntil((_) => queue.isFull(ref));
+yield chart.enter();
 
 // behaviour of the queue
-yield* ref.waitUntil(() => ref.read(traffic) != resting);
+yield waitUntil((read) => read(traffic) != resting);
 yield* pourIn();
 ref.set(moving, false);
 ```
@@ -1880,33 +1987,24 @@ Such a hand over takes no time, in either direction and at any frame
 rate. What holds:
 
 - **A wait ends at the moment the world got there.** When a step of
-  another thread makes the condition hold, the wait ends at the moment that
+  another script makes the condition hold, the wait ends at the moment that
   step had reached: the exact end of the move before it, also when that
   lies between two frames. The step after the wait starts at that moment
   and plays within the same frame, as chained steps of one script do. So a
   talk on actors lasts as long at 24 frames per second as at 1000.
-  `ref.waitFor(pause, unless: ...)` gives way at the same exact moment.
-- **A behaviour starts at the moment its actor comes on stage**, which is
-  the moment `enter` starts, also inside a frame, when the script of a
-  slide brings it on. An actor that a behaviour or a loop brings on stage
-  starts at the next frame.
+  `waitUntil(condition, timeout: pause)` waits for the pause at most, and
+  gives way at the same exact moment.
+- **A behaviour starts at the moment its actor comes on stage**, also when
+  that lies between two frames, and is cancelled when the actor leaves.
 - **Time itself is only as exact as the frame.** What nothing but the
   passing of time changes, such as a `ClockSignal` that passes a value or a
   move in flight that passes one, gets there at the time of the frame in
   which the condition first holds. A value a move ends on, or a signal a
   script sets, is exact.
-- **Who plays first.** In every frame the script of the slide plays first,
-  then the behaviours and loops in the order they started, each up to the
-  time of the frame. A thread whose wait a later thread ends plays on right
-  after the turn of that thread, from the moment its wait ended. What it
-  reads then is the world as that turn left it. The same world and the
-  same frames always play the same way.
-- **A condition is looked at** whenever a step has changed a signal, and
-  once per frame. It only reads, and once it held the wait has ended, also
-  when the world moves on within the same frame.
-- Threads that keep ending each other's waits without any time passing
-  cannot hang a frame: after a thousand such turns the rest plays on in
-  the next frame, still from the moments the waits ended.
+- **A condition is looked at** when it is reached, whenever a step has
+  changed a signal, and as time advances. It only reads, and once it held
+  the wait has ended, also when the world moves on within the same frame.
+- **The same world and the same frames always play the same way.**
 
 A clock that is an actor's own, such as the time a chart scrolls to, goes
 in its `clocks`. It stands still from the moment the actor has left the
@@ -1921,7 +2019,7 @@ What a slide's `build` returns is drawn on its page, an actor too: the
 ground the other actors stand on. Turning to the page is the first move of
 every slide, and the slide declares it: it overrides `Slide.turn` to return
 `Turn.slide()` or `Turn.fade()`, and the default is `Turn.cut()`. The page
-turns before the script of `animation` plays. The turn brings the page on stage
+turns before the slide's `script` plays. The turn brings the page on stage
 and takes the page before it off, with every actor that stands in that
 page; every other actor stays where it is, over the new page. Moves passed
 as `beside` play during the turn. A slide without `build` has an empty
@@ -1943,7 +2041,7 @@ Turn turn(AnimationRef ref) => Turn.slide(
 );
 
 // a later slide: the computer flows into the card
-yield* ref(computer.to(Place.align(Alignment.center).inside(card), 800.ms));
+yield computer.to(Place.align(Alignment.center).inside(card), 800.ms);
 ```
 
 ### Fixed design canvas
@@ -2039,9 +2137,9 @@ Layout and building blocks use the same tokens:
   in once the page is there; a slide without a heading erases it during the
   turn. The body follows once the heading reads and the highlight washes
   back to ink once it has landed:
-  `yield* ref(runningHeading.play(bullets.enter(Entrance.item)))`, or
-  `runningHeading.introduce(ref, body)` for a body that is a script of its
-  own, and `runningHeading.show(heading, body)` for a heading the script
+  `yield runningHeading.play(bullets.enter(Entrance.item))`, or
+  `yield* runningHeading.introduce(ref, body)` for a body that is a list or
+  generator of scripts, and `runningHeading.show(heading, body)` for a heading the script
   changes to while the slide plays
 - `SlideHeading`, `SlideCard`, `IconBadge` and `Bullet` for card headings,
   cards, icon circles and bullet rows
@@ -2168,45 +2266,67 @@ Results go to `build/deck/<talk>/<command>/`. Slides and stages count from
 each takes. The secrets of a deck with secrets stay hidden unless
 `--reveal` is given. Name parts for the layout checks with `Inspect` and
 `canvas.inspectAs`, and tune values with `Knob`s, which `--knob name=value`
-sets per run; a knob no slide reads is reported. Tests get the same tools
+sets per run; a knob no slide reads is reported. Several processes share a
+`shoot`, `lint`, `probe` or `film`, by the cores of the computer, and give
+the same result as one would; `--jobs 1` takes the least memory. Tests get the same tools
 from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.
 The `presentor` skill describes the loop.
 
 ## Usage
 
-The framework exposes many utilities to compose animations. Every combinator
-has the same verb in two places: on `ref` it plays now, inside a slide's
-`animation()` script (`yield* ref.all([...])`); on a list or a choreographer
-it builds a piece to nest inside another combinator (`[a, b].all()`).
+Everything that moves is a `Script`: a tween, an entrance, a beat, a pause or
+any combination of them. There is one way to play one and one set of verbs to
+combine them.
 
-| Play now | Nest | What it does |
+| In a generator | What it does |
+| --- | --- |
+| `yield a;` | plays `a` to its end, then goes on |
+| `yield fork(a);` | starts `a` beside the script and goes on at once |
+| `yield* helper(ref);` | plays the steps of another `Iterable<Script>` in place |
+
+When a signal releases a stage and a fork together, the stage resumes
+first. A tween in the fork then starts from the value the stage just set.
+
+| Combine | On a list or script | What it does |
 | --- | --- | --- |
-| `ref.all([a, b])` | `[a, b].all()` | run at the same time |
-| `ref.stagger([a, b], stagger: 50.ms)` | `[a, b].stagger(stagger: 50.ms)` | start one after another, a fixed time apart |
-| `ref.sequence([a, b])` | `[a, b].sequence()` | run one after another |
-| `ref.waitFor(1.seconds)` | `Choreographer.wait(1.seconds)` | pause |
-| `ref.delayed(1.seconds, a)` | `a.delayed(1.seconds)` | start after a delay |
-| `ref.loop("pulse", () => a, times: 3)` | `a.loop("pulse", times: 3)` | repeat; without a count forever |
+| `parallel([a, b])` | `[a, b].all()` | run at the same time, done when all are |
+| `sequence([a, b])` | `[a, b].sequence()` | run one after another |
+| `stagger([a, b], stagger: 50.ms)` | `[a, b].stagger(stagger: 50.ms)` | start one after another, a fixed time apart |
+| `wait(1.seconds)` | `a.delayed(1.seconds)` | pause; start after a delay |
+| `ref.loop("pulse", () => a, times: 3)` | `a.repeat("pulse", times: 3)` | repeat, with a key per round; without a count forever |
+| | `a.loop(times: 3)` | repeat without a name |
 | `ref.beat("drop", 300.ms, (time) => a)` | `Beat("drop", 300.ms, (time) => a)` | a named stretch of time that ends at its length |
+| `steps(() sync* { ... })` | | a generator as one script, to nest in the others |
 
-`ref.loop` builds the choreographer again for every round, so each round can
-differ, and `ref.loopScript("orbit", script)` repeats a whole
-script; each round of a named loop is a scope of its own (see "Stages and
-beats"). A loop
-script plays as a slide's script does: a loop or other factory it yields plays
-next to it, and `ref.cancel(loop)` stops the rounds while what they started
-plays on to its end. A
-slide whose loops play on between clicks on purpose says so with
+`ref.loop` builds its script again for every round, so each round can
+differ, and `ref.loopScript("orbit", (ref) sync* { ... })` repeats a whole
+generator; each round of a named loop is a scope of its own (see "Stages and
+beats"). Keep the script you fork when you mean to stop it later:
+
+```dart
+final spinning = ref.loop("spin", () => earth.spin(2.seconds));
+yield fork(spinning);
+yield card.enter();
+ref.cancel(spinning);
+```
+
+A fork runs until it ends, is cancelled or its slide ends. A fork started
+inside another script is a run of its own: cancelling the outer script leaves
+it playing. Forks are told apart by the script object, so forking the same
+object again starts it over. Build a new script for each copy that should
+play beside the others.
+
+A slide whose loops play on between clicks on purpose says so with
 `movesWhileWaiting => true`; every other slide rests once its step has played,
 so a waiting presentation draws nothing. A few more highlights:
 
 - `signal.set(value)`, `transition.hide()` and `transition.show()`: change a
-  value at once as a step inside `ref.all`, `ref.stagger` or a delay; a
+  value at once as a step inside `parallel`, `stagger` or a delay; a
   stagger of sets gives timed steps:
-  `ref.stagger([a.set(2), b.set(5)], stagger: 100.ms)`
+  `stagger([a.set(2), b.set(5)], stagger: 100.ms)`
 - `ref.reset([a, b, ...transition.signals])`: put signals back to their
   default values
-- `ref.countdown(10.minutes)`: start a classroom countdown in
+- `yield* ref.countdown(10.minutes)`: start a classroom countdown in
   `presentationCountdown`, which slides can show with
   `SignaledClock(presentationCountdown)` and the timer overlay (T) shows. It
   runs in real time, pauses while the live visit is parked for review and
@@ -2215,9 +2335,9 @@ so a waiting presentation draws nothing. A few more highlights:
   `stopwatch.speed`. Whether it runs is state like its time, so it keeps
   running into the next slide, and a jump or going back lands on the time
   the deck's play reached. Set, read and sweep it like any number
-- `yield* ref.waitUntil(() => queue.isFull(ref))`: wait until the world
+- `yield waitUntil((read) => read(queueLength) == 8)`: wait until the world
   gets somewhere by itself. The wait ends at the exact moment a step of
-  another thread got it there, not at the next frame; a clock gets there at
+  another script got it there, not at the next frame; a clock gets there at
   the time of a frame (see "Actors that stay between slides")
 - `TransitionProperties.hiddenList(5, label: "card")`, `Signal.list(4, (_) => 0)`
   and the `list` methods of the other signal types: create several signals
@@ -2269,9 +2389,9 @@ Turn turn(AnimationRef ref) => Turn.slide(beside: [
   _board.fadeIn(duration: Duration.zero),
 ]);
 
-// animation()
-yield* ref([_anne, _server, _message].enter(Entrance.pop));
-yield* ref(_message.to(Place.beside(_server), 600.ms, arc: true));
+// script()
+yield [_anne, _server, _message].enter(Entrance.pop);
+yield _message.to(Place.beside(_server), 600.ms, arc: true);
 ```
 
 Every place names what it is relative to, and the world works the offset
@@ -2282,7 +2402,7 @@ paints from the boxes the world laid its actors out at. So a jump, a step
 back, a resume and a headless still show every actor where playing puts
 it, from the first frame.
 
-`ref.revealEach(list)` shows the items of an `ItemList` one stage at a
+`yield* ref.revealEach(list)` shows the items of an `ItemList` one stage at a
 time, each in the spotlight when it appears (`order:` changes the order and
 `then:` plays something extra for each item). Each item is a stage block
 named `item_1`, `item_2` and so on by its place in the list (`name:` changes
@@ -2331,9 +2451,9 @@ Column(mainAxisSize: MainAxisSize.min, children: [
   RoomBox(_tableRoom, clip: true, child: ComparisonTable(_compare)),
 ]);
 
-// animation()
-yield* ref(_tableRoom.show(800.ms));
-yield* ref(_tableRoom.hide(600.ms));
+// script()
+yield _tableRoom.show(800.ms);
+yield _tableRoom.hide(600.ms);
 ```
 
 Several rooms that change together are one `RoomChange`, which owns the
@@ -2373,10 +2493,10 @@ final star = GraphWiring(
   edges: [(0, 4), (1, 4), (2, 4), (3, 4)],
 );
 
-// animation()
-yield* ref(graph.visibility(graph.nodes.take(4)));
-yield* ref(graph.rewire(star, 2.seconds));
-yield* ref(graph.visibility(graph.nodes)); // node 4 and the new edges
+// script()
+yield graph.visibility(graph.nodes.take(4));
+yield graph.rewire(star, 2.seconds);
+yield graph.visibility(graph.nodes); // node 4 and the new edges
 ```
 
 Rewiring leaves visibility alone: show the nodes and edges a wiring brings
@@ -2393,10 +2513,10 @@ and change the code:
 ```dart
 final code = CodeProperties(source, debugLabel: "sum");
 
-yield* ref(code.highlight(lines: [3, 4])); // dims every other line
-yield* ref(code.highlight(lines: []));     // every line again
-yield* ref(code.morph(newSource, 1.seconds)); // lines slide, fold away and fold open
-yield* ref(code.type(newSource, 1.seconds));  // types over only what differs
+yield code.highlight(lines: [3, 4]);     // dims every other line
+yield code.highlight(lines: []);         // every line again
+yield code.morph(newSource, 1.seconds);  // lines slide, fold away and fold open
+yield code.type(newSource, 1.seconds);   // types over only what differs
 ```
 
 Tweens read their start value when they start, so a delayed or staggered tween
@@ -2422,9 +2542,9 @@ The API follows one rule, so names are easy to guess:
 | A bundle of signals for one widget | `<Thing>Properties` | `TransitionProperties` |
 | A widget that watches one signal | `Signaled<Thing>(signal: ...)` | `SignaledOpacity`, `SignaledWipe` |
 | A widget that takes a bundle | `<Thing>(properties: ...)` | `Transition`, `PictureFrame` |
-| A combinator | the same verb on `ref` and on choreographers | `ref.all`, `[a, b].all()` |
+| A combinator | a function on scripts, or the same idea on a list | `parallel([a, b])`, `[a, b].all()` |
 
-At its core the framework is composed of three building blocks that work
+At its core the framework is composed of two building blocks that work
 together to animate your widgets:
 
 ### Signals
@@ -2433,7 +2553,7 @@ together to animate your widgets:
   store data themselves but act as keys inside the global `Signals` registry.
   Widgets subscribe to a signal and rebuild whenever its value changes.
 - **When to create one**: Whenever you need a piece of state that should be
-  animated or shared between different performers or widgets.
+  animated or shared between different scripts or widgets.
 - **How to create**: Instantiate a `Signal` with a function returning its
   default value:
 
@@ -2442,45 +2562,50 @@ together to animate your widgets:
   final transform = Signal<Matrix4>(() => Matrix4.identity());
   ```
 
-### Choreographers
+### Scripts
 
-- **What they are**: Choreographers describe an animation pattern. Their job is
-  to generate `Performer` instances which actually execute the animation.
-  Examples include `SignalTweenChoreographer`, `SequenceChoreographer` and
-  `LoopChoreographer`; talks build them with the verbs above, such as
-  `[a, b].sequence()`.
-- **When to create one**: Create a new choreographer when you want to package a
-  reusable animation sequence or build a higher level operation from existing
-  performers.
-- **How to create**: Extend `Choreographer` and implement `generate(ref)` to
-  return a `Performer` for the given `AnimationRef`.
+- **What they are**: A `Script` is an immutable description of what to do over
+  time. Building one has no effects. A `ScriptPlayer` plays it and writes the
+  signals.
+- **When to create one**: Package a reusable motion as a function that returns
+  a `Script`, made of the combinators above:
 
-### Performers
+  ```dart
+  Script land(Signal<double> height) => sequence([
+    height.tween(1.0, 400.ms),
+    height.tween(0.9, 120.ms),
+  ]);
+  ```
 
-- **What they are**: Performers are the runtime actors that modify signals each
-  frame. The animator ticks them until they are finished. They can represent a
-  single frame change, a tween over time or any custom behaviour.
-- **When to create one**: Most animations are covered by the built in
-  performers. Implement a custom performer only when you need new low level
-  behaviour that cannot be expressed using the provided utilities.
-- **How to create**: Implement `Iterator<Performer>` or extend an existing
-  `PerformerFactory` to yield `FramePerformer`s that apply changes to signals.
-  Iterators that are driven by `AnimatorTime` can implement `TimedPerformer`, so
-  sequences start the next step exactly when they finish.
+- **A script that needs the slide it plays in**: some motions depend on the
+  signals or the scope at the moment they start. Wrap one in place with
+  `contextual((ref) => ...)`, or give it a class that extends `ContextScript`:
 
-A performer that waits for the world instead of for a time asks
-`animatorTime.reachedAt(milestone)` with a `Milestone` of its own, as
-`ref.waitUntil` does, and ends at the moment it gets back. A frame that
-shows a moment its performer knows, such as the last frame of a move, says
-so in `FramePerformer.at`; a wait that this frame ends then ends at that
-moment instead of at the time of the tick.
+  ```dart
+  class Refill extends ContextScript {
+    const Refill(this.level);
+
+    final Signal<double> level;
+
+    @override
+    Script resolve(AnimationRef ref) {
+      if (ref.read(level) >= 1) return nothing;
+      return level.tween(1.0, 600.ms);
+    }
+  }
+  ```
+
+  `resolve` runs once per play, when the script starts, and returns what
+  plays. `Script.duration` is the known length of a script, so give a time
+  the class takes another name, such as `travel`.
+- **When a choice writes state**: use `act`, which stages its writes together
+  and remembers what it chose (see [Scripts](scripts.md)).
 
 The typical flow is:
 
 1. **Slides** expose signals for their animated properties.
-2. Inside `Slide.animation` you use choreographers (e.g. tweens, loops, waits)
-   which generate performers.
-3. The `Animator` executes those performers and updates the signals.
+2. `Slide.script` yields scripts, such as tweens, loops and waits.
+3. The `ScriptPlayer` plays them on one clock and updates the signals.
 4. Widgets rebuild when they read the updated signal values.
 
 ## Additional information

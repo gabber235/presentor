@@ -107,6 +107,19 @@ Script change(double rate) => act((tx) {
 
 Inside an `act` the clock has the exact moment the script was due, also when the frame came late. Input from a widget counts from the last frame drawn.
 
+## Replaying a simulation in a take
+
+The [network example](../examples/simple_presentation/lib/live_network.dart)
+wraps its deck in `TakeSignals`. It saves the transfer clock in microseconds
+and the ordered inputs of the current transfer. The clock matters even when
+nobody touches a control. Leaving the slide early freezes the graph at the
+amount delivered by then.
+
+On playback the example builds a fresh simulation from those inputs. It reads
+the recorded clock to draw the download and the graph. It never reconnects
+the input stream or starts another video. See [Takes](takes.md) for recording
+and editing a performance.
+
 ## Limits
 
 - **Ids live in memory.** After a restart of the app, or in a new `LiveInput`, an old id counts as new.
@@ -114,4 +127,4 @@ Inside an `act` the clock has the exact moment the script was due, also when the
 - **`refuse` looks before the script plays.** When several messages can arrive at the same moment, check what matters again in the `act`.
 - **Who sent it is not checked.** Authenticate and limit the rate where the messages come in.
 - **A simulation keeps every step it worked out** since each input, at 50 a second by default. Give a long one a longer `step`.
-- **A film or thumbnail has no live input.** Show an example until there is a live state, as the graph of the lesson does.
+- **A thumbnail or a film without a take has no live input.** Show an example until there is a live state, as the graph of the lesson does.

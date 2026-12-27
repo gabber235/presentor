@@ -5,7 +5,49 @@ A bell happens; a fire burns. Presentor has a way for each:
 - **A sound that happens** starts once at a moment of a slide. Place it on a stage, a beat or a mark in the studio, or name its kind on the beat ([guide.md](guide.md)).
 - **A sound that is there for a while** is a value: a lane of the talk holds a bed, for as long as you leave it there. This page is about those.
 
+## Repeated effects
+
+List the same track you cue in `Deck.scriptEffects`. A script can use
+`cue(bell)` or a question can use `landing: cue(bell)`.
+
+```dart
+const bell = SoundTrack(
+  "bell",
+  pitchSpread: 30,
+  alternatives: ["felt", "glass"],
+);
+```
+
+The first hit plays the original. Each subsequent hit takes the next
+recording and pitch in order. With these settings the five pitches are
+0, 15, −15, 30 and −30 cents. The three recordings cycle independently.
+Use either option alone when that is enough. A tuned sequence may need
+its exact notes. Keep the default pitch in that case.
+
+`presentor doctor` flags frequent identical effects in the timeline and
+direct landing cues that can repeat during scoring. Rehearse live input
+too, especially scripts whose choices depend on a presenter action.
+
 ## Lanes hold beds
+
+`SoundLane.voice` plays a recording through the Voice mixer and preserves
+the mastered recording level. A private bed joins its
+clock when the host reveals secrets and falls silent immediately on relock.
+
+```dart
+final spoken = SoundBed.once(
+  const SoundTrack("voice"),
+  fade: Duration.zero,
+  secret: true,
+  syncTo: (signals) => signals.read(elapsed).seconds,
+);
+```
+
+Set the voice lane to the bed at the beginning of the passage and clear it
+at its authored end. The passage remains bounded if loading fails. Studio
+and film mixes exclude private beds until explicitly authorized. A film
+requires `--reveal` and its Voice channel. A music bed whose gain already
+follows the words can use `underVoice: 1` to preserve its authored balance.
 
 `SoundLane.music` and `SoundLane.ambience` are signals. Set them where the talk changes, as you set any other signal:
 
@@ -17,20 +59,44 @@ final carols = SoundBed.shuffle(const [
   SoundTrack("choir"),
 ], seed: 7, overlap: 2.seconds);
 
-yield* ref.stage("arrive", (ref) sync* {
+yield ref.stage("arrive", (ref) sync* {
   ref
     ..set(SoundLane.ambience, fire)
     ..set(SoundLane.music, carols);
 });
 
-yield* ref.stage("finale", (ref) sync* {
+yield ref.stage("finale", (ref) sync* {
   ref.set(SoundLane.music, SoundBed.once(const SoundTrack("song")));
 });
 ```
 
 The fire burns on under the song because the lanes are independent. Setting a lane to `null` lets it fall silent. A lane keeps its bed on the next slide.
 
-Back fades the live sound to silence over 250 ms. During review, the music, ambience, fades and scheduled changes all pause. Press R or advance to the place you left to resume them. Jumping to another stage instead plays the music for that destination.
+Back follows the music and ambience of the stage on screen. A shared bed keeps playing. A different bed takes over with its usual fade, even if the previous fade is still running. Speech and effects pause with the live visit. Press R to resume it. Moving forward during review plays the effects of the movements you see. Skipping a movement or jumping to its end stays quiet.
+
+A music bed takes precedence over Studio music. While the bed plays,
+Studio changes still select the track to hear once the bed ends. A jump
+or review selects the track for the destination. Returning to the live
+visit restores its pending changes. A cancelled script loses its voices even when they are paused
+during review.
+
+## Testing playback
+
+In a launcher test, import `package:presentor_launcher/testing.dart` and use the test clock.
+
+```dart
+final probe = SoundProbe(deck, tester.binding.clock.now,
+    library: SoundProbe.readLibrary("../sounds"));
+addTearDown(probe.dispose);
+probe.show.previousStage();
+probe.tick();
+await tester.pump(500.ms);
+final music = probe.beds(LiveSoundPart.music).toList();
+```
+
+Check the gains during a fade and the names of the tracks that remain after it. `probe.clips` records the name, pitch in cents, channel and start of individual effects and voices. Use `probe.walk` with a seed and step count to mix Back, Next, jumps, restarts, returns and mixer changes. Its `advance` callback moves the clock and ticks the presentation. Its `check` callback receives the step number and recent actions. A failure includes the seed so the same sequence can be replayed.
+
+These checks exercise the live player without opening a window, decoding audio or waiting for the real duration of a song.
 
 A rule can choose the music as well:
 
@@ -51,6 +117,7 @@ ref.derive(
 | `SoundBed.shuffle(tracks, seed: 7)` | Every track once before any comes again, in an order the seed decides, never one twice in a row |
 | `SoundBed.stems(tracks)` | All tracks at once, from one sample on |
 
+- **`syncTo`** on `SoundBed.once` supplies the elapsed time of a paired recording when the live player joins it. Use the same clock for both. It is read on entry and return, without seeking continuously during playback.
 - **`fade`** is how long the bed takes over from what played before, one second by default. Everything on the lane fades together from the level it has, so a change of mind halfway neither jumps nor dips.
 - **`overlap`** lets each round fade into the next, for songs that should cross, or for a loop whose end does not run into its start.
 - **`returns`** says where the bed goes on when its lane comes back to it: `BedReturn.playsOn` where it would have been, `holds` where it was last heard, or `restarts` from its start. A bed that plays once restarts; the others play on.
@@ -75,7 +142,7 @@ final quiz = SoundBed.stems([
   SoundTrack("tense", level: intensity),
 ]);
 
-yield* ref(intensity(1, 2.seconds));
+yield intensity.tween(1.0, 2.seconds);
 ```
 
 The stems of one bed start on the same sample and stay there; only how loud each is changes. Export them equally long. When a stem is missing, the first that is there takes over its level.

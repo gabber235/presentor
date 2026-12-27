@@ -81,7 +81,9 @@ The framework is organised by feature under `lib/src/`, and `lib/presentor.dart`
 | Folder | What it holds |
 | --- | --- |
 | `core/` | Signals, `Knob`s, `Slide`, `ConsumerWidget`, `random` |
-| `animation/` | `Animator`, choreographers and performers |
+| `script/` | `Script`, its combinators and the `ScriptPlayer` that runs everything that moves |
+| `animation/` | `Animator` and its `AnimationRef`, stages and beats, the play through of a deck |
+| `quiz/` | The optional `Quiz` extension: players, awards, scores and celebrations |
 | `presentation/` | `Presentation`, `Presentor`, `Deck`, `SlideAtStage`, windows, presenter view, `TalkClock`, rehearsals, keys, timer |
 | `theme/` | Slide design tokens and fonts |
 | `world/` | The world, its actors and places, page turns, item lists and rooms |

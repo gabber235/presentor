@@ -17,19 +17,28 @@ The app is copied to `build/apps/<talk>/<platform>`.
 
 Left out are the audio of muted clips, of clips at a fixed time (those play only in a film) and of takes and library sounds nothing plays, the studio file, the sound library's database, notes and rehearsals.
 
-## Sounds a play does not reach
+## Script effects
 
-The build finds sound by playing the talk through as a presenter who only presses next. A sound that only a live input starts, such as a cheer for a right answer, has to be named in the talk's pubspec, by its name in the talk or the library:
+Declare effects in `Deck.scriptEffects`. The launcher can prepare them
+before the first cue. Include sounds that only a live action can start,
+such as a cheer for a right answer.
 
-```yaml
-presentor:
-  deck: quizDeck
-  sounds: [cheer, buzzer]
+```dart
+final quizDeck = Deck(
+  title: "Quiz",
+  slides: slides,
+  scriptEffects: const [SoundTrack("cheer"), SoundTrack("buzzer")],
+);
 ```
+
+The build also includes effects it hears during automatic playback and
+warns about undeclared names. It cannot discover every live input.
+Existing `presentor: sounds:` entries in the talk's pubspec still add
+files to the bundle. You only need to declare each effect once.
 
 ## When sound is missing
 
-The build stops, and says which clip needs which file, when audio is not there or holds something else, such as a Git LFS pointer (`git lfs pull` brings the audio), and when no one sound has a name a lane or the pubspec asks for. A pick pinned to a sound the library lacks, and merge conflicts in the studio file, are warnings.
+The build stops, and says which clip needs which file, when audio is not there or holds something else, such as a Git LFS pointer (`git lfs pull` brings the audio), and when no one sound has a name a lane, script or declaration asks for. A pick pinned to a sound the library lacks, and merge conflicts in the studio file, are warnings.
 
 An app that lost a file afterwards logs it when it opens and plays the rest.
 

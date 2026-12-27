@@ -41,11 +41,39 @@ A script is an immutable description. Building one has no effects, and one scrip
 | Move a signal | `signal.tween(to, 400.ms, from: ..., curve: ...)` |
 | Decide and write | `act((tx) => ...)` |
 | Mark a moment for sound or a recorder | `cue(payload)` |
+| Start each a fixed time after the one before | `stagger([a, b], stagger: 50.ms)` |
+| Start after a pause | `script.delayed(200.ms)` |
+| Go on at the next frame | `nextFrame` |
+| Write the steps as a generator | `steps(() sync* { yield a; yield b; })` |
+| Start beside what follows | `fork(script)` |
 | Repeat | `script.loop(times: 3)`, or `script.loop()` until it is cancelled |
 | Start something along the way | `script.at(0.5, other, name: "land")` |
 | Change the length | `script.lasting(300.ms)` |
 | Hold a rule meanwhile | `script.withBinding(signal.bind((read) => ...))` |
 | Replace an earlier one | `script.keyed("cheer")` |
+
+### In a slide or an actor
+
+`Slide.script`, a stage body and an actor's `behaviour` are generators of scripts. Each `yield` plays to its end before the next line runs, so what the generator reads after a `yield` is the world as that script left it.
+
+```dart
+@override
+Iterable<Script> script(AnimationRef ref) sync* {
+  yield ref.stage("arrive", (ref) sync* {
+    ref.say("There it is.");
+    yield fork(ref.loop("glow", () => glow.tween(1.0, 1.seconds, from: 0.4)));
+    yield parallel([card.enter(), lift.tween(1.0, 400.ms)]);
+    yield wait(200.ms);
+    yield ref.named(land(), "land");
+  });
+}
+```
+
+- **`fork`** starts a script beside the rest and takes no time itself. Loops without an end belong in one. `ref.cancel(script)` stops the fork of that script. Forking the same object again starts it over, so build a new script for each copy.
+- **`ref.named`** gives a script of a known length a key, so the studio can change its length and move its named points. `ref.beat` does the same for a body that is made from its length.
+- **`ref.loop`** and **`ref.loopScript`** give every round a scope of its own; `script.repeat("name")` does it for a finished script.
+- **`yield*`** plays the steps of a helper that returns an `Iterable<Script>`.
+- **`contextual((ref) => ...)`** and a class that extends `ContextScript` build a script at the moment it starts, from the slide or actor it plays in. They need that `ref`, so play them from a slide or an actor.
 
 ### Decisions
 
@@ -55,7 +83,9 @@ A value has to be of the signal's own type: `tx.set(lift, 1)` on a `Signal<doubl
 
 ### Points and length
 
-`at` places a script at a progress from 0 to 1. The host with its attachments is finished when all of them are, and cancelling it cancels a bell that did not ring yet. A script of unknown length (it holds an `act`, a `waitUntil` or an endless loop) has only the points 0 and 1.
+`at` places a script at a progress from 0 to 1. The host with its attachments is finished when all of them are, and cancelling it cancels a bell that did not ring yet. A script of unknown length has only the points 0 and 1: one that holds an `act`, a `waitUntil`, an endless loop, a `steps` or something built when it starts, such as a named loop or `contextual`.
+
+`bounce.at(0.5, bell)` is a script like any other, so it can be delayed, staggered or sequenced together with its sound. The cue then follows any change to the length of the bounce.
 
 `lasting` scales everything in a script, to the exact length. On a script with points directly on it, the points move along and what is attached keeps its own pace: `bounce.at(0.5, bell).lasting(300.ms)` rings at 150 ms, with a bell of the same length.
 
