@@ -68,6 +68,14 @@ void main() {
     );
     final before = traffic.at(18);
     final after = traffic.at(27);
+    for (final (frame, degrees) in [(before, 234.7373), (after, 285.2634)]) {
+      expect(
+        frame.position(0) * 360 / 230,
+        closeTo(degrees, .001),
+        reason:
+            "the chosen car should match the independently calculated key frame",
+      );
+    }
     expect(
       after.position(0),
       greaterThan(before.position(0)),

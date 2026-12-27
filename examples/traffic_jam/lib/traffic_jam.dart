@@ -9,6 +9,8 @@ import "package:traffic_jam/src/traffic.dart";
 
 part "src/art.dart";
 part "src/experiment.dart";
+part "src/handoff.dart";
+part "src/model.dart";
 part "src/queue.dart";
 
 final _stage = Signal.constant(0, debugLabel: "story step");
@@ -23,6 +25,9 @@ final trafficJamDeck = Deck(
   credit: false,
   builder: (_, child) => TakeSignals(
     saved: [
+      for (final (i, replay) in _replays.indexed) SavedSignal("row.$i", replay),
+      SavedSignal("model.rotation", _rotation),
+      SavedSignal("model.exchange", _exchange),
       SavedSignal("queue.seat", _seat),
       SavedSignal("queue.ride", _ride),
       SavedSignal("ring.lap", _lap),
@@ -68,6 +73,33 @@ final trafficJamDeck = Deck(
         6200.ms,
       ),
     ], cycle: 27600.ms),
+    _Scene(
+      "model",
+      "A road of your own",
+      _model,
+      [
+        _Step("reset", "Let's try a little model.", 5, 1300.ms),
+        _Step(
+          "pick",
+          "Give one driver a reason to brake. Pick anyone.",
+          8,
+          560.ms,
+        ),
+        _Step("brake", "Keep an eye on the driver just behind.", 6, 2500.ms),
+      ],
+      cycle: 27600.ms,
+      cycleFrom: 1,
+    ),
+    _Scene("handoff", "Pass it back", _handoff, [
+      _Step("first", "Our driver has sped up again.", 6, 1400.ms),
+      _Step("behind", "But the next driver is still slowing down.", 5, 750.ms),
+      _Step(
+        "further",
+        "Now look one place further back. It's passed to them.",
+        6,
+        750.ms,
+      ),
+    ]),
   ],
 );
 
@@ -81,7 +113,14 @@ class _Step {
 }
 
 class _Scene extends Slide {
-  const _Scene(this.id, this.label, this.draw, this.steps, {this.cycle});
+  const _Scene(
+    this.id,
+    this.label,
+    this.draw,
+    this.steps, {
+    this.cycle,
+    this.cycleFrom = 0,
+  });
 
   @override
   final String id;
@@ -92,6 +131,7 @@ class _Scene extends Slide {
   final void Function(_Page) draw;
   final List<_Step> steps;
   final Duration? cycle;
+  final int cycleFrom;
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
@@ -102,7 +142,7 @@ class _Scene extends Slide {
           ..plan(step.plan.seconds)
           ..say(step.words)
           ..set(_stage, i);
-        if (i == 0 && cycle != null) {
+        if (i == cycleFrom && cycle != null) {
           lap = ref.loop(
             "lap",
             (ref) => [_phase(1, cycle!, from: 0, curve: Curves.linear)],

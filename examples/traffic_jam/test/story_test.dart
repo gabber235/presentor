@@ -44,6 +44,53 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("earlier rows stay in place when replaying the handoff", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 4);
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    for (final time in [3.5, 4.5, 5.3]) {
+      await tester.tap(find.byKey(ValueKey("Replay $time seconds")));
+      await tester.pump(300.ms);
+      expect(
+        find.text("$time s"),
+        findsOneWidget,
+        reason: "each replay belongs to its own snapshot",
+      );
+    }
+    expect(
+      show.position.value,
+      const PresentationPosition(4, 2),
+      reason: "replaying should not remove later rows",
+    );
+  });
+
+  testWidgets("hold a small arc, slide to a neighbour and release to brake", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 3, size: const Size(390, 844));
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    final hand = await tester.startGesture(const Offset(195, 378));
+    await tester.pump(300.ms);
+    await hand.moveBy(const Offset(55, 0));
+    await tester.pump(150.ms);
+    await hand.up();
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 2),
+      reason: "release chooses a car without swiping to another slide",
+    );
+    await tester.tap(find.byKey(const ValueKey("Replay the brake")));
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 2),
+      reason: "a replay should stay with the same car",
+    );
+  });
+
   testWidgets("the road can be measured again without leaving the stage", (
     tester,
   ) async {
