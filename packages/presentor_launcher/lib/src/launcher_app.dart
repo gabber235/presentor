@@ -204,7 +204,7 @@ class _TalkViewState extends State<TalkView> {
     if (studio == null || open == null) return;
     _sound = LiveSoundPlayer(
       layer: studio.live,
-      scriptEffects: widget.deck.scriptEffects,
+      liveEffects: widget.deck.liveEffects,
       library: studio.library,
       open: open,
       setting: _soundSetting,

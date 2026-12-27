@@ -76,7 +76,7 @@ class LiveSoundPlayer implements LiveSound {
     required this.layer,
     required this.open,
     required this.setting,
-    this.scriptEffects = const [],
+    this.liveEffects = const {},
     this.library,
     this.recorder,
   }) {
@@ -90,8 +90,9 @@ class LiveSoundPlayer implements LiveSound {
   /// The talk's studio layer, followed live.
   final ValueListenable<StudioLayer> layer;
 
-  /// Effects the deck makes available before their first script cue.
-  final List<SoundTrack> scriptEffects;
+  /// The effects input during the show can start ([Deck.liveEffects]), made
+  /// ready beside those the scripts cue.
+  final Set<SoundTrack> liveEffects;
 
   /// The performance receiving actual resolved audio while recording.
   final TakeRecorder? Function()? recorder;
@@ -304,16 +305,16 @@ class LiveSoundPlayer implements LiveSound {
     if (presentor == null) return;
     final plan = _plan = _LivePlan(presentor.playthrough, _layer);
     _offer(plan);
-    if (scriptEffects.isNotEmpty) {
-      final book = SoundBook(_layer);
-      unawaited(
-        _ensureOutput().prepare([
-          for (final track in scriptEffects) ...book.effectsOf(track),
-        ]),
-      );
+    if (_effectsOf(plan).toList() case final clips when clips.isNotEmpty) {
+      unawaited(_ensureOutput().prepare(clips));
     }
     _prepare();
     _followBeds(plan, presentor);
+  }
+
+  Iterable<PlacedClip> _effectsOf(_LivePlan? plan) {
+    final book = SoundBook(_layer);
+    return {...liveEffects, ...?plan?.scriptSounds}.expand(book.effectsOf);
   }
 
   void _followBeds(_LivePlan plan, Presentor presentor) {
@@ -348,9 +349,7 @@ class LiveSoundPlayer implements LiveSound {
                 when root.key != StudioClip.fixed)
               clip.track.part,
         };
-    final book = SoundBook(_layer);
-    if (_hasScriptEffects ||
-        scriptEffects.any((track) => book.effectsOf(track).isNotEmpty)) {
+    if (_hasScriptEffects || _effectsOf(plan).isNotEmpty) {
       found.add(LiveSoundPart.effects);
     }
     if (!setEquals(found, offers.value)) offers.value = found;
@@ -903,6 +902,10 @@ class _LivePlan {
           if (clip.clip.track == ClipTrack.music) clip,
       ]..sort((a, b) => a.start.compareTo(b.start)),
       times,
+      {
+        for (var chapter = 0; chapter < play.slides.length; chapter++)
+          for (final step in play.steps(chapter)) ...step.sounds,
+      },
     );
   }
 
@@ -913,6 +916,7 @@ class _LivePlan {
     this._byKey,
     this.music,
     this._times,
+    this.scriptSounds,
   );
 
   final List<_LiveStage> stages;
@@ -925,6 +929,9 @@ class _LivePlan {
 
   /// The pieces of music, in the order they start.
   final List<PlacedClip> music;
+
+  /// The sounds the scripts cue by name.
+  final Set<SoundTrack> scriptSounds;
 
   Set<LiveSoundPart> get parts => {
     if (music.isNotEmpty) LiveSoundPart.music,

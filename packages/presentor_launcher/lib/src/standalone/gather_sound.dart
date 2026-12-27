@@ -143,20 +143,7 @@ class _Gathering {
     List<String> names,
   ) sync* {
     final book = SoundBook(deck.studio!);
-    final declared = {
-      ...names,
-      for (final effect in deck.scriptEffects) effect.name,
-    };
     final heard = LiveSounds.of(deck, play, overrides: deck.presentedOverrides);
-    for (final name
-        in heard.effects
-            .map((effect) => effect.name)
-            .toSet()
-            .difference(declared)) {
-      warnings.add(
-        "$id: including $name reached by the deck. Add it to Deck.scriptEffects to prepare it before the first cue.",
-      );
-    }
     void missing(String name) => problems.add(
       "$id: no one sound of the talk or the library is called $name",
     );
@@ -165,7 +152,6 @@ class _Gathering {
       for (final bed in heard.beds)
         for (final track in bed.tracks) SoundTrack(track.name),
       for (final name in names) SoundTrack(name),
-      ...deck.scriptEffects,
       ...heard.effects,
     }) {
       yield* book.effectsOf(track, missing: missing);

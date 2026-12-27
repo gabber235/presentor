@@ -30,7 +30,6 @@ class Deck {
     this.reviewAdvance = ReviewAdvance.resume,
     this.overrides = Overrides.none,
     this.studio,
-    this.scriptEffects = const [],
     this.extensions = const [],
     this.secrets = false,
     this.reducesMotion,
@@ -99,10 +98,6 @@ class Deck {
   /// carries ([withStudio]). Kept apart from [overrides], so a report can
   /// tell what comes from the code and what from the studio.
   final StudioLayer? studio;
-
-  /// Sounds that scripts can cue. Listing them here lets the presenter
-  /// adjust effects before the first cue plays.
-  final List<SoundTrack> scriptEffects;
 
   /// Optional domain behavior attached to this presentation.
   final List<PresentationExtension> extensions;
@@ -196,12 +191,21 @@ class Deck {
     reviewAdvance: reviewAdvance,
     overrides: overrides,
     studio: studio,
-    scriptEffects: scriptEffects,
     extensions: extensions,
     secrets: secrets,
     reducesMotion: reducesMotion,
     presenter: presenter,
   );
+
+  /// The sounds input during the show can start, as the [extensions] tell
+  /// ([PresentationExtension.liveEffects]). No play of the scripts reaches
+  /// them, so a host gets them ready beside those of [ScriptStep.sounds].
+  Set<SoundTrack> get liveEffects => {
+    for (final extension in extensions) ...[
+      ...extension.liveEffects(this),
+      ...extension.recurringEffects(this).keys,
+    ],
+  };
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
   /// that list several decks show the decks of one group together.

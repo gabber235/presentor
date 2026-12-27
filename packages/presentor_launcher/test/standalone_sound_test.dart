@@ -53,6 +53,18 @@ class _Chime extends _Talk {
   }
 }
 
+class _Cheer extends _Talk {
+  const _Cheer();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("quiet", (ref) sync* {});
+    yield ref.stage("won", (ref) sync* {
+      yield cue(const SoundTrack("cheer", pitchSpread: 30));
+    });
+  }
+}
+
 class _Fire extends Slide {
   const _Fire();
 
@@ -422,7 +434,7 @@ void main() {
     },
   );
 
-  test("the build includes and identifies undeclared cues from playback", () {
+  test("the build includes what the scripts cue", () {
     final folder = _Folder();
     final first = folder.sound("first", 330, folder: folder.library);
     final second = folder.sound("second", 440, folder: folder.library);
@@ -436,21 +448,18 @@ void main() {
       )!.files.where((file) => file.contains("/pitched/")),
       hasLength(4),
       reason:
-          "an undeclared effect needs each pitch even when only heard once in the traversal",
+          "an effect needs each pitch even when only heard once in the traversal",
     );
     expect(result.problems, isEmpty, reason: "Both recordings exist");
     expect(
       result.warnings,
-      unorderedEquals([
-        contains("including first "),
-        contains("including second "),
-      ]),
-      reason: "The build identifies both immediate and delayed undeclared cues",
+      isEmpty,
+      reason: "A cue needs no list beside the script it is in",
     );
     expect(
       SoundBundle.read(folder.out)!.files,
       containsAll(["library/${first.file}", "library/${second.file}"]),
-      reason: "A missed declaration should not silence the show",
+      reason: "Both cues should sound in the show",
     );
   });
 
@@ -460,11 +469,7 @@ void main() {
     final folder = _Folder();
     final cheer = folder.sound("cheer", 330, folder: folder.library);
     folder.stock(SoundLibrary({cheer.hash: cheer}, const {}));
-    const deck = Deck(
-      title: "Talk",
-      slides: [_Talk()],
-      scriptEffects: [SoundTrack("cheer", pitchSpread: 30)],
-    );
+    const deck = Deck(title: "Talk", slides: [_Cheer()]);
     expect(
       folder.gather(deck).problems,
       isEmpty,
@@ -481,7 +486,7 @@ void main() {
       unorderedEquals([
         for (final cents in [-30, -15, 15, 30]) "${cheer.hash}_$cents.wav",
       ]),
-      reason: "a live only cue should have every pitch ready offline",
+      reason: "a cue should have every pitch ready offline",
     );
     final setting = LiveSoundSetting()..value = const LiveSoundChoice(on: true);
     final layer = ValueNotifier(
@@ -491,7 +496,6 @@ void main() {
       layer: layer,
       setting: setting,
       open: () => RecordingOutput(tester.binding.clock.now),
-      scriptEffects: deck.scriptEffects,
     );
     final show = Presentor(signals: Signals(), slides: deck.slides);
     show.playthrough.playAhead(() => true);

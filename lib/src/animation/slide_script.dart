@@ -210,6 +210,7 @@ class ScriptStep {
     this.hold,
     this.speed = 1,
     this.beats = const [],
+    this.sounds = const [],
     this.exit,
   }) : lengthFrames = lengthFrames ?? restFrames;
 
@@ -283,6 +284,10 @@ class ScriptStep {
   /// and for the last stage those of the slide's [exit].
   final List<ScriptBeat> beats;
 
+  /// The sounds this stage cues by name, such as `cue(SoundTrack("bell"))`,
+  /// each once, with those of the slide's [exit] for the last stage.
+  final List<SoundTrack> sounds;
+
   /// The slide's exit, on the last stage of a slide with stage blocks,
   /// or null for any other stage and for a slide without a script.
   final ScriptExit? exit;
@@ -310,6 +315,7 @@ class ScriptStep {
       other.hold == hold &&
       other.speed == speed &&
       listEquals(other.beats, beats) &&
+      listEquals(other.sounds, sounds) &&
       other.exit == exit;
 
   @override
@@ -325,6 +331,7 @@ class ScriptStep {
     hold,
     speed,
     Object.hashAll(beats),
+    Object.hashAll(sounds),
     exit,
   );
 
@@ -333,7 +340,7 @@ class ScriptStep {
       "ScriptStep($notes, $restFrames frames, planned: $planned, "
       "key: $key, origin: $origin, "
       "start: frame $startFrame, length: $lengthFrames frames, hold: $hold, speed: $speed, "
-      "beats: $beats, exit: $exit)";
+      "beats: $beats, sounds: $sounds, exit: $exit)";
 }
 
 /// Reads the script of a slide: the notes its animation writes with

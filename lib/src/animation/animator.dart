@@ -545,6 +545,9 @@ class Animator {
       hold: _holdOf(signals, stage),
       speed: _speedOf(signals, stage),
       beats: [...record.beats, ...?phase?.beats],
+      sounds: [
+        ...{...record.sounds, ...?exit?.sounds},
+      ],
       exit: phase,
     );
   }
@@ -676,6 +679,7 @@ class Animator {
     if (_main == null) {
       player.advance(_elapsed);
       root.presentor.host.follow(player);
+      player.listen(_noteSound);
       _main = player.play(steps(() => generator(root)), key: _root);
     } else {
       _followCast(root);
@@ -686,6 +690,12 @@ class Animator {
       ScriptStatus.paused => _reading > _stage ? Waiting() : Running(),
       _ => Finished(),
     };
+  }
+
+  void _noteSound(ScriptEvent event) {
+    if (event case ScriptCueReached(payload: final SoundTrack track)) {
+      _record(_stage).sounds.add(track);
+    }
   }
 
   void _followCast(AnimationRef ref) {
@@ -1149,6 +1159,7 @@ class _StageRecord {
   final notes = <ScriptNote>[];
   Duration? plan;
   final beats = <ScriptBeat>[];
+  final sounds = <SoundTrack>{};
   List<String> moves = const [];
 
   /// Forgets what a play of the script recorded, for a replay; when the
@@ -1160,6 +1171,7 @@ class _StageRecord {
     notes.clear();
     plan = null;
     beats.clear();
+    sounds.clear();
     moves = const [];
   }
 }

@@ -27,7 +27,7 @@ class SoundProbe {
     show.playthrough.playAhead(() => true);
     _player = LiveSoundPlayer(
       layer: _layer,
-      scriptEffects: deck.scriptEffects,
+      liveEffects: deck.liveEffects,
       open: () => _output,
       setting: setting,
     );

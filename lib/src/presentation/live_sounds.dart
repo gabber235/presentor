@@ -18,14 +18,12 @@ class LiveSounds {
       playthrough: play,
     );
     final beds = <SoundBed>{};
-    final effects = <SoundTrack>{};
+    final effects = {...deck.liveEffects};
     final recurring = <String, String>{};
     final hits = <({String name, Duration at, String where})>[];
     for (final extension in deck.extensions) {
-      effects.addAll(extension.liveEffects(deck));
       for (final MapEntry(key: track, value: location)
           in extension.recurringEffects(deck).entries) {
-        effects.add(track);
         if (!track.varies && track.level == null) {
           recurring.putIfAbsent(track.name, () => location);
         }

@@ -125,6 +125,7 @@ ScriptStep _forecast(
     hold: hold,
     speed: speed,
     beats: [...beats, ...?leaves?.beats],
+    sounds: step.sounds,
     exit: leaves,
   );
 }
