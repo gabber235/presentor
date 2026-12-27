@@ -37,6 +37,8 @@ presentor deck check quiz_night --theme both
 presentor run quiz_night
 ```
 
+The check shows `000` over the first answer to keep it hidden. For a private preview run `presentor deck check quiz_night --reveal`.
+
 In PowerShell use `Copy-Item` in place of `cp` and replace `presentor-*` in both paths with the folder name printed by `unpack`. The original loop lasts four seconds. Keep the [licence](../LICENSE) with the example when sharing it.
 
 1. Press **P** for your panel. If sound is off, press **A**. If the music lane is muted, press **U**.

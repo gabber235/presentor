@@ -20,11 +20,20 @@ Start with [one moving slide](#your-first-slide) or browse [three example talks]
 
 [The Moon Thief](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/moon_thief) shows how a choice changes the story. [A traffic jam with no cause?](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/traffic_jam) lets you rewind a simulation. [Fold it in half](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/fold_in_half) carries a sheet of paper through ten scenes.
 
-To run these talks, use the [repository checkout](live_input.md#try-a-running-simulation). From its root run `presentor run moon_thief`, `presentor run traffic_jam` or `presentor run fold_in_half`. For an example you can add to your own folder, try [Quiz night](quiz.md#quiz-night).
+With the [CLI installed](../SETUP.md#2-install-the-command), run these commands from the parent folder.
+
+```sh
+git clone --branch presentor-v1.0.0 --depth 1 https://github.com/gabber235/presentor.git
+cd presentor
+flutter pub get
+presentor run moon_thief
+```
+
+Use `traffic_jam` or `fold_in_half` for the other talks. To add an example to your own folder, try [Quiz night](quiz.md#quiz-night).
 
 ## Your first slide
 
-First [check the tools and install the command](../SETUP.md#1-check-the-tools). We test on Flutter 3.50. A talk runs code with your permissions. Start in a folder you trust.
+First [check the tools and install the command](../SETUP.md#1-check-the-tools). A talk runs code with your permissions. Start in a folder you trust.
 
 ```sh
 presentor create Talks --talk relay
@@ -112,7 +121,7 @@ A `Deck` in 1.0 uses `designSize: const Size(1920, 1080)` by default. The live v
 
 ### Choose a layout
 
-Every template needs `id:`. Give it plain data and let the text fit its room. Under a heading the type grows up to the heading size. On a narrow page the chart puts names above the bars. Use `Reveal.perClick` for separate stops where the template offers `reveal`.
+Every template needs `id:`. You can [add notes and a planned time](charts.md#add-notes-and-a-time-to-a-template) to any template. Give it plain data and let the text fit its room. Under a heading the type grows up to the heading size. On a narrow page the chart puts names above the bars. Use `Reveal.perClick` for separate stops where the template offers `reveal`.
 
 | What belongs on screen | Template |
 | --- | --- |

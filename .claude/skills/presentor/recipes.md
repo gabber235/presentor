@@ -6,7 +6,7 @@ To try one slide, keep the generated deck and put `const Relay()` in its `slides
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 
-final baton = Matrix4Signal();
+final baton = Matrix4Signal(debugLabel: "baton");
 
 class Relay extends Slide {
   const Relay();
@@ -43,4 +43,27 @@ Keep state in signals so seeking can rebuild it. For motion across slides see `d
 
 ## Compare two values
 
-Use `ChartSlide.bars(id: "walks", title: "Walking time", values: {"Before": 12, "After": 8}, unit: " min", highlight: "After")` in the generated slide list. Preserve the leading space in the unit. Use a shared zero and name the baseline. For a second click or custom labels follow `doc/charts.md` in the installed package. Check both the data and the rendered labels.
+Put `Walks()` in the slide list. To add spoken notes and a planned time to a template, subclass it. Call `say` and `plan` before the template's script.
+
+```dart
+import "package:presentor/presentor.dart";
+
+class Walks extends ChartSlide {
+  Walks() : super.bars(
+    id: "walks",
+    title: "Walking time",
+    values: {"Before": 12, "After": 8},
+    unit: " min",
+    highlight: "After",
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    ref.say("The shortcut saves four minutes.");
+    ref.plan(20.seconds);
+    yield* super.script(ref);
+  }
+}
+```
+
+Keep the leading space in the unit. Start both bars at zero. Check the labels and use `presentor deck script relay` to check the notes and time. For a second click or custom labels see `doc/charts.md` in the installed package.

@@ -2,26 +2,36 @@
 
 Suppose a walk took 12 minutes before a shortcut and 8 minutes after it. Use the original walk as the baseline. Both bars start at zero. Each unit of length means one minute on both bars.
 
+## Add notes and a time to a template
+
+Extend the template and call `ref.say` and `ref.plan` before `yield* super.script(ref)`. This keeps the built in animation. The same pattern works for other templates such as `BigTextSlide`.
+
 Run `presentor add walks` and replace `talks/walks/lib/walks.dart` with this file. The bars grow from zero and label themselves. Keep the space before the unit.
 
 ```dart
 import "package:presentor/presentor.dart";
 
-final walksDeck = Deck(
-  title: "Walking time",
-  slides: [
-    ChartSlide.bars(
-      id: "walks",
-      title: "Walking time",
-      values: {"Before": 12, "After": 8},
-      unit: " min",
-      highlight: "After",
-    ),
-  ],
-);
+final walksDeck = Deck(title: "Walking time", slides: [Walks()]);
+
+class Walks extends ChartSlide {
+  Walks() : super.bars(
+    id: "walks",
+    title: "Walking time",
+    values: {"Before": 12, "After": 8},
+    unit: " min",
+    highlight: "After",
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    ref.say("The shortcut saves four minutes.");
+    ref.plan(20.seconds);
+    yield* super.script(ref);
+  }
+}
 ```
 
-Run `presentor deck check walks --theme both`. Check the scale and the printed numbers. Close values such as `0.125` and `0.126` keep their third decimal. A repeating fraction can round to `0.333`. Below `0.0001` in magnitude or from `1e15`, labels use powers of ten such as `3e-7`.
+Check the speech and the 20 second plan with `presentor deck script walks`. Run `presentor deck check walks --theme both`. Check the scale and the printed numbers. Close values such as `0.125` and `0.126` keep their third decimal. A repeating fraction can round to `0.333`. Below `0.0001` in magnitude or from `1e15`, labels use powers of ten such as `3e-7`.
 
 ## Show a trend
 

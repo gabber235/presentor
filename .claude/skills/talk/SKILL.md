@@ -16,4 +16,4 @@ For a **short draft** or an unattended pass, do this yourself. Hand back the dra
 
 For a longer collaboration or rehearsal feedback, read [planning.md](planning.md).
 
-Planning a live game? Decide when to take answers, reveal them and correct points. See [Quiz night](https://github.com/gabber235/presentor/blob/main/doc/quiz.md#quiz-night) for two rounds with music, secrets and a private panel.
+Planning a live game? Decide when to take answers, reveal them and correct points. See **Quiz night** in the installed `presentor` package's `doc/quiz.md` for two rounds with music, secrets and a private panel.

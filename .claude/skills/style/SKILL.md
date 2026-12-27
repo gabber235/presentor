@@ -1,6 +1,6 @@
 ---
 name: style
-description: Choose or change Presentor colours, background, layout and typography, or check a slide against the house style.
+description: Change a Presentor theme, brand colours, fonts, background or layout. Check light and dark slides against the house style.
 ---
 
 # Style a talk
@@ -9,7 +9,7 @@ Keep the existing look unless asked to change it. With `presentor run`, select t
 
 Set `presentor.style` in the root `pubspec.yaml` or override just the keys for one talk beside its `deck` entry. Run `presentor generate`. Keep `colors: talkColors` and `background: talkBackground` on the deck. Never edit `lib/style.g.dart`.
 
-For custom colours and fonts see [palette.md](palette.md). For layout and drawing see the [slide design system](https://github.com/gabber235/presentor/blob/main/doc/guide.md#slide-design-system).
+For custom colours and fonts see [palette.md](palette.md). For layout and drawing read **Slide design system** in the installed `presentor` package's `doc/guide.md`.
 
 ## Check the picture
 
