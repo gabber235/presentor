@@ -1175,7 +1175,7 @@ class _StageRecord {
   final beats = <ScriptBeat>[];
   final sounds = <SoundTrack>{};
   List<String> moves = const [];
-  var inHandout = true;
+  bool inHandout = true;
 
   /// Forgets what a play of the script recorded, for a replay; when the
   /// stage was first entered stays.
