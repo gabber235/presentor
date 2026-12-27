@@ -857,16 +857,16 @@ void main() {
   });
 
   group("deck details", () {
-    test("come from the splash screen and the slides", () {
-      const deck = Deck(
+    test("come from the title slide and the slides", () {
+      final deck = Deck(
         title: "Networks",
         slides: [
-          SplashScreenSlide(
-            id: "SplashScreenSlide",
+          TitleSlide(
+            id: "TitleSlide",
             title: "Networks",
             subtitle: "Computer Networks",
           ),
-          _TextSlide("one"),
+          const _TextSlide("one"),
         ],
       );
 

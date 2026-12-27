@@ -16,11 +16,7 @@ final _starter = Deck(
   colors: SlideColors.ocean,
   background: SlideBackground.sky,
   slides: [
-    const SplashScreenSlide(
-      id: "SplashScreenSlide",
-      title: "Tiles",
-      subtitle: "A starter deck",
-    ),
+    TitleSlide(id: "TitleSlide", title: "Tiles", subtitle: "A starter deck"),
     ContentSlide(
       id: "ContentSlide",
       title: "Three kinds",

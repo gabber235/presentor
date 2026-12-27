@@ -15,9 +15,9 @@ const _stageStillWidth = 320.0;
 
 /// What the launcher shows about a deck besides its slides.
 extension DeckDetails on Deck {
-  /// The subtitle of the splash screen this deck opens with, if any.
+  /// The subtitle of the title slide this deck opens with, if any.
   String? get subtitle => switch (slides.firstOrNull) {
-    SplashScreenSlide(:final subtitle) => subtitle,
+    TitleSlide(:final subtitle) => subtitle,
     _ => null,
   };
 
