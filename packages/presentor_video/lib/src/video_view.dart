@@ -72,20 +72,20 @@ class VideoView extends StatelessWidget {
 
   Widget? _filmFrame(BuildContext context) {
     final source = clip.source;
-    final clock = clip.syncTo;
-    if (source is! VideoAsset || clock == null) return null;
+    if (source is! VideoAsset) return null;
     final film = context.dependOnInheritedWidgetOfExactType<TakeVideoFrames>();
     if (film == null) return null;
     if (secret && (!film.includeSecrets || SecretMode.hiddenOf(context))) {
       return null;
     }
     final signals = Presentation.signalsOf(context);
-    if (!signals.read(clip.playing)) return null;
+    final at = clip.timeIn(signals);
+    if (at == null || !signals.read(clip.playing)) return null;
     final key = source.package == null
         ? source.name
         : "packages/${source.package}/${source.name}";
     return SizedBox.expand(
-      child: Image(image: film.frame(key, clock(signals)), fit: fit),
+      child: Image(image: film.frame(key, at), fit: fit),
     );
   }
 }
@@ -165,6 +165,9 @@ class _LiveVideoState extends State<_LiveVideo> {
   _Phase _phase = _Phase.waiting;
   bool _following = false;
 
+  /// How far the clip was when this player first saw it play.
+  Duration? _joined;
+
   /// Counts what the player was asked, so what an earlier ask still waits
   /// for changes nothing once a later one is made.
   int _asked = 0;
@@ -188,6 +191,8 @@ class _LiveVideoState extends State<_LiveVideo> {
 
   double get _volume => widget.muted ? 0 : _clip.volume;
 
+  bool get _keepsTime => _clip.syncTo != null || _clip.length != null;
+
   @override
   void initState() {
     super.initState();
@@ -208,7 +213,7 @@ class _LiveVideoState extends State<_LiveVideo> {
     }..addListener(_onVideo);
     final controller = _controller;
     _opening = Timer(_opensWithin, () => _fail(controller, "took too long"));
-    unawaited(_start(controller));
+    unawaited(_prepare(controller));
   }
 
   /// Lets go of the player and of everything that still waits for it.
@@ -225,7 +230,7 @@ class _LiveVideoState extends State<_LiveVideo> {
   bool _isCurrent(VideoPlayerController controller) =>
       mounted && !_released && identical(controller, _controller);
 
-  Future<void> _start(VideoPlayerController controller) async {
+  Future<void> _prepare(VideoPlayerController controller) async {
     try {
       if (defaultTargetPlatform == TargetPlatform.linux) {
         const video = OptionalMethodChannel("presentor/video");
@@ -280,7 +285,7 @@ class _LiveVideoState extends State<_LiveVideo> {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.clip, _clip)) {
       if (oldWidget.muted != widget.muted && _ready && !_released) {
-        if (widget.muted || _clip.syncTo == null || _phase == _Phase.waiting) {
+        if (widget.muted || !_keepsTime || _phase == _Phase.waiting) {
           unawaited(_controller.setVolume(_volume));
         } else if (_phase == _Phase.playing) {
           unawaited(_reveal());
@@ -323,14 +328,13 @@ class _LiveVideoState extends State<_LiveVideo> {
     bool Function() current, {
     Duration? position,
   }) async {
-    final clock = _clip.syncTo!;
     final signals = _signals!;
-    final target = clock(signals);
+    final target = _clip.timeIn(signals)!;
     if (position != null && (target - position).abs() <= _syncTolerance) return;
     final lead = position == null ? Duration.zero : _preroll;
     await controller.seekTo(target + lead);
     if (!current()) return;
-    final now = clock(signals);
+    final now = _clip.timeIn(signals)!;
     if ((now - target).abs() > _syncTolerance) {
       await controller.seekTo(now + lead);
     }
@@ -354,6 +358,7 @@ class _LiveVideoState extends State<_LiveVideo> {
   void _follow() {
     final signals = _signals;
     if (signals == null) return;
+    _join(signals);
     if (_failed) {
       if (!signals.read(_clip.playing) || signals.read(_clip.ended)) return;
       _phase = _Phase.starting;
@@ -370,12 +375,37 @@ class _LiveVideoState extends State<_LiveVideo> {
     }
     if (signals.read(_clip.ended)) return;
     if (_phase case _Phase.starting || _Phase.playing) return;
-    final from = _phase == _Phase.waiting
-        ? signals.read(_clip.position)
-        : Duration.zero;
+    if (_phase == _Phase.waiting && _isOver) {
+      _report();
+      unawaited(_ask(play: false, from: _joined!));
+      return;
+    }
+    final from = _phase == _Phase.waiting ? _startIn(signals) : Duration.zero;
     _phase = _Phase.starting;
     _startWatching();
     unawaited(_ask(play: true, from: from));
+  }
+
+  void _join(Signals signals) {
+    if (!signals.read(_clip.playing)) {
+      _joined = null;
+      return;
+    }
+    if (_clip.syncTo == null) _joined ??= _clip.timeIn(signals);
+  }
+
+  /// Whether the clip had played out before this player came, such as after
+  /// a jump back to the slide.
+  bool get _isOver {
+    final (joined, length) = (_joined, _clip.length);
+    return !_clip.loop && joined != null && length != null && joined >= length;
+  }
+
+  /// Where a clip that already plays goes on: at the last frame a player
+  /// before this one showed, or at the time it keeps itself.
+  Duration _startIn(Signals signals) {
+    final shown = signals.read(_clip.position);
+    return shown > Duration.zero ? shown : _joined ?? Duration.zero;
   }
 
   Future<void> _ask({required bool play, Duration from = Duration.zero}) async {
@@ -396,7 +426,7 @@ class _LiveVideoState extends State<_LiveVideo> {
         if (isOver()) return;
       }
       _preroll = Duration.zero;
-      _mutedStart = widget.muted && _clip.syncTo != null
+      _mutedStart = widget.muted && _keepsTime
           ? controller.value.position
           : null;
       await controller.play();
@@ -442,7 +472,7 @@ class _LiveVideoState extends State<_LiveVideo> {
         signals.read(_clip.position) != value.position) {
       if (_mutedStart case final start? when value.position > start) {
         _mutedStart = null;
-        final now = _clip.syncTo!(signals);
+        final now = _clip.timeIn(signals)!;
         final lag = now - value.position;
         if (now - start < _look && lag > Duration.zero && lag < 250.ms) {
           _preroll = lag;

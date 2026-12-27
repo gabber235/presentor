@@ -162,6 +162,8 @@ extension on WidgetTester {
   }
 }
 
+class _NoRef extends Fake implements AnimationRef {}
+
 class _Bare extends Slide {
   @override
   String get id => "bare";
@@ -912,6 +914,159 @@ void main() {
       findsOneWidget,
       reason: "a still without a poster should show the plain stand-in",
     );
+  });
+
+  group("a clip with a length", () {
+    final clip = VideoClip.asset("photo.mp4", name: "photo", length: 2.seconds);
+    late Signals signals;
+    late void Function(Duration) tick;
+
+    void run(Iterable<Script> Function(AnimationRef ref) script) {
+      final presentor = Presentor(signals: signals, slides: [_Bare()]);
+      addTearDown(presentor.dispose);
+      final animator = Animator(script);
+      final ref = AnimationRef(
+        scope: "",
+        presentor: presentor,
+        signals: signals,
+        animator: animator,
+      );
+      tick = (time) => animator.tick(ref, time);
+      tick(Duration.zero);
+    }
+
+    setUp(() => signals = Signals());
+
+    test("tells its own time from play on, and none after stop", () {
+      run(
+        (ref) => [
+          clip.play(),
+          wait(500.ms),
+          clip.stop(),
+          wait(500.ms),
+          clip.play(),
+          wait(5.seconds),
+        ],
+      );
+      tick(400.ms);
+      expect(
+        clip.timeIn(signals),
+        equals(400.ms),
+        reason: "the clip should know where it is without any wiring",
+      );
+      tick(300.ms);
+      expect(
+        clip.timeIn(signals),
+        equals(Duration.zero),
+        reason: "a stopped clip is on its first frame",
+      );
+      tick(800.ms);
+      expect(
+        clip.timeIn(signals),
+        equals(500.ms),
+        reason: "playing again should start its time again",
+      );
+      tick(5.seconds);
+      expect(
+        clip.timeIn(signals),
+        equals(2.seconds),
+        reason: "the time should stop at the end of the clip",
+      );
+    });
+
+    test("waits for its end no longer than its length asks", () {
+      run((ref) => [clip.play(), clip.untilEnded(ref)]);
+      tick(2.seconds);
+      expect(
+        signals.read(clip.ended),
+        isFalse,
+        reason: "a player that started late should get to its end",
+      );
+      tick(1.seconds);
+      expect(
+        signals.read(clip.ended),
+        isTrue,
+        reason: "a clip that never tells its end should not hold up the show",
+      );
+      expect(
+        () => _clip.untilEnded(_NoRef()),
+        throwsArgumentError,
+        reason: "without a length the author has to say how long to wait",
+      );
+    });
+
+    testWidgets("shows its frames in a film", (tester) async {
+      run((ref) => [clip.play(), wait(5.seconds)]);
+      final samples = <Duration>[];
+      final presentor = Presentor(signals: signals, slides: [_Bare()]);
+      addTearDown(presentor.dispose);
+      for (final step in [400.ms, 600.ms]) {
+        tick(step);
+        await tester.pumpWidget(
+          PresentationData(
+            presentor: presentor,
+            signals: signals,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: LiveMode(
+                enabled: false,
+                child: TakeVideoFrames(
+                  at: step,
+                  includeSecrets: false,
+                  frame: (asset, position) {
+                    samples.add(position);
+                    return MemoryImage(_pixel);
+                  },
+                  child: VideoView(clip, key: ValueKey(step)),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      expect(
+        samples,
+        equals([400.ms, 1.seconds]),
+        reason: "the film should follow the clip, not its poster",
+      );
+    });
+
+    testWidgets("goes on where it would be when a player comes later", (
+      tester,
+    ) async {
+      run((ref) => [clip.play(), wait(5.seconds)]);
+      tick(700.ms);
+      await tester.showVideo(clip, world: signals);
+      await tester.settle();
+      expect(
+        videos.calls,
+        containsAllInOrder(["seek 700", "play"]),
+        reason: "the picture should be the one the story is at",
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.letGo();
+    });
+
+    testWidgets("rests on its last frame when it had played out", (
+      tester,
+    ) async {
+      run((ref) => [clip.play(), wait(5.seconds)]);
+      tick(4.seconds);
+      await tester.showVideo(clip, world: signals);
+      await tester.settle();
+      expect(
+        videos.calls,
+        allOf(contains("seek 2000"), isNot(contains("play"))),
+        reason: "going back to a slide should not sound its clip again",
+      );
+      expect(
+        signals.read(clip.ended),
+        isTrue,
+        reason: "a script that waits for the end should go on",
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.letGo();
+    });
   });
 
   test("play and stop set the clip's signals, and untilEnded waits for "

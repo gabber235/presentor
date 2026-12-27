@@ -106,6 +106,23 @@ void main() {
       );
     });
 
+    test("lets a signal that tells the time run on", () {
+      final said = Signal.constant(Duration.zero, debugLabel: "said");
+      final presentor = Presentor(signals: Signals(), slides: const [_Climb()])
+        ..reducesMotion = true
+        ..tick(Duration.zero);
+      addTearDown(presentor.dispose);
+      presentor.scripts.play(said(2.seconds, 2.seconds, curve: Curves.linear));
+      presentor
+        ..tick(Duration.zero)
+        ..tick(500.ms);
+      expect(
+        presentor.signals.read(said),
+        500.ms,
+        reason: "A voice or a video that follows it should not jump to its end",
+      );
+    });
+
     testWidgets("follows the system, unless the deck decides", (tester) async {
       Future<Presentor> show({required bool system, bool? deck}) async {
         await tester.pumpWidget(

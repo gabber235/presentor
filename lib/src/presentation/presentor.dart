@@ -95,7 +95,8 @@ class Presentor with ChangeNotifier {
   ///
   /// Every move of a signal then shows its end from its start on, and an
   /// endless loop stands still. All the rest keeps its time and its order:
-  /// the stages, the beats, the sounds, the waits and the countdowns.
+  /// the stages, the beats, the sounds, the waits and the countdowns. So does
+  /// a signal that holds a [Duration], as it tells how far something is.
   bool get reducesMotion => _reducesMotion;
   bool _reducesMotion = false;
   set reducesMotion(bool value) {

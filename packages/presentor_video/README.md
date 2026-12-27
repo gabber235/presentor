@@ -5,7 +5,7 @@ Video on [Presentor](https://github.com/gabber235/presentor) slides: a `.mov` or
 A `VideoClip` names the video and holds the signals a slide's script plays it with; a `VideoView` shows it. The clip waits frozen on its first frame until the script plays it:
 
 ```dart
-final party = VideoClip.file("/Users/presenter/Movies/party.mov", name: "party");
+final party = VideoClip.asset("assets/party.mp4", name: "party", length: 3.4.seconds);
 
 class Party extends Slide {
   @override
@@ -19,12 +19,13 @@ class Party extends Slide {
     yield ref.stage("still", (ref) sync* {});
     yield ref.stage("play", (ref) sync* {
       yield party.play();
-      yield party.untilEnded(ref, atMost: 4.seconds);
+      yield party.untilEnded(ref);
     });
   }
 }
 ```
 
+- Give the clip its `length` and it keeps its own time from `play()` on. The film of a recorded show then finds the right frame, coming back to the slide goes on where the clip would be, and `untilEnded` knows how long to wait. Only an asset shows its frames in a film. Without a length, give `untilEnded` an `atMost`.
 - `play()` plays the clip from its first frame and `stop()` freezes it there again.
 - `loop: true` starts it over at its end; `volume` runs from 0 to 1.
 - A clip that does not loop sets its `ended` signal at its end, or at once when it cannot play; `untilEnded(ref, atMost: ...)` waits for it.

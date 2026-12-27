@@ -559,7 +559,11 @@ class _TweenFrame extends _Frame {
     return false;
   }
 
-  bool get _isReduced => player._reducesMotion?.call() ?? false;
+  /// Whether the move is cut to its end. A [Duration] tells the time of
+  /// something, such as a voice, and moves nothing by itself.
+  bool get _isReduced =>
+      script is! TweenScript<Duration> &&
+      (player._reducesMotion?.call() ?? false);
 
   bool get _writes =>
       isLive && !run.isHeld && identical(player._writers[script.signal], this);
