@@ -9,7 +9,7 @@ A performance keeps the route through your talk, including detours, timing, audi
 3. Look for **Rec** and the elapsed time beside the presenter clock or in the corner on a single screen. Stop there or in the dock if you hid the indicator.
 4. Return to Studio. Wait for the archive to finish. Play the start and end before editing.
 
-While the list says **being recorded**, other windows cannot open, edit or remove that recording. If the app stops halfway, reopen it to check how much was saved.
+While the list says **being recorded**, other windows cannot open, edit or remove that recording. If the recording stops unexpectedly, the list updates automatically. Open the recording to check what reached the last save.
 
 If a save fails, the performance stays in memory. Free space and choose **Try again**. **Go on without it** gives up the unsaved part. Closing the window waits for that choice.
 
@@ -34,7 +34,7 @@ Studio saves edits separately. A failed save offers **Try again** or **Discard t
 
 ## Export a film
 
-Choose **Export film**. Select the destination, theme, frame rate and audio. For the CLI use the folder containing `take.jsonl` and any `edits.json`.
+Choose **Export film**. Select the destination, theme, frame rate and audio. If Studio says **Could not open the folder**, the film is saved. Open the displayed path yourself. For the CLI use the folder containing `take.jsonl` and any `edits.json`.
 
 ```sh
 presentor deck film relay --take path/to/recording --output performance.mp4

@@ -83,11 +83,9 @@ Each `PresentationExtension` builds a wrapper around the live presentation
 and a separate `preview` wrapper for quiet frames. Its widget owns its
 resources and releases them when that presentation leaves.
 
-`PresentationContributions` adds a canvas overlay, presenter header content,
-public dock controls or key handling. Presenter actions run first. A key left unhandled reaches
-slide numbering. Several extensions can contribute independently. In a
-preview, the same scope can provide signal state to reconstruct the frame
-without accepting live input.
+`PresentationContributions` adds overlays, presenter headers and dock controls. Its `onKey` handles keys after presenter actions and before slide numbering. A preview can restore signal values without accepting input.
+
+To wait for a live choice, use `canAdvance: ({required skipSlide}) => choiceMade`. Every **Next** control waits until all contributions agree, including in the presenter tab. Shift + Right and Shift + Page Down set `skipSlide` to true. A jump by number, Overview or the slide's own code still works.
 
 The quiz library uses these hooks for scoring and celebrations. A plain
 presentation creates no score keeper and reserves no scoring keys.
