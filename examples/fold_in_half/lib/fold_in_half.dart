@@ -1,4 +1,5 @@
 import "dart:math";
+import "dart:ui" as ui;
 
 import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
@@ -8,7 +9,9 @@ import "package:presentor/takes.dart";
 
 import "geometry.dart";
 
+part "count.dart";
 part "diagonal.dart";
+part "door.dart";
 part "fit.dart";
 part "fold.dart";
 part "hinge.dart";
@@ -35,6 +38,10 @@ final foldInHalfDeck = Deck(
       SavedSignal("ratio", _ratio),
       SavedSignal("sheet", _picked),
       SavedSignal("height", _rise),
+      SavedSignal("pairs", _pairs),
+      SavedSignal("ticket", _chosen),
+      SavedSignal("lift", _pick),
+      SavedSignal("compare", _compare),
     ],
     child: child,
   ),
@@ -59,6 +66,8 @@ final foldInHalfDeck = Deck(
     const _Page("test", _length, _testLength),
     const _Page("inside", _nest, _openPoster),
     const _Page("ticket", _ticket, _ticketScript),
+    const _Page("house", _count, _fill),
+    const _Page("door", _door, _give),
   ],
 );
 
@@ -111,7 +120,13 @@ class _Table {
   Offset get printCentre => tall ? at(.5, .675) : at(.714, .49);
   Offset get heading => tall ? at(.5, .175) : at(.24, .5);
 
-  void next() => show?.nextStage();
+  void next() {
+    final live = show;
+    if (live == null) return;
+    final before = live.position.value;
+    live.nextStage();
+    if (live.reducesMotion && live.position.value == before) live.nextStage();
+  }
 
   void move(Signal<double> signal, double end, [int ms = 320]) {
     show?.scripts.play(
@@ -120,7 +135,7 @@ class _Table {
   }
 
   void draw(void Function(Canvas) paint) {
-    layers.add(CustomPaint(painter: _Art(scale, paint)));
+    layers.add(IgnorePointer(child: CustomPaint(painter: _Art(scale, paint))));
   }
 
   void control(
@@ -221,6 +236,7 @@ class _ControlState extends State<_Control> {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    container: true,
     label: widget.label,
     button: true,
     onTap: widget.tap,
@@ -254,14 +270,14 @@ class _ControlState extends State<_Control> {
       child: GestureDetector(
         excludeFromSemantics: true,
         behavior: HitTestBehavior.opaque,
-        onTapUp: (event) {
-          if (widget.point case final point?) {
-            point(event.localPosition);
-            return;
-          }
-          widget.tap();
-        },
+        onTap: widget.point == null ? widget.tap : null,
+        onTapUp: widget.point == null
+            ? null
+            : (event) => widget.point!(event.localPosition),
         onLongPress: widget.hold,
+        onPanStart: widget.drag == null
+            ? null
+            : (d) => widget.drag!(d.localPosition),
         onPanUpdate: widget.drag == null
             ? null
             : (d) => widget.drag!(d.localPosition),

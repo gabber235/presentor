@@ -233,7 +233,7 @@ void _nest(_Table t) {
     final distance = 52 / t.scale;
     final step = (small.indexOf(i) - (small.length - 1) / 2) * distance;
     final swatch = t.tall
-        ? Offset(t.centre.dx + step, (view.bottom + t.h) / 2)
+        ? Offset(t.centre.dx + step, view.top * .57)
         : Offset(view.right + (t.w - view.right) / 2, t.centre.dy + step);
     if (compact) {
       t.draw((c) {
@@ -244,7 +244,7 @@ void _nest(_Table t) {
     }
     t.control(
       (compact ? swatch : pos).sheet(compact ? distance : 48 / t.scale, 1),
-      "Lift A$i",
+      raised && chosen == i ? "Return A$i" : "Lift A$i",
       () => raise(i),
       focus: (focus) {
         if (focus) {

@@ -5,6 +5,32 @@ import "package:flutter_test/flutter_test.dart";
 import "package:fold_in_half/geometry.dart";
 
 void main() {
+  test("A single camera keeps its subject in view during the dive", () {
+    const start = Camera(Offset.zero, Offset(800, 500), .8);
+    const end = Camera(Offset(130, 100), Offset(1360, 490), 10.4);
+    var zoom = 0.0;
+    for (var i = 0; i <= 60; i++) {
+      final t = i / 60;
+      final view = start.towards(end, t);
+      final subject = view.project(end.anchor);
+      expect(
+        view.scale,
+        greaterThan(zoom),
+        reason: "The camera never stops to reset its zoom",
+      );
+      zoom = view.scale;
+      expect(
+        subject,
+        Offset.lerp(start.project(end.anchor), end.position, t),
+        reason: "The ticket must stay on the same continuous path",
+      );
+      expect(
+        (view.world(subject) - end.anchor).distance,
+        lessThan(1e-10),
+        reason: "Hit testing should track the print",
+      );
+    }
+  });
   test("Turning over a half preserves only the diagonal ratio", () {
     for (final x in [1.0, 1.12, 1.414, 1.85]) {
       expect(

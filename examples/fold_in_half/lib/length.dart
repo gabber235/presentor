@@ -163,6 +163,17 @@ void _length(_Table t) {
   final swing = t.ref.watch(_swing);
   final number = t.ref.watch(_number);
   t.draw((c) {
+    final marks = test.between(.58, 1) * (1 - number.between(3, 4));
+    if (marks > 0) {
+      final edge = t.parent(sqrt2).bottomLeft;
+      final rule = Paint()
+        ..strokeWidth = 3
+        ..color = _ink.withValues(alpha: .62 * marks);
+      for (var i = 0; i <= 36; i++) {
+        final p = edge.translate(-35, -i * t.width / 20);
+        c.drawLine(p.translate(i % 5 == 0 ? -39 : -16, 0), p, rule);
+      }
+    }
     if (number > 1) {
       t.cuts(c, number);
       return;

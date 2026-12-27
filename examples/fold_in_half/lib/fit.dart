@@ -34,6 +34,22 @@ extension _Fit on _Table {
     }
     final large = Rect.lerp(full, aligned, match)!;
     final small = Rect.lerp(half, aligned, match)!;
+    final board = large.expandToInclude(small).inflate(46);
+    c.around(board.center, -.038, () {
+      c.block(board, _white.withValues(alpha: turn * (1 - match)));
+      for (final p in [
+        board.topLeft,
+        board.topRight,
+        board.bottomLeft,
+        board.bottomRight,
+      ]) {
+        c.drawCircle(
+          p,
+          8,
+          Paint()..color = _blue.withValues(alpha: turn * (1 - match)),
+        );
+      }
+    });
     if (turn < 1) c.outline(original, color: _ink.withValues(alpha: 1 - turn));
     final master = large.shift(
       (tall ? Offset(0, -h * .64) : Offset(-w * .68, 0)) * (1 - turn),
