@@ -1,6 +1,5 @@
 import "dart:async";
 import "dart:io";
-import "dart:typed_data";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
@@ -117,9 +116,7 @@ class StudioStore {
     try {
       if (store.error case final error?) throw error;
       if (exists(path) && store._db == null) {
-        store
-          .._waitForWhole()
-          .._connect();
+        store._current();
       }
       return read(store);
     } finally {
@@ -366,14 +363,17 @@ class StudioStore {
   }
 
   /// Opens the whole file at [path] read write, without making or
-  /// changing it, and reads it; keeps the open connection and what it read
-  /// when there is no whole file. When the file cannot be read it keeps
+  /// changing it, and reads it; returns false, and keeps the open connection
+  /// and what it read, when there is no whole file. When the file cannot be read it keeps
   /// them too and throws a [StudioFileException], and remembers the file as
   /// failed unless it was only locked.
-  void _connect() {
+  bool _connect() {
     final identity = FileIdentity.of(path);
-    if (identity == null) return;
-    if (!isWhole(path)) return _waitHalfway(identity);
+    if (identity == null) return false;
+    if (!isWhole(path)) {
+      _waitHalfway(identity);
+      return false;
+    }
     _halfway = null;
     try {
       _guard(path, () {
@@ -401,6 +401,7 @@ class StudioStore {
     _identity = identity;
     _failed = null;
     _error = null;
+    return true;
   }
 
   void _fail(FileIdentity identity, StudioFileException error) {
@@ -487,53 +488,28 @@ class StudioStore {
   /// Whether the file at [path] is a whole SQLite file: its header is there
   /// and it is as long as the header says, so no one is halfway writing it,
   /// as git is while it checks a file out.
-  static bool isWhole(String path) {
-    final RandomAccessFile file;
-    try {
-      file = File(path).openSync();
-    } on FileSystemException {
-      return false;
-    }
-    try {
-      final length = file.lengthSync();
-      if (length < 100) return false;
-      final header = file.readSync(100);
-      if (header.length < 100) return false;
-      for (var index = 0; index < _magic.length; index++) {
-        if (header[index] != _magic.codeUnitAt(index)) return false;
-      }
-      final size = header[16] << 8 | header[17];
-      final pageSize = size == 1 ? 65536 : size;
-      final pages =
-          header[28] << 24 | header[29] << 16 | header[30] << 8 | header[31];
-      return pageSize >= 512 && pages > 0 && length >= pageSize * pages;
-    } finally {
-      file.closeSync();
-    }
-  }
-
-  static const _magic = "SQLite format 3\u0000";
-
-  /// The bytes of the studio file at [path], read while holding a SQLite
-  /// shared lock, so no writer can be halfway through a transaction, waiting
-  /// [wait], or else [busyTimeout], for one.
   ///
-  /// Throws a [SqliteException] when the file is no SQLite file or a writer
-  /// holds its lock for longer.
-  static Uint8List bytesOf(String path, {Duration? wait}) {
-    final db = sqlite3.open(path, mode: OpenMode.readWrite);
+  /// SQLite does the looking. On Linux and macOS a process that closes a file
+  /// it opened by itself lets go of every lock it has on that file, also of
+  /// the one a write of another connection holds.
+  static bool isWhole(String path) {
+    if ((FileIdentity.of(path)?.size ?? 0) < _headerSize) return false;
     try {
-      db
-        ..waitForWriters(wait ?? busyTimeout)
-        ..execute("BEGIN")
-        ..select("SELECT count(*) FROM sqlite_master");
-      final bytes = File(path).readAsBytesSync();
-      db.execute("COMMIT");
-      return bytes;
-    } finally {
-      db.close();
+      final db = sqlite3.open(path, mode: OpenMode.readWrite);
+      try {
+        final _ = db.userVersion;
+        final page = db.select("PRAGMA page_size").first.values.first! as int;
+        final size = FileIdentity.of(path)?.size ?? 0;
+        return size > 0 && size % page == 0;
+      } finally {
+        db.close();
+      }
+    } on SqliteException catch (error) {
+      return error.resultCode == _busy;
     }
   }
+
+  static const _headerSize = 100;
 
   void _waitForWhole() {
     final deadline = DateTime.now().add(replaceWait);
@@ -808,12 +784,14 @@ class StudioStore {
   /// The connection to the whole file at [path] as it is now, after waiting
   /// for one ([replaceWait]).
   Database _current() {
-    _waitForWhole();
-    if (FileIdentity.of(path) != _identity || _db == null) {
-      _failed = null;
-      _connect();
+    if (_db case final db? when FileIdentity.of(path) == _identity) return db;
+    _failed = null;
+    final deadline = DateTime.now().add(replaceWait);
+    while (!_connect()) {
+      if (DateTime.now().isAfter(deadline)) throw _notWhole(path);
+      sleep(10.ms);
     }
-    return _db ?? (throw _notWhole(path));
+    return _db!;
   }
 
   /// SQLITE_READONLY_DBMOVED: the file was renamed or deleted under the

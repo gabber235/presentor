@@ -4,6 +4,9 @@ import "dart:typed_data";
 import "package:path/path.dart" as p;
 import "package:presentor_studio/src/studio_file_exception.dart";
 import "package:presentor_studio/src/studio_store.dart";
+import "package:presentor_studio/src/writer_wait.dart";
+import "package:presentor_timing/host.dart";
+import "package:sqlite3/sqlite3.dart";
 
 /// The copy Studio keeps of a talk's studio file, for a file a crash or a
 /// full disk left damaged: the only other copy is the last git commit,
@@ -29,15 +32,20 @@ class StudioBackup {
   /// Without a whole studio file it does nothing. A copy that turns out to
   /// be damaged never takes the place of a good one.
   ///
-  /// Throws a [FileSystemException] when it cannot be written, a
-  /// [StudioFileException] for a damaged file, and what
-  /// [StudioStore.bytesOf] throws.
+  /// Throws a [FileSystemException] or a [SqliteException] when it cannot be
+  /// written, and a [StudioFileException] for a damaged file.
   void keep() {
     if (!StudioStore.isWhole(path)) return;
-    final bytes = StudioStore.bytesOf(path);
-    Directory(_folder).createSync(recursive: true);
-    final copy = File("${file.path}.new")..writeAsBytesSync(bytes, flush: true);
+    final copy = file.partBeside();
     try {
+      final db = sqlite3.open(path, mode: OpenMode.readWrite);
+      try {
+        db
+          ..waitForWriters(StudioStore.busyTimeout)
+          ..execute("VACUUM INTO ?", [copy.path]);
+      } finally {
+        db.close();
+      }
       StudioStore.checkSound(copy.path);
       copy.renameSync(file.path);
     } on Object {

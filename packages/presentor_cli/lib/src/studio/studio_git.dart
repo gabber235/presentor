@@ -550,7 +550,7 @@ String _talkOf(String path) {
 /// What the clean filter gives git to store for [path], for which git sent
 /// [sent]: the bytes git sent, unless they are no sound studio file because
 /// git read the file while a save was writing it. Then it gives the file's
-/// bytes, read under a shared lock ([StudioStore.bytesOf]).
+/// bytes, read under a shared lock ([studioBytesOf]).
 ///
 /// Git does not always send what is on disk: a merge that renormalizes files
 /// sends other versions of it, which are stored as sent, as is a file of
@@ -562,12 +562,36 @@ String _talkOf(String path) {
 List<int> studioClean(String path, List<int> sent, {Duration? wait}) {
   final Uint8List held;
   try {
-    held = StudioStore.bytesOf(path, wait: wait);
+    held = studioBytesOf(path, wait: wait);
   } on SqliteException catch (error) {
     if (error.resultCode != _notADatabase) rethrow;
     return sent;
   }
   return _isTorn(sent) ? held : sent;
+}
+
+/// The bytes of the studio file at [path], read while holding a SQLite
+/// shared lock, so no writer can be halfway through a transaction, waiting
+/// [wait], or else [StudioStore.busyTimeout], for one.
+///
+/// Only for a process that has no other connection to the file, such as a git
+/// filter: closing the file it reads ends every lock the process has on it.
+///
+/// Throws a [SqliteException] when the file is no SQLite file or a writer
+/// holds its lock for longer.
+Uint8List studioBytesOf(String path, {Duration? wait}) {
+  final db = sqlite3.open(path, mode: OpenMode.readWrite);
+  try {
+    db
+      ..waitForWriters(wait ?? StudioStore.busyTimeout)
+      ..execute("BEGIN")
+      ..select("SELECT count(*) FROM sqlite_master");
+    final bytes = File(path).readAsBytesSync();
+    db.execute("COMMIT");
+    return bytes;
+  } finally {
+    db.close();
+  }
 }
 
 /// Whether [bytes] start as a SQLite file and are not a sound one.
