@@ -67,12 +67,18 @@ jobs:
       - name: Tests of every package
         if: matrix.shard == 2
         run: |
-          (cd packages/presentor_launcher && flutter test)
-          (cd packages/presentor_cli && dart test)
-          (cd packages/presentor_test && flutter test)
-          (cd packages/presentor_timing && dart test)
-          (cd packages/presentor_studio && dart test)
-          (cd packages/presentor_video && flutter test)
+          failed=()
+          for package in launcher cli test timing studio video; do
+            tool=dart
+            grep -q "sdk: flutter" "packages/presentor_$package/pubspec.yaml" && tool=flutter
+            echo "::group::presentor_$package"
+            (cd "packages/presentor_$package" && $tool test) || failed+=("$package")
+            echo "::endgroup::"
+          done
+          if ((${#failed[@]})); then
+            echo "::error::Tests failed in: ${failed[*]}"
+            exit 1
+          fi
 
   publish:
     name: publish dry run
