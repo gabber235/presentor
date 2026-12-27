@@ -18,16 +18,13 @@ class RecordingCanvas implements InspectingCanvas {
     required Rect clip,
     required double opacity,
     required this.source,
-    required this.regions,
+    required List<Shape> regions,
     required this.page,
     required this.shapes,
-  }) : _state = _CanvasState(transform.clone(), clip, opacity);
+  }) : _state = _CanvasState(transform.clone(), clip, opacity, regions);
 
   /// The widget or painter that draws, named in every shape.
   final String source;
-
-  /// The [Inspect] regions it paints in, outermost first.
-  final List<Shape> regions;
 
   /// The slide whose page it paints, when it paints a slide's page.
   final int? page;
@@ -39,11 +36,13 @@ class RecordingCanvas implements InspectingCanvas {
   final _saved = <_CanvasState>[];
   String? _nextName;
   Rect? _nextChart;
+  MeantOverlap? _nextMeant;
   InlineSpan? _nextWords;
 
   @override
-  void nameNext(String name, {Rect? chart}) {
+  void nameNext(String name, {Rect? chart, MeantOverlap? meant}) {
     _nextName = name;
+    _nextMeant = meant;
     _nextChart = chart == null
         ? null
         : MatrixUtils.transformRect(_state.transform, chart);
@@ -64,9 +63,8 @@ class RecordingCanvas implements InspectingCanvas {
     List<LineEnds>? line,
   }) {
     final (name, chart, words) = (_nextName, _nextChart, _nextWords);
-    _nextName = null;
-    _nextChart = null;
-    _nextWords = null;
+    final meant = _nextMeant;
+    _forgetNext();
     final alpha = _state.opacity * (paint.shader == null ? paint.color.a : 1);
     if (alpha < invisible) return;
     final stroked = paint.style == PaintingStyle.stroke || !area;
@@ -91,7 +89,8 @@ class RecordingCanvas implements InspectingCanvas {
             ? null
             : paint.color,
         opacity: alpha,
-        regions: regions,
+        regions: _state.regions,
+        meant: meant,
         page: page,
         line: line,
         lettersWithoutFont: switch (words) {
@@ -117,6 +116,13 @@ class RecordingCanvas implements InspectingCanvas {
     );
   }
 
+  void _forgetNext() {
+    _nextName = null;
+    _nextMeant = null;
+    _nextChart = null;
+    _nextWords = null;
+  }
+
   @override
   void save() => _saved.add(_state.copy());
 
@@ -124,6 +130,30 @@ class RecordingCanvas implements InspectingCanvas {
   void saveLayer(Rect? bounds, Paint paint) {
     save();
     _state.opacity *= paint.color.a;
+    if (_nextName case final name?) _enterRegion(name, bounds);
+  }
+
+  /// Has what is drawn from here to the end of the layer stand in a region
+  /// called [name], as large as the layer: [area] when given, else all that
+  /// can be drawn on.
+  void _enterRegion(String name, Rect? area) {
+    final clip = _state.clip;
+    final region = Shape(
+      kind: ShapeKind.region,
+      bounds: area == null
+          ? clip
+          : MatrixUtils.transformRect(_state.transform, area).intersect(clip),
+      source: source,
+      label: name,
+      opacity: _state.opacity,
+      regions: _state.regions,
+      page: page,
+      meant: _nextMeant,
+    );
+    _forgetNext();
+    _state.regions = [..._state.regions, region];
+    if (region.opacity < invisible || region.bounds.isEmpty) return;
+    shapes.add(region);
   }
 
   @override
@@ -370,8 +400,7 @@ class RecordingCanvas implements InspectingCanvas {
         ).shift(offset),
     ];
     if (lines.isEmpty) {
-      _nextName = null;
-      _nextWords = null;
+      _forgetNext();
       return;
     }
     // A painter may dispose its text once it is painted.
@@ -440,13 +469,17 @@ class RecordingCanvas implements InspectingCanvas {
 }
 
 class _CanvasState {
-  _CanvasState(this.transform, this.clip, this.opacity);
+  _CanvasState(this.transform, this.clip, this.opacity, this.regions);
 
   final Matrix4 transform;
   Rect clip;
   double opacity;
 
-  _CanvasState copy() => _CanvasState(transform.clone(), clip, opacity);
+  /// The [Inspect] regions and named layers it paints in, outermost first.
+  List<Shape> regions;
+
+  _CanvasState copy() =>
+      _CanvasState(transform.clone(), clip, opacity, regions);
 }
 
 /// The bounds of the arc of [oval] from [start] through [sweep] radians,

@@ -44,7 +44,7 @@ For Studio requests go straight to [studio.md](studio.md). It covers `SoundKind`
 1. For a new story use `talk` first. With Flutter and the CLI installed, run `presentor create Talks --talk relay` and open `Talks`. In an existing talks folder use `presentor talks`, then `presentor add relay` only if needed.
 2. Edit `talks/relay/lib/relay.dart`. Keep its top level `relayDeck`, style import, colours and background. Replace the starter slides. Use the actual package and deck names from the talk's pubspec.
 3. Find `presentor` in `.dart_tool/package_config.json`. Resolve `rootUri` relative to that file and treat it as a directory. Open `doc/guide.md` there, or `doc/quiz.md` for a quiz. See [recipes.md](recipes.md) for a first script, pictures and charts.
-4. Run `flutter analyze` and the talk's `flutter test` in its package. From the root run `presentor deck check relay --theme both`. Read notes against the plan and inspect every changed picture. Apply the `style` checklist.
+4. Run `flutter analyze` and the talk's `flutter test` in its package. From the root run `presentor deck check relay --theme both`. Read notes against the plan and inspect every changed picture. Fix an overlap. Mark it as meant only when the story needs it (`doc/checks.md`). Apply the `style` checklist.
 5. For motion run `presentor deck lint relay --during` and `presentor deck shoot relay --every 250ms`. Inspect halfway and at rest. Explain each remaining finding. Check Back, R to resume and Shift + R to restart. Report anything you could not verify.
 
 For bounds and clipping see `doc/checks.md`. Keep secrets covered. On a secret deck `deck probe` masks signal text unless you add `--reveal`. Numbers remain visible. For a private film get explicit approval and follow **Private film** in the installed `doc/takes.md`.
@@ -465,7 +465,8 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `position.afterSlidesChanged(before, after)` on object lists | Pass two `List<Slide>` values. |
 | `AlwaysFocused(child: child)` | `AlwaysFocused(presentor: show, child: child)` |
 | `DockButton.active`, `onPressed` | Both are nullable. Use `active == true`, omit it for actions and call `onPressed?.call()`. |
-| `implements InspectingCanvas` | Add `void wordsNext(InlineSpan words)`. Keep the span for the next text draw if you check fonts. |
+| `implements InspectingCanvas` | Add `void wordsNext(InlineSpan words)`. Keep the span for the next text draw if you check fonts. Add `MeantOverlap? meant` to the named parameters of `nameNext`. |
+| A `switch` over `LintLevel` | Add `LintLevel.meant`, an overlap the slide says is on purpose. |
 | `implements Shape` in a test double | Add `List<String> get lettersWithoutFont => const [];` for a shape with no missing letters. |
 | `await loadAppFonts();` in the tests of a talk that bundles its own fonts | `await loadAppFonts(package: "relay");` with the talk's package name. |
 | `testGoldens(skip: {MySlide: "why"})` | `testGoldens(skip: {"MySlide": "why"})` using the slide id. |

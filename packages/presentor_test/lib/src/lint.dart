@@ -15,6 +15,9 @@ enum LintLevel {
 
   /// Probably unintended, worth a look.
   warning,
+
+  /// On purpose, as the slide says with its reason ([MeantOverlap]).
+  meant,
 }
 
 /// One layout problem a [Frame] shows, such as text that a box covers.
@@ -26,6 +29,7 @@ class LintFinding {
     required this.message,
     required this.shapes,
     this.moment,
+    this.mark,
   });
 
   /// The short name of the rule that found it, such as `overlap`.
@@ -43,12 +47,17 @@ class LintFinding {
   /// Where it was first seen, when it was found on a [Take].
   final Moment? moment;
 
+  /// The part of the slide whose [Shape.meant] this finding is about: the
+  /// one that means it, or that means something the slide never shows.
+  final Shape? mark;
+
   LintFinding _at(Moment moment) => LintFinding(
     rule: rule,
     level: level,
     message: message,
     shapes: shapes,
     moment: moment,
+    mark: mark,
   );
 
   /// The finding as JSON, for the `deck` command's report.
@@ -80,7 +89,8 @@ extension FrameLint on Frame {
   ///   cannot be seen there. Text written across three or more fills of one
   ///   painter or widget that run from one edge of the canvas to the other,
   ///   such as the stripes of a curtain, stands on a pattern, and only the
-  ///   ones it cannot be read on count.
+  ///   ones it cannot be read on count. One that the slide says is meant
+  ///   ([MeantOverlap]) is listed as [LintLevel.meant], with its reason.
   /// - `cut`: text that the canvas edge or a clip cuts off.
   /// - `small`: text drawn smaller than a sixtieth of the canvas height, too
   ///   small to read from the back of a room, one finding per family of
@@ -206,14 +216,26 @@ extension FrameLint on Frame {
             behind &&
             shared.width * shared.height <
                 _edgeShare * text.bounds.width * text.bounds.height;
+        final found = edge
+            ? "${text.describe} has ${other.describe} behind its edge"
+            : "${text.describe} is covered by ${other.describe} "
+                  "${behind ? "behind" : "in front of"} it";
+        final mark = text.markFor(other) ?? other.markFor(text);
         yield LintFinding(
           rule: "overlap",
-          level: edge ? LintLevel.warning : LintLevel.problem,
-          message: edge
-              ? "${text.describe} has ${other.describe} behind its edge"
-              : "${text.describe} is covered by ${other.describe} "
-                    "${behind ? "behind" : "in front of"} it",
+          level: switch (mark) {
+            _? => LintLevel.meant,
+            null when edge => LintLevel.warning,
+            null => LintLevel.problem,
+          },
+          message: switch (mark) {
+            Shape(:final label?, :final meant?) =>
+              '$found. "$label" and "${meant.other}" overlap on purpose: '
+                  "${meant.because}",
+            _ => found,
+          },
           shapes: [text, other],
+          mark: mark,
         );
       }
     }
@@ -552,6 +574,10 @@ extension TakeLint on Take {
   /// [during], it also looks at every [step] while the stage animates, for
   /// those rules alone.
   ///
+  /// An overlap the slide says is meant ([MeantOverlap]) is listed once,
+  /// however many shapes it is of. A mark whose two parts overlap at no
+  /// stage is a warning, unless only some [stages] are looked at.
+  ///
   /// Leaves the take at the end of its last stage.
   Future<List<LintFinding>> lint({
     bool during = false,
@@ -559,6 +585,8 @@ extension TakeLint on Take {
     Iterable<int>? stages,
   }) async {
     final found = <String, List<LintFinding>>{};
+    final marks = <String, LintFinding>{};
+    final named = <String>{};
     for (final (stage, steps) in script.indexed) {
       if (stages != null && !stages.contains(stage)) continue;
       final end = steps.duration;
@@ -577,6 +605,20 @@ extension TakeLint on Take {
         var findings = [...shown.lint(), ..._undescribed()];
         if (rest.contains(time)) {
           findings = await inRealTime(() => shown._drawn(findings));
+          for (final shape in shown.shapes) {
+            if (shape.label case final label?) named.add(label);
+            if (shape.meant == null || shape.opacity < _faded) continue;
+            final stale = shape._neverOverlaps._at(Moment(stage, time));
+            marks.putIfAbsent(stale._key, () => stale);
+          }
+          // On purpose is on purpose, also for a part that keeps moving.
+          for (final finding in findings) {
+            if (finding.level != LintLevel.meant) continue;
+            found.putIfAbsent(
+              finding._key,
+              () => [finding._at(Moment(stage, time))],
+            );
+          }
           await seek(stage: stage, time: (time + step).onFrame);
           final later = frame().shapes;
           findings = [
@@ -604,7 +646,16 @@ extension TakeLint on Take {
         found.addAll(now);
       }
     }
-    return [for (final findings in found.values) ...findings];
+    return [
+      for (final findings in found.values) ...findings,
+      if (stages == null)
+        for (final MapEntry(:key, value: stale) in marks.entries)
+          if (!found.containsKey(key))
+            if (named.contains(stale.mark!.meant!.other))
+              stale
+            else
+              stale._withoutOther,
+    ];
   }
 }
 
@@ -709,18 +760,61 @@ extension on LintFinding {
   /// What makes two findings the same problem when a take is checked at
   /// many moments: the rule and the families of the shapes, so packets that
   /// move on, or a row that gains a member, are not reported again.
+  ///
+  /// All shapes of a meant overlap are one: the part that carries the mark
+  /// and the one it names.
   String get _key => [
     rule,
-    if (shapes.isEmpty) message,
-    ...{
-      for (final shape in shapes)
-        "${shape.kind.name}:${FrameLint._family(shape.label ?? "")}:"
-            "${shape.source}",
-    },
+    if (mark case Shape(:final label, :final meant?)) ...[
+      "meant",
+      label,
+      meant.other,
+      meant.because,
+    ] else ...[
+      if (shapes.isEmpty) message,
+      ...{
+        for (final shape in shapes)
+          "${shape.kind.name}:${FrameLint._family(shape.label ?? "")}:"
+              "${shape.source}",
+      },
+    ],
   ].join("|");
+
+  /// This warning about a mark, for when nothing has the name it gives.
+  LintFinding get _withoutOther => LintFinding(
+    rule: rule,
+    level: level,
+    message: '$message: nothing is called "${mark!.meant!.other}"',
+    shapes: shapes,
+    moment: moment,
+    mark: mark,
+  );
 }
 
 extension on Shape {
+  /// This shape or the region around it that says an overlap with [other],
+  /// or with a region [other] is in, is meant.
+  Shape? markFor(Shape other) {
+    final names = {other.label, ...other.within};
+    return [this, ...regions]
+        .where(
+          (part) => part.meant != null && names.contains(part.meant!.other),
+        )
+        .firstOrNull;
+  }
+
+  /// The warning about the mark of this shape when nothing it is for is
+  /// found.
+  LintFinding get _neverOverlaps => LintFinding(
+    rule: "overlap",
+    level: LintLevel.warning,
+    message:
+        '"$label" is marked to overlap "${meant!.other}" on purpose, and '
+        "never does. Remove the mark, or name what it overlaps",
+    shapes: [this],
+    mark: this,
+  );
+
   /// Whether this shape is still where it was among [later], the shapes of
   /// a frame a moment on.
   bool standsIn(List<Shape> later) => later.any(

@@ -70,7 +70,7 @@ class FrameWalk {
         bool solid = false,
         Color? color,
         double? fontSize,
-        double? letterHeight,
+        MeantOverlap? meant,
         EdgeInsets? overflow,
         List<String> lettersWithoutFont = const [],
         RenderBox? drawnBy,
@@ -90,7 +90,8 @@ class FrameWalk {
           page: page,
           overflow: overflow,
           lettersWithoutFont: lettersWithoutFont,
-          letterHeight: letterHeight,
+          letterHeight: fontSize,
+          meant: meant,
           drawAlone: drawnBy?.alone(root),
         );
         if (cut.width <= 0 || cut.height <= 0) return shape;
@@ -136,10 +137,6 @@ class FrameWalk {
             final size? => size * onto.canvasScale,
             null => null,
           },
-          letterHeight: switch (paragraph.fontSize) {
-            final size? => size * onto.canvasScale,
-            null => null,
-          },
           lettersWithoutFont: standIn
               ? const []
               : paragraph.text.lettersWithoutFont(),
@@ -159,8 +156,9 @@ class FrameWalk {
             addText(paragraph, words, standIn: true);
           }
           if (standInFills) add(ShapeKind.image, box, solid: true);
-        case RenderInspect(:final name):
-          inside = [...regions, add(ShapeKind.region, box, label: name)];
+        case RenderInspect(:final name, :final meant):
+          final region = add(ShapeKind.region, box, label: name, meant: meant);
+          inside = [...regions, region];
         case RenderParagraph():
           addText(object, object.text.toPlainText());
         case RenderDecoratedBox(:final BoxDecoration decoration):

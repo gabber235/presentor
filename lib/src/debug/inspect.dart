@@ -10,28 +10,59 @@ import "package:flutter/widgets.dart";
 /// inside the queue rail".
 class Inspect extends SingleChildRenderObjectWidget {
   /// Names [child] [name] for layout reports.
-  const Inspect({required this.name, super.child, super.key});
+  const Inspect({required this.name, this.meant, super.child, super.key});
 
   /// What the part is called in layout reports.
   final String name;
 
+  /// An overlap of this part that is meant, so a check does not count it as
+  /// a problem.
+  final MeantOverlap? meant;
+
   @override
-  RenderInspect createRenderObject(BuildContext context) => RenderInspect(name);
+  RenderInspect createRenderObject(BuildContext context) =>
+      RenderInspect(name, meant: meant);
 
   @override
   void updateRenderObject(BuildContext context, RenderInspect renderObject) {
-    renderObject.name = name;
+    renderObject
+      ..name = name
+      ..meant = meant;
   }
+}
+
+/// Says that a named part of a slide overlaps one other named part on
+/// purpose, such as a word that a planet hides until the next step.
+///
+/// It stands on either of the two: on a widget as [Inspect.meant], or on what
+/// a painter draws next as the `meant` of [InspectCanvas.inspectAs]. A layout
+/// check still lists the overlap, with the reason, and reports any other
+/// overlap of the two parts as before. It warns about a mark whose two parts
+/// never overlap, so it cannot outlive what it was for.
+@immutable
+class MeantOverlap {
+  /// Means the overlap with the part called [other], [because] of a reason.
+  const MeantOverlap(this.other, {required this.because})
+    : assert(because != "", "Say why the overlap is meant");
+
+  /// The name of the part it may overlap.
+  final String other;
+
+  /// Why the overlap is meant, for who reads the report.
+  final String because;
 }
 
 /// The render object of [Inspect]: lays out and paints exactly like its
 /// child, and carries the [name] for layout checks.
 class RenderInspect extends RenderProxyBox {
   /// Creates the render object for the part called [name].
-  RenderInspect(this.name);
+  RenderInspect(this.name, {this.meant});
 
   /// What the part is called in layout reports.
   String name;
+
+  /// An overlap of this part that is meant.
+  MeantOverlap? meant;
 }
 
 /// A canvas that records what is drawn on it for the tools that check a
@@ -41,8 +72,9 @@ class RenderInspect extends RenderProxyBox {
 /// [InspectCanvas.inspectAs], which does nothing on an ordinary canvas.
 abstract interface class InspectingCanvas implements Canvas {
   /// Names the next thing drawn on this canvas, and says it is data of the
-  /// chart that fills [chart] when given.
-  void nameNext(String name, {Rect? chart});
+  /// chart that fills [chart] when given, and which overlap of it is [meant].
+  /// A layer ([Canvas.saveLayer]) is one thing, with all that is drawn in it.
+  void nameNext(String name, {Rect? chart, MeantOverlap? meant});
 
   /// Says which [words] the next text drawn on this canvas holds, in their
   /// style, so they can be judged like the words of a text widget.
@@ -82,15 +114,18 @@ abstract interface class RenderCover implements RenderBox {
 extension InspectCanvas on Canvas {
   /// Names the next thing drawn, such as one packet of a queue, so layout
   /// reports and checks can refer to it. Costs nothing when the slide is
-  /// presented; only the layout tools look at it.
+  /// presented; only the layout tools look at it. A layer
+  /// ([Canvas.saveLayer]) is one thing, with all that is drawn in it.
+  ///
+  /// An overlap of it that is on purpose is given as [meant].
   ///
   /// What is data of a chart, a series as [Plot.drawSeries] draws it or a
   /// dot on one, gives the box the chart fills as [chart]: the data of one
   /// chart may cross or touch, as data does, where other lines should keep
   /// apart.
-  void inspectAs(String name, {Rect? chart}) {
+  void inspectAs(String name, {Rect? chart, MeantOverlap? meant}) {
     if (this case final InspectingCanvas canvas) {
-      canvas.nameNext(name, chart: chart);
+      canvas.nameNext(name, chart: chart, meant: meant);
     }
   }
 }

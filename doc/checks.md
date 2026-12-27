@@ -6,15 +6,51 @@ From the talks folder run `presentor deck check relay --theme both`. `deck check
 | --- | --- |
 | What moves on each click? | `presentor deck script relay` |
 | Which signals moved? | `presentor deck probe relay --slide 1` |
-| Does anything get covered in motion? | `presentor deck lint relay --during --theme both` |
+| Does a box overflow in motion? | `presentor deck lint relay --during --theme both` |
 | What does the middle look like? | `presentor deck shoot relay --stage 2 --every 200ms` |
 | What does the audience take home? | `presentor deck handout relay` |
 
-Read the frames yourself. Check the first, middle and last positions. A deliberate overlap during a transition can still trigger lint. A run that breaks off keeps the last good output. Check the command's log beside its folder before trusting an old picture.
+Read the frames yourself. Check the first, middle and last positions. Things may cross while they move. Lint judges overlaps at rest. A run that breaks off keeps the last good output. Check the command's log beside its folder before trusting an old picture.
 
 On a deck with `secrets: true`, `deck probe` masks the text in signals in both the report and JSON. Numbers are still visible. Use `--reveal` only for a private check. A custom render object that covers its contents can implement `RenderCover` so lint and `take.frame()` see only the cover.
 
 When comparing `deck shoot --knob` values, each row shows the same moment across values. A shorter run can have a **no picture** cell. Without `--every` or `--at`, each value reaches its own rest for that stage.
+
+## An overlap you mean
+
+Name both parts with `Inspect`. On one of them name the other and say why. The planet here hides the word until the next click.
+
+```dart
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+
+Widget sky(BuildContext context) => Stack(
+  children: [
+    Inspect(
+      name: "word",
+      meant: const MeantOverlap(
+        "planet",
+        because: "the next click moves the word clear",
+      ),
+      child: Text("Night", style: context.slide.body),
+    ),
+    const Positioned(
+      left: 40,
+      child: Inspect(
+        name: "planet",
+        child: SizedBox.square(
+          dimension: 200,
+          child: ColoredBox(color: Color(0xFF1371BC)),
+        ),
+      ),
+    ),
+  ],
+);
+```
+
+The report lists it as `meant` with your reason and the exit code stays 0. Anything else over the word is still a problem. A mark whose parts never overlap gives a warning. Remove it.
+
+In a painter use `canvas.inspectAs("word", meant: ...)` before drawing the word. To name several shapes at once, call `canvas.inspectAs("planet")` before the `saveLayer` that holds them.
 
 ## Missing letters
 

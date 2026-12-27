@@ -78,6 +78,7 @@ class Shape {
     this.lettersWithoutFont = const [],
     this.letterHeight,
     this.drawAlone,
+    this.meant,
   }) : drawn = drawn ?? bounds;
 
   /// What kind of thing it is.
@@ -137,7 +138,7 @@ class Shape {
   final double? fontSize;
 
   /// How tall its letters are on the canvas: the [fontSize] of text laid out
-  /// by a widget, and close to it for text a painter draws, whose size is
+  /// by a widget, and close to its size for text a painter draws, which is
   /// not known. `null` for what is no text.
   final double? letterHeight;
 
@@ -147,6 +148,9 @@ class Shape {
   /// `null` when it is a plain fill of its [bounds], or when it cannot be
   /// drawn on its own.
   final DrawAlone? drawAlone;
+
+  /// The overlap its slide says is meant, given with its name.
+  final MeantOverlap? meant;
 
   /// How opaque it is drawn, from 0 to 1, after the opacity of everything
   /// around it.

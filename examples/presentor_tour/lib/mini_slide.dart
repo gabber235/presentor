@@ -150,10 +150,12 @@ class _MiniPainter extends CustomPainter {
     // agent moves it clear.
     if (moment.label > 0) _labelWord(canvas, center, radius);
 
-    canvas.saveLayer(
-      area,
-      Paint()..color = Color.fromRGBO(0, 0, 0, 1 - 0.45 * focus),
-    );
+    canvas
+      ..inspectAs("planet")
+      ..saveLayer(
+        area,
+        Paint()..color = Color.fromRGBO(0, 0, 0, 1 - 0.45 * focus),
+      );
     planet.draw(canvas, look, time: moment.time, visible: area);
 
     // The night side: the planet without the part the sun lights.
@@ -254,6 +256,13 @@ class _MiniPainter extends CustomPainter {
     canvas.saveLayer(
       null,
       Paint()..color = Color.fromRGBO(0, 0, 0, moment.label),
+    );
+    canvas.inspectAs(
+      "Night",
+      meant: const MeantOverlap(
+        "planet",
+        because: "the agent finds the hidden word and moves it clear",
+      ),
     );
     text.paint(canvas, at);
     canvas.restore();
