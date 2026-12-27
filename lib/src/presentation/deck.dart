@@ -20,7 +20,7 @@ class Deck {
     this.darkTheme,
     this.colors = SlideColors.sky,
     this.background,
-    this.designSize,
+    this.designSize = const Size(1920, 1080),
     this.group,
     this.builder,
     this.plannedDuration,
@@ -60,7 +60,10 @@ class Deck {
   /// or [darkTheme] is given.
   final SlideBackground? background;
 
-  /// See [Presentation.designSize].
+  /// The logical size every slide is designed for, 1920 by 1080 unless the
+  /// deck says otherwise, so it looks the same on a projector, a laptop and
+  /// a phone. With `null` the slides fill the window directly and each has to
+  /// fit every size by itself. See [Presentation.designSize].
   final Size? designSize;
 
   /// The time planned for the whole deck. See
