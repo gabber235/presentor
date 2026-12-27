@@ -32,7 +32,7 @@ flutter:
 
 On the affected text use `context.slide.body.copyWith(fontFamilyFallback: const ["packages/relay/LakeJP"])`. Replace `relay` with the talk package and `LakeJP` with the registered family.
 
-In the talk's `test/flutter_test_config.dart` use `await loadAppFonts(package: "relay");` so tests see the same font names as the launcher. Run the tests and check the pictures again.
+Run the tests and check the pictures again.
 
 ## Change the theme
 

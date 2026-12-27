@@ -218,7 +218,7 @@ flutter:
 
 On the affected text use `context.slide.body.copyWith(fontFamilyFallback: const ["packages/relay/LakeJP"])`. Replace `relay` with the talk package and `LakeJP` with the registered family.
 
-In the talk's `test/flutter_test_config.dart` use `await loadAppFonts(package: "relay");` so tests see the same font names as the launcher. Run the tests and check the pictures again.
+Run the tests and check the pictures again.
 
 ## Change the theme
 
@@ -467,6 +467,7 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `DockButton.active`, `onPressed` | Both are nullable. Use `active == true`, omit it for actions and call `onPressed?.call()`. |
 | `implements InspectingCanvas` | Add `void wordsNext(InlineSpan words)`. Keep the span for the next text draw if you check fonts. |
 | `implements Shape` in a test double | Add `List<String> get lettersWithoutFont => const [];` for a shape with no missing letters. |
+| `await loadAppFonts();` in the tests of a talk that bundles its own fonts | `await loadAppFonts(package: "relay");` with the talk's package name. |
 | `testGoldens(skip: {MySlide: "why"})` | `testGoldens(skip: {"MySlide": "why"})` using the slide id. |
 | Zero based golden names | `deck.pictureName(index)` starts at `01_`. Rename in descending order, adding one, and match the new id spelling. Compare every changed image. |
 | `runDeckTool(decks)` | `runDeckTool(decks, request: path)` where `path` points to a JSON deck request. |

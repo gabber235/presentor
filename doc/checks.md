@@ -44,7 +44,7 @@ Widget greeting(BuildContext context) => Text(
 );
 ```
 
-In the talk's `test/flutter_test_config.dart` use `await loadAppFonts(package: "relay");` with your package name so tests see the same font names as the launcher. Run `flutter test` in the talk.
+Run `flutter test` in the talk.
 
 Run `presentor deck check relay --theme both` again and look at the pictures. Lint skips emoji, signs, icons, hidden answers and text that relies on system fonts. For custom painting use [`paintWords`](charts.md#paint-your-own-labels).
 
