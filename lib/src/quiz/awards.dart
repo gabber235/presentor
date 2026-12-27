@@ -155,6 +155,7 @@ class ScoreRecord {
   };
 
   void _check() {
+    if (nextAward < 1) throw const FormatException("The next id is below 1");
     final ids = awards.map((award) => award.id.serial).toSet();
     final answers = awards.map((award) => award.answer).toSet();
     if (ids.length != awards.length || answers.length != awards.length) {

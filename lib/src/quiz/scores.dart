@@ -458,6 +458,7 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
 
   late Scores _value;
   Scores? _last;
+  Exception? _saveProblem;
   final _attached = <Signals>{};
 
   @override
@@ -470,6 +471,10 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
     if (last == null || last.awards.isEmpty) return null;
     return _value.record.nextAward == 1 ? last : null;
   }
+
+  /// Why [memory] does not have the scores as they are now, or null when it
+  /// does. The next change tries again.
+  Exception? get saveProblem => _saveProblem;
 
   /// Lets scripts such as [awardAnswer] change these scores through [signals],
   /// until the function that comes back is called.
@@ -544,12 +549,22 @@ class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
 
   void _rememberResolved(Set<Answer> before) {
     if (before.length == _value.record.unresolved.length) return;
-    memory.write(_value.record);
+    _remember();
+  }
+
+  void _remember() {
+    try {
+      memory.write(_value.record);
+      _saveProblem = null;
+    } on Exception catch (error) {
+      debugPrint("Presentor: the scores cannot be saved: $error");
+      _saveProblem = error;
+    }
   }
 
   void _change(Scores scores) {
     _value = scores;
-    memory.write(scores.record);
+    _remember();
     _publish();
   }
 

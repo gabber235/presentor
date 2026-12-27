@@ -290,6 +290,15 @@ class _QuizSessionState extends State<_QuizSession> {
                   title: "Standings",
                   builder: (_) => const QuizStandings(),
                 ),
+              if (keeper.saveProblem != null)
+                PresenterPanel(
+                  title: "Scores are not saved",
+                  builder: (_) => Text(
+                    "The show goes on, but a restart would lose them. "
+                    "Presentor tries again at the next point.",
+                    style: 15.0.chrome(weight: 400),
+                  ),
+                ),
             ],
             layout: interface.layout,
             parameters: interface.parameters,

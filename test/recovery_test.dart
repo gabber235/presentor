@@ -5,6 +5,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/recovery.dart";
+import "package:presentor/src/platform/saved_files.dart";
 
 final _score = Signal.constant(0, debugLabel: "score");
 final _names = Signal.constant(const <String>[], debugLabel: "names");
@@ -67,7 +68,7 @@ void main() {
 
   setUp(() {
     folder = Directory.systemTemp.createTempSync("presentor_recovery");
-    file = File("${folder.path}/quiz.json");
+    file = File("${folder.path}/${savedNameOf("quiz")}.json");
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
