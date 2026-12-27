@@ -590,7 +590,7 @@ class Interaction extends HookWidget {
                   : "$title: presenter view",
               onCloseRequested: () => showPresenter.value = false,
               onWindowChanged: fullscreen.presenterChanged,
-              isOpenElsewhere: isLinked.value,
+              openElsewhere: isLinked,
               // The window has a focus tree of its own, so it needs its own
               // shortcuts; their intents reach the actions above through the
               // widget tree.

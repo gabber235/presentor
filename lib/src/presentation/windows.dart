@@ -212,13 +212,15 @@ class SideWindow extends StatefulWidget {
     required this.onCloseRequested,
     this.onWindowChanged,
     this.size = const Size(1280, 800),
-    this.isOpenElsewhere = false,
+    this.openElsewhere,
     super.key,
   });
 
-  /// Whether the window is open already in a tab this page did not open
-  /// itself, such as after a reload. Only a browser has those.
-  final bool isOpenElsewhere;
+  /// Whether the window is open in a tab of the browser, also in one this page
+  /// did not open itself, such as after a reload, or `null` outside a
+  /// browser. It is read when it matters instead of on the next build, since a
+  /// browser draws no frame of a page that the window covers.
+  final ValueListenable<bool>? openElsewhere;
 
   /// What shows in the main window.
   final Widget child;

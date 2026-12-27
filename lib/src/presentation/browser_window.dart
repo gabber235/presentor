@@ -75,7 +75,7 @@ class BrowserSideWindow extends State<SideWindow> {
   void didUpdateWidget(SideWindow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.window == null && widget.window != null) _opened();
-    if (widget.window == null || widget.isOpenElsewhere) _waiting?.cancel();
+    if (widget.window == null) _waiting?.cancel();
   }
 
   @override
@@ -85,12 +85,16 @@ class BrowserSideWindow extends State<SideWindow> {
   }
 
   void _opened() {
-    if (tab.isPresenter || widget.isOpenElsewhere) return;
+    if (tab.isPresenter || _isOpen) return;
     final Size(:width, :height) = widget.size;
     tab.openPresenter(width: width.round(), height: height.round());
     _waiting?.cancel();
-    _waiting = Timer(patience, () => widget.onCloseRequested());
+    _waiting = Timer(patience, () {
+      if (!_isOpen) widget.onCloseRequested();
+    });
   }
+
+  bool get _isOpen => widget.openElsewhere?.value ?? false;
 
   @override
   Widget build(BuildContext context) {

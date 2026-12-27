@@ -1,3 +1,5 @@
+import "dart:convert";
+
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -77,8 +79,11 @@ class _Channel implements TabChannel {
   @override
   void Function(String message)? onMessage;
 
+  /// What this page told the other tabs.
+  final sent = <String>[];
+
   @override
-  void send(String message) {}
+  void send(String message) => sent.add(message);
 
   @override
   void close() {}
@@ -325,6 +330,34 @@ void main() {
       reason: "After a browser kept it shut, the next press asks again",
     );
     await tester.pump(BrowserSideWindow.patience);
+  });
+
+  testWidgets("the presenter view stays while it covers the slides", (
+    tester,
+  ) async {
+    inBrowser();
+    await tester.present();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.pump();
+    final channel = tab.channels.last;
+    channel.onMessage!(
+      jsonEncode({
+        "kind": "hello",
+        "from": "presenter",
+        "presenter": true,
+        "count": 0,
+        "state": <String, Object?>{},
+      }),
+    );
+    channel.sent.clear();
+    await tester.pump(BrowserSideWindow.patience);
+    expect(
+      channel.sent,
+      isEmpty,
+      reason:
+          "A browser draws no frame of a covered window, and the slides "
+          "should not close the presenter view for want of one",
+    );
   });
 
   testWidgets("the presenter tab shows the presenter view and closes with it", (
