@@ -31,9 +31,8 @@ until the voice ends. Music starts once, the first time its key starts,
 and plays on across stages until it ends or the next music takes over.
 The open launcher (presentor run) reads the file and plays a change
 within a frame; presentor deck reads it too, and films the clips into the
-sound of deck film. presentor build carries the settings into every app it
-makes, and the sound into the macOS, Linux and Windows apps; a web page keeps
-the timings and plays no Studio audio.
+sound of deck film. presentor build carries the settings and the sound into
+every app it makes, and into a web page, which plays it from the first press.
 
 For people and agents
   show <talk> [--json]          every stage, beat and mark with its start,
