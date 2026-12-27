@@ -97,6 +97,9 @@ class ChartSlide extends Slide {
     final tokens = context.slide;
     final base = DefaultTextStyle.of(context).style;
     final paper = Theme.of(context).colorScheme.surface;
+    final page = MediaQuery.sizeOf(context);
+    final small = base.merge(tokens.small);
+    final heading = base.merge(tokens.heading);
     return SlideFrame.titled(
       child: ConsumerBuilder(
         builder: (context, ref) => CustomPaint(
@@ -108,8 +111,9 @@ class ChartSlide extends Slide {
             unit: unit,
             highlight: highlight,
             grown: [for (final signal in _grown) ref.watch(signal)],
-            name: base.merge(tokens.small),
-            value: base.merge(tokens.heading),
+            name: small.readableOn(page),
+            tick: small.readableOn(page, share: ReadableTextStyle.label),
+            value: heading.readableOn(page, share: ReadableTextStyle.leading),
             ink: tokens.ink,
             muted: tokens.muted,
             colors: [
@@ -164,6 +168,7 @@ class _ChartPainter extends CustomPainter {
     required this.highlight,
     required this.grown,
     required this.name,
+    required this.tick,
     required this.value,
     required this.ink,
     required this.muted,
@@ -179,13 +184,16 @@ class _ChartPainter extends CustomPainter {
   /// How far each bar or line has grown, from 0 to 1.
   final List<double> grown;
   final TextStyle name;
+
+  /// The style of the values along the scale of a line chart.
+  final TextStyle tick;
   final TextStyle value;
   final Color ink;
   final Color muted;
   final List<Color> colors;
 
   static const _gap = 16.0;
-  static const _stroke = 8.0;
+  static const _stroke = 10.0;
 
   Iterable<double> get _values =>
       series.values.expand((values) => values.map((value) => value.toDouble()));
@@ -225,7 +233,7 @@ class _ChartPainter extends CustomPainter {
     if (lines) return _paintLines(canvas, size);
     final slot = size.width / labels.length;
     final upright =
-        _widestValue <= slot * 0.92 &&
+        _widest(value) <= slot * 0.92 &&
         labels.every((label) {
           final painter = _text(label, name, width: slot * 0.92);
           final fits =
@@ -241,13 +249,12 @@ class _ChartPainter extends CustomPainter {
   Color _barColor(int index) {
     final highlight = this.highlight;
     if (highlight == null || labels[index] == highlight) return colors.first;
-    return ink.withValues(alpha: 0.2);
+    return colors.first.withValues(alpha: 0.32);
   }
 
-  TextStyle _valueStyle(int index, double shown) => value.copyWith(
-    color: (highlight == null || labels[index] == highlight ? ink : muted)
-        .withValues(alpha: shown),
-  );
+  Color _valueColor(int index, double shown) =>
+      (highlight == null || labels[index] == highlight ? ink : muted)
+          .withValues(alpha: shown);
 
   void _paintColumns(Canvas canvas, Size size) {
     final values = series.values.first;
@@ -263,7 +270,7 @@ class _ChartPainter extends CustomPainter {
     final plot = size.height - namesHeight - _gap;
     final usable = plot - above - below;
     final zero = above + usable * _high / (_high - _low);
-    final bar = math.min(slot * 0.62, 260.0);
+    final bar = math.min(slot * 0.78, 420.0);
     for (final (index, amount) in values.indexed) {
       final shown = grown[index].clamp(0.0, 1.0);
       final length = usable * amount.abs() / (_high - _low) * shown;
@@ -271,7 +278,7 @@ class _ChartPainter extends CustomPainter {
       final rect = amount >= 0
           ? Rect.fromLTWH(left, zero - length, bar, length)
           : Rect.fromLTWH(left, zero, bar, length);
-      const corner = Radius.circular(10);
+      const corner = Radius.circular(16);
       canvas.drawRRect(
         RRect.fromRectAndCorners(
           rect,
@@ -282,7 +289,10 @@ class _ChartPainter extends CustomPainter {
         ),
         Paint()..color = _barColor(index),
       );
-      final written = _text(_written(amount), _valueStyle(index, shown));
+      final written = _text(
+        _written(amount),
+        value.copyWith(color: _valueColor(index, shown)),
+      );
       written
         ..paint(
           canvas,
@@ -315,10 +325,10 @@ class _ChartPainter extends CustomPainter {
   /// below which the names stand above them.
   static const _least = 0.3;
 
-  /// The width of the widest written value of the bars.
-  double get _widestValue => series.values.first
+  /// The width of the widest written value of the bars in [style].
+  double _widest(TextStyle style) => series.values.first
       .map((amount) {
-        final painter = _text(_written(amount), value);
+        final painter = _text(_written(amount), style);
         final width = painter.width;
         painter.dispose();
         return width;
@@ -328,7 +338,6 @@ class _ChartPainter extends CustomPainter {
   void _paintRows(Canvas canvas, Size size) {
     final values = series.values.first;
     final row = size.height / labels.length;
-    final widest = _widestValue;
     final beside = [
       for (final label in labels) _text(label, name, width: size.width * 0.36),
     ];
@@ -338,12 +347,20 @@ class _ChartPainter extends CustomPainter {
     }
     final stacked =
         size.width < _narrow ||
-        size.width - besideWidth - (widest + _gap) * (_low < 0 ? 2 : 1) <
+        size.width -
+                besideWidth -
+                (_widest(value) + _gap) * (_low < 0 ? 2 : 1) <
             size.width * _least;
     final room = stacked
-        ? Size(size.width, row * 0.36)
+        ? Size(size.width, row * 0.4)
         : Size(size.width * 0.36, row * 0.9);
     final fitted = name.fitting(labels, room, largest: 1);
+    final figure = value.fitting(
+      values.map(_written),
+      Size(size.width, row * (stacked ? 0.5 : 0.9)),
+      largest: 1,
+    );
+    final widest = _widest(figure);
     final names = [
       for (final label in labels) _text(label, fitted, width: room.width),
     ];
@@ -356,7 +373,7 @@ class _ChartPainter extends CustomPainter {
     final left = namesWidth + (_low < 0 ? widest + _gap : 0);
     final usable = size.width - left - widest - _gap;
     final zero = left + usable * -_low / (_high - _low);
-    final bar = (row * 0.62 - namesHeight).clamp(_stroke * 2, 120.0);
+    final bar = (row * 0.7 - namesHeight).clamp(_stroke * 2, 200.0);
     for (final (index, amount) in values.indexed) {
       final shown = grown[index].clamp(0.0, 1.0);
       final length = usable * amount.abs() / (_high - _low) * shown;
@@ -364,7 +381,7 @@ class _ChartPainter extends CustomPainter {
       final rect = amount >= 0
           ? Rect.fromLTWH(zero, middle - bar / 2, length, bar)
           : Rect.fromLTWH(zero - length, middle - bar / 2, length, bar);
-      const corner = Radius.circular(10);
+      const corner = Radius.circular(16);
       canvas.drawRRect(
         RRect.fromRectAndCorners(
           rect,
@@ -375,7 +392,10 @@ class _ChartPainter extends CustomPainter {
         ),
         Paint()..color = _barColor(index),
       );
-      final written = _text(_written(amount), _valueStyle(index, shown));
+      final written = _text(
+        _written(amount),
+        figure.copyWith(color: _valueColor(index, shown)),
+      );
       written
         ..paint(
           canvas,
@@ -393,7 +413,17 @@ class _ChartPainter extends CustomPainter {
               : Offset(0, middle - names[index].height / 2),
         )
         ..dispose();
+      if (stacked) {
+        canvas.drawLine(
+          Offset(zero, rect.top - 4),
+          Offset(zero, rect.bottom + 4),
+          Paint()
+            ..color = ink
+            ..strokeWidth = 3,
+        );
+      }
     }
+    if (stacked) return;
     canvas.drawLine(
       Offset(zero, 0),
       Offset(zero, size.height),
@@ -422,17 +452,22 @@ class _ChartPainter extends CustomPainter {
     final step = _step;
     final low = (_low / step).floor() * step;
     final high = (_high / step).ceil() * step;
-    final scale = name.copyWith(color: muted);
+    final scale = tick.copyWith(color: muted);
     final marks = [
       for (var mark = low; mark <= high + step / 2; mark += step)
         _text(_written(mark), scale),
     ];
     final marksWidth = marks.map((painter) => painter.width).reduce(math.max);
+    final legend = value.fitting(
+      series.keys,
+      Size(size.width * 0.28, size.height / series.length),
+      largest: 1,
+    );
     final named = [
       for (final (index, title) in series.keys.indexed)
         _text(
           title,
-          value.copyWith(
+          legend.copyWith(
             color: colors[index % colors.length].withValues(
               alpha: ((grown[index] - 0.8) / 0.2).clamp(0.0, 1.0),
             ),
@@ -539,6 +574,7 @@ class _ChartPainter extends CustomPainter {
       old.unit != unit ||
       old.highlight != highlight ||
       old.name != name ||
+      old.tick != tick ||
       old.value != value ||
       old.ink != ink ||
       old.muted != muted ||

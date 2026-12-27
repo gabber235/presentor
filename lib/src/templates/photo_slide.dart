@@ -20,7 +20,13 @@ import "package:presentor/presentor.dart";
 /// ```
 class PhotoSlide extends Slide {
   /// Creates a slide filled by [image].
-  PhotoSlide({required this.id, required this.image, this.title, this.caption});
+  PhotoSlide({
+    required this.id,
+    required this.image,
+    this.title,
+    this.caption,
+    this.alt,
+  });
 
   @override
   final String id;
@@ -33,6 +39,9 @@ class PhotoSlide extends Slide {
 
   /// A line below the title, such as where or when, if any.
   final String? caption;
+
+  /// What the photo shows, in words, for who cannot see it.
+  final String? alt;
 
   @override
   String? get label => title ?? caption;
@@ -70,7 +79,11 @@ class PhotoSlide extends Slide {
               return Transform.scale(
                 scale: 1 + (zoom - 1) * (0.5 - 0.5 * math.cos(turn)),
                 alignment: Alignment(math.sin(turn) * 0.6, -0.4),
-                child: Image(image: image, fit: BoxFit.cover),
+                child: Image(
+                  image: image,
+                  fit: BoxFit.cover,
+                  semanticLabel: alt,
+                ),
               );
             },
           ),
@@ -95,7 +108,7 @@ class PhotoSlide extends Slide {
                     vertical: spacing.md,
                   ),
                   child: SlideFit(
-                    largest: 1.2,
+                    largest: 1,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -104,7 +117,9 @@ class PhotoSlide extends Slide {
                         if (caption != null)
                           Text(
                             caption,
-                            style: tokens.small.copyWith(color: tokens.muted),
+                            style: tokens.small
+                                .readableOn(page)
+                                .copyWith(color: tokens.muted),
                           ),
                       ],
                     ),

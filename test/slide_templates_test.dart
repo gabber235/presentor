@@ -778,6 +778,69 @@ void main() {
     }
   });
 
+  testWidgets("a picture says its alt text to who cannot see it", (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.present(
+      ImageSlide(id: "ImageSlide", image: _pixel, alt: "Four houses on a hill"),
+    );
+
+    expect(
+      find.bySemanticsLabel("Four houses on a hill"),
+      findsOneWidget,
+      reason: "A screen reader should hear what the picture shows",
+    );
+    semantics.dispose();
+  });
+
+  testWidgets("a few bullets stay smaller than the heading above them", (
+    tester,
+  ) async {
+    final take = await tester.take(
+      Deck(
+        title: "Templates",
+        slides: [
+          BulletPointSlide(id: "why", title: "Why", bullets: const ["Simple"]),
+        ],
+      ),
+      0,
+    );
+    await take.seek(stage: 0, time: 12.seconds);
+    final bullet = take.frame().shapes.firstWhere(
+      (shape) => shape.label == "Simple",
+    );
+    final heading = tester.element(find.text("Simple")).slide.title.fontSize!;
+
+    expect(
+      bullet.fontSize,
+      closeTo(heading * HeadingLeads.below, 1),
+      reason:
+          "One bullet has room to be huge, but should stop at four fifths "
+          "of the heading so the heading leads",
+    );
+  });
+
+  testWidgets("bullets without a picture stand beside a wall of tiles", (
+    tester,
+  ) async {
+    await tester.present(
+      BulletPointSlide(id: "why", title: "Why", bullets: const ["Simple"]),
+    );
+
+    final wall = tester.getRect(find.byType(TileWall));
+    expect(
+      wall.left,
+      greaterThan(tester.getRect(find.text("Simple")).right),
+      reason: "The wall should stand beside the points on a wide page",
+    );
+    expect(
+      wall.height,
+      greaterThan(600),
+      reason: "The wall should fill the height below the heading",
+    );
+  });
+
   test("a line chart wants one value per label for every line", () {
     expect(
       () => ChartSlide.lines(

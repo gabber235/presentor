@@ -10,12 +10,17 @@ import "package:presentor/presentor.dart";
 /// cropped to it. With any other fit the whole picture shows in the middle
 /// of the room, as large as fits, also when that is larger than the
 /// picture itself, and the rounded corners are the picture's own.
+///
+/// [alt] says what the picture shows to who cannot see it.
 class PictureCard extends StatelessWidget {
   /// Shows [image] in the room it is given.
-  const PictureCard(this.image, {this.fit = BoxFit.cover, super.key});
+  const PictureCard(this.image, {this.fit = BoxFit.cover, this.alt, super.key});
 
   /// The picture shown.
   final ImageProvider image;
+
+  /// What the picture shows, in words, for who cannot see it.
+  final String? alt;
 
   /// Whether the picture fills its room, cropped, or shows whole.
   final BoxFit fit;
@@ -27,7 +32,7 @@ class PictureCard extends StatelessWidget {
       return ClipRRect(
         borderRadius: corners,
         child: SizedBox.expand(
-          child: Image(image: image, fit: BoxFit.cover),
+          child: Image(image: image, fit: BoxFit.cover, semanticLabel: alt),
         ),
       );
     }
@@ -35,7 +40,7 @@ class PictureCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: corners,
         child: _WholePicture(
-          child: Image(image: image, fit: BoxFit.fill),
+          child: Image(image: image, fit: BoxFit.fill, semanticLabel: alt),
         ),
       ),
     );

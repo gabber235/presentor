@@ -2,6 +2,7 @@ import "dart:math" as math;
 
 import "package:flutter/rendering.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
 
 /// Shows [child] as large as fits its room: a few words fill the room, and
 /// the more there is the smaller it is drawn, so nothing is cut off and
@@ -209,5 +210,59 @@ extension FittingTextStyle on TextStyle {
       if (fits(style) || scale <= RenderSlideFit.smallest) return style;
       scale *= RenderSlideFit.step;
     }
+  }
+}
+
+/// Measures how high texts stand in a style.
+extension TallestText on TextStyle {
+  /// How high the tallest of [texts] stands in this style when it wraps at
+  /// [width].
+  double tallest(Iterable<String> texts, double width) {
+    var tallest = 0.0;
+    for (final text in texts) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: this),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: width);
+      tallest = math.max(tallest, painter.height);
+      painter.dispose();
+    }
+    return tallest;
+  }
+}
+
+/// Keeps the small text of a slide readable from the back of a room.
+extension ReadableTextStyle on TextStyle {
+  /// The share of the page's shorter side that the smallest label is high,
+  /// such as a value along the axis of a chart.
+  static const label = 0.03;
+
+  /// The share of the page's shorter side that a caption or a name is high.
+  static const caption = 0.037;
+
+  /// The share of the page's shorter side that words are high that lead
+  /// what stands next to them, such as the value of a bar or the name of a
+  /// card.
+  static const leading = 0.044;
+
+  /// This style at no less than [share] of the shorter side of [page].
+  TextStyle readableOn(Size page, {double share = caption}) {
+    final least = page.shortestSide * share;
+    return (fontSize ?? 0) >= least ? this : copyWith(fontSize: least);
+  }
+}
+
+/// Keeps the heading of a slide in the lead over the words below it.
+extension HeadingLeads on SlideTheme {
+  /// The share of the heading's size that the words below it grow to.
+  static const below = 0.8;
+
+  /// The most [style] is enlarged under the running heading ([title]), so
+  /// the heading stays clearly the largest words of the slide.
+  double largestUnderHeading(TextStyle style) {
+    final heading = title.fontSize;
+    final size = style.fontSize;
+    if (heading == null || size == null || size <= 0) return 1;
+    return heading * below / size;
   }
 }

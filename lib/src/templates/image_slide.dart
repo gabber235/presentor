@@ -24,6 +24,7 @@ class ImageSlide extends Slide {
     required this.image,
     this.title,
     this.caption,
+    this.alt,
     this.fit = BoxFit.contain,
   });
 
@@ -39,6 +40,9 @@ class ImageSlide extends Slide {
   /// A line below the picture, if any.
   final String? caption;
 
+  /// What the picture shows, in words, for who cannot see it.
+  final String? alt;
+
   /// Whether the whole picture shows or it fills its room, cropped.
   final BoxFit fit;
 
@@ -52,13 +56,14 @@ class ImageSlide extends Slide {
   Widget build(BuildContext context) {
     final tokens = context.slide;
     final caption = this.caption;
+    final page = MediaQuery.sizeOf(context);
     final body = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Flexible(
           child: Transition(
             properties: _picture,
-            child: PictureCard(image, fit: fit),
+            child: PictureCard(image, fit: fit, alt: alt),
           ),
         ),
         if (caption != null) ...[
@@ -68,7 +73,9 @@ class ImageSlide extends Slide {
             child: Text(
               caption,
               textAlign: TextAlign.center,
-              style: tokens.small.copyWith(color: tokens.muted),
+              style: tokens.small
+                  .readableOn(page)
+                  .copyWith(color: tokens.muted),
             ),
           ),
         ],

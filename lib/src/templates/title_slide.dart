@@ -111,11 +111,11 @@ class TitleSlide extends Slide {
               if (credits.isNotEmpty) ...[
                 SizedBox(height: spacing.lg),
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: page.height * 0.16),
+                  constraints: BoxConstraints(maxHeight: page.height * 0.24),
                   child: Transition(
                     properties: _credits,
                     child: SlideFit(
-                      largest: 1.2,
+                      largest: 1,
                       alignment: Alignment.bottomLeft,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -124,7 +124,9 @@ class TitleSlide extends Slide {
                           for (final line in credits)
                             Text(
                               line,
-                              style: tokens.caption.copyWith(color: soft),
+                              style: tokens.small
+                                  .readableOn(page)
+                                  .copyWith(color: soft),
                             ),
                         ],
                       ),
