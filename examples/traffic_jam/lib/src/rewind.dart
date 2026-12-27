@@ -158,7 +158,11 @@ class _PanelState extends State<_Panel> {
             width: 1.55 * r,
             height: math.max(48, r * .46),
           ),
-          child: _Control(label, onTap),
+          child: SlideButton(
+            label: label,
+            onTap: onTap,
+            focusBorder: _buttonBorder,
+          ),
         );
     return Stack(
       children: [

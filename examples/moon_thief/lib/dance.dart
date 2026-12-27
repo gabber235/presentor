@@ -187,11 +187,11 @@ class _RulesPage extends StatelessWidget {
           for (final (index, hanging) in hangings.values.indexed)
             Positioned.fromRect(
               rect: mask(index).reachable,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: ovalRing,
                 label:
                     "Hold the ${hanging.mask.name} mask against the "
                     "photograph",
-                round: true,
                 onTap: show == null
                     ? null
                     : () => show.scripts.play(openPhoto(hanging.mask)),
@@ -445,15 +445,16 @@ class _InterviewPage extends StatelessWidget {
           if (answered < 0.5) ...[
             Positioned.fromRect(
               rect: frame,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: ovalRing,
                 label: "Ask ${guest.title}: ${statement.question}",
-                round: true,
                 onTap: ask,
               ),
             ),
             Positioned.fromRect(
               rect: words,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: giltRing,
                 label: "Ask ${guest.title}: ${statement.question}",
                 onTap: ask,
               ),
@@ -461,7 +462,11 @@ class _InterviewPage extends StatelessWidget {
             if (guest == Guest.otto)
               Positioned.fromRect(
                 rect: shoe.reachable,
-                child: Touch(label: "Ask Otto about his shoe", onTap: ask),
+                child: SlideButton(
+                  focusBorder: giltRing,
+                  label: "Ask Otto about his shoe",
+                  onTap: ask,
+                ),
               ),
           ],
           PhotoDesk(corner: size.photoCorner, open: size.photoOpen),

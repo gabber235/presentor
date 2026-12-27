@@ -48,7 +48,7 @@ extension Play on WidgetTester {
   }
 
   Finder control(String label) => find.byWidgetPredicate(
-    (widget) => widget is Touch && widget.label.startsWith(label),
+    (widget) => widget is SlideButton && widget.label.startsWith(label),
     description: label,
   );
 
@@ -68,6 +68,33 @@ extension Play on WidgetTester {
 void main() {
   setUpAll(() => loadAppFonts(package: "moon_thief"));
   setUp(Playthrough.forgetShared);
+
+  for (final slide in [1, 3, 7, 8]) {
+    testWidgets("Space presses the focused control on slide ${slide + 1}", (
+      tester,
+    ) async {
+      final show = await tester.open(const Size(1280, 720));
+      final position = PresentationPosition(slide);
+      show.jumpTo(position);
+      await tester.play(1.seconds);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.play(1.seconds);
+      expect(
+        show.position.value,
+        position,
+        reason: "The focused button owns Space on slide ${slide + 1}",
+      );
+      if (slide == 3) {
+        expect(
+          show.signals.read(opened),
+          1,
+          reason: "Space should open the photograph",
+        );
+      }
+    });
+  }
 
   testWidgets("the front door has room for a fingertip on a phone", (
     tester,
@@ -108,7 +135,7 @@ void main() {
         final regions = [
           for (final type in [
             Text,
-            Touch,
+            SlideButton,
             if (slide >= 3 && slide <= 8) SlotBox,
           ])
             for (final item

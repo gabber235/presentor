@@ -434,6 +434,16 @@ void main() {
     );
     expect(presentor.position.value.slide, 0, reason: "the talk stays put");
 
+    await tabTo(find.text("Start a video"));
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(now(presentor).videos, 1, reason: "Space starts a video");
+    expect(
+      presentor.position.value.slide,
+      0,
+      reason: "Space belongs to the button",
+    );
+
     await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
     await pass(tester, 1.seconds);
     expect(

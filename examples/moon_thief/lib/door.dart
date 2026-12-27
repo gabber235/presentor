@@ -155,7 +155,8 @@ class _HousePage extends StatelessWidget {
             ),
             Positioned.fromRect(
               rect: onPage.reachable,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: giltRing,
                 label: "Go in through the lit door",
                 onTap: show?.nextStage,
               ),
@@ -404,7 +405,8 @@ class _FlashPage extends StatelessWidget {
           ),
           Positioned.fromRect(
             rect: standBox.reachable,
-            child: Touch(
+            child: SlideButton(
+              focusBorder: giltRing,
               label: "Look at the stand. A star is cut into it.",
               onTap: show == null
                   ? null
@@ -419,7 +421,8 @@ class _FlashPage extends StatelessWidget {
           if (camera > 0)
             Positioned.fromRect(
               rect: cameraBox.expandToInclude(printBox).reachable,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: giltRing,
                 label: "Look at the camera. A print sticks out of it.",
                 onTap: show == null
                     ? null
@@ -554,40 +557,50 @@ class _PhotographPage extends StatelessWidget {
           if (covered)
             Positioned.fromRect(
               rect: box,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: giltRing,
                 label: "Move the thumb off the photograph",
                 onTap: show?.nextStage,
-                onDrag: (delta) {
-                  if (ref.read(still)) return;
-                  ref.set(
-                    thumb,
-                    (ref.read(thumb) - delta.distance / wide).clamp(0.55, 1.0),
-                  );
-                },
-                onRelease: show?.nextStage,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (event) {
+                    final delta = event.delta;
+
+                    if (ref.read(still)) return;
+                    ref.set(
+                      thumb,
+                      (ref.read(thumb) - delta.distance / wide).clamp(
+                        0.55,
+                        1.0,
+                      ),
+                    );
+                  },
+                  onPanEnd: (_) => show?.nextStage(),
+                ),
               ),
             ),
           if (!covered && !close) ...[
             Positioned.fromRect(
               rect: around(photoStar, 110),
-              child: Touch(
+              child: SlideButton(
+                focusBorder: ovalRing,
                 label: "Look closer at the star on the stand",
-                round: true,
                 onTap: show == null ? null : () => look(photoStar),
               ),
             ),
             Positioned.fromRect(
               rect: around(_ears, 190),
-              child: Touch(
+              child: SlideButton(
+                focusBorder: ovalRing,
                 label: "Look closer at what is on the thief's head",
-                round: true,
                 onTap: show == null ? null : () => look(_ears),
               ),
             ),
           ],
           if (close)
             Positioned.fill(
-              child: Touch(
+              child: SlideButton(
+                focusBorder: giltRing,
                 label: "Step back from the photograph",
                 onTap: show == null
                     ? null

@@ -347,7 +347,8 @@ class _AccusationPageState extends State<_AccusationPage> {
                 ),
               Positioned.fromRect(
                 rect: places.row(index).reachable,
-                child: Touch(
+                child: SlideButton(
+                  focusBorder: size.upright ? giltRing : ovalRing,
                   label: picked != sitter.guest
                       ? "${sitter.guest.title}. Turn the portrait over"
                       : over
@@ -355,8 +356,6 @@ class _AccusationPageState extends State<_AccusationPage> {
                             "${Statement.of(sitter.guest).answer} Turn the "
                             "portrait back"
                       : "${sitter.guest.title}. Turn the portrait over again",
-                  round: !size.upright,
-                  marked: nudged && picked == null && index == 0,
                   focusNode: index == 0 ? _first : null,
                   onTap: show == null
                       ? null
@@ -427,7 +426,8 @@ class _Answer extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Touch(
+  Widget build(BuildContext context) => SlideButton(
+    focusBorder: giltRing,
     label: label,
     onTap: onTap,
     child: Padding(
@@ -699,9 +699,9 @@ class _VerdictPage extends StatelessWidget {
           if (solved)
             Positioned.fromRect(
               rect: places.frame(1).reachable,
-              child: Touch(
+              child: SlideButton(
+                focusBorder: ovalRing,
                 label: "Hold the photograph against the hare",
-                round: true,
                 onTap: show == null
                     ? null
                     : () => show.scripts.play(openPhoto(Mask.hare)),
@@ -960,26 +960,33 @@ class _TidePage extends StatelessWidget {
             if (open <= 0)
               Positioned.fromRect(
                 rect: tassel.reachable,
-                child: Touch(
+                child: SlideButton(
+                  focusBorder: giltRing,
                   label: "Pull the cord",
                   onTap: show?.nextStage,
-                  onDrag: (delta) {
-                    if (calm) return;
-                    ref.set(
-                      _pull,
-                      (ref.read(_pull) + delta.dy / (100 * unit)).clamp(
-                        0.0,
-                        1.0,
-                      ),
-                    );
-                  },
-                  onRelease: show?.nextStage,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onPanUpdate: (event) {
+                      final delta = event.delta;
+
+                      if (calm) return;
+                      ref.set(
+                        _pull,
+                        (ref.read(_pull) + delta.dy / (100 * unit)).clamp(
+                          0.0,
+                          1.0,
+                        ),
+                      );
+                    },
+                    onPanEnd: (_) => show?.nextStage(),
+                  ),
                 ),
               ),
             if (open >= 1)
               Positioned.fromRect(
                 rect: boat,
-                child: Touch(
+                child: SlideButton(
+                  focusBorder: giltRing,
                   label: "Rock the boat",
                   onTap: show == null
                       ? null
@@ -997,9 +1004,9 @@ class _TidePage extends StatelessWidget {
             if (open >= 1)
               Positioned.fromRect(
                 rect: restart,
-                child: Touch(
+                child: SlideButton(
+                  focusBorder: ovalRing,
                   label: "Start a fresh game",
-                  round: true,
                   onTap: show == null
                       ? null
                       : () {

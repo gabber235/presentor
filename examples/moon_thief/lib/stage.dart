@@ -1,6 +1,5 @@
 import "dart:math" as math;
 
-import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
 import "package:moon_thief/case.dart";
@@ -485,116 +484,11 @@ void paintCurtain(Canvas canvas, Size size, {double drawn = 0}) {
   }
 }
 
-/// Something the visitor can touch, click or reach with the keyboard:
-/// at least 48 pixels large, named for a screen reader, with a gilt ring
-/// while it has the focus.
-class Touch extends StatefulWidget {
-  const Touch({
-    required this.label,
-    required this.onTap,
-    this.round = false,
-    this.marked = false,
-    this.focusNode,
-    this.onDrag,
-    this.onRelease,
-    this.child,
-    super.key,
-  });
+/// The keyboard outline for controls on the theatre's dark backdrop.
+const giltRing = StadiumBorder(side: BorderSide(color: Tint.cream, width: 3));
 
-  /// Whether it shows its ring without the focus, to say: start here.
-  final bool marked;
-
-  /// What a screen reader calls it.
-  final String label;
-
-  /// What a touch does, or null while it does nothing.
-  final VoidCallback? onTap;
-
-  /// Whether its focus ring is an oval.
-  final bool round;
-
-  /// The focus node to use in place of its own.
-  final FocusNode? focusNode;
-
-  /// Follows a drag over the object in logical pixels.
-  final ValueChanged<Offset>? onDrag;
-
-  /// Releases the object at the end of a drag.
-  final VoidCallback? onRelease;
-
-  /// What it shows, if anything: most lie over a drawing.
-  final Widget? child;
-
-  @override
-  State<Touch> createState() => _TouchState();
-}
-
-class _TouchState extends State<Touch> {
-  var _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final onTap = widget.onTap;
-    return Semantics(
-      button: true,
-      enabled: onTap != null,
-      label: widget.label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        enabled: onTap != null,
-        focusNode: widget.focusNode,
-        mouseCursor: onTap == null
-            ? MouseCursor.defer
-            : SystemMouseCursors.click,
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-        },
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) => onTap?.call(),
-          ),
-        },
-        onShowFocusHighlight: (focused) => setState(() => _focused = focused),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          onHorizontalDragUpdate: widget.onDrag == null
-              ? null
-              : (event) => widget.onDrag!(event.delta),
-          onHorizontalDragEnd: widget.onRelease == null
-              ? null
-              : (_) => widget.onRelease!(),
-          onVerticalDragUpdate: widget.onDrag == null
-              ? null
-              : (event) => widget.onDrag!(event.delta),
-          onVerticalDragEnd: widget.onRelease == null
-              ? null
-              : (_) => widget.onRelease!(),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: _focused || widget.marked
-                  ? ShapeDecoration(
-                      shape: widget.round
-                          ? const OvalBorder(
-                              side: BorderSide(color: Tint.cream, width: 3),
-                            )
-                          : const StadiumBorder(
-                              side: BorderSide(color: Tint.cream, width: 3),
-                            ),
-                    )
-                  : const BoxDecoration(),
-              child: widget.child ?? const SizedBox.expand(),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// The keyboard outline for faces and other round controls.
+const ovalRing = OvalBorder(side: BorderSide(color: Tint.cream, width: 3));
 
 extension Reach on Rect {
   /// This box, grown around its middle until a finger can hit it.
@@ -657,14 +551,16 @@ class PhotoDesk extends ConsumerWidget {
         Positioned.fromRect(rect: corner, child: SlotBox(printCorner)),
         Positioned.fromRect(
           rect: corner.reachable,
-          child: Touch(
+          child: SlideButton(
+            focusBorder: giltRing,
             label: "Look at the photograph. $photoLabel",
             onTap: show == null ? null : () => show.scripts.play(openPhoto()),
           ),
         ),
         if (amount > 0) ...[
           Positioned.fill(
-            child: Touch(
+            child: SlideButton(
+              focusBorder: giltRing,
               label: "Put the photograph away",
               onTap: show == null
                   ? null

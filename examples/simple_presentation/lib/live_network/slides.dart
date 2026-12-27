@@ -126,26 +126,57 @@ class _Controls extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.slide;
     final video = videoColor(tokens);
-    final button = ButtonStyle(
-      textStyle: WidgetStatePropertyAll(tokens.label.copyWith(fontSize: 28)),
-      iconSize: const WidgetStatePropertyAll(36),
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 32, vertical: 26),
-      ),
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      ),
-    );
+    final colors = Theme.of(context).colorScheme;
+    Widget button(
+      String label,
+      IconData icon,
+      Color background,
+      VoidCallback? onTap,
+    ) {
+      final foreground = onTap == null
+          ? colors.onSurface.withValues(alpha: .38)
+          : tokens.textOn(background);
+      final radius = BorderRadius.circular(18);
+      return SlideButton(
+        label: label,
+        onTap: onTap,
+        focusBorder: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: foreground, width: 4),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: onTap == null
+                ? colors.onSurface.withValues(alpha: .12)
+                : background,
+            borderRadius: radius,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 26),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 36, color: foreground),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: tokens.label.copyWith(fontSize: 28, color: foreground),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return FocusTraversalGroup(
       child: Row(
         children: [
-          FilledButton.icon(
-            style: button,
-            onPressed: () => lab?.begin(),
-            icon: Icon(
-              hasStarted ? Icons.replay_rounded : Icons.play_arrow_rounded,
-            ),
-            label: Text(hasStarted ? "Again" : "Start"),
+          button(
+            hasStarted ? "Again" : "Start",
+            hasStarted ? Icons.replay_rounded : Icons.play_arrow_rounded,
+            colors.primary,
+            lab?.begin,
           ),
           const SizedBox(width: 40),
           SizedBox(
@@ -180,18 +211,11 @@ class _Controls extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 24),
-          FilledButton.icon(
-            style: button.merge(
-              FilledButton.styleFrom(
-                backgroundColor: video,
-                foregroundColor: tokens.textOn(video),
-              ),
-            ),
-            onPressed: isRunning && state.videos < mostVideos
-                ? () => lab?.startVideo()
-                : null,
-            icon: const Icon(Icons.live_tv_rounded),
-            label: const Text("Start a video"),
+          button(
+            "Start a video",
+            Icons.live_tv_rounded,
+            video,
+            isRunning && state.videos < mostVideos ? lab?.startVideo : null,
           ),
         ],
       ),
