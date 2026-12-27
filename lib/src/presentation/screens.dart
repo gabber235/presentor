@@ -10,9 +10,10 @@ class Screen {
     required this.id,
     required this.name,
     required this.frame,
+    Rect? visibleFrame,
     required this.pixelSize,
     required this.physicalSize,
-  });
+  }) : visibleFrame = visibleFrame ?? frame;
 
   /// The operating system's number for the display, which stays the same
   /// while it is attached, also when other displays come and go.
@@ -25,6 +26,10 @@ class Screen {
   /// Where the screen is on the desktop, in the operating system's logical
   /// points.
   final Rect frame;
+
+  /// The usable area outside the menu bar and dock, or the whole frame
+  /// when the platform does not distinguish it.
+  final Rect visibleFrame;
 
   /// The size of the screen in device pixels.
   final Size pixelSize;
@@ -39,11 +44,13 @@ class Screen {
       other.id == id &&
       other.name == name &&
       other.frame == frame &&
+      other.visibleFrame == visibleFrame &&
       other.pixelSize == pixelSize &&
       other.physicalSize == physicalSize;
 
   @override
-  int get hashCode => Object.hash(id, name, frame, pixelSize, physicalSize);
+  int get hashCode =>
+      Object.hash(id, name, frame, visibleFrame, pixelSize, physicalSize);
 
   @override
   String toString() => "Screen($id, $name, $frame)";
