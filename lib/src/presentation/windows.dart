@@ -63,6 +63,7 @@ void runPresentor(
     title: title,
     delegate: _QuitWhenClosed(),
   );
+  releaseWindowContext();
   runWidget(
     WindowManager(
       initialWindows: [
@@ -106,7 +107,7 @@ bool get canOpenWindows => _mainWindow != null;
 /// A window the app opened, such as the presenter view's.
 extension type AppWindow._(WindowController _controller) {}
 
-/// Shows the window [runPresentor] opened fullscreen and, on macOS with a
+/// Shows the window [runPresentor] opened fullscreen and, with a
 /// second screen, the presenter window fullscreen on a screen of its own.
 ///
 /// Does nothing when [runPresentor] did not open the window, such as on the
@@ -201,7 +202,10 @@ class SideWindow extends StatefulWidget {
 }
 
 class _SideWindowState extends State<SideWindow> {
-  WindowController? _controller;
+  static final _hidden = <_SideController>[];
+  _SideController? _side;
+
+  WindowController? get _controller => _side?.window;
 
   @override
   void initState() {
@@ -219,22 +223,29 @@ class _SideWindowState extends State<SideWindow> {
   void _sync() {
     final wanted = widget.window != null && canOpenWindows;
     if (wanted && _controller == null) {
-      final controller = _controller = WindowController(
-        size: widget.size,
-        title: widget.title,
-        delegate: _AskBeforeClosing(() => widget.onCloseRequested()),
-      );
-      widget.onWindowChanged?.call(AppWindow._(controller));
+      final side = _side =
+          (_hidden.isEmpty
+                ? _SideController(widget)
+                : (_hidden.removeLast()..show(widget)))
+            ..onCloseRequested = () => widget.onCloseRequested();
+      widget.onWindowChanged?.call(AppWindow._(side.window));
       return;
     }
     if (!wanted && _controller != null) _close();
   }
 
   void _close() {
-    final controller = _controller;
-    _controller = null;
-    if (controller == null) return;
+    final side = _side;
+    _side = null;
+    if (side == null) return;
+    side.onCloseRequested = null;
     widget.onWindowChanged?.call(null);
+    final controller = side.window;
+    if (controller.isDestroyed) return;
+    if (hideInsteadOfDestroy(controller)) {
+      _hidden.add(side);
+      return;
+    }
     // Patch: destroying a window makes the engine run Dart's pending
     // microtasks and draw a frame right away (Flutter 3.50). This runs while
     // the tree builds, when neither is allowed, and so would a post-frame
@@ -269,14 +280,29 @@ class _SideWindowState extends State<SideWindow> {
   }
 }
 
-class _AskBeforeClosing with WindowControllerDelegate {
-  _AskBeforeClosing(this.onCloseRequested);
+class _SideController with WindowControllerDelegate {
+  _SideController(SideWindow widget) {
+    window = WindowController(
+      size: widget.size,
+      title: widget.title,
+      delegate: this,
+    );
+    releaseWindowContext();
+  }
 
-  final VoidCallback onCloseRequested;
+  late final WindowController window;
+  VoidCallback? onCloseRequested;
+
+  void show(SideWindow widget) {
+    window
+      ..setTitle(widget.title)
+      ..setSize(widget.size)
+      ..activate();
+  }
 
   @override
   void onWindowCloseRequested(WindowController controller) =>
-      onCloseRequested();
+      onCloseRequested?.call();
 }
 
 /// Gives [child] the media query, overlay and focus of the window it is in,
