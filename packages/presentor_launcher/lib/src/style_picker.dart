@@ -7,12 +7,8 @@ import "package:presentor_launcher/src/picker_chrome.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 import "package:presentor_launcher/src/style_choice.dart";
 
-/// Shows slide [slide] of [deck] in every colour preset, light above dark,
-/// on the sky or the paper, and saves the picked style for the talks folder
-/// with [save]. When the deck has colours of the presenter's own, such as
-/// brand colours from the folder's pubspec, they come first and start out
-/// picked, and saving a preset over them asks to confirm. A splash screen fills its page with colour and hides the
-/// background, so in place of one it shows the next slide that is not.
+/// Compares an example or any slide of [deck] in every palette, in light
+/// and dark. A deck's own colours come first. Replacing them asks first.
 ///
 /// Without [save], as on the web or when the launcher does not know the
 /// folder, it shows the `presentor: style:` section to paste into the root
@@ -51,7 +47,34 @@ class StylePicker extends StatefulWidget {
 class _StylePickerState extends State<StylePicker> {
   final _stills = SlideStills();
   final _focus = FocusNode(debugLabel: "style picker");
-  final _previews = <(StyleChoice, Brightness), Deck>{};
+  final _scroll = ScrollController();
+  final _previews = <(Deck, StyleChoice, Brightness), Deck>{};
+  late int _slide = widget.slide;
+  int? _example;
+  late final _examples = Deck(
+    title: "The school run",
+    slides: [
+      const SplashScreenSlide(
+        id: "title",
+        title: "The school run",
+        subtitle: "How 100 pupils get to school",
+      ),
+      BulletPointSlide(
+        id: "content",
+        title: "Most pupils cycle",
+        bullets: const [
+          "Almost half arrive by bike.",
+          "One in four walks to school.",
+          "Only ten come by car.",
+        ],
+      ),
+      ContentSlide(
+        id: "chart",
+        title: "How pupils get to school",
+        body: const _TravelChart(),
+      ),
+    ],
+  );
   late final _original = StyleChoice.of(widget.deck);
   late var _choice = _original;
 
@@ -73,22 +96,72 @@ class _StylePickerState extends State<StylePicker> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _focus.dispose();
     _stills.dispose();
     super.dispose();
   }
 
-  late final int _shownSlide = () {
-    final slides = widget.deck.slides;
-    for (var index = widget.slide; index < slides.length; index++) {
-      if (slides[index] is! SplashScreenSlide) return index;
-    }
-    return widget.slide;
-  }();
+  Deck _preview(StyleChoice choice, Brightness brightness) {
+    final deck = _example == null ? widget.deck : _examples;
+    return _previews.putIfAbsent((
+      deck,
+      choice,
+      brightness,
+    ), () => choice.applyTo(deck));
+  }
 
-  /// One deck per style and brightness, so each preview keeps its stills.
-  Deck _preview(StyleChoice choice, Brightness brightness) => _previews
-      .putIfAbsent((choice, brightness), () => choice.applyTo(widget.deck));
+  Widget _navigation(double scale) {
+    final count = widget.deck.slides.length;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4 * scale,
+      children: [
+        for (final (label, index) in const [
+          ("Title", 0),
+          ("Content", 1),
+          ("Chart", 2),
+          ("This talk", null),
+        ])
+          TextButton(
+            onPressed: () => setState(() => _example = index),
+            style: TextButton.styleFrom(
+              backgroundColor: _example == index ? ChromeColors.raised : null,
+            ),
+            child: Text(
+              label,
+              style: scale.plex(
+                size: 15,
+                weight: 600,
+                color: _example == index
+                    ? PickerColors.onStage
+                    : PickerColors.onStageMuted,
+              ),
+            ),
+          ),
+        if (_example == null) ...[
+          IconButton(
+            tooltip: "Previous slide",
+            color: PickerColors.onStage,
+            icon: const Icon(Icons.chevron_left_rounded),
+            onPressed: _slide > 0 ? () => setState(() => _slide--) : null,
+          ),
+          Text(
+            "${_slide + 1} / $count",
+            style: scale.plex(size: 15, color: PickerColors.onStageMuted),
+          ),
+          IconButton(
+            tooltip: "Next slide",
+            color: PickerColors.onStage,
+            icon: const Icon(Icons.chevron_right_rounded),
+            onPressed: _slide + 1 < count
+                ? () => setState(() => _slide++)
+                : null,
+          ),
+        ],
+      ],
+    );
+  }
 
   void _pick(StyleChoice choice) => setState(() {
     _choice = choice;
@@ -179,7 +252,9 @@ class _StylePickerState extends State<StylePicker> {
                     ),
                 ],
               ),
-              SizedBox(height: 24 * scale),
+              SizedBox(height: 12 * scale),
+              _navigation(scale),
+              SizedBox(height: 12 * scale),
               Expanded(child: _buildPresets(scale)),
               SizedBox(height: 24 * scale),
               _buildFooter(scale),
@@ -196,40 +271,43 @@ class _StylePickerState extends State<StylePicker> {
       ...SlideColors.presets.keys,
     ];
     final gap = 16 * scale;
-    final labelHeight = 40 * scale;
-    final padding = 10 * scale;
-    final aspect = widget.deck.canvasSize.aspectRatio;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final column =
-            (constraints.maxWidth - gap * (presets.length - 1)) /
-            presets.length;
-        final width = min(
-          column - 2 * padding,
-          (constraints.maxHeight - labelHeight - 3 * padding) / 2 * aspect,
+        final width = max(
+          248 * scale,
+          (constraints.maxWidth + gap) / presets.length - gap - 20 * scale,
         );
-        return Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: gap,
-            children: [
-              for (final colors in presets)
-                PresetColumn(
-                  key: ValueKey(colors),
-                  name: colors,
-                  colors: _withColors(colors).slideColors,
-                  selected: _choice.colors == colors,
-                  scale: scale,
-                  onTap: () => _pick(_withColors(colors)),
-                  previews: [
-                    for (final brightness in Brightness.values.reversed)
-                      SizedBox(
-                        width: width,
-                        child: _thumbnail(_withColors(colors), brightness),
-                      ),
-                  ],
-                ),
-            ],
+        return Scrollbar(
+          controller: _scroll,
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.only(bottom: gap),
+            child: SingleChildScrollView(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: gap,
+                children: [
+                  for (final colors in presets)
+                    PresetColumn(
+                      key: ValueKey(colors),
+                      name: colors,
+                      colors: _withColors(colors).slideColors,
+                      selected: _choice.colors == colors,
+                      scale: scale,
+                      onTap: () => _pick(_withColors(colors)),
+                      previews: [
+                        for (final brightness in Brightness.values.reversed)
+                          SizedBox(
+                            width: width,
+                            child: _thumbnail(_withColors(colors), brightness),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
           ),
         );
       },
@@ -244,9 +322,9 @@ class _StylePickerState extends State<StylePicker> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(4 * widget.scale),
           child: SlideThumbnail(
-            key: ObjectKey(deck),
+            key: ValueKey((deck, _example ?? _slide)),
             deck: deck,
-            slide: _shownSlide,
+            slide: _example ?? _slide,
             stills: _stills,
           ),
         ),
@@ -292,6 +370,39 @@ class _StylePickerState extends State<StylePicker> {
             label: _confirming ? "Replace" : "Use this style",
             scale: scale,
             onPressed: _saving ? () {} : () => _save(save),
+          ),
+      ],
+    );
+  }
+}
+
+class _TravelChart extends StatelessWidget {
+  const _TravelChart();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.slide;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: theme.spacing.lg,
+      children: [
+        for (final (i, (name, count)) in const [
+          ("Bike", 45),
+          ("Walk", 25),
+          ("Bus", 20),
+          ("Car", 10),
+        ].indexed)
+          Row(
+            spacing: theme.spacing.md,
+            children: [
+              SizedBox(width: 180, child: Text(name, style: theme.heading)),
+              SizedBox(
+                width: count * 22.0,
+                height: 86,
+                child: ColoredBox(color: theme.shapes[i % theme.shapes.length]),
+              ),
+              Text("$count", style: theme.heading),
+            ],
           ),
       ],
     );

@@ -264,6 +264,56 @@ void main() {
   });
 
   group("style picker", () {
+    testWidgets("styles fit a classroom laptop window", (tester) async {
+      await tester.pumpStylePicker();
+      tester.view.physicalSize = const Size(760, 540);
+      await tester.pump();
+      await tester.tap(find.text("Chart"));
+      await tester.settleThumbnails();
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "Examples and actions should fit a small window",
+      );
+    });
+
+    testWidgets("compares three examples and browses the selected deck", (
+      tester,
+    ) async {
+      await tester.pumpStylePicker();
+      Iterable<int> slides() => tester
+          .widgetList<SlideThumbnail>(find.byType(SlideThumbnail))
+          .map((thumbnail) => thumbnail.slide);
+      for (final (label, index) in [
+        ("Title", 0),
+        ("Content", 1),
+        ("Chart", 2),
+      ]) {
+        await tester.tap(find.text(label));
+        await tester.pump();
+        expect(
+          slides(),
+          everyElement(index),
+          reason: "All palettes must preview the same example",
+        );
+      }
+      await tester.tap(find.text("This talk"));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+      await tester.pump();
+      expect(
+        slides(),
+        everyElement(1),
+        reason: "The next slide should be shown for each preset",
+      );
+      expect(
+        tester.previewDecks.first.slides,
+        same(_starter.slides),
+        reason: "This talk should return from the examples to the deck",
+      );
+      await tester.settleThumbnails();
+    });
+
     testWidgets("previews every preset light and dark", (tester) async {
       await tester.pumpStylePicker();
 
@@ -500,6 +550,8 @@ void main() {
           await tester.pump(const Duration(seconds: 1));
         }
 
+        await tester.tap(find.text("Chart"));
+        await tester.settleThumbnails();
         await expectLater(
           find.byType(StylePicker),
           matchesGoldenFile("goldens/style_picker_$background.png"),
