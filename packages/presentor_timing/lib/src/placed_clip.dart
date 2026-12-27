@@ -313,11 +313,13 @@ class PlacedClip {
   };
 
   /// When the clip ends: at the end of what it plays, or once it faded
-  /// out after a later clip took over.
+  /// out after a later clip took over. One that is taken over as it starts
+  /// ends there, unheard.
   Duration get end {
     final whole = start + played;
     final faded = fadeAt;
     if (faded == null) return whole;
+    if (faded <= start) return start;
     final out = faded + clip.handover;
     return out < whole ? out : whole;
   }

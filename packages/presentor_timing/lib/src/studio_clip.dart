@@ -480,17 +480,28 @@ class StudioClip {
   /// until it ends or the next piece starts.
   String? get until => values[ClipField.until] as String?;
 
-  /// When its [until] stops it, for a piece that started at [start]: the
-  /// first of [starts], which gives when each key of the play starts, that
-  /// [until] names, in any round of a loop it names without one. Null when
-  /// nothing stops it.
-  Duration? stopAfter(Duration start, Map<String, Duration> starts) {
+  /// Where its [until] stops it, for a piece that plays with [key] and
+  /// started at [start]: the first of [starts], which gives when each key of
+  /// the play starts, in the order the play comes to them, that [until]
+  /// names, in any round of a loop it names without one. One that starts at
+  /// the same moment stops it when the play comes to it after [key]. Null
+  /// when nothing stops it.
+  MapEntry<String, Duration>? stopAfter(
+    Duration start,
+    Map<String, Duration> starts, {
+    required String key,
+  }) {
     final until = this.until;
     if (until == null) return null;
-    return [
-      for (final MapEntry(:key, value: at) in starts.entries)
-        if (at > start && ScriptKey.covers(until, key)) at,
-    ].minOrNull;
+    MapEntry<String, Duration>? first;
+    var isPast = false;
+    for (final cue in starts.entries) {
+      final comesAfter = cue.value > start || isPast && cue.value == start;
+      if (cue.key == key) isPast = true;
+      if (!comesAfter || !ScriptKey.covers(until, cue.key)) continue;
+      if (first == null || cue.value < first.value) first = cue;
+    }
+    return first;
   }
 
   /// How long a piece of music takes to fade out where the next piece takes
@@ -681,7 +692,9 @@ class StudioClip {
 /// rounds plays every round of its loop. A clip that plays on
 /// ([ClipTrack.playsOn]), music, plays only for the first cue its key
 /// covers, and plays on until it ends, the next clip of its track starts or
-/// the key it stops at starts ([PlacedClip.until]). One that loops
+/// the key it stops at starts ([PlacedClip.until]). Of two that start at one
+/// moment, such as those of two stages that take no time, the one the play
+/// comes to last is heard. One that loops
 /// ([StudioClip.loop]) goes on until then, or until the play ends after
 /// [length]. A muted clip plays nothing.
 ///
@@ -734,7 +747,8 @@ List<PlacedClip> placeClips(
       ) when clip.parentId == null && clip.key != StudioClip.fixed)
         (clip: clip, sound: sound),
   ];
-  final ordered = [...cues]..sort((a, b) => a.at.compareTo(b.at));
+  final ordered = [...cues];
+  mergeSort(ordered, compare: (a, b) => a.at.compareTo(b.at));
   final starts = {for (final cue in ordered) cue.key: cue.at};
   final ends = {
     for (final cue in ordered)
@@ -846,7 +860,15 @@ List<PlacedClip> placeClips(
       );
     }
   }
-  all.sort((a, b) => a.start.compareTo(b.start));
+  final order = {for (final (index, key) in starts.keys.indexed) key: index};
+  int orderOf(PlacedClip placed) => order[placed.key] ?? -1;
+  mergeSort(
+    all,
+    compare: (a, b) => switch (a.start.compareTo(b.start)) {
+      0 => orderOf(a).compareTo(orderOf(b)),
+      final sooner => sooner,
+    },
+  );
   Duration? stopOf(PlacedClip placed, int index) {
     final next = all
         .skip(index + 1)
@@ -854,11 +876,13 @@ List<PlacedClip> placeClips(
           (next) =>
               !next.clip.muted &&
               next.clip.track == placed.clip.track &&
-              next.start > placed.start,
+              (next.start > placed.start || orderOf(next) > orderOf(placed)),
         )
         .firstOrNull
         ?.start;
-    final stop = placed.clip.stopAfter(placed.start, starts);
+    final stop = placed.clip
+        .stopAfter(placed.start, starts, key: placed.key)
+        ?.value;
     if (stop == null || next == null) return stop ?? next;
     return stop < next ? stop : next;
   }

@@ -1,6 +1,7 @@
 import "dart:async";
 import "dart:math" as math;
 
+import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
@@ -328,7 +329,7 @@ class LiveSoundPlayer implements LiveSound {
     unawaited(
       output.prepare([
         for (final stage in plan.stages.skip(first).take(4)) ...stage.clips,
-        ...plan.music,
+        for (final piece in plan.music) piece.placed,
       ]),
     );
   }
@@ -384,7 +385,7 @@ class LiveSoundPlayer implements LiveSound {
   void _playMusicFrom(_LivePlan plan, _LiveStage stage, Duration ago) {
     _cancelTurns();
     final now = stage.start + ago;
-    _beds?.fill(plan.musicAt(now < stage.last ? now : stage.last));
+    _beds?.fill(plan.musicAt(stage, now < stage.last ? now : stage.last));
     _turnMusic(plan, stage, ago);
   }
 
@@ -529,7 +530,10 @@ class LiveSoundPlayer implements LiveSound {
     if (plan == null || at == null || !setting.value.on) return;
     final stage = plan.stageAt(at);
     if (stage == null && at.slide >= plan.slides) return;
-    _beds?.fill(stage == null ? null : plan.musicAt(stage.last), again: again);
+    _beds?.fill(
+      stage == null ? null : plan.musicAt(stage, stage.last),
+      again: again,
+    );
   }
 
   void _cued(StudioCue cue) {
@@ -607,7 +611,10 @@ class LiveSoundPlayer implements LiveSound {
     for (final turn in plan.turnsIn(stage)) {
       if (turn - stage.start < ago) continue;
       _turns.add(
-        Timer(turn - stage.start - ago, () => _beds?.fill(plan.musicAt(turn))),
+        Timer(
+          turn - stage.start - ago,
+          () => _beds?.fill(plan.musicAt(stage, turn)),
+        ),
       );
     }
   }
@@ -779,7 +786,7 @@ extension on ClipTrack {
 
 /// A stage and what plays with it but the music.
 class _LiveStage {
-  _LiveStage(TimelineStage stage, Iterable<PlacedClip> linked)
+  _LiveStage(TimelineStage stage, Iterable<PlacedClip> linked, this.index)
     : key = stage.key,
       start = stage.start,
       end = stage.end,
@@ -799,6 +806,8 @@ class _LiveStage {
             clip,
       ];
 
+  /// Where it stands among the stages of the talk.
+  final int index;
   final String key;
   final Duration start;
   final Duration end;
@@ -807,6 +816,54 @@ class _LiveStage {
   Duration get last => end - start > 1.ms ? end - 1.ms : start;
   final Set<String> keys;
   final List<PlacedClip> clips;
+}
+
+/// A moment of a talk: [at] on its clock, while [stage] is up. Stages that do
+/// not move share one time, and only the stage tells them apart.
+class _LiveMoment {
+  const _LiveMoment(this.at, this.stage);
+
+  /// The moment [at] of something that plays with [key], one of [stages] or a
+  /// beat of it. What starts before its own stage does so in the stage that
+  /// is up then.
+  factory _LiveMoment.of(String key, Duration at, List<_LiveStage> stages) {
+    final own = stages.lastWhereOrNull(
+      (stage) => stage.key == key || stage.keys.contains(key),
+    );
+    final up = stages
+        .take(own == null ? stages.length : own.index + 1)
+        .lastWhereOrNull((stage) => stage.start <= at);
+    return _LiveMoment(at, up?.index ?? 0);
+  }
+
+  final Duration at;
+  final int stage;
+
+  /// Whether the talk has come this far, [now] on its clock while [up] is up.
+  bool isReachedAt(_LiveStage up, Duration now) =>
+      at < now || at == now && stage <= up.index;
+}
+
+/// A piece of music, with the moments it starts and is to stop.
+class _LiveMusic {
+  _LiveMusic(this.placed, List<_LiveStage> stages, Map<String, Duration> times)
+    : starts = _LiveMoment.of(placed.key, placed.start, stages),
+      stops = switch (placed.clip.stopAfter(
+        placed.start,
+        times,
+        key: placed.key,
+      )) {
+        MapEntry(:final key, value: final at) => _LiveMoment.of(
+          key,
+          at,
+          stages,
+        ),
+        null => null,
+      };
+
+  final PlacedClip placed;
+  final _LiveMoment starts;
+  final _LiveMoment? stops;
 }
 
 /// Where everything of a talk plays when it is presented: [play] is the
@@ -827,7 +884,8 @@ class _LivePlan {
       (byKey[ScriptKey.withoutRounds(clip.key)] ??= []).add(clip);
     }
     final stages = [
-      for (final stage in timeline.stages) _LiveStage(stage, effects),
+      for (final (index, stage) in timeline.stages.indexed)
+        _LiveStage(stage, effects, index),
     ];
     final times = <String, Duration>{
       for (final stage in timeline.stages) ...{
@@ -864,9 +922,9 @@ class _LivePlan {
       byKey,
       [
         for (final clip in linked)
-          if (clip.clip.track == ClipTrack.music) clip,
-      ]..sort((a, b) => a.start.compareTo(b.start)),
-      times,
+          if (clip.clip.track == ClipTrack.music)
+            _LiveMusic(clip, stages, times),
+      ],
       {
         for (var chapter = 0; chapter < play.slides.length; chapter++)
           for (final step in play.steps(chapter)) ...step.sounds,
@@ -881,7 +939,6 @@ class _LivePlan {
     this.beds,
     this._byKey,
     this.music,
-    this._times,
     this.scriptSounds,
   );
 
@@ -893,10 +950,9 @@ class _LivePlan {
   /// What the lanes hold at the end of the stages.
   final Set<({SoundLane lane, SoundBed bed})> beds;
   final Map<String, List<PlacedClip>> _byKey;
-  final Map<String, Duration> _times;
 
   /// The pieces of music, in the order they start.
-  final List<PlacedClip> music;
+  final List<_LiveMusic> music;
 
   /// The sounds the scripts cue by name.
   final Set<SoundTrack> scriptSounds;
@@ -930,21 +986,20 @@ class _LivePlan {
     return all.where((clip) => clip.key == last).toList();
   }
 
-  Duration? _stops(PlacedClip piece) =>
-      piece.clip.stopAfter(piece.start, _times);
-
-  /// The piece that belongs to the moment [at]: the last to start by then,
-  /// unless it was to stop before.
-  PlacedClip? musicAt(Duration at) {
-    final piece = music.where((piece) => piece.start <= at).lastOrNull;
+  /// The piece that belongs to the moment [at] while [stage] is up: the last
+  /// to start by then, unless it was to stop before.
+  PlacedClip? musicAt(_LiveStage stage, Duration at) {
+    final piece = music
+        .where((piece) => piece.starts.isReachedAt(stage, at))
+        .lastOrNull;
     if (piece == null) return null;
-    final stops = _stops(piece);
-    return stops != null && stops <= at ? null : piece;
+    final isOver = piece.stops?.isReachedAt(stage, at) ?? false;
+    return isOver ? null : piece.placed;
   }
 
   /// When the music changes while [stage] is up, after its start.
   List<Duration> turnsIn(_LiveStage stage) => [
-    for (final piece in music) ...[piece.start, ?_stops(piece)],
+    for (final piece in music) ...[piece.starts.at, ?piece.stops?.at],
   ].where((at) => at > stage.start && at < stage.end).toSet().toList()..sort();
 }
 

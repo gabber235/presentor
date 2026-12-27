@@ -293,6 +293,70 @@ void main() {
     expect(show.output.playing, ["song"], reason: "Nothing takes over");
   });
 
+  group("two stages in a row that do not move", () {
+    testWidgets("the music of the second waits for it", (tester) async {
+      final show = _Show(
+        tester,
+        [_clip("song", "Still/two", track: ClipTrack.music, loop: true)],
+        slides: const [_Still(), _Talk()],
+      );
+      await show.run(1.seconds);
+      expect(
+        show.output.playing,
+        isEmpty,
+        reason: "The first stage has no music",
+      );
+      await show.next();
+      expect(show.output.playing, ["song"], reason: "Its own stage is up");
+      show.presentor.previousStage();
+      await show.run(2.seconds);
+      expect(
+        show.output.playing,
+        isEmpty,
+        reason: "Going back leaves the stage of the music",
+      );
+    });
+
+    testWidgets("the second takes over from the first", (tester) async {
+      final show = _Show(
+        tester,
+        [
+          _clip("calm", "Still/one", track: ClipTrack.music, loop: true),
+          _clip("bright", "Still/two", track: ClipTrack.music, loop: true),
+        ],
+        slides: const [_Still(), _Talk()],
+      );
+      await show.run(1.seconds);
+      expect(show.output.playing, ["calm"], reason: "The first stage is up");
+      await show.next();
+      await show.run(2.seconds);
+      expect(show.output.playing, ["bright"], reason: "The second is up");
+    });
+
+    testWidgets("music that stops at the second plays on the first", (
+      tester,
+    ) async {
+      final show = _Show(
+        tester,
+        [
+          _clip(
+            "song",
+            "Still/one",
+            track: ClipTrack.music,
+            loop: true,
+            until: "Still/two",
+          ),
+        ],
+        slides: const [_Still(), _Talk()],
+      );
+      await show.run(1.seconds);
+      expect(show.output.playing, ["song"], reason: "Its own stage is up");
+      await show.next();
+      await show.run(2.seconds);
+      expect(show.output.playing, isEmpty, reason: "The stage that stops it");
+    });
+  });
+
   testWidgets("a slide sounds before the rest of the talk is played", (
     tester,
   ) async {
