@@ -222,9 +222,9 @@ void main() {
       throwsStateError,
       reason: "the owner hears of it once",
     );
-    player.advance(800.ms);
-
-    player.seek(300.ms);
+    player
+      ..advance(800.ms)
+      ..seek(300.ms);
     expect(
       (signals.read(x), broken.status),
       (0.3, ScriptStatus.running),
@@ -264,7 +264,9 @@ void main() {
         return nothing;
       });
       player
-        ..play([wait(10.ms), nextFrame, counted(), nextFrame, counted()].sequence())
+        ..play(
+          [wait(10.ms), nextFrame, counted(), nextFrame, counted()].sequence(),
+        )
         ..advance(10.ms)
         ..advance(10.ms)
         ..advance(20.ms)

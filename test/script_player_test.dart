@@ -362,7 +362,11 @@ void main() {
       final rule = isOpen.bind((_) => true);
       final cover = isOpen.bind((_) => false, priority: 1);
       final ways = <(String, void Function() Function())>[
-        ("attached", () => () => signals.attach(rule)),
+        (
+          "attached",
+          () =>
+              () => signals.attach(rule),
+        ),
         (
           "resumed",
           () {

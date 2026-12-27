@@ -181,8 +181,8 @@ void main() {
       initialValue: 0,
       debugLabel: "doubled",
     );
-    Presentor shown() => _presentor(const [_Held(), _Plain("Outro")])
-      ..read(doubled);
+    Presentor shown() =>
+        _presentor(const [_Held(), _Plain("Outro")])..read(doubled);
     final live = shown()..playFor(500.ms);
     final timed = shown()..jumpTo(PresentationPosition.start, time: 500.ms);
     final direct = shown()..jumpTo(PresentationPosition.start);
