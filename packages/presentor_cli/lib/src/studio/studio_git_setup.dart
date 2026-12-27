@@ -33,6 +33,10 @@ const studioIgnores = ["studio.db-journal", "sounds/library.db-journal"];
 /// filter fails, where it would store the file as it is, which may be
 /// halfway a save. A required filter needs a command to check a file out
 /// with too, which here changes nothing.
+///
+/// The filter says how to install presentor when the shell finds none, which
+/// is its exit code 127. Asking the shell first does not work on Windows: it
+/// runs a batch file, and says there is none.
 Map<String, String> studioGitConfig({bool? windows}) {
   final presentor = windows ?? Platform.isWindows
       ? "presentor.bat"
@@ -46,10 +50,11 @@ Map<String, String> studioGitConfig({bool? windows}) {
     "merge.presentor-studio-inner.driver":
         "$presentor studio merge-inner %O %A %B",
     "filter.presentor-studio.clean":
-        "command -v $presentor >/dev/null || { "
+        "$presentor studio clean %f || { "
+        r"code=$?; [ $code != 127 ] || "
         "echo 'presentor is not installed, and git needs it to add a studio "
-        "file. Install it with: $cliUpdateCommand' >&2; exit 1; }; "
-        "$presentor studio clean %f",
+        "file. Install it with: $cliUpdateCommand' >&2; "
+        r"exit $code; }",
     "filter.presentor-studio.smudge": "cat",
     "filter.presentor-studio.required": "true",
     "diff.presentor-studio.textconv": "$presentor studio textconv",
