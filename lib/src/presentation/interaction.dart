@@ -206,7 +206,11 @@ class Interaction extends HookWidget {
         LinkedMoves(presentor),
         LinkedClock(presentor.talkClock),
         LinkedInk(ink, slides: presentor.slides.length),
-        LinkedSignals(presentor, TakeSignals.savedOf(context)),
+        LinkedSignals(
+          presentor,
+          TakeSignals.savedOf(context),
+          isPresenter: browserTab?.isPresenter ?? false,
+        ),
         linkedActions,
         LinkedValue.toggle("presenter", showPresenter),
         LinkedValue.toggle("timer", showTimer),

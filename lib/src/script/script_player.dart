@@ -667,6 +667,21 @@ class ScriptPlayer extends ChangeNotifier {
     }
   }
 
+  /// The id of the play that writes [signal] at this very moment, or null.
+  @internal
+  String? writing(Signal signal) =>
+      _isDriving ? (_current ?? _writers[signal]?.run)?.handle.id : null;
+
+  /// Whether a player it overrules moves [signal].
+  @internal
+  bool isRivalled(Signal signal) =>
+      _rivals(_peers?.overruled, [signal]).isNotEmpty;
+
+  /// Takes [signals] from the players it overrules, as moving them would.
+  @internal
+  void overrule(Iterable<Signal> signals) =>
+      _release(_rivals(_peers?.overruled, signals));
+
   /// Leaves the signals and keys that the peers it obeys hold to them.
   void _giveWay() {
     for (final peer in _sharing(_peers?.obeyed)) {

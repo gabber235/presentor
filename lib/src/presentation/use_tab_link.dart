@@ -67,6 +67,9 @@ class LinkedActions extends LinkedState {
   bool get isWhole => false;
 
   @override
+  bool get isRequest => true;
+
+  @override
   Object? get snapshot => null;
 
   @override

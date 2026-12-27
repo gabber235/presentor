@@ -68,7 +68,7 @@ export "src/presentation/presentation_history.dart"
     hide PresentationHistoryScope, ProjectorSurface;
 export "src/presentation/presenter_interface.dart";
 export "src/presentation/presenter_view.dart";
-export "src/presentation/presentor.dart";
+export "src/presentation/presentor.dart" hide SignalWriter;
 export "src/presentation/rehearsal.dart";
 export "src/presentation/slide_at_stage.dart";
 export "src/presentation/slide_links.dart";

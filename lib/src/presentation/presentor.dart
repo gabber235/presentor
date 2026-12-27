@@ -188,7 +188,16 @@ class Presentor with ChangeNotifier {
         )
         ..addListener(wake)
         ..listen((event) {
-          if (event is ScriptDecided) _accepted.addAll(event.writes.keys);
+          switch (event) {
+            case ScriptDecided(:final writes):
+              _accepted.addAll(writes.keys);
+            case ScriptStarted(:final id) when _telling > 0:
+              _startedOnCue.add(id);
+            case ScriptEnded(:final id):
+              _startedOnCue.remove(id);
+            default:
+              break;
+          }
         })
         ..listen(
           (event) =>
@@ -211,6 +220,64 @@ class Presentor with ChangeNotifier {
   /// The signals an [act] of [scripts] wrote.
   final _accepted = <Signal>{};
 
+  /// The plays of [scripts] that began while this told its listeners of
+  /// something, by [ScriptHandle.id].
+  final _startedOnCue = <String>{};
+  int _telling = 0;
+  int _showing = 0;
+
+  /// Who writes [signal] at this very moment, for a listener of it.
+  @internal
+  SignalWriter writerOf(Signal signal) {
+    final play = _scripts?.writing(signal);
+    if (play != null) {
+      return _startedOnCue.contains(play)
+          ? SignalWriter.cue
+          : SignalWriter.input;
+    }
+    return _showing > 0 ? SignalWriter.slides : SignalWriter.other;
+  }
+
+  /// Whether what [signal] holds was [accepted].
+  @internal
+  bool hasAccepted(Signal signal) => _accepted.contains(signal);
+
+  /// Whether a script of the slides moves [signal].
+  @internal
+  bool isMovedBySlides(Signal signal) => scripts.isRivalled(signal);
+
+  /// Takes over [values] that [scripts] of the same talk elsewhere wrote. The
+  /// [accepted] ones hold here as they do there, and the scripts of the
+  /// slides lose the [free] ones, as they did there.
+  @internal
+  void takeOver(
+    Map<Signal, SignalData> values, {
+    required Set<Signal> accepted,
+    required Set<Signal> free,
+  }) {
+    _accepted.addAll(accepted);
+    signals.publish(values);
+    scripts.overrule(free);
+  }
+
+  T _show<T>(T Function() play) {
+    _showing++;
+    try {
+      return play();
+    } finally {
+      _showing--;
+    }
+  }
+
+  void _tell(VoidCallback tell) {
+    _telling++;
+    try {
+      tell();
+    } finally {
+      _telling--;
+    }
+  }
+
   /// What the performance accepted so far, by signal, for a presentor that
   /// takes the place of this one ([restoreAccepted]).
   Map<Signal, SignalData> get accepted => {
@@ -227,18 +294,20 @@ class Presentor with ChangeNotifier {
   /// Runs [show], which shows a position by playing the deck to it, and
   /// keeps what the performance [accepted] as it is.
   R _keepingAccepted<R>(R Function() show) {
-    if (_accepted.isEmpty) return show();
-    return signals.batch(() {
-      final before = accepted;
-      try {
-        return show();
-      } finally {
-        signals.publish({
-          for (final MapEntry(key: signal, value: data) in before.entries)
-            if (!identical(signals.signalData(signal), data)) signal: data,
-        });
-      }
-    });
+    if (_accepted.isEmpty) return _show(show);
+    return _show(
+      () => signals.batch(() {
+        final before = accepted;
+        try {
+          return show();
+        } finally {
+          signals.publish({
+            for (final MapEntry(key: signal, value: data) in before.entries)
+              if (!identical(signals.signalData(signal), data)) signal: data,
+          });
+        }
+      }),
+    );
   }
 
   final _listeners = <void Function(PresentationEvent)>[];
@@ -265,11 +334,11 @@ class Presentor with ChangeNotifier {
     return () => _listeners.remove(entry);
   }
 
-  void _emit(PresentationEvent event) {
+  void _emit(PresentationEvent event) => _tell(() {
     for (final listener in _listeners.toList()) {
       listener(event);
     }
-  }
+  });
 
   /// What the animators of the slides tell this presentor.
   @internal
@@ -324,12 +393,11 @@ class Presentor with ChangeNotifier {
   /// The slide and stage that are shown, updated after every navigation.
   ValueListenable<PresentationPosition> get position => _position;
 
-  void _updatePosition() {
-    _position.value = PresentationPosition(
-      _currentSlideIndex,
-      _activeAnimator?.stage ?? 0,
-    );
-  }
+  void _updatePosition() => _moveTo(
+    PresentationPosition(_currentSlideIndex, _activeAnimator?.stage ?? 0),
+  );
+
+  void _moveTo(PresentationPosition at) => _tell(() => _position.value = at);
 
   var _animators = <int, Animator>{};
 
@@ -358,7 +426,7 @@ class Presentor with ChangeNotifier {
   T _forward<T>(T Function() play) {
     _playingForward++;
     try {
-      return play();
+      return _show(play);
     } finally {
       _playingForward--;
     }
@@ -598,7 +666,7 @@ class Presentor with ChangeNotifier {
     _keepingAccepted(
       () => signals.patchAll(playthrough.worldAtEndOf(at.slide, at.stage)),
     );
-    _position.value = at;
+    _moveTo(at);
     wake();
     notifyListeners();
   }
@@ -931,6 +999,24 @@ class Presentor with ChangeNotifier {
     _awake.dispose();
     super.dispose();
   }
+}
+
+/// Who writes a signal ([Presentor.writerOf]).
+@internal
+enum SignalWriter {
+  /// A script of the slides, or the presentor to show a position.
+  slides,
+
+  /// A script in [Presentor.scripts] that something the talk told started.
+  /// Every view that runs the talk starts it.
+  cue,
+
+  /// A script in [Presentor.scripts] that anything else started, such as a
+  /// press.
+  input,
+
+  /// Something besides the scripts.
+  other,
 }
 
 /// Whose time the presentation rested in before a change of visit.

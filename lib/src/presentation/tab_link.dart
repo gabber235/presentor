@@ -20,6 +20,10 @@ abstract class LinkedState {
   /// in late is dropped.
   bool get isWhole => true;
 
+  /// Whether a change asks this tab to do something, instead of telling what
+  /// the other tab has already. What doing it changes here is news there.
+  bool get isRequest => false;
+
   /// All of it, for a tab that joins, as JSON.
   Object? get snapshot;
 
@@ -153,13 +157,15 @@ class TabLink {
     Map<String, Object?> state,
     void Function(LinkedState linked, Object? value) apply,
   ) {
-    _applying = true;
-    try {
-      for (final MapEntry(key: name, :value) in state.entries) {
-        if (_states[name] case final linked?) apply(linked, value);
+    for (final MapEntry(key: name, :value) in state.entries) {
+      final linked = _states[name];
+      if (linked == null) continue;
+      _applying = !linked.isRequest;
+      try {
+        apply(linked, value);
+      } finally {
+        _applying = false;
       }
-    } finally {
-      _applying = false;
     }
   }
 
