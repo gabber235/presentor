@@ -3,16 +3,19 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/run_tool.dart";
+import "package:presentor_cli/src/studio/named_sounds.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// The commands that tidy a studio file: sounds no clip plays, and conflicts
+/// The commands that tidy a studio file: sounds nothing plays, and conflicts
 /// no other command settles.
 extension StudioUpkeepCommands on StudioFolder {
-  /// Removes the sounds no clip plays, with their audio.
-  void soundPrune(String id) {
+  /// Lists the sounds no clip, note or code of the talk [id] plays, and with
+  /// [remove] removes them and their audio.
+  Future<void> soundPrune(String id, {required bool remove}) async {
     final talk = this.talk(id);
     if (!StudioStore.exists(talk.studioFile)) {
       stdout.writeln("$id has no studio file, so no sound to prune.");
@@ -31,20 +34,44 @@ extension StudioUpkeepCommands on StudioFolder {
         );
       throw const CommandException.reported(64);
     }
+    final (unplayed, sounds) = talk.readStudio(
+      (store) => (store.pruning, store.sounds),
+    );
+    final pruning = unplayed.isEmpty
+        ? unplayed
+        : NamedSounds.of(
+            [talk],
+            report: (await timeline([id])).json,
+          ).leaveOut(unplayed, sounds: sounds);
+    if (pruning.isEmpty) {
+      stdout.writeln(
+        "Every sound of $id is played by a clip, a note or its code; none "
+        "removed.",
+      );
+      return;
+    }
+    if (!remove) {
+      stdout.writeln(
+        describePrune(
+          pruning,
+          sounds: sounds,
+          command: shellCommand([
+            ...["presentor", "studio", "sound", "prune", id, "--yes"],
+          ]),
+        ),
+      );
+      return;
+    }
     final store = writable(talk);
     final List<StudioSound> pruned;
     try {
       pruned = [
         for (final row
-            in store.apply(store.pruning).undo.putsInto(StudioTable.sounds))
+            in store.apply(pruning).undo.putsInto(StudioTable.sounds))
           StudioSound.ofRow(row),
       ];
     } finally {
       store.close();
-    }
-    if (pruned.isEmpty) {
-      stdout.writeln("Every sound of $id is played by a clip; none removed.");
-      return;
     }
     for (final sound in pruned) {
       final audio = File(p.join(talk.package.path, sound.file));

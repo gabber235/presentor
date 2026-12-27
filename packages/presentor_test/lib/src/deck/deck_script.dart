@@ -15,7 +15,6 @@ extension DeckScript on DeckSession {
       knobs: knobsOf(request.knobs),
       slides: request.slides == null ? null : slides,
     );
-    if (request.deck != null) return ToolReport(timeline.text, timeline.json);
     final sounds = LiveSounds.of(
       deck,
       timeline.play,
@@ -24,6 +23,14 @@ extension DeckScript on DeckSession {
     return ToolReport(timeline.text, {
       ...timeline.json,
       "repeatedEffects": sounds.repetitions(timeline.clips),
+      "namedSounds": [
+        ...{
+          for (final track in {
+            for (final bed in sounds.beds) ...bed.tracks,
+            ...sounds.effects,
+          }) ...[track.name, ...track.alternatives],
+        },
+      ],
     });
   }
 

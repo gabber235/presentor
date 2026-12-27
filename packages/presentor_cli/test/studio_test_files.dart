@@ -2,6 +2,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 
 /// Overwrites the second page of the SQLite file at [path] with noise,
 /// keeping its header and length, as a save stopped halfway can.
@@ -83,5 +84,19 @@ extension CommandRun on Future<void> Function() {
       if (error.message.isNotEmpty) rethrow;
       failedWith = error.code;
     }
+  }
+}
+
+/// Writes in the pubspec of a talk.
+extension TalkPubspec on Talk {
+  /// Lists [names] under `presentor: sounds:`.
+  void listSounds(List<String> names) {
+    final pubspec = File(p.join(package.path, "pubspec.yaml"));
+    pubspec.writeAsStringSync(
+      pubspec.readAsStringSync().replaceFirst(
+        "\npresentor:\n",
+        "\npresentor:\n  sounds: [${names.join(", ")}]\n",
+      ),
+    );
   }
 }

@@ -2,9 +2,6 @@ import "dart:async";
 import "dart:io";
 
 import "package:presentor_cli/src/command_exception.dart";
-import "package:presentor_cli/src/deck/deck_report.dart";
-import "package:presentor_cli/src/deck/deck_run.dart";
-import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_check.dart";
 import "package:presentor_cli/src/studio/studio_clip_commands.dart";
@@ -114,11 +111,12 @@ Clips and sounds
   unpin <talk> <key>            leaves the pick to the library again;
                                 removes the row when it changes nothing
                                 else
-  sound prune <talk>            removes the sounds no clip plays and their
-                                audio. Sounds only grow on a branch, so a
-                                merge never loses one a clip plays; prune
-                                on purpose, such as on the main branch;
-                                check names what it would remove
+  sound prune <talk> [--yes]    lists the sounds no clip, note or code of
+                                the talk plays, and with --yes removes them
+                                and their audio. Sounds only grow on a
+                                branch, so a merge never loses one a clip
+                                plays; prune on purpose, such as on the
+                                main branch
 
 Notes of the presenter
   notes <talk> [--json]         what the presenter asks for on the timeline
@@ -181,7 +179,7 @@ Examples (the starlink example talk)
 Future<void> runStudio(
   List<String> arguments, {
   TalksFolder? folder,
-  StudioTimelineRun timeline = _deckTimeline,
+  StudioTimelineRun timeline = deckTimeline,
 }) async {
   if (arguments.isEmpty) throw const CommandException.usage(studioUsage);
   if (arguments.askForHelp) {
@@ -195,16 +193,6 @@ Future<void> runStudio(
       words,
     ),
   );
-}
-
-Future<DeckReport> _deckTimeline(List<String> arguments) {
-  final DeckRequest request;
-  try {
-    request = DeckRequest.parse(["timeline", ...arguments]);
-  } on FormatException catch (error) {
-    throw CommandException.usage(error.message);
-  }
-  return deckRun(request);
 }
 
 /// The command [arguments] name and the words after its name.
@@ -347,8 +335,10 @@ final _calls = <String, _StudioCall>{
   ),
   "sound prune": _StudioCall(
     ["<talk>"],
-    (open, words) async => (await open()).soundPrune(words.single),
-    most: 1,
+    (open, words) async =>
+        (await open()).soundPrune(words.first, remove: words.length > 1),
+    then: "[--yes]",
+    most: 2,
     example: "starlink",
   ),
   "notes": _StudioCall(

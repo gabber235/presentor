@@ -56,6 +56,7 @@ const _timeline = <String, Object?>{
     "Launch/fall/drop": {"name": "whoosh", "importance": "low"},
   },
   "unreached": <String, Object?>{},
+  "namedSounds": <Object?>[],
   "unreachedClips": <Object?>[],
 };
 

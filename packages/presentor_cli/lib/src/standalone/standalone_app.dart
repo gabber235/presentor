@@ -86,7 +86,7 @@ class StandaloneApp {
 
   bool get _mayHaveSound =>
       File(folder.libraryFile).existsSync() ||
-      talks.any((talk) => _soundsNamedBy(talk).isNotEmpty) ||
+      talks.any((talk) => talk.listedSounds.isNotEmpty) ||
       talks.any(
         (talk) => talk.readStudio((store) => store.layer.clips.isNotEmpty),
       );
@@ -103,7 +103,7 @@ class StandaloneApp {
         jsonEncode({
           "folders": {for (final talk in talks) talk.id: talk.package.path},
           "library": folder.libraryFolder,
-          "named": {for (final talk in talks) talk.id: _soundsNamedBy(talk)},
+          "named": {for (final talk in talks) talk.id: talk.listedSounds},
           "out": sound,
           "report": report.path,
         }),
@@ -144,18 +144,6 @@ void main() => testWidgets(
       }
     }
   }
-
-  /// The sounds the pubspec of [talk] names under `presentor: sounds:`, for
-  /// those a play of the talk does not reach, such as one a live input starts.
-  static List<String> _soundsNamedBy(Talk talk) =>
-      switch (talk.package.settings["sounds"]) {
-        null => const [],
-        final List<Object?> names => [for (final name in names) "$name"],
-        final other => throw TalksFolderException(
-          "presentor: sounds: in ${talk.package.path}/pubspec.yaml lists "
-          "sounds by name, not $other.",
-        ),
-      };
 
   Map<String, Object?> _pubspec(String sound) {
     final own = _yamlOf(launcher.path, "pubspec.yaml");

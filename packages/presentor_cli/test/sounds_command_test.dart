@@ -53,6 +53,7 @@ const _timeline = <String, Object?>{
   "unreached": <String, Object?>{},
   "unreachedClips": <Object?>[],
   "silentKinds": ["rise"],
+  "namedSounds": <Object?>[],
 };
 
 /// A mono 16 bit WAV at 48 kHz of a [hertz] tone of [peak], 300 ms long.
@@ -100,8 +101,20 @@ void main() {
     return out.join();
   }
 
-  Future<void> sounds(List<String> arguments) =>
-      (() => runSounds(arguments, folder: folder)).coded();
+  Future<void> sounds(
+    List<String> arguments, {
+    List<String> named = const [],
+  }) => (() => runSounds(
+    arguments,
+    folder: folder,
+    timeline: (arguments) async => DeckReport(
+      json: {
+        "talks": {
+          "intro": {"namedSounds": named},
+        },
+      },
+    ),
+  )).coded();
 
   Future<void> studio(
     List<String> arguments, {
@@ -182,7 +195,7 @@ void main() {
           isTrue,
           reason: "the sound itself should stay, as sounds only grow",
         );
-        await sounds(["prune"]);
+        await sounds(["prune", "--yes"]);
         expect(
           (
             library().sounds.containsKey(sound.hash),
@@ -195,6 +208,44 @@ void main() {
         );
       },
     );
+
+    test("prune lists first, and keeps what a talk plays by name", () async {
+      await sounds([
+        ...["add", noKind, wav("theme", 800)],
+        ...["source=own", "license=CC0-1.0", "author=A"],
+      ]);
+      final theme = library().sounds.values.single;
+
+      expect(
+        await outputOf(() => sounds(["prune"])),
+        allOf(contains("theme"), contains("presentor sounds prune --yes")),
+        reason: "a prune should first say what would go",
+      );
+      await sounds(["prune", "--yes"], named: ["theme"]);
+      expect(library().sounds.keys, [
+        theme.hash,
+      ], reason: "the music a lane plays by name is in use");
+      await sounds(["prune", "--yes"]);
+      expect(
+        library().sounds,
+        isEmpty,
+        reason: "a sound nothing plays should go once that is confirmed",
+      );
+    });
+
+    test("prune keeps what the pubspec of a talk lists", () async {
+      await sounds([
+        ...["add", noKind, wav("buzzer", 800)],
+        ...["source=own", "license=CC0-1.0", "author=A"],
+      ]);
+      final buzzer = library().sounds.values.single;
+      talk.listSounds(["buzzer"]);
+
+      await sounds(["prune", "--yes"]);
+      expect(library().sounds.keys, [
+        buzzer.hash,
+      ], reason: "a sound under presentor: sounds: is in use");
+    });
 
     test("add refuses a sound without a license", () async {
       final said = await outputOf(
@@ -318,7 +369,7 @@ void main() {
       );
 
       await sounds(["rm", "whoosh", pinned.name]);
-      await sounds(["prune"]);
+      await sounds(["prune", "--yes"]);
       expect(
         library().sounds.containsKey(pinned.hash),
         isTrue,
@@ -343,7 +394,7 @@ void main() {
         isEmpty,
         reason: "unpin of a row that changes nothing else should remove it",
       );
-      await sounds(["prune"]);
+      await sounds(["prune", "--yes"]);
       expect(
         library().sounds.containsKey(pinned.hash),
         isFalse,
@@ -759,7 +810,7 @@ void main() {
       File(file("ours", whooshes.first)).copySync(talk.studioFile);
       mergeStudio(base: base, ours: talk.studioFile, theirs: theirs);
       await sounds(["rm", "whoosh", whooshes.last.name]);
-      final said = await outputOf(() => sounds(["prune"]));
+      final said = await outputOf(() => sounds(["prune", "--yes"]));
       expect(
         failedWith,
         64,
@@ -795,7 +846,7 @@ void main() {
         )
         ..close();
       await sounds(["rm", "whoosh", pinned.name]);
-      await sounds(["prune"]);
+      await sounds(["prune", "--yes"]);
       expect(
         library().sounds.containsKey(pinned.hash),
         isTrue,

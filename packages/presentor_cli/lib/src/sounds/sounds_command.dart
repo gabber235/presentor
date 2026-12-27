@@ -4,8 +4,10 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/sounds/starter.g.dart";
+import "package:presentor_cli/src/studio/named_sounds.dart";
 import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
+import "package:presentor_cli/src/studio/studio_folder.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -37,12 +39,14 @@ Commands
                                 group of the kind. The sound stays in the
                                 library until a prune: sounds only grow, so
                                 a merge never loses one a talk pinned
-  prune                         removes the sounds in no group that no talk
-                                pins (presentor studio pin) or offers for a
-                                note, and their audio. It refuses while a talk's studio
-                                file holds a merge conflict of its clips or
-                                a row it cannot read, either of which may
-                                pin a sound
+  prune [--yes]                 lists the sounds in no group that no talk
+                                pins (presentor studio pin), offers for a
+                                note or plays from its code, and with --yes
+                                removes them and their audio. It plays every
+                                talk to know, and refuses while one does not
+                                play, or while its studio file holds a merge
+                                conflict of its clips or a row it cannot
+                                read, either of which may pin a sound
   starter                       adds about 20 CC0 sounds of Kenney
                                 (kenney.nl), grouped as whoosh, pop, click,
                                 tick, impact and rise
@@ -57,11 +61,16 @@ Examples
 const noKind = "-";
 
 /// `presentor sounds`; see [soundsUsage]. [folder] stands in for the talks
-/// folder found from the working folder, such as in a test.
-Future<void> runSounds(List<String> arguments, {TalksFolder? folder}) async {
+/// folder found from the working folder and [timeline] for `presentor deck
+/// timeline` of every talk, such as in a test.
+Future<void> runSounds(
+  List<String> arguments, {
+  TalksFolder? folder,
+  StudioTimelineRun timeline = deckTimeline,
+}) async {
   final name = arguments.firstOrNull;
   final rest = arguments.skip(1).toList();
-  final command = _SoundsCommand(folder ?? await TalksFolder.find());
+  final command = _SoundsCommand(folder ?? await TalksFolder.find(), timeline);
   switch ((name, rest.length)) {
     case ("add", >= 2):
       await refusing(
@@ -72,7 +81,9 @@ Future<void> runSounds(List<String> arguments, {TalksFolder? folder}) async {
     case ("rm", 2):
       await refusing(() => command.rm(rest[0], rest[1]));
     case ("prune", 0):
-      command.prune();
+      await command.prune(remove: false);
+    case ("prune", 1) when rest.single == "--yes":
+      await command.prune(remove: true);
     case ("starter", 0):
       command.starter();
     case ("help" || "-h" || "--help", _):
@@ -120,9 +131,10 @@ parseSoundCredits(List<String> words) {
 }
 
 class _SoundsCommand {
-  _SoundsCommand(this.folder);
+  _SoundsCommand(this.folder, this._timeline);
 
   final TalksFolder folder;
+  final StudioTimelineRun _timeline;
 
   void add(String kind, String path, List<String> words) {
     if (kind != noKind) SoundKind.check(kind);
@@ -203,7 +215,7 @@ class _SoundsCommand {
     );
   }
 
-  void prune() {
+  Future<void> prune({required bool remove}) async {
     if (!StudioStore.exists(folder.libraryFile)) {
       stdout.writeln("The folder has no sound library, so nothing to prune.");
       return;
@@ -223,13 +235,41 @@ class _SoundsCommand {
       throw const CommandException.reported(64);
     }
     final pinned = _pinned();
+    final (ungrouped, sounds) = folder.readLibrary(
+      (store) => (
+        StudioChange([
+          for (final edit in store.pruning.edits)
+            if (!pinned.contains(edit.key.first)) edit,
+        ]),
+        store.sounds,
+      ),
+    );
+    final pruning = ungrouped.isEmpty
+        ? ungrouped
+        : NamedSounds.of(
+            folder.talks,
+            report: (await _timeline(const [])).json,
+          ).leaveOut(ungrouped, sounds: sounds);
+    if (pruning.isEmpty) {
+      stdout.writeln(
+        "Every sound of the library is in a group, pinned by a talk or "
+        "played from its code; none removed.",
+      );
+      return;
+    }
+    if (!remove) {
+      stdout.writeln(
+        describePrune(
+          pruning,
+          sounds: sounds,
+          command: "presentor sounds prune --yes",
+        ),
+      );
+      return;
+    }
     final store = _writable();
     final List<StudioSound> pruned;
     try {
-      final pruning = StudioChange([
-        for (final edit in store.pruning.edits)
-          if (!pinned.contains(edit.key.first)) edit,
-      ]);
       pruned = [
         for (final row
             in store.apply(pruning).undo.putsInto(StudioTable.sounds))
@@ -238,13 +278,6 @@ class _SoundsCommand {
       store.writeCredits();
     } finally {
       store.close();
-    }
-    if (pruned.isEmpty) {
-      stdout.writeln(
-        "Every sound of the library is in a group or pinned by a talk; "
-        "none removed.",
-      );
-      return;
     }
     for (final sound in pruned) {
       final audio = File(p.join(folder.libraryFolder, sound.file));

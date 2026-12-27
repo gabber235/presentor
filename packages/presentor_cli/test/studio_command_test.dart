@@ -3,6 +3,7 @@ import "dart:io";
 import "dart:isolate";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
@@ -673,6 +674,30 @@ void main() {
       );
     });
 
+    test("sound prune keeps what the pubspec of the talk lists", () async {
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/intro",
+        tone("intro.wav", 600.ms),
+      ]);
+      final voice = clips().single.played;
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+      talk.listSounds([voice.name]);
+
+      expect(
+        await outputOf(["sound", "prune", "intro", "--yes"]),
+        contains("none removed"),
+        reason: "a sound under presentor: sounds: is in use",
+      );
+      expect(
+        audioOf(voice).existsSync(),
+        isTrue,
+        reason: "the audio the pubspec lists should stay",
+      );
+    });
+
     test("sound prune removes nothing when the talk does not play", () async {
       await studio([
         "clip",
@@ -684,10 +709,14 @@ void main() {
       final voice = clips().single.played;
       await studio(["clip", "rm", "intro", "Launch/intro"]);
 
-      await runStudio(
-        ["sound", "prune", "intro", "--yes"],
-        folder: folder,
-        timeline: (_) async => null,
+      await expectLater(
+        runStudio(
+          ["sound", "prune", "intro", "--yes"],
+          folder: folder,
+          timeline: (_) async => throw const CommandException("did not play"),
+        ),
+        throwsA(isA<CommandException>()),
+        reason: "the prune should fail with why the talk did not play",
       );
       expect(
         audioOf(voice).existsSync(),

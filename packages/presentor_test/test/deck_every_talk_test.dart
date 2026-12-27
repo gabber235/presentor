@@ -107,6 +107,13 @@ void main() {
         reason:
             "a rapid cue and a live award deserve advice, varied or rare effects do not",
       );
+      expect(
+        report["talks"]["quiz"]["namedSounds"],
+        containsAll(["paper", "door", "wood", "tick", "frequent", "bell"]),
+        reason:
+            "every sound the code can play should be named, so none is "
+            "cleaned up",
+      );
     },
   );
 

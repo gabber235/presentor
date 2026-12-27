@@ -64,7 +64,7 @@ DoctorFinding _gitFinding(
 }
 
 /// A note of the sounds no clip plays in the studio files of [folder]'s
-/// talks ([StudioStore.unplayed]), with the command that removes them. It
+/// talks ([StudioStore.unplayed]), with the command that lists what can go. It
 /// is never a problem: sounds only grow on a branch until a prune. A file
 /// that cannot be read is left to [studioConflictsFinding].
 DoctorFinding studioSoundsFinding(TalksFolder folder) {
@@ -84,9 +84,8 @@ DoctorFinding studioSoundsFinding(TalksFolder folder) {
         ? "every sound in a studio file is played by a clip"
         : "no clip plays some sounds of "
               "${[for (final MapEntry(key: talk, value: count) in unplayed.entries) "$talk ($count)"].join(", ")}; "
-              "they stay until "
               "${unplayed.keys.map((talk) => "presentor studio sound prune $talk").join("; ")} "
-              "removes them",
+              "lists those its code does not play either",
   );
 }
 

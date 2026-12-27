@@ -4,6 +4,7 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/run_tool.dart";
+import "package:presentor_cli/src/studio/named_sounds.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
@@ -40,16 +41,17 @@ extension StudioCheck on StudioFolder {
     final quiet = [...?(json["silentKinds"] as List?)?.cast<String>()];
     final lostPins = [...?(json["unknownPins"] as List?)?.cast<Map>()];
     final empty = [...?(json["emptyPicks"] as List?)?.cast<Map>()];
+    unplayed.removeWhere(NamedSounds.of([talk], report: json).has);
     if (unplayed.isNotEmpty) {
       stdout
-        ..writeln("No clip of $id plays these sounds, kept until a prune:")
+        ..writeln("Nothing of $id plays these sounds, kept until a prune:")
         ..writeln(
           [
             for (final sound in unplayed) "  ${sound.name}: ${sound.file}",
           ].join("\n"),
         )
         ..writeln(
-          "Remove them and their audio with "
+          "Remove what is not needed with "
           "${shellCommand(["presentor", "studio", "sound", "prune", id])}",
         );
     }

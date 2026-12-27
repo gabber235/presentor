@@ -215,6 +215,19 @@ class Talk {
 
   /// The file its rehearsals are recorded in.
   String get rehearsals => "${package.path}/rehearsals.json";
+
+  /// The sounds its pubspec names under `presentor: sounds:`, for those a
+  /// play of the talk does not reach, such as one a live input starts.
+  ///
+  /// Throws a [TalksFolderException] when it is no list.
+  List<String> get listedSounds => switch (package.settings["sounds"]) {
+    null => const [],
+    final List<Object?> names => [for (final name in names) "$name"],
+    final other => throw TalksFolderException(
+      "presentor: sounds: in ${package.path}/pubspec.yaml lists sounds by "
+      "name, not $other.",
+    ),
+  };
 }
 
 /// Thrown when the talks folder or a talk in it cannot be found or read.

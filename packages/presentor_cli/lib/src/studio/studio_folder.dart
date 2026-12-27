@@ -1,5 +1,8 @@
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_cli/src/deck/deck_run.dart";
+import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -11,6 +14,17 @@ import "package:presentor_timing/presentor_timing.dart";
 /// Runs `deck timeline` with the arguments after its name for a talk, with
 /// its studio settings, and returns its report.
 typedef StudioTimelineRun = Future<DeckReport> Function(List<String> arguments);
+
+/// Runs `presentor deck timeline` with [arguments], headless.
+Future<DeckReport> deckTimeline(List<String> arguments) {
+  final DeckRequest request;
+  try {
+    request = DeckRequest.parse(["timeline", ...arguments]);
+  } on FormatException catch (error) {
+    throw CommandException.usage(error.message);
+  }
+  return deckRun(request);
+}
 
 /// The talks folder the studio commands work in: its talks, its sound
 /// library and what a play of a talk reaches.

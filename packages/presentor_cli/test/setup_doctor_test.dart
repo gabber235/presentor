@@ -345,7 +345,7 @@ void main() {
           contains("${talk.id} (1)"),
           contains("presentor studio sound prune ${talk.id}"),
         ),
-        reason: "the note should name the talk and the command that prunes",
+        reason: "the note should name the talk and the command that lists them",
       );
     });
 

@@ -38,6 +38,7 @@ const _timeline = <String, Object?>{
     "Launch/fall/bounce#1/drop": {"name": "pop", "importance": "normal"},
   },
   "unreached": <String, Object?>{},
+  "namedSounds": <Object?>[],
   "unreachedClips": <Object?>[],
 };
 
@@ -723,9 +724,15 @@ void main() {
               reason: "the pick should hold the side $pick chose",
             );
             failedWith = 0;
-            await (() => runSounds([
-              "prune",
-            ], folder: TalksFolder.read(root.path))).coded();
+            await (() => runSounds(
+              ["prune", "--yes"],
+              folder: TalksFolder.read(root.path),
+              timeline: (_) async => const DeckReport(
+                json: {
+                  "talks": {"intro": _timeline},
+                },
+              ),
+            )).coded();
             expect(
               failedWith,
               0,
