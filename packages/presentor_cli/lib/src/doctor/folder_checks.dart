@@ -7,7 +7,6 @@ import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/doctor/studio_checks.dart";
 import "package:presentor_cli/src/doctor/video_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
-import "package:presentor_cli/src/linux_libraries.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
@@ -20,24 +19,13 @@ import "package:pub_semver/pub_semver.dart";
 import "package:yaml/yaml.dart";
 
 /// Checks the talks folder at [root], with [flutterVersion] the version of
-/// the Flutter on the path (`null` when there is none), and
-/// [linuxLibraries], how to install what Linux misses
-/// ([missingLinuxLibraries]). Reads files only; changes nothing.
+/// the Flutter on the path (`null` when there is none). Reads files only;
+/// changes nothing.
 List<DoctorFinding> doctorFolder(
   String root, {
   required String? flutterVersion,
-  String? linuxLibraries,
 }) {
-  final findings = <DoctorFinding>[
-    _flutter(root, flutterVersion),
-    if (linuxLibraries != null)
-      DoctorFinding(
-        "Linux libraries",
-        DoctorLevel.problem,
-        "libsecret is missing, so the launcher cannot be built.",
-        linuxLibraries,
-      ),
-  ];
+  final findings = <DoctorFinding>[_flutter(root, flutterVersion)];
   final TalksFolder folder;
   try {
     folder = TalksFolder.read(root);

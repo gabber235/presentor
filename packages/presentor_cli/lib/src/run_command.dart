@@ -5,7 +5,6 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/generate_command.dart";
-import "package:presentor_cli/src/linux_libraries.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -19,7 +18,6 @@ import "package:presentor_timing/host.dart";
 Future<void> runRun(List<String> arguments) async {
   final folder = await TalksFolder.find();
   final (talk, flags) = folder._talkAndRest(arguments);
-  await checkLinuxLibraries();
   final launcher = await generate(folder);
 
   final code = await HostProgram.flutter().found(
@@ -54,7 +52,6 @@ Future<void> runBuild(List<String> arguments) async {
   final folder = await TalksFolder.find();
   final (talk, rest) = folder._talkAndRest(arguments);
   final (platform, given) = _platformAndFlags(rest);
-  if (platform == BuildPlatform.linux) await checkLinuxLibraries();
   final web = platform == BuildPlatform.web ? WebBuild.parse(given) : null;
   final flags = web?.flutterFlags ?? given;
   final launcher = await generate(folder);

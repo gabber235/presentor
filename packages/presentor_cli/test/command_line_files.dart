@@ -19,11 +19,7 @@ class CommandLine {
       ...["-o", p.join(folder.path, "built")],
     ]);
     if (made.exitCode != 0) throw StateError("${made.stdout}${made.stderr}");
-    for (final (name, script) in [
-      ("flutter", _flutter),
-      ("dart", _dart),
-      ("pkg-config", _start),
-    ]) {
+    for (final (name, script) in [("flutter", _flutter), ("dart", _dart)]) {
       final file = File(p.join(folder.path, "sdk", name))
         ..createSync(recursive: true)
         ..writeAsStringSync(script);

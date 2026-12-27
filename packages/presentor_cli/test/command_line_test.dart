@@ -485,26 +485,6 @@ void main() {
       );
       expect(result.exitCode, 1, reason: "a problem should fail the command");
     });
-
-    test("says how to install what Linux misses", () async {
-      final folder = await made();
-      for (final command in [
-        ["doctor"],
-        ["run", "my_talk"],
-      ]) {
-        final result = await presentor.run(
-          command,
-          folder: folder,
-          failing: "pkg-config",
-        );
-        expect(
-          "${result.stdout}${result.stderr}",
-          contains("libsecret-1-dev"),
-          reason: "flutter doctor knows nothing of this library",
-        );
-        expect(result.exitCode, 1, reason: "the app cannot be built");
-      }
-    }, testOn: "linux");
   });
 
   group("presentor studio", () {

@@ -8,7 +8,6 @@ import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/doctor/folder_checks.dart";
 import "package:presentor_cli/src/doctor/sound_checks.dart";
-import "package:presentor_cli/src/linux_libraries.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_timing/host.dart";
 
@@ -31,7 +30,6 @@ Future<void> runDoctor(List<String> arguments) async {
   final quick = doctorFolder(
     root,
     flutterVersion: await flutterVersionOnPath(),
-    linuxLibraries: await missingLinuxLibraries(),
   );
   for (final finding in quick) {
     stdout.writeln(finding.report);
