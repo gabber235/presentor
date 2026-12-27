@@ -12,6 +12,8 @@ Tell Claude Code, Codex, Gemini or Cursor what your presentation is about, or gi
   <img alt="Animated tour of Presentor: the brand mark assembles, a presenter asks an AI coding agent in one sentence for a presentation on day and night, the agent writes the slide code, changing a number speeds up the spinning planet, parts move smoothly across slides, the same slide previews in every light and dark colour theme, the agent inspects every frame headless, the presentation runs in a presenter view and exports PDF handouts, and the clip ends on the one line setup prompt." src="assets/readme/tour-light.webp">
 </picture>
 
+**[Watch the full Starlink demo on YouTube (9:26)](https://youtu.be/3xwn3u7WIt4)** · [Explore the slide code](examples/starlink)
+
 ## Do I need to know how to code?
 
 No. You talk to your agent the way you would brief a designer: who the audience is, what they should remember, how long you have. It plans the story with you first, then builds the slides and looks at the result itself before showing you. When something is off, say so in plain words, like "this step is too busy" or "bring the chart in before I explain it".
