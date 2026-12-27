@@ -21,22 +21,29 @@ DART
   cat >>windows/CMakeLists.txt <<'CMAKE'
 
 add_executable(check_frame ../../../packages/presentor_video/tool/windows_frame_test.cpp)
-add_dependencies(launcher check_frame)
+get_target_property(video presentor_video_plugin SOURCE_DIR)
+file(READ "${video}/presentor_video_plugin.cpp" player)
+string(REPLACE "mfplat.dll" "unavailable-mfplat.dll" player "${player}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/no_media.cpp" "${player}")
+add_library(no_media SHARED "${CMAKE_CURRENT_BINARY_DIR}/no_media.cpp")
+apply_standard_settings(no_media)
+target_compile_definitions(no_media PRIVATE FLUTTER_PLUGIN_IMPL NOMINMAX)
+target_include_directories(no_media PRIVATE "${video}" "${video}/include")
+get_target_property(deps presentor_video_plugin LINK_LIBRARIES)
+if(mfplat IN_LIST deps)
+  message(FATAL_ERROR "Media Foundation must be optional at startup")
+endif()
+target_link_libraries(no_media PRIVATE ${deps})
+add_dependencies(launcher check_frame no_media)
 CMAKE
   flutter build windows --release --no-pub -t lib/check_video.dart --dart-define=TALK=playback
 )
-apps/launcher/build/windows/x64/Release/check_frame.exe
-app=apps/launcher/build/windows/x64/runner/Release
-python - "$app/presentor_video_plugin.dll" <<'PYTHON'
-import pathlib, sys
-plugin = pathlib.Path(sys.argv[1]).read_bytes().lower()
-if b"mfplat.dll\0" in plugin:
-    sys.exit("The Windows loader requires Media Foundation before the first slide.")
-PYTHON
-
-if powershell -NoProfile -Command 'if ((Get-WindowsFeature Server-Media-Foundation).Installed) { exit 1 }'; then
-  ffmpeg -loglevel error -y -i build/started/video/clip.mp4 -frames:v 1 build/started/video/poster.png
-  VIDEO_POSTER="$(cygpath -m "$PWD/build/started/video")" dart run tool/start_app.dart "$app/launcher.exe" build/started/poster
-  grep -F 'Passed poster' build/started/poster/app.log
-  grep -F 'Media Feature Pack' build/started/poster/app.log
-fi
+build=apps/launcher/build/windows/x64
+"$build/Release/check_frame.exe"
+cp -R "$build/runner/Release" build/without-media
+cp "$build/Release/no_media.dll" build/without-media/presentor_video_plugin.dll
+ffmpeg -loglevel error -y -i build/started/video/clip.mp4 -vf negate -frames:v 1 build/started/video/poster.png
+VIDEO_POSTER="$(cygpath -m "$PWD/build/started/video")" \
+  dart run tool/start_app.dart build/without-media/launcher.exe build/started/poster
+grep -F 'Passed poster' build/started/poster/app.log
+grep -F 'Media Feature Pack' build/started/poster/app.log
