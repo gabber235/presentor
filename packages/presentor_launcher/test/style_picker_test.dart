@@ -512,7 +512,10 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        LauncherApp(talks: [_starter], themeMemory: ThemeModeMemory.none),
+        LauncherApp(
+          talks: {"starter": _starter},
+          themeMemory: ThemeModeMemory.none,
+        ),
       );
       await tester.pump();
 

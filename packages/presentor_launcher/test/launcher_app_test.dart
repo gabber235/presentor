@@ -126,7 +126,9 @@ extension on WidgetTester {
     view.physicalSize = const Size(1440, 900);
     view.devicePixelRatio = 1;
     addTearDown(view.reset);
-    await pumpWidget(LauncherApp(talks: decks));
+    await pumpWidget(
+      LauncherApp(talks: {for (final deck in decks) deck.title: deck}),
+    );
     await pump();
   }
 

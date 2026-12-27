@@ -114,7 +114,7 @@ Future<void> runLauncher(
   if (talk.isEmpty) {
     return (
       app: LauncherApp(
-        talks: recorded.values.toList(),
+        talks: recorded,
         talksFolder: talksRoot,
         studios: {
           for (final MapEntry(key: id, value: deck) in recorded.entries)

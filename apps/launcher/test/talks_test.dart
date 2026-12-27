@@ -97,7 +97,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(LauncherApp(talks: [deck]));
+      await tester.pumpWidget(LauncherApp(talks: {id: deck}));
       for (var frame = 0; frame < 10; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
       }

@@ -26,7 +26,7 @@ import "package:presentor_launcher/src/studio/take_store.dart";
 /// at the stage the presentation shows, and closes it again, presenting
 /// from the stage at the studio's playhead.
 ///
-/// In a browser each talk has a name in the address ([SlideLinks]), so a link
+/// In a browser the address holds the id of the talk ([SlideLinks]), so a link
 /// opens the talk and slide it was copied from.
 class LauncherApp extends StatefulWidget {
   /// Creates the launcher for [talks].
@@ -38,8 +38,9 @@ class LauncherApp extends StatefulWidget {
     super.key,
   });
 
-  /// Every talk the picker offers, usually the generated list of the talks folder.
-  final List<Deck> talks;
+  /// Every talk the picker offers by its id, usually the generated list of the
+  /// talks folder.
+  final Map<String, Deck> talks;
 
   /// Remembers whether talks are shown light, dark or following the
   /// system.
@@ -90,9 +91,7 @@ class _LauncherAppState extends State<LauncherApp> {
     final tab = _tab;
     final name = tab == null ? null : SlideLinks.talkIn(tab);
     if (name == null) return null;
-    final deck = widget.talks
-        .where((deck) => SlideLinks.nameOf(deck.title) == name)
-        .firstOrNull;
+    final deck = widget.talks[name];
     return deck == null ? null : DeckSelection(deck);
   }
 
@@ -104,7 +103,7 @@ class _LauncherAppState extends State<LauncherApp> {
       deck: started?.deck,
       home: started == null
           ? DeckPicker(
-              decks: widget.talks,
+              decks: widget.talks.values.toList(),
               onStart: (selection) => setState(() => _started = selection),
               talksFolder: widget.talksFolder,
             )
@@ -119,7 +118,9 @@ class _LauncherAppState extends State<LauncherApp> {
                 ),
               },
               child: SlideLinkScope(
-                talk: SlideLinks.nameOf(started.deck.title),
+                talk: widget.talks.entries
+                    .firstWhere((talk) => talk.value == started.deck)
+                    .key,
                 child: TalkView(
                   key: ObjectKey(started),
                   deck: started.deck,

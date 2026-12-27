@@ -5411,7 +5411,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       LauncherApp(
-        talks: const [_deck],
+        talks: const {"talk": _deck},
         themeMemory: ThemeModeMemory.none,
         studios: {_deck: TalkStudio(talk.layer, openSession: talk.session)},
       ),

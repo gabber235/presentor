@@ -28,13 +28,6 @@ class SlideLinks {
   /// What the talk is called in the address, or null without a name.
   final String? talk;
 
-  /// What a talk called [title] is named in an address: its words in lower
-  /// case with a hyphen in between.
-  static String nameOf(String title) => title
-      .toLowerCase()
-      .replaceAll(RegExp(r"[^\p{L}\p{N}]+", unicode: true), "-")
-      .replaceAll(RegExp(r"^-+|-+$"), "");
-
   /// The name of the talk the address of [tab] asks for, or null for none.
   static String? talkIn(BrowserTab tab) {
     final parts = tab.fragment.split("/");
@@ -97,7 +90,8 @@ class SlideLinks {
 /// Names the talk below it in the address of its slides ([SlideLinks]), for
 /// a page with several talks.
 class SlideLinkScope extends InheritedWidget {
-  /// Calls the talk in [child] [talk], such as `queues`.
+  /// Calls the talk in [child] [talk], such as `queues`. Every talk of a page
+  /// needs a name of its own, without a slash.
   const SlideLinkScope({required this.talk, required super.child, super.key});
 
   /// The name of the talk in an address.
