@@ -1,13 +1,23 @@
 # Security policy
 
-## Reporting a vulnerability
+## What to trust
 
-Please report security problems privately, never in a public issue or pull request.
+A talk runs Dart code with your account's permissions. Treat talks, shared kits and recordings with archived code like any other program. Check the source and dependencies before opening, testing, rendering or building a folder. Run only code you trust.
 
-Open a private report through GitHub: on the repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/gabber235/presentor/security/advisories/new)). Only the maintainers see it.
+A hidden answer can still be in the app, its assets or a recording. Check what you share. Keep keys, private recordings and sensitive reports out of public issues.
 
-Include what you found, how to reproduce it, and which package and version it affects. You will get an answer as soon as a maintainer can look at it; a fix is released before the details are made public, and you are credited in the advisory unless you prefer not to be.
+## Report a vulnerability
+
+Open a [private security report](https://github.com/gabber235/presentor/security/advisories/new). Include the affected package and version, what happened and how to reproduce it. Please wait for a fix before publishing details.
 
 ## Supported versions
 
-Fixes go into the latest release of each package (`presentor`, `presentor_cli`, `presentor_launcher`, `presentor_test`).
+Fixes go into the latest release of each package.
+
+* `presentor`
+* `presentor_cli`
+* `presentor_launcher`
+* `presentor_studio`
+* `presentor_test`
+* `presentor_timing`
+* `presentor_video`

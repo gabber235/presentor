@@ -37,7 +37,7 @@ and replaced on every upgrade; put your own notes outside it.
   its deck under `presentor: deck:`. The app in `launcher/` runs them all.
   The folder's look is `presentor: style:` in the root `pubspec.yaml`.
 - **Skills**: use the `talk` skill to plan a new talk or rework a story,
-  the `presentor` skill before writing or checking slide code, the `style`
+  `powerpoint` to rebuild a .pptx, `presentor` for slides and Studio, the `style`
   skill to change a look or check the house style, and the `upgrade` skill
   to update Presentor. They are in this folder for each agent (such as
   `.claude/skills/` and `.agents/skills/`).
@@ -51,6 +51,7 @@ and replaced on every upgrade; put your own notes outside it.
 | To | Run |
 | --- | --- |
 | List the talks | `presentor talks` |
+| Add a talk | `presentor add <name>` |
 | Present a talk | `presentor run <talk>` |
 | Render or check slides headless | `presentor deck help` |
 | Show or set a talk's studio timings and its voice and sound clips | `presentor studio help` |
