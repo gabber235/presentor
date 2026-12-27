@@ -127,8 +127,8 @@ class LinkedMoves extends LinkedState {
       scheduleMicrotask(told);
     }
 
-    void finished() {
-      if (_applying) return;
+    void happened(PresentationEvent event) {
+      if (_applying || event is! PresentationHurry) return;
       _finished = true;
       soon();
     }
@@ -149,14 +149,14 @@ class LinkedMoves extends LinkedState {
     presentor
       ..position.addListener(soon)
       ..parked.addListener(soon)
-      ..hurries.addListener(finished)
       ..addListener(changed);
+    final stop = presentor.listen(happened);
     return () {
       following = false;
+      stop();
       presentor
         ..position.removeListener(soon)
         ..parked.removeListener(soon)
-        ..hurries.removeListener(finished)
         ..removeListener(changed);
     };
   }

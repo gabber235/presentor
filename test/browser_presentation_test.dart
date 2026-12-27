@@ -84,7 +84,7 @@ class _Channel implements TabChannel {
   void close() {}
 }
 
-class _Steps extends ScriptSlide {
+class _Steps extends Slide {
   const _Steps(this.id, {this.onTap});
 
   @override
@@ -93,13 +93,13 @@ class _Steps extends ScriptSlide {
   final VoidCallback? onTap;
 
   @override
-  List<ScriptStage> get stages => const [
-    ScriptStage("one"),
-    ScriptStage("two"),
-  ];
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
+  }
 
   @override
-  Widget? build(BuildContext context) => onTap == null
+  Widget build(BuildContext context) => onTap == null
       ? Text(id)
       : Align(
           alignment: Alignment.centerRight,

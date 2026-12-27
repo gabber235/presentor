@@ -45,7 +45,7 @@ class _Channel implements TabChannel {
 
 final _moved = Signal.constant(0.0);
 
-class _Asked extends ScriptSlide with QuestionSlide {
+class _Asked extends Slide with QuestionSlide {
   const _Asked(this.id);
 
   @override
@@ -55,10 +55,17 @@ class _Asked extends ScriptSlide with QuestionSlide {
   Question? get question => const Question();
 
   @override
-  List<ScriptStage> get stages => [
-    ScriptStage("one", script: _moved.tween(1, 2.seconds, from: 0)),
-    ScriptStage("two", script: _moved.tween(2, 2.seconds)),
-  ];
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _moved(1, 2.seconds, from: 0);
+    });
+    yield ref.stage("two", (ref) sync* {
+      yield _moved(2, 2.seconds);
+    });
+  }
 }
 
 const _players = [

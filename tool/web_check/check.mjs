@@ -2,13 +2,14 @@
  * Opens a talk built for the web in real browsers and presents it.
  *
  * node check.mjs <site folder> [--browsers chromium,firefox,webkit]
- *   [--pictures <folder>]
+ *   [--pictures <folder>] [--sound]
  *
  * The site is served from a folder below the root, the way a project page
  * is, to a desktop and to a phone. Every other host is cut off. It fails
  * when the talk does not open, does not move, does not follow a link to a
  * slide, asks for a file that is not there, asks another host for something
- * or logs an error.
+ * or logs an error. With --sound the talk has a sound on its first step,
+ * which should wait for the first press and stop with A.
  */
 import { createReadStream, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
@@ -21,11 +22,12 @@ const { positionals, values } = parseArgs({
   options: {
     browsers: { type: "string", default: "chromium" },
     pictures: { type: "string" },
+    sound: { type: "boolean", default: false },
   },
 });
 if (positionals.length !== 1) {
   console.error(
-    "node check.mjs <site folder> [--browsers chromium,firefox,webkit] [--pictures <folder>]",
+    "node check.mjs <site folder> [--browsers chromium,firefox,webkit] [--pictures <folder>] [--sound]",
   );
   process.exit(2);
 }
@@ -132,10 +134,48 @@ class Visit {
   }
 }
 
+/** Measures in the page how loud what it sends to the speakers is. */
+function measureSound() {
+  const connect = AudioNode.prototype.connect;
+  let meter;
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (this.context instanceof AudioContext && to === this.context.destination) {
+      meter = this.context.createAnalyser();
+      connect.call(this, meter);
+    }
+    return connect.call(this, to, ...rest);
+  };
+  window.loudness = () => {
+    if (!meter) return 0;
+    const samples = new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(samples);
+    return Math.max(...samples.map(Math.abs));
+  };
+}
+
+const isLoud = () => window.loudness() > 0.05;
+const isSilent = () => window.loudness() < 0.001;
+
+async function hear(visit, press) {
+  const page = await visit.open();
+  await page.waitForTimeout(1_000);
+  await visit.expect("nothing should sound before the first press", page, isSilent);
+  await press(page);
+  await visit.expect("the first press should let the talk be heard", page, isLoud);
+  await page.waitForTimeout(4_000);
+  await visit.expect("a loop should sound on", page, isLoud);
+  if (visit.name.endsWith("desktop")) {
+    await page.keyboard.press("a");
+    await visit.expect("A should silence the talk", page, isSilent);
+  }
+  await page.close();
+}
+
 const hashIs = (hash) => location.hash === hash;
 const hashIsNot = (hash) => location.hash !== hash;
 
 async function onDesktop(visit) {
+  if (values.sound) await hear(visit, (page) => page.keyboard.press("t"));
   const page = await visit.open();
   const first = await visit.picture(page, "1-open");
   await page.keyboard.press("ArrowRight");
@@ -188,6 +228,7 @@ async function onDesktop(visit) {
 }
 
 async function onPhone(visit) {
+  if (values.sound) await hear(visit, (page) => page.touchscreen.tap(195, 420));
   const page = await visit.open("#2");
   await visit.expect("a link should open its slide", page, hashIs, "#2");
   await visit.picture(page, "1-link");
@@ -214,6 +255,7 @@ async function visit(browser, engine, device, home) {
       return route.abort();
     },
   );
+  if (values.sound) await context.addInitScript(measureSound);
   const seen = new Visit(`${engine}-${device}`, context, home);
   try {
     await visits[device](seen);
