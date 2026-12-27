@@ -61,11 +61,9 @@ final _brand = SlideColors.custom(
 );
 
 /// [_starter] in [_brand].
-final _branded = Deck(
-  title: _starter.title,
+final _branded = _starter.withStyle(
   colors: _brand,
   background: _starter.background,
-  slides: _starter.slides,
 );
 
 const _pubspec = """
@@ -312,6 +310,45 @@ void main() {
         reason: "This talk should return from the examples to the deck",
       );
       await tester.settleThumbnails();
+    });
+
+    testWidgets("This talk keeps secrets hidden across every palette", (
+      tester,
+    ) async {
+      final seen = <bool>[];
+      final deck = Deck(
+        title: "Quiz",
+        secrets: true,
+        reducesMotion: true,
+        slides: [
+          ContentSlide(
+            id: "answer",
+            title: "Answer",
+            body: Builder(
+              builder: (context) {
+                seen.add(SecretMode.hiddenOf(context));
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ],
+      );
+      await tester.pumpStylePicker(deck: deck);
+      await tester.tap(find.text("Chart"));
+      await tester.pump();
+      await tester.tap(find.text("This talk"));
+      await tester.settleThumbnails();
+      expect(seen, isNotEmpty, reason: "the real slide must be drawn");
+      expect(
+        seen,
+        everyElement(isTrue),
+        reason: "a style preview must never reveal an answer",
+      );
+      expect(
+        tester.previewDecks.map((deck) => deck.reducesMotion),
+        everyElement(isTrue),
+        reason: "each preview must respect the deck's motion setting",
+      );
     });
 
     testWidgets("previews every preset light and dark", (tester) async {

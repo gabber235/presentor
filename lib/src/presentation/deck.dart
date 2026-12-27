@@ -153,52 +153,56 @@ class Deck {
     Autoplay? autoplay,
     Overrides? overrides,
     bool? secrets,
-  }) => _copy(
-    rehearsals: rehearsals ?? this.rehearsals,
-    autoplay: autoplay ?? this.autoplay,
-    overrides: overrides ?? this.overrides,
+  }) => Deck._copy(
+    this,
+    colors: colors,
+    background: background,
+    rehearsals: rehearsals,
+    autoplay: autoplay,
+    overrides: overrides,
     studio: studio,
-    secrets: secrets ?? this.secrets,
+    secrets: secrets,
   );
 
   /// This deck with [studio] as its studio layer in place of the one it
   /// has, such as what the talk's studio file gives as it is now.
-  Deck withStudio(StudioLayer? studio) => _copy(
-    rehearsals: rehearsals,
-    autoplay: autoplay,
-    overrides: overrides,
-    studio: studio,
-    secrets: secrets,
-  );
+  Deck withStudio(StudioLayer? studio) =>
+      Deck._copy(this, colors: colors, background: background, studio: studio);
 
-  Deck _copy({
-    required RehearsalLog? rehearsals,
-    required Autoplay? autoplay,
-    required Overrides overrides,
-    required StudioLayer? studio,
-    required bool secrets,
-  }) => Deck(
-    title: title,
-    slides: slides,
-    theme: theme,
-    darkTheme: darkTheme,
-    colors: colors,
-    background: background,
-    designSize: designSize,
-    group: group,
-    builder: builder,
-    plannedDuration: plannedDuration,
-    rehearsals: rehearsals,
-    credit: credit,
-    autoplay: autoplay,
-    reviewAdvance: reviewAdvance,
-    overrides: overrides,
-    studio: studio,
-    extensions: extensions,
-    secrets: secrets,
-    reducesMotion: reducesMotion,
-    presenter: presenter,
-  );
+  /// This deck with the given colours and background. Explicit themes
+  /// still take precedence over the colours.
+  Deck withStyle({
+    required SlideColors colors,
+    required SlideBackground? background,
+  }) =>
+      Deck._copy(this, colors: colors, background: background, studio: studio);
+
+  Deck._copy(
+    Deck deck, {
+    required this.colors,
+    required this.background,
+    required this.studio,
+    RehearsalLog? rehearsals,
+    Autoplay? autoplay,
+    Overrides? overrides,
+    bool? secrets,
+  }) : title = deck.title,
+       slides = deck.slides,
+       theme = deck.theme,
+       darkTheme = deck.darkTheme,
+       designSize = deck.designSize,
+       group = deck.group,
+       builder = deck.builder,
+       plannedDuration = deck.plannedDuration,
+       rehearsals = rehearsals ?? deck.rehearsals,
+       credit = deck.credit,
+       autoplay = autoplay ?? deck.autoplay,
+       reviewAdvance = deck.reviewAdvance,
+       overrides = overrides ?? deck.overrides,
+       extensions = deck.extensions,
+       secrets = secrets ?? deck.secrets,
+       reducesMotion = deck.reducesMotion,
+       presenter = deck.presenter;
 
   /// The sounds input during the show can start, as the [extensions] tell
   /// ([PresentationExtension.liveEffects]). No play of the scripts reaches
