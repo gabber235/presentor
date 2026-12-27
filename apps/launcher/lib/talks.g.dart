@@ -7,6 +7,7 @@ import "package:presentor_banner/presentor_banner.dart"
     as talk_presentor_banner;
 import "package:presentor_tour/presentor_tour.dart" as talk_presentor_tour;
 import "package:starlink/starlink.dart" as talk_starlink;
+import "package:traffic_jam/traffic_jam.dart" as talk_traffic_jam;
 
 /// Every talk of this folder by its id, in workspace order.
 final talks = <String, Deck>{
@@ -14,4 +15,5 @@ final talks = <String, Deck>{
   "presentor_banner": talk_presentor_banner.presentorBannerDeck,
   "presentor_tour": talk_presentor_tour.presentorTourDeck,
   "starlink": talk_starlink.starlinkDeck,
+  "traffic_jam": talk_traffic_jam.trafficJamDeck,
 };

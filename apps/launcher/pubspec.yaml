@@ -25,6 +25,8 @@ dependencies:
     path: ../../examples/presentor_tour
   starlink:
     path: ../../examples/starlink
+  traffic_jam:
+    path: ../../examples/traffic_jam
 
 dev_dependencies:
   presentor_test:
