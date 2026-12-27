@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -337,6 +338,17 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == "Clipboard.setData") {
+          copied = (call.arguments as Map)["text"] as String;
+        }
+        return null;
+      });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     open(code: _Code());
     await tester.pumpWidget(
       MaterialApp(
@@ -356,9 +368,14 @@ void main() {
     await tester.tap(find.text("Open evening.dart, line 7"));
     await tester.pumpAndSettle();
     expect(
+      copied,
+      "lib/evening.dart:7",
+      reason: "without an app for it the place should be copied",
+    );
+    expect(
       studio.toast,
       contains("lib/evening.dart:7"),
-      reason: "without an app for it the place should be copied and said",
+      reason: "the presenter should read what was copied",
     );
     await tester.pump(StudioController.toastTime);
   });
