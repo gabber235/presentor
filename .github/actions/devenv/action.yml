@@ -10,6 +10,11 @@ runs:
         # Prebuilt Flutter from flutter-overlay.
         extraPullNames: gabber235
 
+    # The nixpkgs commit devenv.lock pins, whose devenv the binary cache
+    # holds. The newest one can fail to build, and changes under a commit that
+    # passed before.
     - name: Install devenv
       shell: bash
-      run: nix profile add nixpkgs#devenv
+      run: |
+        rev=$(jq -er '.nodes[.nodes[.root].inputs.nixpkgs].locked.rev' devenv.lock)
+        nix profile add "github:NixOS/nixpkgs/$rev#devenv"
