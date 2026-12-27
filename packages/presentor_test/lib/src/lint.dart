@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/src/frame/frame.dart";
+import "package:presentor_test/src/frame/overlap_ink.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/take.dart";
 
@@ -76,7 +77,10 @@ extension FrameLint on Frame {
   ///   or a packet with its number, is what the text is written on. A shape
   ///   behind that an opaque fill painted after it covers where it meets
   ///   the text, such as an older card under the card a caption is on,
-  ///   cannot be seen there.
+  ///   cannot be seen there. Text written across three or more fills of one
+  ///   painter or widget that run from one edge of the canvas to the other,
+  ///   such as the stripes of a curtain, stands on a pattern, and only the
+  ///   ones it cannot be read on count.
   /// - `cut`: text that the canvas edge or a clip cuts off.
   /// - `small`: text drawn smaller than a sixtieth of the canvas height, too
   ///   small to read from the back of a room, one finding per family of
@@ -116,6 +120,10 @@ extension FrameLint on Frame {
   /// deck turns from one slide to the next, the page that leaves is never
   /// judged against the page that comes. Sizes, gaps and ratios are compared as they are printed,
   /// rounded, so a message never contradicts itself.
+  ///
+  /// `overlap` is judged here by the boxes around letters and shapes, which
+  /// can meet while what is in them does not. [TakeLint.lint] looks at what
+  /// they draw.
   List<LintFinding> lint() => [
     ..._overlaps(),
     ..._cuts(),
@@ -177,6 +185,7 @@ extension FrameLint on Frame {
     ];
     for (final (textIndex, text) in visible) {
       if (!text.isText) continue;
+      final pattern = _patternUnder(text, visible, textIndex);
       for (final (otherIndex, other) in visible) {
         if (identical(text, other) || !text.meets(other)) continue;
         if (other.isText && otherIndex < textIndex) continue;
@@ -184,6 +193,9 @@ extension FrameLint on Frame {
         if (!_overlap(text.bounds, other.bounds)) continue;
         final behind = otherIndex < textIndex;
         if (behind && other.bounds.contains(text.bounds.center)) continue;
+        if (pattern.contains(other) && text.readsOn(other, background)) {
+          continue;
+        }
         final shared = text.bounds.intersect(other.bounds);
         if (behind && _hidden(shared, between: (otherIndex, textIndex))) {
           continue;
@@ -205,6 +217,47 @@ extension FrameLint on Frame {
         );
       }
     }
+  }
+
+  /// The fills of a pattern [text], at [index], is written across: at least
+  /// [_patternFills] from one source that each run from one edge of the
+  /// canvas to the opposite one.
+  Set<Shape> _patternUnder(Shape text, List<(int, Shape)> fills, int index) {
+    final bySource = <String, List<Shape>>{};
+    for (final (fillIndex, fill) in fills) {
+      if (fillIndex >= index) break;
+      if (fill.isText || !fill.meets(text) || !_spansCanvas(fill.bounds)) {
+        continue;
+      }
+      if (!_overlap(text.bounds, fill.bounds)) continue;
+      bySource.putIfAbsent(fill.source, () => []).add(fill);
+    }
+    return {
+      for (final fills in bySource.values)
+        if (fills.length >= _patternFills) ...fills,
+    };
+  }
+
+  /// How many fills side by side make a pattern. One or two are panels, whose
+  /// edge a text should keep clear of.
+  static const _patternFills = 3;
+
+  bool _spansCanvas(Rect bounds) =>
+      (bounds.left <= 0.5 && bounds.right >= canvas.width - 0.5) ||
+      (bounds.top <= 0.5 && bounds.bottom >= canvas.height - 0.5);
+
+  /// The [findings] of this frame without the overlaps of boxes in which the
+  /// shapes themselves do not meet.
+  Future<List<LintFinding>> _drawn(List<LintFinding> findings) async => [
+    for (final finding in findings)
+      if (finding.rule != "overlap" || await _meetsInInk(finding.shapes))
+        finding,
+  ];
+
+  Future<bool> _meetsInInk(List<Shape> pair) {
+    final [text, other] = pair;
+    final behind = shapes.indexOf(other) < shapes.indexOf(text);
+    return behind ? text.isCrossedBy(other) : text.isHiddenBy(other);
   }
 
   /// Whether an opaque fill painted after the shape at the first index of
@@ -493,7 +546,9 @@ extension TakeLint on Take {
   /// rest it judges only what stands still: a problem with a shape that has
   /// moved [step] later (a packet of a loop flying past) is left out.
   /// Rules that are wrong whether a shape moves or not ([_wrongInMotion],
-  /// such as a box its content overflows) are always judged. With
+  /// such as a box its content overflows) are always judged. Things whose
+  /// boxes meet while they do not, such as a text and a leaf that leans past
+  /// it or a glow that fades out below it, are no overlap. With
   /// [during], it also looks at every [step] while the stage animates, for
   /// those rules alone.
   ///
@@ -518,8 +573,10 @@ extension TakeLint on Take {
       ];
       for (final time in moments) {
         await seek(stage: stage, time: time);
-        var findings = [...frame().lint(), ..._undescribed()];
+        final shown = frame();
+        var findings = [...shown.lint(), ..._undescribed()];
         if (rest.contains(time)) {
+          findings = await inRealTime(() => shown._drawn(findings));
           await seek(stage: stage, time: (time + step).onFrame);
           final later = frame().shapes;
           findings = [
@@ -718,6 +775,15 @@ extension on Shape {
       listEquals(regions, other.regions) &&
       !bounds.contains(Offset(other.bounds.center.dx, bounds.center.dy)) &&
       !other.bounds.contains(Offset(bounds.center.dx, other.bounds.center.dy));
+
+  /// Whether this text keeps a readable contrast on [fill], itself drawn
+  /// over [below]. Unknown colours do not count as readable.
+  bool readsOn(Shape fill, Color? below) {
+    final (ink, behind) = (color, fill.color?.over(below, fill.opacity));
+    if (ink == null || behind == null) return false;
+    return ink.over(behind, opacity).contrastWith(behind) >=
+        FrameLint.readableContrast;
+  }
 
   /// The shape for a message: its text or name, what it is and where.
   String get describe {
