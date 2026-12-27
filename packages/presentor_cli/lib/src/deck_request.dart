@@ -42,6 +42,7 @@ class DeckRequest {
     this.studioFile,
     this.studioFiles,
     this.libraryFile,
+    this.today,
   });
 
   /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
@@ -99,6 +100,10 @@ class DeckRequest {
     studioFile: json["studioFile"] as String?,
     studioFiles: (json["studioFiles"] as Map?)?.cast<String, String>(),
     libraryFile: json["libraryFile"] as String?,
+    today: switch (json["today"]) {
+      final String day => DateTime.parse(day),
+      _ => null,
+    },
   );
 
   /// What the run does.
@@ -214,8 +219,14 @@ class DeckRequest {
   /// side itself when it is there. Set by the command line front.
   final String? libraryFile;
 
+  /// The day a film for an audience shows as today, or `null` for the fixed
+  /// day of every other picture, which comes out the same whenever it is
+  /// made. Set by the command line front, so all workers show one day.
+  final DateTime? today;
+
   /// This request as the run that shows [deck] with the settings of the
-  /// [studioFile] and the sounds of [libraryFile], and writes into [out].
+  /// [studioFile] and the sounds of [libraryFile] on the day [today], and
+  /// writes into [out].
   DeckRequest forRun({
     required String? deck,
     required String out,
@@ -226,6 +237,7 @@ class DeckRequest {
     String? studioFile,
     Map<String, String>? studioFiles,
     String? libraryFile,
+    DateTime? today,
   }) => DeckRequest(
     command: command,
     deck: deck,
@@ -257,6 +269,7 @@ class DeckRequest {
     studioFile: studioFile,
     studioFiles: studioFiles,
     libraryFile: libraryFile,
+    today: today,
   );
 
   /// Everything that decides what a run renders, as JSON: not [resume],
@@ -302,6 +315,7 @@ class DeckRequest {
     "studioFile": studioFile,
     "studioFiles": studioFiles,
     "libraryFile": libraryFile,
+    "today": today?.toIso8601String(),
   };
 
   static Duration _duration(Object? ms) =>

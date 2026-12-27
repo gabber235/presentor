@@ -267,7 +267,7 @@ extension DeckFilm on DeckSession {
       stop: stop,
       positionAt: (count) => film.positionAt(at(count)),
       draw: (count) => withClock(
-        Clock.fixed(Take.now),
+        Clock.fixed(film.resolved.take.manifest.started),
         () => tester.pumpWidget(
           MaterialApp(
             debugShowCheckedModeBanner: false,
@@ -335,6 +335,7 @@ extension DeckFilm on DeckSession {
   /// than a frame ([checkFilmCues]).
   Future<ToolReport?> filmLoop() async {
     final autoplay = deck.autoplay ?? const Autoplay();
+    final today = request.today ?? Take.now;
     final looping = deck.copyWith(autoplay: Autoplay(step: autoplay.step));
     final theme = themes.single;
     final size = deck.canvasSize;
@@ -358,7 +359,7 @@ extension DeckFilm on DeckSession {
     late List<Map<String, Object?>> steps;
     late File film;
     try {
-      await withClock(Clock.fixed(Take.now), () async {
+      await withClock(Clock.fixed(today), () async {
         await tester.pumpWidget(
           MaterialApp(
             debugShowCheckedModeBanner: false,
@@ -392,12 +393,11 @@ extension DeckFilm on DeckSession {
       // frames it would act later than the timeline says.
       final each = talkFramesPerFilmFrame(request.fps);
       start = presentor.elapsed;
-      Future<void> play(int count) =>
-          withClock(Clock.fixed(Take.now), () async {
-            for (var talk = count * each; talk < (count + 1) * each; talk++) {
-              await tester.pump((talk + 1).frames - talk.frames);
-            }
-          });
+      Future<void> play(int count) => withClock(Clock.fixed(today), () async {
+        for (var talk = count * each; talk < (count + 1) * each; talk++) {
+          await tester.pump((talk + 1).frames - talk.frames);
+        }
+      });
 
       var left = false;
       final drawn = await _drawFilm(

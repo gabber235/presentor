@@ -1,6 +1,7 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:clock/clock.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -49,6 +50,30 @@ class _Photo extends Slide {
 
   @override
   Widget build(BuildContext context) => Image.file(file);
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
+  }
+}
+
+/// White on a day in 2030, black on any other.
+class _Calendar extends Slide {
+  const _Calendar();
+
+  @override
+  String get id => "calendar";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: clock.now().year == 2030
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF000000),
+    child: const SizedBox.expand(),
+  );
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
@@ -149,6 +174,36 @@ void main() {
       reason: "Every slide should have its picture",
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets("a film shows the day it is made", (tester) async {
+    final film = File("${folder.path}/day.mp4");
+    final talk = Deck(
+      title: "My talk",
+      designSize: const Size(160, 90),
+      slides: const [_Calendar()],
+    );
+    await runDeckRequest(
+      tester,
+      {"my_talk": talk},
+      DeckRequest.parse([
+        ...["film", "my_talk", "--fps", "10", "--output", film.path],
+      ]).forRun(
+        deck: "my_talk",
+        out: "${folder.path}/out",
+        today: DateTime(2030, 5, 6),
+      ),
+    );
+    final middle = Process.runSync("ffmpeg", [
+      ...["-v", "error", "-i", film.path, "-frames:v", "1"],
+      ...["-vf", "crop=2:2,scale=1:1", "-pix_fmt", "gray"],
+      ...["-f", "rawvideo", "-"],
+    ], stdoutEncoding: null);
+    expect(
+      (middle.stdout as List<int>).single,
+      greaterThan(200),
+      reason: "A slide that asks for the day should get the one given",
+    );
+  });
 
   testWidgets("a picture that does not load is named", (tester) async {
     final missing = File("${folder.path}/missing.png");

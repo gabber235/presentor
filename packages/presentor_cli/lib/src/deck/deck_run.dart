@@ -75,6 +75,7 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
           }
         : null,
     libraryFile: folder.libraryFile,
+    today: DateTime.now(),
     output: asked.command != DeckCommand.film
         ? null
         : asked.output == null
