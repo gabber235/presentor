@@ -1052,4 +1052,29 @@ void main() {
       }
     }
   });
+
+  testWidgets("a card grid without items is empty", (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: CardGrid(
+          items: const [],
+          picture: (context, index, size) => const SizedBox(),
+        ),
+      ),
+    );
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "A grid without items should lay out without errors",
+    );
+    expect(
+      find.descendant(
+        of: find.byType(CardGrid),
+        matching: find.byType(Container),
+      ),
+      findsNothing,
+      reason: "A grid without items should show no card",
+    );
+  });
 }

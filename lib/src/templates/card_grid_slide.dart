@@ -114,6 +114,7 @@ class CardGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
     final tokens = context.slide;
     return LayoutBuilder(
       builder: (context, constraints) {
