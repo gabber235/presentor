@@ -98,9 +98,11 @@ class _Movie {
 
   Future<void> _open() async {
     try {
-      final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
-      if (view == null) throw StateError("No window for the video.");
-      final id = await _channel.invokeMethod<int>("open", [view.viewId, _uri]);
+      final views = WidgetsBinding.instance.platformDispatcher.views;
+      final id = await _channel.invokeMethod<int>("open", [
+        [for (final view in views) view.viewId],
+        _uri,
+      ]);
       if (id == null) throw StateError("No Windows video texture.");
       if (events.isClosed) {
         await _channel.invokeMethod<void>("dispose", [id, null]);
@@ -161,7 +163,11 @@ class _Movie {
     if (_failed || events.isClosed) return;
     _failed = true;
     _timer?.cancel();
-    events.addError(PlatformException(code: "cannot_play", message: "$error"));
+    events.addError(
+      error is PlatformException && error.message != null
+          ? error
+          : PlatformException(code: "cannot_play", message: "$error"),
+    );
   }
 
   Future<void> close() async {

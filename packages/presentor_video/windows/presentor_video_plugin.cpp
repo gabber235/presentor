@@ -189,9 +189,10 @@ class VideoPlugin final : public flutter::Plugin {
         return;
       }
       Value reply;
-      HRESULT hr = Handle(call.method_name(), args->at(0).LongValue(), args->at(1), &reply);
+      HRESULT hr = Handle(call.method_name(), args->at(0), args->at(1), &reply);
       if (FAILED(hr)) {
-        result->Error("cannot_play", "Media Foundation error " + std::to_string(hr));
+        result->Error("cannot_play", "Media Foundation " + call.method_name() +
+                                      " failed with " + std::to_string(hr));
         return;
       }
       result->Success(reply);
@@ -205,10 +206,18 @@ class VideoPlugin final : public flutter::Plugin {
   }
 
  private:
-  HRESULT Handle(const std::string& method, int64_t id, const Value& value,
+  HRESULT Handle(const std::string& method, const Value& target, const Value& value,
                  Value* reply) {
     if (method == "open") {
-      if (!registrar_->GetViewById(id)) return E_HANDLE;
+      const auto& views = std::get<List>(target);
+      bool has_window = false;
+      for (const auto& view : views) {
+        if (registrar_->GetViewById(view.LongValue())) {
+          has_window = true;
+          break;
+        }
+      }
+      if (!has_window) return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
       if (!started_) {
         HRESULT hr = MFStartup(MF_VERSION);
         if (FAILED(hr)) return hr;
@@ -221,6 +230,7 @@ class VideoPlugin final : public flutter::Plugin {
       players_.emplace(player->id, std::move(player));
       return S_OK;
     }
+    const auto id = target.LongValue();
     if (method == "dispose") {
       players_.erase(id);
       return S_OK;
