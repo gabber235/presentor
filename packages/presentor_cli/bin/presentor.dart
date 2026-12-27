@@ -79,7 +79,7 @@ final _commands = <String, (String, Future<void> Function(List<String>))>{
 const _noUpdateCheck = {"create", "upgrade", "studio"};
 
 Future<void> main(List<String> arguments) async {
-  if (!opensStudioFiles) {
+  if (isPubGlobalProgram) {
     try {
       exitCode = await runInstalled(arguments);
     } on CommandException catch (error) {

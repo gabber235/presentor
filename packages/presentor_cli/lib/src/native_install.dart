@@ -1,23 +1,17 @@
+import "dart:io";
+
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/version.dart";
 import "package:presentor_timing/host.dart";
-import "package:sqlite3/sqlite3.dart";
 
-/// Whether this program can open studio files.
+/// Whether `dart pub global activate` installed this program, as it did
+/// before Presentor 1.0.
 ///
-/// `dart pub global activate`, which installed Presentor before 1.0, leaves
-/// out the SQLite library that comes with a program. A compiled program, which
-/// `dart install` makes, always has it.
-bool get opensStudioFiles {
-  // ignore: do_not_use_environment
-  if (const bool.fromEnvironment("dart.vm.product")) return true;
-  try {
-    sqlite3.version;
-    return true;
-  } on ArgumentError {
-    return false;
-  }
-}
+/// Such a program comes without its SQLite library. Linux and Windows then
+/// open no studio file at all, and macOS opens it with the SQLite of the
+/// system, so whether a file opens does not tell.
+bool get isPubGlobalProgram =>
+    Platform.script.pathSegments.contains("global_packages");
 
 /// Runs the `presentor` of `dart install` with [arguments] in place of this
 /// program, and returns its exit code. So a `presentor` of

@@ -12,7 +12,9 @@ void main() {
 
   setUpAll(() {
     temp = Directory.systemTemp.createTempSync("native_install");
-    program = p.join(temp.path, "presentor.dill");
+    final folder = p.join(temp.path, "global_packages", "presentor_cli", "bin");
+    Directory(folder).createSync(recursive: true);
+    program = p.join(folder, "presentor.dill");
     final made = Process.runSync(dartExecutable, [
       ...["compile", "kernel", "-o", program],
       p.join("bin", "presentor.dart"),
