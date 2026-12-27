@@ -213,11 +213,7 @@ void main() {
         contains("background: talkBackground,"),
         reason: "the deck takes the folder's background",
       );
-      for (final template in [
-        "SplashScreenSlide",
-        "ContentSlide",
-        "ClosingSlide",
-      ]) {
+      for (final template in ["TitleSlide", "ContentSlide", "ClosingSlide"]) {
         expect(
           library,
           contains("extends $template "),

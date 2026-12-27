@@ -54,10 +54,11 @@ class _StylePickerState extends State<StylePicker> {
   late final _examples = Deck(
     title: "The school run",
     slides: [
-      const SplashScreenSlide(
+      TitleSlide(
         id: "title",
         title: "The school run",
         subtitle: "How 100 pupils get to school",
+        date: "",
       ),
       BulletPointSlide(
         id: "content",
@@ -68,10 +69,15 @@ class _StylePickerState extends State<StylePicker> {
           "Only ten come by car.",
         ],
       ),
-      ContentSlide(
+      ChartSlide.lines(
         id: "chart",
         title: "How pupils get to school",
-        body: const _TravelChart(),
+        labels: const ["2023", "2024", "2025", "2026"],
+        series: const {
+          "Bike": [38, 41, 43, 45],
+          "Walk": [22, 24, 24, 25],
+          "Car": [20, 16, 13, 10],
+        },
       ),
     ],
   );
@@ -370,39 +376,6 @@ class _StylePickerState extends State<StylePicker> {
             label: _confirming ? "Replace" : "Use this style",
             scale: scale,
             onPressed: _saving ? () {} : () => _save(save),
-          ),
-      ],
-    );
-  }
-}
-
-class _TravelChart extends StatelessWidget {
-  const _TravelChart();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.slide;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: theme.spacing.lg,
-      children: [
-        for (final (i, (name, count)) in const [
-          ("Bike", 45),
-          ("Walk", 25),
-          ("Bus", 20),
-          ("Car", 10),
-        ].indexed)
-          Row(
-            spacing: theme.spacing.md,
-            children: [
-              SizedBox(width: 180, child: Text(name, style: theme.heading)),
-              SizedBox(
-                width: count * 22.0,
-                height: 86,
-                child: ColoredBox(color: theme.shapes[i % theme.shapes.length]),
-              ),
-              Text("$count", style: theme.heading),
-            ],
           ),
       ],
     );
