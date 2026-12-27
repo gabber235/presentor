@@ -9,8 +9,8 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 /// The break point being rendered: the slide, its stage at rest, both
-/// counting from 0, and how many stages the slide has once that is known.
-typedef HandoutProgress = ({int slide, int stage, int? stageCount});
+/// counting from 0, and how many stages the slide has.
+typedef HandoutProgress = ({int slide, int stage, int stageCount});
 
 /// A saved handout: the PDF, the image of every page in order, and the
 /// slides, counting from 0, that got a placeholder page.
@@ -27,6 +27,8 @@ extension HandoutNames on Deck {
 /// Renders a handout of [deck] into [folder]: one page per break point,
 /// every place the script waits for the presenter, as a PNG each and one
 /// PDF named after the deck ([HandoutNames.handoutName]) with every page.
+/// A stage that leaves itself out ([AnimationRef.skipInHandout]) gets no
+/// page.
 ///
 /// Each page is the slide at a stage at rest, drawn [brightness] at the
 /// deck's canvas size times [pixelRatio], with live content ([LiveOnly])
@@ -96,9 +98,8 @@ class HandoutRenderer extends StatefulWidget {
   State<HandoutRenderer> createState() => _HandoutRendererState();
 }
 
-/// A captured page: its image, how many stages the slide has, and whether
-/// it is a placeholder.
-typedef _Captured = ({ui.Image image, int stageCount, bool placeholder});
+/// A captured page: its image, and whether it is a placeholder.
+typedef _Captured = ({ui.Image image, bool placeholder});
 
 class _HandoutRendererState extends State<HandoutRenderer> {
   HandoutProgress? _rendering;
@@ -145,22 +146,27 @@ class _HandoutRendererState extends State<HandoutRenderer> {
     final pages = <HandoutPage>[];
     final files = <File>[];
     final placeholders = <int>[];
+    final play = Playthrough.shared(
+      _deck.slides,
+      overrides: _deck.playedOverrides,
+    );
     for (var slide = 0; slide < _deck.slides.length; slide++) {
-      int? stageCount;
-      for (var stage = 0; stage < (stageCount ?? 1); stage++) {
-        final captured = await _render(slide, stage, stageCount);
+      final steps = play.steps(slide);
+      var first = true;
+      for (final (stage, step) in steps.indexed) {
+        if (!step.inHandout) continue;
+        final captured = await _render(slide, stage, steps.length);
         if (captured == null) return null;
         if (captured.placeholder && !placeholders.contains(slide)) {
           placeholders.add(slide);
         }
-        // A placeholder on the first stage stands for the whole slide; one
-        // on a later stage stands for that stage alone.
-        stageCount = captured.placeholder
-            ? stageCount ?? 1
-            : captured.stageCount;
         final (:page, :file) = await _save(captured.image, slide, stage);
         pages.add(page);
         files.add(file);
+        // A placeholder on the first page stands for the whole slide; one
+        // on a later page stands for that stage alone.
+        if (captured.placeholder && first) break;
+        first = false;
       }
     }
 
@@ -172,7 +178,7 @@ class _HandoutRendererState extends State<HandoutRenderer> {
   }
 
   /// Shows [slide] at [stage] and waits until it has been captured.
-  Future<_Captured?> _render(int slide, int stage, int? stageCount) {
+  Future<_Captured?> _render(int slide, int stage, int stageCount) {
     if (_cancelled || !mounted) return Future.value();
     final captured = _captured = Completer();
     setState(() {
@@ -294,10 +300,10 @@ class _PageCaptureState extends State<_PageCapture> {
   void _showPlaceholder() {
     if (_placeholder) return;
     setState(() => _placeholder = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _capture(1));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _capture());
   }
 
-  Future<void> _capture(int stageCount) async {
+  Future<void> _capture() async {
     if (!mounted || _captured) return;
     final boundary = _boundary.currentContext?.findRenderObject();
     if (boundary is! RenderRepaintBoundary) return;
@@ -308,11 +314,7 @@ class _PageCaptureState extends State<_PageCapture> {
     if (!mounted) return;
     final image = await boundary.toImage(pixelRatio: widget.pixelRatio);
     if (!mounted) return image.dispose();
-    widget.onCaptured((
-      image: image,
-      stageCount: stageCount,
-      placeholder: _placeholder,
-    ));
+    widget.onCaptured((image: image, placeholder: _placeholder));
   }
 
   /// Waits until every image of the slide has been decoded.
@@ -383,8 +385,8 @@ class _PageCaptureState extends State<_PageCapture> {
                           widget.slide,
                           stage: widget.stage,
                           brightness: widget.brightness,
-                          onSettled: (count) => WidgetsBinding.instance
-                              .addPostFrameCallback((_) => _capture(count)),
+                          onSettled: (_) => WidgetsBinding.instance
+                              .addPostFrameCallback((_) => _capture()),
                           errorBuilder: (context, _) {
                             WidgetsBinding.instance.addPostFrameCallback(
                               (_) => _showPlaceholder(),

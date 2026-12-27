@@ -28,6 +28,17 @@ void main() {
     }
   });
 
+  test("a handout ends on the line that sets a folder up", () {
+    final last = scripts.last;
+    expect(
+      [for (final step in last) step.inHandout],
+      equals([true, false]),
+      reason:
+          "The last stage clears to the empty sky, so a handout should end "
+          "on the stage before it",
+    );
+  });
+
   test("the film fits its planned length", () {
     final planned = [
       for (final steps in scripts)
