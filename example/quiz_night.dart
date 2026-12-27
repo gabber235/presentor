@@ -2,7 +2,7 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 
-/// Two rounds for a talks folder. See doc/quiz.md for the music and controls.
+/// Two rounds for a talks folder. See doc/quiz.md to add round.wav and play.
 final quizNightDeck = Deck(
   title: "Quiz night",
   secrets: true,

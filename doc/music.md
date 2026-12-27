@@ -4,7 +4,7 @@ Choose a [clip](studio.md) for a sound you want to place on the timeline. Use a 
 
 ## Start and stop music
 
-Use the same library recording named `round` as in [Quiz night](quiz.md#quiz-night). This slide starts the music on the first click and fades it out on the next. Give the audience some time to think.
+The [Quiz night](quiz.md#quiz-night) setup adds the included `round` loop to your library. This slide starts the music on the first click and fades it out on the next. Give the audience some time to think.
 
 ```dart
 import "package:flutter/widgets.dart";

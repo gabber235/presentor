@@ -24,13 +24,24 @@ final deck = Deck(
 
 ## Quiz night
 
-The [complete two round deck](../example/quiz_night.dart) has a music loop, covered answers, a private scoring panel and a final scoreboard.
+The [two round deck](../example/quiz_night.dart) includes [music](../example/round.wav), covered answers, a private scoring panel and a final scoreboard. You can play it with two teams straight away.
 
-1. Run `presentor add quiz_night` in a talks folder. Copy the example over `talks/quiz_night/lib/quiz_night.dart`.
-2. Use a WAV you may share. In the folder root run `presentor sounds add - round.wav source=original license=CC0-1.0 author=team name=round` **only if those credits and licence apply**. Otherwise substitute the actual values.
-3. Run `presentor deck check quiz_night`. Then `presentor run quiz_night`. Press **P** for your panel and **A** for sound. Check that music is on with **U**.
-4. For the real game press **Shift + H** twice to unlock. Ask the question. Press Next to stop the music and reveal the answer. After it lands, mark each team that got it right. Repeat for the next round.
-5. Check the totals on the last slide. Go back, correct one mark, then press **R**. The correction stays.
+Start in a talks folder without a `quiz_night` talk. Run these commands once in Bash or Zsh. They replace only the new starter slide.
+
+```sh
+presentor add quiz_night
+dart pub unpack presentor --no-resolve --output build/quiz
+cp build/quiz/presentor-*/example/quiz_night.dart talks/quiz_night/lib/quiz_night.dart
+presentor sounds add - build/quiz/presentor-*/example/round.wav source=Presentor license=MIT author=Presentor name=round
+presentor deck check quiz_night --theme both
+presentor run quiz_night
+```
+
+In PowerShell use `Copy-Item` in place of `cp` and replace `presentor-*` in both paths with the folder name printed by `unpack`. The original loop lasts four seconds. Keep the [licence](../LICENSE) with the example when sharing it.
+
+1. Press **P** for your panel and **A** for sound. Check that music is on with **U**.
+2. Press **Shift + H** twice to unlock. Ask the question. Press Next to stop the music and reveal the answer. Once it lands, mark each team that got it right.
+3. Repeat for the next round. Check the totals on the last slide. Go back, correct one mark, then press **R**. The correction stays.
 
 ## Scoring
 
