@@ -1,0 +1,3 @@
+# The same bytes on every system: the bundle and the golden texts are compared
+# with files of the checkout.
+* text=auto eol=lf

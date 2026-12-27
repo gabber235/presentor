@@ -7,7 +7,9 @@
 #   launcher  true when the launcher app changed (or core)
 #   talks     a JSON list of {dir, shard, shards} for each example to test
 #   goldens   true when any example, the launcher or core changed
-#   build     true when the Linux or web build can have changed
+#   web       true when the web build can have changed
+#   desktop   true when the app or the command line can have changed on one of
+#             the desktops
 #
 # Usage: ci_plan.sh <base ref or sha>, or ci_plan.sh all for everything (pushes
 # to the main branch, the nightly run and manual runs).
@@ -66,13 +68,19 @@ matrix=$(
 goldens=false
 if [[ $launcher == true || ${#selected[@]} -gt 0 ]]; then goldens=true; fi
 
-build=$launcher
-matches '^examples/' && build=true
+web=$launcher
+matches '^examples/' && web=true
+
+desktop=false
+if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
+  desktop=true
+fi
 
 {
   echo "core=$core"
   echo "launcher=$launcher"
   echo "talks=$matrix"
   echo "goldens=$goldens"
-  echo "build=$build"
+  echo "web=$web"
+  echo "desktop=$desktop"
 } >>"$out"

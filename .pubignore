@@ -54,6 +54,7 @@ devenv.local.nix
 /examples/
 /tool/
 /.github/
+/.gitattributes
 /.claude/
 /.metadata
 /devenv.*

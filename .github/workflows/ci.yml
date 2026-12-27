@@ -4,7 +4,8 @@ name: CI
 # a change to one example tests that example and its goldens; a change to the
 # framework, its packages, the lockfile or CI tests everything. Pushes to the
 # main branch, the nightly run and manual runs test everything, the guard
-# tests that play every example deck included.
+# tests that play every example deck included. The desktop jobs build a talk's
+# app on Linux, macOS and Windows, start it and keep a picture of its window.
 on:
   push:
     branches: [main]
@@ -26,7 +27,8 @@ jobs:
       launcher: ${{ steps.plan.outputs.launcher }}
       talks: ${{ steps.plan.outputs.talks }}
       goldens: ${{ steps.plan.outputs.goldens }}
-      build: ${{ steps.plan.outputs.build }}
+      web: ${{ steps.plan.outputs.web }}
+      desktop: ${{ steps.plan.outputs.desktop }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,7 +64,7 @@ jobs:
       - name: ffmpeg, which the studio clip and film audio tests make and measure audio with
         if: matrix.shard == 2
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Launcher, command line, test tools, timing and studio package tests
+      - name: Tests of every package
         if: matrix.shard == 2
         run: |
           (cd packages/presentor_launcher && flutter test)
@@ -70,6 +72,7 @@ jobs:
           (cd packages/presentor_test && flutter test)
           (cd packages/presentor_timing && dart test)
           (cd packages/presentor_studio && dart test)
+          (cd packages/presentor_video && flutter test)
 
   publish:
     name: publish dry run
@@ -80,7 +83,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Every package passes pub's checks
         run: |
-          for dir in . packages/presentor_cli packages/presentor_launcher packages/presentor_studio packages/presentor_test packages/presentor_timing; do
+          for dir in $(jq -r '.packages | keys[]' release-please-config.json); do
             echo "::group::$dir"
             (cd "$dir" && dart pub publish --dry-run)
             echo "::endgroup::"
@@ -143,26 +146,87 @@ jobs:
       - run: flutter test --tags guard --total-shards 2 --shard-index ${{ matrix.shard }}
         working-directory: apps/launcher
 
-  build:
-    name: launcher (build linux)
+  desktop:
+    name: talk app (${{ matrix.platform }})
     needs: plan
-    if: needs.plan.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    if: needs.plan.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            app: presentor_tour
+          - platform: macos
+            os: macos-latest
+            app: presentor_tour.app
+          - platform: windows
+            os: windows-latest
+            app: presentor_tour.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter-pinned
       - name: Install Linux dependencies
+        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev libstdc++-12-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev libstdc++-12-dev xvfb imagemagick
       - run: flutter pub get --enforce-lockfile
-      - run: flutter build linux --debug
-        working-directory: apps/launcher
+      - name: Build the tour with presentor build
+        run: dart run packages/presentor_cli/bin/presentor.dart build presentor_tour
+      - name: Start it and wait for a slide
+        run: |
+          ${{ matrix.platform == 'linux' && 'xvfb-run -s "-screen 0 1280x720x24"' || '' }} \
+            dart run tool/start_app.dart "build/apps/presentor_tour/${{ matrix.platform }}/${{ matrix.app }}" build/started
+      - name: Keep the picture and the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: started-${{ matrix.platform }}
+          path: build/started/
+          if-no-files-found: ignore
+
+  desktop-commands:
+    name: command line (${{ matrix.platform }})
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+            ffmpeg: brew install ffmpeg
+          - platform: windows
+            os: windows-latest
+            ffmpeg: choco install ffmpeg --no-progress -y
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: ${{ matrix.ffmpeg }}
+      - run: flutter pub get --enforce-lockfile
+      - name: Command line tests
+        run: dart test
+        working-directory: packages/presentor_cli
+      - name: Studio file tests
+        if: success() || failure()
+        run: dart test
+        working-directory: packages/presentor_studio
 
   build-web:
     name: launcher (build web)
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: needs.plan.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
