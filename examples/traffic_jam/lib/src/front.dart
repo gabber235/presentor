@@ -8,7 +8,7 @@ void _front(_Page page) {
   final time = answer ? 25.6 : _mix(18.5, 25.6, ((t - .14) / .86).clamp(0, 1));
   final fleet = _braked.at(time);
   final close = page.closeUp;
-  final postAngle = .03;
+  final postAngle = .046;
   final post = close.point(postAngle, 1.116);
   final camera = _braked.at(25).position(0);
   final width = page.w;
@@ -33,7 +33,7 @@ void _front(_Page page) {
       if (join < 1) {
         canvas.saveLayer(null, Paint()..color = _white.withValues(alpha: join));
       }
-      close.road(canvas);
+      close.road(canvas, field: 0);
       canvas
         ..drawLine(
           post,
@@ -51,9 +51,10 @@ void _front(_Page page) {
         canvas.car(
           anchor,
           angle,
-          close.r * .00258,
+          close.r * _carScale,
           _speed(fleet.velocity[i]),
           dot: pin,
+          stopped: fleet.velocity[i] < .15,
           contrast: page.contrast,
         );
       }
@@ -66,7 +67,7 @@ void _front(_Page page) {
       canvas.car(
         Offset.lerp(page.automatic, close.point(angle), join)!,
         angle * join,
-        _mix(page.carScale, close.r * .00258, join),
+        _mix(page.carScale, close.r * _carScale, join),
         Color.lerp(_white, _speed(fleet.velocity[0]), join)!,
         dot: join > .5,
       );

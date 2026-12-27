@@ -5,8 +5,8 @@ final _waveClock = Signal.constant(27.0, debugLabel: "wave replay");
 
 extension on _Page {
   _Ring get waveRing => tall
-      ? circuit
-      : _Ring(Offset(w * .669, h / 2), math.min(h * .375, w * .274));
+      ? _Ring(Offset(.5 * w, .672 * h), math.min(.45 * w, .274 * h), sun: .68)
+      : _Ring(Offset(w * .669, h / 2), math.min(h * .419, w * .274), sun: .68);
 
   void directions(_Ring ring, double cars, double jam) {
     final width = w * (tall ? .48 : .302);
@@ -69,7 +69,7 @@ extension on Canvas {
   }
 
   void sweep(_Ring ring, double start, double arc, Color color) {
-    final radius = ring.r * .723;
+    final radius = ring.r * .608;
     final end = start + arc;
     final tangent = end + arc.sign * math.pi / 2;
     drawArc(
@@ -91,7 +91,7 @@ extension on Canvas {
 }
 
 void _wave(_Page page) {
-  final ring = page.waveRing;
+  final wide = page.waveRing;
   final second = page.stage == 1;
   final t = page.t;
   final roll = second ? 1.0 : _ease(t, 0, .12);
@@ -103,7 +103,7 @@ void _wave(_Page page) {
         page.row(i, 3),
         _times[i],
         flat: 1 - roll,
-        ring: ring,
+        ring: wide,
         opacity: i == 2 ? 1 - roll : 1 - _ease(roll, 0, .62),
       );
     }
@@ -111,7 +111,14 @@ void _wave(_Page page) {
   final clock = second
       ? math.min(14 + 13 * t, page.ref.watch(_waveClock))
       : 5.3 + math.max(0.0, 9.9 * t - 1.2);
+  page.background = Color.lerp(_afternoon, _dusk, (clock - 5.3) / 21.7)!;
   final frame = _braked.at(clock);
+  final near = _ease(clock, 16, 19.2) * (1 - _ease(clock, 25.55, 27));
+  final focus =
+      ((_braked.at(21).position(0) + offset) * _turn / Traffic.lap + math.pi) %
+          _turn -
+      math.pi;
+  final ring = wide.focus(page.closeRoad(focus, sun: .68), near);
   final follow = page.ref.watch(_follow);
   final slow = frame.slowest();
   double angle(int i) => _turn * (frame.position(i) + offset) / Traffic.lap;
@@ -132,16 +139,31 @@ void _wave(_Page page) {
       final a = angle(follow == 0 ? 0 : slow);
       canvas.pointer(
         ring.point(a, .93),
-        a + math.pi,
+        a + ring.turn + math.pi,
         ring.r * .062,
         follow == 0 ? _ink : _orange,
       );
     })
     ..directions(
-      ring,
-      second ? 1 : _ease(t, .18, .52),
-      second ? _ease(t, 0, .3) : 0,
+      wide,
+      second ? 1 - _ease(near, 0, .2) : _ease(t, .18, .52),
+      second ? _ease(t, 0, .15) * (1 - _ease(near, 0, .2)) : 0,
     );
+  if (near > .78) {
+    final reveal = _ease(near, .78);
+    for (final (label, sign) in [("Jam", -1), ("Cars", 1)]) {
+      final center = Offset(page.w * (.5 + sign * .213), page.h * .183);
+      page.words(label, center, page.w * .183, opacity: reveal);
+      page.layers.add((canvas) {
+        canvas.arrow(
+          center.translate(page.w * .158 * sign, 0),
+          sign < 0 ? math.pi : 0,
+          page.w * .087,
+          (sign < 0 ? _orange : _ink).withValues(alpha: reveal),
+        );
+      });
+    }
+  }
   void track(int index) {
     page.play(
       act((tx) {
@@ -154,9 +176,11 @@ void _wave(_Page page) {
   }
 
   if (roll < 1) return;
+  final screen = Offset.zero & Size(page.w, page.h);
   if (frame.velocity[slow] < 1.5) {
     for (final (i, speed) in frame.velocity.indexed) {
       if (speed >= 1.5 || i == 0) continue;
+      if (!screen.contains(ring.point(angle(i)))) continue;
       page.button(
         i == slow ? "Follow the jam" : "Follow the jam at car ${i + 1}",
         ring.point(angle(i)),
@@ -166,6 +190,7 @@ void _wave(_Page page) {
       );
     }
   }
+  if (!screen.contains(ring.point(angle(0)))) return;
   page.button(
     "Follow the white dot",
     ring.point(angle(0)),

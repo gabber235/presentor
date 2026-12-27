@@ -1,9 +1,14 @@
 part of "../traffic_jam.dart";
 
+extension on _Page {
+  _Ring get experimentClose => closeRoad(math.pi - .31, sun: .23);
+  Offset get stopTitle => Offset(.5 * w, h * (tall ? .209 : .172));
+  double get stopWidth => w * (tall ? .71 : .487);
+}
+
 final _start = Signal.constant(-1.0, debugLabel: "first lap");
 
 void _experiment(_Page page) {
-  final ring = page.circuit;
   final stage = page.stage;
   final t = page.t;
   final start = page.ref.watch(_start);
@@ -15,7 +20,10 @@ void _experiment(_Page page) {
       ? _ease(t)
       : 1.0;
   final stop = stage == 2 ? t : 0.0;
-  final heading = _ease(count, .15, .55) * (1 - _ease(stop, .54, .66));
+  final zoom = _ease(stop, .26, .77);
+  page.background = Color.lerp(_sky, _noon, zoom)!;
+  final ring = page.circuit.focus(page.experimentClose, zoom);
+  final heading = _ease(count, .15, .55) * (1 - _ease(stop, .22, .39));
   final at = page.title;
   final shift = page.tall
       ? page.h * .084
@@ -38,7 +46,12 @@ void _experiment(_Page page) {
       width * .68,
       opacity: speed * heading,
     )
-    ..words("They\nstopped.", at, width, opacity: _ease(stop, .66, .85))
+    ..words(
+      page.tall ? "They\nstopped." : "They stopped.",
+      page.stopTitle,
+      page.stopWidth,
+      opacity: _ease(stop, .73, .9),
+    )
     ..layers.add((canvas) {
       ring.road(canvas);
       if (count < .28) {
@@ -54,7 +67,7 @@ void _experiment(_Page page) {
       if (!moving && stop == 0) {
         canvas.fan(
           ring.center,
-          ring.r * .78,
+          ring.r * .663,
           _white.withValues(alpha: .6 * _ease(count, .76)),
           phase,
         );
@@ -64,9 +77,10 @@ void _experiment(_Page page) {
         final pose = _driver(i, angle, stop);
         canvas.car(
           ring.point(pose.angle),
-          pose.angle,
-          ring.r * .0026 * size,
+          pose.angle + ring.turn,
+          ring.r * _carScale * size,
           pose.color,
+          stopped: stop > .82 && pose.color == _orange,
           contrast: page.contrast,
         );
       }

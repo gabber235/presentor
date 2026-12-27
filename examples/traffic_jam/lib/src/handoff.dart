@@ -18,14 +18,17 @@ extension on _Page {
     double opacity = 1,
   }) {
     final frame = _braked.at(time);
-    final track = ring ?? model;
-    final size = math.min(w, h * 1.79);
-    final scale = _mix(track.r * .0026, size * .002188, flat);
-    final unit = _mix(track.r * _turn / Traffic.lap, w * .021875, flat);
+    final track = ring ?? brakeView(frame, rotation);
+    final unit = _mix(
+      track.r * _turn / Traffic.lap,
+      math.min(w, h * 1.79) * .0206,
+      flat,
+    );
+    final scale = unit * Traffic.lap / _turn * _carScale;
     final theta = _turn * (frame.position(0) + rotation) / Traffic.lap;
-    final start = (theta + math.pi) % _turn - math.pi;
-    final anchor = Offset(w * (tall ? .82 : .828), y);
-    final axis = Offset.lerp(track.point(start), anchor, flat)!;
+    final start = (theta + track.turn + math.pi) % _turn - math.pi;
+    final anchor = Offset(w * (tall ? .82 : .87), y);
+    final axis = Offset.lerp(track.point(theta), anchor, flat)!;
     final curvature = (1 - flat) * _turn / Traffic.lap;
     Offset point(double metres) {
       if (curvature == 0) return axis.translate(metres * unit, 0);
@@ -41,7 +44,7 @@ extension on _Page {
     layers.add((canvas) {
       final path = Path();
       final dashes = Path();
-      final cut = tall ? -44.0 : -33.0;
+      final cut = tall ? -44.0 : -34.5;
       for (var i = -125; i <= 125; i++) {
         final p = point(i * .4);
         if (i == -125) {
@@ -56,7 +59,7 @@ extension on _Page {
         }
       }
       canvas
-        ..drawPath(path, _line(_white.withValues(alpha: opacity), scale * 52.6))
+        ..drawPath(path, _line(_white.withValues(alpha: opacity), scale * 54))
         ..drawPath(dashes, _line(_sky.withValues(alpha: opacity), scale));
       for (var i = 3; i >= 0; i--) {
         final distance = frame.position(i) - frame.position(0);
@@ -82,8 +85,8 @@ extension on _Page {
     });
     words(
       "${_times[index]} s",
-      tall ? Offset(w / 2, y - h * .102) : Offset(w * .065, y),
-      w * (tall ? .26 : .08),
+      tall ? Offset(w / 2, y - h * .102) : Offset(w * .093, y),
+      w * (tall ? .26 : .099),
       opacity: alpha,
     );
   }
@@ -109,6 +112,7 @@ extension on Canvas {
 void _handoff(_Page page) {
   final p = _ease(page.t);
   final stage = page.stage;
+  page.background = Color.lerp(_noon, _afternoon, stage == 0 ? p : 1)!;
   if (stage < 2) {
     page.widgets.add(
       GestureDetector(behavior: HitTestBehavior.opaque, onTap: page.next),
@@ -121,7 +125,7 @@ void _handoff(_Page page) {
         null,
         Paint()..color = _white.withValues(alpha: 1 - _ease(p, 0, .4)),
       );
-      page.model
+      page.brakeView(_braked.at(4.5 - p), rotation)
         ..road(canvas)
         ..cars(canvas, _braked.at(4.5 - p), rotation, contrast: page.contrast);
       canvas.restore();
@@ -157,5 +161,22 @@ void _handoff(_Page page) {
         );
       },
     );
+  }
+  if (stage > 0) {
+    final x = page.w * (page.tall ? .054 : .023);
+    final first = page.row(0, stage + p);
+    final end = first + page.h * .316 * (stage - 1 + p);
+    page.layers.add((canvas) {
+      final unit = math.min(page.w, page.h);
+      final stroke = _line(_ink, unit * .005);
+      canvas.drawLine(Offset(x, first), Offset(x, end), stroke);
+      for (var i = 0; i < stage; i++) {
+        final at = Offset(x, page.row(i, stage + p));
+        canvas
+          ..drawCircle(at, unit * .011, Paint()..color = _ink)
+          ..drawCircle(at, unit * .005, Paint()..color = _white);
+      }
+      canvas.pointer(Offset(x, end + unit * .015), 0, unit * .018, _ink);
+    });
   }
 }

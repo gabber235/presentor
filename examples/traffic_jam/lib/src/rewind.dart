@@ -7,24 +7,35 @@ void _rewind(_Page page) {
   final time = page.ref.watch(_time);
   final steady = page.ref.watch(_steady);
   final reveal = _ease(page.t);
-  final ring = page.graphRing;
+  page.background = page.evening;
+  final track = page.graphRing(
+    (steady ? _even : _braked).at(time),
+    page.rotation,
+  );
+  final ring = page.tall
+      ? _Ring(Offset(page.w / 2, page.h * .818), page.w * .286)
+      : track;
   final center = ring.center;
   final r = ring.r;
   final choices = time <= 2;
+  final paired = page.tall && time < 30;
+  Offset hub(double shift) => paired
+      ? center.translate(shift.sign * page.w * .238, 0)
+      : center.translate(0, shift * r);
   final plot = page.plot;
   final x = plot.left + plot.width * time / 30;
   page.graph(steady ? _even : _braked, time, all: true, handle: reveal);
   if (choices) {
     page
-      ..words("Let it run", center.translate(0, -r * .23), r * 1.1)
-      ..words("Brake again", center.translate(0, r * .23), r * 1.36);
+      ..words("Let it run", hub(-.23), r * 1.1)
+      ..words("Brake again", hub(.23), r * 1.36);
   } else {
     page.layers.add((canvas) {
       final color = _ink.withValues(alpha: reveal);
-      final shift = time >= 30 ? 0.0 : -r * .14;
+      final left = hub(time >= 30 ? 0 : -.14);
       for (final i in [0, 1]) {
         canvas.pointer(
-          center.translate((i - 1) * r * .388, shift),
+          left.translate((i - 1) * r * .388, 0),
           math.pi / 2,
           r * .225,
           color,
@@ -32,7 +43,7 @@ void _rewind(_Page page) {
       }
       if (time < 30) {
         canvas.pointer(
-          center.translate(r * .16, r * .35),
+          hub(.35).translate(r * .16, 0),
           -math.pi / 2,
           r * .17,
           color,
@@ -61,12 +72,20 @@ void _rewind(_Page page) {
         ]),
       ),
     ),
-    _Panel(page.show, plot, ring, time, choices),
+    _Panel(page.show, plot, ring, time, choices: choices, paired: paired),
   ]);
 }
 
 class _Panel extends StatefulWidget {
-  const _Panel(this.show, this.plot, this.ring, this.time, this.choices);
+  const _Panel(
+    this.show,
+    this.plot,
+    this.ring,
+    this.time, {
+    required this.choices,
+    required this.paired,
+  });
+  final bool paired;
   final Presentor? show;
   final Rect plot;
   final _Ring ring;
@@ -133,7 +152,9 @@ class _PanelState extends State<_Panel> {
         Positioned.fromRect(
           key: ValueKey(label),
           rect: Rect.fromCenter(
-            center: ring.center.translate(0, shift * r),
+            center: widget.paired
+                ? ring.center.translate(shift.sign * ring.center.dx * .476, 0)
+                : ring.center.translate(0, shift * r),
             width: 1.55 * r,
             height: math.max(48, r * .46),
           ),

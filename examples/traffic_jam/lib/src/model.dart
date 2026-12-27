@@ -22,8 +22,29 @@ Color _speed(double speed) => speed < 1.5
     : _ink;
 
 extension on _Page {
-  _Ring get model => tall ? circuit : _Ring(Offset(w / 2, h / 2), h * .395);
+  _Ring get model => tall
+      ? _Ring(Offset(.5 * w, .445 * h + .61 * w), .61 * w, sun: .27)
+      : _Ring(Offset(w / 2, h / 2), h * .423, sun: .27);
   double get rotation => ref.watch(_rotation);
+
+  _Ring closeRoad(double angle, {required double sun, double tilt = 0}) {
+    final radius = w * (tall ? 1.41 + tilt.abs() * .52 : .925);
+    final aim = Offset(w / 2, h * (tall ? .561 : .55));
+    return _Ring(
+      aim - Offset(math.sin(tilt), -math.cos(tilt)) * radius,
+      radius,
+      turn: tilt - angle,
+      sun: sun,
+    );
+  }
+
+  _Ring brakeView(Fleet frame, double offset) => closeRoad(
+    _turn * (frame.position(0) + offset) / Traffic.lap -
+        .18 -
+        (offset > Traffic.lap / 2 - 2 * Traffic.speed ? _turn : 0),
+    sun: .32,
+    tilt: tall ? -.81 : 0,
+  );
 }
 
 extension on _Ring {
@@ -39,10 +60,11 @@ extension on _Ring {
       final angle = _turn * (frame.position(i) + offset) / Traffic.lap;
       canvas.car(
         point(angle),
-        angle,
-        r * .0026,
+        angle + turn,
+        r * _carScale,
         _speed(frame.velocity[i]),
         dot: dot && i == 0,
+        stopped: frame.velocity[i] < .15,
         contrast: contrast,
         opacity: opacity,
       );
@@ -53,22 +75,23 @@ extension on _Ring {
 void _model(_Page page) {
   final t = page.t;
   final model = page.model;
+  page.background = _noon;
   final at = page.tall ? page.title : model.center;
   final width = page.tall ? page.column : model.r * 1.35;
   if (page.stage == 0) {
     final reset = _ease(t);
-    final ring = page.circuit.toward(model, reset);
+    final ring = model.focus(page.experimentClose, 1 - reset);
     final start = page.ref.watch(_start);
     final prior = page.ref.watch(_phase);
     final angle = start < 0 ? 0.0 : (prior - start) * _turn;
     page
       ..words(
-        "They\nstopped.",
-        page.title,
-        page.column,
+        page.tall ? "They\nstopped." : "They stopped.",
+        page.stopTitle,
+        page.stopWidth,
         opacity: 1 - _ease(t, 0, .32),
       )
-      ..words("Your model", at, width, opacity: _ease(t, .47))
+      ..words("Your model", at, width, opacity: _ease(t, .65))
       ..layers.add((canvas) {
         ring.road(canvas);
         for (var i = 0; i < Traffic.count; i++) {
@@ -79,8 +102,8 @@ void _model(_Page page) {
           final a = pose.angle + distance * reset;
           canvas.car(
             ring.point(a),
-            a,
-            ring.r * .0026,
+            a + ring.turn,
+            ring.r * _carScale,
             Color.lerp(pose.color, _ink, reset)!,
           );
         }
@@ -89,11 +112,13 @@ void _model(_Page page) {
   }
   if (page.stage == 1) {
     page
+      ..layers.add((canvas) => model.infield(canvas, 1))
       ..words("Your model", at, width, opacity: 1 - _ease(t, 0, .45))
       ..words("Tap a car.", at, width, opacity: _ease(t, .45))
       ..widgets.add(
         _Pick(
           ring: model,
+          crop: page.tall,
           phase: page.phase,
           choose: (distance) {
             page
@@ -112,16 +137,26 @@ void _model(_Page page) {
   final clock = math.min(2 + t * 2.5, page.ref.watch(_exchange));
   final frame = _braked.at(clock);
   final offset = page.rotation;
-  final car = model.point(_turn * (frame.position(0) + offset) / Traffic.lap);
+  final ring = model.focus(
+    page.brakeView(frame, offset),
+    _ease(t, 0, .45),
+    target: _turn * (frame.position(0) + offset) / Traffic.lap,
+  );
+  final car = ring.point(_turn * (frame.position(0) + offset) / Traffic.lap);
   page
     ..layers.add((canvas) {
-      model
+      ring
         ..road(canvas)
         ..cars(canvas, frame, offset, contrast: page.contrast);
       final a = _turn * (frame.position(0) + offset) / Traffic.lap;
-      canvas.pointer(model.point(a, .88), a + math.pi, model.r * .06, _ink);
+      canvas.pointer(
+        ring.point(a, .884),
+        a + ring.turn + math.pi,
+        ring.r * .038,
+        _ink,
+      );
     })
-    ..button("Replay the brake", car, model.r * .25, model.r * .25, () {
+    ..button("Replay the brake", car, ring.r * .19, ring.r * .19, () {
       page.play(
         _exchange(
           4.5,
@@ -134,7 +169,13 @@ void _model(_Page page) {
 }
 
 class _Pick extends StatefulWidget {
-  const _Pick({required this.ring, required this.phase, required this.choose});
+  const _Pick({
+    required this.ring,
+    required this.phase,
+    required this.choose,
+    required this.crop,
+  });
+  final bool crop;
   final _Ring ring;
   final double phase;
   final ValueChanged<double> choose;
@@ -225,7 +266,7 @@ class _PickState extends State<_Pick> {
           onPanUpdate: (details) {
             final point = details.localPosition;
             highlight(
-              ring.r * _turn / Traffic.count < 48
+              ring.r * _turn / Traffic.count < 48 || widget.crop
                   ? (initial + ((point.dx - origin!.dx) / pitch).round()) %
                         Traffic.count
                   : nearest(point),
@@ -237,18 +278,19 @@ class _PickState extends State<_Pick> {
             painter: _Art(
               [
                 (canvas) {
-                  ring.road(canvas);
+                  ring.road(canvas, field: 0);
                   for (var i = 0; i < Traffic.count; i++) {
                     final a = _turn * (at / Traffic.lap + i / Traffic.count);
                     canvas.car(
                       ring.point(a, i == focus ? 1.06 : 1),
                       a,
-                      ring.r * (i == focus ? .0035 : .0026),
+                      ring.r * (i == focus ? .0038 : _carScale),
                       _ink,
                       dot: i == focus,
                     );
                   }
-                  if (focus == null || ring.r * _turn / Traffic.count >= 48) {
+                  if (focus == null ||
+                      (ring.r * _turn / Traffic.count >= 48 && !widget.crop)) {
                     return;
                   }
                   final r = math.max(ring.r, 180.0);

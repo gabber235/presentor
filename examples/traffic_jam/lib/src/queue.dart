@@ -6,14 +6,14 @@ extension on _Page {
     return _Ring(Offset(w * .469, h * (tall ? .62 : .685) + radius), radius);
   }
 
-  void opening(_Ring ring, double ride, double drain) {
+  void opening(_Ring ring, double ride, double drain, {double field = 0}) {
     final seat = ref.watch(_seat);
     final crawl = phase * _turn / 76;
     double travel(int index) =>
         math.pow(math.max(0.0, 1.5 * ride - .16 * (5 - index)), 2) * .43;
     final offset = travel(seat);
     layers.add((canvas) {
-      ring.road(canvas, shift: crawl + offset);
+      ring.road(canvas, shift: crawl + offset, field: field);
       for (var i = 0; i < 6; i++) {
         final angle = (i - 2.445) * .15025 + travel(i) - offset;
         final color = ride * 1.5 < .16 * (5 - i) + .1
@@ -66,8 +66,8 @@ final _lap = Signal.constant(1.0, debugLabel: "retrace");
 
 extension on _Page {
   _Ring get circuit => tall
-      ? _Ring(Offset(w * .5, h * .64), math.min(.415 * w, .29 * h))
-      : _Ring(Offset(w * .71, h * .5), math.min(.236 * w, .378 * h));
+      ? _Ring(Offset(w * .5, h * .665), math.min(.435 * w, .275 * h))
+      : _Ring(Offset(w * .705, h * .5), math.min(.238 * w, .421 * h));
 
   Offset get title =>
       tall ? Offset(.5 * w, .213 * h) : Offset(.223 * w, .5 * h);
@@ -85,6 +85,7 @@ void _circuit(_Page page) {
         page.closeUp.toward(ring, lift),
         math.max(ride, _ease(t, 0, .62)),
         _ease(t, .22, .71),
+        field: _ease(t, .54, .93),
       )
       ..words("Japan", page.title, page.column, opacity: _ease(t, .67));
     return;

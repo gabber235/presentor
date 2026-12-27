@@ -90,6 +90,7 @@ void _control(_Page page) {
   final time = running ? math.min(page.t, page.ref.watch(_controlReplay)) : 0.0;
   final appear = running ? 1.0 : _ease(page.t);
   if (appear < 1) {
+    page.background = page.evening;
     page.graph(
       page.ref.watch(_steady) ? _even : _braked,
       page.ref.watch(_time),
