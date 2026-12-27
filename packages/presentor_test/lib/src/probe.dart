@@ -26,6 +26,10 @@ class Sample {
   /// The value of the signal at [time].
   final Object? value;
 
+  /// This sample with its value as a report may show it for a deck that
+  /// keeps secrets ([coveredValueOf]).
+  Sample get covered => Sample(time, coveredValueOf(value));
+
   /// Such as `1 at 0.40s`, or `1 at start` for the moment next was pressed.
   @override
   String toString() =>
@@ -68,6 +72,12 @@ class Trace {
   /// Whether the only change is a value set as the stage began.
   bool get onlySetAtStart =>
       changes.length == 1 && changes.single.time == Duration.zero;
+
+  /// This trace with every value as a report may show it for a deck that
+  /// keeps secrets ([coveredValueOf]).
+  Trace get covered => Trace(label, [
+    for (final sample in samples) sample.covered,
+  ], before: coveredValueOf(before));
 
   /// The trace as JSON, for the `deck` command's report.
   Map<String, Object?> toJson() => {
@@ -113,6 +123,18 @@ class StageTrace {
   /// How many times a signal changed during the stage, all signals together.
   int get changes =>
       traces.values.fold(0, (count, trace) => count + trace.changes.length);
+
+  /// This stage with every value as a report may show it for a deck that
+  /// keeps secrets ([coveredValueOf]).
+  StageTrace get covered => StageTrace(
+    stage: stage,
+    duration: duration,
+    hold: hold,
+    rest: rest,
+    traces: {
+      for (final MapEntry(:key, :value) in traces.entries) key: value.covered,
+    },
+  );
 
   /// The stage from 1, as a [Moment] gives it, the times in milliseconds,
   /// and every signal that changes.
@@ -165,6 +187,12 @@ class Timeline {
       if (stages.every((stage) => stage.traces[label]?.changes.isEmpty ?? true))
         label,
   ];
+
+  /// This timeline as a report may show it for a deck that keeps secrets
+  /// ([Deck.secrets]): every text a signal holds in neutral words
+  /// ([coveredValueOf]).
+  Timeline get covered =>
+      Timeline([for (final stage in stages) stage.covered], knobs: knobs);
 
   /// The timeline as JSON, for the `deck` command's report.
   Map<String, Object?> toJson() => {
@@ -581,6 +609,15 @@ String _oneLine(String text) {
 
 String _trim(String number) =>
     number.replaceFirst(RegExp(r"0+$"), "").replaceFirst(RegExp(r"\.$"), "");
+
+/// [value], what a signal held, as a report may show it while the secrets of
+/// its deck are hidden: a text in neutral words ([StandInText.standIn]),
+/// since a signal can hold what a [Secret] shows, and anything else as it
+/// is.
+Object? coveredValueOf(Object? value) => switch (value) {
+  final String text => text.standIn,
+  _ => value,
+};
 
 /// [value], what a signal held, as JSON shows it: a number to four decimals,
 /// and anything JSON has no form for as its text.

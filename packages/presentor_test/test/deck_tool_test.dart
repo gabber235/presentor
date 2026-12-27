@@ -207,6 +207,51 @@ void main() {
     }
   });
 
+  testWidgets("probe never writes a text a slide may hide", (tester) async {
+    for (final moments in [
+      <String>[],
+      ["--at", "0ms"],
+    ]) {
+      final report = await deck(
+        tester,
+        ["probe", "my_talk", ...moments],
+        slides: const [_Answers()],
+        secrets: true,
+      );
+      final written = "${report.text}\n${jsonEncode(report.json)}";
+      expect(
+        written,
+        isNot(contains("SIGNALLED")),
+        reason:
+            "probe ${moments.join(" ")}: the text of the signal is hidden "
+            "on the slide, so no report may hold it",
+      );
+      expect(
+        written,
+        contains("answer"),
+        reason:
+            "probe ${moments.join(" ")}: the signal should still be in the "
+            "report by its name",
+      );
+    }
+  });
+
+  testWidgets("probe of revealed secrets writes the text of a signal", (
+    tester,
+  ) async {
+    final report = await deck(
+      tester,
+      ["probe", "my_talk", "--at", "0ms", "--reveal"],
+      slides: const [_Answers()],
+      secrets: true,
+    );
+    expect(
+      report.text,
+      contains("SIGNALLED"),
+      reason: "With the secrets shown the report should hold the real text",
+    );
+  });
+
   testWidgets("a signal without an end reads as its name at a moment", (
     tester,
   ) async {
