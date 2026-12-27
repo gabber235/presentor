@@ -28,7 +28,7 @@ dart pub global activate presentor_cli
 presentor --version
 ```
 
-If the command is missing, add the directory printed by Dart to `PATH` and reopen the shell. The default is `$HOME/.pub-cache/bin` on macOS or Linux and `%LOCALAPPDATA%\Pub\Cache\bin` on Windows.
+If the command is missing, add the directory printed by Dart to `PATH` and reopen the shell.
 
 ## 3. Make the folder
 

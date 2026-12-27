@@ -1,6 +1,6 @@
 # Make a talk
 
-Start with [one moving slide](#your-first-slide). Then choose what to add.
+Start with [one moving slide](#your-first-slide) or browse [three example talks](#example-talks). Then choose what to add.
 
 | I want to | Read |
 | --- | --- |
@@ -16,18 +16,23 @@ Start with [one moving slide](#your-first-slide). Then choose what to add.
 | Record a performance and export a film | [Performances](takes.md) |
 | Share the talk | [Desktop app](standalone.md) or [a page of talks](web.md) |
 
+## Example talks
+
+[The Moon Thief](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/moon_thief) shows how a choice changes the story. [A traffic jam with no cause?](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/traffic_jam) lets you rewind a simulation. [Fold it in half](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/fold_in_half) carries a sheet of paper through ten scenes.
+
+To run these talks, use the [repository checkout](live_input.md#try-a-running-simulation). From its root run `presentor run moon_thief`, `presentor run traffic_jam` or `presentor run fold_in_half`. For an example you can add to your own folder, try [Quiz night](quiz.md#quiz-night).
+
 ## Your first slide
 
-Use Flutter 3.50 or newer. We check the 3.50 stable line. For desktop tools see [setup](../SETUP.md). A talk runs code with your permissions. Start in a folder you trust.
+First [check the tools and install the command](../SETUP.md#1-check-the-tools). We test on Flutter 3.50. A talk runs code with your permissions. Start in a folder you trust.
 
 ```sh
-dart pub global activate presentor_cli
 presentor create Talks --talk relay
 cd Talks
 presentor doctor
 ```
 
-Already have a talks folder? Run `presentor add relay` at its root.
+If you made `relay` during setup, open that folder and continue below. For another existing talks folder, run `presentor add relay` at its root.
 For the framework alone in an existing Flutter app, use `flutter pub add presentor`.
 
 Replace `talks/relay/lib/relay.dart` with this file. Keep the name `relayDeck` because the talk's `pubspec.yaml` points to it.
@@ -102,11 +107,11 @@ A `Deck` in 1.0 uses `designSize: const Size(1920, 1080)` by default. The live v
 * To follow those choices in the first slide, import `package:relay/style.g.dart` and add `colors: talkColors` and `background: talkBackground` to `Deck`. The example above uses the built in theme so it also works outside a talks folder.
 * Use `context.slide` for text (`title`, `body`, `code`, `numbers`), colours (`ink`, `shape(0)`, `textOn(fill)`) and spacing. Keep the theme font when painting labels.
 * Use `SlideFrame.titled` under a running heading. Group related parts with `SlideCard`. `TileMark` gives a word a repeatable pattern. For a painted sky, tiles and stars, import `package:presentor/style.dart`. Drive moving scenery with `ClockSignal`.
-* Give images a `semanticLabel`. Reduced motion follows the system unless `Deck.reducesMotion` overrides it. Moves finish immediately, endless loops sit still and clocks, waits and sound keep time.
+* Describe pictures with `alt:` on `ImageSlide`, `PhotoSlide`, `BulletPointSlide` and `QuoteSlide`. On a Flutter `Image` use `semanticLabel:`. Reduced motion follows the system unless `Deck.reducesMotion` overrides it. Moves finish immediately, endless loops sit still and clocks, waits and sound keep time.
 
 ### Choose a layout
 
-Every template needs `id:`. Give it plain data and let the text fit its room. Use `Reveal.perClick` for separate stops where the template offers `reveal`.
+Every template needs `id:`. Give it plain data and let the text fit its room. Under a heading the type grows up to the heading size. On a narrow page the chart puts names above the bars. Use `Reveal.perClick` for separate stops where the template offers `reveal`.
 
 | What belongs on screen | Template |
 | --- | --- |
@@ -118,6 +123,8 @@ Every template needs `id:`. Give it plain data and let the text fit its room. Us
 | Values or trends | [`ChartSlide.bars` and `ChartSlide.lines`](charts.md) |
 | Code, a whole diagram or a photo that fills the page | `CodeSlide`, `ImageSlide`, `PhotoSlide` |
 | Your own widget | `ContentSlide` with a `body` |
+
+With `CodeSlide` the first line arrives with the card. Poster slides and photos keep moving while you speak.
 
 Use `ref.skipInHandout()` inside a stage to omit that page from a handout. Check the exported PDF for missing context.
 

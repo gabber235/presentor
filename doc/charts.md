@@ -2,7 +2,26 @@
 
 Suppose a walk took 12 minutes before a shortcut and 8 minutes after it. Use the original walk as the baseline. Both bars start at zero. Each unit of length means one minute on both bars.
 
-For a single click, use `ChartSlide.bars(id: "walks", title: "Walking time", values: {"Before": 12, "After": 8}, unit: " min", highlight: "After")` in the slide list. The bars grow from zero and label themselves. For changes over time use `ChartSlide.lines` with one value per label in every series.
+Run `presentor add walks` and replace `talks/walks/lib/walks.dart` with this file. The bars grow from zero and label themselves. Keep the space before the unit.
+
+```dart
+import "package:presentor/presentor.dart";
+
+final walksDeck = Deck(
+  title: "Walking time",
+  slides: [
+    ChartSlide.bars(
+      id: "walks",
+      title: "Walking time",
+      values: {"Before": 12, "After": 8},
+      unit: " min",
+      highlight: "After",
+    ),
+  ],
+);
+```
+
+Run `presentor deck check walks --theme both`. For changes over time use `ChartSlide.lines` with one value per label in every series.
 
 ## Paint your own labels
 
@@ -86,4 +105,4 @@ class WalkPlot extends CustomPainter {
 }
 ```
 
-Create a talk with `presentor add walks` and replace `talks/walks/lib/walks.dart` with the file above. Run `presentor deck check walks --theme both` and `presentor deck shoot walks --stage 2 --every 200ms`. Read both labels in the pictures. Check the left edges, the ratio of the finished lengths and the moment the second value appears.
+Replace the same file with this version. Run `presentor deck check walks --theme both` and `presentor deck shoot walks --stage 2 --every 200ms`. Read both labels in the pictures. Check the left edges, the ratio of the finished lengths and the moment the second value appears.

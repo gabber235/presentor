@@ -16,7 +16,7 @@ final talks = {
   ),
 };
 
-void main() => runLauncher(talks);
+Future<void> main() => runLauncher(talks);
 ```
 
 In a talks folder, import the map from `talks.g.dart`. `presentor generate` writes `talks.g.dart` from the talks of the folder. See the [Presentor guide](https://github.com/gabber235/presentor/blob/main/doc/guide.md).

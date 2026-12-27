@@ -2,8 +2,9 @@
 
 The `presentor` command of [Presentor](https://github.com/gabber235/presentor): make a talks folder, then run, check, build and upgrade its talks.
 
+[Install the CLI](https://github.com/gabber235/presentor/blob/main/SETUP.md#2-install-the-command), then start a talk.
+
 ```sh
-dart pub global activate presentor_cli
 presentor create ~/Talks --talk my_talk
 cd ~/Talks
 presentor run my_talk

@@ -303,12 +303,13 @@ Use stable names in the talk's language. Slide ids are unique per deck, stages p
 
 | Before | After |
 | --- | --- |
+| Built in heading size 60 | The running heading is now 72 in every built in style, including on custom slides. Check line breaks, space below the heading and golden images. The deck draws one shared heading. |
 | `const SplashScreenSlide(title: "Relay", subtitle: "Teamwork")` | `TitleSlide(id: "title", title: "Relay", subtitle: "Teamwork")`. Remove `const` from subclasses too. Use `date: ""` for no date. |
 | `SplashScreen` widget | Use the full `TitleSlide` or supply your own body to `ContentSlide`. |
 | `PromptSlide(prompt: text, items: list)`, `PromptItems` | `BulletPointSlide(id: "points", title: text, bullets: list)`. For numbered items use `StepsSlide(id: "steps", title: text, steps: list)`. Without items use `BigTextSlide`. |
 | `TwoColumnSlide` | Use `ComparisonSlide`, `BeforeAfterSlide` or `ContentSlide(id: "pair", title: title, body: Row(children: [Expanded(child: left), Expanded(child: right)]))`. |
 | `BigTextSlide.maxWidth`, `textStyle`, `typingDuration` and `typingCurve` | Supply just `id` and `text`. Use a custom slide for fixed timing. |
-| `BulletPointSlide.maxWidth` and `bulletStyle`, `QuoteSlide.maxWidth` | Drop these arguments. The text fits its room. Both accept `image:`. |
+| `BulletPointSlide.maxWidth` and `bulletStyle`, `QuoteSlide.maxWidth` | Drop these arguments. The text fits its room. Both accept `image:` and `alt:`. Add `alt:` on `ImageSlide` too. |
 | `TileWall(columns: ..., rows: ...)` | Pass the seed and `tile: 216`. The available space sets the grid. `time` animates a turn and `shown` controls entry. |
 | `CodeSlide` with `Reveal.perClick` | The card now includes the first line. Remove one advance and map rehearsal times to the new stages. |
 | Nullable `HandoutProgress.stageCount` | Read an `int` directly. Check stages marked `ref.skipInHandout()`. |
@@ -399,6 +400,7 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 
 | Before | After |
 | --- | --- |
+| `void runLauncher(...)` | `runLauncher` returns `Future<void>`. Use `Future<void> main() => runLauncher(talks);` if the caller needs to wait. |
 | Old launcher runner files and a manual `talkFolders` call | Sync the launcher. Pass JSON in `PRESENTOR_TALKS` and read with `talkFoldersFromDefine` in custom runners. Use `launcherDefines` and `launcherDefinesFile` for `presentor_launcher.json`. |
 | A separately installed Linux secret storage library | Optional `secret-tool` for Freesound keys or the environment variable `FREESOUND_API_KEY`. Linux video needs GStreamer. |
 | An old Studio Git setup | Run `presentor setup sync` once per clone. Close the launcher on Windows before Git replaces a database. |
