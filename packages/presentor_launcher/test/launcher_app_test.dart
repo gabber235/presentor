@@ -218,6 +218,51 @@ Finder _rowOf(String title) => find.byWidgetPredicate(
 
 void main() {
   group("picker", () {
+    testWidgets("start is reachable with large text in a small window", (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpLauncher();
+      tester.view.physicalSize = const Size(760, 540);
+      await tester.pump();
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "The preview and controls should fit independently",
+      );
+      await tester.tap(find.text("Start presentation"));
+      await tester.pump();
+      expect(
+        tester.presentedSlides,
+        _first.slides,
+        reason: "Start should launch the selected deck",
+      );
+    });
+
+    testWidgets("cancelling an empty search restores the original position", (
+      tester,
+    ) async {
+      await tester.pumpLauncher();
+      await tester.tap(_rowOf("Second lesson"));
+      await tester.pump();
+      await tester.pressKey(LogicalKeyboardKey.arrowRight);
+      await tester.pressKey(LogicalKeyboardKey.arrowRight);
+      await tester.pressControlF();
+      await tester.enterText(find.byType(EditableText), "First");
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText), "Firstzzz");
+      await tester.pump();
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(
+        tester.previewed,
+        const DeckSelection(_second, slide: 1),
+        reason:
+            "Escape should return to the same slide even when intermediate results selected another deck",
+      );
+      await tester.settleThumbnails();
+    });
+
     testWidgets("opens a clicked deck and returns on escape", (tester) async {
       await tester.pumpLauncher();
 

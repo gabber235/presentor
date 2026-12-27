@@ -58,6 +58,7 @@ class _DeckPickerState extends State<DeckPicker> {
   final _collapsed = <String>{};
 
   late DeckSelection _selection = DeckSelection(widget.decks.first);
+  DeckSelection? _beforeSearch;
 
   /// Whether the handout is being exported, which takes the place of the
   /// stage.
@@ -111,6 +112,13 @@ class _DeckPickerState extends State<DeckPicker> {
   /// deck is filtered out, the first result is selected instead.
   void _onSearchChanged(String _) {
     setState(() {
+      if (_search.text.isEmpty) {
+        _selection = _beforeSearch ?? _selection;
+        _cursor = _selection.deck;
+        _beforeSearch = null;
+        return;
+      }
+      _beforeSearch ??= _selection;
       final results = _searchResults;
       if (results.isEmpty || results.contains(_selection.deck)) return;
       _selection = DeckSelection(results.first);
@@ -120,6 +128,7 @@ class _DeckPickerState extends State<DeckPicker> {
 
   void _moveCursorTo(DeckListEntry entry) {
     setState(() {
+      _beforeSearch = null;
       _cursor = entry.id;
       if (entry case DeckEntry(:final deck) when deck != _selection.deck) {
         _selection = DeckSelection(deck);
@@ -216,6 +225,8 @@ class _DeckPickerState extends State<DeckPicker> {
     }
     final entry = _entries.where((entry) => entry.id == _cursor).firstOrNull;
     switch (event.logicalKey) {
+      case LogicalKeyboardKey.escape when _search.text.isNotEmpty:
+        _leaveSearch();
       case LogicalKeyboardKey.arrowDown:
         _step(1);
       case LogicalKeyboardKey.arrowUp:
@@ -403,7 +414,7 @@ class _DeckPickerState extends State<DeckPicker> {
           builder: (context, constraints) {
             final scale = constraints.pickerScale;
             final listWidth = (constraints.maxWidth * 0.33).clamp(
-              380 * scale,
+              (constraints.maxWidth * .42).clamp(0.0, 380 * scale),
               500 * scale,
             );
             return Row(
