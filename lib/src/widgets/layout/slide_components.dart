@@ -13,8 +13,8 @@ sealed class BulletMarker {
 
   /// A [TileMark] picked from [seed], or from the bullet text when [seed]
   /// is `null`, in the bullet color when one is given. Its size follows the
-  /// text.
-  const factory BulletMarker.shape({String? seed}) = BulletShape;
+  /// text: [scale] times the font size.
+  const factory BulletMarker.shape({String? seed, double scale}) = BulletShape;
 
   /// An [icon] of [size].
   const factory BulletMarker.icon(IconData icon, {double size}) = BulletIcon;
@@ -35,10 +35,13 @@ class BulletDot extends BulletMarker {
 /// A [BulletMarker] that draws a [TileMark].
 class BulletShape extends BulletMarker {
   /// Creates a shape picked from [seed].
-  const BulletShape({this.seed});
+  const BulletShape({this.seed, this.scale = 0.42});
 
   /// The text the shape is picked from, or `null` to pick it from the bullet text.
   final String? seed;
+
+  /// The size of the shape as a share of the font size.
+  final double scale;
 }
 
 /// A [BulletMarker] that draws an icon.
@@ -109,9 +112,9 @@ class Bullet extends StatelessWidget {
             padding: onFirstLine(size),
             child: Icon(icon, size: size, color: color ?? tokens.muted),
           ),
-          BulletShape(:final seed) => Padding(
-            padding: onFirstLine(fontSize * 0.42),
-            child: TileMark(seed ?? text, size: fontSize * 0.42, color: color),
+          BulletShape(:final seed, :final scale) => Padding(
+            padding: onFirstLine(fontSize * scale),
+            child: TileMark(seed ?? text, size: fontSize * scale, color: color),
           ),
         },
         SizedBox(width: gap),
