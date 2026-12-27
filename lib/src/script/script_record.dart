@@ -132,6 +132,20 @@ final class _ResumeEntry extends _RunEntry {
   }
 }
 
+/// A frame came, in which the first [count] tasks that waited for one go on.
+final class _FrameEntry extends _Entry {
+  _FrameEntry(this.count);
+
+  final int count;
+
+  @override
+  void apply(ScriptPlayer player) {
+    final waiting = player._deferred;
+    player._tasks.addAll(waiting.take(count).toList().reversed);
+    waiting.removeRange(0, count);
+  }
+}
+
 final class _ConditionEntry extends _Entry {
   _ConditionEntry(this.id);
 

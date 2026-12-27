@@ -13,6 +13,7 @@ void main() {
   final score = Signal.constant(9, debugLabel: "score");
   final music = Signal.constant("room", debugLabel: "music");
   final x = Signal.constant(0.0, debugLabel: "x");
+  final y = Signal.constant(0.0, debugLabel: "y");
   final isOpen = Signal.constant(false, debugLabel: "isOpen");
 
   setUp(() {
@@ -213,6 +214,43 @@ void main() {
     });
   });
 
+  test("a tween that cannot be drawn stops only its own play", () {
+    final before = player.play(x(1, 1.seconds, curve: Curves.linear));
+    final broken = player.play(
+      score(
+        10,
+        1.seconds,
+        builder: (from, to) => ClosureTween(
+          begin: from,
+          end: to,
+          closure: (_) => throw StateError("cannot be drawn"),
+        ),
+      ),
+    );
+    final after = player.play(y(1, 1.seconds, curve: Curves.linear));
+    expect(
+      () => player.advance(500.ms),
+      throwsStateError,
+      reason: "the owner hears of it",
+    );
+    expect(
+      (signals.read(x), signals.read(y)),
+      (0.5, 0.5),
+      reason: "the moves beside it are drawn",
+    );
+    expect(
+      (before.status, broken.status, after.status),
+      (ScriptStatus.running, ScriptStatus.failed, ScriptStatus.running),
+      reason: "only the broken one is over",
+    );
+    player.advance(1.seconds);
+    expect(
+      (signals.read(x), signals.read(y)),
+      (1, 1),
+      reason: "the others play to their end",
+    );
+  });
+
   group("a decision", () {
     test("reads one snapshot and publishes its writes together", () {
       final pairs = <(int, String)>[];
@@ -318,6 +356,53 @@ void main() {
       expect(player.isActive, isTrue, reason: "now time counts");
       expect(player.nextDue, 100.ms, reason: "and it says until when");
       expect(changes, [false, true], reason: "the owner is told both");
+    });
+
+    test("goes on when a binding makes it true, however that comes", () {
+      final rule = isOpen.bind((_) => true);
+      final cover = isOpen.bind((_) => false, priority: 1);
+      final ways = <(String, void Function() Function())>[
+        ("attached", () => () => signals.attach(rule)),
+        (
+          "resumed",
+          () {
+            final layer = signals.attach(rule)..suspend();
+            return layer.resume;
+          },
+        ),
+        (
+          "suspended",
+          () {
+            signals.set(isOpen, true);
+            return signals.attach(cover).suspend;
+          },
+        ),
+        (
+          "released",
+          () {
+            signals.set(isOpen, true);
+            return signals.attach(cover).release;
+          },
+        ),
+      ];
+      for (final (name, prepare) in ways) {
+        signals = Signals();
+        final player = ScriptPlayer(signals);
+        addTearDown(player.dispose);
+        final open = prepare();
+        final handle = player.play(waitUntil((read) => read(isOpen)));
+        expect(
+          handle.status,
+          ScriptStatus.running,
+          reason: "$name: it is not true yet",
+        );
+        open();
+        expect(
+          handle.status,
+          ScriptStatus.finished,
+          reason: "$name: it follows at once, without a tick",
+        );
+      }
     });
 
     test("gives up after its timeout", () {

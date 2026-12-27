@@ -157,6 +157,23 @@ void main() {
     );
   });
 
+  test("a move after a set takes its time", () {
+    player.play(x.set(1).to(2, duration: 1.seconds, curve: Curves.linear));
+    expect(signals.read(x), 1, reason: "it starts at what was set");
+    player.advance(500.ms);
+    expect(signals.read(x), 1.5, reason: "halfway");
+    player.advance(1.seconds);
+    expect(signals.read(x), 2, reason: "at its end");
+  });
+
+  test("a value without anything in between can be set", () {
+    final name = Signal.constant("quiz");
+    player.play(name.set("break").to("quiz"));
+    expect(signals.read(name), "quiz", reason: "both come at once");
+    player.play(name.set("break"));
+    expect(signals.read(name), "break", reason: "one alone too");
+  });
+
   test("an instant derived move follows changes until another write", () {
     final condition = Signal.constant(true);
     player.play(
