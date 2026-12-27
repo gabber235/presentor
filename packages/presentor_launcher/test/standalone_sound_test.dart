@@ -448,7 +448,9 @@ void main() {
     );
     final result = folder.gather(const Deck(title: "Talk", slides: [_Chime()]));
     expect(
-      Directory(folder.out).readSoundBundle()!.files.where((file) => file.contains("/pitched/")),
+      Directory(
+        folder.out,
+      ).readSoundBundle()!.files.where((file) => file.contains("/pitched/")),
       hasLength(4),
       reason:
           "an effect needs each pitch even when only heard once in the traversal",

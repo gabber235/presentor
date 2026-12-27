@@ -35,8 +35,7 @@ abstract interface class VoiceEngine<Source extends Object, Handle> {
 
 /// A clip a [VoiceEngine] plays while a talk is presented, and for a loop one
 /// per round, each scheduled on the sample the one before it stops on.
-class ScheduledVoice<Source extends Object, Handle>
-    implements LiveVoice {
+class ScheduledVoice<Source extends Object, Handle> implements LiveVoice {
   /// Plays [_clip] on [_engine] after [_delay], and again and again with
   /// [loop].
   ScheduledVoice(
