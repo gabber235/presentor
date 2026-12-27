@@ -34,6 +34,14 @@ void main() {
   late Directory folder;
   String at(String name) => p.join(folder.path, name);
 
+  late Directory built;
+  late String program;
+  setUpAll(() {
+    built = Directory.systemTemp.createTempSync("studio_program");
+    program = buildPresentor(built);
+  });
+  tearDownAll(() => built.deleteSync(recursive: true));
+
   setUp(() => folder = Directory.systemTemp.createTempSync("studio_git"));
   tearDown(() => folder.deleteSync(recursive: true));
 
@@ -578,12 +586,6 @@ void main() {
 
     test("a real git merge keeps them in the file, and abort removes them", () {
       final repo = Directory(at("repo"))..createSync();
-      final cli = Directory.current.path;
-      final driver = at("driver.sh");
-      File(driver).writeAsStringSync(
-        r'root="$PWD"; cd "$1" && dart run bin/presentor.dart studio merge '
-        r'"$root/$2" "$root/$3" "$root/$4" "$5"',
-      );
       ProcessResult git(List<String> arguments) {
         final result = Process.runSync(
           "git",
@@ -601,7 +603,7 @@ void main() {
         [
           "config",
           "merge.presentor-studio.driver",
-          "sh ${driver.forGit} ${cli.forGit} %O %A %B %P",
+          "${program.forGit} studio merge %O %A %B %P",
         ],
       ]) {
         git(arguments);
@@ -814,14 +816,7 @@ void main() {
             "bytes git sent",
       );
 
-      final cli = p.join(Directory.current.path, "bin", "presentor.dart");
-      final process = await Process.start(dartExecutable, [
-        "run",
-        cli,
-        "studio",
-        "clean",
-        path,
-      ]);
+      final process = await Process.start(program, ["studio", "clean", path]);
       await process.stdin.close();
       final stderrText = process.stderr.transform(utf8.decoder).join();
       final staged = process.stdout.fold<int>(

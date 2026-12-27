@@ -15,7 +15,7 @@ void main() {
   late CommandLine presentor;
   late Directory scratch;
 
-  setUpAll(() async => presentor = await CommandLine.build());
+  setUpAll(() => presentor = CommandLine.build());
   tearDownAll(() => presentor.dispose());
   setUp(() {
     scratch = Directory(

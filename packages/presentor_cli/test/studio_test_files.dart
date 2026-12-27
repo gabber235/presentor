@@ -28,6 +28,21 @@ String get dartExecutable {
   return name == "dart" || name == "dart.exe" ? running : "dart";
 }
 
+/// Builds the `presentor` program into [folder] and returns its path.
+///
+/// A test that starts the program runs one of its own. `dart run` and
+/// `dart test` write down in the checkout where their copy of SQLite is and
+/// delete that copy when they end, so one that ends takes SQLite away from
+/// another that is still starting.
+String buildPresentor(Directory folder) {
+  final built = p.join(folder.path, "built");
+  final made = Process.runSync(dartExecutable, [
+    ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
+  ]);
+  if (made.exitCode != 0) throw StateError("${made.stdout}${made.stderr}");
+  return p.join(built, "bundle", "bin", "presentor");
+}
+
 /// A POSIX shell: the one git brings along on Windows, which has none.
 final posixShell = () {
   if (!Platform.isWindows) return "/bin/sh";

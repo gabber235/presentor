@@ -9,16 +9,12 @@ import "studio_test_files.dart";
 /// `flutter`, `ffmpeg` and the parts of `dart` that need a network or a whole
 /// Flutter app, each of which can be told to fail.
 class CommandLine {
-  CommandLine._(this._folder);
+  CommandLine._(this._folder, this._program);
 
   /// Builds the program into a folder of its own.
-  static Future<CommandLine> build() async {
+  factory CommandLine.build() {
     final folder = Directory.systemTemp.createTempSync("command_line");
-    final made = await Process.run(dartExecutable, [
-      ...["build", "cli", "-t", "bin/presentor.dart"],
-      ...["-o", p.join(folder.path, "built")],
-    ]);
-    if (made.exitCode != 0) throw StateError("${made.stdout}${made.stderr}");
+    final program = buildPresentor(folder);
     for (final (name, script) in [
       ("flutter", _flutter),
       ("dart", _dart),
@@ -29,10 +25,11 @@ class CommandLine {
         ..writeAsStringSync(script);
       Process.runSync("chmod", ["+x", file.path]);
     }
-    return CommandLine._(folder);
+    return CommandLine._(folder, program);
   }
 
   final Directory _folder;
+  final String _program;
 
   /// Removes what [build] made.
   void dispose() => _folder.deleteSync(recursive: true);
@@ -68,7 +65,7 @@ class CommandLine {
     int? problems,
     bool flutter = true,
   }) => Process.run(
-    p.join(_folder.path, "built", "bundle", "bin", "presentor"),
+    _program,
     arguments,
     workingDirectory: folder,
     includeParentEnvironment: false,
