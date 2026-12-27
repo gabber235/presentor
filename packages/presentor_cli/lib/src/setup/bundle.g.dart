@@ -206,7 +206,7 @@ description: Update a Presentor talks folder, read release notes or resolve .pre
 Run `presentor upgrade --check`. Report the installed and available versions. Proceed when the presenter asks for the update. Leave unrelated work in place. If it blocks the upgrade, ask before moving it.
 
 1. List talks with `presentor talks`. Before updating, save `presentor deck list <talk>` and `presentor deck script <talk>` reports and each `rehearsals.json` outside build output.
-2. Follow the printed command to update the CLI if needed. Run `presentor upgrade` from the folder root. Read each migration in order. Recover missed notes with `presentor upgrade --notes 1.0.0`.
+2. Follow the printed command to update the CLI if needed. Run `presentor upgrade` from the folder root. Read each migration in order. For missed notes give the old version, for example `presentor upgrade --notes 0.1.3`.
 3. Apply each change across all talks and shared packages. For conflicts or interrupted upgrades read [repair.md](repair.md).
 4. Run `presentor setup sync` and `presentor doctor`. Analyze the workspace and run each talk's Flutter tests. Use `presentor` to check changed slides. Compare stages, notes, times and pictures with the saved versions.
 
@@ -240,8 +240,9 @@ const migrationNotes = <String, String>{
 
 1. Save a copy of `rehearsals.json` and the reports from `presentor deck list <talk>` and `presentor deck script <talk>` for **each** talk. Keep them outside `build`. Use `presentor talks` to find the packages.
 2. Already upgraded? Use a separate checkout of the last working revision. For example, `git worktree add --detach ../before REVISION`, then `cd ../before` and `flutter pub get`. Run the old commands with an isolated pub cache and `dart pub global activate presentor_cli 0.1.3`. Return to the upgraded folder and its current CLI. Leave unrelated edits intact.
-3. Use Flutter 3.50 or newer. Check `presentor --version`. Update the CLI as directed by `presentor upgrade --check`, then run `presentor upgrade` if needed. For a folder with local package overrides, update the pinned source too. Merge local changes with each neighbouring `.presentor-new` and remove the resolved copy.
-4. Work through every talk, shared kit, test, launcher and custom runner. These notes are available again with `presentor upgrade --notes 1.0.0`.
+3. If you use a checkout, update its revision first. In the root `dependency_overrides` point all seven packages to that checkout. Alongside `presentor`, `presentor_cli`, `presentor_launcher` and `presentor_test`, add `presentor_studio`, `presentor_timing` and `presentor_video`. Each new path is `<checkout>/packages/<package name>`.
+4. Use Flutter 3.50 or newer. Check `presentor --version`. Update the CLI as directed by `presentor upgrade --check`, then run `presentor upgrade` if needed. Merge local changes with each neighbouring `.presentor-new` and remove the resolved copy.
+5. Work through every talk, shared kit, test, launcher and custom runner. To read these notes again, pass your old version to `presentor upgrade --notes 0.1.3`.
 
 ## Move a slide first
 

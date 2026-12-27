@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/upgrade_command.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -65,6 +66,19 @@ void main() {
           "Each recipe must stand alone.\n${analysis.stdout}\n${analysis.stderr}",
     );
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test("the examples for reading the 1.0 migration include it", () {
+    final command = RegExp(r"presentor upgrade --notes (\d+\.\d+\.\d+)");
+    for (final page in pages) {
+      for (final match in command.allMatches(page.readAsStringSync())) {
+        expect(
+          notesBetween(match[1], "1.0.0").map((entry) => entry.$1),
+          contains("1.0.0"),
+          reason: "${page.path} should show the notes for 1.0",
+        );
+      }
+    }
+  });
 
   test("relative links lead to files shipped with the guide", () {
     final link = RegExp(r"\]\(([^)#\s]+)");

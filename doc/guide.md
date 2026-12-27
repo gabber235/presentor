@@ -130,4 +130,4 @@ Use `ref.skipInHandout()` inside a stage to omit that page from a handout. Check
 
 ## Updating
 
-Before updating, save the old `presentor deck list` and `presentor deck script` reports for each talk and copy its `rehearsals.json`. Check `presentor --version` and `presentor upgrade --check`. When ready, follow the suggested update, run `presentor upgrade` and read the migrations. `presentor upgrade --notes 1.0.0` prints the [1.0 instructions](https://github.com/gabber235/presentor/blob/main/packages/presentor_cli/migrations/1.0.0.md) again.
+Before updating, save the old `presentor deck list` and `presentor deck script` reports for each talk and copy its `rehearsals.json`. Check `presentor --version` and `presentor upgrade --check`. When ready, follow the suggested update, run `presentor upgrade` and read the migrations. `presentor upgrade --notes 0.1.3` prints the [1.0 instructions](https://github.com/gabber235/presentor/blob/main/packages/presentor_cli/migrations/1.0.0.md) again.
