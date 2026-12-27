@@ -61,11 +61,13 @@ extension _Measure on _Table {
       c.translate(guide.center.dx, guide.center.dy);
       c.scale(1 - .16 * sin(stand * pi));
       c.translate(-guide.center.dx, -guide.center.dy);
-      c.block(guide, _yellow);
-      c.block(
-        Rect.fromLTWH(guide.left, guide.top, guide.height, guide.height),
-        _blue,
-      );
+      if (stand > 0) {
+        c.block(guide, _yellow.withValues(alpha: stand));
+        c.block(
+          Rect.fromLTWH(guide.left, guide.top, guide.height, guide.height),
+          _blue.withValues(alpha: stand),
+        );
+      }
       c.outline(guide);
       c.restore();
     });

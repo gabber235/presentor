@@ -57,7 +57,9 @@ class _StackOfPaper {
                     spot.translate(0, em * .32),
                     em,
                     color: _letters[i].withValues(
-                      alpha: spread.between(.26, .44),
+                      alpha:
+                          spread.between(.26, .44) *
+                          (1 - dive.between(.58, .69)),
                     ),
                   );
                 }
@@ -69,7 +71,7 @@ class _StackOfPaper {
             final last = sheets.last;
             final open = spread.between(.75, 1);
             if (open > 0) {
-              final angle = tall ? 0.0 : (1 - dive.between(.66, .97)) * pi / 2;
+              final angle = tall ? 0.0 : (1 - dive.between(.69, .97)) * pi / 2;
               c.around(last.center, angle, () {
                 c.printFace(
                   last.center.sheet(last.shortestSide * open),

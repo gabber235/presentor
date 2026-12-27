@@ -153,7 +153,7 @@ extension _Door on _Table {
         Paint()..color = _white.withValues(alpha: 1 - offer.between(.17, .74)),
       );
       tickets(c, camera, 8, skip: ticket);
-      count(c, 8, 1);
+      if (offer < .07) count(c, 8, 1 - .5 * offer / .07);
       c.restore();
     }
     c.hand(palm, printWidth / 600, reach, front: false, tall: tall);
