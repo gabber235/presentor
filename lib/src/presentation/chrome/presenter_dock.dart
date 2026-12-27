@@ -20,6 +20,7 @@ class PresenterDock extends StatefulWidget {
     required this.dock,
     required this.child,
     this.pinned = false,
+    this.showInitially = false,
     this.flash,
     this.hideAfter = const Duration(milliseconds: 2500),
     super.key,
@@ -33,6 +34,9 @@ class PresenterDock extends StatefulWidget {
 
   /// Keeps the dock shown, for example while a slide number is typed.
   final bool pinned;
+
+  /// Shows the dock for [hideAfter] when it first appears.
+  final bool showInitially;
 
   /// Shows the dock for a moment each time it changes.
   final Object? flash;
@@ -53,6 +57,13 @@ class _PresenterDockState extends State<PresenterDock> {
   var _hovered = false;
   var _overFlyout = false;
   Timer? _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = widget.showInitially;
+    if (_shown) _scheduleHide();
+  }
 
   @override
   void didUpdateWidget(PresenterDock oldWidget) {

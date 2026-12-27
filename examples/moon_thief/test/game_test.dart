@@ -565,6 +565,26 @@ void main() {
     );
   });
 
+  testWidgets("Dock Next waits for an accusation just like Right", (
+    tester,
+  ) async {
+    final show = await tester.open(const Size(390, 844));
+    const lineup = PresentationPosition(7, 1);
+    show.jumpTo(lineup);
+    await tester.play(2.seconds);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.tapAt(const Offset(195, 840));
+    await tester.play(300.ms);
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.play(1.seconds);
+    expect(show.position.value, lineup, reason: "The dock must wait for Yes");
+    expect(
+      show.signals.read(guess),
+      isNull,
+      reason: "Next cannot choose a suspect",
+    );
+  });
+
   testWidgets("Advance at the lineup keeps asking until a visitor agrees", (
     tester,
   ) async {

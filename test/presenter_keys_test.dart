@@ -108,6 +108,26 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("Overview clears the timer from Back until it closes", (
+    tester,
+  ) async {
+    await tester.pumpDeck();
+    await tester.pressKey(LogicalKeyboardKey.keyT);
+    await tester.pressKey(LogicalKeyboardKey.keyO);
+    expect(
+      find.byType(TimerOverlay),
+      findsNothing,
+      reason: "Back and Escape need the top right corner",
+    );
+    await tester.tap(find.text("Back"));
+    await tester.pump();
+    expect(
+      find.byType(TimerOverlay),
+      findsOneWidget,
+      reason: "The timer stays on during Overview",
+    );
+  });
+
   testWidgets("touch can blank both ways and close overview in place", (
     tester,
   ) async {
