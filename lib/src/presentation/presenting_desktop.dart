@@ -280,7 +280,7 @@ class ScreensPresenting extends Presenting with WidgetsBindingObserver {
 /// How the windows of a talk are placed on their screens.
 sealed class _Stage {
   /// AeroSpace's stage while it runs, the native one otherwise.
-  static Future<_Stage> find() async => switch (await _findAeroSpace()) {
+  static Future<_Stage> find() async => switch (await AeroSpace.find()) {
     final aerospace? => _AeroSpaceStage(aerospace),
     null => _NativeStage(),
   };
@@ -509,29 +509,5 @@ extension on Rect {
       width: size.width,
       height: size.height,
     );
-  }
-}
-
-/// Optional integration for unsandboxed launches under a tiling window manager.
-Future<AeroSpace?> _findAeroSpace() async {
-  final executable = Platform.environment["PRESENTOR_AEROSPACE"];
-  if (executable == null || executable.isEmpty) return null;
-  final aerospace = AeroSpace((arguments) async {
-    final result = await Process.run(executable, arguments);
-    if (result.exitCode != 0) {
-      throw ProcessException(
-        executable,
-        arguments,
-        "${result.stderr}".trim(),
-        result.exitCode,
-      );
-    }
-    return "${result.stdout}";
-  });
-  try {
-    await aerospace.monitors();
-    return aerospace;
-  } on ProcessException {
-    return null;
   }
 }

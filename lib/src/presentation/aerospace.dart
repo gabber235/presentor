@@ -1,4 +1,5 @@
 import "dart:convert";
+import "dart:io";
 
 import "package:flutter/foundation.dart";
 
@@ -18,6 +19,40 @@ class AeroSpace {
   /// fails. Commands that change nothing, such as moving a window to the
   /// monitor it is on, succeed.
   const AeroSpace(this.run);
+
+  /// Finds the running manager on PATH or in the standard installation
+  /// folders that Finder and the Dock omit from an app's PATH.
+  static Future<AeroSpace?> find({
+    Future<ProcessResult> Function(String, List<String>) execute = Process.run,
+  }) async {
+    for (final executable in const [
+      "aerospace",
+      "/run/current-system/sw/bin/aerospace",
+      "/opt/homebrew/bin/aerospace",
+      "/usr/local/bin/aerospace",
+    ]) {
+      final manager = AeroSpace((arguments) async {
+        final result = await execute(executable, arguments);
+        if (result.exitCode != 0) {
+          throw ProcessException(
+            executable,
+            arguments,
+            "${result.stderr}".trim(),
+            result.exitCode,
+          );
+        }
+        return "${result.stdout}";
+      });
+      try {
+        if ((await manager.monitors()).isNotEmpty) return manager;
+      } on ProcessException {
+        continue;
+      } on FormatException {
+        continue;
+      }
+    }
+    return null;
+  }
 
   /// Runs the AeroSpace command line with the given arguments and returns what it printed.
   final Future<String> Function(List<String> arguments) run;

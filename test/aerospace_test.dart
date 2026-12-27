@@ -1,8 +1,51 @@
+import "dart:io";
+
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/src/presentation/aerospace.dart";
 
 void main() {
   group("AeroSpace", () {
+    test("a Finder launch finds the running manager outside PATH", () async {
+      for (final installed in [
+        "aerospace",
+        "/run/current-system/sw/bin/aerospace",
+        "/opt/homebrew/bin/aerospace",
+        "/usr/local/bin/aerospace",
+      ]) {
+        final manager = await AeroSpace.find(
+          execute: (path, args) async {
+            if (path != installed) throw ProcessException(path, args);
+            if (args.first != "list-monitors") {
+              return ProcessResult(1, 1, "", "");
+            }
+            return ProcessResult(
+              1,
+              0,
+              """[{"monitor-id":7,"monitor-appkit-nsscreen-screens-id":1}]""",
+              "",
+            );
+          },
+        );
+        expect(
+          await manager?.monitors(),
+          {0: 7},
+          reason:
+              "A running installation at $installed must supply the monitors",
+        );
+      }
+    });
+
+    test("a stopped manager leaves placement to AppKit", () async {
+      final manager = await AeroSpace.find(
+        execute: (_, _) async => ProcessResult(1, 1, "", "server is stopped"),
+      );
+      expect(
+        manager,
+        isNull,
+        reason: "An installed CLI alone cannot place the windows",
+      );
+    });
+
     test("reads monitor ids by the place of their screen", () {
       const json = """
 [
