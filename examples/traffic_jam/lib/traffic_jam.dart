@@ -237,14 +237,16 @@ class _Scene extends Slide {
     builder: (context, box) => ConsumerBuilder(
       builder: (context, ref) {
         final page = _Page(context, box.biggest, ref);
-        page.layers.add((canvas) => canvas.drawColor(_sky, BlendMode.src));
         draw(page);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(painter: _Art(page.layers)),
-            ...page.widgets,
-          ],
+        return ColoredBox(
+          color: page.background,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(painter: _Art(page.layers)),
+              ...page.widgets,
+            ],
+          ),
         );
       },
     ),
@@ -267,6 +269,7 @@ class _Page {
   final bool contrast;
   final int stage;
   final double t;
+  Color background = _sky;
   final layers = <void Function(Canvas)>[];
   final widgets = <Widget>[];
 
@@ -281,6 +284,7 @@ class _Page {
     Offset center,
     double width, {
     Color color = _ink,
+    double leading = 1,
     double opacity = 1,
   }) {
     if (opacity <= 0) return;
@@ -301,7 +305,7 @@ class _Page {
                 package: "traffic_jam",
                 fontWeight: FontWeight.w700,
                 fontSize: 100,
-                height: 1,
+                height: leading,
                 letterSpacing: -6,
                 color: color.withValues(alpha: opacity),
               ),

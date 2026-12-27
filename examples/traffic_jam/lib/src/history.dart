@@ -163,7 +163,9 @@ class _PlotState extends State<_Plot> {
       final size = box.biggest;
       final head = size.width * widget.time / 30;
       return Semantics(
-        label: widget.all
+        label: widget.run == _even
+            ? "All 22 cars stay evenly spaced at 30 kilometres per hour."
+            : widget.all
             ? "Clockwise distance against time for all 22 cars. Orange sections move down as different drivers stop."
             : "Clockwise distance against time for the chosen car.",
         child: CustomPaint(

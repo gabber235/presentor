@@ -27,8 +27,9 @@ void _experiment(_Page page) {
     ..words("230 m", at, width, opacity: 1 - _ease(count, 0, .15))
     ..words(
       "22",
-      at.translate(0, -shift * speed * .57),
-      width * .77,
+      at.translate(0, -shift * speed * .72),
+      width * .728,
+      leading: .76,
       opacity: heading,
     )
     ..words(

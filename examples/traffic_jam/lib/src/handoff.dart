@@ -109,6 +109,11 @@ extension on Canvas {
 void _handoff(_Page page) {
   final p = _ease(page.t);
   final stage = page.stage;
+  if (stage < 2) {
+    page.widgets.add(
+      GestureDetector(behavior: HitTestBehavior.opaque, onTap: page.next),
+    );
+  }
   if (stage == 0 && p < 1) {
     final rotation = page.rotation;
     page.layers.add((canvas) {

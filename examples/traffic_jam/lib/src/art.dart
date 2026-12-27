@@ -14,8 +14,12 @@ double _ease(double t, [double start = 0, double end = 1]) => Curves
     .transform(((t - start) / (end - start)).clamp(0.0, 1.0));
 
 class _Art extends CustomPainter {
-  const _Art(this.layers);
+  const _Art(this.layers, {this.hit});
   final List<void Function(Canvas)> layers;
+  final bool Function(Offset)? hit;
+
+  @override
+  bool? hitTest(Offset position) => hit?.call(position);
 
   @override
   void paint(Canvas canvas, Size size) {

@@ -44,6 +44,78 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("choose the top car with a tap, without dragging", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 3, size: const Size(390, 844));
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    await tester.tapAt(const Offset(195, 378));
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 2),
+      reason: "a quick tap should commit the nearest driver",
+    );
+    final dot = tester.getCenter(
+      find.byKey(const ValueKey("Replay the brake")),
+    );
+    expect(
+      dot.dx,
+      greaterThan(195),
+      reason: "the chosen car should have travelled clockwise from the top",
+    );
+    expect(
+      dot.dy,
+      lessThan(500),
+      reason: "the selected roof should still be in the first quadrant",
+    );
+  });
+
+  testWidgets("only a gesture on the road takes over navigation", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 3, size: const Size(390, 844));
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    await tester.tapAt(const Offset(195, 160));
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 1),
+      reason: "a tap on the heading should not select a driver",
+    );
+    await tester.flingFrom(const Offset(85, 160), const Offset(270, 0), 1200);
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 0),
+      reason: "a swipe above the ring should still go back",
+    );
+  });
+  testWidgets(
+    "a focused playhead steps in seconds and leaves Page keys alone",
+    (tester) async {
+      final show = await tester.open(slide: 7);
+      final slider = find.descendant(
+        of: find.byKey(const ValueKey("Seek")),
+        matching: find.byType(GestureDetector),
+      );
+      Focus.of(tester.element(slider)).requestFocus();
+      await tester.pump();
+      await tester.stepWith(LogicalKeyboardKey.arrowLeft);
+      expect(
+        find.text("29 s"),
+        findsOneWidget,
+        reason: "the focused range takes the arrow keys",
+      );
+      await tester.stepWith(LogicalKeyboardKey.pageDown);
+      expect(
+        show.currentSlideIndex,
+        8,
+        reason: "Page Down still navigates while focused",
+      );
+    },
+  );
+
   for (final (size, reduced) in [
     (const Size(1280, 720), false),
     (const Size(1024, 768), false),
@@ -169,12 +241,17 @@ void main() {
       findsOneWidget,
       reason: "rewind goes to the last frame before braking",
     );
-    await tester.tap(find.text("Let it run"), warnIfMissed: false);
+    await tester.tap(find.byKey(const ValueKey("Let it run")));
     await tester.settle();
     expect(
       find.text("30 s"),
       findsOneWidget,
       reason: "the even run should finish without more input",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("evenly spaced")),
+      findsOneWidget,
+      reason: "the plot should no longer announce a queue in the even run",
     );
     expect(
       show.currentSlideIndex,

@@ -14,6 +14,7 @@ extension on _Page {
     final settling = _ease(time, 0, .3);
     final road = 42 * scale;
     final width = w * (tall ? .81 : .414);
+    if (appear == 1) background = Color.lerp(_ink, _sky, leave)!;
     words(
       "One car.",
       Offset(tall ? w / 2 : .247 * w, h * (tall ? .76 : .8)),
@@ -22,10 +23,9 @@ extension on _Page {
       opacity: appear * (1 - leave),
     );
     layers.add((canvas) {
-      canvas.drawColor(
-        Color.lerp(_ink, _sky, leave)!.withValues(alpha: appear),
-        BlendMode.srcOver,
-      );
+      if (appear < 1) {
+        canvas.drawColor(_ink.withValues(alpha: appear), BlendMode.srcOver);
+      }
       if (appear == 0 || leave == 1) return;
       final opacity = appear * (1 - leave);
       if (time == 0) {

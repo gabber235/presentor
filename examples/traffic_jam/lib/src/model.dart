@@ -201,7 +201,6 @@ class _PickState extends State<_Pick> {
           return KeyEventResult.handled;
         },
         child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTapDown: (details) {
             origin = details.localPosition;
@@ -226,47 +225,52 @@ class _PickState extends State<_Pick> {
           onPanCancel: () => highlight(null),
           onPanEnd: (_) => confirm(),
           child: CustomPaint(
-            painter: _Art([
-              (canvas) {
-                ring.road(canvas);
-                for (var i = 0; i < Traffic.count; i++) {
-                  final a = _turn * (at / Traffic.lap + i / Traffic.count);
-                  canvas.car(
-                    ring.point(a, i == focus ? 1.06 : 1),
-                    a,
-                    ring.r * (i == focus ? .0035 : .0026),
-                    _ink,
-                    dot: i == focus,
-                  );
-                }
-                if (focus == null || ring.r * _turn / Traffic.count >= 48) {
-                  return;
-                }
-                final r = math.max(ring.r, 180.0);
-                final zoom = _Ring(ring.center.translate(0, r), r);
-                canvas
-                  ..save()
-                  ..clipRect(
-                    Rect.fromCenter(
-                      center: ring.center,
-                      width: ring.r * 1.72,
-                      height: 116,
-                    ),
-                  );
-                zoom.road(canvas);
-                for (var i = -2; i <= 2; i++) {
-                  final a = i * pitch / r;
-                  canvas.car(
-                    zoom.point(a),
-                    a,
-                    i == 0 ? 1.16 : .92,
-                    _ink,
-                    dot: i == 0,
-                  );
-                }
-                canvas.restore();
-              },
-            ]),
+            painter: _Art(
+              [
+                (canvas) {
+                  ring.road(canvas);
+                  for (var i = 0; i < Traffic.count; i++) {
+                    final a = _turn * (at / Traffic.lap + i / Traffic.count);
+                    canvas.car(
+                      ring.point(a, i == focus ? 1.06 : 1),
+                      a,
+                      ring.r * (i == focus ? .0035 : .0026),
+                      _ink,
+                      dot: i == focus,
+                    );
+                  }
+                  if (focus == null || ring.r * _turn / Traffic.count >= 48) {
+                    return;
+                  }
+                  final r = math.max(ring.r, 180.0);
+                  final zoom = _Ring(ring.center.translate(0, r), r);
+                  canvas
+                    ..save()
+                    ..clipRect(
+                      Rect.fromCenter(
+                        center: ring.center,
+                        width: ring.r * 1.72,
+                        height: 116,
+                      ),
+                    );
+                  zoom.road(canvas);
+                  for (var i = -2; i <= 2; i++) {
+                    final a = i * pitch / r;
+                    canvas.car(
+                      zoom.point(a),
+                      a,
+                      i == 0 ? 1.16 : .92,
+                      _ink,
+                      dot: i == 0,
+                    );
+                  }
+                  canvas.restore();
+                },
+              ],
+              hit: (point) =>
+                  ((point - ring.center).distance - ring.r).abs() <=
+                  math.max(24.0, ring.r * .12),
+            ),
           ),
         ),
       ),
