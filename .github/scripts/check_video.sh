@@ -2,6 +2,8 @@
 set -euo pipefail
 
 mkdir -p build/started/video
+clang++ -O2 packages/presentor_video/tool/windows_frame_test.cpp -o build/check_frame.exe
+build/check_frame.exe
 export VIDEO_CHECK="$(cygpath -m "$PWD/build/started/video")"
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=480x270:rate=24 \
   -f lavfi -i sine=frequency=660:sample_rate=48000:duration=3 \

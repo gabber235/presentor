@@ -1,5 +1,7 @@
 #include "presentor_video/presentor_video_plugin_c_api.h"
 
+#include "rgba.h"
+
 #include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
 #include <flutter/standard_method_codec.h>
@@ -89,14 +91,22 @@ struct Frame {
   }
 
   HRESULT Copy(IWICBitmap* bitmap, DWORD width, DWORD height) {
-    std::lock_guard<std::mutex> lock(mutex);
-    bytes.resize(static_cast<size_t>(width) * height * 4);
-    HRESULT hr = bitmap->CopyPixels(nullptr, width * 4,
-                                    static_cast<UINT>(bytes.size()), bytes.data());
+    ComPtr<IWICBitmapLock> read;
+    HRESULT hr = bitmap->Lock(nullptr, WICBitmapLockRead, &read);
     if (FAILED(hr)) return hr;
-    for (size_t i = 0; i < bytes.size(); i += 4) {
-      std::swap(bytes[i], bytes[i + 2]);
-      bytes[i + 3] = 255;
+    UINT stride;
+    hr = read->GetStride(&stride);
+    if (FAILED(hr)) return hr;
+    UINT size;
+    BYTE* source;
+    hr = read->GetDataPointer(&size, &source);
+    if (FAILED(hr)) return hr;
+    const size_t row = static_cast<size_t>(width) * 4;
+    if (!source || stride < row || size < (height - 1ULL) * stride + row) return E_FAIL;
+    std::lock_guard<std::mutex> lock(mutex);
+    bytes.resize(row * height);
+    for (size_t y = 0; y < height; ++y) {
+      CopyOpaqueRgba(source + y * stride, bytes.data() + y * row, width);
     }
     pixels = {bytes.data(), width, height,
               [](void* context) { static_cast<Frame*>(context)->mutex.unlock(); },
