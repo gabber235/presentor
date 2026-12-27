@@ -87,21 +87,23 @@ extension _Hinge on Canvas {
       } else {
         front();
       }
-      drawRect(
-        face,
-        Paint()
-          ..shader = ui.Gradient.linear(
-            Offset(0, mid),
-            Offset(0, edge),
-            [
-              _ink.withValues(alpha: .29 * turn.rise),
-              _ink.withValues(alpha: .065 * turn.rise),
-              _white.withValues(alpha: .20 * turn.rise),
-              _ink.withValues(alpha: .12 * turn.rise),
-            ],
-            const [0, .28, .84, 1],
-          ),
-      );
+      if (turn < 1) {
+        drawRect(
+          face,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              Offset(0, mid),
+              Offset(0, edge),
+              [
+                _ink.withValues(alpha: .29 * turn.rise),
+                _ink.withValues(alpha: .065 * turn.rise),
+                _white.withValues(alpha: .20 * turn.rise),
+                _ink.withValues(alpha: .12 * turn.rise),
+              ],
+              const [0, .28, .84, 1],
+            ),
+        );
+      }
       restore();
       drawPath(
         hem,
