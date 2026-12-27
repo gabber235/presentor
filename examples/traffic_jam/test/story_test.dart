@@ -46,6 +46,23 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("Replay outlines leave the phone times clear", (tester) async {
+    final show = await tester.open(slide: 4, size: const Size(390, 844));
+    show.jumpTo(const PresentationPosition(4, 2));
+    await tester.settle();
+    for (final time in [3.5, 4.5, 5.3]) {
+      final top = tester.getTopLeft(
+        find.byKey(ValueKey("Replay $time seconds")),
+      );
+      final label = tester.getTopLeft(find.text("$time s"));
+      expect(
+        label.dy - top.dy,
+        greaterThan(6),
+        reason: "The focus border needs clear space above $time s",
+      );
+    }
+  });
+
   testWidgets("Four large cars fit each replay strip on a phone", (
     tester,
   ) async {

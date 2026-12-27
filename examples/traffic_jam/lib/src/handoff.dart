@@ -149,7 +149,7 @@ void _handoff(_Page page) {
       "Replay ${_times[i]} seconds",
       Offset(page.w / 2, y),
       page.w,
-      page.h * .235,
+      page.h * (page.tall ? .284 : .235),
       () {
         page.play(
           _replays[row](
