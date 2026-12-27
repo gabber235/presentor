@@ -180,9 +180,23 @@ jobs:
       - name: Build the tour with presentor build
         run: dart run packages/presentor_cli/bin/presentor.dart build presentor_tour
       - name: Start it and wait for a slide
+        timeout-minutes: 5
         run: |
           ${{ matrix.platform == 'linux' && 'xvfb-run -s "-screen 0 1280x720x24"' || '' }} \
             dart run tool/start_app.dart "build/apps/presentor_tour/${{ matrix.platform }}/${{ matrix.app }}" build/started
+      - name: Enable Windows video and audio
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          if (!(Get-WindowsFeature Server-Media-Foundation).Installed) {
+            Install-WindowsFeature Server-Media-Foundation
+          }
+          Start-Service Audiosrv
+          choco install ffmpeg --no-progress -y
+      - name: Play two clips in the Windows launcher
+        if: matrix.platform == 'windows'
+        timeout-minutes: 12
+        run: bash .github/scripts/check_video.sh
       - name: Keep the picture and the log
         if: always()
         uses: actions/upload-artifact@v4

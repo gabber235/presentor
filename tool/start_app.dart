@@ -8,6 +8,7 @@
 /// `xvfb-run`, and needs ImageMagick.
 library;
 
+import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:typed_data";
@@ -36,19 +37,34 @@ Future<void> main(List<String> arguments) async {
   app.exitCode.then((code) => stopped = code).ignore();
 
   final waited = Stopwatch()..start();
+  final video = Platform.environment.containsKey("VIDEO_CHECK");
+  final playing = File("${out.path}/playing");
+  final failed = File("${out.path}/failed");
+  final passed = File("${out.path}/passed");
   var colours = 0;
   while (stopped == null &&
-      colours < _drawnColours &&
+      (!video || !failed.existsSync()) &&
+      (colours < _drawnColours || (video && !passed.existsSync())) &&
       waited.elapsed < _patience) {
-    await Future<void>.delayed(_pause);
+    await Future<void>.delayed(video ? _pause ~/ 5 : _pause);
+    if (video && (!playing.existsSync() || colours >= _drawnColours)) continue;
     colours = await _pictureOf(app.pid, out.path) ?? colours;
   }
   await Future<void>.delayed(_pause);
   final early = stopped;
-  app.kill();
+  app.kill(ProcessSignal.sigkill);
   await app.exitCode;
   await Future.wait(output);
   await log.close();
+
+  if (video && !passed.existsSync()) {
+    final message = failed.existsSync()
+        ? failed.readAsStringSync()
+        : "Video check did not finish.";
+    stderr.writeln("$message\n${File("${out.path}/app.log").readAsStringSync()}");
+    exitCode = 1;
+    return;
+  }
 
   if (early != null) {
     stderr.writeln(
@@ -152,9 +168,18 @@ if (\$window -eq [IntPtr]::Zero) { exit 1 }
 ]);
 
 Future<bool> _run(String executable, List<String> arguments) async {
-  final result = await Process.run(executable, arguments);
-  if (result.exitCode != 0) stderr.writeln("$executable: ${result.stderr}");
-  return result.exitCode == 0;
+  final process = await Process.start(executable, arguments);
+  final said = process.stderr.transform(systemEncoding.decoder).join();
+  process.stdout.drain<void>().ignore();
+  final limit = Timer(_patience ~/ 3, () {
+    process.kill(ProcessSignal.sigkill);
+  });
+  final code = await process.exitCode;
+  limit.cancel();
+  if (code != 0) {
+    stderr.writeln("$executable stopped with $code: ${await said}");
+  }
+  return code == 0;
 }
 
 int _coloursIn(Uint8List bitmap) {

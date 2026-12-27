@@ -72,7 +72,7 @@ web=$launcher
 matches '^examples/' && web=true
 
 desktop=false
-if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
+if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
   desktop=true
 fi
 
