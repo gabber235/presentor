@@ -61,7 +61,9 @@ Future<void> main(List<String> arguments) async {
     final message = failed.existsSync()
         ? failed.readAsStringSync()
         : "Video check did not finish.";
-    stderr.writeln("$message\n${File("${out.path}/app.log").readAsStringSync()}");
+    stderr.writeln(
+      "$message\n${File("${out.path}/app.log").readAsStringSync()}",
+    );
     exitCode = 1;
     return;
   }
