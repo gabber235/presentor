@@ -219,6 +219,33 @@ Finder _rowOf(String title) => find.byWidgetPredicate(
 );
 
 void main() {
+  testWidgets("the picker survives a one pixel startup frame", (tester) async {
+    tester.view
+      ..physicalSize = const Size(1, 1)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const LauncherApp(talks: {"First lesson": _first}));
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "The platform has yet to size the window",
+    );
+    tester.view.physicalSize = const Size(320, 180);
+    await tester.pump();
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "Intermediate window sizes also need to fit",
+    );
+    tester.view.physicalSize = const Size(1280, 720);
+    await tester.pump();
+    expect(
+      find.text("Start"),
+      findsOneWidget,
+      reason: "The picker appears as soon as the window opens",
+    );
+  });
+
   group("picker", () {
     testWidgets("start is reachable with large text in a small window", (
       tester,
