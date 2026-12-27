@@ -8,6 +8,8 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/media_index.dart";
+import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
@@ -469,6 +471,72 @@ void main() {
     );
     await tester.tap(find.byTooltip("Close Media"));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets("Tags that are not saved name their files and stay selected", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester);
+    final labels = "${studio.session.file.folders.library}/media";
+    final blocked = Directory("$labels/${talk.jingle.hash}.json")
+      ..createSync(recursive: true);
+    await tester.tap(_key("browser:media"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Select"));
+    await tester.pumpAndSettle();
+    for (final sound in [talk.jingle, talk.tick]) {
+      await tester.tap(
+        find.descendant(
+          of: _key("media:row:${sound.hash}"),
+          matching: find.byType(Checkbox),
+        ),
+      );
+    }
+    await tester.pumpAndSettle();
+    Future<void> addTag() async {
+      await tester.tap(find.text("Add tags"));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(EditableText),
+        ),
+        "bright",
+      );
+      await tester.tap(find.text("Save"));
+      for (var turn = 0; turn < 30; turn++) {
+        await tester.pump(20.ms);
+        await tester.runAsync(() => Future<void>.delayed(5.ms));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await addTag();
+    expect(
+      tester.widget<Text>(_key("media:error")).data,
+      startsWith("Saved 1. Not saved: ${talk.jingle.name}."),
+      reason: "the presenter should read which file still needs its tag",
+    );
+    expect(
+      find.text("1 selected"),
+      findsOneWidget,
+      reason: "only the file that was not saved should stay selected",
+    );
+    blocked.deleteSync();
+    await addTag();
+    expect(
+      _key("media:error"),
+      findsNothing,
+      reason: "a retry that works should take the old error away",
+    );
+    expect(
+      File(blocked.path).readAsStringSync(),
+      contains("bright"),
+      reason: "the retry should save the tag",
+    );
   });
 
   test("a length reads in its shortest unit", () {
@@ -973,6 +1041,23 @@ void main() {
     );
   });
 
+  testWidgets("a search finds a sound by a tag it got in Media", (
+    tester,
+  ) async {
+    final labels = "${studio.session.file.folders.library}/media";
+    File("$labels/${talk.jingle.hash}.json")
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode(const MediaLabels(tags: {"sunrise"})));
+    await open(tester);
+    await tester.enterText(_key("browser:search"), "sunrise");
+    await tester.pump();
+    expect(
+      _row(talk.jingle),
+      findsOneWidget,
+      reason: "a tag should lead to its sound wherever Studio lists sounds",
+    );
+  });
+
   testWidgets("typing in the search reaches no shortcut around the browser", (
     tester,
   ) async {
@@ -1408,25 +1493,37 @@ void main() {
     );
   });
 
-  testWidgets("typing searches Freesound in place, once it pauses", (
+  /// Types [words] in the search called [field] and searches Freesound for
+  /// them.
+  Future<void> searchOnline(
+    WidgetTester tester,
+    String words, {
+    String field = "browser:search",
+  }) async {
+    await tester.enterText(_key(field), words);
+    await tester.pumpAndSettle();
+    await tester.tap(_key("freesound:search"));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("typing stays on this device until Freesound is asked for", (
     tester,
   ) async {
     final freesound = _Freesound(talk.folder);
     await open(tester, freesound: freesound);
-    for (final typed in ["ch", "chi", "chime"]) {
-      await tester.enterText(_key("browser:search"), typed);
-      await tester.pump(200.ms);
-    }
+    await tester.enterText(_key("browser:search"), "chime");
+    await tester.pump(5.seconds);
     expect(
       freesound.asked,
       isEmpty,
-      reason: "nothing should be asked while the presenter types on",
+      reason: "typing should send nothing, however long it pauses",
     );
+    await tester.tap(find.text("Search Freesound for “chime”"));
     await tester.pumpAndSettle();
     expect(
       [for (final uri in freesound.asked) uri.queryParameters["query"]],
       ["chime"],
-      reason: "a pause should search once, for what is typed by then",
+      reason: "a press should send the typed words and nothing else",
     );
     expect(
       find.descendant(
@@ -1436,40 +1533,45 @@ void main() {
       findsOneWidget,
       reason: "the results should be in the browser itself",
     );
-    await tester.enterText(_key("browser:search"), "");
+    await tester.enterText(_key("browser:search"), "chimes");
     await tester.pumpAndSettle();
     expect(
-      freesound.asked,
-      hasLength(1),
-      reason: "an empty field should search for nothing",
-    );
-    expect(
-      _key("freesound:hit:7"),
-      findsNothing,
-      reason: "an empty field should show no results",
+      (freesound.asked.length, _key("freesound:hit:7").evaluate().length),
+      (1, 0),
+      reason: "other words should wait for a press of their own",
     );
   });
 
-  testWidgets("Enter in the Library's search does not wait for the pause", (
+  testWidgets("the Library always shows the way to Freesound", (tester) async {
+    await open(tester, freesound: _Freesound(talk.folder));
+    await tester.tap(_key("browser:tab:library"));
+    await tester.pumpAndSettle();
+    expect(
+      _key("browser:freesound"),
+      findsOneWidget,
+      reason: "Freesound should be there to find before anything is typed",
+    );
+  });
+
+  testWidgets("Enter without a match goes to the button that searches", (
     tester,
   ) async {
     final freesound = _Freesound(talk.folder);
     await open(tester, freesound: freesound);
-    await tester.tap(_key("browser:tab:library"));
     await tester.enterText(_key("browser:search"), "chime");
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       freesound.asked,
-      hasLength(1),
-      reason: "Enter should search at once",
+      isEmpty,
+      reason: "Enter in a search of this device should send nothing",
     );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(
       freesound.asked,
       hasLength(1),
-      reason: "the pause after Enter should not search again",
+      reason: "Enter on the button should search",
     );
   });
 
@@ -1482,17 +1584,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets("Media searches the talk, the library and Freesound at once", (
+  testWidgets("Media shows Freesound below the talk and the library", (
     tester,
   ) async {
     final freesound = _Freesound(talk.folder);
     await openMedia(tester, freesound);
-    await tester.enterText(_key("media:search"), "whoosh");
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "whoosh", field: "media:search");
     expect(
       [for (final uri in freesound.asked) uri.queryParameters["query"]],
       ["whoosh"],
-      reason: "typing in Media should search Freesound once it pauses",
+      reason: "a press should search Freesound for what is typed",
     );
     expect(
       tester.getTopLeft(_key("media:row:${talk.whooshes.first.hash}")).dy,
@@ -1511,9 +1612,16 @@ void main() {
     await tester.tap(find.text("Freesound"));
     await tester.pumpAndSettle();
     expect(
+      freesound.asked,
+      hasLength(1),
+      reason: "opening Freesound should not search by itself",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
       freesound.asked.last.queryParameters["query"],
       "chime",
-      reason: "Freesound in the sidebar should search for what is typed",
+      reason: "Enter in the search of Freesound should search it",
     );
     await tester.tap(_key("media:hit:7"));
     await tester.pump();
@@ -1534,8 +1642,7 @@ void main() {
     tester,
   ) async {
     await openMedia(tester, _Freesound(talk.folder));
-    await tester.enterText(_key("media:search"), "chime");
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime", field: "media:search");
     await tester.tap(_key("media:save:7"));
     await tester.pumpAndSettle();
     final chime = studio.layer.library.groupOf(Freesound.group).single;
@@ -1562,8 +1669,7 @@ void main() {
     tester,
   ) async {
     await openMedia(tester, _Freesound(talk.folder));
-    await tester.enterText(_key("media:search"), "chime");
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime", field: "media:search");
     await tester.tap(_key("media:insert"));
     await tester.pumpAndSettle();
     final chime = studio.layer.library.groupOf(Freesound.group).single;
@@ -1602,9 +1708,7 @@ void main() {
     );
     final before = studio.assets.length;
     await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime");
     await tester.tap(_key("freesound:add:7"));
     await tester.pumpAndSettle();
 
@@ -1661,9 +1765,7 @@ void main() {
   ) async {
     await open(tester, freesound: _Freesound(talk.folder));
     await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime");
     expect(
       _key("browser:insert"),
       findsNothing,
@@ -1739,9 +1841,7 @@ void main() {
   ) async {
     await open(tester, freesound: _Freesound(talk.folder));
     await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime");
     await hover(tester, _key("freesound:hit:7"));
     await tester.tap(_key("freesound:insert:7"));
     await tester.pumpAndSettle();
@@ -1768,9 +1868,7 @@ void main() {
   ) async {
     await open(tester, freesound: _Freesound(talk.folder));
     await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime");
     await tester.tap(_key("freesound:play:7"));
     await tester.pumpAndSettle();
     await hover(tester, _key("freesound:hit:7"));
@@ -1880,9 +1978,7 @@ void main() {
     studio.seek(400.ms, sound: false);
     await tester.tap(_key("browser:try"));
     await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime");
     await tester.tap(_key("freesound:play:7"));
     for (var frame = 0; frame < 5; frame++) {
       await tester.pump(16.ms);
@@ -1964,9 +2060,7 @@ void main() {
     await tester.tap(_key("browser:audition:${talk.jingle.hash}"));
     await tester.pump();
     await tester.tap(_key("browser:tab:library"));
-    await tester.enterText(_key("browser:search"), "chime");
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+    await searchOnline(tester, "chime");
     expect(
       studio.auditioning?.hash,
       talk.jingle.hash,

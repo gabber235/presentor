@@ -10,6 +10,8 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/playback_meter.dart";
+import "package:presentor_launcher/src/studio/file_size.dart";
+import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";

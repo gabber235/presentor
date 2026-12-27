@@ -25,10 +25,9 @@ class _Media extends StatefulWidget {
 
 class _MediaState extends State<_Media> {
   StudioController get studio => widget.studio;
-  String get root => studio.session.file.folders.library;
-  final profiles = <String, MediaProfile>{};
-  final labels = <String, MediaLabels>{};
-  final failed = <String>{};
+  SoundSearch get index => studio.sounds;
+  Map<String, MediaProfile> get profiles => index.profiles;
+  Map<String, MediaLabels> get labels => index.labels;
   final checked = <String>{};
   late final search = TextEditingController(text: widget.words);
   final searchFocus = FocusNode(debugLabel: "studio media search");
@@ -37,36 +36,14 @@ class _MediaState extends State<_Media> {
   late SoundLibrary library;
   late Map<String, StudioSound> sounds;
   late List<StudioSound> sorted;
-  late Map<String, Set<String>> suggestions;
-  late Map<String, Set<String>> memberships;
   late Map<String, Set<ClipTrack>> tracks;
 
   void _read() {
     local = {for (final s in studio.assets) s.hash};
     library = studio.layer.library;
-    sounds = {...library.sounds, for (final s in studio.assets) s.hash: s};
+    sounds = index.sounds;
     sorted = sounds.values.byName;
-    suggestions = {for (final s in sorted) s.hash: mediaWords(s.name)};
-    memberships = _memberships();
-    tracks = _tracks();
-  }
-
-  Map<String, Set<String>> _memberships() {
-    final groups = <String, Set<String>>{};
-    for (final g in library.groups.entries) {
-      for (final s in g.value) {
-        (groups[s.hash] ??= {}).add(g.key);
-      }
-    }
-    return groups;
-  }
-
-  Map<String, Set<ClipTrack>> _tracks() {
-    final used = <String, Set<ClipTrack>>{for (final h in sounds.keys) h: {}};
-    for (final p in studio.timeline.clips) {
-      used[p.sound.hash]?.add(p.clip.track);
-    }
-    return used;
+    tracks = {for (final h in sounds.keys) h: index.tracksOf(h)};
   }
 
   late String? current = widget.initial ?? sorted.firstOrNull?.hash;
@@ -77,7 +54,6 @@ class _MediaState extends State<_Media> {
   String filter = "All";
   String? similar;
   String? tag;
-  final unavailable = <String>{};
   bool busy = false;
   int done = 0;
   String? error;
@@ -90,13 +66,13 @@ class _MediaState extends State<_Media> {
     _read();
     studio.addListener(_previewChanged);
     finder?.addListener(_found);
-    if (widget.words.isNotEmpty) unawaited(finder?.search(widget.words));
+    finder?.type(widget.words);
     _load();
   }
 
   void _found() => setState(() {});
 
-  /// Whether what is typed is searched for on Freesound too.
+  /// Whether what is typed can be searched for on Freesound too.
   bool get asksOnline =>
       finder != null &&
       similar == null &&
@@ -113,16 +89,12 @@ class _MediaState extends State<_Media> {
     finder?.type(asksOnline ? search.text : "");
   }
 
-  StudioSound? _soundOf(FreesoundHit hit) => library.sounds.values
-      .where((sound) => sound.source == hit.source)
-      .firstOrNull;
-
   /// What the search found on Freesound, a result that was saved as the sound
   /// it became.
   List<_Item> get online => [
     if (showsOnline)
       for (final hit in finder!.hits)
-        switch (_soundOf(hit)) {
+        switch (index.savedFrom(hit)) {
           null => (sound: null, hit: hit),
           final sound => (sound: sound, hit: null),
         },
@@ -156,7 +128,7 @@ class _MediaState extends State<_Media> {
       hitId = null;
       current = sound.hash;
     });
-    unawaited(_label(sound.hash).then((_) => _index(sound)));
+    unawaited(index.readLabelsOf(sound.hash).then((_) => _measure(sound)));
     return sound;
   }
 
@@ -185,42 +157,22 @@ class _MediaState extends State<_Media> {
   }
 
   Future<void> _load() async {
-    for (final h in sounds.keys) {
-      if (!mounted) return;
-      await _label(h);
-    }
+    await index.readLabels();
     if (!mounted) return;
     setState(() {});
     for (final s in sounds.values) {
+      await _measure(s);
       if (!mounted) return;
-      await _index(s);
     }
   }
 
-  Future<void> _label(String h) async {
-    try {
-      labels[h] = await readLabels(root, h);
-    } on Object {
-      failed.add(h);
-    }
-  }
-
-  Future<void> _index(StudioSound s) async {
-    final folder = local.contains(s.hash)
-        ? studio.session.file.folders.talk
-        : root;
-    if (s.length <= 60.seconds) {
-      try {
-        profiles[s.hash] = await indexAudio(root, s.hash, "$folder/${s.file}");
-      } on Object {
-        unavailable.add(s.hash);
-      }
-    }
+  Future<void> _measure(StudioSound s) async {
+    await index.measure(s);
     if (mounted) setState(() => done++);
   }
 
-  Set<String> kinds(String h) => memberships[h] ?? const {};
-  Set<String> tags(String h) => labels[h]?.tags ?? suggestions[h]!;
+  Set<String> kinds(String h) => index.groupsOf(h);
+  Set<String> tags(String h) => index.tagsOf(h);
   String location(String h) => local.contains(h)
       ? library.sounds.containsKey(h)
             ? "Talk + Library"
@@ -230,12 +182,11 @@ class _MediaState extends State<_Media> {
     final all = similar == null
         ? sorted
         : [for (final h in profiles[similar]!.nearest(profiles)) sounds[h]!];
-    final query = search.text.toLowerCase().trim().split(RegExp(r"\s+"));
-    final result = all.where((s) {
+    final result = index.find(search.text, all).where((s) {
       final h = s.hash;
       if (tag != null && !tags(h).contains(tag)) return false;
       final collections = labels[h]?.collections ?? <String>{};
-      final match = switch (filter) {
+      return switch (filter) {
         "All" => true,
         _online => false,
         "Talk" => local.contains(h),
@@ -244,16 +195,6 @@ class _MediaState extends State<_Media> {
         "Untagged" => tags(h).isEmpty,
         _ => collections.contains(filter.substring(2)),
       };
-      if (!match || search.text.trim().isEmpty) return match;
-      final words = [
-        s.name,
-        ...tags(h),
-        ...?profiles[h]?.descriptors,
-        ...kinds(h),
-        ...collections,
-        ...tracks[h]!.map((t) => t.label),
-      ].join(" ").toLowerCase();
-      return query.every(words.contains);
     }).toList();
     if (similar != null) return result;
     if (order != "Recording") {
@@ -302,34 +243,42 @@ class _MediaState extends State<_Media> {
     MediaLabels Function(String, MediaLabels) change,
   ) async {
     if (busy || !mounted) return;
-    setState(() => busy = true);
-    try {
-      for (final h in ids) {
-        final old = labels[h];
-        if (old == null) throw StateError("Metadata unavailable");
-        final updated = change(h, old);
-        await writeLabels(root, h, updated);
-        labels[h] = updated;
-      }
-    } on Object {
-      error =
-          "Could not save all changes. Check permissions in the sounds folder.";
-    } finally {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          if (tag != null && !sounds.keys.any((h) => tags(h).contains(tag))) {
-            tag = null;
-          }
-          if (filter.startsWith("★ ") &&
-              !labels.values.any(
-                (l) => l.collections.contains(filter.substring(2)),
-              )) {
-            filter = "All";
-          }
-        });
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final unsaved = <String, Object>{};
+    for (final h in ids) {
+      try {
+        await index.label(h, (kept) => change(h, kept));
+      } on Object catch (problem) {
+        unsaved[h] = problem;
       }
     }
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (unsaved.isNotEmpty) _keepUnsaved(ids, unsaved);
+      if (tag != null && !sounds.keys.any((h) => tags(h).contains(tag))) {
+        tag = null;
+      }
+      if (filter.startsWith("★ ") &&
+          !labels.values.any(
+            (l) => l.collections.contains(filter.substring(2)),
+          )) {
+        filter = "All";
+      }
+    });
+  }
+
+  void _keepUnsaved(Set<String> ids, Map<String, Object> unsaved) {
+    final names = [for (final h in unsaved.keys) sounds[h]!.name].join(", ");
+    final saved = ids.length - unsaved.length;
+    final reason = unsaved.values.any((problem) => problem is FormatException)
+        ? "A labels file in the sounds folder is damaged."
+        : "Check that the sounds folder can be written to.";
+    error = "${saved == 0 ? "" : "Saved $saved. "}Not saved: $names. $reason";
+    if (selecting) checked.retainAll(unsaved.keys);
   }
 
   Future<void> _edit(Set<String> ids, {bool collections = false}) async {
@@ -347,16 +296,18 @@ class _MediaState extends State<_Media> {
         .map((v) => v.trim())
         .where((v) => v.isNotEmpty)
         .toSet();
-    await _save(
-      ids,
-      (h, l) => MediaLabels(
-        tags: collections ? l.tags : {if (batch) ...tags(h), ...words},
-        collections: collections
-            ? {if (batch) ...l.collections, ...words}
-            : l.collections,
-        saved: l.saved,
-      ),
-    );
+    final removed = batch ? const <String>{} : initial.difference(words);
+    final added = batch ? words : words.difference(initial);
+    await _save(ids, (h, kept) {
+      if (collections) {
+        return kept.copyWith(
+          collections: {...kept.collections.difference(removed), ...added},
+        );
+      }
+      return kept.copyWith(
+        tags: {...index.tagsIn(h, kept).difference(removed), ...added},
+      );
+    });
   }
 
   Widget _action(String title, VoidCallback? run, {bool active = false}) =>
@@ -644,7 +595,7 @@ class _MediaState extends State<_Media> {
                     onChanged: (_) => _typed(),
                     onEditingComplete: () {},
                     onSubmitted: (words) {
-                      if (asksOnline) unawaited(finder?.search(words));
+                      if (filter == _online) unawaited(finder?.search(words));
                     },
                     style: 14.0.chrome(),
                     textAlignVertical: TextAlignVertical.center,
@@ -664,9 +615,7 @@ class _MediaState extends State<_Media> {
                       ),
                       hintText: filter == _online
                           ? "Search Freesound"
-                          : finder == null
-                          ? "Search audio, tags or collections"
-                          : "Search audio, tags or Freesound",
+                          : "Search audio, tags or collections",
                       hintStyle: 13.0.chrome(color: _soft),
                       suffixIcon: search.text.isEmpty
                           ? null
@@ -1210,11 +1159,9 @@ class _MediaState extends State<_Media> {
       if (name == null || name.isEmpty || !mounted) return;
       await _save(
         {h},
-        (_, old) => MediaLabels(
-          tags: old.tags,
-          collections: old.collections,
+        (_, kept) => kept.copyWith(
           saved: {
-            ...old.saved,
+            ...kept.saved,
             name: (
               start: range.start.inMilliseconds,
               end: range.end.inMilliseconds,
@@ -1252,8 +1199,8 @@ class _MediaState extends State<_Media> {
           case "Reset suggestions":
             _save(
               {h},
-              (_, old) =>
-                  MediaLabels(collections: old.collections, saved: old.saved),
+              (_, kept) =>
+                  MediaLabels(collections: kept.collections, saved: kept.saved),
             );
           case "Show in sidebar":
             Navigator.pop(context, h);
@@ -1348,10 +1295,9 @@ class _MediaState extends State<_Media> {
                               ? null
                               : () => _save(
                                   {h},
-                                  (_, old) => MediaLabels(
-                                    tags: {...tags(h)}..remove(word),
-                                    collections: old.collections,
-                                    saved: old.saved,
+                                  (_, kept) => kept.copyWith(
+                                    tags: {...index.tagsIn(h, kept)}
+                                      ..remove(word),
                                   ),
                                 ),
                         ),
@@ -1377,9 +1323,9 @@ class _MediaState extends State<_Media> {
         ),
         if (l != null && l.collections.isNotEmpty)
           Text(l.collections.join(", "), style: 12.0.chrome(color: _soft)),
-        if (failed.contains(h))
+        if (index.isUnread(h))
           Text("Cannot read metadata", style: 12.0.chrome(color: _soft)),
-        if (unavailable.contains(h))
+        if (index.isUnheard(h))
           Text("Analysis unavailable", style: 12.0.chrome(color: _soft)),
       ],
     );
@@ -1422,10 +1368,8 @@ class _MediaState extends State<_Media> {
                         canEdit
                             ? () => _save(
                                 {h},
-                                (_, old) => MediaLabels(
-                                  tags: old.tags,
-                                  collections: old.collections,
-                                  saved: {...old.saved}..remove(e.key),
+                                (_, kept) => kept.copyWith(
+                                  saved: {...kept.saved}..remove(e.key),
                                 ),
                               )
                             : null,
@@ -1627,7 +1571,7 @@ class _MediaState extends State<_Media> {
                 finder.problem ?? "",
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: 12.0.chrome(color: const Color(0xFFFFBDAE)),
+                style: 12.0.chrome(color: _wrong),
               ),
             ),
             MoreLikeButton(hit: hit, finder: finder),
@@ -1744,8 +1688,20 @@ class _MediaState extends State<_Media> {
                           child: Column(
                             children: [
                               _toolbar(wide, rows.length),
-                              if (error != null)
-                                Text(error!, style: 12.0.chrome(color: _soft)),
+                              if (error case final error?)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    0,
+                                    20,
+                                    8,
+                                  ),
+                                  child: Text(
+                                    error,
+                                    key: const ValueKey("media:error"),
+                                    style: 12.0.chrome(color: _wrong),
+                                  ),
+                                ),
                               SizedBox(
                                 height: 2,
                                 child: done < sounds.length

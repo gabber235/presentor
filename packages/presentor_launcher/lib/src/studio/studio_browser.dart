@@ -8,8 +8,7 @@ import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/media_index.dart";
-import "package:presentor_launcher/src/studio/media_store_none.dart"
-    if (dart.library.io) "package:presentor_launcher/src/studio/media_store_io.dart";
+import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_finder.dart";
@@ -53,17 +52,8 @@ final insertTracks = [
     if (!track.onePerKey) track,
 ];
 
-/// How the browser names and draws a track.
+/// How the browser draws a track.
 extension BrowserTrack on ClipTrack {
-  /// The track's name in the browser.
-  String get label => switch (this) {
-    ClipTrack.narration => "Narration",
-    ClipTrack.voice => "Voice",
-    ClipTrack.sound => "Sounds",
-    ClipTrack.pick => "Picks",
-    ClipTrack.music => "Music",
-  };
-
   /// The track's color, as its lane on the timeline has it.
   Color get tint => switch (this) {
     ClipTrack.narration || ClipTrack.voice => const Color(0xFF75DFCA),
@@ -79,6 +69,8 @@ extension BrowserTrack on ClipTrack {
     ClipTrack.music => Icons.music_note_rounded,
   };
 }
+
+const _wrong = Color(0xFFFFBDAE);
 
 OutlineInputBorder _fieldEdge(Color color) => OutlineInputBorder(
   borderRadius: BorderRadius.circular(8),
@@ -121,14 +113,6 @@ extension on ClipTrack {
   ClipTrack get orNarration => onePerKey ? ClipTrack.narration : this;
 }
 
-extension on Iterable<StudioSound> {
-  List<StudioSound> get byName => [...this]
-    ..sort((a, b) {
-      final names = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return names != 0 ? names : a.hash.compareTo(b.hash);
-    });
-}
-
 /// The studio's audio browser: the talk's audio and the folder's sound
 /// library in groups that fold, with a search over both. It is made for a
 /// panel 240 to 320 wide and fills the size it is given.
@@ -140,9 +124,10 @@ extension on Iterable<StudioSound> {
 /// for the timeline to accept, or at the playhead
 /// ([StudioEditing.insert]): with the button its row shows under the mouse,
 /// on the track of the button below the list, which its menu changes, or on a track of the menu a secondary click
-/// opens. A search goes on to Freesound's CC0 sounds once the typing pauses
-/// ([FreesoundResults]); a result is added to the sound library, which every
-/// talk of the folder shares. Once a sound is placed the keys are the
+/// opens. Below what is here, the same words can be searched for among
+/// Freesound's CC0 sounds with a press on a button ([FreesoundResults]); a
+/// result is added to the sound library, which every talk of the folder
+/// shares. Once a sound is placed the keys are the
 /// studio's again: the focus goes to the [Focus] around the browser.
 ///
 /// It draws again only when the studio's audio, clips or audition change,
@@ -153,7 +138,7 @@ extension on Iterable<StudioSound> {
 /// | Up, Down | Choose the sound above or below |
 /// | Enter | Add the chosen sound at the playhead |
 /// | Down in the search | Move to the list |
-/// | Enter in the search | Search Freesound from Library at once, else move to the list |
+/// | Enter in the search | Move to the list, or without a match to the button that searches Freesound |
 /// | Escape in the search | Clear the search, then leave it |
 class StudioBrowser extends StatefulWidget {
   /// Creates the browser of [studio]; [onImport] asks for audio files to
@@ -173,7 +158,7 @@ class StudioBrowser extends StatefulWidget {
   final VoidCallback onImport;
 
   /// What the Freesound search runs over, or null to offer none, as on the
-  /// web. Nothing is asked of it until the presenter types a search.
+  /// web. Nothing is asked of it until the presenter presses its search.
   final FreesoundTransport? freesound;
 
   /// Names sounds for words that say what happens on a slide.
@@ -187,6 +172,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
   final _query = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: "studio browser search");
   final _listFocus = FocusNode(debugLabel: "studio browser list");
+  final _askFocus = FocusNode(debugLabel: "studio browser Freesound");
   final _sourceEditor = GlobalKey<_SourceEditorState>();
   final _chosenRow = GlobalKey(debugLabel: "studio browser chosen");
   final _folded = <String>{};
@@ -216,6 +202,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
     super.initState();
     _read();
     _studio.addListener(_onStudio);
+    _studio.sounds.addListener(_redraw);
+    unawaited(_studio.sounds.readLabels());
     _query.addListener(_onQuery);
     _listFocus.addListener(_redraw);
     _finder = _finderOf()?..addListener(_redraw);
@@ -237,7 +225,10 @@ class _StudioBrowserState extends State<StudioBrowser> {
     super.didUpdateWidget(old);
     if (old.studio == widget.studio) return;
     old.studio.removeListener(_onStudio);
+    old.studio.sounds.removeListener(_redraw);
     widget.studio.addListener(_onStudio);
+    widget.studio.sounds.addListener(_redraw);
+    unawaited(widget.studio.sounds.readLabels());
     _finder?.dispose();
     _finder = _finderOf()
       ?..addListener(_redraw)
@@ -255,10 +246,12 @@ class _StudioBrowserState extends State<StudioBrowser> {
   @override
   void dispose() {
     _studio.removeListener(_onStudio);
+    _studio.sounds.removeListener(_redraw);
     _finder?.dispose();
     _query.dispose();
     _searchFocus.dispose();
     _listFocus.dispose();
+    _askFocus.dispose();
     super.dispose();
   }
 
@@ -351,17 +344,11 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final added = _added;
     return [
       for (final group in _all.values.expand((groups) => groups))
-        if (group.sounds
-                .where(
-                  (sound) =>
-                      !(group.source == _Source.library &&
-                          added.contains(sound)) &&
-                      (sound.name.toLowerCase().contains(search) ||
-                          audioTitle(
-                            sound.name,
-                          ).toLowerCase().contains(search)),
-                )
-                .toList()
+        if (_studio.sounds.find(search, [
+              for (final sound in group.sounds)
+                if (group.source != _Source.library || !added.contains(sound))
+                  sound,
+            ])
             case final found when found.isNotEmpty)
           _Group(group.source, group.title, group.track, found),
       if (added.isNotEmpty) _addedGroup(added),
@@ -373,12 +360,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
   List<StudioSound> get _added {
     final finder = _finder;
     if (finder == null || _search.isEmpty) return const [];
-    return [for (final hit in finder.hits) ?_soundOf(hit)];
+    return [for (final hit in finder.hits) ?_studio.sounds.savedFrom(hit)];
   }
-
-  StudioSound? _soundOf(FreesoundHit hit) => _layer.library.sounds.values
-      .where((sound) => sound.source == hit.source)
-      .firstOrNull;
 
   static const _results = "Freesound results";
 
@@ -512,7 +495,9 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final finder = _finder;
     if (finder == null || _search.isEmpty) return null;
     return finder.hits
-        .where((hit) => hit.id == _hitId && _soundOf(hit) == null)
+        .where(
+          (hit) => hit.id == _hitId && _studio.sounds.savedFrom(hit) == null,
+        )
         .firstOrNull;
   }
 
@@ -573,18 +558,6 @@ class _StudioBrowserState extends State<StudioBrowser> {
     return sound;
   }
 
-  void _submit() {
-    final words = _query.text.trim();
-    final finder = _finder;
-    if (finder != null &&
-        _source == _Source.library &&
-        words.isNotEmpty &&
-        (finder.words != words || finder.problem != null)) {
-      return _searchFreesound(words);
-    }
-    _toList();
-  }
-
   void _step(int by) {
     final listed = _listed(_groups);
     if (listed.isEmpty) return;
@@ -596,7 +569,8 @@ class _StudioBrowserState extends State<StudioBrowser> {
   void _toList() {
     final groups = _groups;
     final entry = _chosenOf(groups) ?? _listed(groups).firstOrNull;
-    if (entry != null) _choose(entry);
+    if (entry != null) return _choose(entry);
+    if (_finder?.awaits(_query.text) ?? false) _askFocus.requestFocus();
   }
 
   /// Gives the keys back to what is around the browser, the studio.
@@ -746,8 +720,7 @@ class _StudioBrowserState extends State<StudioBrowser> {
     final searching = _search.isNotEmpty;
     final finder = _finder;
     final offersFreesound =
-        finder != null &&
-        (searching || (_source == _Source.library && groups.isEmpty));
+        finder != null && (searching || _source == _Source.library);
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -823,14 +796,12 @@ class _StudioBrowserState extends State<StudioBrowser> {
               style: 13.0.chrome(),
               cursorColor: _iris,
               onEditingComplete: () {},
-              onSubmitted: (_) => _submit(),
+              onSubmitted: (_) => _toList(),
               decoration: InputDecoration(
                 isDense: true,
                 filled: true,
                 fillColor: const Color(0xFF101318),
-                hintText: finder != null
-                    ? "Search audio and Freesound"
-                    : "Search audio",
+                hintText: "Search audio",
                 suffixIconConstraints: const BoxConstraints(
                   minWidth: 34,
                   minHeight: 36,
@@ -928,14 +899,16 @@ class _StudioBrowserState extends State<StudioBrowser> {
                               waves: !docked,
                               query: _query.text.trim(),
                               onSearch: _searchFreesound,
+                              searchFocus: _askFocus,
                               onAdd: _add,
-                              added: (hit) => switch (_soundOf(hit)) {
-                                null => null,
-                                final sound => _row((
-                                  group: _addedGroup([sound]),
-                                  sound: sound,
-                                ), docked: docked),
-                              },
+                              added: (hit) =>
+                                  switch (_studio.sounds.savedFrom(hit)) {
+                                    null => null,
+                                    final sound => _row((
+                                      group: _addedGroup([sound]),
+                                      sound: sound,
+                                    ), docked: docked),
+                                  },
                             ),
                           ),
                       ],

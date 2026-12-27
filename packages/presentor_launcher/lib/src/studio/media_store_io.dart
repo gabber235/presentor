@@ -6,17 +6,36 @@ import "package:presentor_launcher/src/studio/media_index.dart";
 import "package:presentor_timing/host.dart";
 
 /// Reads the shared annotations for one content hash.
-Future<MediaLabels> readLabels(String root, String hash) async {
-  final file = File("$root/media/$hash.json");
-  if (!await file.exists()) return const MediaLabels();
+Future<MediaLabels> readLabels(String root, String hash) async =>
+    _labelsIn(File("$root/media/$hash.json"));
+
+MediaLabels _labelsIn(File file) {
+  if (!file.existsSync()) return const MediaLabels();
   return MediaLabels.read(
-    jsonDecode(await file.readAsString()) as Map<String, dynamic>,
+    jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
   );
 }
 
-/// Saves annotations separately from automatic cue groups.
-Future<void> writeLabels(String root, String hash, MediaLabels labels) async =>
-    File("$root/media/$hash.json").replaceWithString(jsonEncode(labels));
+/// Changes the annotations for one content hash as they are on disk now, so
+/// what another Studio saved in the meantime is kept, and gives the result.
+Future<MediaLabels> changeLabels(
+  String root,
+  String hash,
+  MediaLabels Function(MediaLabels kept) change,
+) async {
+  final file = File("$root/media/$hash.json");
+  final lock = File("$root/build/media/labels.lock");
+  await lock.parent.create(recursive: true);
+  final guard = await lock.open(mode: FileMode.append);
+  try {
+    await guard.lock(FileLock.blockingExclusive);
+    final changed = change(_labelsIn(file));
+    file.replaceWithString(jsonEncode(changed));
+    return changed;
+  } finally {
+    await guard.close();
+  }
+}
 
 /// Reads or computes the acoustic profile off the UI thread.
 Future<MediaProfile> indexAudio(String root, String hash, String path) async {

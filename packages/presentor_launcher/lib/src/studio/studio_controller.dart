@@ -7,6 +7,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
+import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -157,6 +158,9 @@ class StudioController extends ChangeNotifier {
       ),
     ),
   };
+
+  /// The search over the talk's sounds and the library's.
+  late final sounds = SoundSearch(this);
 
   /// Waits for the edits the film will read from disk, also those of a voice
   /// that is still being saved.
@@ -2060,6 +2064,7 @@ class StudioController extends ChangeNotifier {
     _toastTimer?.cancel();
     _cancelAhead();
     _disposed = true;
+    sounds.dispose();
     super.dispose();
     unawaited(end());
   }

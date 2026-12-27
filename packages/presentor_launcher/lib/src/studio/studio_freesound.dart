@@ -488,10 +488,9 @@ final _leastHeard = 100.ms;
 /// with, what it found for [words], and the one result that is heard or
 /// added.
 ///
-/// It searches for what is typed once the typing pauses ([type]). What an
-/// earlier search found stays until the next answer is there. Words that find
-/// little by themselves, such as those that say what happens on a slide, are
-/// searched for as the sounds they call for too ([ideas]).
+/// It sends nothing until [search] is called. The sounds the words call for,
+/// such as those of words that say what happens on a slide, are offered as
+/// [ideas] to search for next, and searched for when one is chosen.
 ///
 /// A long result is heard while it still comes in, a short one once it is
 /// measured. It keeps one preview at a time, which adding the same result
@@ -528,14 +527,7 @@ class FreesoundFinder extends ChangeNotifier {
   String? _saved;
   String? _keyProblem;
 
-  /// How long the typing has to pause before its words are searched for.
-  static final pause = 500.ms;
-
-  /// The fewest letters that are searched for by themselves.
-  static const _fewest = 2;
-
   String _typed = "";
-  Timer? _pause;
 
   /// Counts the searches; the answer to an older one is dropped.
   int _asks = 0;
@@ -544,7 +536,7 @@ class FreesoundFinder extends ChangeNotifier {
   FreesoundLength _length = FreesoundLength.any;
   List<FreesoundHit> _hits = const [];
 
-  /// What each searched idea of [_words] found.
+  /// What each chosen idea of [_words] found.
   final _found = <String, List<FreesoundHit>>{};
   List<String> _ideas = const [];
   ({String words, List<String> ideas})? _thought;
@@ -593,6 +585,10 @@ class FreesoundFinder extends ChangeNotifier {
   /// The words of the last search, or null before the first.
   String? get words => _words;
 
+  /// Whether [text] could be searched for and was not yet.
+  bool awaits(String text) =>
+      keyed && text.trim().isNotEmpty && text.trim() != _words;
+
   /// How long a result may be.
   FreesoundLength get length => _length;
 
@@ -604,7 +600,8 @@ class FreesoundFinder extends ChangeNotifier {
       ? _found[_idea] ?? const []
       : _hits;
 
-  /// Other sounds to search for, made of the last words.
+  /// Other sounds to search for, made of the last words on this device.
+  /// Nothing is sent for one until it is chosen ([choose]).
   List<String> get ideas => _ideas;
 
   /// The one of [ideas] whose results are on show, or null for all.
@@ -616,8 +613,8 @@ class FreesoundFinder extends ChangeNotifier {
   /// Why the last search, preview or add did not work, or null.
   String? get problem => _problem;
 
-  /// Whether a search is going or about to.
-  bool get searching => _searching || (_pause?.isActive ?? false);
+  /// Whether a search is going.
+  bool get searching => _searching;
 
   /// How loud the parts of [hit] are, from 0 to 1, before it was heard, or
   /// null when that is not known.
@@ -715,11 +712,12 @@ class FreesoundFinder extends ChangeNotifier {
       await write(store);
       _saved = key;
       _forget();
+    } on FreesoundFailure catch (failure) {
+      _keyProblem = failure.message;
     } on Object {
       _keyProblem = problem;
     }
     _changed(() => _savingKey = false);
-    if (_typed.length >= _fewest) unawaited(search(_typed));
     return _keyProblem == null;
   }
 
@@ -740,28 +738,23 @@ class FreesoundFinder extends ChangeNotifier {
     _alike = const [];
   }
 
-  /// Searches for [text] once no other text follows for [pause]. Without
-  /// enough to search for it forgets what was found.
+  /// Takes [text] as the words a search would be for, without searching.
+  /// What was found for other words is forgotten.
   void type(String text) {
     final words = text.trim();
     if (words == _typed || _disposed) return;
     _typed = words;
-    _pause?.cancel();
-    if (words.length < _fewest) {
-      _changed(_forget);
-      unawaited(silence());
-      return;
-    }
-    if (words != _words) _pause = Timer(pause, () => search(words));
-    _changed();
+    if (words == _words) return;
+    _changed(_forget);
+    unawaited(silence());
   }
 
-  /// Searches for [query] at once, which is when it is sent to Freesound.
+  /// Searches for [query] and nothing else, which is when it is sent to
+  /// Freesound.
   Future<void> search(String query) async {
     final words = query.trim();
     if (words.isEmpty) return;
     _typed = words;
-    _pause?.cancel();
     final ask = ++_asks;
     await readKey();
     if (_disposed || ask != _asks) return;
@@ -772,24 +765,9 @@ class FreesoundFinder extends ChangeNotifier {
       _problem = null;
     });
     var hits = const <FreesoundHit>[];
-    var ideas = const <String>[];
-    final found = <String, List<FreesoundHit>>{};
     String? problem;
     try {
       hits = await freesound.search(words, savedKey: _saved, length: _length);
-      if (hits.length < _plenty && ask == _asks) {
-        ideas = await _think(words);
-        if (_disposed || ask != _asks) return;
-        await Future.wait([
-          for (final idea in ideas)
-            _lookFor(idea).then((hits) => found[idea] = hits),
-        ]);
-        ideas = [
-          for (final idea in ideas)
-            if (found[idea]?.isNotEmpty ?? false) idea,
-        ];
-        hits = _together([hits, for (final idea in ideas) found[idea]!]);
-      }
     } on FreesoundFailure catch (failure) {
       problem = failure.message;
     }
@@ -799,19 +777,14 @@ class FreesoundFinder extends ChangeNotifier {
       _searching = false;
       _clearIdeas();
       _hits = hits;
-      _found.addAll(found);
-      _ideas = ideas;
       _problem = problem;
     });
     await _silenceGone();
-    if (problem != null || ideas.isNotEmpty || hits.isEmpty) return;
-    final more = await _think(words);
-    if (_disposed || ask != _asks || more.isEmpty) return;
-    _changed(() => _ideas = more);
+    if (problem != null) return;
+    final ideas = await _think(words);
+    if (_disposed || ask != _asks || ideas.isEmpty) return;
+    _changed(() => _ideas = ideas);
   }
-
-  /// How many results are enough to search for no more than what was typed.
-  static const _plenty = 12;
 
   /// The fewest letters of a word that is searched for alone.
   static const _word = 3;
@@ -836,30 +809,6 @@ class FreesoundFinder extends ChangeNotifier {
     _thought = (words: words, ideas: ideas);
     return ideas;
   }
-
-  /// What [idea] finds, or nothing when it cannot be searched for: what was
-  /// typed is what the presenter asked.
-  Future<List<FreesoundHit>> _lookFor(String idea) => freesound
-      .search(idea, savedKey: _saved, length: _length)
-      .onError<FreesoundFailure>((_, _) => const []);
-
-  /// The results of [searches] in one list, without repeats: the best of
-  /// each, then the second best of each, so no search crowds out another.
-  static List<FreesoundHit> _together(List<List<FreesoundHit>> searches) {
-    final seen = <int>{};
-    final longest = searches.map((hits) => hits.length).fold(0, max);
-    return [
-      for (var place = 0; place < longest; place++)
-        for (final hit in [
-          for (final hits in searches)
-            if (place < hits.length) hits[place],
-        ].sorted((a, b) => b.score.compareTo(a.score)))
-          if (seen.add(hit.id)) hit,
-    ].take(_most).toList();
-  }
-
-  /// The most results on show of several searches.
-  static const _most = 40;
 
   Future<void> _silenceGone() async {
     if (_listening == null || hits.any((hit) => hit.id == _listening)) return;
@@ -928,7 +877,7 @@ class FreesoundFinder extends ChangeNotifier {
   Future<void> limit(FreesoundLength length) async {
     if (length == _length || busy) return;
     _changed(() => _length = length);
-    await search(_typed);
+    if (_words case final words?) await search(words);
   }
 
   /// Plays [hit], or stops it when it is the one playing. With [from] it
@@ -1147,7 +1096,6 @@ class FreesoundFinder extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _pause?.cancel();
     _nextTurn();
     _end?.cancel();
     _letGoOfOther(null);

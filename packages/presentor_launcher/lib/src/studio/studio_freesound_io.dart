@@ -2,10 +2,10 @@ import "dart:async";
 import "dart:io";
 import "dart:typed_data";
 
-import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
+import "package:presentor_launcher/src/studio/studio_freesound_key.dart";
 
 /// The Freesound transport of a desktop: the key of the environment's
 /// `FREESOUND_API_KEY`, HTTPS without redirects and files in the system's
@@ -15,25 +15,18 @@ const FreesoundTransport platformFreesound = _IoFreesound();
 class _IoFreesound implements FreesoundTransport, FreesoundKeyStore {
   const _IoFreesound();
 
-  static const _storage = FlutterSecureStorage(
-    mOptions: MacOsOptions(
-      accountName: "com.presentor.launcher.freesound",
-      label: "Presentor Freesound API key",
-      usesDataProtectionKeychain: false,
-      synchronizable: false,
-    ),
-  );
-  static const _entry = "com.presentor.launcher.freesound.apiKey";
+  static final FreesoundKeyStore _keys = Platform.isLinux
+      ? const SecretToolKeyStore()
+      : const SystemKeyStore();
 
   @override
-  Future<String?> readKey() => _storage.read(key: _entry);
+  Future<String?> readKey() => _keys.readKey();
 
   @override
-  Future<void> saveKey(String value) =>
-      _storage.write(key: _entry, value: value);
+  Future<void> saveKey(String value) => _keys.saveKey(value);
 
   @override
-  Future<void> removeKey() => _storage.delete(key: _entry);
+  Future<void> removeKey() => _keys.removeKey();
 
   static const _folder = "presentor_freesound";
 
