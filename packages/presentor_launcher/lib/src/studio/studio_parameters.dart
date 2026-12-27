@@ -10,8 +10,39 @@ class _BehaviorDialog extends StatefulWidget {
 }
 
 class _BehaviorDialogState extends State<_BehaviorDialog> {
-  late final _settings = widget.studio.layer.settings;
+  /// What the presenter wants instead of what the talk has.
   final _changes = <StudioParameter<Object>, Object?>{};
+
+  /// What the talk had when the presenter chose each change.
+  final _seen = <StudioParameter<Object>, Object?>{};
+  bool _saving = false;
+  String? _problem;
+
+  Object? _now(StudioParameter<Object> parameter) =>
+      widget.studio.layer.settings.valueOf(StudioSetting.knob, parameter.name);
+
+  /// Whether another process changed [parameter] after the presenter did, to
+  /// something else.
+  bool _isStale(StudioParameter<Object> parameter) =>
+      !_saving &&
+      _changes.containsKey(parameter) &&
+      _now(parameter) != _seen[parameter] &&
+      _now(parameter) != _changes[parameter];
+
+  Future<void> _apply() async {
+    setState(() {
+      _saving = true;
+      _problem = null;
+    });
+    final saved = await widget.studio.setParameters(_changes);
+    if (!mounted) return;
+    if (saved) return Navigator.pop(context);
+    setState(() {
+      _saving = false;
+      _changes.removeWhere((parameter, value) => _now(parameter) == value);
+      _problem = widget.studio.error;
+    });
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -19,16 +50,17 @@ class _BehaviorDialogState extends State<_BehaviorDialog> {
     builder: (context, _) {
       final studio = widget.studio;
       final parameters = studio.deck.presenter.parameters;
-      final stale = parameters.any(
-        (parameter) =>
-            studio.layer.settings.valueOf(StudioSetting.knob, parameter.name) !=
-            _settings.valueOf(StudioSetting.knob, parameter.name),
-      );
       final valid = _changes.entries.every(
         (e) => e.value == null || e.key.problem(e.value) == null,
       );
       final duplicate =
           parameters.map((p) => p.name).toSet().length != parameters.length;
+      final ready =
+          !_saving &&
+          !duplicate &&
+          valid &&
+          _changes.isNotEmpty &&
+          !parameters.any(_isStale);
       return _TakeDialog(
         title: "Talk behavior",
         text:
@@ -42,12 +74,7 @@ class _BehaviorDialogState extends State<_BehaviorDialog> {
             key: const ValueKey("behavior_apply"),
             label: "Apply",
             on: true,
-            onPressed: stale || duplicate || !valid || _changes.isEmpty
-                ? null
-                : () {
-                    studio.setParameters(_changes);
-                    Navigator.pop(context);
-                  },
+            onPressed: ready ? _apply : null,
           ),
         ],
         child: Column(
@@ -59,12 +86,17 @@ class _BehaviorDialogState extends State<_BehaviorDialog> {
                 style: 13.0.chrome(color: _problemInk),
               )
             else
-              for (final parameter in parameters)
+              for (final parameter in parameters) ...[
                 _field(parameter, studio.deck.overrides),
-            if (stale)
-              Text(
-                "Settings changed elsewhere. Reopen Behavior to see the latest values.",
-                style: 13.0.chrome(color: _problemInk),
+                if (_isStale(parameter)) _choice(parameter),
+              ],
+            if (_problem case final problem?)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Text(
+                  "Not saved: $problem",
+                  style: 13.0.chrome(color: _problemInk),
+                ),
               ),
           ],
         ),
@@ -72,8 +104,39 @@ class _BehaviorDialogState extends State<_BehaviorDialog> {
     },
   );
 
+  /// Lets the presenter keep what another process gave [parameter], or have
+  /// their own value after all.
+  Widget _choice(StudioParameter<Object> parameter) {
+    final now = _now(parameter);
+    final theirs = now == null ? "the default" : _display(parameter, now);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            "Changed elsewhere to $theirs",
+            style: 13.0.chrome(color: _problemInk),
+          ),
+          _ChromeButton(
+            key: ValueKey("parameter_keep:${parameter.name}"),
+            label: "Keep that",
+            onPressed: () => setState(() => _changes.remove(parameter)),
+          ),
+          _ChromeButton(
+            key: ValueKey("parameter_use:${parameter.name}"),
+            label: "Use mine",
+            onPressed: () => setState(() => _seen[parameter] = now),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _field(StudioParameter<Object> parameter, Overrides code) {
-    final saved = _settings.valueOf(StudioSetting.knob, parameter.name);
+    final saved = _now(parameter);
     final authored = code.valueOf(StudioSetting.knob, parameter.name);
     final fallback = parameter.problem(authored) == null
         ? authored
@@ -82,9 +145,10 @@ class _BehaviorDialogState extends State<_BehaviorDialog> {
     void update(Object? next) => setState(() {
       if (next == saved || (saved == null && next == fallback)) {
         _changes.remove(parameter);
-      } else {
-        _changes[parameter] = next;
+        return;
       }
+      if (!_changes.containsKey(parameter)) _seen[parameter] = saved;
+      _changes[parameter] = next;
     });
     return _ParameterField(
       parameter: parameter,

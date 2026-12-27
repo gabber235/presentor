@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:presentor_timing/takes.dart";
 import "package:test/test.dart";
@@ -180,7 +181,7 @@ void main() {
         )
         ..end(400);
 
-      final (:take, :problems) = readTakeLog(script.text);
+      final (:take, :problems) = readTakeLog(utf8.encode(script.text));
 
       expect(problems, isEmpty, reason: "a whole take has no problems");
       expect(
@@ -209,7 +210,9 @@ void main() {
         ),
       ]);
       for (var kept = 1; kept < more.length; kept++) {
-        final (:take, :problems) = readTakeLog(saved + more.substring(0, kept));
+        final (:take, :problems) = readTakeLog(
+          utf8.encode(saved + more.substring(0, kept)),
+        );
         expect(
           take!.records,
           hasLength(1),
@@ -228,7 +231,7 @@ void main() {
         ..visit("v1", "Quiz/ask", 0)
         ..award("v1", 10);
       final damaged = script.text.replaceFirst('"blue"', '"gold"');
-      final (:take, :problems) = readTakeLog(damaged);
+      final (:take, :problems) = readTakeLog(utf8.encode(damaged));
       expect(take, isNull, reason: "no visit is left to show");
       expect(
         problems.first.isDamage,
@@ -246,7 +249,7 @@ void main() {
         ..award("v1", 400, delivery: "tap")
         ..award("v1", 500, delivery: "tap")
         ..end(600);
-      final (:take, :problems) = readTakeLog(script.text);
+      final (:take, :problems) = readTakeLog(utf8.encode(script.text));
       expect(take!.outcomes.values.map((outcome) => outcome.at), [
         400.ms,
       ], reason: "only the outcome that fits should be kept, a retry once");
@@ -262,7 +265,7 @@ void main() {
         text.replaceFirst('"played":{', '"played":{"x":3,'),
         text.replaceFirst('"id":"take1"', '"id":"../take1"'),
       ]) {
-        final (:take, :problems) = readTakeLog(broken);
+        final (:take, :problems) = readTakeLog(utf8.encode(broken));
         expect(take, isNull, reason: "$broken should not read");
         expect(problems, hasLength(1), reason: "the reason should be told");
       }

@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -20,9 +21,12 @@ class _NetworkTake implements TakeSink {
   @override
   Future<void> close() async {}
 
+  @override
+  void abandon() {}
+
   ResolvedTake read() {
     final log = readTakeLog(
-      encodeTakeHeader(manifest) + encodeTakeBatch(records),
+      utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
     );
     expect(
       log.problems,

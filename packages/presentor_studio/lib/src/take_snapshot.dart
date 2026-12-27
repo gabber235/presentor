@@ -7,177 +7,51 @@ import "package:presentor_studio/src/shared_files.dart";
 import "package:yaml/yaml.dart";
 
 /// Pins the local code, package resolution and assets used by a performance
-/// in [destination]. Code and assets are kept once in [shared]; what the
-/// tools rewrite in place, such as the lockfile, is a copy. External packages
-/// retain the versions of the copied lockfile.
+/// of [talk] in [destination], or of every talk without one. Code and assets
+/// are kept once in [shared]; what the tools rewrite in place, such as the
+/// lockfile, is a copy.
+///
+/// Local are the packages inside [workspace] and those pub resolved from a
+/// path outside it. Hosted, git and SDK packages stay where they are, as the
+/// copied lockfile pins their versions.
 Future<void> snapshotTakeSources(
   String workspace,
   String destination, {
   required SharedFiles shared,
   String? talk,
 }) async {
-  final root = p.canonicalize(workspace);
-  final target = Directory(destination);
-  await target.create(recursive: true);
-  final configFile = File(p.join(root, ".dart_tool", "package_config.json"));
-  if (!configFile.existsSync()) {
-    throw const FormatException(
-      "The performance needs a resolved package configuration",
-    );
-  }
-  final config =
-      jsonDecode(await configFile.readAsString()) as Map<String, Object?>;
-  final packages = (config["packages"]! as List).cast<Map<String, Object?>>();
+  final sources = _Sources.of(workspace, talk: talk);
   final hashes = <String, String>{};
-  final copied = <String>{};
-
-  Future<void> copy(File source, {bool own = false}) async {
-    final path = p.normalize(source.absolute.path);
-    if (!p.isWithin(root, path) || !copied.add(path)) return;
-    final relative = p.relative(path, from: root);
-    final bytes = await source.readAsBytes();
-    final to = p.join(destination, relative);
-    final name = p.posix.joinAll(p.split(relative));
-    if (!own) {
-      hashes[name] = shared.place(bytes, to);
-      return;
-    }
-    await Directory(p.dirname(to)).create(recursive: true);
-    await File(to).writeAsBytes(bytes, flush: true);
+  void write(String name, List<int> bytes) {
+    final file = File(p.join(destination, p.joinAll(p.posix.split(name))));
+    file.parent.createSync(recursive: true);
+    file.writeAsBytesSync(bytes, flush: true);
     hashes[name] = sha256.convert(bytes).toString();
   }
 
-  Future<void> tree(String path) async {
-    final type = await FileSystemEntity.type(path, followLinks: false);
-    if (type == FileSystemEntityType.file) return copy(File(path));
-    if (type != FileSystemEntityType.directory) return;
-    await for (final entity in Directory(
-      path,
-    ).list(recursive: true, followLinks: false)) {
-      if (entity is File) await copy(entity);
+  for (final MapEntry(key: name, value: file) in sources.files.entries) {
+    final bytes = file.readAsBytesSync();
+    if (_rewritten.contains(p.posix.basename(name))) {
+      write(name, bytes);
+      continue;
     }
+    hashes[name] = shared.place(
+      bytes,
+      p.join(destination, p.joinAll(p.posix.split(name))),
+    );
   }
-
-  final roots = <String>{root};
-  final paths = <String, String>{};
-  for (final package in packages) {
-    final uri = configFile.uri.resolve(package["rootUri"]! as String);
-    if (uri.scheme != "file") continue;
-    final path = p.normalize(File.fromUri(uri).path);
-    if (path == root || p.isWithin(root, path)) {
-      paths[package["name"]! as String] = path;
-      final local = p.join(destination, p.relative(path, from: root));
-      package["rootUri"] =
-          "${p.url.joinAll(p.split(p.relative(local, from: p.join(destination, ".dart_tool"))))}/";
-    } else {
-      package["rootUri"] = uri.toString();
-    }
+  for (final MapEntry(key: name, :value) in sources.resolution.entries) {
+    write(name, utf8.encode(jsonEncode(value)));
   }
-  final keep = <String>{};
-  final pending = <String>{
-    ?talk,
-    "presentor",
-    "presentor_launcher",
-    "presentor_test",
-  };
-  final definitions = <String, YamlMap>{};
-  for (final MapEntry(key: name, value: path) in paths.entries) {
-    final file = File(p.join(path, "pubspec.yaml"));
-    if (!await file.exists()) continue;
-    final yaml = loadYaml(await file.readAsString());
-    if (yaml is! YamlMap) continue;
-    definitions[name] = yaml;
-    final settings = yaml["presentor"];
-    if (settings is YamlMap && settings["launcher"] == true) {
-      keep.add(name);
-    }
-    if (path == root || talk == null) pending.add(name);
-  }
-  while (pending.isNotEmpty) {
-    final name = pending.first;
-    pending.remove(name);
-    if (!keep.add(name)) continue;
-    final dependencies = definitions[name]?["dependencies"];
-    if (dependencies is YamlMap) {
-      pending.addAll(dependencies.keys.whereType<String>());
-    }
-  }
-  final excluded = paths.keys.toSet().difference(keep);
-  packages.removeWhere((entry) => excluded.contains(entry["name"]));
-  roots.addAll(keep.map((name) => paths[name]).nonNulls);
-  for (final packageRoot in roots) {
-    final pubspec = File(p.join(packageRoot, "pubspec.yaml"));
-    if (!pubspec.existsSync()) continue;
-    await copy(pubspec, own: true);
-    await tree(p.join(packageRoot, "lib"));
-    await tree(p.join(packageRoot, "bin"));
-    final yaml = loadYaml(await pubspec.readAsString());
-    final flutter = yaml is YamlMap ? yaml["flutter"] : null;
-    if (flutter is! YamlMap) continue;
-    final assets = flutter["assets"];
-    if (assets is YamlList) {
-      for (final asset in assets) {
-        final path = asset is String
-            ? asset
-            : asset is YamlMap
-            ? asset["path"]
-            : null;
-        if (path is String) await tree(p.join(packageRoot, path));
-      }
-    }
-    final fonts = flutter["fonts"];
-    if (fonts is YamlList) {
-      for (final family in fonts) {
-        if (family is! YamlMap || family["fonts"] is! YamlList) continue;
-        for (final font in family["fonts"] as YamlList) {
-          if (font is YamlMap && font["asset"] is String) {
-            await tree(p.join(packageRoot, font["asset"] as String));
-          }
-        }
-      }
-    }
-    final shaders = flutter["shaders"];
-    if (shaders is YamlList) {
-      for (final shader in shaders.whereType<String>()) {
-        await tree(p.join(packageRoot, shader));
-      }
-    }
-  }
-  for (final name in ["pubspec.lock", ".flutter-version"]) {
-    final file = File(p.join(root, name));
-    if (file.existsSync()) await copy(file, own: true);
-  }
-  Future<void> saveConfig(String name, Object data) async {
-    final file = File(p.join(destination, ".dart_tool", name));
-    await file.parent.create(recursive: true);
-    final bytes = utf8.encode(jsonEncode(data));
-    await file.writeAsBytes(bytes, flush: true);
-    hashes[".dart_tool/$name"] = sha256.convert(bytes).toString();
-  }
-
-  await saveConfig("package_config.json", config);
-  final graphFile = File(p.join(root, ".dart_tool", "package_graph.json"));
-  if (await graphFile.exists()) {
-    final graph = jsonDecode(await graphFile.readAsString()) as Map;
-    (graph["roots"] as List).removeWhere(excluded.contains);
-    final nodes = (graph["packages"] as List).cast<Map>()
-      ..removeWhere((node) => excluded.contains(node["name"]));
-    for (final node in nodes) {
-      for (final field in ["dependencies", "devDependencies"]) {
-        (node[field] as List?)?.removeWhere(excluded.contains);
-      }
-    }
-    await saveConfig("package_graph.json", graph);
-  }
-  await File(p.join(destination, "snapshot.json")).writeAsString(
-    jsonEncode({"presentorSources": 1, "files": hashes}),
+  await File(p.join(destination, _manifest)).writeAsString(
+    jsonEncode({"presentorSources": 1, "talk": ?talk, "files": hashes}),
     flush: true,
   );
 }
 
 /// Checks a local immutable source archive before a renderer loads its code.
 void verifyTakeSources(String directory) {
-  final manifest = File(p.join(directory, "snapshot.json"));
+  final manifest = File(p.join(directory, _manifest));
   if (!manifest.existsSync()) {
     throw const FormatException(
       "The performance's source snapshot is incomplete",
@@ -197,8 +71,7 @@ void verifyTakeSources(String directory) {
       throw const FormatException("A source snapshot path leaves its folder");
     }
     final file = File(path);
-    if (!file.existsSync() ||
-        sha256.convert(file.readAsBytesSync()).toString() != entry.value) {
+    if (!file.existsSync() || file._hash != entry.value) {
       throw FormatException(
         "The recorded source ${entry.key} is missing or changed",
       );
@@ -206,25 +79,264 @@ void verifyTakeSources(String directory) {
   }
 }
 
-/// Whether the current workspace still has the recorded code and assets.
-/// The copied package configuration points into the archive and is excluded.
+/// Whether a recording made in [workspace] now would keep the same code and
+/// assets as the archive in [directory]: none changed, added or removed.
 bool takeSourcesMatch(String directory, String workspace) {
-  final file = File(p.join(directory, "snapshot.json"));
+  final file = File(p.join(directory, _manifest));
   if (!file.existsSync()) return false;
   final value = jsonDecode(file.readAsStringSync());
   if (value is! Map || value["files"] is! Map) return false;
-  for (final entry in (value["files"] as Map).entries) {
-    if (entry.key == ".dart_tool/package_config.json" ||
-        entry.key == ".dart_tool/package_graph.json") {
-      continue;
-    }
-    final path = p.normalize(p.join(workspace, "${entry.key}"));
-    if (!p.isWithin(p.normalize(workspace), path)) return false;
-    final current = File(path);
-    if (!current.existsSync() ||
-        sha256.convert(current.readAsBytesSync()).toString() != entry.value) {
-      return false;
-    }
+  final Map<String, File> current;
+  try {
+    current = _Sources.of(workspace, talk: value["talk"] as String?).files;
+  } on FormatException {
+    return false;
   }
-  return true;
+  final recorded = {
+    for (final MapEntry(:key, :value) in (value["files"] as Map).entries)
+      if (!_resolution.contains(key)) "$key": value,
+  };
+  return recorded.length == current.length &&
+      current.entries.every(
+        (entry) =>
+            recorded.containsKey(entry.key) &&
+            entry.value._hash == recorded[entry.key],
+      );
+}
+
+const _manifest = "snapshot.json";
+const _config = ".dart_tool/package_config.json";
+const _graph = ".dart_tool/package_graph.json";
+
+/// What an archive writes anew, as its packages are in other places.
+const _resolution = {_config, _graph};
+
+/// The files the tools rewrite in place, which an archive never shares.
+const _rewritten = {"pubspec.yaml", "pubspec.lock", ".flutter-version"};
+
+/// The folder of an archive that holds the packages from outside the
+/// workspace, each in a folder of its name.
+const _outside = ".outside";
+
+/// The folders next to an asset that hold it for sharper screens, such as
+/// `2.0x`.
+final _density = RegExp(r"^\d+(\.\d*)?x$");
+
+/// The local code and assets a talk runs with.
+class _Sources {
+  _Sources._(this.files, this.resolution);
+
+  /// Finds what [talk] of [workspace] runs with, or what every talk does
+  /// without one.
+  factory _Sources.of(String workspace, {String? talk}) {
+    final root = p.canonicalize(workspace);
+    final config = _resolved(root, _config);
+    final graph = _resolved(root, _graph);
+    final packages = (config["packages"]! as List).cast<Map<String, Object?>>();
+    final nodes = (graph["packages"]! as List).cast<Map<String, Object?>>();
+    final local = _localPackages(root, packages);
+    final kept = _reachable(root, local, nodes, talk);
+    final excluded = local.keys.toSet().difference(kept);
+    packages.removeWhere((package) => excluded.contains(package["name"]));
+    nodes.removeWhere((node) => excluded.contains(node["name"]));
+    (graph["roots"]! as List).removeWhere(excluded.contains);
+    for (final node in nodes) {
+      for (final field in ["dependencies", "devDependencies"]) {
+        (node[field] as List?)?.removeWhere(excluded.contains);
+      }
+    }
+
+    final whole = _LocalPackage(root, base: root, place: ".");
+    final files = <String, File>{
+      ...whole._sources,
+      for (final name in kept) ...?local[name]?._sources,
+      for (final name in ["pubspec.lock", ".flutter-version"])
+        if (File(p.join(root, name)) case final file when file.existsSync())
+          name: file,
+    };
+    return _Sources._(files, {_config: config, _graph: graph});
+  }
+
+  /// Every file by its path in an archive, with `/` between its parts.
+  final Map<String, File> files;
+
+  /// The package configuration and graph of an archive with [files].
+  final Map<String, Object> resolution;
+
+  static Map<String, Object?> _resolved(String root, String name) {
+    final file = File(p.join(root, p.joinAll(p.posix.split(name))));
+    if (!file.existsSync()) {
+      throw const FormatException(
+        "The performance needs resolved packages; run flutter pub get",
+      );
+    }
+    return jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+  }
+
+  /// The local ones of [packages] by name, each pointed at its place in an
+  /// archive. The others are pointed at where they are.
+  static Map<String, _LocalPackage> _localPackages(
+    String root,
+    List<Map<String, Object?>> packages,
+  ) {
+    final config = File(p.join(root, ".dart_tool", "package_config.json")).uri;
+    final fromPath = _pathPackages(root);
+    final local = <String, _LocalPackage>{};
+    for (final package in packages) {
+      final uri = config.resolve(package["rootUri"]! as String);
+      if (!uri.isScheme("file")) continue;
+      final name = package["name"]! as String;
+      final path = p.normalize(File.fromUri(uri).path);
+      final _LocalPackage found;
+      if (path == root || p.isWithin(root, path)) {
+        found = _LocalPackage(path, base: root, place: ".");
+      } else if (fromPath.contains(name)) {
+        found = _LocalPackage(path, base: path, place: "$_outside/$name");
+      } else {
+        package["rootUri"] = "$uri";
+        continue;
+      }
+      local[name] = found;
+      package["rootUri"] = "${p.posix.join("..", found._nameOf(path))}/";
+    }
+    return local;
+  }
+
+  /// The names of the packages the lockfile of [root] resolved from a path.
+  /// Nothing pins what is in one.
+  static Set<String> _pathPackages(String root) {
+    final file = File(p.join(root, "pubspec.lock"));
+    if (!file.existsSync()) return const {};
+    final lock = loadYaml(file.readAsStringSync());
+    final packages = lock is YamlMap ? lock["packages"] : null;
+    if (packages is! YamlMap) return const {};
+    return {
+      for (final MapEntry(:key, :value) in packages.entries)
+        if (value is YamlMap && value["source"] == "path") "$key",
+    };
+  }
+
+  /// The names of the packages [talk], the launcher and Presentor use. The
+  /// launcher itself is one, but not what only it depends on: those are the
+  /// other talks.
+  static Set<String> _reachable(
+    String root,
+    Map<String, _LocalPackage> local,
+    List<Map<String, Object?>> nodes,
+    String? talk,
+  ) {
+    final dependencies = {
+      for (final node in nodes)
+        node["name"]! as String: (node["dependencies"]! as List).cast<String>(),
+    };
+    final kept = {
+      for (final MapEntry(key: name, value: package) in local.entries)
+        if (package._isLauncher) name,
+    };
+    final pending = {
+      ?talk,
+      "presentor",
+      "presentor_launcher",
+      "presentor_test",
+      for (final MapEntry(key: name, value: package) in local.entries)
+        if (package.root == root || talk == null) name,
+    };
+    while (pending.isNotEmpty) {
+      final name = pending.first;
+      pending.remove(name);
+      if (!kept.add(name)) continue;
+      pending.addAll(dependencies[name] ?? const []);
+    }
+    return kept;
+  }
+}
+
+/// A package whose files an archive keeps. What is below [base] goes to the
+/// same path below [place] in the archive.
+class _LocalPackage {
+  _LocalPackage(this.root, {required this.base, required this.place});
+
+  final String root;
+  final String base;
+  final String place;
+
+  late final YamlMap? _pubspec = () {
+    final file = File(p.join(root, "pubspec.yaml"));
+    if (!file.existsSync()) return null;
+    final yaml = loadYaml(file.readAsStringSync());
+    return yaml is YamlMap ? yaml : null;
+  }();
+
+  bool get _isLauncher => switch (_pubspec?["presentor"]) {
+    final YamlMap settings => settings["launcher"] == true,
+    _ => false,
+  };
+
+  String _nameOf(String path) => p.posix.normalize(
+    p.posix.joinAll([place, ...p.split(p.relative(path, from: base))]),
+  );
+
+  Map<String, File> get _sources {
+    final pubspec = _pubspec;
+    if (pubspec == null) return const {};
+    return {
+      for (final file in [
+        File(p.join(root, "pubspec.yaml")),
+        ..._below("lib"),
+        ..._below("bin"),
+        if (pubspec["flutter"] case final YamlMap flutter) ...[
+          for (final asset in _assetsOf(flutter)) ..._declared(asset),
+          for (final other in _othersOf(flutter)) ..._below(other),
+        ],
+      ])
+        if (p.isWithin(base, file.path)) _nameOf(file.path): file,
+    };
+  }
+
+  static Iterable<String> _assetsOf(YamlMap flutter) => [
+    if (flutter["assets"] case final YamlList assets)
+      for (final asset in assets)
+        if (asset is YamlMap ? asset["path"] : asset case final String path)
+          path,
+  ];
+
+  static Iterable<String> _othersOf(YamlMap flutter) => [
+    if (flutter["fonts"] case final YamlList families)
+      for (final family in families.whereType<YamlMap>())
+        if (family["fonts"] case final YamlList fonts)
+          for (final font in fonts.whereType<YamlMap>())
+            if (font["asset"] case final String path) path,
+    if (flutter["shaders"] case final YamlList shaders)
+      ...shaders.whereType<String>(),
+  ];
+
+  Iterable<File> _below(String name) {
+    final path = p.normalize(p.join(root, name));
+    return switch (FileSystemEntity.typeSync(path)) {
+      FileSystemEntityType.file => [File(path)],
+      FileSystemEntityType.directory => Directory(
+        path,
+      ).listSync(recursive: true).whereType<File>(),
+      _ => const [],
+    };
+  }
+
+  /// The files of the asset [name], with those Flutter picks instead of it on
+  /// sharper screens.
+  Iterable<File> _declared(String name) {
+    final path = p.normalize(p.join(root, name));
+    if (!FileSystemEntity.isFileSync(path)) return _below(name);
+    return [
+      File(path),
+      for (final folder in File(path).parent.listSync().whereType<Directory>())
+        if (_density.hasMatch(p.basename(folder.path)))
+          if (File(p.join(folder.path, p.basename(path))) case final sharp
+              when sharp.existsSync())
+            sharp,
+    ];
+  }
+}
+
+extension on File {
+  String get _hash => sha256.convert(readAsBytesSync()).toString();
 }

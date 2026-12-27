@@ -120,34 +120,62 @@ extension StudioPitchFile on File {
 extension StudioReadyAudio on AudioFolders {
   /// The path of the audio [placed] plays ([AudioFolders.pathOf]), with its
   /// pitch shift and stretch rendered there first when they are not yet. A
-  /// source that is no WAV is decoded with ffmpeg for it.
+  /// source that is no WAV Dart reads, such as an MP3 or a compressed WAV, is
+  /// decoded with ffmpeg for it.
   ///
   /// Throws a [FormatException] for a source that is no audio this reads,
   /// and a [FileSystemException] for one that is not there.
   String readyPathOf(PlacedClip placed) {
     final path = pathOf(placed);
     if (!placed.rendered || File(path).existsSync()) return path;
+    void render(File wav) =>
+        wav.pitchedTo(File(path), placed.cents, stretch: placed.stretch);
     final source = File(sourceOf(placed));
-    if (placed.sound.format == "wav") {
-      source.pitchedTo(File(path), placed.cents, stretch: placed.stretch);
+    if (placed.sound.format != "wav") {
+      source._decodedBeside(path, render);
       return path;
     }
-    final decoded = File("$path.decoded.wav");
-    decoded.parent.createSync(recursive: true);
+    try {
+      render(source);
+    } on FormatException {
+      source._decodedBeside(path, render, format: "wav");
+    }
+    return path;
+  }
+}
+
+extension on File {
+  /// Gives [use] its audio as a WAV that Dart reads, which ffmpeg writes
+  /// beside [path] for as long as that takes. It is read as [format], or as
+  /// what ffmpeg takes it for without one.
+  ///
+  /// Throws a [FormatException] when ffmpeg cannot decode it or is not there.
+  void _decodedBeside(
+    String path,
+    void Function(File wav) use, {
+    String? format,
+  }) {
+    final decoded = File(path).partBeside();
     try {
       final result = Process.runSync("ffmpeg", [
         ...["-nostdin", "-loglevel", "error", "-y"],
-        ...["-protocol_whitelist", "file,pipe", "-i", source.path],
-        ...["-map", "0:a:0", "-c:a", "pcm_s16le", decoded.path],
+        ...["-protocol_whitelist", "file,pipe"],
+        if (format != null) ...["-f", format],
+        ...["-i", this.path, "-map", "0:a:0"],
+        ...["-c:a", "pcm_s16le", "-f", "wav", decoded.path],
       ]);
       if (result.exitCode != 0) {
-        throw FormatException("Cannot decode ${source.path}: ${result.stderr}");
+        throw FormatException("Cannot decode ${this.path}: ${result.stderr}");
       }
-      decoded.pitchedTo(File(path), placed.cents, stretch: placed.stretch);
+      use(decoded);
+    } on ProcessException catch (error) {
+      throw FormatException(
+        "Cannot run ${error.executable}. Install ffmpeg to change how "
+        "${this.path} plays.",
+      );
     } finally {
       if (decoded.existsSync()) decoded.deleteSync();
     }
-    return path;
   }
 }
 

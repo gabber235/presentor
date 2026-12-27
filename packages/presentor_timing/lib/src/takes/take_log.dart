@@ -58,6 +58,8 @@ String encodeTakeBatch(List<TakeRecord> records) {
   ].join("\n")}\n";
 }
 
+final _lineEnd = "\n".codeUnitAt(0);
+
 int _sumOf(List<String> lines) {
   var (a, b) = (1, 0);
   for (final byte in utf8.encode(lines.join("\n"))) {
@@ -67,28 +69,32 @@ int _sumOf(List<String> lines) {
   return b * 65536 + a;
 }
 
-/// Reads the text of a take's file, checking its form and that its records
+/// Reads the [bytes] of a take's file, checking its form and that its records
 /// agree with each other. A record that does not fit is left out and told,
-/// never guessed at.
-TakeReading readTakeLog(String text) {
+/// never guessed at. What comes after the last whole line was cut off while it
+/// was written, perhaps within a letter, and does not count.
+TakeReading readTakeLog(List<int> bytes) {
   final problems = <TakeProblem>[];
   TakeReading unreadable(String message) =>
       (take: null, problems: [TakeProblem(message, line: 1)]);
 
-  final lines = text.split("\n");
-  final open = lines.removeLast();
-  if (lines.isEmpty) {
+  final whole = bytes.lastIndexOf(_lineEnd) + 1;
+  if (whole == 0) {
     return unreadable(
       "This is no recording of a performance: it has no first line",
     );
   }
+  final header = bytes.indexOf(_lineEnd);
   final TakeManifest manifest;
   try {
-    manifest = readTakeHeader(lines.first);
+    manifest = readTakeHeader(utf8.decode(bytes.sublist(0, header)));
   } on FormatException catch (error) {
     return unreadable("The recording cannot be read: ${error.message}");
   }
 
+  final lines = utf8
+      .decode(bytes.sublist(0, whole - 1), allowMalformed: true)
+      .split("\n");
   final check = _RecordCheck(problems);
   var batch = <(int, String, Object?)>[];
   for (final (index, line) in lines.indexed.skip(1)) {
@@ -119,7 +125,7 @@ TakeReading readTakeLog(String text) {
     }
     batch = [];
   }
-  if (batch.isNotEmpty || open.isNotEmpty) {
+  if (batch.isNotEmpty || whole < bytes.length) {
     problems.add(
       const TakeProblem(
         "The recording was cut off while it was saved; it plays until the "

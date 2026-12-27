@@ -127,11 +127,13 @@ class _Renderer implements TakePreviewRenderer {
   final jobs = <_Job>[];
   int discarded = 0;
   bool closed = false;
+  bool isFull = false;
 
   List<int> get windows => [for (final job in jobs) job.request.window];
 
   @override
   TakePreviewJob draw(TakePreviewRequest request) {
+    if (isFull) throw const TakePreviewException("The disk is full");
     expectSync(
       jobs.every((job) => job._done.isCompleted),
       isTrue,
@@ -384,6 +386,33 @@ void main() {
     expect(renderer.jobs, hasLength(2), reason: "it should try again");
   });
 
+  testWidgets("a stretch that cannot start is told and can be tried again", (
+    tester,
+  ) async {
+    final (takes, renderer, _, _) = await tester.openTake();
+    renderer
+      ..jobs.last.fail("Flutter is gone")
+      ..isFull = true;
+    await tester.settle();
+    await tester.tap(find.byKey(const ValueKey("take_preview_retry")));
+    await tester.settle();
+    expect(
+      find.text("The disk is full"),
+      findsOneWidget,
+      reason: "the editor should see why nothing is drawn",
+    );
+    renderer.isFull = false;
+    await tester.tap(find.byKey(const ValueKey("take_preview_retry")));
+    await tester.settle();
+    expect(renderer.jobs, hasLength(2), reason: "it should try again");
+    expect(
+      find.text("The disk is full"),
+      findsNothing,
+      reason: "the old failure is over once it draws",
+    );
+    expect(takes.playing, isFalse, reason: "nobody asked it to play");
+  });
+
   testWidgets("a broken off recording says so and draws nothing", (
     tester,
   ) async {
@@ -487,6 +516,29 @@ void main() {
         Directory(p.join(take.path, "preview")).existsSync(),
         isFalse,
         reason: "closing a take leaves no pictures of it",
+      );
+    });
+
+    test("says why its folder cannot be made, and works once it can", () async {
+      final preview = File(p.join(take.path, "preview"))..createSync();
+      expect(
+        () => renderer.draw(request),
+        throwsA(
+          isA<TakePreviewException>().having(
+            (error) => error.message,
+            "message",
+            startsWith("The pictures cannot be kept: "),
+          ),
+        ),
+        reason: "a folder that cannot be written to is no crash",
+      );
+      preview.deleteSync();
+      final job = renderer.draw(request);
+      runner.succeed(pictures: 3);
+      expect(
+        await job.pictures,
+        hasLength(3),
+        reason: "trying again should draw once there is room",
       );
     });
 

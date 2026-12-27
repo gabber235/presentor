@@ -32,7 +32,7 @@ class TakeFilm {
     if (!log.existsSync()) {
       throw const FormatException("Choose a take folder containing take.jsonl");
     }
-    final (:take, :problems) = readTakeLog(log.readAsStringSync());
+    final (:take, :problems) = readTakeLog(log.readAsBytesSync());
     if (take == null || !take.isClosed || problems.any((p) => p.isDamage)) {
       throw const FormatException("The recording is incomplete or damaged");
     }
@@ -173,8 +173,14 @@ class TakeFilm {
           .toList();
     }
     return [
-      for (final mix in resolved.recordedMix(includeSecrets: request.reveal))
-        if (included(mix) && mix.delay < until && mix.delay + mix.plays > from)
+      for (final mix in resolved.recordedMix(
+        includeSecrets: request.reveal,
+        parts: {
+          for (final audio in request.audio)
+            if (audio == "sounds") "effects" else audio,
+        },
+      ))
+        if (mix.delay < until && mix.delay + mix.plays > from)
           _excerpt(mix, from, until),
     ];
   }

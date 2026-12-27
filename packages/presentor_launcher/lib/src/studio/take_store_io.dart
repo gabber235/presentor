@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:io";
 import "dart:isolate";
 
+import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
@@ -32,7 +33,9 @@ TakeStore? takeStoreOf({
 
 /// Keeps takes in [folder], each in a folder named after its id: the
 /// recording in `take.jsonl`, which only grows, and the edits in
-/// `edits.json`. The code, assets and sounds that takes play are kept once for
+/// `edits.json`. Whoever writes there holds its `take.lock` ([WriterLock]):
+/// a recorder from its first record to its last, and others for as long as
+/// they write. The code, assets and sounds that takes play are kept once for
 /// all of them ([SharedFiles]).
 class FileTakeStore implements TakeStore {
   /// Keeps takes in [folder], made once the first is recorded.
@@ -55,6 +58,7 @@ class FileTakeStore implements TakeStore {
 
   static const _log = "take.jsonl";
   static const _edits = "edits.json";
+  static const _lock = "take.lock";
 
   String _pathOf(String id, [String? file]) {
     if (!TakeManifest.isId(id)) {
@@ -80,16 +84,24 @@ class FileTakeStore implements TakeStore {
       ..sort((a, b) => (b.started ?? undated).compareTo(a.started ?? undated));
   }
 
-  static Future<TakeEntry> _entryOf(String id, File file) async {
+  Future<TakeEntry> _entryOf(String id, File file) async {
     final TakeReading reading;
     try {
-      reading = readTakeLog(await file.readAsString());
+      reading = readTakeLog(await file.readAsBytes());
     } on FileSystemException {
       return TakeEntry(id: id, isWhole: false);
     }
     final bytes = await _sizeOf(file.parent);
     final take = reading.take;
-    if (take == null) return TakeEntry(id: id, bytes: bytes, isWhole: false);
+    final isRecording = !(take?.isClosed ?? false) && _isWritten(id);
+    if (take == null) {
+      return TakeEntry(
+        id: id,
+        bytes: bytes,
+        isWhole: false,
+        isRecording: isRecording,
+      );
+    }
     return TakeEntry(
       id: id,
       bytes: bytes,
@@ -98,7 +110,33 @@ class FileTakeStore implements TakeStore {
       visits: take.visits.length,
       isWhole:
           take.isClosed && !reading.problems.any((problem) => problem.isDamage),
+      isRecording: isRecording,
     );
+  }
+
+  bool _isWritten(String id) {
+    try {
+      final lock = WriterLock.tryTake(_pathOf(id, _lock));
+      lock?.release();
+      return lock == null;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// The lock of the take [id], after waiting for whoever writes it for a
+  /// moment, such as the edits of another Studio.
+  Future<WriterLock> _lockOf(String id) async {
+    final waited = Stopwatch()..start();
+    while (true) {
+      if (WriterLock.tryTake(_pathOf(id, _lock)) case final lock?) return lock;
+      if (waited.elapsed > 2.seconds) {
+        throw const TakeStoreException(
+          "The performance is still being recorded in another window",
+        );
+      }
+      await Future<void>.delayed(20.ms);
+    }
   }
 
   static Future<int> _sizeOf(Directory take) async {
@@ -125,20 +163,25 @@ class FileTakeStore implements TakeStore {
 
   @override
   Future<StoredTake> open(String id) async {
-    final String text;
+    final List<int> bytes;
     try {
-      text = await File(_pathOf(id, _log)).readAsString();
+      bytes = await File(_pathOf(id, _log)).readAsBytes();
     } on FileSystemException catch (error) {
       throw TakeStoreException(
         "The performance cannot be opened: ${error.message}",
       );
     }
-    final (:take, :problems) = readTakeLog(text);
+    final (:take, :problems) = readTakeLog(bytes);
     if (take == null) throw TakeStoreException(problems.join("\n"));
     if (take.id != id) {
       throw TakeStoreException(
         "The folder $id holds the performance ${take.id}",
       );
+    }
+    if (!take.isClosed && _isWritten(id)) {
+      final lock = await _lockOf(id);
+      lock.release();
+      return open(id);
     }
     final pinned = Directory(_pathOf(id, "media")).existsSync()
         ? AudioFolders(
@@ -223,16 +266,14 @@ class FileTakeStore implements TakeStore {
 
   @override
   Future<void> saveEdits(TakeBranch branch, {required int over}) async {
-    final folder = Directory(_pathOf(branch.take));
-    if (!folder.existsSync()) {
-      throw const TakeStoreException("The performance is not there any more");
-    }
-    final file = File(p.join(folder.path, _edits));
-    final guard = await File(
-      p.join(folder.path, "edits.lock"),
-    ).open(mode: FileMode.append);
+    final id = branch.take;
+    const gone = TakeStoreException("The performance is not there any more");
+    if (!Directory(_pathOf(id)).existsSync()) throw gone;
+    WriterLock? lock;
     try {
-      await guard.lock(FileLock.blockingExclusive);
+      lock = await _lockOf(id);
+      if (!File(_pathOf(id, _log)).existsSync()) throw gone;
+      final file = File(_pathOf(id, _edits));
       final kept = _keptOf(branch, file);
       if (kept == null) {
         file.copySync(_freeName("${file.path}.unread"));
@@ -243,7 +284,7 @@ class FileTakeStore implements TakeStore {
     } on FileSystemException catch (error) {
       throw TakeStoreException("The edits were not saved: ${error.message}");
     } finally {
-      await guard.close();
+      lock?.release();
     }
   }
 
@@ -268,16 +309,76 @@ class FileTakeStore implements TakeStore {
 
   @override
   Future<void> delete(String id) async {
-    final path = _pathOf(id);
+    final folder = Directory(_pathOf(id));
     try {
-      await Directory(path).delete(recursive: true);
-      final (shared, users) = (_shared, folder);
-      await Isolate.run(() => shared.sweep(users));
+      final lock = await _lockOf(id);
+      try {
+        for (final entity in folder.listSync(followLinks: false)) {
+          if (p.basename(entity.path) == _lock) continue;
+          entity.deleteSync(recursive: true);
+        }
+      } finally {
+        lock.release();
+      }
+      await folder.delete(recursive: true);
     } on FileSystemException catch (error) {
       throw TakeStoreException(
         "The performance was not removed: ${error.message}",
       );
     }
+    await _tidy();
+  }
+
+  /// Removes what no take uses any more. What stays behind now goes with the
+  /// next take that is removed.
+  Future<void> _tidy() async {
+    final (shared, users) = (_shared, folder);
+    try {
+      await Isolate.run(() => shared.sweep(users));
+    } on FileSystemException catch (error) {
+      debugPrint("studio: files of removed performances stay: $error");
+    }
+  }
+}
+
+/// Work on its way to disk, one after the other. What fails stays, with why,
+/// until it is done after all.
+class _SaveQueue {
+  /// Does the work in order when [inOrder], so nothing is done after what
+  /// failed; else the rest is done without it.
+  _SaveQueue({required this.inOrder});
+
+  final bool inOrder;
+  final _waiting = <Future<void> Function()>[];
+  Future<void>? _running;
+
+  /// Why the work that is left could not be done, or null.
+  Exception? failure;
+
+  void add(Future<void> Function() save) {
+    _waiting.add(save);
+    unawaited(run());
+  }
+
+  /// Does what is left, also what failed before.
+  Future<void> run() {
+    if (_waiting.isEmpty) return Future.value();
+    return _running ??= _run();
+  }
+
+  Future<void> _run() async {
+    failure = null;
+    for (var at = 0; at < _waiting.length;) {
+      try {
+        await _waiting[at]();
+        _waiting.removeAt(at);
+      } on Exception catch (error) {
+        failure ??= error;
+        if (inOrder) break;
+        at++;
+      }
+    }
+    _running = null;
   }
 }
 
@@ -289,35 +390,82 @@ class _FileSink implements TakeMediaSink {
     this.sources,
     String? workspace,
     this._shared,
-  ) {
-    _writing = _write(() async {
-      if (_file.existsSync()) {
-        throw const TakeStoreException(
-          "There is a performance with this id already",
-        );
-      }
-      await _file.parent.create(recursive: true);
-      final captured = workspace == null
-          ? manifest
-          : TakeManifest.fromJson({
-              ...manifest.toJson(),
-              "initial": {...manifest.initial, "sourceSnapshot": 1},
-            });
-      await _file.writeAsString(encodeTakeHeader(captured), flush: true);
+  ) : _header = encodeTakeHeader(
+        workspace == null
+            ? manifest
+            : TakeManifest.fromJson({
+                ...manifest.toJson(),
+                "initial": {...manifest.initial, "sourceSnapshot": 1},
+              }),
+      ) {
+    _log.add(_begin);
+    if (workspace == null) return;
+    _archive.add(() async {
+      await _begin();
+      await _snapshot(
+        workspace,
+        p.join(_file.parent.path, "source"),
+        manifest.talk,
+        _shared,
+      );
     });
-    _sounds = _writing;
-    _archive = workspace == null
-        ? _writing
-        : _writing.then(
-            (_) => _pin(
-              () => _snapshot(
-                workspace,
-                p.join(_file.parent.path, "source"),
-                manifest.talk,
-                _shared,
-              ),
-            ),
-          );
+  }
+
+  final String _header;
+  final _log = _SaveQueue(inOrder: true);
+  final _archive = _SaveQueue(inOrder: true);
+  final _sounds = _SaveQueue(inOrder: false);
+  Future<void>? _beginning;
+  bool _isMade = false;
+  WriterLock? _lock;
+
+  /// How much of the file holds whole batches.
+  int _whole = 0;
+
+  /// Makes the take, which must not be there yet.
+  Future<void> _begin() => _beginning ??= _make();
+
+  Future<void> _make() async {
+    try {
+      if (!_isMade) await _create();
+      _isMade = true;
+      await _append(_header);
+    } on Object {
+      _beginning = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _create() async {
+    const taken = TakeStoreException(
+      "There is a performance with this id already",
+    );
+    await _file.parent.create(recursive: true);
+    final lock = _lock ??= WriterLock.tryTake(
+      p.join(_file.parent.path, FileTakeStore._lock),
+    );
+    if (lock == null) throw taken;
+    try {
+      await _file.create(exclusive: true);
+    } on PathExistsException {
+      abandon();
+      throw taken;
+    }
+  }
+
+  /// Writes [text] after what is whole, in place of what an earlier try left
+  /// there.
+  Future<void> _append(String text) async {
+    final file = await _file.open(mode: FileMode.append);
+    try {
+      await file.truncate(_whole);
+      await file.setPosition(_whole);
+      await file.writeString(text);
+      await file.flush();
+      _whole = await file.position();
+    } finally {
+      await file.close();
+    }
   }
 
   static Future<void> _snapshot(
@@ -361,21 +509,7 @@ class _FileSink implements TakeMediaSink {
   final SharedFiles _shared;
   final _pinned = <String>{};
   final _waiting = <TakeRecord>[];
-  late Future<void> _writing;
-  late Future<void> _archive;
-  late Future<void> _sounds;
   Timer? _timer;
-  Object? _failure;
-  Object? _pinFailure;
-
-  Future<void> _pin(Future<void> Function() save) async {
-    if (_failure != null) return;
-    try {
-      await save();
-    } on Exception catch (error) {
-      _pinFailure ??= error;
-    }
-  }
 
   @override
   void pinSound(PlacedClip clip) {
@@ -388,27 +522,17 @@ class _FileSink implements TakeMediaSink {
       talk: p.join(_file.parent.path, "media", "talk"),
       library: p.join(_file.parent.path, "media", "library"),
     );
-    _sounds = _sounds.then(
-      (_) => _pin(
-        () => _copySound(
-          from,
-          destination,
-          clip,
-          _shared,
-          original: original,
-          rendered: rendered,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _write(Future<void> Function() write) async {
-    if (_failure != null) return;
-    try {
-      await write();
-    } on Exception catch (error) {
-      _failure = error;
-    }
+    _sounds.add(() async {
+      await _begin();
+      await _copySound(
+        from,
+        destination,
+        clip,
+        _shared,
+        original: original,
+        rendered: rendered,
+      );
+    });
   }
 
   @override
@@ -423,19 +547,23 @@ class _FileSink implements TakeMediaSink {
     if (_waiting.isEmpty) return;
     final batch = encodeTakeBatch([..._waiting]);
     _waiting.clear();
-    _writing = _writing.then(
-      (_) => _write(
-        () => _file.writeAsString(batch, mode: FileMode.append, flush: true),
-      ),
-    );
+    _log.add(() => _append(batch));
   }
 
   @override
   Future<void> close() async {
     _flush();
-    await Future.wait([_writing, _archive, _sounds]);
-    if (_failure ?? _pinFailure case final failure?) {
+    await Future.wait([_log.run(), _archive.run(), _sounds.run()]);
+    if (_log.failure ?? _archive.failure ?? _sounds.failure
+        case final failure?) {
       throw TakeStoreException("The performance was not saved whole: $failure");
     }
+    abandon();
+  }
+
+  @override
+  void abandon() {
+    _lock?.release();
+    _lock = null;
   }
 }

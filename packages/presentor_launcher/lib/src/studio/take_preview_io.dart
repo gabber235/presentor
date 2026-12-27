@@ -77,15 +77,25 @@ class ArchivedTakeRenderer implements TakePreviewRenderer {
     final all = _folder.parent;
     if (!all.existsSync()) return;
     final before = DateTime.now().subtract(leftoverAge);
-    for (final old in all.listSync(followLinks: false)) {
-      if (old.statSync().modified.isBefore(before)) unawaited(_remove(old));
+    try {
+      for (final old in all.listSync(followLinks: false)) {
+        if (old.statSync().modified.isBefore(before)) unawaited(_remove(old));
+      }
+    } on FileSystemException catch (error) {
+      debugPrint("Studio could not read ${all.path}: ${error.message}");
     }
   }
 
   @override
   TakePreviewJob draw(TakePreviewRequest request) {
-    final folder = Directory(p.join(_folder.path, "${_draws++}"))
-      ..createSync(recursive: true);
+    final folder = Directory(p.join(_folder.path, "${_draws++}"));
+    try {
+      folder.createSync(recursive: true);
+    } on FileSystemException catch (error) {
+      throw TakePreviewException(
+        "The pictures cannot be kept: ${error.message}",
+      );
+    }
     return _ArchivedJob(
       request,
       folder,

@@ -284,7 +284,11 @@ class StudioTakes extends ChangeNotifier {
         return _say("$error");
       }
       if (_disposed || opening != _opening) return;
-      if (identical(before, _open?.edits.branch)) return _show(stored);
+      if (identical(before, _open?.edits.branch)) {
+        _show(stored);
+        final entry = _entries.where((entry) => entry.id == id).firstOrNull;
+        return entry?.isRecording ?? false ? refresh() : null;
+      }
       if (opened?.take.id == id) return;
     }
   }
@@ -613,6 +617,9 @@ class StudioTakes extends ChangeNotifier {
   void _change(TakeBranch next) {
     final open = _open;
     if (open == null || next.revision == open.edits.branch.revision) return;
+    if (open.lost != null) {
+      return _say("First choose which edits to keep, yours or theirs");
+    }
     _stop();
     final source = open.sourceTime;
     open.edits.change(next);
@@ -643,7 +650,8 @@ class StudioTakes extends ChangeNotifier {
   }
 
   /// Makes the edits that were not saved again, on top of those of someone
-  /// else, as far as they can be.
+  /// else, as far as they can be. Nothing else is edited until the editor
+  /// chose, so both are as they were then.
   void repeatLostEdit() {
     final open = _open;
     final replay = open?.lost?.replay;

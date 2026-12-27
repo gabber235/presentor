@@ -638,13 +638,6 @@ class StudioController extends ChangeNotifier {
         if (!_sayAnswered(before) && !outside.isEmpty) {
           _say(describeChange(outside));
         }
-        if (sent.kind != _Kind.edit && !applied.skipped.isEmpty) {
-          _say(
-            "${sent.kind == _Kind.undo ? "Undo" : "Redo"} skipped "
-            "${describeChange(applied.skipped)}: another process changed it "
-            "since",
-          );
-        }
         sent.done.complete(applied);
       case StudioFileFailed(:final reason):
         _writeFailures++;
@@ -943,7 +936,21 @@ class StudioController extends ChangeNotifier {
   Future<void> _stepBack(List<StudioChange> from, _Kind kind) async {
     await _sent();
     if (from.isEmpty || recording) return;
-    await _send(from.removeLast(), kind);
+    _sayLeftOut(
+      kind == _Kind.undo ? "Undo skipped" : "Redo skipped",
+      await _send(from.removeLast(), kind),
+    );
+  }
+
+  /// Says what of an edit the file did not take, as [what], since it held
+  /// something else there by then.
+  void _sayLeftOut(String what, AppliedChange? applied) {
+    if (applied == null || applied.skipped.isEmpty) return;
+    _say(
+      "$what ${describeChange(applied.skipped)}: another process changed it "
+      "since",
+    );
+    _notify();
   }
 
   /// Does the last undone edit again where the file still holds what the
@@ -1106,10 +1113,16 @@ class StudioController extends ChangeNotifier {
   }
 
   /// Sends [change] as a new edit; gives what it did, or null when it
-  /// could not be written, which [error] says.
-  Future<AppliedChange?> _edit(StudioChange change) =>
-      _send(change, _Kind.edit);
+  /// could not be written, which [error] says. What of it the file did not
+  /// take, since another process changed it, is said too.
+  Future<AppliedChange?> _edit(StudioChange change) async {
+    final applied = await _send(change, _Kind.edit);
+    _sayLeftOut("Not saved:", applied);
+    return applied;
+  }
 
+  /// Sends [change] and gives what it did, for a caller that sees to what the
+  /// file did not take of it.
   Future<AppliedChange?> _send(StudioChange change, _Kind kind) {
     final sent = _Pending(change, kind);
     _pending.add(sent);

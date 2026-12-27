@@ -211,4 +211,108 @@ void main() {
       reason: "nothing the undo wrote was changed by the agent",
     );
   });
+
+  test("one undo gives back what was there before every edit of a change", () {
+    final hold = StudioSetting.hold.on("Deck/orbit");
+    final length = StudioSetting.length.on("Deck/orbit");
+    final changes = {
+      "a value set twice where none was": (
+        _rowsOf(),
+        [RowEdit.cell(hold, 2.seconds), RowEdit.cell(hold, 3.seconds)],
+      ),
+      "a value changed and then put back to the code with all of its stage": (
+        _rowsOf(cells: {hold: 1.seconds, length: 200.ms}),
+        [RowEdit.cell(hold, 2.seconds), RowEdit.unset("Deck/orbit")],
+      ),
+      "a stage put back to the code and then set": (
+        _rowsOf(cells: {hold: 1.seconds, length: 200.ms}),
+        [RowEdit.unset("Deck/orbit"), RowEdit.cell(hold, 2.seconds)],
+      ),
+      "two changes of one field and one of another": (
+        _rowsOf(clips: [_tick]),
+        [
+          RowEdit.clipFields(_tick.copyWith(gain: -3), {ClipField.gain}),
+          RowEdit.clipFields(_tick.copyWith(offset: 30.ms), {ClipField.offset}),
+          RowEdit.clipFields(_tick.copyWith(gain: -6), {ClipField.gain}),
+        ],
+      ),
+      "a field changed and the clip removed": (
+        _rowsOf(clips: [_tick]),
+        [
+          RowEdit.clipFields(_tick.copyWith(gain: -3), {ClipField.gain}),
+          RowEdit.clip("tick", null),
+        ],
+      ),
+      "a sound brought in and played": (
+        _rowsOf(),
+        [RowEdit.sound(_sound.hash, _sound), RowEdit.clip("tick", _tick)],
+      ),
+    };
+    for (final MapEntry(key: what, value: (rows, edits)) in changes.entries) {
+      final applied = rows.apply(StudioChange(edits));
+      final undone = applied.rows.apply(applied.undo);
+      expect(
+        (
+          undone.rows.layer,
+          undone.rows.sounds.length,
+          undone.skipped.edits.length,
+        ),
+        (rows.layer, rows.sounds.length, 0),
+        reason: "one undo should leave nothing of $what",
+      );
+      expect(
+        undone.rows.apply(undone.undo).rows.layer,
+        applied.rows.layer,
+        reason: "one redo should bring all of it back: $what",
+      );
+    }
+  });
+
+  test("an undo leaves a value alone that another process set to one of the "
+      "steps in between", () {
+    final hold = StudioSetting.hold.on("Deck/orbit");
+    final applied = _rowsOf().apply(
+      StudioChange([
+        RowEdit.cell(hold, 2.seconds),
+        RowEdit.cell(hold, 3.seconds),
+      ]),
+    );
+    final elsewhere = applied.rows
+        .apply(StudioChange([RowEdit.cell(hold, 2.seconds)]))
+        .rows;
+
+    expect(
+      elsewhere.apply(applied.undo).rows,
+      elsewhere,
+      reason: "only what the change left may be undone",
+    );
+  });
+
+  test("a sound a note keeps is not removed", () {
+    final rows = _rowsOf(sounds: [_sound])
+        .apply(
+          StudioChange([
+            RowEdit(
+              StudioTable.notes,
+              ["1"],
+              StudioNote(
+                id: "1",
+                key: "Deck/orbit",
+                sounds: [_sound.hash],
+              ).toRow(),
+            ),
+          ]),
+        )
+        .rows;
+
+    final applied = rows.apply(
+      StudioChange([RowEdit.sound(_sound.hash, null)]),
+    );
+
+    expect(
+      (applied.rows, applied.skipped.edits.length),
+      (rows, 1),
+      reason: "the presenter may still choose the sound of the note",
+    );
+  });
 }

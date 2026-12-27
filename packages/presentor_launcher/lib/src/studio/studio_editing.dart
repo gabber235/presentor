@@ -3,8 +3,12 @@ part of "studio_controller.dart";
 /// Source files and timeline edits shared by drag, menu and keyboard actions.
 extension StudioEditing on StudioController {
   /// Stores a group of authored settings as one undoable change.
-  /// A null resets a knob to the value supplied by the deck.
-  void setParameters(Map<StudioParameter<Object>, Object?> values) {
+  /// A null resets a knob to the value supplied by the deck. Returns whether
+  /// every one of them is in the file: one another process changed since the
+  /// studio last looked stays as that has it.
+  Future<bool> setParameters(
+    Map<StudioParameter<Object>, Object?> values,
+  ) async {
     final edits = <RowEdit>[];
     for (final MapEntry(key: parameter, :value) in values.entries) {
       if (!deck.presenter.parameters.contains(parameter)) {
@@ -16,7 +20,9 @@ extension StudioEditing on StudioController {
       if (value == before) continue;
       edits.add(RowEdit.cell(cell, value, were: RowEdit.cellWas(cell, before)));
     }
-    if (edits.isNotEmpty) unawaited(_edit(StudioChange(edits)));
+    if (edits.isEmpty) return true;
+    final applied = await _edit(StudioChange(edits));
+    return applied != null && applied.skipped.isEmpty;
   }
 
   /// All imported sources, including recordings with no placements.
@@ -460,21 +466,27 @@ extension StudioEditing on StudioController {
     }
   }
 
-  /// Moves a clip without changing its audible bounds or its followers.
+  /// Moves a clip without changing its audible bounds or its followers. Off
+  /// the music track, music that loops plays one round, and music that stops
+  /// at a key ends where it did.
   void moveTo(PlacedClip p, ClipTrack track, {Duration? offset}) {
     final clip = p.clip;
     if (clip.track == ClipTrack.pick || track.onePerKey) return;
     if (track == clip.track && offset == null) return;
-    final moved = clip.copyWith(
+    final heard = p.end - p.start;
+    final stopped = track.playsOn || clip.until == null ? null : p.fadeAt;
+    final kept = stopped != null && heard >= 1.ms && heard < p.kept
+        ? _partBefore(p, heard).copyWith(fadeOut: p.end - stopped)
+        : clip;
+    final sameTrim = clip.track.trimmed == track.trimmed;
+    final moved = kept.copyWith(
       track: track,
       id: clip.track.onePerKey ? _newId() : clip.id,
       offset: offset == null ? null : StudioController._rounded(offset),
-      cutIn: () => clip.track.trimmed == track.trimmed
-          ? clip.cutIn
-          : clip.fromIn(p.sound),
-      cutOut: () => clip.track.trimmed == track.trimmed
-          ? clip.cutOut
-          : clip.toIn(p.sound),
+      cutIn: () => sameTrim ? kept.cutIn : kept.fromIn(p.sound),
+      cutOut: () => sameTrim ? kept.cutOut : kept.toIn(p.sound),
+      loop: track.playsOn ? null : false,
+      until: track.playsOn ? null : () => null,
     );
     if (moved.id == clip.id) {
       setClip(moved);

@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:clock/clock.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -64,7 +65,7 @@ class _Memory implements TakeSink {
   /// The take as it would be read back from its log.
   PerformanceTake get take {
     final reading = readTakeLog(
-      encodeTakeHeader(manifest) + encodeTakeBatch(records),
+      utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
     );
     expect(
       [for (final problem in reading.problems) problem.message],
@@ -73,6 +74,9 @@ class _Memory implements TakeSink {
     );
     return reading.take!;
   }
+
+  @override
+  void abandon() {}
 
   @override
   void add(TakeRecord record) => records.add(record);
