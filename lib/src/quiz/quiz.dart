@@ -2,6 +2,7 @@ import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
+import "package:presentor/src/quiz/linked_scores.dart";
 import "package:presentor/src/quiz/quiz_outcomes.dart";
 import "package:presentor/src/quiz/quiz_scripts.dart" show resumeScores;
 import "package:presentor/src/script/script.dart" show CueScript;
@@ -165,6 +166,7 @@ class _QuizSessionState extends State<_QuizSession> {
   String? numberingOn;
   VoidCallback? detach;
   TakeSources? inheritedSources;
+  late List<LinkedScores> linked = [LinkedScores(keeper, widget.presentor)];
 
   List<TakeSource> sources(Presentor presentor) => [
     TakeScores(keeper, presentor: presentor),
@@ -183,6 +185,7 @@ class _QuizSessionState extends State<_QuizSession> {
     if (oldWidget.presentor != widget.presentor ||
         oldWidget.quiz != widget.quiz) {
       detach?.call();
+      linked = [LinkedScores(keeper, widget.presentor)];
       keeper.updateDeck(
         players: widget.quiz.players,
         slides: widget.presentor.slides,
@@ -304,6 +307,7 @@ class _QuizSessionState extends State<_QuizSession> {
                 dock: QuizBoard(
                   slideId: widget.presentor.currentSlide?.id ?? "",
                 ),
+                linked: linked,
                 overlay: QuizCelebrations(builder: widget.quiz.celebration),
                 presenterHeader: QuizAnswers(
                   slideId: widget.presentor.currentSlide?.id ?? "",

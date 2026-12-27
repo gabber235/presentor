@@ -1,5 +1,7 @@
+import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/tab_link.dart";
 
 /// Optional behavior attached to a deck without adding domain rules to its host.
 abstract class PresentationExtension {
@@ -38,6 +40,7 @@ class PresentationContributions extends InheritedWidget {
     this.presenterHeader,
     this.onKey,
     this.state = const {},
+    this.linked = const [],
     super.key,
   });
 
@@ -55,6 +58,11 @@ class PresentationContributions extends InheritedWidget {
 
   /// Values restored by an extension for a still or recorded frame.
   final Map<Signal, SignalData> state;
+
+  /// What an extension keeps the same in the tab of the slides and that of
+  /// the presenter view, in a browser. Keep the same objects between builds.
+  @internal
+  final List<LinkedState> linked;
 
   /// Values contributed around a reconstructed frame.
   static Map<Signal, SignalData> stateOf(BuildContext context) => {

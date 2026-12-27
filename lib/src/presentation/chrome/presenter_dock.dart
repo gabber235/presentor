@@ -103,7 +103,12 @@ class _PresenterDockState extends State<PresenterDock> {
           Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                12,
+                12,
+                24 + MediaQuery.viewPaddingOf(context).bottom,
+              ),
               child: IgnorePointer(
                 ignoring: !shown,
                 child: MouseRegion(
@@ -120,7 +125,12 @@ class _PresenterDockState extends State<PresenterDock> {
                       key: const ValueKey("presenter_dock"),
                       opacity: shown ? 1 : 0,
                       duration: duration,
-                      child: widget.dock,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: () {},
+                        child: widget.dock,
+                      ),
                     ),
                   ),
                 ),

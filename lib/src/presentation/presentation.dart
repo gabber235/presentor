@@ -71,8 +71,8 @@ class Presentation extends StatefulWidget {
   /// it.
   ///
   /// The presentation starts at the first of these that is set:
-  /// `--dart-define=PRESENTOR_START=7:2`, [initialSlide] with
-  /// [initialStage], the position remembered by [positionMemory], and
+  /// `--dart-define=PRESENTOR_START=7:2`, in a browser the slide its address
+  /// names ([SlideLinks]), [initialSlide] with [initialStage], the position remembered by [positionMemory], and
   /// finally the first slide. The slide starts from the world the slides
   /// before it leave behind, as [Presentor.jumpTo] shows it.
   final int? initialSlide;
@@ -166,6 +166,8 @@ class _PresentationState extends State<Presentation> {
   final _secrets = SecretSwitch();
   bool _reassembled = false;
   bool _reducesMotion = false;
+  late final _links = SlideLinks.maybeOf(context);
+  VoidCallback? _unfollow;
 
   @override
   void initState() {
@@ -184,6 +186,7 @@ class _PresentationState extends State<Presentation> {
   PresentationPosition _startPosition() {
     final initialSlide = widget.initialSlide;
     return PresentationPosition.fromEnvironment ??
+        _links?.read() ??
         (initialSlide == null
             ? null
             : PresentationPosition(initialSlide, widget.initialStage)) ??
@@ -203,6 +206,8 @@ class _PresentationState extends State<Presentation> {
           ..reducesMotion = _reducesMotion
           ..addListener(_rebuild);
     presentor.position.addListener(_rememberPosition);
+    _unfollow?.call();
+    _unfollow = _links?.follow(presentor);
     return presentor;
   }
 
@@ -271,6 +276,7 @@ class _PresentationState extends State<Presentation> {
 
   @override
   void dispose() {
+    _unfollow?.call();
     _talkTiming.dispose();
     _presentor.dispose();
     _secrets.dispose();

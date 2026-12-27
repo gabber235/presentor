@@ -40,6 +40,9 @@ class TalkClock extends ChangeNotifier {
   final Presentor presentor;
   final Stopwatch _watch;
 
+  /// The time counted elsewhere, before [_watch] took over ([restore]).
+  Duration _before = Duration.zero;
+
   TalkClockState _state = TalkClockState.waiting;
 
   /// Whether the clock waits, counts or is paused.
@@ -52,7 +55,7 @@ class TalkClock extends ChangeNotifier {
   final _stepEnded = <void Function(PresentationPosition, Duration)>[];
 
   /// The time the talk has been counted.
-  Duration get elapsed => _watch.elapsed;
+  Duration get elapsed => _before + _watch.elapsed;
 
   /// The counted time on the shown slide and on its shown step.
   Duration get slideTime => elapsed - _slideStart;
@@ -98,11 +101,41 @@ class TalkClock extends ChangeNotifier {
     _watch
       ..stop()
       ..reset();
+    _before = Duration.zero;
     _state = TalkClockState.waiting;
     _startedAt = null;
     _slideStart = Duration.zero;
     _stepStart = Duration.zero;
     _shown = presentor.position.value;
+    notifyListeners();
+  }
+
+  /// The times as JSON, for a clock that takes over from this one
+  /// ([restore]).
+  Map<String, Object?> toJson() => {
+    "state": _state.name,
+    "elapsed": elapsed.inMicroseconds,
+    "slide": _slideStart.inMicroseconds,
+    "step": _stepStart.inMicroseconds,
+    "from": ?_startedAt?.toString(),
+  };
+
+  /// Goes on from the times another clock of the same talk gave with
+  /// [toJson], for the step shown now.
+  void restore(Map<String, Object?> json) {
+    _watch
+      ..stop()
+      ..reset();
+    _before = (json["elapsed"]! as int).microseconds;
+    _slideStart = (json["slide"]! as int).microseconds;
+    _stepStart = (json["step"]! as int).microseconds;
+    _startedAt = switch (json["from"]) {
+      final String place => PresentationPosition.tryParse(place),
+      _ => null,
+    };
+    _shown = presentor.position.value;
+    _state = TalkClockState.values.byName(json["state"]! as String);
+    if (_state == TalkClockState.running) _watch.start();
     notifyListeners();
   }
 

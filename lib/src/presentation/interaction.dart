@@ -1,20 +1,24 @@
 import "dart:async";
 
 import "package:flutter/foundation.dart";
+import "package:flutter/gestures.dart" show PointerDeviceKind;
 import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/platform/browser.dart";
+import "package:presentor/src/presentation/linked_states.dart";
 import "package:presentor/src/presentation/presentation_history.dart";
 import "package:presentor/src/presentation/recording_pill.dart";
 import "package:presentor/src/presentation/take_recorder.dart";
 import "package:presentor/src/presentation/take_signals.dart";
+import "package:presentor/src/presentation/use_tab_link.dart";
 
 part "presentation_bar.dart";
 part "presentation_commands.dart";
 part "swiper.dart";
 
-/// Handles the presenter's keyboard, clicker and swipe input.
+/// Handles the presenter's keyboard, clicker, swipe and tap input.
 ///
 /// | Key | Action |
 /// | --- | --- |
@@ -114,7 +118,14 @@ class Interaction extends HookWidget {
     final typed = useState("");
     final tool = useState<PresenterTool?>(null);
     final showHud = useState(false);
-    final showPresenter = useState(false);
+    final showPresenter = useState(browserTab?.isPresenter ?? false);
+    final isLinked = useState(false);
+    final isUnmoved = useState(browserTab != null);
+    useEffect(() {
+      void moved() => isUnmoved.value = false;
+      presentor.position.addListener(moved);
+      return () => presentor.position.removeListener(moved);
+    }, [presentor]);
     useListenable(fullscreen);
     useEffect(() {
       var previous = fullscreen.screenCount;
@@ -170,6 +181,53 @@ class Interaction extends HookWidget {
       );
       return null;
     }, [interface]);
+    final linkedActions = useMemoized(() => LinkedActions((_) {}));
+    final themeSetting = ThemeModeScope.maybeOf(context, listen: false);
+    useTabLink(
+      title: title ?? "",
+      keys: [presentor, sound, secretSwitch, themeSetting],
+      onPeer: (there) {
+        isLinked.value = there;
+        linkedActions.hasSlides = there && (browserTab?.isPresenter ?? false);
+        if (browserTab?.isPresenter ?? false) return;
+        showPresenter.value = there;
+      },
+      states: () => [
+        LinkedMoves(presentor),
+        LinkedClock(presentor.talkClock),
+        LinkedInk(ink, slides: presentor.slides.length),
+        LinkedSignals(presentor, TakeSignals.savedOf(context)),
+        linkedActions,
+        LinkedValue.toggle("presenter", showPresenter),
+        LinkedValue.toggle("timer", showTimer),
+        LinkedValue.toggle("overview", showOverview),
+        LinkedValue.option("tool", tool, PresenterTool.values),
+        LinkedValue(
+          "blank",
+          blank,
+          toJson: (color) => color?.toARGB32(),
+          fromJson: (json) => json == null ? null : Color(json as int),
+        ),
+        if (secretSwitch != null) LinkedValue.toggle("secrets", secretSwitch),
+        if (themeSetting != null)
+          LinkedValue(
+            "theme",
+            themeSetting,
+            toJson: (mode) => mode.name,
+            fromJson: (json) => ThemeMode.values.byName(json! as String),
+          ),
+        if (sound != null)
+          LinkedValue(
+            "sound",
+            sound.setting,
+            toJson: (choice) => "$choice",
+            fromJson: (json) =>
+                LiveSoundChoice.parse(json! as String) ??
+                const LiveSoundChoice(),
+          ),
+        for (final contribution in contributions) ...contribution.linked,
+      ],
+    );
     final reviewing = useValueListenable(presentor.parked) != null;
     final history = useMemoized(PresentationHistory.new);
     useEffect(() => history.dispose, [history]);
@@ -216,11 +274,20 @@ class Interaction extends HookWidget {
       pending.value = question;
     }
 
+    void doAction(String id) {
+      if (!context.mounted || linkedActions.ask(id)) return;
+      final action = PresenterInterface.of(context).actionOf(id);
+      if (action == null || !action.isAvailable(presentor)) return;
+      action.onInvoke(presentor);
+    }
+
+    linkedActions.invoke = doAction;
+
     void invokeAction(String id) {
       final action = interface.actionOf(id);
       if (action == null || !action.isAvailable(presentor)) return;
       final question = action.confirmation;
-      if (question == null) return action.onInvoke(presentor);
+      if (question == null) return doAction(id);
       confirm(
         PendingConfirmation(
           operation: "presenter_action:$id",
@@ -230,12 +297,7 @@ class Interaction extends HookWidget {
           again: "again to confirm",
           presentor: presentor,
           position: presentor.position.value,
-          onConfirmed: () {
-            if (!context.mounted) return;
-            final now = PresenterInterface.of(context).actionOf(id);
-            if (now == null || !now.isAvailable(presentor)) return;
-            now.onInvoke(presentor);
-          },
+          onConfirmed: () => doAction(id),
         ),
       );
     }
@@ -518,6 +580,7 @@ class Interaction extends HookWidget {
                   : "$title: presenter view",
               onCloseRequested: () => showPresenter.value = false,
               onWindowChanged: fullscreen.presenterChanged,
+              isOpenElsewhere: isLinked.value,
               // The window has a focus tree of its own, so it needs its own
               // shortcuts; their intents reach the actions above through the
               // widget tree.
@@ -552,7 +615,10 @@ class Interaction extends HookWidget {
                     fit: StackFit.expand,
                     children: [
                       PresenterDock(
-                        pinned: typed.value.isNotEmpty || publicAsking != null,
+                        pinned:
+                            typed.value.isNotEmpty ||
+                            publicAsking != null ||
+                            isUnmoved.value,
                         flash: dockFlash.value,
                         dock: ChromeSurface(
                           child: publicAsking != null

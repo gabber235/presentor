@@ -37,6 +37,7 @@ class _DockControls extends StatelessWidget {
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        _StepButton.back(presentor),
         Semantics(
           button: true,
           label: "Slide $slide of $count, show all slides",
@@ -61,6 +62,7 @@ class _DockControls extends StatelessWidget {
             ),
           ),
         ),
+        _StepButton.next(presentor),
         const DockSeparator(),
         if (presentor.parked.value != null)
           DockButton(
@@ -153,16 +155,44 @@ class _DockControls extends StatelessWidget {
             active: secrets.hidden,
             onPressed: () => invoke(const ToggleSecrets()),
           ),
-        DockButton(
-          icon: Icons.fullscreen_rounded,
-          label: "Fullscreen",
-          keyLabel: "F",
-          active: fullscreen,
-          onPressed: () => invoke(const ToggleFullscreen()),
-        ),
+        if (canFullscreen)
+          DockButton(
+            icon: Icons.fullscreen_rounded,
+            label: "Fullscreen",
+            keyLabel: "F",
+            active: fullscreen,
+            onPressed: () => invoke(const ToggleFullscreen()),
+          ),
       ],
     );
   }
+}
+
+/// Goes a stage back or on, for whoever has no keys at hand, such as on a
+/// phone, on a touch board or in a talk opened from a link.
+class _StepButton extends StatelessWidget {
+  const _StepButton.back(this.presentor) : isNext = false;
+
+  const _StepButton.next(this.presentor) : isNext = true;
+
+  final Presentor presentor;
+  final bool isNext;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: presentor.position,
+    builder: (context, position, _) => DockButton(
+      icon: isNext ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
+      label: isNext ? "Next" : "Back",
+      keyLabel: isNext ? "→" : "←",
+      onPressed: !isNext && position == PresentationPosition.start
+          ? null
+          : () => Actions.maybeInvoke(
+              context,
+              isNext ? const NextStage() : const PreviousStage(),
+            ),
+    ),
+  );
 }
 
 /// The slide number being typed, in place of the dock buttons.

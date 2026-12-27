@@ -43,13 +43,18 @@ class TakeSignals extends InheritedWidget {
 
   /// Sources contributed by this scope and the scopes above it.
   static List<TakeSource> sourcesOf(BuildContext context, Presentor show) {
+    final saved = savedOf(context);
+    return saved.isEmpty ? const [] : [TakeSignalSource(show.signals, saved)];
+  }
+
+  /// The state named by this scope and the scopes above it, outermost first.
+  static List<SavedSignal> savedOf(BuildContext context) {
     final scopes = <TakeSignals>[];
     context.visitAncestorElements((element) {
       if (element.widget case final TakeSignals scope) scopes.add(scope);
       return true;
     });
-    final saved = [for (final scope in scopes.reversed) ...scope.saved];
-    return saved.isEmpty ? const [] : [TakeSignalSource(show.signals, saved)];
+    return [for (final scope in scopes.reversed) ...scope.saved];
   }
 
   /// The recorded values to apply after reconstructing the slide.

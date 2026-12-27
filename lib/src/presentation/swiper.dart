@@ -40,16 +40,25 @@ class AlwaysFocused extends HookWidget {
 /// How fast a horizontal drag must end, in logical pixels per second, to count as a swipe.
 const double minimalSwipeVelocity = 200;
 
-/// Moves between stages when the presenter swipes left or right, as on a touch screen.
+/// The share of the slides at the left and the right where a tap moves.
+const double _edge = 0.25;
+
+/// Moves between stages when the presenter swipes left or right or taps the
+/// left or right quarter of the slides, as on a touch screen.
+///
+/// A mouse only moves the talk by a click in a browser, where whoever opens
+/// a link may know no keys; elsewhere a click may be meant for the window.
+/// What a slide does with a tap or a drag itself goes first, and a tap low
+/// down is for the [PresenterDock].
 class Swiper extends HookWidget {
   /// Creates a swiper around [child].
   const Swiper({required this.child, this.enabled = true, super.key});
 
-  /// Whether swipes move between stages. When `false`, [child] gets every
-  /// drag, for example to scroll or draw.
+  /// Whether swipes and taps move between stages. When `false`, [child] gets
+  /// every one, for example to scroll or draw.
   final bool enabled;
 
-  /// What the swipes are detected over.
+  /// What the swipes and taps are detected over.
   final Widget child;
 
   @override
@@ -58,9 +67,11 @@ class Swiper extends HookWidget {
       // A swipe moves on wherever it starts, also where nothing is drawn,
       // such as while a page is still turning in.
       behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
       onHorizontalDragEnd: enabled
           ? (details) => _swipe(context, details)
           : null,
+      onTapUp: enabled ? (details) => _tap(context, details) : null,
       child: child,
     );
   }
@@ -68,10 +79,21 @@ class Swiper extends HookWidget {
   void _swipe(BuildContext context, DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < minimalSwipeVelocity) return;
-    if (velocity > 0) {
-      Actions.invoke(context, const PreviousStage());
-    } else {
-      Actions.invoke(context, const NextStage());
-    }
+    _move(context, isNext: velocity < 0);
   }
+
+  void _tap(BuildContext context, TapUpDetails details) {
+    if (details.kind == PointerDeviceKind.mouse && browserTab == null) return;
+    final size = context.size;
+    if (size == null) return;
+    final Offset(:dx, :dy) = details.localPosition;
+    if (dy > size.height - PresenterDock.revealDistance) return;
+    if (dx < size.width * _edge) return _move(context, isNext: false);
+    if (dx > size.width * (1 - _edge)) return _move(context, isNext: true);
+  }
+
+  void _move(BuildContext context, {required bool isNext}) => Actions.invoke(
+    context,
+    isNext ? const NextStage() : const PreviousStage(),
+  );
 }

@@ -71,6 +71,7 @@ export "src/presentation/presenter_view.dart";
 export "src/presentation/presentor.dart";
 export "src/presentation/rehearsal.dart";
 export "src/presentation/slide_at_stage.dart";
+export "src/presentation/slide_links.dart";
 export "src/presentation/slide_surface.dart";
 export "src/presentation/sound_bed.dart";
 export "src/presentation/studio_timeline.dart";

@@ -28,6 +28,14 @@ class SlideInk extends ChangeNotifier {
   /// Where the laser points, or `null` while it points nowhere.
   Offset? get laserPoint => _laser.point;
 
+  /// Tells when the laser moves and while its trail fades.
+  Listenable get laser => _laser;
+
+  /// Has the laser point at [point], or nowhere, as when it is pointed in
+  /// another window of the talk.
+  void pointAt(Offset? point) =>
+      point == null ? _laser.lift() : _laser.moveTo(point);
+
   @override
   void dispose() {
     _laser.dispose();
@@ -93,15 +101,31 @@ class _InkLayerState extends State<InkLayer>
   _Laser get _laser => widget.ink._laser;
 
   @override
+  void initState() {
+    super.initState();
+    _laser.addListener(_fade);
+  }
+
+  @override
   void didUpdateWidget(InkLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.ink != widget.ink) {
+      oldWidget.ink._laser.removeListener(_fade);
+      _laser.addListener(_fade);
+    }
     if (widget.tool != PresenterTool.laser) _laser.clear();
   }
 
   @override
   void dispose() {
+    _laser.removeListener(_fade);
     _ticker.dispose();
     super.dispose();
+  }
+
+  /// Fades the trail of a laser pointed anywhere, also in another tab.
+  void _fade() {
+    if (_laser.isMoving && !_ticker.isActive) _ticker.start();
   }
 
   void _tick(Duration elapsed) {
@@ -109,10 +133,7 @@ class _InkLayerState extends State<InkLayer>
     if (!_laser.isMoving) _ticker.stop();
   }
 
-  void _point(PointerEvent event) {
-    if (!_ticker.isActive) _ticker.start();
-    _laser.moveTo(event.localPosition);
-  }
+  void _point(PointerEvent event) => _laser.moveTo(event.localPosition);
 
   /// A finger or a pen leaves no dot behind when lifted; a mouse keeps it
   /// until it leaves the slides.

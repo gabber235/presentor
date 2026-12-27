@@ -21,6 +21,8 @@ import "package:flutter/src/foundation/_features.dart" as features;
 import "package:flutter/src/widgets/_window.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/platform/browser.dart";
+import "package:presentor/src/presentation/browser_window.dart";
 import "package:presentor/src/presentation/presenting.dart"
     if (dart.library.ffi) "package:presentor/src/presentation/presenting_desktop.dart";
 
@@ -52,6 +54,7 @@ void runPresentor(
   Size size = const Size(1280, 720),
 }) {
   if (!_isDesktop || !runnerOpensWindows()) {
+    leaveAddressAlone();
     runApp(app);
     return;
   }
@@ -124,8 +127,14 @@ Future<void> closeOnceSaved(VoidCallback close) async {
 }
 
 /// Whether the app can open windows besides its own, which it can once
-/// [runPresentor] started it on a desktop runner that allows it.
-bool get canOpenWindows => _mainWindow != null;
+/// [runPresentor] started it on a desktop runner that allows it, and in the
+/// browser of a computer, where the window is another tab of the page.
+bool get canOpenWindows =>
+    _mainWindow != null || (browserTab?.canOpenPresenter ?? false);
+
+/// Whether the app can fill the screen. Only a phone's browser that keeps
+/// its bars cannot.
+bool get canFullscreen => browserTab?.canFullscreen ?? true;
 
 /// A window the app opened, such as the presenter view's.
 extension type AppWindow._(WindowController _controller) {}
@@ -133,8 +142,9 @@ extension type AppWindow._(WindowController _controller) {}
 /// Shows the window [runPresentor] opened fullscreen and, with a
 /// second screen, the presenter window fullscreen on a screen of its own.
 ///
-/// Does nothing when [runPresentor] did not open the window, such as on the
-/// web, on mobile platforms, on a plain macOS or Windows runner and in tests.
+/// In a browser the page fills the screen, where it can ([canFullscreen]).
+/// Does nothing when [runPresentor] did not open the window, such as on
+/// mobile platforms, on a plain macOS or Windows runner and in tests.
 class WindowFullscreenController implements FullscreenController {
   /// Creates the controller.
   const WindowFullscreenController();
@@ -142,9 +152,10 @@ class WindowFullscreenController implements FullscreenController {
   static Presenting? _presenting;
 
   /// The one [Presenting] of the main window, made once that window exists.
-  static Presenting? get _ofMainWindow => switch (_mainWindow) {
-    final window? => _presenting ??= presentingFor(window),
-    null => null,
+  static Presenting? get _ofMainWindow => switch ((_mainWindow, browserTab)) {
+    (final window?, _) => _presenting ??= presentingFor(window),
+    (_, final tab?) => BrowserPresenting.of(tab),
+    _ => null,
   };
 
   @override
@@ -189,7 +200,9 @@ class WindowFullscreenController implements FullscreenController {
 /// to `null` there to let it close. [onWindowChanged] hears of the window
 /// when it opens, and of `null` when it closes.
 ///
-/// Without [canOpenWindows] only [child] is shown.
+/// Without [canOpenWindows] only [child] is shown. In a browser the window is
+/// another tab that opens the same page and shows [window] there
+/// ([BrowserSideWindow]).
 class SideWindow extends StatefulWidget {
   /// Creates a side window that shows [window] next to [child].
   const SideWindow({
@@ -199,8 +212,13 @@ class SideWindow extends StatefulWidget {
     required this.onCloseRequested,
     this.onWindowChanged,
     this.size = const Size(1280, 800),
+    this.isOpenElsewhere = false,
     super.key,
   });
+
+  /// Whether the window is open already in a tab this page did not open
+  /// itself, such as after a reload. Only a browser has those.
+  final bool isOpenElsewhere;
 
   /// What shows in the main window.
   final Widget child;
@@ -221,7 +239,11 @@ class SideWindow extends StatefulWidget {
   final ValueChanged<AppWindow?>? onWindowChanged;
 
   @override
-  State<SideWindow> createState() => _SideWindowState();
+  // ignore: no_logic_in_create_state, a browser has its own kind of window.
+  State<SideWindow> createState() => switch (browserTab) {
+    final tab? => BrowserSideWindow(tab),
+    null => _SideWindowState(),
+  };
 }
 
 class _SideWindowState extends State<SideWindow> {

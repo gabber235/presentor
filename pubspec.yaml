@@ -41,6 +41,7 @@ dependencies:
   material_ui: ^1.11.0
   matrix4_transform: ^4.0.1
   presentor_timing: ^0.1.3 # x-release-please-version
+  web: ^1.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
