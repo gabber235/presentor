@@ -54,7 +54,7 @@ presentor deck film relay --take path/to/recording --take-revision 3 --reveal --
 
 The first recording creates `.presentor/performances_key` in the talks folder. Keep it in version control. It lets another clone or a moved folder find the performances **on the same computer**. It does not carry the recordings.
 
-The local data directory contains `takes/<folder key>/<talk>/<recording>`. It also stores matching files once for all performances of that talk. Back up the entire talk directory, including hidden files.
+The local data directory contains `takes/<folder key>/<talk>/<recording>`. The hidden `.files` folder beside the recordings stores matching files once for all performances of that talk. Back up the entire talk directory, including hidden files.
 
 * macOS uses `~/Library/Application Support/Presentor`.
 * Windows uses `%APPDATA%\Presentor`.

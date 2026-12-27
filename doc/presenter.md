@@ -27,11 +27,13 @@ The clock starts on your first move. Open it for pause, resume or restart. Choos
 
 ## One action for a key and a button
 
+For the button icon, run `flutter pub add material_ui` in the talk package.
+
 A live decision uses `scripts.play(act(...))` so review preserves it. A direct `signals.set` is enough for a display preference that scripts never change.
 
 ```dart
-import "package:flutter/material.dart";
 import "package:flutter/services.dart";
+import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 final spins = Signal.constant(0);

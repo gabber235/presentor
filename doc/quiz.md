@@ -39,7 +39,7 @@ presentor run quiz_night
 
 In PowerShell use `Copy-Item` in place of `cp` and replace `presentor-*` in both paths with the folder name printed by `unpack`. The original loop lasts four seconds. Keep the [licence](../LICENSE) with the example when sharing it.
 
-1. Press **P** for your panel and **A** for sound. Check that music is on with **U**.
+1. Press **P** for your panel. If sound is off, press **A**. If the music lane is muted, press **U**.
 2. Press **Shift + H** twice to unlock. Ask the question. Press Next to stop the music and reveal the answer. Once it lands, mark each team that got it right.
 3. Repeat for the next round. Check the totals on the last slide. Go back, correct one mark, then press **R**. The correction stays.
 

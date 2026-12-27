@@ -71,10 +71,10 @@ Raise `version` when the shape changes. `decode` gets the version that was saved
 
 ## When something is wrong
 
-`recovery.problem` can be listened to. When the file is damaged, newer than the talk or from another talk, none of it is restored and it is left as it was. The problem is then `isHolding`: **nothing is saved** until you call `startFresh()`, so show it to the presenter.
+Listen to `recovery.problem`. When the file is damaged, newer than the talk or from another talk, none of it is restored and it is left as it was. The problem is then `isHolding`: **nothing is saved** until you call `startFresh()`, so show it to the presenter. For the button below, run `flutter pub add material_ui` in the talk package.
 
 ```dart
-import "package:flutter/material.dart";
+import "package:material_ui/material_ui.dart";
 import "package:presentor/recovery.dart";
 
 Widget warning(ScriptRecovery recovery) => ValueListenableBuilder(
