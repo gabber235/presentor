@@ -1,3 +1,4 @@
+import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/answer.dart";
 import "package:moon_thief/case.dart";
@@ -22,6 +23,7 @@ final moonThiefDeck = Deck(
   darkTheme: _night,
   credit: false,
   plannedDuration: 3.minutes,
+  extensions: const [_LiveDecision()],
   slides: const [
     HouseSlide(),
     FlashSlide(),
@@ -39,3 +41,25 @@ final moonThiefDeck = Deck(
 final _night = buildTheme(
   Brightness.dark,
 ).copyWith(scaffoldBackgroundColor: Tint.ink);
+
+class _LiveDecision extends PresentationExtension {
+  const _LiveDecision();
+
+  @override
+  Widget build(
+    BuildContext context, {
+    required Presentor presentor,
+    required String? title,
+    required Widget child,
+  }) => PresentationContributions(
+    onKey: (event) =>
+        presentor.currentSlide is AccusationSlide &&
+        presentor.position.value.stage > 0 &&
+        const [
+          LogicalKeyboardKey.pageDown,
+          LogicalKeyboardKey.arrowRight,
+          LogicalKeyboardKey.space,
+        ].contains(event.logicalKey),
+    child: child,
+  );
+}

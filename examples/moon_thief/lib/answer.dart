@@ -1,6 +1,5 @@
 import "dart:math" as math;
 
-import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
 import "package:moon_thief/case.dart";
@@ -248,7 +247,7 @@ class _AccusationPageState extends State<_AccusationPage> {
       final picked = ref.watch(_picked);
       final over = ref.watch(_turnedOver);
       final confirming = picked != null && !over;
-      final nudged = ref.watch(_nudge) >= 1;
+      final nudged = ref.watch(_nudge) > 0;
       final show = context.show;
       if (nudged && !_requested) {
         _requested = true;
@@ -261,20 +260,14 @@ class _AccusationPageState extends State<_AccusationPage> {
           : over
           ? "\u201C${Statement.of(picked).answer}\u201D"
           : "Accuse ${picked.title}?";
-      return Focus(
-        canRequestFocus: false,
-        onKeyEvent: (_, event) {
-          if (event is KeyUpEvent ||
-              !const [
-                LogicalKeyboardKey.pageDown,
-                LogicalKeyboardKey.arrowRight,
-                LogicalKeyboardKey.arrowDown,
-                LogicalKeyboardKey.space,
-              ].contains(event.logicalKey)) {
-            return KeyEventResult.ignored;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragEnd: (event) {
+          if (event.primaryVelocity != null && event.primaryVelocity! > 0) {
+            show?.previousStage();
+            return;
           }
           _first.requestFocus();
-          return KeyEventResult.handled;
         },
         child: Stack(
           fit: StackFit.expand,
@@ -300,22 +293,24 @@ class _AccusationPageState extends State<_AccusationPage> {
               ),
               if (size.upright || !confirming)
                 Positioned.fromRect(
-                  rect: places.name(index),
-                  child: Words(
-                    sitter.guest.title,
-                    style: Serif.bold(83 * unit, color: Tint.brass),
-                    shown: picked == null || picked == sitter.guest ? 1 : 0.35,
+                  rect: places.name(index).reachable,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: show == null
+                        ? null
+                        : () => show.scripts.play(_pick(sitter.guest)),
+                    child: Words(
+                      sitter.guest.title,
+                      style: Serif.bold(83 * unit, color: Tint.brass),
+                      shown: picked == null || picked == sitter.guest
+                          ? 1
+                          : 0.35,
+                    ),
                   ),
                 ),
               Positioned.fromRect(
-                rect: places
-                    .frame(index)
-                    .expandToInclude(
-                      confirming && !size.upright
-                          ? places.frame(index)
-                          : places.name(index),
-                    )
-                    .reachable,
+                rect: places.frame(index).reachable,
                 child: Touch(
                   label: picked != sitter.guest
                       ? "${sitter.guest.title}. Turn the portrait over"
@@ -885,8 +880,8 @@ class _TidePage extends StatelessWidget {
                 ),
               ),
             Positioned(
-              left: size.width * 0.14,
-              right: size.width * 0.14,
+              left: size.width * (upright ? 0.10 : 0.14),
+              right: size.width * (upright ? 0.24 : 0.14),
               top: size.height * (upright ? 0.24 : 0.2),
               height: 150 * unit,
               child: Words(

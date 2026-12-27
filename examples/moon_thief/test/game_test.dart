@@ -1,5 +1,6 @@
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:moon_thief/moon_thief.dart";
 import "package:moon_thief/stage.dart";
 import "package:presentor/presentor.dart";
@@ -196,6 +197,34 @@ void main() {
       await tester.choose("Step back");
       expect(show.signals.read(closeUp), 0, reason: "The whole print returns");
     }
+  });
+
+  testWidgets("A collection of slides can play through without a player", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Presentation(slides: moonThiefDeck.slides, initialSlide: 7),
+      ),
+    );
+    await tester.play(2.seconds);
+    final show = tester
+        .widget<PresentationData>(find.byType(PresentationData))
+        .presentor;
+    for (var i = 0; i < 3 && show.currentSlideIndex == 7; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.play(1.seconds);
+    }
+    expect(
+      show.currentSlideIndex,
+      8,
+      reason: "A linear playback must reach the proof",
+    );
+    expect(
+      show.signals.read(guess),
+      isNull,
+      reason: "Linear playback cannot invent a guess",
+    );
   });
 
   testWidgets("Advance at the lineup keeps asking until a visitor agrees", (
