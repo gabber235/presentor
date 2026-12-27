@@ -36,12 +36,7 @@ void main() {
     group("Basic Animation Execution", () {
       test("should execute an empty script and finish", () {
         final animator = Animator((ref) sync* {});
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         final result = animator.tick(ref, 16.ms);
 
@@ -57,12 +52,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield frameOf(signal, 42);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
 
@@ -94,12 +84,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield ref.stage("one", (ref) sync* {});
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         final result = animator.tick(ref, 16.ms);
 
@@ -117,12 +102,7 @@ void main() {
           yield frameOf(signal1, 10);
           yield frameOf(signal2, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
         expect(
@@ -172,12 +152,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield [frameOf(signal1, 10), frameOf(signal2, 20)].all();
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
 
@@ -221,12 +196,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
         expect(
@@ -264,12 +234,7 @@ void main() {
             yield wait(2.seconds);
           });
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
         animator
           ..tick(ref, Duration.zero)
           ..tick(ref, 100.ms)
@@ -289,12 +254,7 @@ void main() {
           yield ref.stage("one", (ref) sync* {});
           yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
         expect(
@@ -318,12 +278,7 @@ void main() {
 
       test("should not advance stage when animation is finished", () {
         final animator = Animator((ref) sync* {});
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
 
@@ -344,12 +299,7 @@ void main() {
           });
           yield frameOf(signal, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -387,12 +337,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield ref.stage("one", (ref) sync* {});
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         final changed = animator.previousStage(ref);
         expect(
@@ -420,12 +365,7 @@ void main() {
           });
           yield frameOf(signal, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -457,12 +397,7 @@ void main() {
           });
           yield frameOf(signal, 30);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -499,12 +434,7 @@ void main() {
           yield frameOf(signal, 20);
           yield frameOf(signal, 30);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.finishStage(ref);
         final result = animator.tick(ref, Duration.zero);
@@ -529,12 +459,7 @@ void main() {
           });
           yield frameOf(signal, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.finishStage(ref);
         final result = animator.tick(ref, Duration.zero);
@@ -553,12 +478,7 @@ void main() {
 
       test("should handle empty animation in fast forward", () {
         final animator = Animator((ref) sync* {});
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.finishStage(ref);
         final result = animator.tick(ref, Duration.zero);
@@ -586,12 +506,7 @@ void main() {
           });
           final local = Signals();
           return animator.finishStage(
-            AnimationRef(
-              scope: "",
-              signals: local,
-              presentor: MockPresentor(local),
-              animator: animator,
-            ),
+            animator.refIn(MockPresentor(local)),
             frame: frame,
           );
         }
@@ -619,12 +534,7 @@ void main() {
             );
           });
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         for (var frame = 1; frame <= 5; frame++) {
           animator.tick(ref, 16.ms);
@@ -639,12 +549,7 @@ void main() {
             yield fork([frameOf(signal, 10), frameOf(signal, 20)].sequence());
           });
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
         expect(
@@ -689,12 +594,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield fork(script);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -719,12 +619,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield fork(frameOf(signal, 10));
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -746,12 +641,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield [frameOf(signal1, 5), fork(frameOf(signal2, 10))].all();
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
         expect(
@@ -775,12 +665,7 @@ void main() {
           yield fork(frameOf(signal1, 10));
           yield fork(frameOf(signal2, 20));
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
         expect(
@@ -811,12 +696,7 @@ void main() {
         final animator = Animator((ref) sync* {
           throw Exception("Test exception");
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         expect(
           () => animator.tick(ref, 16.ms),
@@ -831,12 +711,7 @@ void main() {
             (_) => throw Exception("Test exception from a script"),
           );
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         expect(
           () => animator.tick(ref, 16.ms),
@@ -851,12 +726,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield const <Script>[].all();
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         expect(
           animator.tick(ref, 16.ms),
@@ -869,12 +739,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, Duration.zero);
         expect(
@@ -894,12 +759,7 @@ void main() {
         final animator = Animator((ref) sync* {
           yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 1.days);
         expect(
@@ -928,12 +788,7 @@ void main() {
       final animator = Animator((ref) sync* {
         yield wait(10.seconds);
       });
-      final ref = AnimationRef(
-        scope: "",
-        signals: signals,
-        presentor: MockPresentor(signals),
-        animator: animator,
-      );
+      final ref = animator.refIn(MockPresentor(signals));
       animator.seek(ref, stage: 0, time: 5.seconds);
       expect(
         animator.elapsed,

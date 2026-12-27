@@ -4,6 +4,7 @@ import "package:clock/clock.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/animation/playthrough.dart";
 import "package:presentor/src/presentation/animator_host.dart";
 import "package:presentor/src/presentation/visit.dart";
 import "package:presentor/src/script/script_player.dart" show ScriptPeers;
@@ -475,7 +476,7 @@ class Presentor with ChangeNotifier {
     _unplayedStage = null;
     final animator = _animators[index] ?? _begin(index);
     _random = Playthrough.randomFor(index);
-    _keepingAccepted(() => animator.restart(_refFor(animator)));
+    _keepingAccepted(() => animator.restart(animator.refIn(this)));
     return animator;
   }
 
@@ -503,7 +504,7 @@ class Presentor with ChangeNotifier {
       _unplayedStage = null;
       _quietly(() {
         final animator = _rewind(_currentSlideIndex);
-        _seeded(() => animator.skipTo(_refFor(animator), stage));
+        _seeded(() => animator.skipTo(animator.refIn(this), stage));
       });
     }
     return _animators[_currentSlideIndex];
@@ -517,14 +518,7 @@ class Presentor with ChangeNotifier {
   }
 
   /// What the active animation reads and writes through.
-  AnimationRef get animationRef => _refFor(_activeAnimator!);
-
-  AnimationRef _refFor(Animator animator) => AnimationRef(
-    signals: signals,
-    presentor: this,
-    animator: animator,
-    scope: "",
-  );
+  AnimationRef get animationRef => _activeAnimator!.refIn(this);
 
   /// Advances the active slide's animation to [elapsed], and updates
   /// [awake].
@@ -619,7 +613,7 @@ class Presentor with ChangeNotifier {
     if (animator == null) return;
 
     final result = _seeded(
-      () => animator.tickFrames(_refFor(animator), frames),
+      () => animator.tickFrames(animator.refIn(this), frames),
     );
     if (result is! Finished || animator.stage == 0) return;
     _nextSlide();
@@ -782,8 +776,8 @@ class Presentor with ChangeNotifier {
     if (stage == 0) {
       _forward(() => _play(0));
     } else {
-      _seeded(() => animator.skipTo(_refFor(animator), stage - 1));
-      _forward(() => _seeded(() => animator.nextStage(_refFor(animator))));
+      _seeded(() => animator.skipTo(animator.refIn(this), stage - 1));
+      _forward(() => _seeded(() => animator.nextStage(animator.refIn(this))));
     }
     _updatePosition();
     wake();
@@ -807,7 +801,7 @@ class Presentor with ChangeNotifier {
       final animator = _activeAnimator!;
       frames = animator
           .playingOnTo(
-            _refFor(animator),
+            animator.refIn(this),
             stage: stage,
             time: time,
             lengths: [
@@ -820,7 +814,7 @@ class Presentor with ChangeNotifier {
       _dropAnimators(where: (index) => index != slide);
       final animator = _rewind(slide);
       frames = animator
-          .seeking(_refFor(animator), stage: stage, time: time)
+          .seeking(animator.refIn(this), stage: stage, time: time)
           .iterator;
     }
     _soughtTime = null;
@@ -909,7 +903,7 @@ class Presentor with ChangeNotifier {
   void _showLastStage(int index) {
     _soughtTime = null;
     final animator = _rewind(index);
-    _seeded(() => animator.skipToLastStage(_refFor(animator)));
+    _seeded(() => animator.skipToLastStage(animator.refIn(this)));
   }
 
   /// Moves to the next stage, or to the next slide after the last stage. In
@@ -929,7 +923,7 @@ class Presentor with ChangeNotifier {
     final bool goesOn;
     try {
       goesOn = _forward(
-        () => _seeded(() => animator.nextStage(_refFor(animator))),
+        () => _seeded(() => animator.nextStage(animator.refIn(this))),
       );
     } finally {
       _hurrying = false;
@@ -953,7 +947,7 @@ class Presentor with ChangeNotifier {
     _soughtTime = null;
     _random = Playthrough.randomFor(_currentSlideIndex);
     final animator = _activeAnimator!;
-    _seeded(() => animator.previousStage(_refFor(animator)));
+    _seeded(() => animator.previousStage(animator.refIn(this)));
     _updatePosition();
     wake();
   }

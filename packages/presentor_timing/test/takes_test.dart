@@ -160,6 +160,32 @@ Iterable<String> _ids(Iterable<ResolvedOutcome> outcomes) =>
     outcomes.map((outcome) => outcome.id);
 
 void main() {
+  test("a moment of a stage is found on the clock of the performance", () {
+    final script = _Script()
+      ..visit("a", "Quiz/ask", 1000, within: 200)
+      ..local("a", 1500, 700, running: false)
+      ..local("a", 3000, 2000, running: true)
+      ..visit("b", "Quiz/tell", 4000);
+    final take = PerformanceTake(_manifest(), [
+      ...script.records,
+      TakeEnd(order: script.order, at: 5.seconds),
+    ]);
+    final visit = take.visits.first;
+    expect(
+      [
+        for (final within in [0, 200, 500, 700, 2000, 2500, 3000])
+          take.momentOf(visit, within.ms)?.inMilliseconds,
+      ],
+      [800, 1000, 1300, 1500, 3000, 3500, 4000],
+      reason: "a moment before the visit lies before it began",
+    );
+    expect(
+      [take.momentOf(visit, 1.seconds), take.momentOf(visit, 3100.ms)],
+      [null, null],
+      reason: "a moment it skipped or never got to has no time",
+    );
+  });
+
   group("a take's file", () {
     test("reads back what was written", () {
       final script = _Script()

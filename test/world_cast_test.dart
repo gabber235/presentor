@@ -77,7 +77,7 @@ void main() {
             for (final MapEntry(key: name, value: parent) in places.entries) {
               final actor = actors[name]!;
               yield actor.fadeIn(duration: Duration.zero);
-              ref.set(actor.place, Place.fill.inside(actors[parent]!));
+              ref.set(actor.place, Place.fill.inside(actors[parent]));
             }
             yield ref.stage("one", (ref) => const []);
           }, id: "First"),

@@ -7,4 +7,11 @@ library;
 import "package:presentor/presentor.dart";
 
 export "src/animation/animator.dart"
-    show Animator, AnimatorResult, Finished, Running, Waiting;
+    show
+        AnimationRefEngine,
+        Animator,
+        AnimatorResult,
+        Finished,
+        Running,
+        Waiting;
+export "src/animation/playthrough.dart" show PlaythroughEngine;

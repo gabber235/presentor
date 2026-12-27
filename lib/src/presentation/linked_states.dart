@@ -5,6 +5,7 @@ import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/recovery.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/presentation/presentor.dart" show SignalWriter;
 import "package:presentor/src/presentation/tab_link.dart";
 

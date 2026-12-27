@@ -25,7 +25,7 @@ export "src/animation/frame_grid.dart";
 export "src/animation/hermite.dart";
 export "src/animation/overrides.dart";
 export "src/animation/pacing.dart";
-export "src/animation/playthrough.dart";
+export "src/animation/playthrough.dart" hide PlaythroughEngine;
 export "src/animation/slide_script.dart";
 export "src/animation/spring.dart";
 export "src/animation/stage.dart";

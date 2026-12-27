@@ -1,4 +1,5 @@
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/script/script.dart" show ScopedScript;
 
 /// A presenter stop and scoped repetitions within a slide.

@@ -116,21 +116,16 @@ void main() {
   });
 
   test("resetting a knob brings back the value it was set to", () {
-    final harness = AnimationHarness((ref) sync* {});
-    final signals = Signals(
+    final harness = AnimationHarness(
+      (ref) sync* {},
       overrides: Overrides({StudioSetting.knob.on("turn"): 0.9}),
     );
-    AnimationRef(
-        scope: "",
-        presentor: harness.ref.presentor,
-        signals: signals,
-        animator: harness.animator,
-      )
+    harness.ref
       ..set(_turn, 0.1)
       ..reset([_turn]);
 
     expect(
-      signals.read(_turn),
+      harness.read(_turn),
       0.9,
       reason: "Resetting a knob brings back the value it was set to",
     );

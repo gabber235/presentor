@@ -201,19 +201,6 @@ class Playthrough {
       _pagesOf ??
       [for (final (index, slide) in slides.indexed) SlidePage(slide, index)];
 
-  /// The animation of chapter [chapter]: its slide's script, which turns
-  /// its page in first, on the frames of the talk from [startFrameOf].
-  Animator animatorFor(
-    int chapter, {
-    Map<Signal, SignalData> Function()? start,
-  }) => Animator(
-    pages[chapter].script,
-    page: pages[chapter],
-    start: start,
-    pacing: pacing,
-    origin: () => startFrameOf(chapter),
-  );
-
   /// The frame of the talk chapter [chapter] starts on: where next was
   /// pressed on the last stage of the chapter before it
   /// ([ScriptStep.endFrame]), counted in whole frames.
@@ -415,12 +402,7 @@ class Playthrough {
     final rests = <Map<Signal, SignalData>>[];
     _laneRecorder.begin(_worlds[index], () => animator.talkTime);
     final frames = animator.playingThrough(
-      AnimationRef(
-        signals: _signals,
-        presentor: _presentor,
-        animator: animator,
-        scope: "",
-      ),
+      animator.refIn(_presentor),
       onRest: () => rests.add(_signals.still()),
       onEnd: (steps) {
         _steps.add(steps);
@@ -431,4 +413,20 @@ class Playthrough {
     );
     return (frames: frames.iterator, random: randomFor(index));
   }
+}
+
+/// The engine behind a play, for tools and tests that play a chapter by hand.
+extension PlaythroughEngine on Playthrough {
+  /// The animation of chapter [chapter]: its slide's script, which turns
+  /// its page in first, on the frames of the talk from [startFrameOf].
+  Animator animatorFor(
+    int chapter, {
+    Map<Signal, SignalData> Function()? start,
+  }) => Animator(
+    pages[chapter].script,
+    page: pages[chapter],
+    start: start,
+    pacing: pacing,
+    origin: () => startFrameOf(chapter),
+  );
 }

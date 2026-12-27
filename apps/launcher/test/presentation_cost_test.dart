@@ -7,6 +7,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:launcher/talks.g.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 /// Every lesson back to back, as one long deck of real slides.
@@ -56,12 +57,7 @@ extension on Playthrough {
     final signals = Signals()..patchAll(worldAt(index));
     final presentor = Presentor(signals: signals, slides: [slides[index]]);
     final animator = animatorFor(index);
-    final ref = AnimationRef(
-      scope: "",
-      signals: signals,
-      presentor: presentor,
-      animator: animator,
-    );
+    final ref = animator.refIn(presentor);
     final lengths = <Duration>[];
     for (var stage = 0; stage < maxStages; stage++) {
       lengths.add(

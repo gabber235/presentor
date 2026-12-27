@@ -44,6 +44,7 @@ dependencies:
   presentor_timing: ^0.1.3 # x-release-please-version
   web: ^1.1.0
 dev_dependencies:
+  analyzer: ^14.7.0
   flutter_test:
     sdk: flutter
   presentor_test: ^0.1.3 # x-release-please-version
