@@ -64,36 +64,29 @@ class MilestonesSlide extends Slide {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.biggest;
-          final across =
-              count <= _mostAcross && room.width / count >= _narrowest;
           final base = DefaultTextStyle.of(context).style;
           final dot = spacing.xl;
           final gap = spacing.md;
-          final step = across
-              ? Size(room.width / count, room.height)
-              : Size(room.width, room.height / count);
-          final moments = across
-              ? Size(step.width - gap, room.height * 0.4 - dot / 2 - gap)
-              : Size(room.width * 0.26, step.height - gap);
-          final words = across
-              ? Size(step.width - gap, room.height * 0.6 - dot / 2 - gap)
-              : Size(
-                  room.width - moments.width - dot - gap * 2,
-                  moments.height,
-                );
+          final wide = _Track.across(room, count, dot: dot, gap: gap);
+          final fits = count <= _mostAcross && room.width / count >= _narrowest;
+          final track = fits && _readsAcross(wide, base.merge(tokens.body))
+              ? wide
+              : _Track.down(room, count, dot: dot, gap: gap);
+          final across = track.across;
+          final moments = track.moments;
           final when = base
               .merge(tokens.heading)
               .fitting(
                 [for (final (moment, _) in milestones) moment],
                 moments,
-                largest: 2.4,
+                largest: 3.4,
               );
           final what = base
               .merge(tokens.body)
               .fitting(
                 [for (final (_, text) in milestones) text],
-                words,
-                largest: 1.5,
+                track.words,
+                largest: 2,
               );
           return Flex(
             direction: across ? Axis.horizontal : Axis.vertical,
@@ -126,6 +119,25 @@ class MilestonesSlide extends Slide {
     );
   }
 
+  /// Whether the words read well side by side on [track]: at the size
+  /// they get there, none takes more than two lines.
+  bool _readsAcross(_Track track, TextStyle style) {
+    final fitted = style.fitting(
+      [for (final (_, text) in milestones) text],
+      track.words,
+      largest: 2,
+    );
+    return milestones.every((milestone) {
+      final painter = TextPainter(
+        text: TextSpan(text: milestone.$2, style: fitted),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: track.words.width);
+      final lines = painter.computeLineMetrics().length;
+      painter.dispose();
+      return lines <= 2;
+    });
+  }
+
   @override
   Turn turn(AnimationRef ref) => const Turn.slide();
 
@@ -138,6 +150,39 @@ class MilestonesSlide extends Slide {
     milestones.length,
     label: "$id milestone",
   );
+}
+
+/// The room of the moments and the words of a [MilestonesSlide] whose
+/// line runs across or down.
+class _Track {
+  /// The line runs across [room], with the moments above it.
+  _Track.across(
+    Size room,
+    int count, {
+    required double dot,
+    required double gap,
+  }) : across = true,
+       moments = Size(
+         room.width / count - gap,
+         room.height * 0.45 - dot / 2 - gap,
+       ),
+       words = Size(
+         room.width / count - gap,
+         room.height * 0.55 - dot / 2 - gap,
+       );
+
+  /// The line runs down [room], with the moments before it.
+  _Track.down(Size room, int count, {required double dot, required double gap})
+    : across = false,
+      moments = Size(room.width * 0.26, room.height / count - gap),
+      words = Size(
+        room.width * 0.74 - dot - gap * 2,
+        room.height / count - gap,
+      );
+
+  final bool across;
+  final Size moments;
+  final Size words;
 }
 
 /// One stop of a [MilestonesSlide]: its stretch of the line, which grows
@@ -177,11 +222,11 @@ class _Milestone extends StatelessWidget {
     final line = ConsumerBuilder(
       builder: (context, ref) {
         final grown = ref.watch(properties.opacity).clamp(0.0, 1.0);
-        return Align(
+        return FractionallySizedBox(
           alignment: across ? Alignment.centerLeft : Alignment.topCenter,
           widthFactor: across ? grown : null,
           heightFactor: across ? null : grown,
-          child: Container(
+          child: DecoratedBox(
             decoration: BoxDecoration(
               color: tokens.ink.withValues(alpha: 0.14),
               borderRadius: BorderRadius.horizontal(

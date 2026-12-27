@@ -2,12 +2,12 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 /// A slide template that sets what was against what it became: a card for
-/// [before] and, after a click, a card for [after] that wipes open beside
-/// it, in the deck's first colour.
+/// [before] and, after a click, a card for [after], in the deck's first colour, that wipes
+/// open beside it.
 ///
 /// Each card says what it is ([beforeLabel] and [afterLabel]) and shows
 /// its text as large as fits. With [beforeImage] and [afterImage] each
-/// card is its picture, with the text below it. On an upright page the
+/// card has its picture on top, with the text below it. On an upright page the
 /// cards stand under each other.
 ///
 /// ```dart
@@ -80,18 +80,24 @@ class BeforeAfterSlide extends Slide {
               : Size((room.width - gap) / 2, room.height);
           final pad = spacing.lg;
           final base = DefaultTextStyle.of(context).style;
-          final name = base.merge(tokens.heading);
-          final band = name.fontSize! * 1.3 + pad;
           final pictured = beforeImage != null || afterImage != null;
+          final heading = base.merge(tokens.heading);
+          final name = heading.copyWith(
+            height: 1.2,
+            fontSize: heading.fontSize! * (pictured ? 1 : 1.5),
+          );
+          final named = name.fontSize! * 1.2 + pad;
           final text = base
               .merge(tokens.body)
               .fitting(
                 [before, after],
                 Size(
                   card.width - pad * 2,
-                  (card.height - band) * (pictured ? 0.3 : 1) - pad * 2,
+                  card.height * (pictured ? 1 - _Side.pictureShare : 1) -
+                      named -
+                      pad * 2,
                 ),
-                largest: pictured ? 1.2 : 2.4,
+                largest: pictured ? 1.4 : 2.6,
               );
           return Flex(
             direction: upright ? Axis.vertical : Axis.horizontal,
@@ -103,7 +109,6 @@ class BeforeAfterSlide extends Slide {
                   size: card,
                   name: beforeLabel,
                   nameStyle: name.copyWith(color: tokens.muted),
-                  band: tokens.tintOf(tokens.ink),
                   text: before,
                   textStyle: text,
                   image: beforeImage,
@@ -113,32 +118,31 @@ class BeforeAfterSlide extends Slide {
               ConsumerBuilder(
                 builder: (context, ref) {
                   final open = ref.watch(_open);
+                  final start = upright
+                      ? Alignment.topCenter
+                      : Alignment.centerLeft;
                   return SizedBox.fromSize(
                     size: card,
-                    child: ClipRect(
-                      child: Align(
-                        alignment: upright
-                            ? Alignment.topCenter
-                            : Alignment.centerLeft,
-                        widthFactor: upright ? null : open,
-                        heightFactor: upright ? open : null,
-                        child: OverflowBox(
-                          alignment: upright
-                              ? Alignment.topCenter
-                              : Alignment.centerLeft,
-                          minWidth: card.width,
-                          maxWidth: card.width,
-                          minHeight: card.height,
-                          maxHeight: card.height,
+                    child: Align(
+                      alignment: start,
+                      child: ClipRect(
+                        child: Align(
+                          alignment: start,
+                          widthFactor: upright ? null : open,
+                          heightFactor: upright ? open : null,
                           child: _Side(
                             size: card,
                             name: afterLabel,
                             nameStyle: name.copyWith(
+                              color: tokens
+                                  .textOn(color)
+                                  .withValues(alpha: 0.8),
+                            ),
+                            fill: color,
+                            text: after,
+                            textStyle: text.copyWith(
                               color: tokens.textOn(color),
                             ),
-                            band: color,
-                            text: after,
-                            textStyle: text,
                             image: afterImage,
                             padding: pad,
                           ),
@@ -177,62 +181,62 @@ class BeforeAfterSlide extends Slide {
   late final _open = Signal.constant(0.0, debugLabel: "$id after");
 }
 
-/// One card of a [BeforeAfterSlide]: a band with its name, then its
-/// picture, if any, and its text.
+/// One card of a [BeforeAfterSlide]: its picture, if any, then its name
+/// and its text, on [fill] or on the colour of a card.
 class _Side extends StatelessWidget {
   const _Side({
     required this.size,
     required this.name,
     required this.nameStyle,
-    required this.band,
     required this.text,
     required this.textStyle,
     required this.image,
     required this.padding,
+    this.fill,
   });
+
+  /// The share of the card a picture takes.
+  static const pictureShare = 0.56;
 
   final Size size;
   final String name;
   final TextStyle nameStyle;
-  final Color band;
   final String text;
   final TextStyle textStyle;
   final ImageProvider? image;
   final double padding;
+  final Color? fill;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
     final image = this.image;
-    final words = Padding(
-      padding: EdgeInsets.all(padding),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(text, style: textStyle),
-      ),
-    );
     return Container(
       width: size.width,
       height: size.height,
-      decoration: tokens.card,
+      decoration: tokens.card.copyWith(color: fill),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            color: band,
-            padding: EdgeInsets.symmetric(
-              horizontal: padding,
-              vertical: padding / 2,
-            ),
-            child: Text(name, style: nameStyle, maxLines: 1),
-          ),
           if (image != null)
-            Expanded(
-              flex: 7,
+            SizedBox(
+              height: size.height * pictureShare,
               child: Image(image: image, fit: BoxFit.cover),
             ),
-          Expanded(flex: 3, child: words),
+          Padding(
+            padding: EdgeInsets.fromLTRB(padding, padding, padding, 0),
+            child: Text(name, style: nameStyle, maxLines: 1),
+          ),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.all(padding),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(text, style: textStyle),
+              ),
+            ),
+          ),
         ],
       ),
     );

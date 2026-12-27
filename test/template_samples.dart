@@ -1,5 +1,4 @@
-import "dart:typed_data";
-import "dart:ui" as ui;
+import "dart:io";
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -30,88 +29,14 @@ class TemplateSample {
   final Slide Function(Amount amount)? withPicture;
 }
 
-/// A drawn landscape by day, standing in for a photo.
-late final ImageProvider sampleDay;
+/// The picture of the samples that take one. Set it to try the templates
+/// with another picture.
+ImageProvider sampleDay = MemoryImage(
+  File("assets/brand/icon-1024.png").readAsBytesSync(),
+);
 
-/// The same landscape by night.
-late final ImageProvider sampleNight;
-
-/// Draws [sampleDay] and [sampleNight]. Call it once in `setUpAll`.
-Future<void> loadSamplePictures() async {
-  sampleDay = MemoryImage(await _landscape(night: false));
-  sampleNight = MemoryImage(await _landscape(night: true));
-}
-
-Future<Uint8List> _landscape({required bool night}) async {
-  const size = Size(1600, 1000);
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  final sky = night
-      ? const [Color(0xFF0B1030), Color(0xFF3B2A6B)]
-      : const [Color(0xFF7EC8F2), Color(0xFFFDE9B8)];
-  canvas
-    ..drawRect(
-      Offset.zero & size,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          Offset.zero,
-          Offset(0, size.height * 0.7),
-          sky,
-        ),
-    )
-    ..drawCircle(
-      Offset(size.width * 0.72, size.height * 0.3),
-      90,
-      Paint()
-        ..color = night ? const Color(0xFFF4F1DE) : const Color(0xFFFFC233),
-    );
-  final hills = night
-      ? const [Color(0xFF27306B), Color(0xFF1B2250), Color(0xFF10163A)]
-      : const [Color(0xFF7BC47F), Color(0xFF4CA35A), Color(0xFF2E7D4F)];
-  for (final (index, color) in hills.indexed) {
-    final base = size.height * (0.55 + index * 0.13);
-    final path = Path()..moveTo(0, base);
-    for (var x = 0.0; x <= size.width; x += 200) {
-      final lift = (x / 200 + index).toInt().isEven ? -70.0 : 40.0;
-      path.quadraticBezierTo(x + 100, base + lift, x + 200, base);
-    }
-    path
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-  for (var house = 0; house < 4; house++) {
-    final left = 180.0 + house * 330;
-    final top = size.height * 0.74 - (house.isEven ? 30 : 0);
-    canvas
-      ..drawRect(
-        Rect.fromLTWH(left, top, 120, 100),
-        Paint()
-          ..color = night ? const Color(0xFF2B2F55) : const Color(0xFFFFF4E0),
-      )
-      ..drawPath(
-        Path()
-          ..moveTo(left - 16, top)
-          ..lineTo(left + 60, top - 70)
-          ..lineTo(left + 136, top)
-          ..close(),
-        Paint()..color = const Color(0xFFE4572E),
-      )
-      ..drawRect(
-        Rect.fromLTWH(left + 40, top + 34, 40, 40),
-        Paint()
-          ..color = night ? const Color(0xFFFFD166) : const Color(0xFF6FA8DC),
-      );
-  }
-  final image = await recorder.endRecording().toImage(
-    size.width.toInt(),
-    size.height.toInt(),
-  );
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
-  return Uint8List.sublistView(data!);
-}
+/// The second picture of the samples that take two.
+ImageProvider sampleNight = sampleDay;
 
 /// Every template, by a short name, with its sample content.
 final templateSamples = <String, TemplateSample>{

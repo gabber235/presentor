@@ -13,8 +13,9 @@ const _line = Entrance(duration: Entrance.fade);
 /// The code is drawn as large as fits the page, so a few lines read from
 /// the back row and a long listing still shows whole. No line wraps.
 ///
-/// The code is split into lines that enter following [reveal]: all at once
-/// by default, or line by line with [Reveal.staggered] or [Reveal.perClick].
+/// The card comes in with the first line, and the lines after it follow
+/// [reveal]: all at once by default, or line by line with
+/// [Reveal.staggered] or [Reveal.perClick].
 /// It is colored as [language], and not at all by default. For code that
 /// changes or highlights lines while it is shown, use a [SignaledCode].
 ///
@@ -88,9 +89,9 @@ class CodeSlide extends Slide {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final (index, line) in _lines.indexed)
-                    Transition(
-                      properties: _lineTransitions[index],
-                      child: Text.rich(
+                    _entering(
+                      index,
+                      Text.rich(
                         TextSpan(
                           children: [
                             TextSpan(
@@ -134,9 +135,10 @@ class CodeSlide extends Slide {
     )..layout();
     final natural = painter.size;
     painter.dispose();
+    // Every line is laid out by itself and rounds its height up.
     final inside = Size(
       room.width - padding * 2 - 4,
-      room.height - padding * 2 - 4,
+      room.height - padding * 2 - 4 - _lines.length,
     );
     if (natural.isEmpty || inside.isEmpty || !inside.isFinite) return 1;
     return math.min(
@@ -148,16 +150,24 @@ class CodeSlide extends Slide {
   @override
   Turn turn(AnimationRef ref) => const Turn.slide();
 
+  /// Line [index] with its entrance: the first comes with the card, every
+  /// later one by itself.
+  Widget _entering(int index, Widget line) => index == 0
+      ? line
+      : Transition(properties: _later[index - 1], child: line);
+
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield* reveal.play(ref, [
       (Entrance.frame, [_card]),
-      for (final transition in _lineTransitions) (_line, [transition]),
+      for (final transition in _later) (_line, [transition]),
     ]);
   }
 
+  /// The card, which brings the first line with it.
   late final _card = TransitionProperties.hidden(debugLabel: "$id card");
 
-  late final List<TransitionProperties> _lineTransitions =
-      TransitionProperties.hiddenList(_lines.length, label: "$id line");
+  /// The lines after the first.
+  late final List<TransitionProperties> _later =
+      TransitionProperties.hiddenList(_lines.length - 1, label: "$id line");
 }
