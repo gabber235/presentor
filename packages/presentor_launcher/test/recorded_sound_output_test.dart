@@ -123,9 +123,7 @@ void main() {
         reason:
             "review should split the voice while retaining its source phase",
       );
-      final music = played
-          .where((mix) => mix.placed.clip.track == ClipTrack.music)
-          .single;
+      final music = resolved.recordedMix(parts: {"music"}).single;
       expect(
         music.startsAt,
         0,
