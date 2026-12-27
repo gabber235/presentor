@@ -160,6 +160,7 @@ class PresenterAction {
     this.isActive = _never,
     this.confirmation,
     this.publicConfirmation,
+    this.isLocal = false,
   });
 
   static bool _always(Presentor presentor) => true;
@@ -197,6 +198,14 @@ class PresenterAction {
 
   /// An audience safe question for a shared screen. Defaults to a generic prompt.
   final String? publicConfirmation;
+
+  /// Whether it only changes what the next key means, such as an action after
+  /// which digits type a slide number.
+  ///
+  /// In a browser the presenter view has a tab of its own and has the slides
+  /// do an action. A local one is done in the tab that is used, because that
+  /// is where the next key comes.
+  final bool isLocal;
 
   /// Does it, on the presentation as it runs now.
   final void Function(Presentor presentor) onInvoke;

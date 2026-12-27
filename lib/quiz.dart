@@ -7,7 +7,8 @@ export "src/quiz/celebration.dart";
 export "src/quiz/presenter_answers.dart";
 export "src/quiz/question.dart";
 export "src/quiz/quiz.dart";
-export "src/quiz/quiz_scripts.dart" hide celebrationAward, resumeScores;
+export "src/quiz/quiz_scripts.dart"
+    hide celebratedNow, celebrationAward, resumeScores, takeScores;
 export "src/quiz/score_memory.dart";
 export "src/quiz/scoreboard.dart";
 export "src/quiz/scores.dart";

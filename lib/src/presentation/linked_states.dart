@@ -192,6 +192,27 @@ class LinkedMoves extends LinkedState {
     }
   }
 
+  @override
+  void restore(Object? snapshot) {
+    apply(snapshot);
+    final told = snapshot! as Map<String, Object?>;
+    if (told["parked"] != null || told["at"] != "${presentor.position.value}") {
+      return;
+    }
+    final time = told["time"];
+    if (time == null && !_isMoving) return;
+    _applying = true;
+    try {
+      presentor.jumpTo(
+        presentor.position.value,
+        time: time == null ? null : (time as int).microseconds,
+      );
+    } finally {
+      _applying = false;
+      _known = _here;
+    }
+  }
+
   void _goTo(
     PresentationPosition at,
     PresentationPosition? live,

@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:math";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart" show PointerDeviceKind;
@@ -192,6 +193,10 @@ class Interaction extends HookWidget {
       return null;
     }, [interface]);
     final linkedActions = useMemoized(() => LinkedActions((_) {}));
+    final pending = useState<PendingConfirmation?>(null);
+    final questionOf = useRef<PendingConfirmation? Function(String)>(
+      (_) => null,
+    );
     final themeSetting = ThemeModeScope.maybeOf(context, listen: false);
     useTabLink(
       title: title ?? "",
@@ -216,6 +221,13 @@ class Interaction extends HookWidget {
         LinkedValue.toggle("timer", showTimer),
         LinkedValue.toggle("overview", showOverview),
         LinkedValue.option("tool", tool, PresenterTool.values),
+        LinkedValue(
+          "asking",
+          pending,
+          toJson: (asked) => asked?.operation,
+          fromJson: (json) =>
+              json == null ? null : questionOf.value(json as String),
+        ),
         LinkedValue(
           "blank",
           blank,
@@ -245,7 +257,6 @@ class Interaction extends HookWidget {
     final reviewing = useValueListenable(presentor.parked) != null;
     final history = useMemoized(PresentationHistory.new);
     useEffect(() => history.dispose, [history]);
-    final pending = useState<PendingConfirmation?>(null);
     useEffect(() {
       final asked = pending.value;
       if (asked == null) return null;
@@ -277,43 +288,69 @@ class Interaction extends HookWidget {
       answered.onConfirmed();
     }
 
-    /// Asks [question], or takes it as answered when it is asked already.
-    void confirm(PendingConfirmation question) {
-      final asked = pending.value;
-      if (asked != null &&
-          asked.operation == question.operation &&
-          identical(asked.presentor, presentor)) {
-        return accept(asked);
-      }
-      pending.value = question;
-    }
-
     void doAction(String id) {
-      if (!context.mounted || linkedActions.ask(id)) return;
+      if (!context.mounted) return;
       final action = PresenterInterface.of(context).actionOf(id);
-      if (action == null || !action.isAvailable(presentor)) return;
+      if (action == null || !action.isLocal && linkedActions.ask(id)) return;
+      if (!action.isAvailable(presentor)) return;
       action.onInvoke(presentor);
     }
 
     linkedActions.invoke = doAction;
 
+    /// What to ask before doing [operation], the same in both tabs of a
+    /// talk, or null when it asks nothing.
+    questionOf.value = (operation) {
+      if (operation == _revealSecrets) {
+        if (secrets == null) return null;
+        return PendingConfirmation(
+          operation: operation,
+          question: "Reveal every secret?",
+          publicQuestion: "Reveal every secret?",
+          keys: const ["Shift", "H"],
+          again: "again to reveal",
+          presentor: presentor,
+          onConfirmed: () {
+            secrets.reveal();
+            dockFlash.value++;
+          },
+        );
+      }
+      final interface = PresenterInterface.of(context);
+      final action = interface.actions
+          .where((action) => _operationOf(action.id) == operation)
+          .firstOrNull;
+      final question = action?.confirmation;
+      if (action == null || question == null) return null;
+      return PendingConfirmation(
+        operation: operation,
+        question: question,
+        publicQuestion: action.publicConfirmation ?? "Are you sure?",
+        keys: interface.shortcutsOf(action).firstOrNull?.keyLabels ?? [],
+        again: "again to confirm",
+        presentor: presentor,
+        position: presentor.position.value,
+        onConfirmed: () => doAction(action.id),
+      );
+    };
+
+    /// Asks before doing [operation], or takes it as answered when it is
+    /// asked already.
+    void confirm(String operation) {
+      final asked = pending.value;
+      if (asked != null &&
+          asked.operation == operation &&
+          identical(asked.presentor, presentor)) {
+        return accept(asked);
+      }
+      pending.value = questionOf.value(operation);
+    }
+
     void invokeAction(String id) {
       final action = interface.actionOf(id);
       if (action == null || !action.isAvailable(presentor)) return;
-      final question = action.confirmation;
-      if (question == null) return doAction(id);
-      confirm(
-        PendingConfirmation(
-          operation: "presenter_action:$id",
-          question: question,
-          publicQuestion: action.publicConfirmation ?? "Are you sure?",
-          keys: interface.shortcutsOf(action).firstOrNull?.keyLabels ?? [],
-          again: "again to confirm",
-          presentor: presentor,
-          position: presentor.position.value,
-          onConfirmed: () => doAction(id),
-        ),
-      );
+      if (action.confirmation == null) return doAction(id);
+      confirm(_operationOf(id));
     }
 
     /// Does the presenter action [event] is a shortcut of. Returns whether
@@ -364,7 +401,7 @@ class Interaction extends HookWidget {
           typed.value = number.substring(0, number.length - 1);
           return true;
         case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
-          jumpTo(int.parse(number) - 1);
+          jumpTo(max(1, int.parse(number)) - 1);
           return true;
         case LogicalKeyboardKey.escape:
           return true;
@@ -436,20 +473,7 @@ class Interaction extends HookWidget {
                   dockFlash.value++;
                   return null;
                 }
-                confirm(
-                  PendingConfirmation(
-                    operation: "reveal_secrets",
-                    question: "Reveal every secret?",
-                    publicQuestion: "Reveal every secret?",
-                    keys: const ["Shift", "H"],
-                    again: "again to reveal",
-                    presentor: presentor,
-                    onConfirmed: () {
-                      secrets.reveal();
-                      dockFlash.value++;
-                    },
-                  ),
-                );
+                confirm(_revealSecrets);
                 return null;
               },
             ),
@@ -730,3 +754,9 @@ const _maxDigits = 4;
 
 /// How long the answer to a question may take.
 final _confirmTime = 3.seconds;
+
+const _revealSecrets = "reveal_secrets";
+
+/// What asking before the presenter action [id] is called
+/// ([PendingConfirmation.operation]).
+String _operationOf(String id) => "presenter_action:$id";

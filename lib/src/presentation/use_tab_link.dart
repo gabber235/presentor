@@ -6,9 +6,11 @@ import "package:presentor/presentor.dart";
 import "package:presentor/src/platform/browser.dart";
 import "package:presentor/src/presentation/tab_link.dart";
 
-/// How long the presenter view waits for the slides to come back, such as
-/// after a reload, before its tab closes as they did.
-final _patience = 3.seconds;
+/// How long the presenter view waits for the slides to come back before its
+/// tab closes as they did. A page that reloads looks the same as one that is
+/// closed, and opens slowly on a busy machine, while the presenter view holds
+/// everything the slides go on with.
+final _patience = 60.seconds;
 
 /// Keeps what [states] gives the same in the tab of the slides and the tab
 /// of the presenter view of the talk called [title], for as long as the

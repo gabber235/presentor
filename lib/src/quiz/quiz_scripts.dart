@@ -85,31 +85,79 @@ Script resumeScores(Scores last) => act((tx) {
   return nothing;
 });
 
+/// A script that takes over the scores [taken] makes of these, which another
+/// view of this show accepted, and celebrates the new awards of
+/// [celebrated].
+///
+/// What was accepted holds, so no question is asked whether it still takes
+/// answers.
+@internal
+Script takeScores(
+  Scores Function(Scores now) taken, {
+  Set<Answer> celebrated = const {},
+}) => act((tx) {
+  final before = _scoresIn(tx);
+  final after = taken(before);
+  final fresh = [
+    for (final award in after.awards)
+      if (celebrated.contains(award.answer) &&
+          before.awardFor(award.answer) == null)
+        CelebrationRun._(_celebrationOf(award, after)),
+  ];
+  tx
+    ..set(quizScores, after)
+    ..set(quizCelebrations, [
+      for (final run in _playing(tx.read))
+        if (after.holds(run.celebration.award!)) run,
+      ...fresh,
+    ]);
+  return [
+    for (final award in before.awards)
+      if (!after.holds(award.id)) nothing.keyed(_CelebrationKey(award.id)),
+    for (final run in fresh) run._script(_landingOf(run, after)),
+  ].all();
+});
+
+/// The awards whose celebration plays.
+@internal
+Set<AwardId> celebratedNow(SignalReader read) => {
+  for (final run in _playing(read)) run.celebration.award!,
+};
+
+Iterable<CelebrationRun> _playing(SignalReader read) => read(
+  quizCelebrations,
+).where((run) => read(run.isShown) || read(run.progress) == 0);
+
+Celebration _celebrationOf(Award award, Scores scores) {
+  final player = scores.playerOf(award.answer.player)!;
+  final faces = player.faces;
+  final earlier = scores.awards
+      .takeWhile((other) => other.id != award.id)
+      .where((other) => other.answer.player == player.id)
+      .length;
+  return Celebration(
+    award: award.id,
+    player: player,
+    points: award.points,
+    face: faces.isEmpty ? null : faces[earlier % faces.length],
+  );
+}
+
+Script _landingOf(CelebrationRun run, Scores scores) {
+  final answer = scores.awards
+      .firstWhere((award) => award.id == run.celebration.award)
+      .answer;
+  return scores.questionFor(answer)?.landing ?? nothing;
+}
+
 Script _award(ScriptTransaction tx, Answer answer, Script landing) {
   final before = _scoresIn(tx);
   if (before.awardFor(answer) != null) return nothing;
   final after = before.award(answer);
-  final award = after.awardFor(answer)!;
-  final player = after.playerOf(answer.player)!;
-  final faces = player.faces;
-  final earlier = before.awards
-      .where((award) => award.answer.player == player.id)
-      .length;
-  final run = CelebrationRun._(
-    Celebration(
-      award: award.id,
-      player: player,
-      points: award.points,
-      face: faces.isEmpty ? null : faces[earlier % faces.length],
-    ),
-  );
+  final run = CelebrationRun._(_celebrationOf(after.awardFor(answer)!, after));
   tx
     ..set(quizScores, after)
-    ..set(quizCelebrations, [
-      for (final other in tx.read(quizCelebrations))
-        if (tx.read(other.isShown) || tx.read(other.progress) == 0) other,
-      run,
-    ]);
+    ..set(quizCelebrations, [..._playing(tx.read), run]);
   return run._script(landing);
 }
 

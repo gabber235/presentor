@@ -271,6 +271,7 @@ class _QuizSessionState extends State<_QuizSession> {
                   ),
                 ],
                 isActive: numbers,
+                isLocal: true,
                 onInvoke: toggleNumbering,
               ),
               if (keeper.last case final last?)

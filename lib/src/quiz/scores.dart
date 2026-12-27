@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:collection/collection.dart";
 import "package:flutter/foundation.dart" hide mergeSort;
 import "package:flutter/widgets.dart";
@@ -180,6 +182,11 @@ class Scores {
     return Answer(question: _idOf(slideId, question), player: player.id);
   }
 
+  /// The question [answer] is for, or `null` when the deck has none.
+  Question? questionFor(Answer answer) => questions.entries
+      .firstWhereOrNull((e) => _idOf(e.key, e.value) == answer.question)
+      ?.value;
+
   /// The award that holds for [answer], or `null` when there is none.
   Award? awardFor(Answer answer) =>
       awards.firstWhereOrNull((award) => award.answer == answer);
@@ -231,9 +238,7 @@ class Scores {
     if (playerOf(answer.player) == null) {
       throw ArgumentError.value(answer, "answer", "Not a player of the deck");
     }
-    final question = questions.entries
-        .firstWhereOrNull((e) => _idOf(e.key, e.value) == answer.question)
-        ?.value;
+    final question = questionFor(answer);
     if (question == null) {
       throw ArgumentError.value(answer, "answer", "Not a question of the deck");
     }
@@ -295,7 +300,37 @@ class Scores {
 
   /// These scores with the awards of [last], an earlier show of the same
   /// deck.
-  Scores resumed(Scores last) => _with(last.record);
+  Scores resumed(Scores last) => holding(last.record);
+
+  /// These scores with the awards of [record], which the same deck gave.
+  @internal
+  Scores holding(ScoreRecord record) => _with(record);
+
+  /// These scores with the awards another view of the show gave and took back
+  /// since both agreed. An answer has one award, and one that comes in under
+  /// an id that is in use gets the next.
+  @internal
+  Scores merged({required List<Award> given, required Set<Answer> takenBack}) {
+    final merged = [
+      for (final award in awards)
+        if (!takenBack.contains(award.answer)) award,
+    ];
+    var next = record.nextAward;
+    for (final award in given) {
+      if (merged.any((other) => other.answer == award.answer)) continue;
+      final isTaken = merged.any((other) => other.id == award.id);
+      final id = isTaken ? AwardId(next) : award.id;
+      next = max(next, id.serial + 1);
+      merged.add(Award(id: id, answer: award.answer, points: award.points));
+    }
+    return _with(
+      ScoreRecord(
+        awards: merged,
+        nextAward: next,
+        unresolved: record.unresolved,
+      ),
+    );
+  }
 
   Scores _with(ScoreRecord record) => Scores._(
     players: players,

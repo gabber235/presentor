@@ -41,10 +41,11 @@ abstract class LinkedState {
 /// Keeps [states] the same in two browser tabs that present one talk: the
 /// slides, and the presenter view the tab of the slides opened.
 ///
-/// A tab that starts says hello and takes over what the other tab holds. What
-/// the other told before it answered is in the answer, so that is dropped. A
-/// tab says goodbye when its page goes away. When both tabs change the same
-/// thing at the same moment, both end up with the same one of the two.
+/// A tab that starts says hello and takes over what the other tab holds.
+/// Until then it has nothing to tell, and what it hears is in the answer. When
+/// both tabs start, the slides are right. A tab says goodbye when its page
+/// goes away. When both tabs change the same thing at the same moment, both
+/// end up with the same one of the two.
 class TabLink {
   /// Links [states] over [channel] and says hello. Calls [onPeer] when the
   /// other tab is there and when it leaves.
@@ -96,8 +97,7 @@ class TabLink {
       );
 
   void _tell(String name, Object? change) {
-    if (_applying) return;
-    _joined = true;
+    if (_applying || !_joined) return;
     _count++;
     _latest[name] = (_count, _id);
     _send("change", {name: change});
@@ -112,17 +112,20 @@ class TabLink {
     if (presenter == isPresenter) return;
     _count = max(_count, count);
     switch (told["kind"]) {
+      case "hello" when isPresenter && !_joined:
+        _send("hello");
       case "hello":
-        _meet(true);
         _joined = true;
         _send("here", {
           for (final state in _states.values) state.name: state.snapshot,
         });
-      case "here":
         _meet(true);
-        if (_joined) return;
-        _joined = true;
-        _applyAll(state, (linked, value) => linked.restore(value));
+      case "here":
+        if (!_joined) {
+          _applyAll(state, (linked, value) => linked.restore(value));
+          _joined = true;
+        }
+        _meet(true);
       case "change":
         if (!_joined) return;
         _applyAll({

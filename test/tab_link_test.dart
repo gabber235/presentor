@@ -47,14 +47,16 @@ class _Channel implements TabChannel {
 
 final _moved = Signal.constant(0.0);
 
+final _open = Signal.constant(true);
+
 class _Asked extends Slide with QuestionSlide {
-  const _Asked(this.id);
+  const _Asked(this.id, {this.question = const Question()});
 
   @override
   final String id;
 
   @override
-  Question? get question => const Question();
+  final Question question;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
@@ -110,11 +112,15 @@ class _Tab {
     link = TabLink(
       line.end,
       isPresenter: isPresenter,
-      onPeer: peers.add,
+      onPeer: (there) {
+        peers.add(there);
+        if (!isPresenter) presenterView.value = there;
+      },
       states: [
         LinkedMoves(presentor),
         LinkedClock(presentor.talkClock),
         LinkedInk(ink, slides: slides.length),
+        LinkedValue.toggle("presenter", presenterView),
         LinkedValue.toggle("timer", timer),
         LinkedScores(keeper, presentor),
         LinkedSignals(presentor, [
@@ -131,6 +137,10 @@ class _Tab {
   late final presentor = Presentor(signals: Signals(), slides: slides);
   final ink = SlideInk();
   final timer = ValueNotifier(false);
+
+  /// Whether the slides know of the presenter view, which they show in the
+  /// real app as soon as it is there.
+  final presenterView = ValueNotifier(false);
   final peers = <bool>[];
   final actions = LinkedActions((_) {});
   late final ScoreKeeper keeper;
@@ -280,6 +290,180 @@ void main() {
     presenter.link.dispose();
     await line.deliver();
     expect(slides.peers, [true, false], reason: "And that it closed");
+  });
+
+  test("a tab that joins while a stage moves is as far as the other", () async {
+    line = _Line();
+    slides = _Tab(line, isPresenter: false)..play(1.seconds);
+    expect(
+      slides.presentor.stageTime,
+      1.seconds,
+      reason: "The slides are halfway a motion of two seconds",
+    );
+    await line.deliver();
+    presenter = _Tab(line, isPresenter: true);
+    await line.deliver();
+    expectSame("the first stage");
+    expect(
+      presenter.presentor.stageTime,
+      slides.presentor.stageTime,
+      reason: "The presenter view starts at the same moment of the stage",
+    );
+    expect(
+      presenter.presentor.signals.read(_moved),
+      closeTo(slides.presentor.signals.read(_moved), 0.03),
+      reason: "The picture is as far too, to a frame",
+    );
+  });
+
+  test("a tab that joins after a stage moved is past the motion", () async {
+    line = _Line();
+    slides = _Tab(line, isPresenter: false)..play(3.seconds);
+    await line.deliver();
+    presenter = _Tab(line, isPresenter: true)..presentor.tick(Duration.zero);
+    await line.deliver();
+    expect(
+      presenter.presentor.signals.read(_moved),
+      1,
+      reason: "The motion the slides finished does not start here",
+    );
+  });
+
+  test("slides that reload take everything over from the presenter", () async {
+    await open();
+    slides.presentor.jumpTo(const PresentationPosition(1, 1));
+    slides.timer.value = true;
+    slides.keeper.toggle("one", _players.first);
+    slides.ink
+      ..startStroke(0, const Offset(1, 2))
+      ..extendStroke(0, const Offset(3, 4));
+    await line.deliver();
+    slides.link.dispose();
+    await line.deliver();
+    slides = _Tab(line, isPresenter: false)..presentor.nextStage();
+    await line.deliver();
+    expect(slides.presenterView.value, isTrue, reason: "The view is there");
+    for (final tab in [slides, presenter]) {
+      final where = tab.isPresenter ? "in the view" : "on the slides";
+      expect(tab.at, const PresentationPosition(1, 1), reason: "Place $where");
+      expect(tab.timer.value, isTrue, reason: "The timer is up $where");
+      expect(
+        tab.keeper.value.isMarked("one", _players.first),
+        isTrue,
+        reason: "The point counts $where",
+      );
+      expect(tab.ink.strokesOf(0), hasLength(1), reason: "The line $where");
+    }
+  });
+
+  test("two tabs that start together agree on the slides", () async {
+    line = _Line();
+    presenter = _Tab(line, isPresenter: true);
+    slides = _Tab(line, isPresenter: false)
+      ..presentor.jumpTo(const PresentationPosition(2));
+    await line.deliver();
+    expect(slides.at, const PresentationPosition(2), reason: "They stay");
+    expectSame("after both said hello");
+    presenter.timer.value = true;
+    await line.deliver();
+    expect(slides.timer.value, isTrue, reason: "The view reaches the slides");
+  });
+
+  test("scores go along as they are, whatever a question accepts", () async {
+    line = _Line();
+    final talk = [
+      _Asked(
+        "one",
+        question: Question(points: 2, accepting: (read) => read(_open)),
+      ),
+      const _Asked("two"),
+    ];
+    slides = _Tab(line, isPresenter: false, slides: talk);
+    await line.deliver();
+    presenter = _Tab(line, isPresenter: true, slides: talk);
+    await line.deliver();
+    for (final player in _players) {
+      slides.presentor.scripts.play(toggleAnswer("one", player));
+    }
+    await line.deliver();
+    expect(
+      presenter.keeper.value.awards,
+      hasLength(2),
+      reason: "The view has both points",
+    );
+    for (final tab in [slides, presenter]) {
+      tab.presentor.signals.set(_open, false);
+    }
+    slides.presentor.scripts.play(clearScores());
+    await line.deliver();
+    expect(slides.keeper.value.awards, isEmpty, reason: "All are cleared");
+    expect(
+      presenter.keeper.value.awards,
+      isEmpty,
+      reason: "A closed question keeps no point in the view",
+    );
+    expect(
+      presenter.presentor.signals.read(quizCelebrations),
+      isEmpty,
+      reason: "Nobody is celebrated for a point that is gone",
+    );
+  });
+
+  test("points given in both tabs at the same moment all count", () async {
+    await open();
+    slides.presentor.scripts.play(toggleAnswer("one", _players.first));
+    presenter.presentor.scripts.play(toggleAnswer("one", _players.last));
+    await line.deliver();
+    for (final tab in [slides, presenter]) {
+      expect(
+        tab.keeper.value.markedOn("one"),
+        _players,
+        reason: "Neither point is lost",
+      );
+      expect(
+        tab.keeper.value.awards.map((award) => award.id).toSet(),
+        hasLength(2),
+        reason: "Every point has an id of its own",
+      );
+    }
+    slides.presentor.scripts.play(clearScores());
+    presenter.presentor.scripts.play(toggleAnswer("two", _players.last));
+    await line.deliver();
+    for (final tab in [slides, presenter]) {
+      expect(tab.keeper.value.awards.map((award) => award.answer.question), [
+        "two",
+      ], reason: "What was cleared is gone and the new point stays");
+    }
+  });
+
+  test("a new point is celebrated in both tabs, an old one in none", () async {
+    await open();
+    slides.keeper.award(slides.keeper.value.answerOn("one", _players.first));
+    await line.deliver();
+    expect(
+      presenter.keeper.value.isMarked("one", _players.first),
+      isTrue,
+      reason: "A point given without a celebration counts",
+    );
+    expect(
+      presenter.presentor.signals.read(quizCelebrations),
+      isEmpty,
+      reason: "The slides celebrate nobody, so the view does not either",
+    );
+    slides.presentor.scripts.play(toggleAnswer("one", _players.last));
+    await line.deliver();
+    expect(
+      presenter.presentor.signals
+          .read(quizCelebrations)
+          .map((run) => run.celebration.player),
+      [_players.last],
+      reason: "The view celebrates who the slides celebrate",
+    );
+    expect(
+      presenter.keeper.value.awards.map((award) => award.id),
+      slides.keeper.value.awards.map((award) => award.id),
+      reason: "Both know the points by the same ids",
+    );
   });
 
   test("a tab that joins follows only what comes after the answer", () async {
