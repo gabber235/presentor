@@ -21,10 +21,14 @@ class DeckFailure extends CommandException {
 
   /// Finds why a run failed: what one of its workers [reported], or else the
   /// first error in [log], what `flutter test` printed, which has the
-  /// warnings of a build around it.
+  /// warnings of a build around it. A worker that only knows how many
+  /// errors there were is passed over for the first of them in the log.
   static String reasonIn(String log, {String? reported}) {
-    if (reported != null) return reported.replaceFirst(_prefix, "").trim();
     final lines = log.trimRight().split("\n");
+    if (reported != null) {
+      final counted = reported.contains(_several) ? _exception(lines) : null;
+      return counted ?? reported.replaceFirst(_prefix, "").trim();
+    }
     return _compileError(lines) ??
         _exception(lines) ??
         _said(lines) ??
@@ -34,6 +38,8 @@ class DeckFailure extends CommandException {
   static final _prefix = RegExp(
     r"^Worker \d+ failed: ((Invalid argument\(s\)|Bad state): )?",
   );
+
+  static final _several = RegExp(r"Multiple exceptions \(\d+\) were detected");
 
   static final _error = RegExp(r"\.dart:\d+:\d+: Error: ");
 

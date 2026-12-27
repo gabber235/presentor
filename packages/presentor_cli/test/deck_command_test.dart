@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_cli/src/deck/deck_failure.dart";
 import "package:presentor_cli/src/deck/deck_run.dart";
 import "package:presentor_cli/src/deck_command.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -593,6 +594,39 @@ void main() {
       () => DeckRequest.parse(["film", "intro", "--jobs", "0"]),
       throwsFormatException,
       reason: "a run without a process does nothing",
+    );
+  });
+
+  test("a failure that only counts its errors names the first of them", () {
+    const log = """
+00:03 +0: deck
+══╡ EXCEPTION CAUGHT BY IMAGE RESOURCE SERVICE ╞═══════════════════
+The following assertion was thrown resolving an image codec:
+Unable to load asset: "assets/lumi.png".
+The asset does not exist or has empty data.
+
+When the exception was thrown, this was the stack:
+#0      PlatformAssetBundle.load
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═══════════════════
+The following message was thrown:
+Multiple exceptions (2) were detected during the running of the current test, and at least one was
+unexpected.
+""";
+    final reason = DeckFailure.reasonIn(
+      log,
+      reported:
+          "Worker 0 failed: Multiple exceptions (2) were detected during the "
+          "running of the current test, and at least one was unexpected.",
+    );
+    expect(
+      reason,
+      allOf(
+        contains('Unable to load asset: "assets/lumi.png"'),
+        isNot(contains("Multiple exceptions")),
+      ),
+      reason:
+          "A count of errors tells nothing, so the reason should be the "
+          "first error the log holds",
     );
   });
 }
