@@ -7,6 +7,8 @@ void main() {
   final root = p.normalize(p.absolute("../.."));
   final pages = [
     File(p.join(root, "README.md")),
+    File(p.join(root, "CONTRIBUTING.md")),
+    File(p.join(root, "CODE_OF_CONDUCT.md")),
     File(p.join(root, "SETUP.md")),
     File(p.join(root, "SECURITY.md")),
     for (final folder in [
@@ -64,11 +66,13 @@ void main() {
 
   test("relative links lead to files shipped with the guide", () {
     final link = RegExp(r"\]\(([^)#\s]+)");
-    for (final page in pages.where(
-      (page) =>
-          p.isWithin(p.join(root, "doc"), page.path) ||
-          p.dirname(page.path) == root,
-    )) {
+    final omitted = File(p.join(root, ".pubignore"))
+        .readAsLinesSync()
+        .where((line) => line.startsWith("/"))
+        .map((line) => line.substring(1))
+        .toList();
+    for (final page in pages) {
+      if (p.isWithin(p.join(root, ".claude"), page.path)) continue;
       for (final match in link.allMatches(page.readAsStringSync())) {
         final target = Uri.parse(match[1]!);
         if (target.hasScheme) continue;
@@ -78,12 +82,16 @@ void main() {
           isTrue,
           reason: "${page.path} links to $target",
         );
-        expect(
-          p.split(p.relative(file.path, from: root)).first,
-          isNot(isIn(["examples", "apps", "tool", ".github", ".claude"])),
-          reason:
-              "The published package omits examples. Link to the release tag.",
+        final path = p.posix.joinAll(
+          p.split(p.relative(file.path, from: root)),
         );
+        for (final entry in omitted) {
+          expect(
+            entry.endsWith("/") ? path.startsWith(entry) : path == entry,
+            isFalse,
+            reason: "${page.path} links to $path, omitted by /$entry",
+          );
+        }
       }
     }
   });

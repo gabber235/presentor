@@ -107,7 +107,7 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org): `fea
 
 ### Style
 
-The [agent guide](AGENTS.md) lists the code and writing rules; they hold for people too. In short: no comments that narrate code, guard clauses, double quotes, durations like `500.ms`, and no dashes as punctuation in prose.
+The [agent guide](https://github.com/gabber235/presentor/blob/main/AGENTS.md) has the full rules. Use guard clauses, double quotes and durations like `500.ms`. Skip comments that narrate code. Avoid dashes as punctuation in prose.
 
 ## Releases
 
