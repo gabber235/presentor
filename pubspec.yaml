@@ -22,6 +22,7 @@ workspace:
   - examples/presentor_tour
   - examples/simple_presentation
   - examples/starlink
+  - examples/traffic_jam
   - packages/presentor_cli
   - packages/presentor_launcher
   - packages/presentor_studio
