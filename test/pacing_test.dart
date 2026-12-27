@@ -3,39 +3,39 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.id, this.script);
+  const _Chapter(this.id, this.generator);
 
   @override
   final String id;
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _moved = Signal.constant(0.0, debugLabel: "moved");
 
 /// A stage that moves for a second, one planned for 2 seconds that moves
 /// for half a second, and one that moves for 2 seconds without a plan.
-Iterable<Performer> _stages(AnimationRef ref) sync* {
-  yield* ref.stage("quick", (ref) sync* {
-    yield* ref(_moved(1, 1.seconds));
+Iterable<Script> _stages(AnimationRef ref) sync* {
+  yield ref.stage("quick", (ref) sync* {
+    yield _moved(1, 1.seconds);
   });
-  yield* ref.stage("planned", (ref) sync* {
+  yield ref.stage("planned", (ref) sync* {
     ref.plan(2.seconds);
-    yield* ref(_moved(2, 500.ms));
+    yield _moved(2, 500.ms);
   });
-  yield* ref.stage("long", (ref) sync* {
-    yield* ref(_moved(3, 2.seconds));
+  yield ref.stage("long", (ref) sync* {
+    yield _moved(3, 2.seconds);
   });
 }
 
-Iterable<Performer> _closing(AnimationRef ref) sync* {
-  yield* ref.stage("end", (ref) sync* {});
+Iterable<Script> _closing(AnimationRef ref) sync* {
+  yield ref.stage("end", (ref) sync* {});
 }
 
 final _slides = [

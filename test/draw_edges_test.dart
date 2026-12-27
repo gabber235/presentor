@@ -7,7 +7,7 @@ void main() {
   test("draws edges one after another, each from tail to head", () {
     final edges = EdgeProperties.list(3, label: "edge");
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(edges.draw(each: 300.ms, apart: 100.ms));
+      yield edges.draw(each: 300.ms, apart: 100.ms);
     })..run(150.ms);
 
     expect(

@@ -29,30 +29,30 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 /// Brings the queue on stage and waits; a test names its traffic.
-Iterable<Performer> _enters(AnimationRef ref) sync* {
-  yield* ref.stage("enter", (ref) sync* {
-    yield* ref(_queue.fadeIn(duration: Duration.zero));
+Iterable<Script> _enters(AnimationRef ref) sync* {
+  yield ref.stage("enter", (ref) sync* {
+    yield _queue.fadeIn(duration: Duration.zero);
   });
 }
 
 /// Brings the queue on stage under a sender that floods it.
-Iterable<Performer> _floods(AnimationRef ref) sync* {
-  yield* ref.stage("flood", (ref) sync* {
-    yield* ref(_queue.fadeIn(duration: Duration.zero));
+Iterable<Script> _floods(AnimationRef ref) sync* {
+  yield ref.stage("flood", (ref) sync* {
+    yield _queue.fadeIn(duration: Duration.zero);
     ref.set(_queue.traffic, const Flooding());
-    yield* ref.waitFor(2.seconds);
+    yield wait(2.seconds);
   });
 }
 
-Iterable<Performer> _waits(AnimationRef ref) sync* {
-  yield* ref.stage("wait", (ref) sync* {});
+Iterable<Script> _waits(AnimationRef ref) sync* {
+  yield ref.stage("wait", (ref) sync* {});
 }
 
 extension on Presentor {
@@ -197,10 +197,10 @@ void main() {
       "and sends again once it is back", () {
     final presentor = present([
       _Chapter((ref) sync* {
-        yield* ref.stage("full_tap", (ref) sync* {
-          yield* ref(_tapped.fadeIn(duration: Duration.zero));
+        yield ref.stage("full_tap", (ref) sync* {
+          yield _tapped.fadeIn(duration: Duration.zero);
           ref.set(_tapped.traffic, const Flooding());
-          yield* ref.waitUntil(() => _tapped.isFull(ref));
+          yield waitUntil((_) => _tapped.isFull(ref));
           ref.set(_tap.down, 1.0);
         });
       }),

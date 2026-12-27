@@ -25,8 +25,9 @@ const _presentorPrefix = "packages/presentor/";
 /// tests, where its fonts are listed without the `packages/presentor/`
 /// prefix the theme asks for.
 ///
-/// Call it once from `flutter_test_config.dart`, before the tests run.
-Future<void> loadAppFonts() async {
+/// In a talk's own tests, give its [package] name so its local fonts also
+/// resolve under the names Flutter gives them in the launcher.
+Future<void> loadAppFonts({String? package}) async {
   final manifest = await rootBundle.loadString("FontManifest.json");
   final families = <String, List<String>>{
     for (final family in json.decode(manifest) as List<Object?>)
@@ -40,6 +41,15 @@ Future<void> loadAppFonts() async {
     if (families.containsKey(themeFamily)) continue;
     final bare = families[themeFamily.substring(_presentorPrefix.length)];
     if (bare != null) families[themeFamily] = bare;
+  }
+  if (package != null) {
+    families.addAll({
+      for (final MapEntry(key: name, value: assets) in families.entries)
+        if (!name.startsWith("packages/") &&
+            !families.containsKey("packages/$package/$name") &&
+            assets.any((path) => !path.startsWith("packages/")))
+          "packages/$package/$name": assets,
+    });
   }
   for (final MapEntry(key: name, value: assets) in families.entries) {
     final loader = FontLoader(name);

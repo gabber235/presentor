@@ -1,4 +1,5 @@
 import "package:flutter/foundation.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 
 /// A take in a [TakeStore], as a list shows it.
@@ -37,6 +38,9 @@ class StoredTake {
     required this.take,
     required this.branch,
     this.problems = const [],
+    this.audioFolders,
+    this.sourceRoot,
+    this.currentDefinition = true,
   });
 
   /// The recording, which never changes.
@@ -47,6 +51,15 @@ class StoredTake {
 
   /// What was wrong with its files.
   final List<TakeProblem> problems;
+
+  /// Sources pinned beside the take, independent of the current library.
+  final AudioFolders? audioFolders;
+
+  /// The verified code and assets of the original performance.
+  final String? sourceRoot;
+
+  /// Whether this executable's workspace matches the archived definition.
+  final bool currentDefinition;
 
   /// Whether part of the performance is lost or unsure.
   bool get isDamaged => problems.any((problem) => problem.isDamage);

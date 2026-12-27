@@ -50,6 +50,7 @@ class ScriptBeat {
     this.marks = const {},
     this.sounds = const {},
     this.speed = 1,
+    this.cut = false,
   });
 
   /// The key of the beat, such as `Launch/liftoff/climb`, by which a
@@ -80,6 +81,9 @@ class ScriptBeat {
   /// them, so a length in the [Overrides] is [length] times this.
   final double speed;
 
+  /// Whether a cancellation prevented the end cue.
+  final bool cut;
+
   /// The cues the beat sends ([StudioCue]): its start, each of its marks
   /// and its end ([ScriptKey.end]), each with the time it comes from the
   /// beat's start, in that order. The one list of what a beat cues, for
@@ -88,7 +92,7 @@ class ScriptBeat {
     (key: key, kind: StudioKind.beat, at: Duration.zero),
     for (final MapEntry(key: mark, value: at) in marks.entries)
       (key: mark, kind: StudioKind.mark, at: at),
-    (key: ScriptKey.end(key), kind: StudioKind.mark, at: length),
+    if (!cut) (key: ScriptKey.end(key), kind: StudioKind.mark, at: length),
   ];
 
   /// How long after the press that started its stage the beat ended.
@@ -102,6 +106,7 @@ class ScriptBeat {
       other.length == length &&
       other.wait == wait &&
       other.speed == speed &&
+      other.cut == cut &&
       mapEquals(other.sounds, sounds) &&
       mapEquals(other.marks, marks);
 
@@ -112,6 +117,7 @@ class ScriptBeat {
     length,
     wait,
     speed,
+    cut,
     Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
   );
@@ -353,7 +359,7 @@ extension SlideScript on Slide {
   /// what the slides before it left behind. The slide is not built, so
   /// notes and plans must not depend on measured sizes. Every knob, stage,
   /// beat and mark that [overrides] names has the value it gives.
-  List<ScriptStep> script({Overrides overrides = Overrides.none}) =>
+  List<ScriptStep> scriptSteps({Overrides overrides = Overrides.none}) =>
       Playthrough([this], overrides: overrides).steps(0);
 }
 

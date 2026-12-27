@@ -71,7 +71,7 @@ class ImageSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     yield* Reveal.staggered.play(ref, [
       (Entrance.block, [_imageTransition]),
       if (caption != null) (Entrance.item, [_captionTransition]),

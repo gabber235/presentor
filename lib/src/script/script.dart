@@ -1,7 +1,10 @@
 import "package:flutter/animation.dart";
-import "package:presentor/src/animation/choreographers/signal.dart"
-    show TweenBuilder, defaultTween;
+import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/animation/stage.dart";
 import "package:presentor/src/core/signal.dart";
+import "package:presentor/src/script/tween.dart";
+
+part "slide_steps.dart";
 
 /// Chooses what happens next from the values it reads through [ScriptTransaction].
 typedef ScriptDecision = Script Function(ScriptTransaction tx);
@@ -283,13 +286,48 @@ final class CueScript extends Script {
   Script _scaled(_Scale scale) => this;
 }
 
-/// Moves [signal] to [end] over [duration]; see [SignalScripts.tween].
-final class TweenScript<T> extends Script {
+/// Moves [signal] to [end] over [duration]. See [SignalScripts.tween].
+final class TweenScript<T> extends Script with TweenChain<T> {
   /// Creates a move of [signal] to [end].
   TweenScript(
-    this.signal,
-    this.end,
-    this.duration, {
+    Signal<T> signal,
+    T end,
+    Duration duration, {
+    T? begin,
+    Curve curve = Curves.easeInOutCubic,
+    TweenBuilder<T>? builder,
+  }) : this.derived(
+         signal: signal,
+         end: (_) => end,
+         duration: duration,
+         begin: begin == null ? null : (_) => begin,
+         curve: curve,
+         builder: builder,
+       );
+
+  /// Creates a move between fixed values with named arguments.
+  TweenScript.constant({
+    required Signal<T> signal,
+    required T end,
+    required Duration duration,
+    T? begin,
+    Curve curve = Curves.easeInOutCubic,
+    TweenBuilder<T>? builder,
+  }) : this(
+         signal,
+         end,
+         duration,
+         begin: begin,
+         curve: curve,
+         builder: builder,
+       );
+
+  /// Creates a move whose ends follow the signals they read. Once the move
+  /// finishes, the signal continues to follow [end] until another write.
+  TweenScript.derived({
+    required this.signal,
+    required this.end,
+    required this.duration,
     this.begin,
     this.curve = Curves.easeInOutCubic,
     TweenBuilder<T>? builder,
@@ -299,14 +337,14 @@ final class TweenScript<T> extends Script {
     }
   }
 
-  /// The signal that moves.
+  @override
   final Signal<T> signal;
 
   /// Where it goes.
-  final T end;
+  final SignalValueBuilder<T> end;
 
   /// Where it starts, or null for wherever it is when the move starts.
-  final T? begin;
+  final SignalValueBuilder<T>? begin;
 
   /// How the progress runs over time.
   final Curve curve;
@@ -317,23 +355,123 @@ final class TweenScript<T> extends Script {
   @override
   final Duration duration;
 
-  /// The values of a move that starts at [from], by its progress from 0 to 1.
-  SignalData<T> Function(double progress) track(Object? from) {
-    final tween = builder(from as T, end);
-    return (progress) => signal.dataOf(
-      progress >= 1 ? end : tween.transform(curve.transform(progress)),
+  @override
+  List<TweenScript<T>> get tweens => [this];
+
+  /// Starts a track in [signals], taking the implicit start from [current].
+  /// Each sample holds its own progress so snapshots keep following the
+  /// endpoints at the moment they captured.
+  ({T begin, SignalData<T> Function(double) sample}) track(
+    Signals signals,
+    Object? Function() current,
+  ) {
+    final inputs = DerivedSignals(signals: signals);
+    final start = begin;
+    final from = start == null ? current() as T : start(inputs);
+    final to = end(inputs);
+    if (inputs.dependencies.isEmpty) {
+      final tween = builder(from, to);
+      return (
+        begin: from,
+        sample: (progress) => signal.dataOf(
+          progress >= 1 ? to : tween.transform(curve.transform(progress)),
+        ),
+      );
+    }
+
+    SignalData<T> sample(double progress) {
+      if (progress >= 1) {
+        return DerivedSignalData<T>(end, to, debugLabel: signal.debugLabel);
+      }
+      final eased = curve.transform(progress);
+      return DerivedSignalData<T>(
+        (read) {
+          final a = start == null ? from : start(read);
+          return builder(a, end(read)).transform(eased);
+        },
+        from,
+        debugLabel: signal.debugLabel,
+      );
+    }
+
+    return (begin: from, sample: sample);
+  }
+
+  /// A copy of this move with the given fields replaced.
+  TweenScript<T> copyWith({
+    Signal<T>? signal,
+    SignalValueBuilder<T>? begin,
+    SignalValueBuilder<T>? end,
+    Duration? duration,
+    Curve? curve,
+    TweenBuilder<T>? builder,
+  }) => TweenScript<T>.derived(
+    signal: signal ?? this.signal,
+    begin: begin ?? this.begin,
+    end: end ?? this.end,
+    duration: duration ?? this.duration,
+    curve: curve ?? this.curve,
+    builder: builder ?? this.builder,
+  );
+
+  @override
+  Script _scaled(_Scale scale) => copyWith(duration: scale(duration));
+}
+
+/// Chains moves of one signal into an ordinary sequence of scripts.
+mixin TweenChain<T> {
+  /// The signal every move animates.
+  Signal<T> get signal;
+
+  /// The moves in playback order.
+  List<TweenScript<T>> get tweens;
+
+  /// Continues to [value], keeping the last move's duration and curve
+  /// unless given new ones.
+  TweenSequenceScript<T> to(T value, {Duration? duration, Curve? curve}) =>
+      next((_) => value, duration: duration, curve: curve);
+
+  /// Continues from the previous endpoint to the value [target] computes.
+  TweenSequenceScript<T> next(
+    SignalValueBuilder<T> target, {
+    Duration? duration,
+    Curve? curve,
+  }) {
+    final last = tweens.lastOrNull;
+    return extend(
+      TweenScript<T>.derived(
+        signal: signal,
+        begin: last?.end,
+        end: target,
+        duration: duration ?? last?.duration ?? Duration.zero,
+        curve: curve ?? last?.curve ?? Curves.easeInOutCubic,
+        builder: last?.builder,
+      ),
     );
   }
 
+  /// Plays [move] next. It must move the same signal.
+  TweenSequenceScript<T> extend(TweenScript<T> move) =>
+      TweenSequenceScript<T>(signal: signal, tweens: [...tweens, move]);
+}
+
+/// A sequence of moves of one signal. See [TweenChain.to].
+final class TweenSequenceScript<T> extends SequenceScript with TweenChain<T> {
+  /// Plays [tweens] in order, all on [signal].
+  TweenSequenceScript({
+    required this.signal,
+    required Iterable<TweenScript<T>> tweens,
+  }) : super(tweens) {
+    if (this.tweens.any((step) => step.signal != signal)) {
+      throw ArgumentError("Every tween in a chain must move the same signal");
+    }
+  }
+
   @override
-  Script _scaled(_Scale scale) => TweenScript(
-    signal,
-    end,
-    scale(duration),
-    begin: begin,
-    curve: curve,
-    builder: builder,
-  );
+  final Signal<T> signal;
+
+  @override
+  List<TweenScript<T>> get tweens => this.steps.cast<TweenScript<T>>();
 }
 
 /// Plays [body] while [binding] holds; see [Script.withBinding].
@@ -523,18 +661,11 @@ extension SignalScripts<T> on Signal<T> {
   /// writes the signal takes it over, and this move then runs out its time
   /// without writing. Without a [builder] the tween is picked from the type
   /// with [defaultTween].
-  Script tween(
+  TweenScript<T> tween(
     T to,
     Duration duration, {
     T? from,
     Curve curve = Curves.easeInOutCubic,
     TweenBuilder<T>? builder,
-  }) => TweenScript<T>(
-    this,
-    to,
-    duration,
-    begin: from,
-    curve: curve,
-    builder: builder,
-  );
+  }) => call(to, duration, from: from, curve: curve, builder: builder);
 }

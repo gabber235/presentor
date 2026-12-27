@@ -29,6 +29,31 @@ SoundBook _book(
 final _intensity = Signal.constant(0.0, debugLabel: "intensity");
 
 void main() {
+  test("speech retains its authored recording level", () {
+    final sound = StudioSound(
+      hash: "1".padRight(64, "0"),
+      name: "speech",
+      format: "wav",
+      length: 10.seconds,
+      loudness: -12,
+      peak: -2,
+    );
+    final book = _book([sound]);
+    final source = book.sourceOf(
+      const SoundTrack("speech", gain: -3),
+      part: LiveSoundPart.voice,
+    )!;
+    expect(
+      source.gain,
+      -3,
+      reason: "A mastered voice must keep its recorded balance",
+    );
+    expect(
+      book.sourceOf(const SoundTrack("speech"))!.gain,
+      -6,
+      reason: "Music still uses measured loudness",
+    );
+  });
   SoundBed quiz() => SoundBed.stems([
     const SoundTrack("calm"),
     SoundTrack("tense", level: _intensity),

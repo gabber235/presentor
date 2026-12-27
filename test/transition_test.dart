@@ -26,13 +26,11 @@ void main() {
   test("slideIn starts at the edge it comes from and ends in place", () {
     final card = TransitionProperties(debugLabel: "card");
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(
-        card.slideIn(
-          100.ms,
-          from: Edge.top,
-          distance: 40,
-          curve: Curves.linear,
-        ),
+      yield card.slideIn(
+        100.ms,
+        from: Edge.top,
+        distance: 40,
+        curve: Curves.linear,
       );
     })..tick();
 
@@ -53,7 +51,7 @@ void main() {
   test("slideOut moves to the given offset", () {
     final card = TransitionProperties(debugLabel: "card");
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(card.slideOut(100.ms, offset: const Offset(30, -20)));
+      yield card.slideOut(100.ms, offset: const Offset(30, -20));
     })..run(200.ms);
 
     expect(

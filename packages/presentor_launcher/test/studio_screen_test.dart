@@ -35,12 +35,12 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("launch"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
     });
-    yield* ref.stage("orbit", (ref) sync* {
-      yield* ref.beat("drift", 500.ms, (time) => _height(2.0, time));
+    yield ref.stage("orbit", (ref) sync* {
+      yield ref.beat("drift", 500.ms, (time) => _height(2.0, time));
     });
   }
 }
@@ -72,9 +72,9 @@ class _Kinds extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("kinds"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("hit", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("hit", (ref) sync* {
+      yield ref.beat(
         "swoosh",
         length,
         (time) => _height(1.0, time),
@@ -124,11 +124,11 @@ class _LongSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("long"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     for (final name in ["one", "two", "three"]) {
-      yield* ref.stage(name, (ref) sync* {
+      yield ref.stage(name, (ref) sync* {
         for (var part = 0; part < 4; part++) {
-          yield* ref.beat("part$part", 2.minutes, (time) => _height(1, time));
+          yield ref.beat("part$part", 2.minutes, (time) => _height(1, time));
         }
       });
     }
@@ -145,17 +145,15 @@ class _Overlaps extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("both"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("both", (ref) sync* {
-      yield* ref(
-        [
-          Beat("long", 2.seconds, (time) => _height(1, time)),
-          Beat("short", 500.ms, Choreographer.wait).delayed(500.ms),
-        ].all(),
-      );
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("both", (ref) sync* {
+      yield [
+        Beat("long", 2.seconds, (time) => _height(1, time)),
+        Beat("short", 500.ms, wait).delayed(500.ms),
+      ].all();
     });
-    yield* ref.stage("alone", (ref) sync* {
-      yield* ref.beat("later", 40.seconds, (time) => _height(2, time));
+    yield ref.stage("alone", (ref) sync* {
+      yield ref.beat("later", 40.seconds, (time) => _height(2, time));
     });
   }
 }
@@ -509,6 +507,104 @@ void main() {
 
   setUp(() => talk = _Talk());
   tearDown(() => talk.delete());
+
+  testWidgets("Behavior validates and stores the whole setup in one step", (
+    tester,
+  ) async {
+    final target = StudioParameter.choice(
+      "target",
+      "Send to",
+      fallback: "a",
+      choices: {"a": "Alpha", "b": "Beta"},
+    );
+    final amount = StudioParameter.integer(
+      "count",
+      "Amount",
+      fallback: 2,
+      min: 1,
+      max: 8,
+    );
+    final deck = Deck(
+      title: _deck.title,
+      slides: _deck.slides,
+      designSize: _deck.designSize,
+      presenter: PresenterInterface(parameters: [target, amount]),
+    );
+    final studio = await _open(tester, talk, deck: deck);
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
+    (String, int) values() {
+      final signals = Signals(
+        overrides: deck.withStudio(talk.read()).presentedOverrides,
+      );
+      return (signals.read(target), signals.read(amount));
+    }
+
+    await tap("studio_behavior");
+    await tap("parameter:target");
+    await tester.tap(find.text("Beta").last);
+    await tester.pumpAndSettle();
+    final count = find.byKey(const ValueKey("parameter:count"));
+    await tester.enterText(count, "9");
+    await tester.pump();
+    await tap("behavior_apply");
+    expect(values(), (
+      "a",
+      2,
+    ), reason: "one invalid value should prevent the whole edit");
+    await tester.enterText(count, "7");
+    await tester.pump();
+    await tap("behavior_apply");
+    expect(
+      values(),
+      ("b", 7),
+      reason:
+          "presentations should read the id and integer from the real Studio file",
+    );
+    await studio.undo();
+    await tester.pumpAndSettle();
+    expect(values(), ("a", 2), reason: "one undo should restore both defaults");
+    await studio.redo();
+    await tester.pumpAndSettle();
+    await tap("studio_behavior");
+    await tap("parameter_reset:target");
+    await tap("behavior_apply");
+    expect(values(), (
+      "a",
+      7,
+    ), reason: "reset should restore only the chosen default");
+    expect(
+      talk.read().settings.valueOf(StudioSetting.knob, "target"),
+      isNull,
+      reason:
+          "reset should remove the override, allowing future changes from code",
+    );
+    expect(
+      () => studio.setParameters({target: "unknown"}),
+      throwsArgumentError,
+      reason: "a target outside the declared choices cannot be persisted",
+    );
+    await tap("studio_behavior");
+    await tester.enterText(count, "6");
+    await tester.pump();
+    studio.setParameters({amount: 5});
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining("Settings changed elsewhere"),
+      findsOneWidget,
+      reason: "the dialog should flag a newer value before replacing it",
+    );
+    await tap("behavior_apply");
+    expect(values(), (
+      "a",
+      5,
+    ), reason: "a stale draft must leave the newer settings intact");
+    await tester.tap(find.text("Cancel"));
+    await tester.pumpAndSettle();
+  });
 
   Finder clipBlock(String id) => find.byWidgetPredicate(
     (w) =>

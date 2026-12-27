@@ -13,26 +13,43 @@ description: Use before writing or changing any code in a Presentor slide, scene
 
 # Building Presentor slides
 
-Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` package (its folder is in `.dart_tool/package_config.json`; online at https://github.com/gabber235/presentor/blob/main/doc/guide.md): Getting started, Usage, Technical details. Learn it there, never by copying another talk or reading the framework's `lib/src/animation/`. Older talks may show an older way.
+Learn the API from the Presentor guide, `doc/guide.md` in the `presentor` package (its folder is in `.dart_tool/package_config.json`; online at https://github.com/gabber235/presentor/blob/main/doc/guide.md): Getting started, Usage, Technical details. Learn it there, never by copying another talk or reading the framework's `lib/src/`. Older talks may show an older way: `animation()`, `Performer`, `Choreographer`, `yield* ref(...)` and `ref.waitFor` are gone.
 
 ## Interactive talks
 
 Read the relevant pages in the installed package's `doc/` folder.
 
 - Use a **signal** for a value, a **script** for an action over time and a **binding** for a rule that holds while a script plays. In `act`, read the current values, stage the writes together and return the next script. Keep file and network calls outside the decision. See `scripts.md`.
-- Use `ScriptSlide` with named `ScriptStage` stops, notes and plans, or play the same script inside an existing stage with `yield* ref.play(script, name: "rise")`. A live button can call `presentor.scripts.play(script)`. Give independent actions distinct keys. Test rapid presses, Back and R to resume, and Shift + R to restart. See `host.md` and `live_input.md`.
-- Use `PresenterInterface` for private panels, actions and shortcuts. Keep future answers covered, including in previews. For a quiz, use stable player and question ids and the award scripts in `package:presentor/quiz.dart`. Check that correcting one award leaves the others playing. See `presenter.md` and `quiz.md`.
-- Choose what survives a relaunch with `recovery.md`. A Studio take records a performance for replay and editing. See `takes.md` for custom decisions.
-- See `music.md` for loops, playlists and stems. For a standalone desktop app, list sounds reached only through live input under `presentor: sounds:` in the talk's pubspec. Use asset videos and check the app offline with sound enabled. See `standalone.md`.
+- Use `ScriptSlide` with named `ScriptStage` stops, notes and plans, or yield the same script inside a stage block, as `yield ref.named(script, "rise")` when the studio should retime it. A live button can call `presentor.scripts.play(script)`. Give independent actions distinct keys. Test rapid presses, Back and R to resume, and Shift + R to restart. See `host.md` and `live_input.md`.
+- Use `PresenterInterface` for private panels, actions and shortcuts. Keep future answers covered, including in previews. Expose what the presenter may tune in Studio's Behavior panel as `StudioParameter`s in `PresenterInterface.parameters`. See `presenter.md` and "Controls in Studio" in the guide.
+- For a quiz, import `package:presentor/quiz.dart` and add `Quiz(players: [...])` to `Deck.extensions`. A slide asks its question `with QuestionSlide` or through `withQuestion`. Use stable player and question ids and the award scripts, and check that correcting one award leaves the others playing. See `quiz.md`.
+- Choose what survives a relaunch with `recovery.md`. A Studio take records a performance for replay, editing and export (`presentor deck film <talk> --take <folder>`). Wrap a deck whose live input changes the picture in `TakeSignals`, so a take can show it again. See `takes.md`.
+- For repeated effects, try `SoundTrack("bell", pitchSpread: 30)` or supply `alternatives` with other recording names. Rehearse rapid hits and check `presentor doctor` for frequent identical effects. Keep deliberately tuned notes at their written pitch.
+- See `music.md` for loops, playlists, stems and private recorded speech (`SoundLane.voice` with a `secret: true` bed). List script effects in `Deck.scriptEffects`, including sounds reached only through live input. The desktop launcher prepares these and the standalone build includes them. Use asset videos and check the app offline with sound enabled. See `standalone.md`.
 
-## Writing slides with AnimationRef
+## Writing slide scripts
 
+```dart
+@override
+Iterable<Script> script(AnimationRef ref) sync* {
+  yield ref.stage("arrive", (ref) sync* {
+    ref.say("There it is.");
+    yield fork(ref.loop("glow", () => glow.pulse(1.seconds)));
+    yield parallel([card.enter(), title.fadeIn(400.ms)]);
+    yield wait(200.ms);
+    yield ref.beat("rise", 600.ms, (time) => lift.tween(1.0, time));
+  });
+}
+```
+
+- **`yield` waits, `fork` does not.** `yield a` plays `a` to its end; `yield fork(a)` starts it beside the rest. An endless loop always needs a `fork`, or its stage never rests. `ref.cancel(a)` stops the fork of `a`; build a new script for each copy you fork. `yield* helper(ref)` plays the steps of a helper that returns `Iterable<Script>`.
+- **Compose with functions.** `parallel`, `sequence`, `stagger`, `wait`, `waitUntil`, `nextFrame` and `steps(() sync* { ... })`, or `[a, b].all()` and `a.delayed(200.ms)`. A reusable motion is a function that returns a `Script`. One that needs the `ref` extends `ContextScript` and overrides `resolve`; give such a class no field named `duration`.
 - **Words and motion together.** Every step pairs one `ref.say("...")` with the change on screen that shows it. Put `ref.plan(...)` once per stage and mark callbacks with `ref.plant` and `ref.payOff`.
-- **Every stage is a named block.** Write each click as `yield* ref.stage("name", (ref) sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. The body gets its own `ref`, in the stage's scope: make the stage's beats and loops through it. What plays after the last block, such as a slide leaving, stays outside. A script that plays anything has at least one block. Name every loop (`ref.loop("pulse", build, times: 3)`, `ref.loopScript("orbit", (ref) sync* { ... })`, `beat.loop("bounce")`). Every slide declares its `id`: a slide class with `@override String get id => "Launch";`, a template with `id:`, unique in its deck. Names and ids may not be empty or hold `/`, `#` or `@`.
+- **Every stage is a named block.** Write each click as `yield ref.stage("name", (ref) sync* { ... })`, its name short, in lower case and in the language of the deck, saying what the stage shows and unique in its slide. The body gets its own `ref`, in the stage's scope: make the stage's beats and loops through it. What plays after the last block, such as a slide leaving, stays outside. A script that plays anything has at least one block. Name every loop (`ref.loop("pulse", build, times: 3)`, `ref.loopScript("orbit", (ref) sync* { ... })`, `beat.repeat("bounce")`). Every slide declares its `id`: a slide class with `@override String get id => "Launch";`, a template with `id:`, unique in its deck. Names and ids may not be empty or hold `/`, `#` or `@`.
 - **What flows between slides is an actor.** Make it `enter()`, move it in later slides, make it `leave`. What it keeps doing between clicks is its `behaviour`; never restart the same loop in every slide.
 - **Place actors in slots, not rects.** The page keeps room with `SlotBox`; the script names the slot. Use `Place.rect` only when no page lays out room for the actor (a deck played on one stage with no pages). Never measure a rect for something a page can lay out.
-- **Strike poses, not progress signals.** Declare a stage's `Pose`s once and go to one with `yield* ref(resting(900.ms))`.
-- **Hand over with a wait, never a pause.** Set the actor's signals and `yield* ref.waitUntil(() => ...)`. In a behaviour that acts every frame, ask the wait only while its condition is false: a loop that ends a wait and yields a bare frame takes no time and repeats a thousand times a frame (Presentor warns about it).
+- **Strike poses, not progress signals.** Declare a stage's `Pose`s once and go to one with `yield resting(900.ms)`.
+- **Hand over with a wait, never a pause.** Set the actor's signals and `yield waitUntil((read) => ...)`. A behaviour that acts every frame yields `nextFrame` in each round; a round that takes no time repeats a thousand times in one frame (Presentor warns about it).
 - **Never move parts that come and go by hand.** Rows of items are an `ItemList`; a part that appears and makes its neighbours glide aside sits in a `Room`. Nothing measured, nothing stored.
 - **Move, never reserve.** Never leave blank room in a step for something a later step adds. Centre what is on screen now; when the new part arrives, move and shrink the others to make room. The motion is what points the eye at the new part.
 - **One loud thing per step.** When a new part takes focus, earlier loops keep running but shrink and fade into the background instead of competing at full strength. Stage it: a loop starts fast and lively, then slows down and fades as the next part comes in. Never show everything at once.
@@ -62,7 +79,7 @@ Never call a slide done from tests alone; tests passed on scenes with covered te
 | The whole loop of a deck with autoplay | `presentor deck film <talk> --theme dark --fps 60 --output tour-dark.mp4`: one loop as autoplay plays it, every frame piped to ffmpeg (needed on PATH); `--fps` divides 60 (60, 30, 20, 15, 12 or 10), so every film frame is a frame of the talk; check the first and last frame match for a seamless loop; `--output loop.mkv` keeps every frame lossless, to encode into an animated image without the mp4's artifacts; with clips in the studio, the film carries their voice, sounds and music, and `report.json` lists each under `audio` with its key, round, start and, for music a later piece took over, where it fades out |
 | Words, motion and timing of the talk | `presentor deck script <talk>`, `presentor rehearsals <talk>` |
 | Studio timings: every stage, beat and mark with its start, hold, length or at, and source, paced as the film and the launcher's studio pace them | `presentor studio show <talk> [--json]` |
-| Retime a stage, beat or mark for the video | `presentor studio set <talk> <key> <setting>=<value> [<key> <setting>=<value>]...`, naming the setting: `hold` of a stage key, `speed` of a stage key (such as `1.5x`: all that moves in it plays that much faster until it rests; a hold shorter than the motion does nothing by itself), `length` of a beat key, `wait` of a beat key (how long it waits before it starts, in place of the `wait:` its code gives; write a pause before a beat as that `wait:`, not as `ref.waitFor`, so the studio can shorten it too), `at` of a `beat@mark` key, such as `<stage key> hold=6s`; a loop key without `#round` sets every round. Give every cell in one call: one play checks them all. `presentor studio unset <talk> <key>[:<setting>]...` goes back to the code; `presentor studio check <talk>` lists settings no play reaches and conflicts a merge left. An open launcher plays each change at once. Never edit `studio.db` by hand; when a command says it is damaged, restore it with the `git checkout` it prints. |
+| Retime a stage, beat or mark for the video | `presentor studio set <talk> <key> <setting>=<value> [<key> <setting>=<value>]...`, naming the setting: `hold` of a stage key, `speed` of a stage key (such as `1.5x`: all that moves in it plays that much faster until it rests; a hold shorter than the motion does nothing by itself), `length` of a beat key, `wait` of a beat key (how long it waits before it starts, in place of the `wait:` its code gives; write a pause before a beat as that `wait:`, not as `yield wait(...)`, so the studio can shorten it too), `at` of a `beat@mark` key, such as `<stage key> hold=6s`; a loop key without `#round` sets every round. Give every cell in one call: one play checks them all. `presentor studio unset <talk> <key>[:<setting>]...` goes back to the code; `presentor studio check <talk>` lists settings no play reaches and conflicts a merge left. An open launcher plays each change at once. Never edit `studio.db` by hand; when a command says it is damaged, restore it with the `git checkout` it prints. |
 | Sounds a beat hits by kind | mark the beats of a talk as you write them, so its video has its everyday sounds by itself: what moves or lands gets a kind, what only fades or dims gets none; give the beat `sounds: [Sounds.whoosh]` (each at its start, `.at("mark")` or `.atEnd`, one kind to a moment). Cue the moment it is seen to happen, which is seldom the beat's start: mark the fastest point of a move (halfway for an ease in and out), the landing of a label, the moment a light is on (`marks: {"lands": .6}`, `sounds: [Sounds.pop.at("lands")]`), and check it on the frames of `presentor deck film --range`. The loudest moment of the sound falls on the cue by itself, so never shift a cue to make up for a slow sound; a kind that goes along with something (a line that draws, a tank that fills) takes `landing: SoundLanding.start` and is cued where that starts, and `ending: SoundEnding.beat` to stop with it. Make each kind a constant such as `static const whoosh = SoundKind("whoosh", importance: SoundImportance.low)`; the folder's library (`sounds/library.db`) picks a sound of the kind's group, the same one for the same beat, at its evened loudness plus its importance (low -6 dB, normal 0, high +3 dB). `presentor sounds starter` adds about 20 CC0 sounds; `presentor sounds add <kind> <file> source=.. license=.. author=..`, `list`, `rm` and `prune` keep the library, and `sounds/CREDITS.md` is written from it. `presentor studio pin <talk> <key> <sound>` gives a beat, mark or end key any sound of the library (it names the library's sound, with no copy), `presentor studio unpin <talk> <key>` frees it; only these two set a pick's sound, while `clip set` gives it an offset, gain, cut, `fit=cut\|stretch\|whole` or mute. A beat cues its marks and its end (`<beat>@end`), so a plain clip can be keyed by them too. A kind without sounds stays silent; `presentor studio check` and doctor name it, and doctor warns when one kind is given two importances across the folder. Never add test sounds to a talk. |
 | Edit timings and voice by hand | the presenter presses S in `presentor run <talk>` on a desktop for the studio: a timeline of stages, beats, voice, sounds and music, played with sound, edited by drag, with undo and a voice take recorded on a stage. It writes `studio.db` as the commands do, and shows an agent's change live, so both can work at once. |
 | Voice and sounds for the film | `presentor studio clip add <talk> <key> <file> [track=voice\|sound\|music] [offset=-40ms] [gain=-6dB] [in=..] [out=..] [fadein=1.5s] [fadeout=3s] [loop=yes] [until=<key>] [handover=2s] [id=..]` copies the audio into the `audio` folder of the talk's own folder, next to its `studio.db`, as `audio/<sha256>.<ext>` (Git LFS; the same audio is one sound), measures it as a sound, and places a clip of it: a voice on a stage, keyed by the stage (a second voice replaces the first), a sound or music on a stage or beat; a stage holds until its voice ends unless it has a hold; a loop key without `#round` plays every round; music starts once, at the first start of its key, and plays on across stages until it ends or the next music takes over, with a 300 ms fade. `presentor studio clip set <talk> <id> <field>=<value>... [<id> ...]` and `clip rm <talk> <id>...` change and remove clips, all or none; a sound and its audio stay when no clip plays them, until `presentor studio sound prune <talk>` removes them (`check` and doctor name them as a note); `show` lists clips and `check` reports clips on keys no play reaches. After a merge, rebase or cherry pick, run the command it prints per conflict (such as `clip put` or `clip rm`), then its closing step; never edit `studio.db` by hand. |
@@ -330,7 +347,61 @@ const migrationNotes = <String, String>{
   "0.1.3": r'''
 ''',
   "1.0.0": r'''
-Presentor 1.0.0 names every stage. `ref.waitForInput()`, which ended a stage, is gone: each stage of a script is now a stage block with a name, every loop has a name, and every slide declares an id. Find each old call with a search for `waitForInput`. Move every talk over before you run it; the analyzer points at each place that needs a change. "Stages and beats" in the guide (`doc/guide.md` of the `presentor` package) explains the new API.
+Presentor 1.0.0 plays everything as a `Script` and names every stage. Choreographers and performers are gone, `Slide.animation` is `Slide.script`, and `ref.waitForInput()`, which ended a stage, is replaced by stage blocks with a name. Every slide declares an id. Move every talk over before you run it; the analyzer points at most places that need a change, and "What the analyzer does not catch" below lists the rest. "Stages and beats" and "Usage" in the guide (`doc/guide.md` of the `presentor` package) and `doc/scripts.md` explain the new API.
+
+### One kind of script
+
+A generator now yields scripts. `yield` plays one to its end before the next line runs, and `fork` starts one beside the rest:
+
+```dart
+// Before
+Iterable<Performer> animation(AnimationRef ref) sync* {
+  yield ref.loop(() => glow.pulse(400.ms));
+  yield* ref(card.enter());
+  yield* ref.waitFor(200.ms);
+  yield* ref.all([a, b]);
+}
+
+// After, inside a stage block of script(AnimationRef ref)
+yield fork(ref.loop("pulse", () => glow.pulse(400.ms)));
+yield card.enter();
+yield wait(200.ms);
+yield parallel([a, b]);
+```
+
+| Before | After |
+| --- | --- |
+| `Iterable<Performer> animation(AnimationRef ref)` | `Iterable<Script> script(AnimationRef ref)` |
+| `Iterable<Performer>? behaviour(AnimationRef ref)` | `Iterable<Script>? behaviour(AnimationRef ref)` |
+| `yield* ref(a)` | `yield a` |
+| `yield ref(a)`, `yield ref.loop(...)`, `yield ref.loopScript(...)` | `yield fork(a)`, `yield fork(ref.loop(...))`, `yield fork(ref.loopScript(...))` |
+| `yield* helper(ref)` | the same, with a helper that returns `Iterable<Script>` |
+| `ref.all([...])` | `parallel([...])` |
+| `ref.sequence([...])` | `sequence([...])` |
+| `ref.stagger([...], stagger: 50.ms)` | `stagger([...], stagger: 50.ms)` |
+| `ref.delayed(time, a)` | `a.delayed(time)` |
+| `ref.waitFor(time)`, `Choreographer.wait(time)` | `wait(time)` |
+| `ref.waitFor(time, unless: () => done)` | `waitUntil((_) => done, timeout: time)` |
+| `ref.waitUntil(() => ref.read(a) > 1)` | `waitUntil((read) => read(a) > 1)` |
+| `yield` of a bare frame | `yield nextFrame` |
+| `Choreographer`, `SimultaneousChoreographer` and other return types | `Script` |
+| `SignalTweenChoreographer.constant(...)` | `TweenScript.constant(...)` with the same arguments |
+| `SignalTweenChoreographer(...)` whose ends are functions | `TweenScript.derived(...)` with the same arguments |
+| `SignalMultiTweenChoreographer(signal: ..., choreographers: ...)` | `TweenSequenceScript(signal: ..., tweens: ...)` |
+| `AnimationGenerator` | `ScriptGenerator` |
+
+`[a, b].all()`, `.sequence()`, `.stagger()` and `.delayed()` stay and return a `Script`. `ref.cancel` takes the script that was forked.
+
+A choreographer of your own becomes a function that returns a `Script`. When it needs the `ref`, extend `ContextScript` and turn `Performer generate(AnimationRef ref)` into `Script resolve(AnimationRef ref)`, returning what plays, or `nothing` to end at once. Never call `resolve` or the old `generate` yourself. A performer of your own is written with the scripts above, `nextFrame` for work per frame and `steps(() sync* { ... })` to nest a generator.
+
+#### What the analyzer does not catch
+
+- **Loops without a `fork`.** `yield ref.loop(...)` still compiles and now waits for the loop, so an endless one keeps its stage from coming to rest. Look at every `yield` in front of a `loop` or `loopScript`.
+- **`yield` in place of `yield*`.** Decide each by its old form: with the star it waited, without it it played beside.
+- **`ref.cancel` of a loop** now cuts the round that plays. Before, it only stopped the next rounds. To let a round finish, have the loop script read a signal instead.
+- **The same script object forked twice** starts over instead of playing twice. Build one per copy.
+- **A field named `duration`** on a class that extends `ContextScript` overrides `Script.duration`, the known length of the script. Rename it, such as to `travel`.
+- **Reads in a parallel group** happen as each branch starts, so a later branch sees what an earlier one set at the same moment.
 
 ### Stage blocks
 
@@ -343,26 +414,26 @@ yield* ref(message.enter(Entrance.pop));
 yield* ref.waitForInput();
 
 // After
-yield* ref.stage("frame", (ref) sync* {
+yield ref.stage("frame", (ref) sync* {
   ref.say("A frame starts at the left computer.");
-  yield* ref(message.enter(Entrance.pop));
+  yield message.enter(Entrance.pop);
 });
 ```
 
 - **The body takes a `ref`.** A stage block hands its body a `ref` of its own, in the stage's scope, so write `(ref) sync* { ... }`: the beats and loops made through it are keyed in the stage.
 - **Name every stage.** A short name in lower case, words joined by `_`, in the language of the talk, that says what the stage shows; take it from the stage's `ref.say` where there is one. Names are unique within their slide and say what the stage shows, not where it stands.
-- **One block per wait.** A wait at the very start of a script becomes an empty block: `yield* ref.stage("title", (ref) sync* {});`.
+- **One block per wait.** A wait at the very start of a script becomes an empty block: `yield ref.stage("title", (ref) sync* {});`.
 - **What plays after the last wait stays outside** the blocks, as it was: it plays when the presenter presses next on the last stage, such as a slide leaving.
 - **Locals that cross stages** move above the first block, when they only name something (`final queue = uplinkQueue;`, a helper function). A value read at a moment of a stage and used in a later one becomes `late final` above the first block and is assigned where it was read, so it is still read at that moment.
-- **Blocks stay at the top of the script.** A Dart `for` over the stages is fine (`for (final step in steps) yield* ref.stage(step.name, ...)`); a block inside another block or inside a loop throws.
+- **Blocks stay at the top of the script.** A Dart `for` over the stages is fine (`for (final step in story) yield ref.stage(step.name, ...)`); a block inside another block or inside a loop throws.
 - **Helpers that played stages** (a function that yielded waits) now yield stage blocks themselves; call them at the top of the script, not inside a block.
-- **Templates and `ref.revealEach`** make their own stage blocks: drop the `ref.waitForInput()` that followed `reveal.play(...)` or `Reveal.staggered.play(...)` in a slide of your own. Their stages are named `reveal`, `reveal_1`, `reveal_2` (one per click) and `item_1`, `item_2`; pass `name:` to change that. The `then:` of `ref.revealEach` now takes the stage's `ref` as well: `then: (ref, index) => ...`.
+- **Templates and `ref.revealEach`** make their own stage blocks: drop the `ref.waitForInput()` that followed `reveal.play(...)` or `Reveal.staggered.play(...)` in a slide of your own. Their stages are named `reveal`, `reveal_1`, `reveal_2` (one per click) and `item_1`, `item_2`; pass `name:` to change that. The `then:` of `ref.revealEach` now takes the stage's `ref` as well and returns scripts: `then: (ref, index) => [icons[index].popIn(400.ms)]`. `runningHeading.introduce(ref, body)` takes a list or generator of scripts too.
 
 Stage counts, notes, plans and timing stay as they were. Check with `presentor deck list <talk>` and `presentor deck script <talk>` before and after: the same stages, notes and plans.
 
 ### Named loops
 
-`ref.loop`, `ref.loopScript` and the `loop` of a choreographer take a name first; the number of rounds stays `times:`. A loop script takes the `ref` of its round:
+`ref.loop` and `ref.loopScript` take a name first; the number of rounds stays `times:`. A loop script takes the `ref` of its round. The `loop` of a choreographer is `repeat` with a name, or `loop(times:)` without one:
 
 ```dart
 // Before
@@ -371,9 +442,9 @@ yield ref.loopScript(() sync* { ... }, times: 3);
 yield* ref(drop.loop(times: 2));
 
 // After
-yield ref.loop("pulse", () => glow.pulse(400.ms));
-yield ref.loopScript("orbit", (ref) sync* { ... }, times: 3);
-yield* ref(drop.loop("bounce", times: 2));
+yield fork(ref.loop("pulse", () => glow.pulse(400.ms)));
+yield fork(ref.loopScript("orbit", (ref) sync* { ... }, times: 3));
+yield drop.repeat("bounce", times: 2);
 ```
 
 Name the loop for what it does, unique among the loops of its stage. Names of stages, beats, marks and loops, slide ids and the names of actors that play a behaviour may not be empty or hold `/`, `#` or `@`.
@@ -401,7 +472,7 @@ A deck with two slides of one id throws an `ArgumentError` that names the id. Ev
 
 ### A script needs a stage block
 
-A slide script that plays anything without a stage block now throws a `StateError` that names the slide and says to wrap it in `ref.stage(...)`. A slide whose `animation` yields nothing has no script and is not affected; its one stage is keyed by the slide's id.
+A slide script that plays anything without a stage block now throws a `StateError` that names the slide and says to wrap it in `ref.stage(...)`. A slide whose `script` yields nothing is not affected; its one stage is keyed by the slide's id.
 
 ### Rehearsals
 
@@ -423,7 +494,7 @@ deck.withRehearsals(log);
 final gap = Overrides({StudioSetting.knob.on("gap"): 8});
 await tester.take(deck, 0, overrides: gap);
 Signals(overrides: gap);
-slide.script(overrides: gap);
+Playthrough([slide], overrides: gap).steps(0);
 deck.copyWith(autoplay: autoplay);
 deck.copyWith(rehearsals: log);
 ```

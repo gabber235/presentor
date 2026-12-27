@@ -8,40 +8,40 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _clock = ClockSignal(start: 2, debugLabel: "clock");
 final _seen = Signal.constant(0.0, debugLabel: "seen");
 
 /// Starts the clock, lets it run for a second and waits with it running.
-Iterable<Performer> _starts(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _starts(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 1.0);
-    yield* ref.waitFor(1.seconds);
+    yield wait(1.seconds);
   });
 }
 
 /// Notes what the clock shows, then stops it half a second later.
-Iterable<Performer> _stops(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _stops(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.set(_seen, ref.read(_clock));
-    yield* ref.waitFor(500.ms);
+    yield wait(500.ms);
     ref.set(_clock.speed, 0.0);
   });
 }
 
 /// Waits until the clock has passed 3 seconds.
-Iterable<Performer> _waitsForThree(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _waitsForThree(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 2.0);
-    yield* ref.waitUntil(() => ref.read(_clock) >= 3);
+    yield waitUntil((_) => ref.read(_clock) >= 3);
     ref.set(_clock.speed, 0.0);
   });
 }

@@ -19,7 +19,11 @@ abstract interface class LiveBedOutput {
   /// sound the mix starts, at the level it starts at, until it ends. Its fades
   /// are left to [LiveBedVoice.fadeTo], since more may change on the way. Two
   /// that start at one [at] start on one sample.
-  LiveBedVoice playBed(ClipMix mix, {required Duration at});
+  LiveBedVoice playBed(
+    ClipMix mix, {
+    required LiveSoundPart part,
+    required Duration at,
+  });
 }
 
 /// One file a [LiveBedOutput] plays.
@@ -37,9 +41,8 @@ abstract interface class LiveBedVoice {
 /// works out the level and the place of every file at every moment, and this
 /// starts, fades and stops the files to match. It owns every voice it starts.
 ///
-/// It counts on a clock of its own that stands still while it is parked
-/// ([park]), so what comes back goes on from the place, the fade and the level
-/// it had.
+/// Its clock keeps running through review. Changes of destination are
+/// ordinary changes of lane, including when a fade is still in progress.
 class LiveBeds {
   /// Plays [lanes] over [output]. It asks [voices] for the recorded voices
   /// that play or are to, which the lanes make room for, and calls [onHeld]
@@ -48,6 +51,7 @@ class LiveBeds {
     required this.output,
     required this.voices,
     required this.onHeld,
+    this.voiceAudible,
     Iterable<SoundLane>? lanes,
   }) : lanes = List.unmodifiable(lanes ?? SoundLane.all) {
     _desk = SoundDesk(this.lanes);
@@ -62,13 +66,15 @@ class LiveBeds {
   /// Told when [holdsMusic] changes.
   final VoidCallback onHeld;
 
+  /// Whether the voice bus can be heard at its current mixer volume.
+  final bool Function()? voiceAudible;
+
   /// The lanes it plays.
   final List<SoundLane> lanes;
 
   late final SoundDesk _desk;
 
-  /// How long a lane takes to be turned on or off by the presenter, or to
-  /// fall silent as it is parked.
+  /// How long a lane takes to be turned on or off by the presenter.
   static final switches = 250.ms;
 
   /// How far ahead a file is started, so all that start together do.
@@ -95,29 +101,26 @@ class LiveBeds {
   final _reported = <String>{};
   final _playing = <BedPart, _Playing>{};
 
-  /// What played in a visit that was given up while parked, and is not to
-  /// sound again on its way out.
-  final _left = <BedRun>{};
-
-  /// How long the lanes were parked in all.
-  Duration _away = Duration.zero;
-
-  /// The moment they stand still at while parked.
-  Duration? _parkedAt;
-
   Timer? _timer;
   bool _asked = false;
   bool _held = false;
   bool _disposed = false;
+  bool _secretsHidden = true;
+  bool Function(LiveSoundPart part) _hears = (_) => true;
+
+  /// Stops private audio immediately when secrets are hidden.
+  void secretsHidden(bool hidden) {
+    if (_secretsHidden == hidden) return;
+    _secretsHidden = hidden;
+    _gate();
+  }
 
   /// Whether a lane of the talk's music holds a bed.
   bool get holdsMusic => _held;
 
-  /// The clock of [output] without the time the lanes were parked.
-  Duration get _now => _parkedAt ?? output.now - _away;
+  Duration get _now => output.now;
 
-  /// What was played so far, on the clock of [output] without the time it was
-  /// parked.
+  /// What was played so far on the clock of [output].
   SoundDesk get desk => _desk;
 
   /// Follows the lanes in [signals], whose beds name sounds of [book]. Called
@@ -137,38 +140,7 @@ class LiveBeds {
   void leave() {
     _signals = null;
     _unfollow();
-    if (_parkedAt != null) return abandon();
     _reconcile();
-  }
-
-  /// Falls silent and holds every lane where it is, whatever the signals say,
-  /// until [resume] or [abandon].
-  void park() {
-    if (_disposed || _parkedAt != null) return;
-    final now = _parkedAt = _now;
-    _timer?.cancel();
-    for (final playing in _playing.values) {
-      playing.voice.stop(fade: playing.from <= now ? switches : Duration.zero);
-    }
-    _playing.clear();
-  }
-
-  /// Goes on from where [park] left every lane, with what the signals say by
-  /// now.
-  void resume() {
-    final parkedAt = _parkedAt;
-    if (_disposed || parkedAt == null) return;
-    _away = output.now - parkedAt;
-    _parkedAt = null;
-    _reconcile();
-  }
-
-  /// Goes on with what the signals say by now, as [resume] does, but lets no
-  /// bed that was parked be heard again unless a lane still holds it.
-  void abandon() {
-    if (_disposed || _parkedAt == null) return;
-    _left.addAll(_desk.lanes.expand((lane) => lane.runs));
-    resume();
   }
 
   /// Loads what [beds] start with, so they start at once.
@@ -184,12 +156,18 @@ class LiveBeds {
   /// Has the lanes whose part [plays] says so be heard.
   void hear(bool Function(LiveSoundPart part) plays) {
     if (_disposed) return;
+    _hears = plays;
+    _gate();
+  }
+
+  void _gate() {
     for (final signal in lanes) {
       final lane = _desk.laneOf(signal);
+      final private = _wanted[signal]?.secret ?? false;
       lane.hear(
-        heard: plays(signal.part),
+        heard: _hears(signal.part) && !(private && _secretsHidden),
         at: _now,
-        over: lane.runs.isEmpty || _parkedAt != null ? Duration.zero : switches,
+        over: private || lane.runs.isEmpty ? Duration.zero : switches,
       );
     }
     look();
@@ -197,11 +175,23 @@ class LiveBeds {
 
   /// Looks at once what should sound, such as when a voice is to start.
   void look() {
-    if (_disposed || _parkedAt != null) return;
+    if (_disposed) return;
     _timer?.cancel();
     final now = _now;
     final speaking = voices();
-    _desk.speak(speaking: speaking.any((started) => started), at: now);
+    final bedVoice = lanes.any(
+      (lane) =>
+          lane.part == LiveSoundPart.voice &&
+          (voiceAudible?.call() ?? true) &&
+          _hears(lane.part) &&
+          !((_wanted[lane]?.secret ?? false) && _secretsHidden) &&
+          !_desk.laneOf(lane).isShutAt(now) &&
+          _desk.laneOf(lane).partsIn(now, now + _step).isNotEmpty,
+    );
+    _desk.speak(
+      speaking: speaking.any((started) => started) || bedVoice,
+      at: now,
+    );
     _startParts(now);
     _playing.removeWhere((part, playing) => _isOver(part, playing, now));
     var moves = speaking.isNotEmpty;
@@ -214,18 +204,32 @@ class LiveBeds {
   }
 
   bool _isOver(BedPart part, _Playing playing, Duration now) {
-    if (part.end > now && !part.run.lane.isShutAt(now)) return false;
+    if (_hidden(part)) {
+      playing.voice.stop();
+      return true;
+    }
+    final lane = part.run.lane;
+    final opening = playing.from > now && !lane.isShutAt(playing.from);
+    if (part.end > now && (!lane.isShutAt(now) || opening)) return false;
     playing.voice.stop();
     return true;
   }
 
+  bool _hidden(BedPart part) {
+    final bed = part.run.selection.bed;
+    return _secretsHidden && bed is SoundBed && bed.secret;
+  }
+
   void _startParts(Duration now) {
     final from = now + _lead;
-    for (final lane in _desk.lanes) {
+    for (final signal in lanes) {
+      if ((_wanted[signal]?.secret ?? false) && _secretsHidden) continue;
+      final lane = _desk.laneOf(signal);
       if (lane.isShutAt(now) && lane.isShutAt(from)) continue;
       final parts = lane.partsIn(from, now + _ahead).toList();
       for (final part in parts) {
-        if (_playing.containsKey(part) || _left.contains(part.run)) continue;
+        if (_hidden(part)) continue;
+        if (_playing.containsKey(part)) continue;
         final together = parts.where(
           (other) => other.run == part.run && other.round == part.round,
         );
@@ -235,7 +239,7 @@ class LiveBeds {
         final at = from + mix.delay;
         try {
           _playing[part] = _Playing(
-            output.playBed(mix, at: at + _away),
+            output.playBed(mix, part: signal.part, at: at),
             from: at,
             level: mix.startsAt,
           );
@@ -295,7 +299,7 @@ class LiveBeds {
   }
 
   void _reconcile() {
-    if (_disposed || _parkedAt != null) return;
+    if (_disposed) return;
     final signals = _signals;
     for (final lane in lanes) {
       final bed = signals?.read(lane);
@@ -303,15 +307,12 @@ class LiveBeds {
         _wanted.remove(lane);
       } else {
         _wanted[lane] = bed;
-        final played = _desk.laneOf(lane);
-        _left.removeWhere(
-          (run) => run.lane == played && run.selection.bed == bed,
-        );
       }
       if (_shown[lane] == bed && bed != null) continue;
       _show(lane, bed);
     }
     _listen();
+    _gate();
     if (signals != null) _desk.level(at: _now, read: signals.read);
     final held = _wanted.keys.any((lane) => lane.part == LiveSoundPart.music);
     if (held != _held) {
@@ -326,15 +327,22 @@ class LiveBeds {
   void _show(SoundLane lane, SoundBed? bed) {
     if (bed == null) {
       _shown.remove(lane);
-      _desk.show(lane, null, at: _now, read: _read);
+      _desk.show(lane, null, at: _now + _lead, read: _read);
       return;
     }
     _shown[lane] = bed;
-    final found = _find(bed);
+    final found = _find(bed, part: lane.part);
     _report(found);
     final opening = _opening(found);
     if (opening.every((source) => _loaded.contains(source.sound.hash))) {
-      _desk.show(lane, found, at: _now + _lead, read: _read);
+      final position = bed.syncTo?.call(_signals!);
+      _desk.show(
+        lane,
+        found,
+        at: _now + _lead,
+        read: _read,
+        position: position == null ? null : position + _lead,
+      );
       return;
     }
     unawaited(
@@ -348,12 +356,14 @@ class LiveBeds {
 
   double _read(Signal<double> signal) => _signals?.read(signal) ?? 0;
 
-  FoundBed _find(SoundBed bed) => _book.find(
-    bed,
-    playable: (source) =>
-        !_failed.contains(source.sound.hash) &&
-        output.has(source.placedAt(Duration.zero)),
-  );
+  FoundBed _find(SoundBed bed, {LiveSoundPart part = LiveSoundPart.music}) =>
+      _book.find(
+        bed,
+        part: part,
+        playable: (source) =>
+            !_failed.contains(source.sound.hash) &&
+            output.has(source.placedAt(Duration.zero)),
+      );
 
   static Iterable<BedSource> _opening(FoundBed bed) {
     final program = bed.selection?.program;

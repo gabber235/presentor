@@ -5,12 +5,14 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart";
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export.dart";
 import "package:presentor_launcher/src/studio/studio_export_io.dart";
 import "package:presentor_launcher/src/studio/studio_export_none.dart" as web;
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/take_store_io.dart";
 import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
@@ -26,9 +28,9 @@ class _SampleSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("sample"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat("fade", 800.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat("fade", 800.ms, (time) => _height(1.0, time));
     });
   }
 }
@@ -207,6 +209,7 @@ class _StudioFixture {
       deck: _sampleDeck,
       session: StudioSession(
         file: heldFile,
+        takes: FileTakeStore("${root.path}/local takes"),
         audio: const SilentStudioAudio(),
         recorder: _FakeRecorder(),
         talkId: includeWorkspace ? "sample_talk" : null,
@@ -235,6 +238,7 @@ Future<void> _openExportDialog(
   required StudioController studio,
   required StudioExportRunner runner,
   Brightness brightness = Brightness.light,
+  bool take = false,
 }) async {
   await tester.binding.setSurfaceSize(const Size(1280, 900));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -245,8 +249,9 @@ Future<void> _openExportDialog(
         body: Builder(
           builder: (context) => Center(
             child: ElevatedButton(
-              onPressed: () =>
-                  unawaited(showStudioExport(context, studio, runner: runner)),
+              onPressed: () => unawaited(
+                showStudioExport(context, studio, runner: runner, take: take),
+              ),
               child: const Text("Open Export"),
             ),
           ),
@@ -942,6 +947,7 @@ Future<void> main(List<String> args) async {
   final mix = File("${output.path}.mix.mp4");
   final progress=File("build/studio_exports/${Platform.environment["PRESENTOR_STUDIO_JOB"]}/progress.json");
   progress.parent.createSync(recursive:true);
+  File("${progress.parent.path}/shared/stretch_00000.mp4").createSync(recursive:true);
   progress.writeAsStringSync(jsonEncode({"step":"drawing","frame":30,"total":120}));
   output.writeAsBytesSync(List<int>.filled(2048, 7));
   await Future<void>.delayed(const Duration(milliseconds: 90));
@@ -1006,7 +1012,8 @@ Future<void> main(List<String> args) async {
           Directory("${temp.path}/build/studio_exports").listSync(),
           isEmpty,
           reason:
-              "A successful render should clean up only its own progress folder",
+              "A render should leave nothing in its own folder, nor what a "
+              "killed renderer leaves of its shared work",
         );
         expect(
           done.outputPath,
@@ -1411,6 +1418,123 @@ Future<void> main(List<String> args) async {
 
     setUp(() => fixture = _StudioFixture());
     tearDown(() => fixture.dispose());
+
+    testWidgets(
+      "a film opens the saved revision and ignores the autoplay selection",
+      (tester) async {
+        final studio = fixture.controller
+          ..selectRange(Duration.zero, Animator.timeOf(1));
+        final takes = studio.takes!;
+        final runner = _FakeRunner();
+        await tester.runAsync(() async {
+          final store = takes.store;
+          final sink =
+              store.begin(
+                  TakeManifest(
+                    id: "take1",
+                    talk: "sample_talk",
+                    title: "Test",
+                    started: DateTime.utc(2026),
+                    slides: const ["Sample"],
+                    played: Overrides.none,
+                    studio: StudioLayer.none,
+                  ),
+                )
+                ..add(
+                  const TakeVisit(
+                    order: 1,
+                    at: Duration.zero,
+                    id: "v1",
+                    key: "Sample/intro",
+                    slide: 0,
+                    stage: 0,
+                    within: Duration.zero,
+                    entry: VisitEntry.start,
+                  ),
+                )
+                ..add(TakeEnd(order: 2, at: 2.seconds));
+          await sink.close();
+          final branch = (await store.open("take1")).branch;
+          await store.saveEdits(
+            branch.adding([TrimTake(250.ms, 750.ms)]),
+            over: 0,
+          );
+          await takes.open("take1");
+        });
+        tester.view
+          ..physicalSize = const Size(1280, 900)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        takes.togglePlay();
+        await _openExportDialog(
+          tester,
+          studio: studio,
+          runner: runner,
+          take: true,
+        );
+        expect(
+          takes.playing,
+          isFalse,
+          reason: "A film dialog pauses the performance",
+        );
+        expect(
+          find.byType(TakeSlide),
+          findsOneWidget,
+          reason: "The poster shows the replay",
+        );
+        expect(
+          find.textContaining("00:00.500 · 30 frames"),
+          findsOneWidget,
+          reason: "The summary counts frames after trimming",
+        );
+        expect(
+          find.byKey(const ValueKey("export_range_selection")),
+          findsNothing,
+          reason: "An autoplay selection has no meaning in a take",
+        );
+        expect(
+          find.text("Export private film"),
+          findsNothing,
+          reason: "A new export must start locked",
+        );
+        await tester.tap(find.byKey(const ValueKey("export_private")));
+        await tester.pump();
+        expect(
+          find.text("Export private film"),
+          findsOneWidget,
+          reason: "The final action should explicitly confirm a private copy",
+        );
+        await tester.tap(find.byKey(const ValueKey("export_start")));
+        await tester.pump();
+        final request = runner.started.single.copyWith(
+          outputPath: "temporary.mp4",
+        );
+        final parsed = DeckRequest.parse(request.cliArguments.skip(1).toList());
+        expect(
+          parsed.reveal,
+          isTrue,
+          reason: "Consent should follow this revision into the temporary film",
+        );
+        expect(
+          parsed.take,
+          "${fixture.root.path}/local takes/take1",
+          reason:
+              "The temporary output request still names the chosen recording",
+        );
+        expect(
+          parsed.takeRevision,
+          1,
+          reason: "The renderer must reject any intervening edit",
+        );
+        expect(
+          parsed.range,
+          isNull,
+          reason: "The whole edited performance should be exported",
+        );
+        await runner.jobs.single.cancel();
+        await tester.pumpAndSettle();
+      },
+    );
 
     testWidgets("exporting a solo is an explicit choice", (tester) async {
       final studio = fixture.controller

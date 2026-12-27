@@ -58,22 +58,22 @@ class MovingBoxes extends Slide {
   Widget build(BuildContext context) => const AnimatedBoxesWidget();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("start", (ref) sync* {});
 
-    yield* ref.stage("left", (ref) sync* {
-      yield* ref(transform.translate(x: -200, 1.seconds));
+    yield ref.stage("left", (ref) sync* {
+      yield transform.translate(x: -200, 1.seconds);
     });
 
-    yield* ref.stage("down", (ref) sync* {
-      yield* ref(transform.translate(y: 200, 1.seconds));
+    yield ref.stage("down", (ref) sync* {
+      yield transform.translate(y: 200, 1.seconds);
     });
 
-    yield* ref.stage("up_right", (ref) sync* {
-      yield* ref(transform.translate(x: 400, y: -200, 1.seconds));
+    yield ref.stage("up_right", (ref) sync* {
+      yield transform.translate(x: 400, y: -200, 1.seconds);
     });
 
-    yield* ref.all([
+    yield parallel([
       opacity(0.5, 1.seconds).to(1.0),
       transform
           .transform(Matrix4Transform().left(-200).scale(0.5), 1000.ms)

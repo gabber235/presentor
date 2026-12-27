@@ -1,5 +1,5 @@
 import "package:flutter/foundation.dart";
-import "package:presentor/src/core/slide.dart";
+import "package:presentor/src/quiz/question.dart";
 
 /// A question with an [id] of its own, for one whose slide may be renamed
 /// or that several slides ask together, such as a photo and its answer.
@@ -11,6 +11,7 @@ class QuizQuestion extends Question {
     this.id, {
     super.points,
     super.accepting,
+    super.landing,
     this.formerIds = const {},
   });
 

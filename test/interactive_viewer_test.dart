@@ -11,7 +11,7 @@ class _MockSlide extends Slide {
   Widget build(BuildContext context) => Container();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 void main() {
@@ -25,11 +25,11 @@ void main() {
     });
 
     test("should animate scale from 1.0 to 2.0", () {
-      final choreographer = signal.scale(2.0, 1.seconds);
+      final script = signal.scale(2.0, 1.seconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -68,13 +68,13 @@ void main() {
     });
 
     test("should chain scale animations", () {
-      final choreographer = signal
+      final script = signal
           .scale(2.0, 500.milliseconds)
           .scaleTo(1.0, duration: 500.milliseconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -112,11 +112,11 @@ void main() {
     });
 
     test("should animate translation", () {
-      final choreographer = signal.translate(1.seconds, x: 100, y: 50);
+      final script = signal.translate(1.seconds, x: 100, y: 50);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -154,13 +154,13 @@ void main() {
     });
 
     test("should chain translation animations", () {
-      final choreographer = signal
+      final script = signal
           .translate(400.milliseconds, x: 100, y: 0)
           .translateTo(x: 0, y: 100, duration: 400.milliseconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -210,14 +210,14 @@ void main() {
     });
 
     test("should animate complex transformation", () {
-      final choreographer = signal.transform(
+      final script = signal.transform(
         Matrix4Transform().scale(2.0).translate(x: 100, y: 50),
         1.seconds,
       );
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -252,11 +252,11 @@ void main() {
     });
 
     test("should handle rotation animations", () {
-      final choreographer = signal.rotate(1.5708, 1.seconds);
+      final script = signal.rotate(1.5708, 1.seconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -283,11 +283,11 @@ void main() {
         Matrix4Transform().scale(3.0).translate(x: 200, y: 100).matrix4,
       );
 
-      final choreographer = signal(Matrix4.identity(), 1.seconds);
+      final script = signal(Matrix4.identity(), 1.seconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -320,13 +320,13 @@ void main() {
         Matrix4Transform().translate(x: -200, y: -200).matrix4,
       );
 
-      final choreographer = signal
+      final script = signal
           .translate(500.milliseconds, x: 0, y: 0)
           .scaleTo(1.8, duration: 500.milliseconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(
@@ -367,14 +367,14 @@ void main() {
       final signals = Signals();
       final signal = Matrix4Signal();
 
-      final choreographer = signal
+      final script = signal
           .scale(1.5, 800.milliseconds)
           .translateTo(x: 100, y: 50, duration: 600.milliseconds)
           .scaleTo(1.0, duration: 500.milliseconds);
 
       final presentor = Presentor(signals: signals, slides: [_MockSlide()]);
       final animator = Animator((ref) sync* {
-        yield* [choreographer.generate(ref)];
+        yield fork(script);
       });
 
       final animationRef = AnimationRef(

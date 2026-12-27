@@ -14,11 +14,11 @@ class Loop extends Slide {
   Widget build(BuildContext context) => const LoopWidget();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    late final LoopPerformerFactory looper;
-    yield* ref.stage("start", (ref) sync* {});
-    yield* ref.stage("wobble", (ref) sync* {
-      yield* ref.loop(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    late final Script looper;
+    yield ref.stage("start", (ref) sync* {});
+    yield ref.stage("wobble", (ref) sync* {
+      yield ref.loop(
         "wobble",
         () => transform
             .scale(0.8, 200.ms)
@@ -29,8 +29,8 @@ class Loop extends Slide {
         times: 3,
       );
     });
-    yield* ref.stage("circle", (ref) sync* {
-      yield* ref(transform.translate(1.seconds, x: -200, y: 200));
+    yield ref.stage("circle", (ref) sync* {
+      yield transform.translate(1.seconds, x: -200, y: 200);
       looper = ref.loop(
         "circle",
         () => transform
@@ -39,10 +39,10 @@ class Loop extends Slide {
             .translateTo(x: 200, y: 200)
             .translateTo(x: -200, y: 200),
       );
-      yield looper;
+      yield fork(looper);
     });
     ref.cancel(looper);
-    yield* ref(transform.translate(x: 0, y: 0, 1.seconds));
+    yield transform.translate(x: 0, y: 0, 1.seconds);
   }
 }
 

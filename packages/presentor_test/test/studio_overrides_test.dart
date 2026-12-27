@@ -19,12 +19,12 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
     });
-    yield* ref.stage("orbit", (ref) sync* {
-      yield* ref.waitFor(200.ms);
+    yield ref.stage("orbit", (ref) sync* {
+      yield wait(200.ms);
     });
   }
 }

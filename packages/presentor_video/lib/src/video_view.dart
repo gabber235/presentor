@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart" show TakeVideoFrames;
 import "package:presentor_video/src/video_clip.dart";
 import "package:video_player/video_player.dart";
 
@@ -18,7 +19,8 @@ import "package:video_player/video_player.dart";
 /// [Presentation] around it. The clip's poster stays under the video, so nothing blank shows until
 /// its first frame is there. Wherever live content is off ([LiveMode]), such as in a thumbnail,
 /// the presenter view, a golden test or `presentor deck shoot`, it shows
-/// the clip's poster or a plain stand-in and opens no video.
+/// the clip's poster or a plain stand-in. A film can supply synchronized
+/// asset frames through [TakeVideoFrames] without opening a player.
 ///
 /// A [secret] clip is a [Secret]: while the secrets of a deck with
 /// [Deck.secrets] are hidden, it plays on silently behind a heavy blur, so
@@ -51,7 +53,7 @@ class VideoView extends StatelessWidget {
         : null;
     final still = _Still(clip: clip, fit: fit);
     final video = show == null
-        ? still
+        ? _filmFrame(context) ?? still
         : ValueListenableBuilder(
             valueListenable: show.parked,
             builder: (context, parked, child) => parked == null
@@ -64,6 +66,25 @@ class VideoView extends StatelessWidget {
           );
     if (!secret) return video;
     return Secret.blurred(child: video);
+  }
+
+  Widget? _filmFrame(BuildContext context) {
+    final source = clip.source;
+    final clock = clip.syncTo;
+    if (source is! VideoAsset || clock == null) return null;
+    final film = context.dependOnInheritedWidgetOfExactType<TakeVideoFrames>();
+    if (film == null) return null;
+    if (secret && (!film.includeSecrets || SecretMode.hiddenOf(context))) {
+      return null;
+    }
+    final signals = Presentation.signalsOf(context);
+    if (!signals.read(clip.playing)) return null;
+    final key = source.package == null
+        ? source.name
+        : "packages/${source.package}/${source.name}";
+    return SizedBox.expand(
+      child: Image(image: film.frame(key, clock(signals)), fit: fit),
+    );
   }
 }
 
@@ -157,6 +178,10 @@ class _LiveVideoState extends State<_LiveVideo> {
   static final _look = 500.ms;
   static const _mostStill = 10;
 
+  static final _syncTolerance = 50.ms;
+  Duration? _mutedStart;
+  Duration _preroll = Duration.zero;
+
   VideoClip get _clip => widget.clip;
 
   double get _volume => widget.muted ? 0 : _clip.volume;
@@ -244,7 +269,11 @@ class _LiveVideoState extends State<_LiveVideo> {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.clip, _clip)) {
       if (oldWidget.muted != widget.muted && _ready && !_released) {
-        unawaited(_controller.setVolume(_volume));
+        if (widget.muted || _clip.syncTo == null || _phase == _Phase.waiting) {
+          unawaited(_controller.setVolume(_volume));
+        } else if (_phase == _Phase.playing) {
+          unawaited(_reveal());
+        }
       }
       return;
     }
@@ -254,6 +283,46 @@ class _LiveVideoState extends State<_LiveVideo> {
     _cancelSubscriptions();
     _open();
     if (signals != null) didChangeDependencies();
+  }
+
+  Future<void> _reveal() async {
+    _mutedStart = null;
+    final controller = _controller;
+    final asked = ++_asked;
+    bool current() =>
+        _isCurrent(controller) &&
+        asked == _asked &&
+        !widget.muted &&
+        _phase == _Phase.playing &&
+        _signals!.read(_clip.playing) &&
+        !_signals!.read(_clip.ended);
+    try {
+      final position = await controller.position;
+      if (!current()) return;
+      await _align(controller, current, position: position);
+      if (!current()) return;
+      await controller.setVolume(_volume);
+    } on Exception catch (error) {
+      if (current()) _fail(controller, error);
+    }
+  }
+
+  Future<void> _align(
+    VideoPlayerController controller,
+    bool Function() current, {
+    Duration? position,
+  }) async {
+    final clock = _clip.syncTo!;
+    final signals = _signals!;
+    final target = clock(signals);
+    if (position != null && (target - position).abs() <= _syncTolerance) return;
+    final lead = position == null ? Duration.zero : _preroll;
+    await controller.seekTo(target + lead);
+    if (!current()) return;
+    final now = clock(signals);
+    if ((now - target).abs() > _syncTolerance) {
+      await controller.seekTo(now + lead);
+    }
   }
 
   /// Follows the clip's signals once they are settled. A jump through the
@@ -305,8 +374,20 @@ class _LiveVideoState extends State<_LiveVideo> {
     try {
       if (!play || controller.value.isPlaying) await controller.pause();
       if (isOver()) return;
-      await controller.seekTo(from);
-      if (isOver() || !play) return;
+      if (play && _clip.syncTo != null) {
+        await _align(controller, () => !isOver());
+      } else {
+        await controller.seekTo(from);
+      }
+      if (isOver() || !play || _signals!.read(_clip.ended)) return;
+      if (controller.value.volume != _volume) {
+        await controller.setVolume(_volume);
+        if (isOver()) return;
+      }
+      _preroll = Duration.zero;
+      _mutedStart = widget.muted && _clip.syncTo != null
+          ? controller.value.position
+          : null;
       await controller.play();
     } on Exception catch (error) {
       if (!isOver()) _fail(controller, error);
@@ -348,6 +429,14 @@ class _LiveVideoState extends State<_LiveVideo> {
         signals != null &&
         signals.read(_clip.playing) &&
         signals.read(_clip.position) != value.position) {
+      if (_mutedStart case final start? when value.position > start) {
+        _mutedStart = null;
+        final now = _clip.syncTo!(signals);
+        final lag = now - value.position;
+        if (now - start < _look && lag > Duration.zero && lag < 250.ms) {
+          _preroll = lag;
+        }
+      }
       signals.set(_clip.position, value.position);
     }
     switch (_phase) {

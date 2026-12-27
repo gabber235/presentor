@@ -3,8 +3,9 @@
 //
 // Plain Dart without Flutter. It parses the command line into a DeckRequest
 // (deck_request.dart, shared with the Flutter side), writes it as JSON,
-// generates a test file in the launcher that knows every talk (and a sketch
-// file, when given), and runs it with `flutter test`; the Flutter side is
+// generates a test file in the launcher per process that shares the run, each
+// of which knows every talk (and a sketch file, when given), and runs them
+// with `flutter test`; the Flutter side is
 // runDeckTool in package:presentor_test. Results land in
 // build/deck/<talk>/<command> at the root of the talks folder: report.txt,
 // report.json and pictures.
@@ -12,12 +13,16 @@
 
 import "dart:convert";
 import "dart:io";
+import "dart:math";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
+import "package:presentor_timing/takes.dart";
 
 /// Runs `presentor deck` with the command line [arguments]: renders or inspects a talk headless and writes the results under `build/deck`.
 Future<void> runDeck(List<String> arguments) async {
@@ -50,6 +55,27 @@ Future<void> runDeck(List<String> arguments) async {
     ).readAsStringSync(),
   );
   if (request.film) await _encodeFilms(out, request.fps);
+  if (asked.frames case final frames?) {
+    await writeFilmPictures(request.output!, Directory(frames));
+  }
+}
+
+/// The most pixels a picture of `deck film --frames` is wide.
+const filmPictureWidth = 1280;
+
+/// Writes every frame of [film] into [folder] as `f00001.jpg` and on, no
+/// wider than [filmPictureWidth], and sets [exitCode] when that fails.
+Future<void> writeFilmPictures(String film, Directory folder) async {
+  folder.createSync(recursive: true);
+  final result = await Process.run("ffmpeg", [
+    ...["-y", "-loglevel", "error", "-i", film, "-an"],
+    ...["-vf", "scale='min($filmPictureWidth,iw)':-2"],
+    ...["-pix_fmt", "yuvj420p", "-q:v", "3"],
+    p.join(folder.path, "f%05d.jpg"),
+  ]);
+  if (result.exitCode == 0) return;
+  stderr.writeln("ffmpeg could not write the pictures: ${result.stderr}");
+  exitCode = 1;
 }
 
 /// Runs [asked] headless on the Flutter side, with the settings of the
@@ -59,8 +85,31 @@ Future<void> runDeck(List<String> arguments) async {
 /// studio file cannot be read.
 /// Without a talk or sketch it lists the talks and returns `null`.
 Future<Directory?> deckRun(DeckRequest asked) async {
-  final folder = await TalksFolder.find();
+  var folder = await TalksFolder.find();
   final root = folder.root;
+  var pinned = false;
+  if (asked.take case final take?) {
+    final snapshot = p.join(p.absolute(take), "source");
+    final log = File(p.join(take, "take.jsonl"));
+    if (!log.existsSync()) {
+      throw const FormatException("Choose a take folder containing take.jsonl");
+    }
+    final lines = await log
+        .openRead()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .take(1)
+        .toList();
+    final manifest = readTakeHeader(lines.firstOrNull ?? "");
+    if (manifest.talk != asked.deck) {
+      throw const FormatException("The recording does not match this talk");
+    }
+    if (manifest.initial["sourceSnapshot"] == 1) {
+      verifyTakeSources(snapshot);
+      folder = TalksFolder.read(snapshot);
+      pinned = true;
+    }
+  }
   final sketch = asked.sketch == null ? null : File(asked.sketch!).absolute;
   if (sketch != null && !sketch.existsSync()) {
     stderr.writeln("No sketch file ${sketch.path}");
@@ -92,8 +141,8 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     exitCode = 69;
     return null;
   }
-  talk?.readStudio((store) => null);
-  final launcher = await generate(folder);
+  if (asked.take == null) talk?.readStudio((store) => null);
+  final launcher = pinned ? folder.launcher : await generate(folder);
   if (launcher == null) return null;
 
   final job = Platform.environment["PRESENTOR_STUDIO_JOB"];
@@ -117,6 +166,7 @@ Future<Directory?> deckRun(DeckRequest asked) async {
     deck: deck,
     out: out.path,
     sketch: sketch?.path,
+    take: asked.take == null ? null : p.absolute(asked.take!),
     rehearsals: talk?.rehearsals,
     studioFile: talk?.studioFile,
     studioFiles: deck == null
@@ -157,12 +207,34 @@ Future<Directory?> deckRun(DeckRequest asked) async {
   out.createSync(recursive: true);
   requestFile.writeAsStringSync(jsonEncode(request.toJson()));
 
-  final entry = _writeEntry(launcher, sketch?.path);
+  final shared = Directory(p.join(out.path, FilmProgress.shared))..createSync();
+  final entries = [
+    for (var worker = 0; worker < deckWorkers(request); worker++)
+      _writeEntry(
+        launcher,
+        requestFile,
+        worker,
+        sketch?.path,
+        pinned ? talk : null,
+      ),
+  ];
   final ProcessResult result;
   try {
-    result = await _runFlutter(launcher, entry, requestFile);
+    result = await _runFlutter(launcher, entries, pinned: pinned);
   } finally {
-    entry.deleteSync();
+    for (final entry in entries) {
+      entry.deleteSync();
+    }
+    shared.deleteSync(recursive: true);
+    if (request.take != null) {
+      requestFile.writeAsStringSync(
+        jsonEncode(
+          request.toJson()
+            ..remove("take")
+            ..remove("takeRevision"),
+        ),
+      );
+    }
   }
   if (result.exitCode != 0) {
     stderr
@@ -194,11 +266,35 @@ Future<bool> hasFfmpeg() async {
   }
 }
 
-/// Writes the test file that runs the request with every talk, and the
-/// sketch when there is one, inside the launcher, which depends on every
-/// talk. Each run gets its own file, so runs side by side do not overwrite
+/// How many processes share the run of [request]: as many as it asks for, or
+/// else half the [cores], at most 6, since each takes a few hundred megabytes
+/// and a film's encoders need cores too. Never more than the slides it names,
+/// unless it films their stages, and one for a command that cannot be shared.
+int deckWorkers(DeckRequest request, {int? cores}) {
+  if (!request.command.shares) return 1;
+  final most =
+      request.jobs ?? ((cores ?? Platform.numberOfProcessors) ~/ 2).clamp(1, 6);
+  final slides = request.slides;
+  if (request.film) return most;
+  if (slides == null || slides.any((slide) => slide is! int)) return most;
+  return min(most, slides.length);
+}
+
+/// Writes the test file of [worker] that runs [request] with every talk, and
+/// the sketch when there is one, inside the launcher, which depends on every
+/// talk. Each run gets its own files, so runs side by side do not overwrite
 /// each other's.
-File _writeEntry(WorkspacePackage launcher, String? sketch) {
+///
+/// The path of the request is in the file and not a `--dart-define`: Flutter
+/// keeps a compiled copy of the talks per set of defines, so a path of its
+/// own per run would compile every talk from nothing each time.
+File _writeEntry(
+  WorkspacePackage launcher,
+  File request,
+  int worker,
+  String? sketch,
+  Talk? pinned,
+) {
   final dir = Directory("${launcher.path}/build/deck_tool")
     ..createSync(recursive: true);
   final sketchImport = sketch == null
@@ -207,19 +303,25 @@ File _writeEntry(WorkspacePackage launcher, String? sketch) {
   final sketchDeck = sketch == null
       ? ""
       : '  "sketch": sketchDeck(sketch_file.sketch),\n';
-  return File("${dir.path}/deck_tool_${pid}_test.dart")..writeAsStringSync("""
+  final catalog = pinned == null
+      ? 'import "package:${launcher.name}/talks.g.dart";'
+      : talksSource([pinned]);
+  return File("${dir.path}/deck_tool_${pid}_${worker}_test.dart")
+    ..writeAsStringSync("""
 // Generated by `presentor deck` for one run.
-import "package:${launcher.name}/talks.g.dart";
 import "package:presentor_test/presentor_test.dart";
-$sketchImport
+$sketchImport$catalog
 void main() => runDeckTool({
   ...talks,
-$sketchDeck});
+$sketchDeck}, request: ${_dartString(request.path)}, worker: $worker);
 """);
 }
 
-/// Resolves the `flutter test` invocation for [entry] and [request] inside
-/// [launcherPath].
+/// [text] as a string of Dart code.
+String _dartString(String text) => jsonEncode(text).replaceAll(r"$", r"\$");
+
+/// Resolves the `flutter test` invocation that runs [entryPaths] side by side
+/// inside [launcherPath].
 ///
 /// On Windows, prefers a native `flutter.exe` when present and passes paths
 /// relative to [launcherPath] so `cmd.exe` never sees workspace path characters
@@ -227,8 +329,8 @@ $sketchDeck});
 ({String executable, List<String> arguments, bool runInShell})
 flutterTestInvocation({
   required String launcherPath,
-  required String entryPath,
-  required String requestPath,
+  required List<String> entryPaths,
+  bool pinned = false,
   bool? isWindows,
   Map<String, String>? environment,
 }) {
@@ -250,18 +352,14 @@ flutterTestInvocation({
       runInShell = true;
     }
   }
-  final targetEntry = runInShell
-      ? p.relative(entryPath, from: launcherPath)
-      : entryPath;
-  final targetRequest = runInShell
-      ? p.relative(requestPath, from: launcherPath)
-      : requestPath;
   return (
     executable: executable,
     arguments: [
       "test",
-      targetEntry,
-      "--dart-define=DECK_TOOL_REQUEST=$targetRequest",
+      if (pinned) "--no-pub",
+      for (final path in entryPaths)
+        if (runInShell) p.relative(path, from: launcherPath) else path,
+      "--concurrency=${entryPaths.length}",
       "--reporter=expanded",
     ],
     runInShell: runInShell,
@@ -270,13 +368,13 @@ flutterTestInvocation({
 
 Future<ProcessResult> _runFlutter(
   WorkspacePackage launcher,
-  File entry,
-  File request,
-) {
+  List<File> entries, {
+  required bool pinned,
+}) {
   final invocation = flutterTestInvocation(
+    pinned: pinned,
     launcherPath: launcher.path,
-    entryPath: entry.path,
-    requestPath: request.path,
+    entryPaths: [for (final entry in entries) entry.path],
   );
   return Process.run(
     invocation.executable,

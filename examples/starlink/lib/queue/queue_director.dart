@@ -359,7 +359,7 @@ class QueueDirector {
 
   /// The glide of the chart clock still running, a move in flight and not
   /// part of the queue.
-  PerformerFactory? _chartGlide;
+  Script? _chartGlide;
 
   int get capacity => stage.capacity;
 
@@ -393,10 +393,27 @@ class QueueDirector {
   }
 
   /// A packet of [flow] arrives and is shown joining, bouncing or pushing.
-  Iterable<Performer> arrive({
+  Iterable<Script> arrive({
     Duration glide = const Duration(milliseconds: 900),
     int flow = 0,
   }) => _show(_apply((queue) => queue.arrive(flow: flow)), glide * (1 / tempo));
+
+  /// A packet of [flow] arrives at once and streams in beside the packets
+  /// before it: the chart clock glides to its arrival first, and then the
+  /// packet is shown as [arrive] shows it. Fork it.
+  Script streamIn({
+    Duration glide = const Duration(milliseconds: 900),
+    int flow = 0,
+  }) {
+    final change = _apply((queue) => queue.arrive(flow: flow));
+    _book(change);
+    final chart = _glideChart();
+    final motion = _motion(change, glide * (1 / tempo));
+    return steps(() sync* {
+      if (chart != null) yield chart;
+      yield* motion;
+    });
+  }
 
   /// Flow queuing lets the oldest waiting packet of [flow] skip ahead: it
   /// hops over the packets in front of it on a low arc and lands in the
@@ -405,24 +422,22 @@ class QueueDirector {
   ///
   /// It moves the whole line, so nothing else may move the line while it
   /// plays.
-  Iterable<Performer> skipAhead(int flow) =>
+  Iterable<Script> skipAhead(int flow) =>
       _show(_apply((queue) => queue.skipAhead(flow)), Duration.zero);
 
-  Iterable<Performer> _skip(Packet packet, int from) sync* {
+  Iterable<Script> _skip(Packet packet, int from) sync* {
     final tile = _tile(packet);
     final hop = _ms(850);
     final height = -0.75 - 0.08 * from;
-    yield* ref(
+    yield [
+      tile.x(0, hop, curve: Curves.easeInOutCubic),
       [
-        tile.x(0, hop, curve: Curves.easeInOutCubic),
-        [
-          tile.y(height, hop * 0.5, curve: Curves.easeOutCubic),
-          tile.y(0, hop * 0.5, curve: Curves.easeInCubic),
-        ].sequence(),
-        _moveUp(except: packet).delayed(_ms(250)),
-      ].all(),
-    );
-    yield* ref(_land(tile));
+        tile.y(height, hop * 0.5, curve: Curves.easeOutCubic),
+        tile.y(0, hop * 0.5, curve: Curves.easeInCubic),
+      ].sequence(),
+      _moveUp(except: packet).delayed(_ms(250)),
+    ].all();
+    yield _land(tile);
   }
 
   /// How long a sent packet's dots take to leave along the link, from the
@@ -431,7 +446,7 @@ class QueueDirector {
 
   /// Packets arrive until every slot is taken, for a step that must open
   /// on a full rail even when the loop before it stopped just after a send.
-  Iterable<Performer> refill() => pourIn();
+  Iterable<Script> refill() => pourIn();
 
   /// Packets stream in until every slot is taken, each starting [every]
   /// after the one before so their glides overlap, and returns once the
@@ -440,7 +455,7 @@ class QueueDirector {
   ///
   /// Only joins may overlap: a push or a send moves the whole line, so
   /// this stops before the queue is full enough for either.
-  Iterable<Performer> pourIn({
+  Iterable<Script> pourIn({
     Duration every = const Duration(milliseconds: 280),
     Duration glide = const Duration(milliseconds: 650),
     List<int> flows = const [0],
@@ -448,63 +463,57 @@ class QueueDirector {
 
   /// Packets stream in as [pourIn] lets them, for as long as [goesOn] holds
   /// and a slot is free; [goesOn] is asked before every packet.
-  Iterable<Performer> pourWhile(
+  Iterable<Script> pourWhile(
     bool Function() goesOn, {
     Duration every = const Duration(milliseconds: 280),
     Duration glide = const Duration(milliseconds: 650),
     List<int> flows = const [0],
   }) sync* {
     while (!state.isFull && goesOn()) {
-      yield SequencePerformerFactory(
-        performers: arrive(glide: glide, flow: state.flowIn(flows)),
-      );
-      yield* ref.waitFor(every * (1 / tempo));
+      yield fork(streamIn(glide: glide, flow: state.flowIn(flows)));
+      yield wait(every * (1 / tempo));
     }
-    yield* ref.waitFor((glide + _landing) * (1 / tempo));
+    yield wait((glide + _landing) * (1 / tempo));
   }
 
   /// The front packet is taken off and sent, if there is one.
-  Iterable<Performer> send() =>
+  Iterable<Script> send() =>
       _show(_apply((queue) => queue.send()), Duration.zero);
 
   /// Active queue management drops a packet, if there is one: the front
   /// packet, or with [sparing] the oldest of another flow
   /// ([QueueState.discard]). It tips off the rail and falls away grey, as a
   /// head drop does, while the packets behind it move up.
-  Iterable<Performer> discard({int? sparing}) =>
+  Iterable<Script> discard({int? sparing}) =>
       _show(_apply((queue) => queue.discard(sparing: sparing)), Duration.zero);
 
-  Iterable<Performer> _discard(Packet packet, int slot) sync* {
+  Iterable<Script> _discard(Packet packet, int slot) sync* {
     final tile = _tile(packet);
-    yield* ref(
-      [
-        tile.label(0, _ms(200)),
-        tile.turn(-0.3, _ms(300), curve: Curves.easeOut),
-        tile.y(-0.12, _ms(300), curve: Curves.easeOut),
-      ].all(),
-    );
-    yield* ref(
-      [
-        tile.y(2.6, _ms(900), curve: Curves.easeInQuad),
-        tile.x(_slot(slot) - 0.5, _ms(900), curve: Curves.easeOut),
-        tile.turn(1.1, _ms(900), curve: Curves.easeIn),
-        tile.opacity(0, _ms(900), curve: Curves.easeInCubic),
-        tile.grey(1, _ms(400)),
-        _moveUp().delayed(_ms(150)),
-      ].all(),
-    );
+    yield [
+      tile.label(0, _ms(200)),
+      tile.turn(-0.3, _ms(300), curve: Curves.easeOut),
+      tile.y(-0.12, _ms(300), curve: Curves.easeOut),
+    ].all();
+    yield [
+      tile.y(2.6, _ms(900), curve: Curves.easeInQuad),
+      tile.x(_slot(slot) - 0.5, _ms(900), curve: Curves.easeOut),
+      tile.turn(1.1, _ms(900), curve: Curves.easeIn),
+      tile.opacity(0, _ms(900), curve: Curves.easeInCubic),
+      tile.grey(1, _ms(400)),
+      _moveUp().delayed(_ms(150)),
+    ].all();
     _release(packet, tile);
   }
 
   /// Waits [duration] of presentation time; the queue clock only moves
   /// with arrivals and sends.
-  Iterable<Performer> pause(Duration duration) => ref.waitFor(duration);
+  Script pause(Duration duration) => wait(duration);
 
   /// Glides every tile to where the queue says its packet is and clears
   /// the tiles of packets that are gone, for the start of a step after the
   /// moves before it were cut off somewhere in the middle: by a loop that
   /// was cancelled, or by the slide before ending.
-  Iterable<Performer> settle() sync* {
+  Iterable<Script> settle() sync* {
     final queued = {for (final packet in state.packets) packet.id};
     for (final tile in stage.sprites) {
       if (queued.contains(ref.read(tile.packet))) continue;
@@ -513,36 +522,32 @@ class QueueDirector {
         ..set(tile.opacity, 0.0);
     }
     _checkTiles();
-    yield* ref(
-      [
-        for (final (slot, packet) in state.packets.indexed)
-          ..._rest(_tile(packet), _slot(slot)),
-      ].all(),
-    );
+    yield [
+      for (final (slot, packet) in state.packets.indexed)
+        ..._rest(_tile(packet), _slot(slot)),
+    ].all();
   }
 
   /// Lets the dots that were cut off on the link travel on to its end at
   /// their own pace, next to whatever the script does after it. Cancelling
   /// a loop also cancels the dots it was sending, and so does the end of a
   /// slide.
-  Iterable<Performer> finishSending() sync* {
+  Iterable<Script> finishSending() sync* {
     for (final transmission in stage.transmissions) {
       // A packet cut off before its first dot left is in flight as well.
       if (transmission.isFree(ref)) continue;
       final progress = ref.read(transmission.progress);
-      yield SequencePerformerFactory(
-        performers: ref(
-          transmission.progress(
-            1,
-            Duration(milliseconds: (900 * (1 - progress)).round()),
-            curve: Curves.linear,
-          ),
+      yield fork(
+        transmission.progress(
+          1,
+          Duration(milliseconds: (900 * (1 - progress)).round()),
+          curve: Curves.linear,
         ),
       );
     }
   }
 
-  List<Choreographer> _rest(PacketSprite tile, double x) => [
+  List<Script> _rest(PacketSprite tile, double x) => [
     tile.x(x, _ms(300)),
     tile.y(0, _ms(300)),
     tile.turn(0, _ms(300)),
@@ -555,8 +560,17 @@ class QueueDirector {
 
   /// Gives the packets of [change] their tiles at once, so tiles and queue
   /// agree even when the motion is cancelled before it starts, and returns
-  /// that motion.
-  Iterable<Performer> _show(Change change, Duration glide) {
+  /// that motion, with the chart clock gliding beside it.
+  Iterable<Script> _show(Change change, Duration glide) {
+    _book(change);
+    final chart = _glideChart();
+    return [
+      if (chart != null) fork(chart),
+      steps(() => _motion(change, glide)),
+    ];
+  }
+
+  void _book(Change change) {
     _checkTiles(change);
     if (change.arriving case final packet?) _entering(packet);
     onChange?.call(change);
@@ -564,20 +578,14 @@ class QueueDirector {
       // A turned away packet never waits, so it has no time to show.
       ref.set(_entering(packet).label, 0.0);
     }
-    return _motion(change, glide, _glideChart());
   }
 
-  Iterable<Performer> _motion(
-    Change change,
-    Duration glide,
-    PerformerFactory? chart,
-  ) sync* {
-    if (chart != null) yield chart;
+  Iterable<Script> _motion(Change change, Duration glide) sync* {
     switch (change) {
       case Unchanged():
         return;
       case Joined(:final packet, :final slot):
-        yield* ref(_enter(packet, _slot(slot), glide));
+        yield _enter(packet, _slot(slot), glide);
       case Bounced(:final packet):
         yield* _bounce(packet, glide);
       case Pushed(:final packet, :final slot, :final dropped):
@@ -593,7 +601,7 @@ class QueueDirector {
 
   /// Glides [packet] in from the entrance and lands it at [x] with a small
   /// squash.
-  Choreographer _enter(Packet packet, double x, Duration glide) {
+  Script _enter(Packet packet, double x, Duration glide) {
     final tile = _tile(packet);
     return [
       [
@@ -604,7 +612,7 @@ class QueueDirector {
     ].sequence();
   }
 
-  Choreographer _land(PacketSprite tile) => [
+  Script _land(PacketSprite tile) => [
     [
       tile.stretchX(1.07, _ms(110), curve: Curves.easeOut),
       tile.stretchY(0.9, _ms(110), curve: Curves.easeOut),
@@ -612,63 +620,53 @@ class QueueDirector {
     [tile.stretchX(1, _ms(180)), tile.stretchY(1, _ms(180))].all(),
   ].sequence();
 
-  Iterable<Performer> _bounce(Packet packet, Duration glide) sync* {
+  Iterable<Script> _bounce(Packet packet, Duration glide) sync* {
     final tile = _tile(packet);
-    yield* ref(
-      [
-        tile.x(_backWall, glide * 0.7, curve: Curves.easeInCubic),
-        tile.opacity(1, _ms(250)),
-      ].all(),
-    );
-    yield* ref(
-      [
-        tile.x(_backWall + 1.4, _ms(950), curve: Curves.easeOutCubic),
-        tile.y(2.6, _ms(950), curve: Curves.easeInQuad),
-        tile.turn(-1.1, _ms(950), curve: Curves.easeIn),
-        tile.opacity(0, _ms(950), curve: Curves.easeInCubic),
-        tile.grey(1, _ms(400)),
-      ].all(),
-    );
+    yield [
+      tile.x(_backWall, glide * 0.7, curve: Curves.easeInCubic),
+      tile.opacity(1, _ms(250)),
+    ].all();
+    yield [
+      tile.x(_backWall + 1.4, _ms(950), curve: Curves.easeOutCubic),
+      tile.y(2.6, _ms(950), curve: Curves.easeInQuad),
+      tile.turn(-1.1, _ms(950), curve: Curves.easeIn),
+      tile.opacity(0, _ms(950), curve: Curves.easeInCubic),
+      tile.grey(1, _ms(400)),
+    ].all();
     _release(packet, tile);
   }
 
-  Iterable<Performer> _push(
+  Iterable<Script> _push(
     Packet packet,
     int slot,
     Packet dropped,
     Duration glide,
   ) sync* {
     final front = _tile(dropped);
-    yield* ref(
-      [
-        front.label(0, _ms(200)),
-        front.turn(-0.3, _ms(300), curve: Curves.easeOut),
-        front.y(-0.12, _ms(300), curve: Curves.easeOut),
-      ].all(),
-    );
-    yield* ref(
-      [
-        front.y(2.6, _ms(900), curve: Curves.easeInQuad),
-        front.x(-0.5, _ms(900), curve: Curves.easeOut),
-        front.turn(1.1, _ms(900), curve: Curves.easeIn),
-        front.opacity(0, _ms(900), curve: Curves.easeInCubic),
-        front.grey(1, _ms(400)),
-        _moveUp(except: packet).delayed(_ms(150)),
-        _enter(packet, _slot(slot), glide).delayed(_ms(150)),
-      ].all(),
-    );
+    yield [
+      front.label(0, _ms(200)),
+      front.turn(-0.3, _ms(300), curve: Curves.easeOut),
+      front.y(-0.12, _ms(300), curve: Curves.easeOut),
+    ].all();
+    yield [
+      front.y(2.6, _ms(900), curve: Curves.easeInQuad),
+      front.x(-0.5, _ms(900), curve: Curves.easeOut),
+      front.turn(1.1, _ms(900), curve: Curves.easeIn),
+      front.opacity(0, _ms(900), curve: Curves.easeInCubic),
+      front.grey(1, _ms(400)),
+      _moveUp(except: packet).delayed(_ms(150)),
+      _enter(packet, _slot(slot), glide).delayed(_ms(150)),
+    ].all();
     _release(dropped, front);
   }
 
-  Iterable<Performer> _send(Packet packet) sync* {
+  Iterable<Script> _send(Packet packet) sync* {
     final tile = _tile(packet);
-    yield _pickUpLabel(tile);
-    yield* ref(
-      [
-        tile.x(headSlot, _ms(650), curve: Curves.easeInOutCubic),
-        _moveUp().delayed(_ms(200)),
-      ].all(),
-    );
+    yield fork(_pickUpLabel(tile));
+    yield [
+      tile.x(headSlot, _ms(650), curve: Curves.easeInOutCubic),
+      _moveUp().delayed(_ms(200)),
+    ].all();
     ref.set(tile.opacity, 0.0);
     _release(packet, tile);
 
@@ -682,19 +680,17 @@ class QueueDirector {
       ..set(transmission.packet, packet.id)
       ..set(transmission.flow, ref.read(tile.flow))
       ..set(transmission.progress, 0.0);
-    yield SequencePerformerFactory(
-      performers: ref(
-        transmission
-            .progress(1, _transmit * (1 / tempo), curve: Curves.linear)
-            .delayed(_sendBeat * (1 / tempo)),
-      ),
+    yield fork(
+      transmission
+          .progress(1, _transmit * (1 / tempo), curve: Curves.linear)
+          .delayed(_sendBeat * (1 / tempo)),
     );
   }
 
   /// Freezes the waiting time of the packet on [tile] where the head picks
   /// it up, and lets that final time rise and fade there while the tile
   /// moves on without it.
-  PerformerFactory _pickUpLabel(PacketSprite tile) {
+  Script _pickUpLabel(PacketSprite tile) {
     // The labels take turns, one per packet sent.
     final label =
         stage.pickupLabels[(state.sent - 1) % stage.pickupLabels.length];
@@ -709,32 +705,26 @@ class QueueDirector {
       ..set(label.lift, 0.0)
       ..set(label.opacity, 1.0)
       ..set(tile.label, 0.0);
-    return SequencePerformerFactory(
-      performers: ref(
-        [
-          label.lift(0.7, _ms(900), curve: Curves.easeOutCubic),
-          label.opacity(0, _ms(450), curve: Curves.easeIn).delayed(_ms(450)),
-        ].all(),
-      ),
-    );
+    return [
+      label.lift(0.7, _ms(900), curve: Curves.easeOutCubic),
+      label.opacity(0, _ms(450), curve: Curves.easeIn).delayed(_ms(450)),
+    ].all();
   }
 
   /// Every queued packet moves to its slot.
-  Choreographer _moveUp({Packet? except}) => [
+  Script _moveUp({Packet? except}) => [
     for (final (slot, packet) in state.packets.indexed)
       if (packet != except) _tile(packet).x(_slot(slot), _ms(550)),
   ].all();
 
   /// Lets the chart clock glide to the queue's clock, ending the glide
   /// still running from the change before.
-  PerformerFactory? _glideChart() {
+  Script? _glideChart() {
     final running = _chartGlide;
     if (running != null) ref.cancel(running);
     final now = state.now;
     if (ref.read(stage.chartClock) == now) return null;
-    return _chartGlide = SequencePerformerFactory(
-      performers: ref(stage.chartClock(now, _ms(700), curve: Curves.easeOut)),
-    );
+    return _chartGlide = stage.chartClock(now, _ms(700), curve: Curves.easeOut);
   }
 
   /// The tile that shows [packet]; throws when it has none.

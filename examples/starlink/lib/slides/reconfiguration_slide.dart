@@ -258,16 +258,16 @@ class ReconfigurationSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     final queue = reconfigQueue;
     double now() => ref.read(reconfigTime);
-    yield* ref.stage("dips", (ref) sync* {
+    yield ref.stage("dips", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Remember those dips from the earlier studies? Every 15 seconds, the speed fell off a cliff. We haven't explained those yet.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "show_dips",
         3300.ms,
         (time) => [
@@ -305,7 +305,7 @@ class ReconfigurationSlide extends Slide {
         ],
       );
       // The four dips swell together as the cliff is named.
-      yield* ref.beat(
+      yield ref.beat(
         "pulse",
         1350.ms,
         (time) => [
@@ -317,41 +317,39 @@ class ReconfigurationSlide extends Slide {
       );
     });
 
-    yield* ref.stage("reconfigures", (ref) sync* {
+    yield ref.stage("reconfigures", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Here's why. Every 15 seconds, Starlink reconfigures its entire network. All over the world, at the exact same moment.",
       );
-      yield ref(
+      yield fork(
         Beat(
           "links_flash",
           300.ms,
-          Choreographer.wait,
+          wait,
           marks: const {"lit": .7},
           sounds: [Sounds.pulse.at("lit")],
         ).delayed(1800.ms),
       );
 
-      yield* ref(
-        [
-          Beat(
-            "move_studies",
-            1400.ms,
-            (time) => reconfigStudies.to(Place.rect(_studiesLeft), time),
-            marks: const {"fastest": .5},
-            sounds: [Sounds.whoosh.at("fastest")],
-          ),
-          reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
-          reconfigPlanet.slideIn(
-            const Place.rect(_planetUp),
-            1800.ms,
-            offset: _planetRise,
-          ),
-        ].all(),
-      );
+      yield [
+        Beat(
+          "move_studies",
+          1400.ms,
+          (time) => reconfigStudies.to(Place.rect(_studiesLeft), time),
+          marks: const {"fastest": .5},
+          sounds: [Sounds.whoosh.at("fastest")],
+        ),
+        reconfigNamesLeft(1, 800.ms, curve: Curves.easeInOut).delayed(300.ms),
+        reconfigPlanet.slideIn(
+          const Place.rect(_planetUp),
+          1800.ms,
+          offset: _planetRise,
+        ),
+      ].all();
     });
 
-    yield* ref.stage("clock", (ref) sync* {
+    yield ref.stage("clock", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say("Always at 12, 27, 42, and 57 seconds past the minute.");
 
@@ -361,43 +359,38 @@ class ReconfigurationSlide extends Slide {
       ref
         ..set(reconfigFlashSpan, 4.0)
         ..set(reconfigCourse, _sweep);
-      yield cueReconfigurations(ref, times: 4, sound: Sounds.tick);
-      yield* ref(
+      yield fork(cueReconfigurations(ref, times: 4, sound: Sounds.tick));
+      yield [
+        reconfigPlanet.leave(duration: 1400.ms),
+        reconfigPlanet.to(
+          const Place.rect(_planetUp).shift(_planetRise),
+          1400.ms,
+        ),
         [
-          reconfigPlanet.leave(duration: 1400.ms),
-          reconfigPlanet.to(
-            const Place.rect(_planetUp).shift(_planetRise),
-            1400.ms,
+          reconfigClock.to(
+            const Place.rect(ReconfigAt.clockSeed),
+            Duration.zero,
           ),
           [
-            reconfigClock.to(
-              const Place.rect(ReconfigAt.clockSeed),
-              Duration.zero,
+            reconfigClock.fadeIn(duration: 1000.ms, curve: Curves.easeOutCubic),
+            Beat(
+              "clock_in",
+              1.seconds,
+              (time) => reconfigClock.to(
+                const Place.rect(ReconfigAt.clockIn),
+                time,
+                curve: Curves.easeOutBack,
+              ),
+              marks: const {"fastest": .1},
+              sounds: [Sounds.whoosh.at("fastest")],
             ),
-            [
-              reconfigClock.fadeIn(
-                duration: 1000.ms,
-                curve: Curves.easeOutCubic,
-              ),
-              Beat(
-                "clock_in",
-                1.seconds,
-                (time) => reconfigClock.to(
-                  const Place.rect(ReconfigAt.clockIn),
-                  time,
-                  curve: Curves.easeOutBack,
-                ),
-                marks: const {"fastest": .1},
-                sounds: [Sounds.whoosh.at("fastest")],
-              ),
-            ].all(),
-          ].sequence().delayed(400.ms),
-        ].all(),
-      );
-      yield* ref.waitUntil(() => reconfigClockShows(ref, _swept));
+          ].all(),
+        ].sequence().delayed(400.ms),
+      ].all();
+      yield waitUntil((_) => reconfigClockShows(ref, _swept));
     });
 
-    yield* ref.stage("drop_out", (ref) sync* {
+    yield ref.stage("drop_out", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "So say we've got our wide tap. The clock hits 12 seconds, and the connection just drops out for about 50 milliseconds.",
@@ -413,43 +406,41 @@ class ReconfigurationSlide extends Slide {
         ..set(queue.traffic, _pushed)
         ..set(reconfigFlashSpan, 0.25)
         ..set(reconfigCourse, _toTheTick);
-      yield* ref(_pulledBack(Duration.zero));
+      yield _pulledBack(Duration.zero);
       // The chart of the earlier studies fades out first; a moment later the
       // clock moves down beside the new chart, while the stage fades in
       // slowly behind it.
-      yield* ref(
+      yield [
+        reconfigStudies.leave(duration: 700.ms, curve: Curves.easeIn),
         [
-          reconfigStudies.leave(duration: 700.ms, curve: Curves.easeIn),
-          [
-            satellite.fadeIn(duration: 2600.ms),
-            skyCard.fadeIn(duration: 2600.ms),
-            cardLabel.fadeIn(duration: Duration.zero),
-            queue.fadeIn(duration: Duration.zero),
-            Beat(
-              "move_clock",
-              1800.ms,
-              _overChart.call,
-              marks: const {"crossing": .5},
-              sounds: [Sounds.turn.at("crossing")],
+          satellite.fadeIn(duration: 2600.ms),
+          skyCard.fadeIn(duration: 2600.ms),
+          cardLabel.fadeIn(duration: Duration.zero),
+          queue.fadeIn(duration: Duration.zero),
+          Beat(
+            "move_clock",
+            1800.ms,
+            _overChart.call,
+            marks: const {"crossing": .5},
+            sounds: [Sounds.turn.at("crossing")],
+          ),
+          Beat(
+            "show_chart",
+            900.ms,
+            (time) => reconfigChart.slideIn(
+              Place.rect(reconfigChartBox),
+              time,
+              offset: const Offset(0, 30),
+              curve: Curves.easeOut,
             ),
-            Beat(
-              "show_chart",
-              900.ms,
-              (time) => reconfigChart.slideIn(
-                Place.rect(reconfigChartBox),
-                time,
-                offset: const Offset(0, 30),
-                curve: Curves.easeOut,
-              ),
-              marks: const {"fastest": .4},
-              sounds: [Sounds.swish.at("fastest")],
-            ).delayed(1100.ms),
-          ].all().delayed(_clockDelay),
-        ].all(),
-      );
-      yield cueReconfigurations(ref, times: 1, sound: Sounds.glitch);
-      yield* ref.waitUntil(() => reconfigClockShows(ref, _hit));
-      yield* ref.beat(
+            marks: const {"fastest": .4},
+            sounds: [Sounds.swish.at("fastest")],
+          ).delayed(1100.ms),
+        ].all().delayed(_clockDelay),
+      ].all();
+      yield fork(cueReconfigurations(ref, times: 1, sound: Sounds.glitch));
+      yield waitUntil((_) => reconfigClockShows(ref, _hit));
+      yield ref.beat(
         "clock_slows",
         3360.ms,
         (time) => reconfigClockGlide(
@@ -461,7 +452,7 @@ class ReconfigurationSlide extends Slide {
           ),
         ),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "show_break",
         500.ms,
         (time) => reconfigBreakNote(1, time, curve: Curves.easeOut),
@@ -470,20 +461,20 @@ class ReconfigurationSlide extends Slide {
       );
     });
 
-    yield* ref.stage("new_level", (ref) sync* {
+    yield ref.stage("new_level", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And when it comes back, it's at a different level, often a quarter of the top speed higher or lower than before.",
       );
 
       ref.set(reconfigCourse, _outOfTheBreak);
-      yield* ref.beat(
+      yield ref.beat(
         "hide_break",
         400.ms,
         (time) => reconfigBreakNote(0, time),
       );
-      yield* ref.waitUntil(() => reconfigClockShows(ref, _quick));
-      yield* ref.beat(
+      yield waitUntil((_) => reconfigClockShows(ref, _quick));
+      yield ref.beat(
         "rate_returns",
         _climbing + _settling,
         (time) => reconfigClockGlide(
@@ -492,7 +483,7 @@ class ReconfigurationSlide extends Slide {
         ),
         sounds: const [Sounds.open],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "bracket",
         800.ms,
         (time) => reconfigBracket(1, time, curve: Curves.easeInOut),
@@ -501,25 +492,25 @@ class ReconfigurationSlide extends Slide {
       );
     });
 
-    yield* ref.stage("either_way", (ref) sync* {
+    yield ref.stage("either_way", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And this happens whether you switch satellites or not. It looks exactly the same either way.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "hide_bracket",
         400.ms,
         (time) => reconfigBracket(0, time, curve: Curves.easeInOut),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "relabel",
         600.ms,
         (time) => reconfigRelabel(1, time, curve: Curves.easeInOut),
         marks: const {"lit": .75},
         sounds: [Sounds.click.at("lit")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "compare",
         2200.ms,
         (time) => reconfigSame(1, time, curve: Curves.easeInOut),
@@ -528,13 +519,13 @@ class ReconfigurationSlide extends Slide {
       );
     });
 
-    yield* ref.stage("first_answer", (ref) sync* {
+    yield ref.stage("first_answer", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "So those are the dips. Four times a minute, you lose the tap you worked for. And that answers our first question.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "clear_comparison",
         500.ms,
         (time) => [
@@ -542,7 +533,7 @@ class ReconfigurationSlide extends Slide {
           reconfigRelabel(0, time, curve: Curves.easeInOut),
         ].all(),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "zoom",
         2200.ms,
         (time) => reconfigZoom(1, time, curve: Curves.easeInOutCubic),
@@ -553,7 +544,7 @@ class ReconfigurationSlide extends Slide {
       // a half, and runs on at it while the question is ticked off. The tick
       // at second 12 is long past by then, so the longer flash that suits
       // the faster clock does not light it up again.
-      yield* ref.beat(
+      yield ref.beat(
         "clock_picks_up",
         1500.ms,
         (time) => reconfigClockGlide(
@@ -569,22 +560,22 @@ class ReconfigurationSlide extends Slide {
       ref
         ..set(reconfigCourse, running)
         ..set(reconfigFlashSpan, 2.5);
-      yield cueReconfigurations(ref, times: 1, sound: Sounds.tick);
-      yield* ref.waitFor(4.seconds);
-      yield* ref.beat(
+      yield fork(cueReconfigurations(ref, times: 1, sound: Sounds.tick));
+      yield wait(4.seconds);
+      yield ref.beat(
         "check_answer",
         900.ms,
         (time) => questionAnswered(1, time, curve: Curves.easeInOut),
         marks: const {"ticked": .65},
         sounds: [Sounds.check.at("ticked")],
       );
-      yield* ref.waitUntil(() => reconfigClockShows(ref, running.second));
+      yield waitUntil((_) => reconfigClockShows(ref, running.second));
 
       // The first part of the talk comes to rest: the clock slows to a stop
       // on a settled level, and the queue stops full after its last round.
       ref.set(queue.traffic, const Resting());
       final stop = _settledAfter(now() + _fast);
-      yield* ref.beat(
+      yield ref.beat(
         "clock_stops",
         _paced(2 * (stop - now()), _fast),
         (time) => reconfigClockGlide(
@@ -592,7 +583,7 @@ class ReconfigurationSlide extends Slide {
           Gliding(stop, time, curve: const Hermite(2, 0)),
         ),
       );
-      yield* ref.waitUntil(() => queue.isFull(ref));
+      yield waitUntil((_) => queue.isFull(ref));
     });
   }
 }

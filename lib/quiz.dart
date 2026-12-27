@@ -2,8 +2,11 @@
 /// celebrations. See `doc/quiz.md`.
 library;
 
-export "src/core/slide.dart" show Question;
 export "src/quiz/celebration.dart";
+export "src/quiz/presenter_answers.dart";
+export "src/quiz/question.dart";
+export "src/quiz/quiz.dart";
 export "src/quiz/quiz_scripts.dart" hide celebrationAward;
 export "src/quiz/scoreboard.dart";
 export "src/quiz/scores.dart";
+export "src/quiz/take_scores.dart";

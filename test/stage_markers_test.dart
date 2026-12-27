@@ -6,30 +6,30 @@ import "_test_helpers.dart";
 final _step = Signal.constant(0, debugLabel: "step");
 
 /// Two stages, each showing its step.
-Iterable<Performer> _twoStages(AnimationRef ref) sync* {
-  yield* ref.stage("first", (ref) sync* {
+Iterable<Script> _twoStages(AnimationRef ref) sync* {
+  yield ref.stage("first", (ref) sync* {
     ref.set(_step, 1);
   });
-  yield* ref.stage("second", (ref) sync* {
+  yield ref.stage("second", (ref) sync* {
     ref.set(_step, 2);
   });
 }
 
 /// Plays the stages of a helper script that is created before the first
 /// stage but only reached after it.
-Iterable<Performer> _withLateStages(AnimationRef ref) sync* {
+Iterable<Script> _withLateStages(AnimationRef ref) sync* {
   final later = _laterStages(ref);
-  yield* ref.stage("first", (ref) sync* {
+  yield ref.stage("first", (ref) sync* {
     ref.set(_step, 1);
   });
   yield* later;
 }
 
-Iterable<Performer> _laterStages(AnimationRef ref) sync* {
-  yield* ref.stage("second", (ref) sync* {
+Iterable<Script> _laterStages(AnimationRef ref) sync* {
+  yield ref.stage("second", (ref) sync* {
     ref.set(_step, 2);
   });
-  yield* ref.stage("third", (ref) sync* {
+  yield ref.stage("third", (ref) sync* {
     ref.set(_step, 3);
   });
 }

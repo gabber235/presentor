@@ -364,6 +364,12 @@ abstract interface class StudioAudio {
   Future<void> dispose();
 }
 
+/// An audio device that can open the pinned files of a recorded performance.
+abstract interface class TakeAudioOutput implements StudioAudio {
+  /// A separately owned player using the same engine and [folders].
+  StudioAudio forFolders(AudioFolders folders);
+}
+
 /// Records voice takes for the studio.
 abstract interface class StudioRecorder {
   /// Starts recording into the WAV file at [path]; false when the

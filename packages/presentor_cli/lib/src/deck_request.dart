@@ -22,6 +22,7 @@ enum DeckCommand {
       DeckOption.fps,
       DeckOption.resume,
       DeckOption.scale,
+      DeckOption.jobs,
     },
   ),
 
@@ -32,6 +33,7 @@ enum DeckCommand {
     DeckOption.theme,
     DeckOption.knob,
     DeckOption.during,
+    DeckOption.jobs,
   }),
 
   /// Records how every named signal changes over each stage.
@@ -41,6 +43,7 @@ enum DeckCommand {
     DeckOption.at,
     DeckOption.hold,
     DeckOption.knob,
+    DeckOption.jobs,
   }),
 
   /// Prints the talk as a table of what each slide says and does.
@@ -65,9 +68,9 @@ enum DeckCommand {
     {DeckOption.slide, DeckOption.hold},
   ),
 
-  /// Films one loop of the deck as its autoplay plays it, into an mp4.
+  /// Films an autoplay loop or an edited recording as an MP4 or MKV.
   film(
-    "one loop of the talk as its autoplay plays it, every frame piped to "
+    "one autoplay loop or an edited recording, every frame piped to "
     "ffmpeg into an mp4 (default 60 fps)",
     {
       DeckOption.theme,
@@ -75,6 +78,10 @@ enum DeckCommand {
       DeckOption.output,
       DeckOption.audio,
       DeckOption.range,
+      DeckOption.take,
+      DeckOption.takeRevision,
+      DeckOption.frames,
+      DeckOption.jobs,
     },
   );
 
@@ -84,6 +91,9 @@ enum DeckCommand {
   /// in one run: the timeline, from which `presentor doctor` reads the
   /// sound kinds of every talk.
   bool get playsEveryTalk => this == timeline;
+
+  /// Whether several processes can share a run of the command.
+  bool get shares => options.contains(DeckOption.jobs);
 
   /// One line on what the command does, for `deck help`.
   final String summary;
@@ -143,6 +153,22 @@ enum DeckOption {
   /// The part of the presentation to encode.
   range("2s..12s", "encode the frames within a time range, end excluded"),
 
+  /// Renders a saved recording with its edits.
+  take(
+    "folder",
+    "film a local folder containing take.jsonl and optional edits.json",
+  ),
+
+  /// Requires the edits seen by the presenter.
+  takeRevision("3", "fail if the saved revision of --take differs"),
+
+  /// Also saves the frames of a film as pictures to look through.
+  frames(
+    "folder",
+    "also write each frame of deck film as a numbered JPEG in this folder, at "
+        "most 1280 pixels wide",
+  ),
+
   /// Sets where `deck film` writes its mp4, or a lossless mkv.
   output(
     "path.mp4",
@@ -166,6 +192,13 @@ enum DeckOption {
 
   /// Also checks for overflow while stages animate.
   during(null, "also look for overflow while stages animate"),
+
+  /// Sets how many processes share the run.
+  jobs(
+    "4",
+    "how many processes share the work (default: by the cores of this "
+        "computer); fewer take less memory",
+  ),
 
   /// Shows a sketch file in place of a talk.
   sketch("file.dart", "a sketch file in place of a talk"),
@@ -191,7 +224,7 @@ enum DeckOption {
   static const everywhere = {sketch, reveal, json};
 
   /// The option as typed on the command line, such as `--slide`.
-  String get flag => "--$name";
+  String get flag => this == takeRevision ? "--take-revision" : "--$name";
 }
 
 /// The usage text of the `deck` command, built from [DeckCommand] and
@@ -258,11 +291,15 @@ class DeckRequest {
     this.fps = 30,
     this.audio = allAudio,
     this.range,
+    this.take,
+    this.takeRevision,
+    this.frames,
     this.resume = false,
     this.scale = 0.5,
     this.during = false,
     this.reveal = false,
     this.json = false,
+    this.jobs,
     this.out,
     this.output,
     this.rehearsals,
@@ -304,7 +341,11 @@ class DeckRequest {
     var during = false;
     var reveal = false;
     var json = false;
+    int? jobs;
     String? output;
+    String? take;
+    int? takeRevision;
+    String? frames;
 
     final seen = <DeckOption>{};
     final rest = arguments.skip(1).toList();
@@ -393,6 +434,12 @@ class DeckRequest {
           scale = _number(text, double.tryParse);
         case DeckOption.during:
           during = true;
+        case DeckOption.jobs:
+          final wanted = _number(text, int.tryParse);
+          if (wanted < 1) {
+            throw const FormatException("--jobs needs at least 1");
+          }
+          jobs = wanted;
         case DeckOption.sketch:
           sketch = text;
         case DeckOption.reveal:
@@ -425,6 +472,22 @@ class DeckRequest {
             );
           }
           range = (start: start, end: end);
+        case DeckOption.take:
+          if (text.trim().isEmpty) {
+            throw const FormatException("--take needs a folder");
+          }
+          take = text;
+        case DeckOption.takeRevision:
+          final revision = _number<int>(text, int.tryParse);
+          if (revision < 0) {
+            throw const FormatException("A revision cannot be negative");
+          }
+          takeRevision = revision;
+        case DeckOption.frames:
+          if (text.trim().isEmpty) {
+            throw const FormatException("--frames needs a folder");
+          }
+          frames = text;
         case DeckOption.output:
           output = text;
       }
@@ -440,6 +503,19 @@ class DeckRequest {
           command != DeckCommand.film) {
         throw FormatException("${option.flag} $why: add ${needs.flag}");
       }
+    }
+    if (takeRevision != null && take == null) {
+      throw const FormatException("--take-revision needs --take");
+    }
+    if (take != null && (deck == null || sketch != null)) {
+      throw const FormatException("Give --take a named talk");
+    }
+    if (take != null &&
+        reveal &&
+        (takeRevision == null || output == null || frames != null)) {
+      throw const FormatException(
+        "A private take film needs --take-revision and --output and cannot save --frames",
+      );
     }
     if (command.playsEveryTalk && deck == null && sketch == null) {
       for (final option in [DeckOption.slide, DeckOption.hold]) {
@@ -513,11 +589,15 @@ class DeckRequest {
       fps: fps,
       audio: audio,
       range: range,
+      take: take,
+      takeRevision: takeRevision,
+      frames: frames,
       resume: resume,
       scale: scale,
       during: during,
       reveal: reveal,
       json: json,
+      jobs: jobs,
       output: output,
     );
   }
@@ -547,6 +627,8 @@ class DeckRequest {
     film: json["film"]! as bool,
     fps: json["fps"]! as int,
     audio: (json["audio"] as List?)?.cast<String>().toSet() ?? allAudio,
+    take: json["take"] as String?,
+    takeRevision: json["takeRevision"] as int?,
     range: switch (json["range"]) {
       [final int start, final int end] => (
         start: Duration(microseconds: start),
@@ -559,6 +641,7 @@ class DeckRequest {
     during: json["during"]! as bool,
     reveal: json["reveal"] as bool? ?? false,
     json: json["json"]! as bool,
+    jobs: json["jobs"] as int?,
     out: json["out"] as String?,
     output: json["output"] as String?,
     rehearsals: json["rehearsals"] as String?,
@@ -619,6 +702,17 @@ class DeckRequest {
   /// The interval to render, or null for a full loop.
   final ({Duration start, Duration end})? range;
 
+  /// The local recording folder to film in place of autoplay.
+  final String? take;
+
+  /// The revision of the edits to require when opening [take].
+  final int? takeRevision;
+
+  /// The folder the command line front writes the frames of a finished film
+  /// into as pictures. The Flutter side, which may be the archived one of a
+  /// recording, does not know it.
+  final String? frames;
+
   /// Keep the frames an interrupted film with the same request rendered.
   final bool resume;
 
@@ -634,6 +728,9 @@ class DeckRequest {
 
   /// Print report.json instead of report.txt.
   final bool json;
+
+  /// How many processes share the run, or `null` to go by the computer.
+  final int? jobs;
 
   /// The folder the run writes its report and pictures into; set by the
   /// command line front.
@@ -671,6 +768,7 @@ class DeckRequest {
     String? rehearsals,
     String? sketch,
     String? output,
+    String? take,
     String? studioFile,
     Map<String, String>? studioFiles,
     String? libraryFile,
@@ -690,11 +788,14 @@ class DeckRequest {
     fps: fps,
     audio: audio,
     range: range,
+    take: take ?? this.take,
+    takeRevision: takeRevision,
     resume: resume,
     scale: scale,
     during: during,
     reveal: reveal,
     json: json,
+    jobs: jobs,
     out: out,
     output: output ?? this.output,
     rehearsals: rehearsals,
@@ -703,8 +804,8 @@ class DeckRequest {
     libraryFile: libraryFile,
   );
 
-  /// Everything that decides what a run renders, as JSON: not [resume] or
-  /// [json], which only decide how it runs and reports, so two runs of the
+  /// Everything that decides what a run renders, as JSON: not [resume],
+  /// [json] or [jobs], which only decide how it runs and reports, so two runs of the
   /// same question compare equal.
   Map<String, Object?> get question => {
     "command": command.name,
@@ -726,6 +827,8 @@ class DeckRequest {
     if (audio.length != allAudio.length) "audio": audio.toList(),
     if (range case final r?)
       "range": [r.start.inMicroseconds, r.end.inMicroseconds],
+    "take": ?take,
+    "takeRevision": ?takeRevision,
     "scale": scale,
     "during": during,
     "reveal": reveal,
@@ -737,6 +840,7 @@ class DeckRequest {
     ...question,
     "resume": resume,
     "json": json,
+    "jobs": jobs,
     "out": out,
     "rehearsals": rehearsals,
     "studioFile": studioFile,

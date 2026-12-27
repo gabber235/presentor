@@ -1,5 +1,7 @@
 import "dart:async";
+import "dart:ui" show PointerDeviceKind;
 
+import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
@@ -48,6 +50,7 @@ class PresenterDock extends StatefulWidget {
 class _PresenterDockState extends State<PresenterDock> {
   var _shown = false;
   var _hovered = false;
+  var _overFlyout = false;
   Timer? _hide;
 
   @override
@@ -71,7 +74,7 @@ class _PresenterDockState extends State<PresenterDock> {
   void _scheduleHide() {
     _hide?.cancel();
     _hide = Timer(widget.hideAfter, () {
-      if (!mounted || _hovered || widget.pinned) return;
+      if (!mounted || _hovered || _overFlyout || widget.pinned) return;
       setState(() => _shown = false);
     });
   }
@@ -128,6 +131,205 @@ class _PresenterDockState extends State<PresenterDock> {
       ),
     );
   }
+}
+
+/// Opens [panel] directly above a dock control while the pointer is over
+/// either of them. A tap also opens it for touch screens.
+class DockFlyout extends StatefulWidget {
+  /// Anchors [panel] to [child] without taking more space in the dock.
+  const DockFlyout({required this.child, required this.panel, super.key});
+
+  /// The button that stays in the dock.
+  final Widget child;
+
+  /// The controls to show, or null while they are switched off.
+  final Widget? panel;
+
+  @override
+  State<DockFlyout> createState() => _DockFlyoutState();
+}
+
+class _DockFlyoutState extends State<DockFlyout> {
+  final _portal = OverlayPortalController();
+  Timer? _close;
+  _PresenterDockState? _dock;
+  bool _anchor = false;
+  bool _keyboard = false;
+  bool _inside = false;
+  bool _dragging = false;
+
+  void _open() {
+    _close?.cancel();
+    if (!_portal.isShowing) _portal.show();
+  }
+
+  void _hold() {
+    _open();
+    _dock = context.findAncestorStateOfType<_PresenterDockState>();
+    _dock?._overFlyout = true;
+  }
+
+  void _leave({bool touch = false}) {
+    if (_dragging || _keyboard) return;
+    _close?.cancel();
+    _close = Timer(touch ? 2.seconds : 140.ms, () {
+      _releaseDock();
+      _portal.hide();
+    });
+  }
+
+  void _endDrag(PointerEvent event) {
+    _dragging = false;
+    if (!_inside) _leave(touch: event.kind == PointerDeviceKind.touch);
+  }
+
+  void _releaseDock() {
+    final dock = _dock;
+    _dock = null;
+    if (dock == null || !dock.mounted) return;
+    dock
+      .._overFlyout = false
+      .._scheduleHide();
+  }
+
+  @override
+  void didUpdateWidget(DockFlyout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.panel != null && widget.panel == null) {
+      _dragging = false;
+      _inside = false;
+      _keyboard = false;
+      _close?.cancel();
+      _releaseDock();
+      if (!_anchor) _leave();
+    }
+  }
+
+  @override
+  void dispose() {
+    _close?.cancel();
+    _releaseDock();
+    super.dispose();
+  }
+
+  void _focusChanged(bool focused) {
+    if (!focused) {
+      _keyboard = false;
+      if (!_anchor && !_inside) _leave();
+      return;
+    }
+    if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional ||
+        _anchor ||
+        _inside ||
+        widget.panel == null) {
+      return;
+    }
+    _keyboard = true;
+    _hold();
+    _dock?._reveal();
+  }
+
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !_portal.isShowing ||
+        widget.panel == null) {
+      return KeyEventResult.ignored;
+    }
+    _close?.cancel();
+    _keyboard = false;
+    _inside = false;
+    _dragging = false;
+    _releaseDock();
+    _portal.hide();
+    node.unfocus();
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    onFocusChange: _focusChanged,
+    onKeyEvent: _key,
+    child: OverlayPortal.overlayChildLayoutBuilder(
+      controller: _portal,
+      overlayChildBuilder: (context, info) {
+        final panel = widget.panel;
+        if (panel == null) return const SizedBox.shrink();
+        final anchor = MatrixUtils.transformPoint(
+          info.childPaintTransform,
+          info.childSize.topCenter(Offset.zero),
+        );
+        return CustomSingleChildLayout(
+          delegate: _AboveButton(anchor),
+          child: MouseRegion(
+            hitTestBehavior: HitTestBehavior.opaque,
+            onEnter: (_) {
+              _inside = true;
+              _hold();
+            },
+            onExit: (_) {
+              _inside = false;
+              _leave();
+            },
+            child: Listener(
+              onPointerDown: (_) {
+                _dragging = true;
+                _hold();
+              },
+              onPointerUp: _endDrag,
+              onPointerCancel: _endDrag,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: ChromeSurface(
+                  child: SingleChildScrollView(child: panel),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      child: MouseRegion(
+        onEnter: (_) {
+          _anchor = true;
+          _open();
+        },
+        onExit: (_) {
+          _anchor = false;
+          _leave();
+        },
+        child: Listener(
+          onPointerDown: (event) {
+            if (event.kind != PointerDeviceKind.touch) return;
+            _open();
+            _leave(touch: true);
+          },
+          child: widget.child,
+        ),
+      ),
+    ),
+  );
+}
+
+class _AboveButton extends SingleChildLayoutDelegate {
+  const _AboveButton(this.anchor);
+  final Offset anchor;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        maxWidth: constraints.maxWidth,
+        maxHeight: anchor.dy.clamp(0, constraints.maxHeight),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+    (anchor.dx - childSize.width / 2).clamp(0, size.width - childSize.width),
+    anchor.dy - childSize.height,
+  );
+
+  @override
+  bool shouldRelayout(_AboveButton oldDelegate) => oldDelegate.anchor != anchor;
 }
 
 /// A square button of the [PresenterDock] with an [icon] and the [keyLabel]

@@ -35,10 +35,10 @@ class _Crash extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("crash", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      yield* ref.all([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("crash", (ref) sync* {
+      yield wait(100.ms);
+      yield parallel([
         Beat("a", 300.ms, (time) => _height(1.0, time), sounds: [_Sounds.pop]),
         Beat("b", 300.ms, (time) => _height(1.0, time), sounds: [_Sounds.pop]),
         Beat(
@@ -48,10 +48,10 @@ class _Crash extends Slide {
           sounds: [_Sounds.impact],
         ),
       ]);
-      yield* ref.waitFor(500.ms);
+      yield wait(500.ms);
     });
-    yield* ref.stage("after", (ref) sync* {
-      yield* ref.waitFor(300.ms);
+    yield ref.stage("after", (ref) sync* {
+      yield wait(300.ms);
     });
   }
 }

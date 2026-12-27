@@ -2,6 +2,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 class _Page extends Slide {
   const _Page(this.id, {this.child = const SizedBox()});
@@ -14,9 +15,9 @@ class _Page extends Slide {
   Widget build(BuildContext context) => Material(child: child);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
   }
 }
 
@@ -45,7 +46,7 @@ extension on WidgetTester {
           child: Presentation(
             slides: slides,
             positionMemory: PositionMemory.none,
-            scoreMemory: ScoreMemory.none,
+            extensions: [Quiz(players: const [], memory: ScoreMemory.none)],
           ),
         ),
       ),

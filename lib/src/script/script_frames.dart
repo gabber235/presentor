@@ -31,6 +31,11 @@ abstract class _Frame {
     final player = parent.player;
     final id = "${parent.id}/$part";
     return switch (script) {
+      StepsScript() => _StepsFrame(player, parent, id, script),
+      ContextScript() => _ContextFrame(player, parent, id, script),
+      ScopedScript() => _ScopeFrame(player, parent, id, script),
+      ForkScript() => _ForkFrame(player, parent, id, script),
+      FrameScript() => _BoundaryFrame(player, parent, id),
       EmptyScript() => _EmptyFrame(player, parent, id),
       SequenceScript() => _SequenceFrame(player, parent, id, script),
       ParallelScript() => _ParallelFrame(player, parent, id, script),
@@ -54,6 +59,14 @@ abstract class _Frame {
   bool isLive = true;
 
   _Run get run => parent!.run;
+  late final AnimationRef? ref = parent?.scope ?? player.stage;
+  AnimationRef? get scope => ref;
+  late final _ScopeFrame? clock = parent?.childClock;
+  _ScopeFrame? get childClock => clock;
+  Duration get time => clock?.local(player._now) ?? player._now;
+  Duration deadline(Duration delay) =>
+      clock?.outer(time + delay) ?? player._now + delay;
+
   late final int depth = switch (parent) {
     null => 0,
     final parent => parent.depth + 1,
@@ -226,6 +239,112 @@ class _Run extends _Frame {
   }
 }
 
+class _StepsFrame extends _Frame {
+  _StepsFrame(super.player, super.parent, super.id, this.script);
+  final StepsScript script;
+  late final Iterator<Script> iterator = script.build().iterator;
+  int _index = 0;
+  int _count = 0;
+  Duration? _last;
+
+  @override
+  void start() {
+    if (_last != player._now) _count = 0;
+    _last = player._now;
+    if (++_count > 1000) {
+      _count = 0;
+      ref?.animator.warnSpinning(run.handle);
+      player._deferred.add(_Task(this, start));
+      return;
+    }
+    if (!iterator.moveNext()) return finish();
+    add(iterator.current, "${_index++}");
+  }
+
+  @override
+  void onSettled(_Frame child, ScriptStatus status) => start();
+}
+
+class _ContextFrame extends _Frame {
+  _ContextFrame(super.player, super.parent, super.id, this.script);
+  final ContextScript script;
+
+  @override
+  void start() {
+    final context = ref;
+    if (context == null) {
+      throw StateError("This script needs a slide or actor scope");
+    }
+    add(script.resolve(context), "body");
+  }
+}
+
+class _ScopeFrame extends _Frame {
+  _ScopeFrame(super.player, super.parent, super.id, this.script);
+  final ScopedScript script;
+  late final Duration _start;
+
+  @override
+  AnimationRef get scope => script.ref;
+
+  @override
+  _ScopeFrame? get childClock => script.local == null ? clock : this;
+
+  Duration local(Duration moment) =>
+      _start + script.local!((clock?.local(moment) ?? moment) - _start);
+
+  Duration outer(Duration moment) {
+    final result = _start + script.outer!(moment - _start);
+    return clock?.outer(result) ?? result;
+  }
+
+  ScriptHandle? _motion;
+
+  @override
+  void start() {
+    _start = time;
+    if (script.span case final span?) {
+      _motion = player.play(script.body);
+      player._schedule(this, span, finish);
+      return;
+    }
+    add(script.body, "body");
+  }
+
+  @override
+  void release(ScriptStatus status) {
+    if (status == ScriptStatus.finished ||
+        player._isDisposed ||
+        player._isRewinding) {
+      return;
+    }
+    _motion?.cancel();
+    script.onCut?.call();
+  }
+}
+
+class _ForkFrame extends _Frame {
+  _ForkFrame(super.player, super.parent, super.id, this.script);
+  final ForkScript script;
+
+  @override
+  void start() {
+    final scope = ref;
+    final body = script.body;
+    if (!player._isRepeating) {
+      player.play(scope == null ? body : ScopedScript(scope, body), key: body);
+    }
+    finish();
+  }
+}
+
+class _BoundaryFrame extends _Frame {
+  _BoundaryFrame(super.player, super.parent, super.id);
+
+  @override
+  void start() => player._deferred.add(_Task(this, finish));
+}
+
 class _EmptyFrame extends _Frame {
   _EmptyFrame(super.player, super.parent, super.id);
 
@@ -288,11 +407,15 @@ class _ConditionFrame extends _Frame {
 
   final ConditionScript script;
 
+  bool get _inStage =>
+      player.stage?.animator.isStageScript(run.handle) ?? false;
+
   @override
   void start() {
-    player
-      .._conditions.add(this)
-      .._seenRevision = null;
+    final waiting = player._conditions;
+    final background = _inStage ? waiting.indexWhere((f) => !f._inStage) : -1;
+    waiting.insert(background < 0 ? waiting.length : background, this);
+    player._seenRevision = null;
     if (script.timeout case final timeout?) {
       player._schedule(this, timeout, finish);
     }
@@ -424,9 +547,9 @@ class _TweenFrame extends _Frame {
 
   @override
   void start() {
-    final begin = _begin();
-    _track = script.track(begin);
-    started = player._now;
+    final track = script.track(player.signals, _current);
+    _track = track.sample;
+    started = time;
     player
       .._writers[script.signal] = this
       .._tweens.add(this)
@@ -438,12 +561,14 @@ class _TweenFrame extends _Frame {
         id: id,
         isReplay: isReplay,
         script: script,
-        begin: begin,
+        begin: track.begin,
       ),
     );
     if (!isLive) return;
     final isInstant = script.duration == Duration.zero;
-    if (isInstant || script.begin != null) {
+    if (isInstant ||
+        script.begin != null ||
+        player.signals.signalData(script.signal) is ReactiveSignalData) {
       player._publish(run, {script.signal: sample()!});
     } else {
       _sampled = 0;
@@ -454,8 +579,7 @@ class _TweenFrame extends _Frame {
   }
 
   /// The value it starts at, which is taken from the signal only once.
-  Object? _begin() {
-    if (script.begin case final begin?) return begin;
+  Object? _current() {
     player._reached.add(id);
     if (player._outcomes[id] case _Began(:final value)) return value;
     final value = player.signals.signalData(script.signal).value;
@@ -467,7 +591,7 @@ class _TweenFrame extends _Frame {
   SignalData? sample() {
     if (!_writes) return null;
     final length = script.duration.inMicroseconds;
-    final passed = (player._now - started).inMicroseconds;
+    final passed = (time - started).inMicroseconds;
     final progress = length == 0 ? 1.0 : (passed / length).clamp(0.0, 1.0);
     if (progress == _sampled) return null;
     _sampled = progress;
@@ -578,17 +702,21 @@ class _LoopFrame extends _Frame {
 
   void _next() {
     if (_round == script.times) return finish();
-    if (script.times == null) _checkProgress();
+    if (script.times == null &&
+        _roundStart == player._now &&
+        ++_idleRounds >= _mostIdleRounds) {
+      if (player.stage == null) {
+        throw StateError(
+          "The endless loop at $id takes no time, so it would never let go",
+        );
+      }
+      _idleRounds = 0;
+      player._deferred.add(_Task(this, _next));
+      return;
+    }
+    if (_roundStart != player._now) _idleRounds = 0;
     _roundStart = player._now;
     add(script.body, "${_round++}");
-  }
-
-  void _checkProgress() {
-    _idleRounds = _roundStart == player._now ? _idleRounds + 1 : 0;
-    if (_idleRounds < _mostIdleRounds) return;
-    throw StateError(
-      "The endless loop at $id takes no time, so it would never let go",
-    );
   }
 
   @override

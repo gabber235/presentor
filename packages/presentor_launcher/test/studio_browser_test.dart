@@ -30,12 +30,12 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("launch"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
     });
-    yield* ref.stage("orbit", (ref) sync* {
-      yield* ref.beat("drift", 500.ms, (time) => _height(2.0, time));
+    yield ref.stage("orbit", (ref) sync* {
+      yield ref.beat("drift", 500.ms, (time) => _height(2.0, time));
     });
   }
 }

@@ -3,24 +3,24 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Scripted extends Slide {
-  const _Scripted(this.id, this.script);
+  const _Scripted(this.id, this.generator);
 
   @override
   final String id;
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
-Iterable<Performer> _oneStage(AnimationRef ref) sync* {
-  yield* ref.stage("only", (ref) sync* {});
+Iterable<Script> _oneStage(AnimationRef ref) sync* {
+  yield ref.stage("only", (ref) sync* {});
 }
 
 void main() {
@@ -61,7 +61,7 @@ void main() {
       expect(
         () => Playthrough([
           _Scripted("loose", (ref) sync* {
-            yield* ref(_height(1.0, 1.seconds));
+            yield _height(1.0, 1.seconds);
           }),
         ]).steps(0),
         throwsA(

@@ -53,21 +53,21 @@ class PriorWorkSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("earlier_studies", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("earlier_studies", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "Now, people have measured Starlink before. They found that the speed dips every 15 seconds, and that BBR does better than Cubic.",
       );
       // Scene 3's world keeps moving while it sinks.
 
-      yield* ref.beat(
+      yield ref.beat(
         "show_studies",
         3900.ms,
         (time) => [
           priorSink(1, time * (14 / 39), curve: Curves.linear),
           [
-            Choreographer.wait(time * (9 / 39)),
+            wait(time * (9 / 39)),
             priorDraw(1, time * (24 / 39), curve: Curves.easeInOut),
             priorTitle(1, time * (6 / 39), curve: Curves.easeOut),
           ].sequence(),
@@ -95,26 +95,28 @@ class PriorWorkSlide extends Slide {
       );
     });
 
-    yield* ref.stage("whole_seconds", (ref) sync* {
+    yield ref.stage("whole_seconds", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "But they looked at whole seconds and minutes. Nobody looked at what happens within a single second.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "box",
         400.ms,
         (time) => priorBox(1, time, curve: Curves.easeOut),
         marks: const {"lit": .3},
         sounds: [Sounds.click.at("lit")],
       );
-      yield ref.loopScript("breath", (ref) sync* {
-        yield* ref(priorBreath(1, 1.seconds, curve: Curves.easeInOut));
-        yield* ref(priorBreath(0, 1.seconds, curve: Curves.easeInOut));
-      });
+      yield fork(
+        ref.loopScript("breath", (ref) sync* {
+          yield priorBreath(1, 1.seconds, curve: Curves.easeInOut);
+          yield priorBreath(0, 1.seconds, curve: Curves.easeInOut);
+        }),
+      );
       // The zoom lands on "within a single second".
-      yield* ref.waitFor(2200.ms);
-      yield* ref.beat(
+      yield wait(2200.ms);
+      yield ref.beat(
         "zoom",
         1700.ms,
         (time) => priorZoom(1, time, curve: Curves.linear),
@@ -123,7 +125,7 @@ class PriorWorkSlide extends Slide {
       );
     });
 
-    yield* ref.stage("three_questions", (ref) sync* {
+    yield ref.stage("three_questions", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "And that's exactly what this paper does. It zooms in on one second, and asks three questions. What happens inside the queue? How do different flows share it? And what does that mean for TCP?",
@@ -132,7 +134,7 @@ class PriorWorkSlide extends Slide {
       // Each question drops in, in the middle, as it is asked, pushing the
       // ones before it to the left; once all three are asked they move up
       // into the question row.
-      yield* ref.beat(
+      yield ref.beat(
         "step_back",
         900.ms,
         (time) => priorAsk(1, time, curve: Curves.easeInOut),
@@ -142,7 +144,7 @@ class PriorWorkSlide extends Slide {
         ("second", 1400.ms),
         ("third", 1400.ms),
       ].indexed) {
-        yield* ref.beat(
+        yield ref.beat(
           name,
           700.ms,
           (time) => questionDrops[index](1, time, curve: Curves.linear),
@@ -151,7 +153,7 @@ class PriorWorkSlide extends Slide {
           sounds: [Sounds.pop.at("lands")],
         );
       }
-      yield* ref.beat(
+      yield ref.beat(
         "settle",
         1100.ms,
         (time) => questionSettle(1, time, curve: Curves.linear),

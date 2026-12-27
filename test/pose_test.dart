@@ -57,7 +57,7 @@ void main() {
     final chart = _box("chart");
     final resting = Pose([card.at(left), chart.at(wide)]);
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(resting(400.ms));
+      yield resting(400.ms);
     })..run(200.ms);
 
     expect(
@@ -76,8 +76,8 @@ void main() {
     final card = _box("card");
     final chart = _box("chart");
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(Pose([card.at(left), chart.at(wide)])(Duration.zero));
-      yield* ref(Pose([card.at(right)])(100.ms));
+      yield Pose([card.at(left), chart.at(wide)])(Duration.zero);
+      yield Pose([card.at(right)])(100.ms);
     })..run(300.ms);
 
     expect(harness.read(card.place), right);
@@ -88,7 +88,7 @@ void main() {
     final card = _box("card");
     final harness = AnimationHarness((ref) sync* {
       ref.set(card.place, right);
-      yield* ref(Pose([card.at(left)])(400.ms, curve: Curves.linear));
+      yield Pose([card.at(left)])(400.ms, curve: Curves.linear);
     })..run(200.ms);
 
     expect(
@@ -108,7 +108,7 @@ void main() {
       chart.at(wide),
     ]).and(Pose([card.at(right)]));
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(both(Duration.zero));
+      yield both(Duration.zero);
     })..run(100.ms);
 
     expect(harness.read(card.place), right);
@@ -119,7 +119,7 @@ void main() {
     final guest = _Guest("guest");
     final seated = Pose([guest.at(const _Seat(4, 1))]);
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(seated(400.ms, curve: Curves.linear));
+      yield seated(400.ms, curve: Curves.linear);
     })..run(200.ms);
 
     expect(harness.read(guest.place).row, closeTo(2, 0.4));

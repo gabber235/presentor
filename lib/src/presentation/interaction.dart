@@ -7,8 +7,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/presentation/presentation_history.dart";
 import "package:presentor/src/presentation/take_recorder.dart";
-import "package:presentor/src/presentation/take_scores.dart";
-import "package:presentor/src/quiz/quiz_scripts.dart";
+import "package:presentor/src/presentation/take_signals.dart";
 
 /// Goes back one stage.
 class PreviousStage extends Intent {
@@ -48,24 +47,6 @@ class ReturnToLive extends Intent {
 class RestartStage extends Intent {
   /// Creates the intent.
   const RestartStage();
-}
-
-/// Marks [player] as having answered the question of the current slide
-/// right, or unmarks them when they were marked ([toggleAnswer]).
-/// Does nothing on a slide that takes no answers ([Slide.question]).
-class ToggleAnswer extends Intent {
-  /// Creates the intent to toggle [player].
-  const ToggleAnswer(this.player);
-
-  /// The player to mark or unmark.
-  final Player player;
-}
-
-/// Forgets every score of the deck ([clearScores]) when invoked twice
-/// within a few seconds; the first time, the dock asks to press again.
-class ClearScores extends Intent {
-  /// Creates the intent.
-  const ClearScores();
 }
 
 /// Hides the secrets of the deck ([Secret]) when they show, and reveals
@@ -227,11 +208,8 @@ class ClearInk extends Intent {
 /// its last digit, Escape forgets it, and any other key forgets it and
 /// does what it always does.
 ///
-/// On a slide that takes answers (a [Slide.question] in a deck with
-/// [Deck.players]), the digits mark players instead of typing a slide
-/// number: 1 marks the first player, and pressing it again unmarks them.
-/// 0 and digits past the last player do nothing there. Marking a player
-/// plays a [Celebration] over the slide; unmarking shows nothing.
+/// An optional extension can consume digit keys before slide numbering.
+/// Other presenter actions take priority over extension input.
 ///
 /// Clearing the scores asks first: the dock asks to press Shift + Backspace
 /// again, and only a second press within a few seconds clears them.
@@ -273,16 +251,11 @@ class Interaction extends HookWidget {
     this.fullscreen = const WindowFullscreenController(),
     this.designSize,
     this.title,
-    this.celebration,
     super.key,
   });
 
   /// The presentation the input drives.
   final Presentor presentor;
-
-  /// Builds what shows when a player is marked, or `null` for a
-  /// [PlayerCelebration]. See [Deck.celebration].
-  final CelebrationBuilder? celebration;
 
   /// Enters and leaves fullscreen; the window itself by default.
   final FullscreenController fullscreen;
@@ -311,11 +284,6 @@ class Interaction extends HookWidget {
         SkipToPreviousSlide(),
     SingleActivator(LogicalKeyboardKey.pageUp, shift: true):
         SkipToPreviousSlide(),
-    SingleActivator(
-      LogicalKeyboardKey.backspace,
-      shift: true,
-      includeRepeats: false,
-    ): ClearScores(),
     SingleActivator(
       LogicalKeyboardKey.keyH,
       shift: true,
@@ -375,20 +343,29 @@ class Interaction extends HookWidget {
     useEffect(() => ink.dispose, [ink]);
     final dockFlash = useState(0);
     final sound = LiveSoundScope.maybeOf(context);
-    useEffect(() => sound?.follow(presentor), [sound, presentor]);
+    final secretsHidden = SecretMode.hiddenOf(context);
+    final secretSwitch = SecretMode.switchOf(context);
+    useEffect(() {
+      void changed() =>
+          sound?.secretsHidden(secretSwitch?.hidden ?? secretsHidden);
+      changed();
+      secretSwitch?.addListener(changed);
+      return () => secretSwitch?.removeListener(changed);
+    }, [sound, secretsHidden, secretSwitch]);
     final recorder = TakeRecorderScope.maybeOf(context);
-    final keeper = ScoreKeeper.maybeOf(context);
+    final contributions = PresentationContributions.of(context).toList();
     final sources = TakeSources.maybeOf(context);
     useEffect(
       () => recorder?.follow(
         presentor,
         sources: [
-          if (keeper != null) TakeScores(keeper, presentor: presentor),
+          ...TakeSignals.sourcesOf(context, presentor),
           ...?sources?.create(presentor),
         ],
       ),
-      [recorder, presentor, keeper],
+      [recorder, presentor],
     );
+    useEffect(() => sound?.follow(presentor), [sound, presentor]);
     final interface = PresenterInterface.of(context);
     useEffect(() {
       final conflicts = interface.conflicts;
@@ -494,34 +471,6 @@ class Interaction extends HookWidget {
       return true;
     }
 
-    /// The slide shown, with the keeper of the scores, when it takes answers.
-    ({ScoreKeeper keeper, Slide slide})? answering() {
-      final keeper = ScoreKeeper.maybeOf(context);
-      final slide = presentor.currentSlide;
-      if (keeper == null || slide == null) return null;
-      if (keeper.value.questionOf(slide.id) == null) return null;
-      return (keeper: keeper, slide: slide);
-    }
-
-    void togglePlayer(Player player) {
-      final answer = answering();
-      if (answer == null) return;
-      presentor.scripts.play(toggleAnswer(answer.slide.id, player));
-    }
-
-    /// Marks the player of a digit key on a slide that takes answers.
-    /// Returns whether the key was used for that.
-    bool markAnswer(KeyEvent event) {
-      final digit = event.digit;
-      if (digit == null || showOverview.value) return false;
-      final answer = answering();
-      if (answer == null) return false;
-      if (answer.keeper.value.playerOfDigit(digit) case final player?) {
-        togglePlayer(player);
-      }
-      return true;
-    }
-
     bool unblank() {
       if (blank.value == null) return false;
       blank.value = null;
@@ -571,7 +520,8 @@ class Interaction extends HookWidget {
           cancelPending(event) ||
           (typed.value.isNotEmpty && typeSlideNumber(event)) ||
           invokeShortcut(event) ||
-          markAnswer(event) ||
+          (!showOverview.value &&
+              contributions.any((item) => item.onKey?.call(event) ?? false)) ||
           typeSlideNumber(event)) {
         return KeyEventResult.handled;
       }
@@ -608,27 +558,6 @@ class Interaction extends HookWidget {
             SkipToPreviousSlide: CallbackAction<SkipToPreviousSlide>(
               onInvoke: (intent) {
                 if (!unblank()) presentor.skipToPreviousSlide();
-                return null;
-              },
-            ),
-            ToggleAnswer: CallbackAction<ToggleAnswer>(
-              onInvoke: (intent) => togglePlayer(intent.player),
-            ),
-            ClearScores: CallbackAction<ClearScores>(
-              onInvoke: (intent) {
-                final keeper = ScoreKeeper.maybeOf(context);
-                if (keeper == null || keeper.value.players.isEmpty) return null;
-                confirm(
-                  PendingConfirmation(
-                    operation: "clear_scores",
-                    question: "Clear every score?",
-                    publicQuestion: "Clear every score?",
-                    keys: const ["Shift", "Backspace"],
-                    again: "again to clear",
-                    presentor: presentor,
-                    onConfirmed: () => presentor.scripts.play(clearScores()),
-                  ),
-                );
                 return null;
               },
             ),
@@ -884,16 +813,15 @@ class Interaction extends HookWidget {
                                   ),
                                 ),
                               ),
-                              if (keeper?.value.players.isNotEmpty ?? false)
-                                IgnorePointer(
-                                  child: DesignCanvas(
-                                    designSize: designSize,
-                                    letterboxColor: Colors.transparent,
-                                    child: QuizCelebrations(
-                                      builder: celebration,
+                              for (final item in contributions)
+                                if (item.overlay case final overlay?)
+                                  IgnorePointer(
+                                    child: DesignCanvas(
+                                      designSize: designSize,
+                                      letterboxColor: Colors.transparent,
+                                      child: overlay,
                                     ),
                                   ),
-                                ),
                               if (showHud.value && !(secrets?.hidden ?? false))
                                 DebugHud(presentor: presentor),
                             ],

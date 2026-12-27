@@ -621,6 +621,111 @@ void main() {
       );
     });
 
+    group("with an edited recipient", () {
+      ResolvedTake taken([List<TakeEdit> edits = const []]) {
+        final script = _Script()..visit("v1", "Quiz/ask", 0);
+        script.records.add(
+          TakeOutcome(
+            order: 2,
+            at: 10.ms,
+            id: "win",
+            visit: "v1",
+            operation: "award@1",
+            result: const {"player": "p1", "points": 1},
+            origin: TakeOrigin.presenter,
+          ),
+        );
+        return ResolvedTake(script.take, edits);
+      }
+
+      const names = {"p1": "Rowan", "p2": "Morgan"};
+      const reassigned = [
+        ReplaceOutcome("win", {"player": "p2", "points": 1}),
+      ];
+      List<String> leaksOf(
+        String title, {
+        List<TakeEdit> edits = reassigned,
+        bool approved = false,
+      }) => PublicTake(
+        taken(edits),
+        TakeDisclosure(
+          title: title,
+          fields: {
+            if (approved) "award@1": const {"player"},
+          },
+        ),
+        names,
+      ).leaks;
+
+      test("holds back a title with either recipient", () {
+        for (final name in ["p1", "p2", "Rowan", "Morgan"]) {
+          expect(
+            leaksOf("The evening of $name"),
+            hasLength(1),
+            reason: "$name was never approved",
+          );
+        }
+      });
+
+      test("approves only the recipient the file shares", () {
+        expect(
+          leaksOf("Morgan won", approved: true),
+          isEmpty,
+          reason: "the file says that Morgan won",
+        );
+        expect(
+          leaksOf("Rowan lost it", approved: true),
+          hasLength(1),
+          reason: "the edits took the recorded recipient out of the file",
+        );
+        expect(
+          leaksOf(
+            "Rowan won",
+            edits: const [DropOutcome("win")],
+            approved: true,
+          ),
+          hasLength(1),
+          reason: "a dropped award shares nobody",
+        );
+      });
+    });
+
+    test("never shares the sounds or the state of a performance", () {
+      final script = _Script()..visit("v1", "Quiz/ask", 0);
+      for (final (index, operation) in [
+        "audio.start@1",
+        "state.sample@1",
+      ].indexed) {
+        script.records.add(
+          TakeOutcome(
+            order: index + 2,
+            at: 10.ms,
+            id: "device$index",
+            visit: "v1",
+            operation: operation,
+            result: const {"name": "whisper"},
+            origin: TakeOrigin.script,
+          ),
+        );
+      }
+      const all = {"name"};
+      const fields = {"audio.start@1": all, "state.sample@1": all};
+      final resolved = ResolvedTake(script.take);
+      expect(
+        PublicTake(resolved, const TakeDisclosure(fields: fields)).encode(),
+        isNot(contains("whisper")),
+        reason: "approving an internal field should not share it",
+      );
+      expect(
+        PublicTake(
+          resolved,
+          const TakeDisclosure(title: "A whisper", fields: fields),
+        ).leaks,
+        hasLength(1),
+        reason: "the title still gives the private sound away",
+      );
+    });
+
     test("waits until conflicts are settled", () {
       final evening = _evening();
       expect(

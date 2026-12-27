@@ -88,7 +88,7 @@ class IngredientsSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 /// Paints [IngredientsSlide]'s planet and stars in the colours of [look].

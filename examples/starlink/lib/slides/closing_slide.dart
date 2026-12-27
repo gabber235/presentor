@@ -57,9 +57,9 @@ class BackOnThePlaneSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     double now() => ref.read(reconfigTime);
-    yield* ref.stage("back_on_board", (ref) sync* {
+    yield ref.stage("back_on_board", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "So, back on that Korean Air flight. Now you can picture what's happening to your packets up there.",
@@ -78,7 +78,7 @@ class BackOnThePlaneSlide extends Slide {
       // question is answered, so they leave and the stage moves up into
       // their room. The plane rises back in under the card, its name shows,
       // and the link fans out to every seat again.
-      yield* ref.beat(
+      yield ref.beat(
         "return_to_plane",
         3200.ms,
         (time) => [
@@ -120,7 +120,7 @@ class BackOnThePlaneSlide extends Slide {
       );
     });
 
-    yield* ref.stage("video_call", (ref) sync* {
+    yield ref.stage("video_call", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "And if your video call stutters every 15 seconds, now you know why.",
@@ -130,7 +130,7 @@ class BackOnThePlaneSlide extends Slide {
       // clock starts to run; at every tick the tap snaps shut, the streams
       // stall and the call freezes until the tap has earned its bandwidth
       // back.
-      yield* ref.beat(
+      yield ref.beat(
         "call",
         900.ms,
         (time) => [
@@ -148,7 +148,7 @@ class BackOnThePlaneSlide extends Slide {
       );
       // The clock sweeps from rest to its next reconfiguration, so the call
       // freezes as soon as it is up, wherever the clock stood.
-      yield cueReconfigurations(ref, times: 2, sound: Sounds.glitch);
+      yield fork(cueReconfigurations(ref, times: 2, sound: Sounds.glitch));
       final from = now();
       var to = ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(from) + 1);
       // A sweep too short for its paces would run backwards on the way.
@@ -167,7 +167,7 @@ class BackOnThePlaneSlide extends Slide {
       ref.set(reconfigCourse, _lingering);
     });
 
-    yield* ref.stage("thanks", (ref) sync* {
+    yield ref.stage("thanks", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "I made these slides with Presentor. It's free and open source, and you can find it on GitHub.",
@@ -192,41 +192,39 @@ class BackOnThePlaneSlide extends Slide {
         )
         ..set(closingBeam, 0.0)
         ..set(closingRelinkAt, time + _firstRelink.inMicroseconds / 1e6);
-      yield* ref(
-        [
-          Beat(
-            "pullback",
-            3200.ms,
-            closingPullBack,
-            sounds: const [Sounds.swell],
-          ),
-          closingConstellationIn(1800.ms).delayed(1600.ms),
-          Beat(
-            "beam",
-            600.ms,
-            (duration) => closingBeam(1, duration, curve: Curves.easeOut),
-            marks: const {"linked": .65},
-            sounds: [Sounds.connect.at("linked")],
-          ).delayed(3300.ms),
-          closingCredit
-              .slideIn(
-                const Place.rect(ClosingAt.credit),
-                900.ms,
-                offset: const Offset(0, 24),
-                curve: Curves.easeOut,
-              )
-              .delayed(2600.ms),
-        ].all(),
-      );
+      yield [
+        Beat(
+          "pullback",
+          3200.ms,
+          closingPullBack,
+          sounds: const [Sounds.swell],
+        ),
+        closingConstellationIn(1800.ms).delayed(1600.ms),
+        Beat(
+          "beam",
+          600.ms,
+          (duration) => closingBeam(1, duration, curve: Curves.easeOut),
+          marks: const {"linked": .65},
+          sounds: [Sounds.connect.at("linked")],
+        ).delayed(3300.ms),
+        closingCredit
+            .slideIn(
+              const Place.rect(ClosingAt.credit),
+              900.ms,
+              offset: const Offset(0, 24),
+              curve: Curves.easeOut,
+            )
+            .delayed(2600.ms),
+      ].all();
     });
 
-    yield* ref.stage("fade_out", (ref) sync* {
+    yield ref.stage("fade_out", (ref) sync* {
       ref.plan(1500.ms);
       ref.say("Thank you.");
 
       // A step of its own, so live the last picture stays up until the
       // presenter is done with it.
-      yield* ref.beat(
+      yield ref.beat(
         "to_black",
         1500.ms,
         (time) =>

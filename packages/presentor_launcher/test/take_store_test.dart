@@ -1,10 +1,14 @@
+import "dart:convert";
 import "dart:io";
+import "dart:math";
+import "dart:typed_data";
 
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_launcher/src/studio/take_store_io.dart";
+import "package:presentor_studio/presentor_studio.dart";
 
 TakeManifest _manifest(String id, {int day = 1}) => TakeManifest(
   id: id,
@@ -46,6 +50,193 @@ void main() {
   }
 
   File fileOf(String id, String name) => File("${store.folder}/$id/$name");
+
+  test("a failed archive preserves the performance log", () async {
+    store = FileTakeStore("${root.path}/launch", workspacePath: root.path);
+    await expectLater(
+      record("missing_source"),
+      throwsA(isA<TakeStoreException>()),
+      reason: "Closing must report that the source could not be pinned",
+    );
+    final stored = await store.open("missing_source");
+    expect(
+      stored.isDamaged,
+      isTrue,
+      reason: "A missing archive must prevent a misleading replay",
+    );
+    expect(
+      stored.take.isClosed,
+      isTrue,
+      reason: "An archive error must not discard the final log batch",
+    );
+    expect(
+      stored.take.visits.single.key,
+      _visit.key,
+      reason: "The visit must survive for recovery",
+    );
+  });
+
+  test("recording closes only after its source archive is complete", () async {
+    final workspace = Directory("${root.path}/workspace")..createSync();
+    final config = File("${workspace.path}/.dart_tool/package_config.json");
+    config.parent.createSync(recursive: true);
+    config.writeAsStringSync(
+      jsonEncode({
+        "configVersion": 2,
+        "packages": [
+          {"name": "launch", "rootUri": "../", "packageUri": "lib/"},
+        ],
+      }),
+    );
+    File("${workspace.path}/pubspec.yaml").writeAsStringSync("name: launch\n");
+    final source = File("${workspace.path}/lib/launch.dart");
+    source.parent.createSync();
+    source.writeAsStringSync("const title = 1;\n");
+    store = FileTakeStore("${root.path}/launch", workspacePath: workspace.path);
+    await record("archived");
+    final recorded = await store.open("archived");
+    expect(
+      recorded.take.manifest.initial["sourceSnapshot"],
+      1,
+      reason: "the durable manifest should require its archived definition",
+    );
+    expect(
+      recorded.currentDefinition,
+      isTrue,
+      reason: "unchanged source should use the current executable",
+    );
+    source.writeAsStringSync("const title = 2;\n");
+    final changed = await store.open("archived");
+    expect(
+      changed.currentDefinition,
+      isFalse,
+      reason: "a changed deck should require its recorded source for rendering",
+    );
+    expect(
+      changed.isDamaged,
+      isFalse,
+      reason: "changes to the current workspace cannot damage the pinned copy",
+    );
+    final pinned = File("${changed.sourceRoot}/lib/launch.dart");
+    expect(
+      pinned.readAsStringSync(),
+      "const title = 1;\n",
+      reason: "the original authored source must survive later edits",
+    );
+    pinned.writeAsStringSync("changed archive\n");
+    expect(
+      (await store.open("archived")).isDamaged,
+      isTrue,
+      reason: "an altered source archive must be diagnosed before rendering",
+    );
+  });
+
+  test(
+    "a recording pins every selected pitch and detects later source damage",
+    () async {
+      final input = Directory("${root.path}/input")..createSync();
+      final data = ByteData(44 + 9600);
+      void text(int offset, String text) {
+        for (var i = 0; i < text.length; i++) {
+          data.setUint8(offset + i, text.codeUnitAt(i));
+        }
+      }
+
+      text(0, "RIFF");
+      data.setUint32(4, data.lengthInBytes - 8, Endian.little);
+      text(8, "WAVEfmt ");
+      data
+        ..setUint32(16, 16, Endian.little)
+        ..setUint16(20, 1, Endian.little)
+        ..setUint16(22, 1, Endian.little)
+        ..setUint32(24, 48000, Endian.little)
+        ..setUint32(28, 96000, Endian.little)
+        ..setUint16(32, 2, Endian.little)
+        ..setUint16(34, 16, Endian.little);
+      text(36, "data");
+      data.setUint32(40, 9600, Endian.little);
+      for (var i = 0; i < 4800; i++) {
+        data.setInt16(
+          44 + i * 2,
+          (8000 * sin(i * pi / 40)).round(),
+          Endian.little,
+        );
+      }
+      final source = File("${input.path}/tone.wav")
+        ..writeAsBytesSync(data.buffer.asUint8List());
+      final sound = source.measuredWav(name: "tone");
+      final folders = AudioFolders(talk: input.path, library: input.path);
+      final base = PlacedClip(
+        StudioClip(
+          id: "tone",
+          track: ClipTrack.sound,
+          key: "one/rise",
+          sound: TalkSound(sound),
+        ),
+        sound,
+        "one/rise",
+        Duration.zero,
+      );
+      final kept = File(folders.sourceOf(base));
+      kept.parent.createSync(recursive: true);
+      source.renameSync(kept.path);
+      store = FileTakeStore("${root.path}/launch", sources: folders);
+      final sink = store.begin(_manifest("pinned")) as TakeMediaSink
+        ..add(_visit);
+      for (final (index, cents) in [0, 20, -20].indexed) {
+        final clip = PlacedClip(
+          base.clip,
+          sound,
+          base.key,
+          base.at,
+          cents: cents,
+        );
+        sink.pinSound(clip);
+        final mix = [clip].mixFrom(Duration.zero).single;
+        sink.add(
+          TakeOutcome(
+            order: index + 2,
+            at: index.ms,
+            id: "sound$index",
+            visit: "v1",
+            operation: "audio.start@1",
+            result: TakeAudio(mix).toJson(part: "effects"),
+            origin: TakeOrigin.script,
+          ),
+        );
+      }
+      sink.add(TakeEnd(order: 5, at: 1.seconds));
+      await sink.close();
+      kept.deleteSync();
+      final stored = await store.open("pinned");
+      expect(
+        stored.isDamaged,
+        isFalse,
+        reason:
+            "the current library can disappear after a take has pinned its sources",
+      );
+      for (final cents in [0, 20, -20]) {
+        final clip = PlacedClip(
+          base.clip,
+          sound,
+          base.key,
+          base.at,
+          cents: cents,
+        );
+        expect(
+          File(stored.audioFolders!.pathOf(clip)).existsSync(),
+          isTrue,
+          reason: "pitch $cents should be available offline",
+        );
+      }
+      File(stored.audioFolders!.sourceOf(base)).writeAsStringSync("changed");
+      expect(
+        (await store.open("pinned")).isDamaged,
+        isTrue,
+        reason: "changed pinned audio must be diagnosed before export",
+      );
+    },
+  );
 
   test("nothing is made on disk until a take is recorded", () async {
     expect(await store.list(), isEmpty, reason: "there is no take yet");

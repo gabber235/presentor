@@ -4,6 +4,7 @@ import "dart:io";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 const _red = Player("Red", id: "p1", color: Color(0xFFE5484D));
 const _blue = Player("Blue", id: "p2", color: Color(0xFF3E63DD));

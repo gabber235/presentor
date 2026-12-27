@@ -17,11 +17,11 @@ class _ThreeStageSlide extends Slide {
   Widget build(BuildContext context) => Center(child: SignaledText(_label));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     for (final label in ["one", "two", "three"]) {
-      yield* ref.stage(label, (ref) => ref(_label.set(label)));
+      yield ref.stage(label, (ref) => [_label.set(label)]);
     }
-    yield* ref(_label.set("gone"));
+    yield _label.set("gone");
   }
 }
 
@@ -39,14 +39,14 @@ class _LongSlide extends Slide {
   Widget build(BuildContext context) => Center(child: SignaledText(_label));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("first", (ref) sync* {
-      yield* ref(_label.set("first"));
-      yield* ref(_ticks(120, 2.minutes));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("first", (ref) sync* {
+      yield _label.set("first");
+      yield _ticks(120, 2.minutes);
     });
-    yield* ref.stage("second", (ref) sync* {
-      yield* ref(_label.set("second"));
-      yield* ref(_ticks(130, 10.seconds));
+    yield ref.stage("second", (ref) sync* {
+      yield _label.set("second");
+      yield _ticks(130, 10.seconds);
     });
   }
 }
@@ -61,8 +61,8 @@ class _BrokenSlide extends Slide {
   Widget build(BuildContext context) => throw const FormatException("broken");
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 

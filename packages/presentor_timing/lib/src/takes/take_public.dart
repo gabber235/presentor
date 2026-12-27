@@ -26,10 +26,16 @@ class TakeDisclosure {
 class PublicTake {
   /// What of [take] may be shared under [disclosure].
   ///
+  /// The device's own operations, such as chosen sounds and sampled state,
+  /// never share their fields, whatever [disclosure] says. [names] says what
+  /// people call a value of a result, such as the name behind a player's id,
+  /// so a title that uses the name is found as well.
+  ///
   /// Throws a [StateError] while the take has conflicts to settle.
   factory PublicTake(
     ResolvedTake take, [
     TakeDisclosure disclosure = const TakeDisclosure(),
+    Map<String, String> names = const {},
   ]) {
     if (take.conflicts.isNotEmpty) {
       throw StateError("Settle first: ${take.conflicts.first}");
@@ -57,25 +63,36 @@ class PublicTake {
               "atUs": at.isNegative ? 0 : at.inMicroseconds,
               if (outcome.corrects case final target?)
                 "corrects": numberOf(target),
-              if (disclosure.fields[outcome.record.operation]
-                  case final approved?) ...{
+              if (disclosure.fields[outcome.record.operation] case final _?
+                  when canShare(outcome.record.operation)) ...{
                 "operation": outcome.record.operation,
-                "result": {
-                  for (final name in approved)
-                    if (outcome.record.result.containsKey(name))
-                      name: outcome.record.result[name],
-                },
+                "result": _sharedOf(outcome.record, disclosure),
               },
             },
       ],
     };
     return PublicTake._(
       json,
-      List.unmodifiable(_leaksIn(json, take.take, disclosure)),
+      List.unmodifiable(_leaksIn(json, take, disclosure, names)),
     );
   }
 
   const PublicTake._(this.json, this.leaks);
+
+  /// Whether an editor can approve fields of the results of [operation]. The
+  /// chosen sounds and the sampled state of a performance always stay.
+  static bool canShare(String operation) =>
+      !operation.startsWith("audio.") && !operation.startsWith("state.");
+
+  static Map<String, Object?> _sharedOf(
+    TakeOutcome outcome,
+    TakeDisclosure disclosure,
+  ) => {
+    if (canShare(outcome.operation))
+      for (final name
+          in disclosure.fields[outcome.operation] ?? const <String>{})
+        if (outcome.result.containsKey(name)) name: outcome.result[name],
+  };
 
   /// The shared take.
   final Map<String, Object?> json;
@@ -89,11 +106,12 @@ class PublicTake {
 
   static List<String> _leaksIn(
     Map<String, Object?> json,
-    PerformanceTake take,
+    ResolvedTake take,
     TakeDisclosure disclosure,
+    Map<String, String> names,
   ) {
     final shared = _textsIn(json).map((text) => text.toLowerCase()).toSet();
-    final secrets = _secretsOf(take, disclosure);
+    final secrets = _secretsOf(take, disclosure, names);
     return [
       for (final MapEntry(key: secret, value: what) in secrets.entries)
         if (shared.any((text) => _gives(text, secret)))
@@ -108,15 +126,23 @@ class PublicTake {
         ).hasMatch(text)
       : text.contains(secret);
 
+  /// What must not be in the shared text: everything recorded and everything
+  /// the edits put in its place, but for the values that are shared. A value
+  /// the edits took away stays private, also where its field is approved.
   static Map<String, String> _secretsOf(
-    PerformanceTake take,
+    ResolvedTake resolved,
     TakeDisclosure disclosure,
+    Map<String, String> names,
   ) {
+    final take = resolved.take;
     final secrets = <String, String>{};
     void hide(String text, String what) {
       final folded = text.trim().toLowerCase();
       if (folded.isNotEmpty) secrets.putIfAbsent(folded, () => what);
     }
+
+    Iterable<String> saidOf(Object? value) =>
+        _textsIn(value).expand((text) => [text, ?names[text]]);
 
     final manifest = take.manifest;
     hide(manifest.id, "the id of the take");
@@ -132,23 +158,26 @@ class PublicTake {
       hide(sound.name, "the name of a sound");
       hide(sound.hash, "a sound");
     }
-    _textsIn(
-      manifest.initial,
-    ).forEach((text) => hide(text, "something private"));
-    final approved = <String>{};
-    for (final outcome in take.outcomes.values) {
-      final fields = disclosure.fields[outcome.operation] ?? const {};
+    saidOf(manifest.initial).forEach((text) => hide(text, "something private"));
+    for (final outcome in [
+      ...take.outcomes.values,
+      for (final outcome in resolved.outcomes) outcome.record,
+    ]) {
       for (final MapEntry(:key, :value) in outcome.result.entries) {
-        for (final text in _textsIn(value)) {
-          fields.contains(key)
-              ? approved.add(text.trim().toLowerCase())
-              : hide(text, 'the private "$key" of an outcome');
+        for (final text in saidOf(value)) {
+          hide(text, 'the private "$key" of an outcome');
         }
       }
       _textsIn(
         outcome.motion,
       ).forEach((text) => hide(text, "the choices of a motion"));
     }
+    final approved = {
+      for (final outcome in resolved.outcomes)
+        if (outcome.output != null)
+          for (final text in saidOf(_sharedOf(outcome.record, disclosure)))
+            text.trim().toLowerCase(),
+    };
     return secrets..removeWhere((text, _) => approved.contains(text));
   }
 

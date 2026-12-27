@@ -29,9 +29,9 @@ final runningHeading = RunningHeading._();
 /// Turn turn(AnimationRef ref) => const Turn.slide();
 ///
 /// @override
-/// Iterable<Performer> animation(AnimationRef ref) sync* {
-///   yield* ref.stage("bullets", (ref) sync* {
-///     yield* ref(runningHeading.play(bullets.enter(Entrance.item)));
+/// Iterable<Script> script(AnimationRef ref) sync* {
+///   yield ref.stage("bullets", (ref) sync* {
+///     yield runningHeading.play(bullets.enter(Entrance.item));
 ///   });
 /// }
 /// ```
@@ -172,7 +172,7 @@ class RunningHeading extends BoxActor {
   /// cut it leaves at once when the slide has no heading, and otherwise
   /// waits for the slide's [play], as a title that is not on stage does.
   @override
-  Choreographer? onPageTurn(AnimationRef ref, SlidePage page, Turn turn) =>
+  Script? onPageTurn(AnimationRef ref, SlidePage page, Turn turn) =>
       switch (page.slide.heading) {
         null when turn.isCut => leave(duration: Duration.zero),
         null => erase,
@@ -188,7 +188,7 @@ class RunningHeading extends BoxActor {
 
   /// Erases the title and takes it off stage: the tiles fade out first,
   /// the letters erase from the end and the mark fades out last.
-  Choreographer get erase => _Erase(this);
+  Script get erase => _Erase(this);
 
   /// Brings the title to the heading of the slide that plays, [body] once
   /// the title reads, and the wash back to ink once the body has landed,
@@ -198,16 +198,15 @@ class RunningHeading extends BoxActor {
   /// another heading, and only settles when the page's turn already
   /// retyped it.
   ///
-  /// A body that knows when it lands ([ArrivingChoreographer], such as an
-  /// [EntranceChoreographer] or an [InTurnChoreographer]) settles the
+  /// A body that knows when it lands ([ArrivingScript], such as an
+  /// [EntranceScript] or an [InTurnScript]) settles the
   /// title once it looks there; any other body once it has ended.
-  Choreographer play([Choreographer? body]) => _Play(this, body, null);
+  Script play([Script? body]) => _Play(this, body, null);
 
   /// [play] for [heading] instead of the slide's own: for a slide that
   /// pages through parts with a heading each, such as the versions of a
   /// design, so the title retypes as the part changes.
-  Choreographer show(String heading, [Choreographer? body]) =>
-      _Play(this, body, heading);
+  Script show(String heading, [Script? body]) => _Play(this, body, heading);
 
   /// [play] for a body that is a script of its own, such as a stagger or a
   /// reveal that plays more after each element: the title comes next to
@@ -216,25 +215,25 @@ class RunningHeading extends BoxActor {
   /// input.
   ///
   /// ```dart
-  /// yield* runningHeading.introduce(ref, ref.stagger(cards, stagger: 150.ms));
+  /// yield* runningHeading.introduce(ref, [stagger(cards, stagger: 150.ms)]);
   /// ```
-  Iterable<Performer> introduce(
+  Iterable<Script> introduce(
     AnimationRef ref,
-    Iterable<Performer> body, {
+    Iterable<Script> body, {
     String? heading,
   }) sync* {
     final coming = _coming(ref, heading ?? headingOf(ref));
     if (coming != null) {
-      yield ref(coming);
-      yield* ref.waitFor(coming.arrival(ref));
+      yield fork(coming);
+      yield wait(coming.arrival(ref));
     }
     yield* body;
-    if (_unsettled(ref)) yield* ref(settle);
+    if (_unsettled(ref)) yield settle;
   }
 
   /// Washes the highlight back to ink from left to right and stops it, so
   /// the title rests in ink; it looks there after [wash].
-  ArrivingChoreographer get settle => [
+  ArrivingScript get settle => [
     ink.play(wash),
     highlight.stop(fade: Duration.zero),
   ].sequence().arrivesAfter(wash);
@@ -245,7 +244,7 @@ class RunningHeading extends BoxActor {
 
   /// How the title comes to [heading]: typed in, retyped, or null when it
   /// already shows it (or there is no heading).
-  ArrivingChoreographer? _coming(AnimationRef ref, String? heading) {
+  ArrivingScript? _coming(AnimationRef ref, String? heading) {
     if (heading == null) return null;
     if (!isOnStage(ref)) return _typeIn(heading);
     if (heading == shown(ref)) return null;
@@ -255,7 +254,7 @@ class RunningHeading extends BoxActor {
   /// Types [heading] in from nothing: the mark fades in, the letters type
   /// a little later, and the tiles fade in once the letters are nearly
   /// typed. It reads after [readable].
-  ArrivingChoreographer _typeIn(String heading) => [
+  ArrivingScript _typeIn(String heading) => [
     to(headingRow, Duration.zero),
     fadeIn(duration: Duration.zero),
     letters.show(""),
@@ -275,7 +274,7 @@ class RunningHeading extends BoxActor {
   /// Retypes the title into [heading], left to right: the mark flips, the
   /// text retypes [textLag] later, the tiles flip [tilesLag] after the
   /// text, one by one. The letters take the accent back while they retype.
-  ArrivingChoreographer _retype(AnimationRef ref, String heading) => [
+  ArrivingScript _retype(AnimationRef ref, String heading) => [
     // Every part shows the old face until its own flip starts.
     was.set(ref.read(face)),
     face.set(heading),
@@ -296,14 +295,14 @@ class RunningHeading extends BoxActor {
 }
 
 /// See [RunningHeading.erase].
-class _Erase extends Choreographer {
+class _Erase extends ContextScript {
   const _Erase(this.title);
 
   final RunningHeading title;
 
   @override
-  Performer generate(AnimationRef ref) {
-    if (!title.isOnStage(ref)) return const EmptyPerformer();
+  Script resolve(AnimationRef ref) {
+    if (!title.isOnStage(ref)) return nothing;
     const fade = Entrance.fade;
     return [
       [
@@ -313,26 +312,26 @@ class _Erase extends Choreographer {
       ].all(),
       title.highlight.stop(fade: Duration.zero),
       title.leave(duration: Duration.zero),
-    ].sequence().generate(ref);
+    ].sequence();
   }
 }
 
 /// See [RunningHeading.play].
-class _Play extends Choreographer {
+class _Play extends ContextScript {
   const _Play(this.title, this.body, this.heading);
 
   final RunningHeading title;
-  final Choreographer? body;
+  final Script? body;
   final String? heading;
 
   @override
-  Performer generate(AnimationRef ref) {
+  Script resolve(AnimationRef ref) {
     final coming = title._coming(ref, heading ?? RunningHeading.headingOf(ref));
     final settles = coming != null || title._unsettled(ref);
     final body = this.body;
-    final play = switch (body) {
+    return switch (body) {
       null => [?coming, if (settles) title.settle].inTurn(),
-      final ArrivingChoreographer arriving => [
+      final ArrivingScript arriving => [
         ?coming,
         arriving,
         if (settles) title.settle,
@@ -342,7 +341,6 @@ class _Play extends Choreographer {
         if (settles) title.settle,
       ].sequence(),
     };
-    return play.generate(ref);
   }
 }
 

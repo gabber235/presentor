@@ -24,8 +24,8 @@ void main() {
           signals: Signals(),
           slides: [
             ScriptSlide((ref) sync* {
-              yield* ref.stage("one", (ref) sync* {});
-              yield* ref.stage("two", (ref) sync* {});
+              yield ref.stage("one", (ref) sync* {});
+              yield ref.stage("two", (ref) sync* {});
             }),
           ],
         )..tick(Duration.zero);
@@ -321,7 +321,7 @@ void main() {
           reason: "Presentor should maintain signals instance",
         );
         expect(
-          presentor.animationRef.animator.animatorTime.elapsed,
+          presentor.animationRef.animator.elapsed,
           equals(Animator.onFrame(initialTime + deltaTime)),
           reason:
               "Animator should play the whole frames nearest to the time "
@@ -359,8 +359,8 @@ void main() {
                 signals: signals,
                 slides: [
                   ScriptSlide((ref) sync* {
-                    yield* ref.stage("one", (ref) sync* {});
-                    yield* ref(value(1, 100.ms));
+                    yield ref.stage("one", (ref) sync* {});
+                    yield value(1, 100.ms);
                   }),
                   TestSlide("Next Slide"),
                 ],
@@ -548,15 +548,15 @@ void main() {
           signals: signals,
           slides: [
             ScriptSlide(id: "progress", (ref) sync* {
-              yield* ref.stage("one", (ref) sync* {
-                yield* ref(progress(1, Duration.zero));
+              yield ref.stage("one", (ref) sync* {
+                yield progress(1, Duration.zero);
               });
-              yield* ref.stage("two", (ref) sync* {
-                yield* ref(progress(2, Duration.zero));
+              yield ref.stage("two", (ref) sync* {
+                yield progress(2, Duration.zero);
               });
             }),
             ScriptSlide(id: "after", (ref) sync* {
-              yield* ref.stage("one", (ref) sync* {});
+              yield ref.stage("one", (ref) sync* {});
             }),
           ],
         )..tick(16.ms);
@@ -737,7 +737,7 @@ class ErrorSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     throw Exception("Test exception from slide animation");
   }
 
@@ -764,7 +764,7 @@ class FinishedSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) => Container();
@@ -789,8 +789,8 @@ class TestSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("show", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
   }
 
   @override
@@ -819,8 +819,8 @@ class WaitingSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 
   @override
@@ -828,15 +828,15 @@ class WaitingSlide extends Slide {
 }
 
 class ScriptSlide extends Slide {
-  ScriptSlide(this.script, {this.id = "ScriptSlide"});
+  ScriptSlide(this.generator, {this.id = "ScriptSlide"});
 
   @override
   final String id;
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 
   @override
   Widget build(BuildContext context) => Container();

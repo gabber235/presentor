@@ -29,8 +29,11 @@ class _Curtain extends Slide {
   final String id;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.leaveOthers(const [], duration: Duration.zero);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage(
+      "curtain",
+      (ref) => [ref.leaveOthers(const [], duration: Duration.zero)],
+    );
   }
 }
 

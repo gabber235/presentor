@@ -51,21 +51,19 @@ Script correctAward(AwardId id) => act((tx) => _correct(tx, id));
 
 /// A script that awards [player] for slide [slideId] as [awardAnswer] does,
 /// or corrects the award that holds, for a key that does both.
-Script toggleAnswer(
-  String slideId,
-  Player player, {
-  Script landing = nothing,
-}) => act((tx) {
-  final scores = _scoresIn(tx);
-  if (scores.questionOf(slideId)?.accepting?.call(tx.read) == false) {
-    return nothing;
-  }
-  final answer = scores.answerOn(slideId, player);
-  return switch (scores.awardFor(answer)) {
-    final award? => _correct(tx, award.id),
-    null => _award(tx, answer, landing),
-  };
-});
+Script toggleAnswer(String slideId, Player player, {Script? landing}) =>
+    act((tx) {
+      final scores = _scoresIn(tx);
+      final question = scores.questionOf(slideId);
+      if (question == null || question.accepting?.call(tx.read) == false) {
+        return nothing;
+      }
+      final answer = scores.answerOn(slideId, player);
+      return switch (scores.awardFor(answer)) {
+        final award? => _correct(tx, award.id),
+        null => _award(tx, answer, landing ?? question.landing),
+      };
+    });
 
 /// A script that forgets every award and cuts every celebration short.
 Script clearScores() => act((tx) {

@@ -7,6 +7,12 @@ import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_export_types.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_launcher/src/studio/take_store_io.dart";
+
+/// The local directory the film workers can open for this take.
+String? takeExportFolder(TakeStore store, String id) =>
+    store is FileTakeStore ? p.join(store.folder, id) : null;
 
 /// Whether local Studio video export is available on this platform: desktop
 /// operating systems only.
@@ -758,6 +764,8 @@ class _DesktopExportJob implements StudioExportJob {
       _deleteIfExists(File(p.join(jobFolder.path, name)));
     }
     try {
+      final shared = Directory(p.join(jobFolder.path, FilmProgress.shared));
+      if (shared.existsSync()) shared.deleteSync(recursive: true);
       if (jobFolder.existsSync()) jobFolder.deleteSync();
     } on FileSystemException {
       debugPrint("Studio could not remove the export folder ${jobFolder.path}");
@@ -912,6 +920,7 @@ StudioExportSucceeded parseStudioExportReport(
   int? audioClipCount;
   final audioCuts = <StudioExportAudioCut>[];
   if (map["audio"] case final Map<Object?, Object?> audio) {
+    if (audio["count"] case final int count) audioClipCount = count;
     if (audio["events"] case final List<Object?> events) {
       audioClipCount = events.length;
     }

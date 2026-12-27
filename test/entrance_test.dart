@@ -156,7 +156,7 @@ void main() {
     test("starts the elements of a group apart and fades them in", () {
       final shown = TransitionProperties.hiddenList(3);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(shown.enter(Entrance.pop));
+        yield shown.enter(Entrance.pop);
       })..run(Entrance.pop.apart + 10.ms);
 
       expect(
@@ -186,7 +186,7 @@ void main() {
     test("popIn grows a lone element in over the given duration", () {
       final shown = TransitionProperties.hidden();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(shown.popIn(400.ms));
+        yield shown.popIn(400.ms);
       })..run(200.ms);
 
       expect(
@@ -208,9 +208,7 @@ void main() {
       final chips = TransitionProperties.hiddenList(2);
       final beat = Entrance.block.arrival(1);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          [title.enter(Entrance.block), chips.enter(Entrance.pop)].inTurn(),
-        );
+        yield [title.enter(Entrance.block), chips.enter(Entrance.pop)].inTurn();
       })..run(beat - 10.ms);
 
       expect(
@@ -237,13 +235,11 @@ void main() {
       final value = Signal(() => 0.0);
       final chip = TransitionProperties.hidden();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          [
-            [card].enter(Entrance.card),
-            value(1, 1.seconds).arrivesAfter(400.ms),
-            [chip].enter(Entrance.pop),
-          ].inTurn(),
-        );
+        yield [
+          [card].enter(Entrance.card),
+          value(1, 1.seconds).arrivesAfter(400.ms),
+          [chip].enter(Entrance.pop),
+        ].inTurn();
       });
       final beat = Entrance.card.arrival(1);
       harness.run(beat + 390.ms);

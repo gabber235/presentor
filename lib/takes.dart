@@ -7,7 +7,8 @@ import "package:presentor/src/presentation/presentor.dart";
 export "package:presentor_timing/takes.dart";
 
 export "src/platform/settings_folder.dart" show userSettingsFolder;
+export "src/presentation/take_outcome_editor.dart";
 export "src/presentation/take_recorder.dart";
-export "src/presentation/take_scores.dart";
 export "src/presentation/take_scripts.dart";
+export "src/presentation/take_signals.dart";
 export "src/presentation/take_slide.dart";

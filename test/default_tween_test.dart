@@ -70,7 +70,7 @@ void main() {
     test("animate an int signal", () {
       final counter = Signal<int>(() => 0, debugLabel: "counter");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(counter(10, 100.ms, curve: Curves.linear));
+        yield counter(10, 100.ms, curve: Curves.linear);
       })..run(50.ms);
 
       expect(
@@ -90,7 +90,7 @@ void main() {
     test("chain int tweens with to", () {
       final counter = Signal<int>(() => 0, debugLabel: "counter");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(counter(10, 100.ms, curve: Curves.linear).to(20));
+        yield counter(10, 100.ms, curve: Curves.linear).to(20);
       })..run(150.ms);
 
       expect(
@@ -103,7 +103,7 @@ void main() {
     test("animate a color signal", () {
       final color = Signal<Color>(() => Colors.black, debugLabel: "color");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(color(Colors.white, 100.ms, curve: Curves.linear));
+        yield color(Colors.white, 100.ms, curve: Curves.linear);
       })..run(50.ms);
 
       expect(
@@ -116,13 +116,11 @@ void main() {
     test("keep an explicit builder", () {
       final counter = Signal<int>(() => 0, debugLabel: "counter");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          counter(
-            10,
-            100.ms,
-            curve: Curves.linear,
-            builder: (begin, end) => StepTween(begin: begin, end: end),
-          ),
+        yield counter(
+          10,
+          100.ms,
+          curve: Curves.linear,
+          builder: (begin, end) => StepTween(begin: begin, end: end),
         );
       })..run(59.ms);
 
@@ -136,11 +134,11 @@ void main() {
     test("rewind an int animation to its earlier stage", () {
       final counter = Signal<int>(() => 0, debugLabel: "counter");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref(counter(10, 100.ms));
+        yield ref.stage("one", (ref) sync* {
+          yield counter(10, 100.ms);
         });
-        yield* ref.stage("two", (ref) sync* {
-          yield* ref(counter(20, 100.ms));
+        yield ref.stage("two", (ref) sync* {
+          yield counter(20, 100.ms);
         });
       })..run(200.ms);
 

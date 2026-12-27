@@ -15,11 +15,11 @@ class Party extends Slide {
   Widget build(BuildContext context) => VideoView(party);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("still", (ref) sync* {});
-    yield* ref.stage("play", (ref) sync* {
-      yield* ref(party.play());
-      yield* party.untilEnded(ref, atMost: 4.seconds);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("still", (ref) sync* {});
+    yield ref.stage("play", (ref) sync* {
+      yield party.play();
+      yield party.untilEnded(ref, atMost: 4.seconds);
     });
   }
 }

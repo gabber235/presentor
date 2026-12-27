@@ -2,6 +2,23 @@ part of "studio_controller.dart";
 
 /// Source files and timeline edits shared by drag, menu and keyboard actions.
 extension StudioEditing on StudioController {
+  /// Stores a group of authored settings as one undoable change.
+  /// A null resets a knob to the value supplied by the deck.
+  void setParameters(Map<StudioParameter<Object>, Object?> values) {
+    final edits = <RowEdit>[];
+    for (final MapEntry(key: parameter, :value) in values.entries) {
+      if (!deck.presenter.parameters.contains(parameter)) {
+        throw ArgumentError.value(parameter.name, "parameter");
+      }
+      if (value != null) parameter.decode(value);
+      final cell = StudioSetting.knob.on(parameter.name);
+      final before = layer.settings.cells[cell];
+      if (value == before) continue;
+      edits.add(RowEdit.cell(cell, value, were: RowEdit.cellWas(cell, before)));
+    }
+    if (edits.isNotEmpty) unawaited(_edit(StudioChange(edits)));
+  }
+
   /// All imported sources, including recordings with no placements.
   List<StudioSound> get assets => _shown.sounds.values.toList(growable: false);
 

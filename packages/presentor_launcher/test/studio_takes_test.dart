@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
@@ -13,7 +14,7 @@ import "package:presentor_launcher/src/studio/take_store.dart";
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
-class _Quiz extends Slide {
+class _Quiz extends Slide with QuestionSlide {
   const _Quiz(this.id);
 
   @override
@@ -31,22 +32,25 @@ class _Quiz extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("ask", (ref) sync* {
-      yield* ref.beat("rise", 400.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("ask", (ref) sync* {
+      yield ref.beat("rise", 400.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("answer", (ref) sync* {
-      yield* ref.beat("fall", 400.ms, (time) => _height(0.0, time));
+    yield ref.stage("answer", (ref) sync* {
+      yield ref.beat("fall", 400.ms, (time) => _height(0.0, time));
     });
   }
 }
 
 const _red = Player("Rowan", id: "p1", color: Color(0xFFE5484D));
+const _blue = Player("Morgan", id: "p2", color: Color(0xFF3355FF));
 
 const _deck = Deck(
   title: "Quiz night",
   slides: [_Quiz("one"), _Quiz("two")],
-  players: [_red],
+  extensions: [
+    Quiz(players: [_red, _blue], memory: ScoreMemory.none),
+  ],
   designSize: Size(1440, 900),
 );
 
@@ -173,6 +177,7 @@ extension on WidgetTester {
   Future<void> openStudio(
     _Store store, {
     SoundLibrary library = SoundLibrary.none,
+    Deck deck = _deck,
   }) async {
     view
       ..physicalSize = const Size(1440, 900)
@@ -180,12 +185,14 @@ extension on WidgetTester {
     addTearDown(view.reset);
     await pumpWidget(
       TalkApp(
-        deck: _deck,
+        deck: deck,
         themeMemory: ThemeModeMemory.none,
         studio: TalkStudio(
           ValueNotifier(StudioLayer.none),
           library: ValueNotifier(library),
           openSession: () => StudioSession(
+            talkId: "studio_test",
+            workspacePath: "/studio_test",
             file: _File(),
             audio: const SilentStudioAudio(),
             recorder: _Recorder(),
@@ -228,6 +235,215 @@ List<(String, VisitEntry)> _visitsOf(ResolvedTake take) => [
 
 void main() {
   setUp(Playthrough.forgetShared);
+
+  testWidgets("preview, cancel and apply a reassigned award as a single edit", (
+    tester,
+  ) async {
+    final store = _Store();
+    await tester.perform(store);
+    final takes = tester.takes;
+    final recording = store.logs.values.single;
+    final [award, correction] = takes.resolved.outcomes;
+    await tester.tapOn("take_outcome:${award.id}");
+    await tester.tapOn("take_edit_outcome");
+    final amount = find.byKey(const ValueKey("parameter:points"));
+    await tester.enterText(amount, "0");
+    await tester.pump();
+    expect(
+      find.text("Enter a whole number of at least 1."),
+      findsOneWidget,
+      reason: "a score needs a positive number",
+    );
+    await tester.tapOn("outcome_apply");
+    expect(store.edits, isEmpty, reason: "invalid input should not save");
+    await tester.enterText(amount, "6");
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey("outcome_preview")),
+        matching: find.text("one: 6 points"),
+      ),
+      findsOneWidget,
+      reason: "the draft should reach the actual replay picture",
+    );
+    await tester.tapOn("outcome_cancel");
+    expect(store.edits, isEmpty, reason: "a draft should leave no history");
+    await tester.tapOn("take_edit_outcome");
+    await tester.tapOn("parameter:player");
+    await tester.tap(find.text("Morgan").last);
+    await tester.pumpAndSettle();
+    await tester.enterText(amount, "7");
+    await tester.pump();
+    expect(
+      find.text("Morgan  ·  0 → 7"),
+      findsOneWidget,
+      reason: "the new recipient's total should be visible before applying",
+    );
+    await tester.tapOn("outcome_apply");
+    expect(
+      takes.branch.steps,
+      hasLength(1),
+      reason: "recipient and amount should undo together",
+    );
+    int total(Player player, Duration at) =>
+        TakeScores.at(takes.resolved, at, _deck).totalOf(player);
+    expect(
+      total(_blue, award.output!),
+      7,
+      reason: "the selected player should get the revised amount",
+    );
+    expect(
+      total(_blue, correction.output!),
+      0,
+      reason: "the recorded correction should follow the same award",
+    );
+    await tester.tapOn("take_undo");
+    expect(
+      total(_red, award.output!),
+      3,
+      reason: "one undo restores the recorded score",
+    );
+    await tester.tapOn("take_redo");
+    await takes.open(takes.opened!.take.id);
+    await tester.pump();
+    expect(
+      total(_blue, award.output!),
+      7,
+      reason: "reopening the take should restore its edit",
+    );
+    expect(
+      store.logs.values.single,
+      recording,
+      reason: "the source recording should not change",
+    );
+    expect(
+      find.byKey(const ValueKey("take_film")),
+      findsOneWidget,
+      reason: "the open take should have a dedicated film export action",
+    );
+    tester.view.physicalSize = const Size(800, 640);
+    await tester.pump();
+    await tester.tapOn("take_browse");
+    await tester.enterText(
+      find.byKey(const ValueKey("outcome_search")),
+      "morgan",
+    );
+    await tester.pump();
+    expect(
+      find.byKey(ValueKey("outcome_open:${correction.id}")),
+      findsNothing,
+      reason: "the browser should filter out unrelated marks",
+    );
+    await tester.tapOn("outcome_open:${award.id}");
+    expect(
+      takes.selectedOutcome,
+      award.id,
+      reason:
+          "a laptop user can find the revised recipient without hitting a small timeline mark",
+    );
+    expect(
+      takes.playhead,
+      award.output,
+      reason: "choosing a result should land on it",
+    );
+  });
+
+  testWidgets("an award cannot swallow a later award for the same answer", (
+    tester,
+  ) async {
+    await tester.openStudio(_Store());
+    await tester.tapOn("studio_takes");
+    await tester.tapOn("take_record");
+    await tester.play(600.ms);
+    await tester.hit(LogicalKeyboardKey.digit1, 500.ms);
+    await tester.hit(LogicalKeyboardKey.digit2, 500.ms);
+    await tester.hit(LogicalKeyboardKey.keyS);
+    await tester.pump(100.ms);
+    final takes = tester.takes;
+    await tester.tapOn("take_outcome:${takes.resolved.outcomes.first.id}");
+    await tester.tapOn("take_edit_outcome");
+    await tester.tapOn("parameter:player");
+    await tester.tap(find.text("Morgan").last);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining("already has an award"),
+      findsOneWidget,
+      reason: "both awards would be active for one answer",
+    );
+    await tester.tapOn("outcome_apply");
+    expect(
+      takes.branch.steps,
+      isEmpty,
+      reason: "an ambiguous award should never be saved",
+    );
+  });
+
+  testWidgets("a custom operation exposes only declared fields", (
+    tester,
+  ) async {
+    final store = _Store();
+    final deck = Deck(
+      title: "Workshop",
+      slides: _deck.slides,
+      presenter: PresenterInterface(
+        outcomeFields: {
+          "give@1": [
+            StudioParameter.choice(
+              "owner",
+              "Owner",
+              fallback: "a",
+              choices: {"a": "Alpha", "b": "Beta"},
+            ),
+            StudioParameter.integer(
+              "count",
+              "Amount",
+              fallback: 2,
+              min: 1,
+              max: 5,
+            ),
+          ],
+        },
+      ),
+    );
+    await tester.openStudio(store, deck: deck);
+    await tester.tapOn("studio_takes");
+    await tester.tapOn("take_record");
+    await tester.play(600.ms);
+    final recorder = tester
+        .widget<TakeRecorderScope>(find.byType(TakeRecorderScope).first)
+        .recorder!;
+    final id = recorder.accept(
+      operation: "give@1",
+      result: {"owner": "a", "count": 2, "token": 17},
+    );
+    await tester.play(600.ms);
+    await tester.hit(LogicalKeyboardKey.keyS);
+    await tester.pump(100.ms);
+    await tester.tapOn("take_outcome:$id");
+    await tester.tapOn("take_edit_outcome");
+    await tester.tapOn("parameter:owner");
+    await tester.tap(find.text("Beta").last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey("parameter:count")), "4");
+    await tester.pump();
+    await tester.tapOn("outcome_apply");
+    expect(tester.takes.resolved.outcomes.single.record.result, {
+      "owner": "b",
+      "count": 4,
+      "token": 17,
+    }, reason: "the edit should preserve every undeclared field");
+    await tester.tapOn("take_browse");
+    await tester.enterText(
+      find.byKey(const ValueKey("outcome_search")),
+      "Beta",
+    );
+    await tester.pump();
+    expect(
+      find.byKey(ValueKey("outcome_open:$id")),
+      findsOneWidget,
+      reason: "a custom outcome should be searchable by its new owner",
+    );
+  });
 
   testWidgets("a performance is recorded from the studio and opens there", (
     tester,
@@ -459,12 +675,13 @@ void main() {
     );
   });
 
-  testWidgets("a take warns of library sounds that are gone since", (
+  testWidgets("only a legacy take depends on the library of today", (
     tester,
   ) async {
     final hash = "a" * 64;
+    final store = _Store();
     await tester.perform(
-      _Store(),
+      store,
       library: SoundLibrary({
         hash: StudioSound(
           hash: hash,
@@ -474,7 +691,22 @@ void main() {
         ),
       }, const {}),
     );
-    expect(tester.takes.warnings, [
+    final takes = tester.takes;
+    expect(
+      takes.warnings,
+      isEmpty,
+      reason: "recorded sound should not require unused library entries",
+    );
+    final recorded = takes.opened!.take;
+    final legacy = TakeManifest.fromJson({
+      ...recorded.manifest.toJson(),
+      "initial": {...recorded.manifest.initial}..remove("audio"),
+    });
+    store.logs[legacy.id] =
+        encodeTakeHeader(legacy) + encodeTakeBatch(recorded.records);
+    await takes.open(legacy.id);
+    await tester.pump();
+    expect(takes.warnings, [
       startsWith("1 sounds of the library"),
     ], reason: "the take should know the library it was performed with");
   });

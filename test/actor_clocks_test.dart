@@ -25,21 +25,19 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 /// Brings both actors on and starts both clocks.
-Iterable<Performer> _enters(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(
-      [
-        _chart.fadeIn(duration: Duration.zero),
-        _plain.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
+Iterable<Script> _enters(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield [
+      _chart.fadeIn(duration: Duration.zero),
+      _plain.fadeIn(duration: Duration.zero),
+    ].all();
     ref
       ..set(_time.speed, 1.0)
       ..set(_other.speed, 1.0);
@@ -47,9 +45,9 @@ Iterable<Performer> _enters(AnimationRef ref) sync* {
 }
 
 /// Clears the stage without naming anything on it.
-Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref.leaveOthers(const [], duration: 500.ms);
+Iterable<Script> _clears(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield ref.leaveOthers(const [], duration: 500.ms);
   });
 }
 

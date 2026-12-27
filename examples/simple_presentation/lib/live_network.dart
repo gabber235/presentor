@@ -11,6 +11,8 @@ import "dart:math" as math;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/live_input.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/recovery.dart";
+import "package:presentor/takes.dart";
 
 void main() => liveNetworkDeck().run();
 
@@ -19,6 +21,27 @@ Deck liveNetworkDeck() => Deck(
   title: "Live network",
   background: SlideBackground.sky,
   designSize: const Size(1920, 1080),
+  builder: (context, child) => TakeSignals(
+    saved: [
+      SavedSignal(
+        "transfer.clock",
+        transferClock,
+        codec: SavedCodec(
+          encode: (time) => time.inMicroseconds,
+          decode: (json, _) => _transferTime(json),
+        ),
+      ),
+      SavedSignal(
+        "transfer.history",
+        linkHistory,
+        codec: SavedCodec(
+          encode: (link) => link?.inputs.map(_encodeChange).toList(),
+          decode: (json, _) => _restoreLink(json),
+        ),
+      ),
+    ],
+    child: child,
+  ),
   slides: const [DownloadSlide(), ResultSlide()],
 );
 
@@ -163,6 +186,48 @@ LinkHistory _newLink() => LiveSimulation(
   advance: (state, elapsed) => state.after(elapsed),
   apply: (state, change) => state.changed(change),
 );
+
+Duration _transferTime(Object? value) {
+  if (value is int && value >= 0 && value <= transferLength.inMicroseconds) {
+    return Duration(microseconds: value);
+  }
+  throw const FormatException("Invalid transfer time");
+}
+
+Map<String, Object> _encodeChange(SimulationInput<LinkChange> change) => {
+  "at": change.at.inMicroseconds,
+  "input": switch (change.input) {
+    BandwidthSet(:final bandwidth) => bandwidth,
+    VideoStarted() => "start",
+    VideoStopped() => "stop",
+  },
+};
+
+LinkHistory? _restoreLink(Object? json) {
+  if (json == null) return null;
+  if (json is! List<Object?>) throw const FormatException("Invalid transfer");
+  var link = _newLink();
+  for (final entry in json) {
+    if (entry case {"at": final int micros, "input": final Object input}) {
+      final at = _transferTime(micros);
+      if (link.inputs.isNotEmpty && at < link.inputs.last.at) {
+        throw const FormatException("Transfer inputs are out of order");
+      }
+      final change = switch (input) {
+        final num rate when rate >= _slowest && rate <= _fastest =>
+          BandwidthSet(rate.toDouble()),
+        "start" when link.stateAt(at).videos < _mostVideos =>
+          const VideoStarted(),
+        "stop" when link.stateAt(at).videos > 0 => const VideoStopped(),
+        _ => throw const FormatException("Invalid link change"),
+      };
+      link = link.record(at, change);
+    } else {
+      throw const FormatException("Invalid transfer input");
+    }
+  }
+  return link;
+}
 
 /// The slowdown the lesson plays when nobody steps in.
 final List<SimulationInput<LinkChange>> plannedChanges = [
@@ -361,12 +426,12 @@ class DownloadSlide extends Slide {
   Widget build(BuildContext context) => const _DownloadPage();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("ready", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("ready", (ref) sync* {
       ref.say("The link carries 40 megabits a second. Will the file make it?");
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
     });
-    yield* ref.stage("transfer", (ref) sync* {
+    yield ref.stage("transfer", (ref) sync* {
       ref
         ..say("After five seconds the link slows down.")
         ..say("Drag the slider to step in, or let someone start a video.")
@@ -393,12 +458,10 @@ class ResultSlide extends Slide {
   Widget build(BuildContext context) => const _ResultPage();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("graph", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("graph", (ref) sync* {
       ref.say("The file remembers every speed the link had, not only the last");
-      yield* ref(
-        runningHeading.play(_drawn(1, 1800.ms, curve: Curves.easeInOut)),
-      );
+      yield runningHeading.play(_drawn(1, 1800.ms, curve: Curves.easeInOut));
     });
   }
 }
@@ -410,7 +473,9 @@ class _DownloadPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final lab = NetworkLab.of(Presentation.maybePresentorOf(context)!);
+    final lab = TakeReplayScope.maybeOf(context) == null
+        ? NetworkLab.of(Presentation.maybePresentorOf(context)!)
+        : null;
     final tokens = context.slide;
     final link = ref.watch(linkHistory);
     final time = ref.watch(transferClock);
@@ -433,7 +498,13 @@ class _DownloadPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 30),
-          _Controls(lab: lab, state: state, hasStarted: link != null),
+          _Controls(
+            lab: lab,
+            state: state,
+            hasStarted: link != null,
+            isRunning:
+                lab?.isRunning ?? (link != null && time < transferLength),
+          ),
           const SizedBox(height: 34),
         ],
       ),
@@ -448,16 +519,17 @@ class _Controls extends StatelessWidget {
     required this.lab,
     required this.state,
     required this.hasStarted,
+    required this.isRunning,
   });
 
-  final NetworkLab lab;
+  final NetworkLab? lab;
   final Transfer state;
   final bool hasStarted;
+  final bool isRunning;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
-    final isRunning = lab.isRunning;
     final video = _videoColor(tokens);
     final button = ButtonStyle(
       textStyle: WidgetStatePropertyAll(tokens.label.copyWith(fontSize: 28)),
@@ -474,7 +546,7 @@ class _Controls extends StatelessWidget {
         children: [
           FilledButton.icon(
             style: button,
-            onPressed: lab.start,
+            onPressed: () => lab?.start(),
             icon: Icon(
               hasStarted ? Icons.replay_rounded : Icons.play_arrow_rounded,
             ),
@@ -507,7 +579,7 @@ class _Controls extends StatelessWidget {
                 semanticFormatterCallback: (value) =>
                     "${value.round()} megabits per second",
                 onChanged: isRunning
-                    ? (value) => lab.setBandwidth(value.roundToDouble())
+                    ? (value) => lab?.setBandwidth(value.roundToDouble())
                     : null,
               ),
             ),
@@ -521,7 +593,7 @@ class _Controls extends StatelessWidget {
               ),
             ),
             onPressed: isRunning && state.videos < _mostVideos
-                ? lab.startVideo
+                ? () => lab?.startVideo()
                 : null,
             icon: const Icon(Icons.live_tv_rounded),
             label: const Text("Start a video"),

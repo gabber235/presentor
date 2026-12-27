@@ -13,9 +13,9 @@ class _Staged extends Slide {
   final String id;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     for (final (index, name) in ["one", "two", "three"].indexed) {
-      yield* ref.stage(name, (ref) sync* {
+      yield ref.stage(name, (ref) sync* {
         ref.set(_stage, index);
       });
     }

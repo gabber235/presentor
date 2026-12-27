@@ -10,7 +10,7 @@ class MockSlide extends Slide {
   Widget build(BuildContext context) => Container();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 /// A slide that brings nothing on stage: no page of its own and no footer.
@@ -22,7 +22,7 @@ class BareSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 /// Provides [signals] to [child] the way a [Presentation] does.
@@ -35,7 +35,7 @@ Widget presentationHarness(Signals signals, Widget child) => PresentationData(
 /// Runs an animation script outside of a widget tree.
 class AnimationHarness {
   factory AnimationHarness(
-    AnimationGenerator animation, {
+    ScriptGenerator animation, {
     Overrides overrides = Overrides.none,
   }) {
     final signals = Signals(overrides: overrides);
@@ -94,18 +94,20 @@ class AnimationHarness {
   }
 }
 
-/// A choreographer that counts how often it was generated.
-class CountingChoreographer extends Choreographer {
-  CountingChoreographer();
-
-  int generated = 0;
+/// A script that counts how often it was played.
+class CountingScript extends ContextScript {
+  int played = 0;
 
   @override
-  Performer generate(AnimationRef ref) {
-    generated++;
-    return const EmptyPerformer();
+  Script resolve(AnimationRef ref) {
+    played++;
+    return nothing;
   }
 }
+
+/// Sets [signal] to [value] and takes one frame.
+Script frameOf<T>(Signal<T> signal, T value) =>
+    sequence([signal.set(value), nextFrame]);
 
 /// Finders for widgets of package:material_ui, which flutter_test's own
 /// finders do not match because they look for the SDK's Material widgets.

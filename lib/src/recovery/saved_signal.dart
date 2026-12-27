@@ -48,6 +48,14 @@ class SavedSignal<T> {
   /// The entry for the value [signals] hold, without the bindings on it.
   Map<String, Object?> save(Signals signals) {
     final value = signals.signalData(signal).value;
+    return _entry(value);
+  }
+
+  /// Captures the displayed value, including any binding active during a
+  /// recorded performance. Recovery uses [save] for the underlying value.
+  Map<String, Object?> capture(Signals signals) => _entry(signals.read(signal));
+
+  Map<String, Object?> _entry(T value) {
     return {
       "version": codec?.version ?? 1,
       "value": codec == null ? _plain(value) : codec!._encode(value),

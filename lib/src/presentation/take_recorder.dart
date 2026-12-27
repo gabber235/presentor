@@ -16,6 +16,12 @@ abstract interface class TakeSink {
   Future<void> close();
 }
 
+/// A durable sink that retains the exact source of a recorded sound.
+abstract interface class TakeMediaSink implements TakeSink {
+  /// Pins the original and any rendered pitch or stretch of [clip].
+  void pinSound(PlacedClip clip);
+}
+
 /// Something of a performance besides its stages that a take records, such as
 /// the scores or the scripts of a deck. It tells the recorder what it decided
 /// with [TakeRecorder.accept] and never what it is about to do.
@@ -69,6 +75,7 @@ class TakeRecorder extends ChangeNotifier {
     required this.title,
     required this.open,
     StudioLayer? studio,
+    this.capturesAudio = false,
   }) : studio = studio ?? StudioLayer.none;
 
   /// The id of the take.
@@ -82,6 +89,14 @@ class TakeRecorder extends ChangeNotifier {
 
   /// The studio layer the talk plays with as the take starts.
   final StudioLayer studio;
+
+  /// Whether this recorder observes the actual resolved audio output.
+  final bool capturesAudio;
+
+  /// Retains the source audio alongside the recording when its sink can.
+  void pinSound(PlacedClip clip) {
+    if (_sink case final TakeMediaSink sink) sink.pinSound(clip);
+  }
 
   /// Opens the sink of the take that a manifest begins.
   final TakeSink Function(TakeManifest manifest) open;
@@ -147,7 +162,10 @@ class TakeRecorder extends ChangeNotifier {
     }
     _record(before == null ? VisitEntry.start : VisitEntry.reload);
     _pausedOrNot();
-    final ended = [for (final source in sources) source.record(this)];
+    final ended = [
+      presentor.onWithdraw(_withdraw),
+      for (final source in sources) source.record(this),
+    ];
     scheduleMicrotask(_tell);
     var following = true;
     void unfollow() {
@@ -180,7 +198,10 @@ class TakeRecorder extends ChangeNotifier {
         played: presentor.signals.overrides,
         studio: studio,
         library: studio.library.sounds.keys.toList()..sort(),
-        initial: {for (final source in sources) source.name: source.initial},
+        initial: {
+          if (capturesAudio) "audio": 1,
+          for (final source in sources) source.name: source.initial,
+        },
       );
 
   void _tell() {
@@ -478,6 +499,15 @@ class TakeRecorder extends ChangeNotifier {
     }
   }
 
+  void _withdraw(Set<String> keys) {
+    final withdrawn = _due.where((cue) => keys.contains(cue.key)).toList();
+    _due.removeWhere(withdrawn.contains);
+    _playDue();
+    for (final cue in withdrawn) {
+      _addCue(cue, reached: false);
+    }
+  }
+
   void _cut(List<_DueCue> cues, {String? visit}) {
     for (final cue in [...cues]) {
       _addCue(cue, reached: false, visit: visit);
@@ -511,8 +541,8 @@ class TakeRecorder extends ChangeNotifier {
     _playDue();
     _cut(_due);
     _abandonAside();
-    _add((order, at) => TakeEnd(order: order, at: at));
     _unfollow?.call();
+    _add((order, at) => TakeEnd(order: order, at: at));
     _watch.stop();
     scheduleMicrotask(notifyListeners);
     return sink.close();

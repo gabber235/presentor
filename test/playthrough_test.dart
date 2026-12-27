@@ -8,13 +8,13 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _height = Signal.constant(0.0, debugLabel: "height");
@@ -22,43 +22,45 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 final _dice = Signal.constant(0, debugLabel: "dice");
 
 /// Raises the height to 10 and waits, then to 20 while it leaves.
-Iterable<Performer> _raise(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_height(10, 500.ms));
+Iterable<Script> _raise(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _height(10, 500.ms);
   });
-  yield* ref(_height(20, 500.ms));
+  yield _height(20, 500.ms);
 }
 
 /// Adds 5 to whatever height the chapter before left, in two stages.
-Iterable<Performer> _raiseFurther(AnimationRef ref) sync* {
-  yield* ref.stage("higher_still", (ref) sync* {
+Iterable<Script> _raiseFurther(AnimationRef ref) sync* {
+  yield ref.stage("higher_still", (ref) sync* {
     ref.say("Higher still.");
-    yield* ref(_height(ref.read(_height) + 5, 300.ms));
+    yield _height(ref.read(_height) + 5, 300.ms);
   });
-  yield* ref.stage("two", (ref) sync* {
-    yield* ref(_height(ref.read(_height) + 5, 300.ms));
+  yield ref.stage("two", (ref) sync* {
+    yield _height(ref.read(_height) + 5, 300.ms);
   });
 }
 
 /// Counts a round every 100 ms next to a script that takes 450 ms.
-Iterable<Performer> _counts(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield ref.loopScript("round", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      ref.update(_rounds, (rounds) => rounds + 1);
-    });
-    yield* ref.waitFor(450.ms);
+Iterable<Script> _counts(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield fork(
+      ref.loopScript("round", (ref) sync* {
+        yield wait(100.ms);
+        ref.update(_rounds, (rounds) => rounds + 1);
+      }),
+    );
+    yield wait(450.ms);
   });
 }
 
-Iterable<Performer> _rolls(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _rolls(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.set(_dice, random.nextInt(1 << 30));
   });
 }
 
-Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {});
+Iterable<Script> _rests(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {});
 }
 
 extension on Presentor {
@@ -144,7 +146,7 @@ void main() {
 
   test("jumping to a stage shows it without playing its slide again", () {
     var runs = 0;
-    Iterable<Performer> counted(AnimationRef ref) sync* {
+    Iterable<Script> counted(AnimationRef ref) sync* {
       runs++;
       yield* _raiseFurther(ref);
     }
@@ -275,15 +277,15 @@ void main() {
   });
 
   group("with other overrides", () {
-    Iterable<Performer> climbs(AnimationRef ref) sync* {
-      yield* ref.stage("climb", (ref) sync* {
-        yield* ref.beat("rise", 400.ms, (time) => _height(10, time));
-        yield* ref.beat("settle", 200.ms, (time) => _height(8, time));
+    Iterable<Script> climbs(AnimationRef ref) sync* {
+      yield ref.stage("climb", (ref) sync* {
+        yield ref.beat("rise", 400.ms, (time) => _height(10, time));
+        yield ref.beat("settle", 200.ms, (time) => _height(8, time));
       });
-      yield* ref.stage("rest", (ref) sync* {
-        yield* ref.beat("fall", 300.ms, (time) => _height(0, time));
+      yield ref.stage("rest", (ref) sync* {
+        yield ref.beat("fall", 300.ms, (time) => _height(0, time));
       });
-      yield* ref(_height(20, 500.ms));
+      yield _height(20, 500.ms);
     }
 
     final slides = [

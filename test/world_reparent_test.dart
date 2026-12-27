@@ -82,7 +82,7 @@ void main() {
 
   test("a move keeps the parent unless its place names another", () {
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(_computer.to(const Place.rect(Rect.zero), Duration.zero));
+      yield _computer.to(const Place.rect(Rect.zero), Duration.zero);
     })..run(100.ms);
     expect(
       harness.read(_computer.place),
@@ -90,13 +90,13 @@ void main() {
     );
 
     final into = AnimationHarness((ref) sync* {
-      yield* ref(_computer.to(_spot.inside(_card), Duration.zero));
+      yield _computer.to(_spot.inside(_card), Duration.zero);
     })..run(100.ms);
     expect(into.read(_computer.place), _spot.inside(_card));
     expect(Place.parentOf(into.read(_computer.place)), _card);
 
     final out = AnimationHarness((ref) sync* {
-      yield* ref(_computer.to(_spot.inside(null), Duration.zero));
+      yield _computer.to(_spot.inside(null), Duration.zero);
     })..run(100.ms);
     expect(out.read(_computer.place), _spot);
   });

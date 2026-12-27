@@ -47,7 +47,7 @@ class ScriptStage {
 /// }
 /// ```
 ///
-/// Each script is played as [PlayScriptExtension.play] plays it, under the
+/// Each script is played as [BeatExtension.named] plays it, under the
 /// name [scriptName] in its stage, so `Launch/liftoff/script` is the beat
 /// the studio retimes.
 abstract class ScriptSlide extends Slide {
@@ -63,15 +63,15 @@ abstract class ScriptSlide extends Slide {
   List<ScriptStage> get stages;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     for (final stage in stages) {
-      yield* ref.stage(stage.name, (ref) sync* {
+      yield ref.stage(stage.name, (ref) sync* {
         stage.notes.forEach(ref.say);
         if (stage.plan case final plan?) ref.plan(plan);
         for (final script in stage.beside) {
-          yield ref.play(script);
+          yield fork(script);
         }
-        yield* ref.play(stage.script, name: scriptName);
+        yield ref.named(stage.script, scriptName);
       });
     }
   }

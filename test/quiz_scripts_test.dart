@@ -471,12 +471,16 @@ extension on WidgetTester {
       MaterialApp(
         home: Presentation(
           slides: _slides,
-          players: players,
+          extensions: [
+            Quiz(
+              players: players,
+              memory: memory,
+              celebration: (context, celebration, progress) =>
+                  Text("hooray ${celebration.player.name}"),
+            ),
+          ],
           overrides: overrides,
-          scoreMemory: memory,
           positionMemory: PositionMemory.none,
-          celebration: (context, celebration, progress) =>
-              Text("hooray ${celebration.player.name}"),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import "dart:io";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/presentor_test.dart";
@@ -28,9 +29,9 @@ class _Beats extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat(
         "move",
         300.ms,
         (time) => _height(1.0, time),
@@ -41,12 +42,73 @@ class _Beats extends Slide {
   }
 }
 
+class _Effects extends Slide with QuestionSlide {
+  const _Effects();
+  @override
+  String get id => "switch";
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+  @override
+  Question get question => Question(landing: cue(const SoundTrack("bell")));
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("go", (ref) sync* {
+      yield sequence([
+        for (var i = 0; i < 6; i++) ...[
+          cue(const SoundTrack("page")),
+          if (i > 0) cue(const SoundTrack("frequent")),
+          cue(const SoundTrack("paper", pitchSpread: 25)),
+          cue(const SoundTrack("door", alternatives: ["wood"])),
+          if (i < 3) cue(const SoundTrack("tick")),
+          if (i < 2) cue(const SoundTrack("twice")),
+          wait(i < 2 ? 300.ms : 6.seconds),
+        ],
+        cue(const SoundTrack("frequent")),
+      ]);
+    });
+  }
+}
+
 void main() {
   setUp(Playthrough.forgetShared);
 
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync("deck_kinds"));
   tearDown(() => folder.deleteSync(recursive: true));
+
+  testWidgets(
+    "the timeline flags bursts and live awards, excluding varied cues",
+    (tester) async {
+      final out = "${folder.path}/out";
+      await runDeckRequest(tester, {
+        "quiz": Deck(
+          title: "Quiz",
+          slides: const [_Effects()],
+          extensions: [
+            Quiz(
+              players: [
+                for (final id in ["A", "B", "C"])
+                  Player(id, color: const Color(0xffabcdef)),
+              ],
+            ),
+          ],
+        ),
+      }, DeckRequest.parse(["timeline"]).forRun(deck: null, out: out));
+      final report =
+          jsonDecode(File("$out/report.json").readAsStringSync()) as Map;
+      expect(
+        report["talks"]["quiz"]["repeatedEffects"],
+        {
+          "page": "3 times in 4s near switch",
+          "frequent": "6 times in 30s near switch",
+          "tick": "3 times in 4s near switch",
+          "bell": "can repeat on successive inputs at switch",
+        },
+        reason:
+            "a rapid cue and a live award deserve advice, varied or rare effects do not",
+      );
+    },
+  );
 
   testWidgets("a timeline without a talk plays every talk, with its studio "
       "file and kinds", (tester) async {

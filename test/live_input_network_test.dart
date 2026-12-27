@@ -3,9 +3,35 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/live_input.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart";
 
 // ignore: avoid_relative_lib_imports
 import "../examples/simple_presentation/lib/live_network.dart";
+
+class _NetworkTake implements TakeSink {
+  _NetworkTake(this.manifest);
+
+  final TakeManifest manifest;
+  final records = <TakeRecord>[];
+
+  @override
+  void add(TakeRecord record) => records.add(record);
+
+  @override
+  Future<void> close() async {}
+
+  ResolvedTake read() {
+    final log = readTakeLog(
+      encodeTakeHeader(manifest) + encodeTakeBatch(records),
+    );
+    expect(
+      log.problems,
+      isEmpty,
+      reason: "The simulation must survive saving the take",
+    );
+    return ResolvedTake(log.take!);
+  }
+}
 
 void main() {
   setUp(Playthrough.forgetShared);
@@ -43,6 +69,125 @@ void main() {
       .stateAt(presentor.signals.read(transferClock));
 
   Duration clock(Presentor presentor) => presentor.signals.read(transferClock);
+
+  testWidgets("a take restores the transfer clock and graph after live input", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final deck = liveNetworkDeck();
+    late _NetworkTake recording;
+    final recorder = TakeRecorder(
+      id: "network",
+      talk: "live_network",
+      title: deck.title,
+      open: (manifest) => recording = _NetworkTake(manifest),
+    );
+    addTearDown(recorder.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: deck.effectiveTheme,
+        home: TakeRecorderScope(
+          recorder: recorder,
+          child: Builder(builder: deck.build),
+        ),
+      ),
+    );
+    await pass(tester, 3.seconds);
+    final show = Presentation.maybePresentorOf(
+      tester.element(find.byType(Slider)),
+    )!;
+    final play = show.playthrough;
+    show.nextStage();
+    await pass(tester, 1.seconds);
+    NetworkLab.of(show)
+      ..setBandwidth(24)
+      ..startVideo();
+    await pass(tester, 1.seconds);
+    final during = recorder.elapsed;
+    final elapsed = clock(show);
+    final delivered = now(show).megabits;
+    await pass(tester, 5.seconds);
+    show.nextStage();
+    await pass(tester, 2.seconds);
+    final end = clock(show);
+    final inputs = show.signals.read(linkHistory)!.inputs;
+    await recorder.close();
+    final replay = recording.read();
+
+    Future<Presentor> seek(Duration at) async {
+      final (:visit, :within) = replay.shownAt(at)!;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: deck.effectiveTheme,
+          home: TakeSlide(
+            deck: deck,
+            slide: visit.slide,
+            stage: visit.stage,
+            time: within,
+            playthrough: play,
+            resolved: replay,
+            at: at,
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester
+          .widget<PresentationData>(find.byType(PresentationData).first)
+          .presentor;
+    }
+
+    final graph = await seek(replay.length);
+    expect(
+      graph.currentSlide,
+      isA<ResultSlide>(),
+      reason: "The take should end on the graph",
+    );
+    expect(
+      clock(graph),
+      end,
+      reason: "Leaving early must freeze the graph at the actual end",
+    );
+    expect(
+      graph.signals.read(linkHistory)?.inputs,
+      inputs,
+      reason: "The graph needs the whole slider and video history",
+    );
+    final download = await seek(during);
+    expect(
+      find.byType(Slider).hitTestable(),
+      findsNothing,
+      reason: "A recorded control should not accept input during playback",
+    );
+    expect(
+      slider(tester).value,
+      24,
+      reason: "The slider should show the accepted bandwidth",
+    );
+    expect(
+      clock(download),
+      elapsed,
+      reason: "Seeking back should restore the simulation clock",
+    );
+    expect(
+      now(download).videos,
+      1,
+      reason: "The duplicate message should still represent just one video",
+    );
+    expect(
+      now(download).megabits,
+      delivered,
+      reason: "Delivery should include time at the original rate",
+    );
+    await tester.pump(1.seconds);
+    expect(
+      clock(download),
+      elapsed,
+      reason: "A still frame should not run the lab",
+    );
+  });
 
   testWidgets("without anyone stepping in the plan plays out", (tester) async {
     final presentor = await open(tester);

@@ -210,8 +210,16 @@ void main() {
   test("an early click lets the queue reach 1,000 before the ghost draws", () {
     final presentor = _scene()
       ..playTo(4000.ms)
-      ..nextStage()
-      ..playTo(13500.ms);
+      ..nextStage();
+    while (presentor.read(aqmGhost) == 0 && presentor.elapsed < 13.seconds) {
+      presentor.playTo(presentor.elapsed + 10.ms);
+    }
+    expect(
+      presentor.read(aqmThousand),
+      1,
+      reason: "The peak must already be visible as the projection begins",
+    );
+    presentor.playTo(13500.ms);
     expect(presentor.length, closeTo(1000, 1));
     expect(presentor.signals.read(aqmGhostFrom).dy, closeTo(1000, 1));
     expect(presentor.read(aqmGhost), 1);
@@ -350,7 +358,7 @@ class _Waits extends Slide {
   String get id => "_Waits";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("wait", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("wait", (ref) sync* {});
   }
 }

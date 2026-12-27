@@ -75,10 +75,10 @@ class TcpSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     final queue = reconfigQueue;
     double now() => ref.read(reconfigTime);
-    yield* ref.stage("cubic", (ref) sync* {
+    yield ref.stage("cubic", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "And that brings us to our last question. What does all of this mean for TCP?",
@@ -93,32 +93,28 @@ class TcpSlide extends Slide {
         ..set(queue.colours, tcpColours)
         ..set(queue.traffic, _pushing(bigFlow))
         ..set(reconfigAllotment, _earned);
-      yield SequencePerformerFactory(
-        performers: ref(
-          [
-            Beat(
-              "plane_leaves",
-              2.seconds,
-              tcpPlaneFliesOff,
-              sounds: const [Sounds.plane],
-            ),
-            reconfigTap
-                .owner(0, 500.ms, curve: Curves.easeInOut)
-                .delayed(250.ms),
-            Beat(
-              "question",
-              600.ms,
-              (time) => questionTcp(1, time, curve: Curves.linear),
-              marks: const {"lands": .42},
-              sounds: [Sounds.pop.at("lands")],
-            ).delayed(600.ms),
-            tcpZoomed(1100.ms).delayed(1000.ms),
-          ].all(),
-        ),
+      yield fork(
+        [
+          Beat(
+            "plane_leaves",
+            2.seconds,
+            tcpPlaneFliesOff,
+            sounds: const [Sounds.plane],
+          ),
+          reconfigTap.owner(0, 500.ms, curve: Curves.easeInOut).delayed(250.ms),
+          Beat(
+            "question",
+            600.ms,
+            (time) => questionTcp(1, time, curve: Curves.linear),
+            marks: const {"lands": .42},
+            sounds: [Sounds.pop.at("lands")],
+          ).delayed(600.ms),
+          tcpZoomed(1100.ms).delayed(1000.ms),
+        ].all(),
       );
-      yield* ref.waitFor(2100.ms);
+      yield wait(2100.ms);
       ref.set(queue.traffic, _pushing(cubicFlow));
-      yield* ref.beat(
+      yield ref.beat(
         "show_sender",
         600.ms,
         (time) => cubicSender.fadeIn(duration: time, curve: Curves.easeOut),
@@ -127,7 +123,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("full_queue", (ref) sync* {
+    yield ref.stage("full_queue", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "Remember, to get that wide tap, you have to keep the queue full.",
@@ -135,7 +131,7 @@ class TcpSlide extends Slide {
 
       // The tap glows as it is named, then the full rail swells and glows
       // as the sender keeps it full.
-      yield* ref.beat(
+      yield ref.beat(
         "highlight_tap",
         1300.ms,
         (time) => tcpTapGlow
@@ -144,9 +140,9 @@ class TcpSlide extends Slide {
         marks: {"glow": 9 / 13},
         sounds: [Sounds.click.at("glow")],
       );
-      yield* ref.waitFor(1000.ms);
+      yield wait(1000.ms);
       ref.set(queue.traffic, _pushing(cubicFlow, pressure: 1));
-      yield* ref.beat(
+      yield ref.beat(
         "highlight_rail",
         600.ms,
         (time) => tcpRailGlow.fadeIn(duration: time, curve: Curves.easeOut),
@@ -155,15 +151,15 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("drops", (ref) sync* {
+    yield ref.stage("drops", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say("But a full queue is exactly what makes Starlink drop packets.");
 
       // The AQM drops the front packet every round; the sender does not
       // react yet, so the story takes one thing at a time.
       ref.set(queue.traffic, _pushing(cubicFlow, pressure: 1, dropEvery: 1));
-      yield queue.cueDrops(ref);
-      yield* ref.beat(
+      yield fork(queue.cueDrops(ref));
+      yield ref.beat(
         "clear_highlights",
         700.ms,
         (time) => [
@@ -173,7 +169,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("backs_off", (ref) sync* {
+    yield ref.stage("backs_off", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "And Cubic sees every drop as a sign of congestion, so it backs off.",
@@ -184,16 +180,16 @@ class TcpSlide extends Slide {
       // drop, and the queue rests.
       final dropped = ref.read(queue.stage.queue).dropped;
       ref.set(queue.traffic, _loop);
-      yield queue.cueDrops(ref, times: 1);
+      yield fork(queue.cueDrops(ref, times: 1));
       // The round of drops in flight may still drop one and refill the
       // queue; the loop's drop is the one that leaves a slot free.
-      yield* ref.waitUntil(
-        () =>
+      yield waitUntil(
+        (_) =>
             queue.hasDropped(ref, dropped + 1) &&
             queue.isDownTo(ref, queue.stage.capacity - 1),
       );
       ref.set(queue.traffic, const Resting());
-      yield* ref.beat(
+      yield ref.beat(
         "backoff",
         1050.ms,
         (time) => cubicSender.backOff(cubicLow, time),
@@ -202,7 +198,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("over_and_over", (ref) sync* {
+    yield ref.stage("over_and_over", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "So the queue empties out, the tap closes, and we're back where we started. Over and over.",
@@ -212,9 +208,11 @@ class TcpSlide extends Slide {
       // steps join into a loop under the card that the sender keeps going
       // round. The stage rises to make room for the loop.
       ref.set(queue.traffic, _loop);
-      yield queue.cueDrops(ref);
-      yield queue.cueJoins(ref);
-      yield queue.cueSends(ref, after: Duration.zero, sound: Sounds.blip.on);
+      yield fork(queue.cueDrops(ref));
+      yield fork(queue.cueJoins(ref));
+      yield fork(
+        queue.cueSends(ref, after: Duration.zero, sound: Sounds.blip.on),
+      );
       // The tap closes from however wide it got, so each step its rate
       // comes down sounds by itself, once the last packet is out of the way.
       // The clock takes the tap down at once and has a sound of its own.
@@ -224,21 +222,18 @@ class TcpSlide extends Slide {
                   NotedSound.full)
               .ceil();
       var wide = width();
-      yield ref.loopScript("narrowing", (ref) sync* {
-        yield* ref.waitUntil(() => width() != wide);
-        final from = wide;
-        wide = width();
-        if (from - wide != 1 || !queue.isClear(ref)) return;
-        yield ref(
-          Beat(
-            "notch",
-            100.ms,
-            Choreographer.wait,
-            sounds: [Sounds.narrow.on(wide)],
-          ),
-        );
-      });
-      yield* ref.beat(
+      yield fork(
+        ref.loopScript("narrowing", (ref) sync* {
+          yield waitUntil((_) => width() != wide);
+          final from = wide;
+          wide = width();
+          if (from - wide != 1 || !queue.isClear(ref)) return;
+          yield fork(
+            Beat("notch", 100.ms, wait, sounds: [Sounds.narrow.on(wide)]),
+          );
+        }),
+      );
+      yield ref.beat(
         "show_cycle",
         3900.ms,
         (time) => [
@@ -250,7 +245,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("clock_resets", (ref) sync* {
+    yield ref.stage("clock_resets", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And on top of that, every 15 seconds the clock resets the tap anyway.",
@@ -260,13 +255,13 @@ class TcpSlide extends Slide {
       // Once the rail is full again, it sweeps on to the next
       // reconfiguration, which snaps the tap back to narrow mid loop, and
       // keeps ticking from there.
-      yield cueReconfigurations(ref, times: 1, sound: Sounds.snap);
+      yield fork(cueReconfigurations(ref, times: 1, sound: Sounds.snap));
       final rest = now();
       final since =
           rest - ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(rest));
       // The latest mark stays as it is now, however long ago it lit up.
       ref.set(reconfigFlashSpan, since.clamp(0.25, 2.0));
-      yield* ref.beat(
+      yield ref.beat(
         "show_clock",
         900.ms,
         (time) => reconfigClock.fadeIn(duration: time, curve: Curves.easeInOut),
@@ -279,8 +274,8 @@ class TcpSlide extends Slide {
         Gliding(now() + _crawl * 0.6 / 2, 600.ms, curve: const Hermite(0, 2)),
       );
       ref.set(reconfigCourse, const Pacing(_crawl));
-      yield* ref.waitUntil(
-        () => queue.isFull(ref) && ref.read(cubicSender.dial) > 0.8,
+      yield waitUntil(
+        (_) => queue.isFull(ref) && ref.read(cubicSender.dial) > 0.8,
       );
       final from = now();
       var to = ReconfiguredLink.tickOf(ReconfiguredLink.intervalAt(from) + 1);
@@ -301,7 +296,7 @@ class TcpSlide extends Slide {
       ref.set(reconfigCourse, const Pacing(_ticking));
     });
 
-    yield* ref.stage("bbr", (ref) sync* {
+    yield ref.stage("bbr", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "BBR works differently. It measures the link itself, and mostly ignores the odd drop.",
@@ -311,8 +306,8 @@ class TcpSlide extends Slide {
       // queue full; its dial only breathes as it probes, and when the AQM
       // drops a packet it sends on as before.
       ref.set(queue.traffic, _pushing(bbrFlow, dropEvery: 3));
-      yield queue.cueDrops(ref);
-      yield* ref.beat(
+      yield fork(queue.cueDrops(ref));
+      yield ref.beat(
         "handover",
         1700.ms,
         (time) => [
@@ -324,7 +319,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("measurements", (ref) sync* {
+    yield ref.stage("measurements", (ref) sync* {
       ref.plan(const Duration(seconds: 15));
       ref.say(
         "And you can see that in the measurements. Around a reconfiguration, BBR gets close to the maximum, while Cubic stays way below.",
@@ -342,7 +337,7 @@ class TcpSlide extends Slide {
             curve: const Hermite(2, 0),
           ),
         );
-      yield* ref.beat(
+      yield ref.beat(
         "show_chart",
         1.seconds,
         (time) => tcpChart
@@ -351,7 +346,7 @@ class TcpSlide extends Slide {
         marks: const {"fastest": .55},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "draw_rates",
         2600.ms,
         (time) => tcpDraw(1, time, curve: Curves.easeInOut),
@@ -360,13 +355,13 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("careful_designs", (ref) sync* {
+    yield ref.stage("careful_designs", (ref) sync* {
       ref.plan(const Duration(seconds: 18));
       ref.say(
         "Even the more careful designs struggle. HyStart stops growing too early, so it never gets the wide tap. And SatPipe pauses at the reset, and then takes too long to recover.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "flags",
         2200.ms,
         (time) => tcpFlags(1, time, curve: Curves.easeInOut),
@@ -375,7 +370,7 @@ class TcpSlide extends Slide {
       );
     });
 
-    yield* ref.stage("lesson", (ref) sync* {
+    yield ref.stage("lesson", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So the lesson is: on Starlink, a dropped packet doesn't always mean you should slow down.",
@@ -384,7 +379,7 @@ class TcpSlide extends Slide {
       // The chart makes way for the lesson, whose letters come in in reading
       // order with its key words in a drifting blue highlight, and the last
       // question is ticked. Then the highlight turns back to ink.
-      yield* ref.beat(
+      yield ref.beat(
         "reveal_lesson",
         2500.ms,
         (time) => [
@@ -403,14 +398,14 @@ class TcpSlide extends Slide {
         marks: {"lesson": .35, "check": .87},
         sounds: [Sounds.impact.at("lesson"), Sounds.check.at("check")],
       );
-      yield* ref.waitFor(2200.ms);
-      yield* ref.beat(
+      yield wait(2200.ms);
+      yield ref.beat(
         "ink",
         1100.ms,
         tcpLessonInk.play,
         sounds: const [Sounds.erase],
       );
-      yield* ref(tcpLessonDrift.stop(fade: Duration.zero));
+      yield tcpLessonDrift.stop(fade: Duration.zero);
     });
   }
 }

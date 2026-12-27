@@ -31,14 +31,16 @@ class _Launch extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat("rise", 400.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat("rise", 400.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("fall", (ref) sync* {
-      yield ref.loopScript("bounce", (ref) sync* {
-        yield* ref.beat("drop", 300.ms, (time) => _height(0.0, time));
-      });
+    yield ref.stage("fall", (ref) sync* {
+      yield fork(
+        ref.loopScript("bounce", (ref) sync* {
+          yield ref.beat("drop", 300.ms, (time) => _height(0.0, time));
+        }),
+      );
     });
   }
 }
@@ -58,16 +60,18 @@ class _Relay extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("hops", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("hops", (ref) sync* {
       ref.set(_clock.speed, 1.0);
-      yield* ref.waitFor(50.ms);
-      yield ref.loopScript("hop", times: 12, (ref) sync* {
-        final next = ref.read(_clock) + .05;
-        yield* ref.waitUntil(() => ref.read(_clock) >= next);
-        yield* ref.beat("hop", 50.ms, Choreographer.wait);
-      });
-      yield* ref.waitFor(2.seconds);
+      yield wait(50.ms);
+      yield fork(
+        ref.loopScript("hop", times: 12, (ref) sync* {
+          final next = ref.read(_clock) + .05;
+          yield waitUntil((_) => ref.read(_clock) >= next);
+          yield ref.beat("hop", 50.ms, wait);
+        }),
+      );
+      yield wait(2.seconds);
     });
   }
 }

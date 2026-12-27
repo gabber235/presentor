@@ -714,7 +714,7 @@ class LetterRunProgress {
 ///   debugLabel: "title shimmer",
 /// );
 ///
-/// yield* ref(shimmer.play(900.ms));
+/// yield shimmer.play(900.ms);
 /// ```
 class LetterRun implements LetterTrack {
   /// Creates a run of [effect] over the letters [on].
@@ -741,7 +741,7 @@ class LetterRun implements LetterTrack {
   final Signal<LetterRunProgress> progress;
 
   /// Runs the effect from its start to its end in [duration].
-  Choreographer play(Duration duration) => progress(
+  Script play(Duration duration) => progress(
     LetterRunProgress.done,
     duration,
     from: LetterRunProgress.rest,
@@ -757,7 +757,7 @@ class LetterRun implements LetterTrack {
   /// follows its head, so an effect drawn off ([LetterLeave.drawnOff]) goes
   /// out the way it came in and any other plays backwards (see
   /// [LetterRunProgress]).
-  Choreographer rewind(Duration duration) => progress(
+  Script rewind(Duration duration) => progress(
     LetterRunProgress.rest,
     duration,
     curve: Curves.linear,
@@ -772,7 +772,7 @@ class LetterRun implements LetterTrack {
   );
 
   /// Puts the effect back at its start at once.
-  Choreographer reset() => progress.set(LetterRunProgress.rest);
+  Script reset() => progress.set(LetterRunProgress.rest);
 
   @override
   LetterLook Function(Letter letter) resolve(WidgetRef ref) {
@@ -829,11 +829,11 @@ class LetterLoop implements LetterTrack {
   final Signal<double> amount;
 
   /// Starts the loop and fades it in over [fade].
-  Choreographer start({Duration fade = const Duration(milliseconds: 400)}) =>
+  Script start({Duration fade = const Duration(milliseconds: 400)}) =>
       [clock.speed.set(1e6 / period.inMicroseconds), amount(1, fade)].all();
 
   /// Fades the loop out over [fade] and stops it.
-  Choreographer stop({Duration fade = const Duration(milliseconds: 400)}) =>
+  Script stop({Duration fade = const Duration(milliseconds: 400)}) =>
       [amount(0, fade), clock.speed.set(0)].sequence();
 
   @override
@@ -901,8 +901,8 @@ class LetterFollow implements LetterTrack {
 ///   debugLabel: "title",
 /// );
 ///
-/// yield* ref(title.type("Hello world", 900.ms));
-/// yield* ref(pop.play(600.ms));
+/// yield title.type("Hello world", 900.ms);
+/// yield pop.play(600.ms);
 /// ```
 class LetterTextProperties {
   /// Creates the signals of a text that starts as [text].
@@ -962,7 +962,7 @@ class LetterTextProperties {
   /// writing the others as [writes] says. Each
   /// letter takes [span] letters' time (see [Typing.between]), so with a
   /// span above 1 the [typeIn] and [erase] looks of neighbours overlap.
-  Choreographer type(
+  Script type(
     String text,
     Duration duration, {
     Curve curve = Curves.linear,
@@ -988,13 +988,13 @@ class LetterTextProperties {
   );
 
   /// Shows [text] at once.
-  Choreographer show(String text) => typing.set(Typing(text));
+  Script show(String text) => typing.set(Typing(text));
 
   /// Shows a blinking caret after the typed letters.
-  Choreographer showCaret() => [caret.set(1), blink.speed.set(1.6)].all();
+  Script showCaret() => [caret.set(1), blink.speed.set(1.6)].all();
 
   /// Hides the caret.
-  Choreographer hideCaret() => [caret.set(0), blink.speed.set(0)].all();
+  Script hideCaret() => [caret.set(0), blink.speed.set(0)].all();
 }
 
 /// A text whose every letter an effect can move, colour or mark.

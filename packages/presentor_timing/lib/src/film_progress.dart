@@ -43,6 +43,10 @@ class FilmProgress {
   /// The name of the file it is written to.
   static const file = "progress.json";
 
+  /// The name of the folder next to [file] where the processes that make the
+  /// film share their work, which is gone once the film is made.
+  static const shared = "shared";
+
   /// What it is busy with.
   final FilmStep step;
 

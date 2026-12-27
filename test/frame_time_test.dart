@@ -3,18 +3,18 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
-  const _Chapter(this.id, this.script);
+  const _Chapter(this.id, this.generator);
 
   @override
   final String id;
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _moved = Signal.constant(0.0, debugLabel: "moved");
@@ -24,9 +24,9 @@ final _moved = Signal.constant(0.0, debugLabel: "moved");
 _Chapter _chapter(String id, int count, {Duration? motion, Duration? plan}) =>
     _Chapter(id, (ref) sync* {
       for (var stage = 0; stage < count; stage++) {
-        yield* ref.stage("s$stage", (ref) sync* {
+        yield ref.stage("s$stage", (ref) sync* {
           if (plan != null) ref.plan(plan);
-          yield* ref(_moved(stage + 1.0, motion ?? 100.ms));
+          yield _moved(stage + 1.0, motion ?? 100.ms);
         });
       }
     });

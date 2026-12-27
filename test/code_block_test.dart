@@ -31,13 +31,13 @@ class _CodeSlide extends Slide {
   Widget build(BuildContext context) => Center(child: SignaledCode(_code));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_code.highlight(lines: [2, 3], duration: 100.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
+      yield _code.highlight(lines: [2, 3], duration: 100.ms);
     });
-    yield* ref.stage("three", (ref) sync* {
-      yield* ref(_code.morph("final total = prices.sum;", 100.ms));
+    yield ref.stage("three", (ref) sync* {
+      yield _code.morph("final total = prices.sum;", 100.ms);
     });
   }
 }
@@ -163,7 +163,7 @@ void main() {
 
     test("highlight animates the focus signal", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(_code.highlight(lines: [3], duration: 100.ms));
+        yield _code.highlight(lines: [3], duration: 100.ms);
       })..run(200.ms);
 
       expect(
@@ -225,7 +225,7 @@ void main() {
     test("type changes the code character by character", () {
       final code = CodeProperties("let a = 1;");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(code.type("let a = 2;", 100.ms));
+        yield code.type("let a = 2;", 100.ms);
       })..run(200.ms);
 
       expect(
@@ -240,8 +240,8 @@ void main() {
     final twelve = [for (var line = 1; line <= 12; line++) "line$line"];
     final code = CodeProperties("");
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(code.type(twelve.join("\n"), 1200.ms));
-      yield* ref(code.type("", 1200.ms));
+      yield code.type(twelve.join("\n"), 1200.ms);
+      yield code.type("", 1200.ms);
     })..run(100.ms);
     expect(
       harness.read(code.text).lastLineNumber,

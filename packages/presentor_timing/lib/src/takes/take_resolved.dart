@@ -247,6 +247,8 @@ class _Resolver {
           }
         case DropOutcome(:final outcome):
           if (_knowsOutcome(outcome)) _dropped.add(outcome);
+        case ReplaceOutcome(:final outcome, :final result):
+          if (_knowsOutcome(outcome)) _results[outcome] = result;
         case KeepOutcome(:final outcome):
           if (_knowsOutcome(outcome)) _kept.add(outcome);
         case RetargetCorrection(:final outcome, :final target):
@@ -267,6 +269,7 @@ class _Resolver {
   final _dropped = <String>{};
   final _kept = <String>{};
   final _targets = <String, String>{};
+  final _results = <String, Map<String, Object?>>{};
 
   late final _visits = {for (final visit in take.visits) visit.id: visit};
 
@@ -353,8 +356,23 @@ class _Resolver {
 
   ResolvedOutcome _outcome(TakeOutcome record) {
     final source = _moved[record.id] ?? record.at;
+    final result = _results[record.id];
+    final edited = result == null
+        ? record
+        : TakeOutcome(
+            order: record.order,
+            at: record.at,
+            id: record.id,
+            visit: record.visit,
+            operation: record.operation,
+            result: Map.unmodifiable(result),
+            origin: record.origin,
+            corrects: record.corrects,
+            delivery: record.delivery,
+            motion: record.motion,
+          );
     return ResolvedOutcome._(
-      record,
+      edited,
       source: source,
       output: _outputOf(source),
       corrects: _targets[record.id] ?? record.corrects,
@@ -391,7 +409,10 @@ class _Resolver {
     };
     for (final (index, outcome) in outcomes.indexed) {
       if (_cutVisitAt(outcome.source) case final visit?
-          when !_kept.contains(outcome.id) && _isPlayed(outcome.source)) {
+          when !_kept.contains(outcome.id) &&
+              _isPlayed(outcome.source) &&
+              !outcome.record.operation.startsWith("audio.") &&
+              outcome.record.operation != "state.sample@1") {
         _conflicts.add(
           TakeConflict._(
             TakeConflictKind.inCut,

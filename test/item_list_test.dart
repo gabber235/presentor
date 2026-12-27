@@ -68,6 +68,11 @@ extension on AnimationHarness {
     for (final item in list.items) read(item.transition.wash),
   ];
 
+  List<double> scales(ItemList list) => [
+    for (final item in list.items)
+      read(item.transition.transform).getMaxScaleOnAxis(),
+  ];
+
   void next() => animator.nextStage(ref);
 }
 
@@ -316,7 +321,7 @@ void main() {
     test("brings the new items in as one group in list order", () {
       final row = _list(4);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(row.visibility([3, 1, 2], 500.ms));
+        yield row.visibility([3, 1, 2], 500.ms);
       })..run(10.ms);
 
       expect(
@@ -360,7 +365,7 @@ void main() {
     test("comes on stage with its items the first time it shows one", () {
       final list = _list(2);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(list.visibility([0], 600.ms));
+        yield list.visibility([0], 600.ms);
       })..run(1.seconds);
 
       expect(harness.read(Cast.onStage).actors, [list, ...list.items]);
@@ -370,8 +375,8 @@ void main() {
     test("leaves with its items", () {
       final list = _list(2);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(list.visibility([0], 600.ms));
-        yield* ref(list.leave(duration: Duration.zero));
+        yield list.visibility([0], 600.ms);
+        yield list.leave(duration: Duration.zero);
       })..run(2.seconds);
 
       expect(harness.read(Cast.onStage).actors, isEmpty);
@@ -383,7 +388,7 @@ void main() {
         "place", () {
       final list = _list(3);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(list.visibility([0, 2], 1.seconds));
+        yield list.visibility([0, 2], 1.seconds);
       })..tick();
 
       expect(
@@ -400,10 +405,10 @@ void main() {
       final list = _list(2);
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref.stage("one", (ref) sync* {
-                yield* ref(list.visibility([0], 1.seconds));
+              yield ref.stage("one", (ref) sync* {
+                yield list.visibility([0], 1.seconds);
               });
-              yield* ref(list.visibility([0, 1], 1.seconds));
+              yield list.visibility([0, 1], 1.seconds);
             })
             ..run(2.seconds)
             ..next()
@@ -437,7 +442,7 @@ void main() {
     test("starts the entrance of a first item at once", () {
       final list = _list(2);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(list.visibility([0], 1.seconds));
+        yield list.visibility([0], 1.seconds);
       })..run(20.ms);
 
       expect(
@@ -451,11 +456,11 @@ void main() {
       final list = _list(2);
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref.stage("one", (ref) sync* {
-                yield* ref(list.visibility([0], 1.seconds));
+              yield ref.stage("one", (ref) sync* {
+                yield list.visibility([0], 1.seconds);
                 ref.set(list.items[1].room.share, 1.0);
               });
-              yield* ref(list.visibility([0, 1], 1.seconds));
+              yield list.visibility([0, 1], 1.seconds);
             })
             ..run(2.seconds)
             ..next()
@@ -476,10 +481,10 @@ void main() {
       final there = 1.seconds * Spring.there;
       final harness =
           AnimationHarness((ref) sync* {
-              yield* ref.stage("one", (ref) sync* {
-                yield* ref(list.visibility([0], 1.seconds));
+              yield ref.stage("one", (ref) sync* {
+                yield list.visibility([0], 1.seconds);
               });
-              yield* ref(list.visibility([0, 1], 1.seconds));
+              yield list.visibility([0, 1], 1.seconds);
             })
             ..run(2.seconds)
             ..next()
@@ -502,9 +507,9 @@ void main() {
     test("closes the room of a removed item", () {
       final list = _list(3);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(list.visibility([0, 1, 2], Duration.zero));
-        yield* ref.waitFor(1.seconds);
-        yield* ref(list.visibility([0], 1.seconds));
+        yield list.visibility([0, 1, 2], Duration.zero);
+        yield wait(1.seconds);
+        yield list.visibility([0], 1.seconds);
       })..run(3.seconds);
 
       expect(
@@ -520,14 +525,10 @@ void main() {
     test("show opens and closes room like visibility", () {
       final list = _list(3);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref(
-            list.show(visible: [0, 1], spotlight: [1], duration: 600.ms),
-          );
+        yield ref.stage("one", (ref) sync* {
+          yield list.show(visible: [0, 1], spotlight: [1], duration: 600.ms);
         });
-        yield* ref(
-          list.show(visible: [1, 2], spotlight: [2], duration: 600.ms),
-        );
+        yield list.show(visible: [1, 2], spotlight: [2], duration: 600.ms);
       })..run(2.seconds);
       final first = harness.rooms(list);
       harness
@@ -596,50 +597,79 @@ void main() {
   });
 
   group("spotlight", () {
-    AnimationRef refWith(ItemList list, List<double> opacities) {
-      final harness = AnimationHarness((_) => []);
-      for (final (index, opacity) in opacities.indexed) {
-        harness.signals.set(list.items[index].presence, opacity);
+    /// Plays [focus] on [list] to its end, with its items as visible as in
+    /// [shown] and washed as far as in [washed] before it.
+    AnimationHarness light(
+      ItemList list,
+      List<int> focus, {
+      required List<double> shown,
+      List<double> washed = const [0, 0, 0],
+    }) {
+      final harness = AnimationHarness((ref) sync* {
+        yield list.spotlight(focus, 1.seconds);
+      });
+      for (final (index, item) in list.items.indexed) {
+        harness.signals
+          ..set(item.presence, shown[index])
+          ..set(item.transition.wash, washed[index]);
       }
-      return harness.ref;
+      return harness..run(1100.ms);
     }
 
     test("brings the focus forward and dims the others", () {
       final list = _list(3);
-      final performer = list
-          .spotlight([1], 1.seconds)
-          .generate(refWith(list, [1, 1, 1]));
+      final harness = light(list, [1], shown: [1, 1, 1]);
 
-      expect(
-        (performer as SimultaneousPerformerFactory).performers.length,
-        equals(3),
-        reason: "Two dimmed items and one in the spotlight",
-      );
+      expect(harness.washes(list), [
+        dimmedWash,
+        0,
+        dimmedWash,
+      ], reason: "Two items should be dimmed beside the one in the spotlight");
+      expect(harness.scales(list), [
+        closeTo(0.9, 1e-6),
+        closeTo(1.1, 1e-6),
+        closeTo(0.9, 1e-6),
+      ], reason: "The item in the spotlight should grow and the others shrink");
     });
 
     test("restores every item when the spotlight is empty", () {
       final list = _list(3);
-      final performer = list
-          .spotlight([], 1.seconds)
-          .generate(refWith(list, [1, 1, 1]));
+      final harness = light(
+        list,
+        [],
+        shown: [1, 0.5, 1],
+        washed: [dimmedWash, 0, dimmedWash],
+      );
 
       expect(
-        (performer as SimultaneousPerformerFactory).performers.length,
-        equals(3),
+        [harness.opacities(list), harness.washes(list)],
+        [
+          [1, 1, 1],
+          [0, 0, 0],
+        ],
+        reason: "All three items should be back to normal",
+      );
+      expect(
+        harness.scales(list),
+        everyElement(closeTo(1, 1e-6)),
+        reason: "All three items should be back at their own size",
       );
     });
 
     test("only dims items that are shown", () {
       final list = _list(3);
-      final performer = list
-          .spotlight([0], 1.seconds)
-          .generate(refWith(list, [1, 1, 0]));
+      final harness = light(list, [0], shown: [1, 1, 0]);
 
-      expect(
-        (performer as SimultaneousPerformerFactory).performers.length,
-        equals(2),
-        reason: "One dimmed item and one in the spotlight",
-      );
+      expect(harness.washes(list), [
+        0,
+        dimmedWash,
+        0,
+      ], reason: "Only the shown item outside the spotlight should be dimmed");
+      expect(harness.scales(list), [
+        closeTo(1.1, 1e-6),
+        closeTo(0.9, 1e-6),
+        closeTo(1, 1e-6),
+      ], reason: "The hidden item should keep its size");
     });
   });
 }

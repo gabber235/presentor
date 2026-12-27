@@ -667,6 +667,39 @@ void main() {
       );
     });
 
+    test("doctor suggests variation without blocking a build", () {
+      final finding = repeatedEffectsFinding(
+        KindsPlayed.ofTimelines({
+          "talks": {
+            "quiz": {
+              "repeatedEffects": {"chime": "3 times in 4s near score"},
+            },
+            "quiet": <String, Object?>{},
+          },
+        }),
+      );
+      expect(
+        finding.level,
+        DoctorLevel.warning,
+        reason: "repetition is advice",
+      );
+      expect(
+        finding.message,
+        allOf(
+          contains("quiz"),
+          contains("chime"),
+          contains("score"),
+          isNot(contains("quiet")),
+        ),
+        reason: "the author needs a specific recording and location",
+      );
+      expect(
+        finding.fix,
+        contains("pitchSpread"),
+        reason: "the suggestion should name the available setting",
+      );
+    });
+
     test("doctor reads each talk's kinds from the timeline of every "
         "talk", () {
       final played = KindsPlayed.ofTimelines({

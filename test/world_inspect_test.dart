@@ -37,15 +37,15 @@ class _Scene extends Slide {
   Widget build(BuildContext context) => World(camera: _camera, actors: [_card]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.all([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield parallel([
         _card.presence(1, 200.ms),
         _label.fadeIn(duration: 200.ms),
       ]);
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_camera(const Rect.fromLTWH(0, 0, 400, 225), 200.ms));
+    yield ref.stage("two", (ref) sync* {
+      yield _camera(const Rect.fromLTWH(0, 0, 400, 225), 200.ms);
     });
   }
 }
@@ -137,12 +137,12 @@ class _Fades extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_ghost.fadeIn(duration: Duration.zero));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _ghost.fadeIn(duration: Duration.zero);
       ref.set(_ghost.presence, 0.5);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref.set(_ghost.presence, 0.0);
     });
   }

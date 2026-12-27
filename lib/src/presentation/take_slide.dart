@@ -1,10 +1,37 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor/src/presentation/take_scores.dart";
+import "package:presentor/src/presentation/take_signals.dart";
+import "package:presentor_timing/takes.dart";
 
-/// A slide of [deck] as a take shows it: at [stage] and [time], with the
-/// [scores] of that moment. Everything else is as [Deck.buildSlide] draws it,
-/// with secrets hidden unless a [SecretMode] around it shows them.
+/// Supplies frames from bundled video assets while a take is filmed.
+/// A regular still or a live presentation needs no decoder.
+class TakeVideoFrames extends InheritedWidget {
+  /// Samples video for one picture of the film.
+  const TakeVideoFrames({
+    required this.at,
+    required this.frame,
+    required super.child,
+    this.includeSecrets = false,
+    super.key,
+  });
+
+  /// Time of this picture on the edited film clock.
+  final Duration at;
+
+  /// Reads a bundled asset at a position on the clip's own clock.
+  final ImageProvider Function(String asset, Duration position) frame;
+
+  /// Whether this output explicitly includes protected pictures.
+  final bool includeSecrets;
+
+  @override
+  bool updateShouldNotify(TakeVideoFrames oldWidget) =>
+      at != oldWidget.at ||
+      frame != oldWidget.frame ||
+      includeSecrets != oldWidget.includeSecrets;
+}
+
+/// A slide sampled from an edited performance, with isolated recorded state.
 class TakeSlide extends StatelessWidget {
   /// Shows the slide at index [slide].
   const TakeSlide({
@@ -13,8 +40,8 @@ class TakeSlide extends StatelessWidget {
     required this.stage,
     required this.time,
     required this.playthrough,
-    required this.scores,
-    this.celebrations = const [],
+    required this.resolved,
+    required this.at,
     this.slice,
     super.key,
   });
@@ -34,50 +61,45 @@ class TakeSlide extends StatelessWidget {
   /// The play of the deck with the times of the take.
   final Playthrough playthrough;
 
-  /// The scores to show.
-  final Scores scores;
+  /// The edited recording.
+  final ResolvedTake resolved;
 
-  /// Celebrations sampled at the playhead, already corrected and retimed.
-  final List<TakeCelebration> celebrations;
+  /// Time on the edited output clock.
+  final Duration at;
 
   /// See [SlideAtStage.slice].
   final Duration? slice;
 
   @override
-  Widget build(BuildContext context) {
-    final still = SlideAtStage(
-      slides: deck.slides,
-      index: slide,
-      stage: stage,
-      time: time,
-      playthrough: playthrough,
-      title: deck.title,
-      slice: slice,
+  Widget build(BuildContext context) => TakeReplayScope(
+    resolved: resolved,
+    at: at,
+    child: IgnorePointer(child: Builder(builder: _build)),
+  );
+
+  Widget _build(BuildContext context) {
+    Widget picture = Builder(
+      builder: (context) => SlideAtStage(
+        slides: deck.slides,
+        index: slide,
+        stage: stage,
+        time: time,
+        playthrough: playthrough,
+        title: deck.title,
+        slice: slice,
+        state: {
+          ...TakeSignals.stateOf(context),
+          ...PresentationContributions.stateOf(context),
+        },
+      ),
     );
-    final picture = Stack(
-      fit: StackFit.expand,
-      children: [
-        still,
-        for (final (:celebration, :progress) in celebrations)
-          IgnorePointer(
-            key: ValueKey(celebration.award),
-            child: Builder(
-              builder: (context) {
-                final animation = AlwaysStoppedAnimation(progress);
-                return deck.celebration?.call(
-                      context,
-                      celebration,
-                      animation,
-                    ) ??
-                    PlayerCelebration(
-                      celebration: celebration,
-                      progress: animation,
-                    );
-              },
-            ),
-          ),
-      ],
-    );
+    for (final extension in deck.extensions.reversed) {
+      final child = picture;
+      picture = Builder(
+        builder: (context) =>
+            extension.preview(context, deck: deck, child: child),
+      );
+    }
     final builder = deck.builder;
     final shown = builder == null
         ? picture
@@ -90,18 +112,11 @@ class TakeSlide extends StatelessWidget {
           data: deck.themeFor(Theme.of(context).brightness),
           child: PresentorCreditScope(
             enabled: deck.credit,
-            child: ScoresScope(
-              scores: scores,
-              recordedProgress: {
-                for (final item in celebrations)
-                  ?item.celebration.award: item.progress,
-              },
-              child: LiveMode(
-                enabled: false,
-                child: deck.secrets
-                    ? shown
-                    : SecretMode(hidden: false, child: shown),
-              ),
+            child: LiveMode(
+              enabled: false,
+              child: deck.secrets
+                  ? shown
+                  : SecretMode(hidden: false, child: shown),
             ),
           ),
         ),

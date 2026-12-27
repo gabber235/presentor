@@ -33,7 +33,7 @@ final _counter = LayerActor(
   clocks: [_time],
   behaviour: (ref) sync* {
     while (true) {
-      yield* ref.waitUntil(() => ref.read(_time) >= ref.read(_beats) + 1);
+      yield waitUntil((_) => ref.read(_time) >= ref.read(_beats) + 1);
       ref.update(_beats, (beats) => beats + 1);
     }
   },
@@ -45,37 +45,35 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
-Iterable<Performer> _layersEnter(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(
-      [
-        _backdrop.fadeIn(duration: Duration.zero),
-        _card.fadeIn(duration: Duration.zero),
-        _marks.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
+Iterable<Script> _layersEnter(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield [
+      _backdrop.fadeIn(duration: Duration.zero),
+      _card.fadeIn(duration: Duration.zero),
+      _marks.fadeIn(duration: Duration.zero),
+    ].all();
   });
 }
 
-Iterable<Performer> _counterEnters(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_counter.fadeIn(duration: Duration.zero));
+Iterable<Script> _counterEnters(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _counter.fadeIn(duration: Duration.zero);
     ref.set(_time.speed, 1.0);
   });
 }
 
-Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref.leaveOthers(const [], duration: Duration.zero);
+Iterable<Script> _clears(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield ref.leaveOthers(const [], duration: Duration.zero);
   });
 }
 

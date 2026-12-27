@@ -19,9 +19,9 @@ class _Named extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     for (final (index, plan) in plans.indexed) {
-      yield* ref.stage("stage_${index + 1}", (ref) sync* {
+      yield ref.stage("stage_${index + 1}", (ref) sync* {
         if (plan != null) ref.plan(plan);
       });
     }

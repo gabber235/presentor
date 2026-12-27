@@ -8,13 +8,13 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _clock = ClockSignal(debugLabel: "clock");
@@ -23,25 +23,27 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 /// Starts the clock and a loop that counts a round every 100 ms, which both
 /// keep running through every stage after it; the second stage waits until
 /// the clock shows 2 seconds.
-Iterable<Performer> _runs(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _runs(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 1.0);
-    yield ref.loopScript("round", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      ref.update(_rounds, (rounds) => rounds + 1);
-    });
-    yield* ref.waitFor(500.ms);
+    yield fork(
+      ref.loopScript("round", (ref) sync* {
+        yield wait(100.ms);
+        ref.update(_rounds, (rounds) => rounds + 1);
+      }),
+    );
+    yield wait(500.ms);
   });
-  yield* ref.stage("two", (ref) sync* {
-    yield* ref.waitUntil(() => ref.read(_clock) >= 2);
+  yield ref.stage("two", (ref) sync* {
+    yield waitUntil((_) => ref.read(_clock) >= 2);
   });
-  yield* ref.stage("three", (ref) sync* {
-    yield* ref.waitFor(300.ms);
+  yield ref.stage("three", (ref) sync* {
+    yield wait(300.ms);
   });
 }
 
-Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {});
+Iterable<Script> _rests(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {});
 }
 
 const _slides = [_Chapter(_runs, id: "runs"), _Chapter(_rests, id: "rests")];

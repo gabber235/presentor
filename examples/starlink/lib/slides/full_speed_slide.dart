@@ -98,8 +98,8 @@ class FullSpeedSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("full_speed", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("full_speed", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "So, first question: what happens inside the queue? To find out, we send 500 megabits per second down to the dish, for one second. That's way more than it can carry.",
@@ -115,60 +115,56 @@ class FullSpeedSlide extends Slide {
       ref.set(satellite.wired, 1.0);
       // The questions move onto the stage, where the sky will not cover
       // them. What stands in the card shows once the card comes in.
-      yield* ref(
-        [
-          questionRow.fadeIn(duration: Duration.zero),
-          cardLabel.fadeIn(duration: Duration.zero),
-          fullSpeedReplay.fadeIn(duration: Duration.zero),
-        ].all(),
-      );
+      yield [
+        questionRow.fadeIn(duration: Duration.zero),
+        cardLabel.fadeIn(duration: Duration.zero),
+        fullSpeedReplay.fadeIn(duration: Duration.zero),
+      ].all();
 
       // The first question lights up and settles into its open card while
       // the other two step aside; then scene 5's picture leaves, the
       // satellite and the chart come in once it has, and the card comes in
       // on the box once that has turned into it.
-      yield* ref(
+      yield [
         [
-          [
-            Beat(
-              "light_question",
-              600.ms,
-              (time) => questionLight(1, time, curve: Curves.easeOut),
-              marks: const {"lit": .3},
-              sounds: [Sounds.click.at("lit")],
-            ),
-            questionLight(0, 1600.ms, curve: Curves.easeInOut),
-          ].sequence(),
           Beat(
-            "clear_questions",
-            800.ms,
-            (time) => questionLeave(1, time, curve: Curves.easeInOut),
+            "light_question",
+            600.ms,
+            (time) => questionLight(1, time, curve: Curves.easeOut),
+            marks: const {"lit": .3},
+            sounds: [Sounds.click.at("lit")],
           ),
-          questionDock(1, 1600.ms, curve: Curves.linear).delayed(900.ms),
-          Beat(
-            "arrive",
-            2200.ms,
-            (time) => [
-              fullSpeedArrive(1, time, curve: Curves.linear),
-              satellite
-                  .fadeIn(duration: time * .45, curve: Curves.linear)
-                  .delayed(time * .35),
-              fullSpeedChart
-                  .fadeIn(duration: time * .6, curve: Curves.linear)
-                  .delayed(time * .4),
-              skyCard
-                  .fadeIn(duration: time * .25, curve: Curves.linear)
-                  .delayed(time * _boxLands),
-            ].all(),
-            marks: const {"fastest": .1},
-            sounds: [Sounds.whoosh.at("fastest")],
-          ).delayed(2300.ms),
-        ].all(),
-      );
-      yield* ref(sky.fadeIn(duration: Duration.zero));
+          questionLight(0, 1600.ms, curve: Curves.easeInOut),
+        ].sequence(),
+        Beat(
+          "clear_questions",
+          800.ms,
+          (time) => questionLeave(1, time, curve: Curves.easeInOut),
+        ),
+        questionDock(1, 1600.ms, curve: Curves.linear).delayed(900.ms),
+        Beat(
+          "arrive",
+          2200.ms,
+          (time) => [
+            fullSpeedArrive(1, time, curve: Curves.linear),
+            satellite
+                .fadeIn(duration: time * .45, curve: Curves.linear)
+                .delayed(time * .35),
+            fullSpeedChart
+                .fadeIn(duration: time * .6, curve: Curves.linear)
+                .delayed(time * .4),
+            skyCard
+                .fadeIn(duration: time * .25, curve: Curves.linear)
+                .delayed(time * _boxLands),
+          ].all(),
+          marks: const {"fastest": .1},
+          sounds: [Sounds.whoosh.at("fastest")],
+        ).delayed(2300.ms),
+      ].all();
+      yield sky.fadeIn(duration: Duration.zero);
       // Scene 5's stream ran on while its picture left.
       ref.set(probeTime.speed, 0.0);
-      yield* ref.beat(
+      yield ref.beat(
         "send",
         1100.ms,
         (time) => fullSpeedSent(1, time, curve: Curves.easeInOut),
@@ -177,7 +173,7 @@ class FullSpeedSlide extends Slide {
       );
     });
 
-    yield* ref.stage("wired_link", (ref) sync* {
+    yield ref.stage("wired_link", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "First, here's what that does on a normal wired link. The rate that comes out levels off right away, at the link's limit. The queue fills up, so the delay rises once and then holds steady. And whatever doesn't fit gets dropped, at a steady rate.",
@@ -185,14 +181,14 @@ class FullSpeedSlide extends Slide {
 
       // The flat line draws; the router's queue then fills as the delay line
       // rises, and holds.
-      yield* ref.beat(
+      yield ref.beat(
         "rate_limit",
         1100.ms,
         (time) => fullSpeedExpected(1, time, curve: Curves.easeInOut),
         marks: const {"starts": .25},
         sounds: [Sounds.draw.at("starts")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "fill_queue",
         2600.ms,
         (time) => fullSpeedNormal(1, time, curve: Curves.easeInOut),
@@ -201,7 +197,7 @@ class FullSpeedSlide extends Slide {
       );
     });
 
-    yield* ref.stage("climb", (ref) sync* {
+    yield ref.stage("climb", (ref) sync* {
       ref.plan(const Duration(seconds: 7));
       ref.say(
         "Now here's what happens on Starlink. The rate that comes out doesn't level off. It keeps climbing, for almost half a second.",
@@ -209,7 +205,7 @@ class FullSpeedSlide extends Slide {
 
       // The router flips back into the satellite and the wired queue fades,
       // leaving Starlink's empty queue for its own second.
-      yield* ref.beat(
+      yield ref.beat(
         "switch_link",
         900.ms,
         (time) => [
@@ -220,7 +216,7 @@ class FullSpeedSlide extends Slide {
         sounds: [Sounds.connect.at("linked")],
       );
       // Delay and loss play along faintly, so time only ever runs forward.
-      yield* ref.beat(
+      yield ref.beat(
         "rate_climb",
         4500.ms,
         (time) => [
@@ -229,7 +225,7 @@ class FullSpeedSlide extends Slide {
         ].all(),
         sounds: const [Sounds.rise],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "mark_climb",
         500.ms,
         (time) => fullSpeedMarks[0](1, time, curve: Curves.linear),
@@ -238,27 +234,27 @@ class FullSpeedSlide extends Slide {
       );
     });
 
-    yield* ref.stage("delay_and_loss", (ref) sync* {
+    yield ref.stage("delay_and_loss", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say(
         "Meanwhile, delay and loss both shoot up. Then the loss falls back down, but the delay stays high.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "spike",
         700.ms,
         (time) => fullSpeedSpike(1, time, curve: Curves.easeInOut),
         marks: const {"lands": .5},
         sounds: [Sounds.impact.at("lands")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "mark_spike",
         500.ms,
         (time) => fullSpeedMarks[1](1, time, curve: Curves.linear),
         marks: const {"lands": .35},
         sounds: [Sounds.pop.at("lands")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "recovery",
         2500.ms,
         (time) => fullSpeedPlay(900, time, curve: Curves.easeInOutSine),
@@ -266,19 +262,19 @@ class FullSpeedSlide extends Slide {
       );
     });
 
-    yield* ref.stage("straight_line", (ref) sync* {
+    yield ref.stage("straight_line", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say(
         "And look at the very end. The delay goes up in a straight line, and suddenly nothing gets lost anymore.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "finish_trace",
         3.seconds,
         (time) => fullSpeedPlay(oneSecond, time, curve: Curves.easeOutSine),
         sounds: const [Sounds.draw],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "mark_line",
         500.ms,
         (time) => fullSpeedMarks[2](1, time, curve: Curves.linear),
@@ -287,7 +283,7 @@ class FullSpeedSlide extends Slide {
       );
     });
 
-    yield* ref.stage("three_strange_things", (ref) sync* {
+    yield ref.stage("three_strange_things", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say(
         "So that's three strange things. Let's go through them one by one, starting with that climb.",
@@ -295,12 +291,12 @@ class FullSpeedSlide extends Slide {
 
       // The labels go first; only then does the chart tuck into the corner,
       // making room for the next scene to open the card up.
-      yield* ref.beat(
+      yield ref.beat(
         "hide_labels",
         510.ms,
         (time) => fullSpeedLabels(0, time, curve: Curves.easeInOut),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "dock_chart",
         1190.ms,
         (time) => fullSpeedChart.to(const Place.rect(cornerChartSlot), time),
@@ -311,13 +307,11 @@ class FullSpeedSlide extends Slide {
     ref.set(skyClock.speed, 0.0);
     // The second is over: its replay leaves the card to the queue itself,
     // and its chart to the thumbnail the next scenes tick off.
-    yield* ref(
-      [
-        fullSpeedReplay.leave(duration: Duration.zero),
-        fullSpeedChart.leave(duration: Duration.zero),
-        cornerChart.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
+    yield [
+      fullSpeedReplay.leave(duration: Duration.zero),
+      fullSpeedChart.leave(duration: Duration.zero),
+      cornerChart.fadeIn(duration: Duration.zero),
+    ].all();
   }
 
   /// Scene 5's picture, until the stage has come in over it.

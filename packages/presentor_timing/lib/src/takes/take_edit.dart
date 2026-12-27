@@ -18,6 +18,10 @@ sealed class TakeEdit {
       "retimeVisit" => RetimeVisit(json.read("visit"), json.time("lengthUs")),
       "moveOutcome" => MoveOutcome(json.read("outcome"), json.time("toUs")),
       "dropOutcome" => DropOutcome(json.read("outcome")),
+      "replaceOutcome" => ReplaceOutcome(
+        json.read("outcome"),
+        json.object("result").json,
+      ),
       "keepOutcome" => KeepOutcome(json.read("outcome")),
       "retarget" => RetargetCorrection(
         json.read("outcome"),
@@ -29,6 +33,25 @@ sealed class TakeEdit {
 
   /// This edit as JSON, for [TakeEdit.fromJson].
   Map<String, Object?> toJson();
+}
+
+/// Changes the chosen result while preserving the original recording.
+final class ReplaceOutcome extends TakeEdit {
+  /// Uses [result] for the outcome in this edit branch.
+  const ReplaceOutcome(this.outcome, this.result);
+
+  /// The accepted outcome.
+  final String outcome;
+
+  /// The edited versioned JSON result.
+  final Map<String, Object?> result;
+
+  @override
+  Map<String, Object?> toJson() => {
+    "edit": "replaceOutcome",
+    "outcome": outcome,
+    "result": result,
+  };
 }
 
 /// Plays only the part between two moments.

@@ -104,7 +104,7 @@ class SectionSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     yield* Reveal.staggered.play(ref, [
       if (kicker != null) (Entrance.pop, [_kickerTransition]),
       (Entrance.block, [_titleTransition]),

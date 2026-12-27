@@ -6,6 +6,7 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/recording_output.dart";
 import "package:presentor_launcher/src/standalone/bundled_studios.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/standalone.dart";
@@ -23,14 +24,31 @@ class _Talk extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield ref.beat(
         "move",
         400.ms,
         (time) => _height(1, time),
         sounds: const [SoundKind("whoosh")],
       );
+    });
+  }
+}
+
+class _Chime extends _Talk {
+  const _Chime();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("first", (ref) sync* {
+      yield cue(const SoundTrack("first"));
+    });
+    yield ref.stage("second", (ref) sync* {
+      yield sequence([
+        wait(120.ms),
+        cue(const SoundTrack("second", pitchSpread: 24)),
+      ]);
     });
   }
 }
@@ -45,19 +63,33 @@ class _Fire extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("burn", (ref) sync* {
-      yield* ref(
-        SoundLane.ambience.set(SoundBed.loop(const SoundTrack("fire"))),
-      );
-      yield* ref.waitFor(200.ms);
-      yield* ref(SoundLane.ambience.set(null));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("burn", (ref) sync* {
+      yield SoundLane.ambience.set(SoundBed.loop(const SoundTrack("fire")));
+      yield wait(200.ms);
+      yield SoundLane.ambience.set(null);
     });
   }
 }
 
 const _deck = Deck(title: "Talk", slides: [_Talk()]);
 const _fire = Deck(title: "Fire", slides: [_Fire()]);
+
+class _Voice extends _Talk {
+  const _Voice();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("speak", (ref) sync* {
+      ref.set(
+        SoundLane.voice,
+        SoundBed.once(const SoundTrack("voice"), secret: true),
+      );
+      yield wait(200.ms);
+      ref.set(SoundLane.voice, null);
+    });
+  }
+}
 
 /// The bytes of a mono WAV of a tone of [hertz], half a second long.
 Uint8List _tone(int hertz) {
@@ -141,43 +173,6 @@ class _Folder {
       );
 }
 
-class _Voice implements LiveVoice {
-  @override
-  bool get started => true;
-
-  @override
-  bool get ended => false;
-
-  @override
-  void pause({Duration fade = Duration.zero}) {}
-
-  @override
-  void resume() {}
-
-  @override
-  void stop({Duration fade = Duration.zero}) {}
-}
-
-class _Output implements LiveSoundOutput {
-  final played = <PlacedClip>[];
-
-  @override
-  Future<void> prepare(Iterable<PlacedClip> clips) async {}
-
-  @override
-  LiveVoice start(
-    PlacedClip clip, {
-    required Duration delay,
-    bool loop = false,
-  }) {
-    played.add(clip);
-    return _Voice();
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
 void main() {
   testWidgets("a built app plays its sound without the talks folder", (
     tester,
@@ -253,7 +248,7 @@ void main() {
       reason: "a built app should have no studio that writes",
     );
 
-    final output = _Output();
+    final output = RecordingOutput(tester.binding.clock.now);
     final setting = LiveSoundSetting()
       ..value = const LiveSoundChoice(
         on: true,
@@ -275,12 +270,15 @@ void main() {
     await tester.pump(200.ms);
 
     expect(
-      {for (final clip in output.played) clip.kind?.name ?? clip.clip.id},
+      {
+        for (final clip in output.voices.map((voice) => voice.clip))
+          clip.kind?.name ?? clip.clip.id,
+      },
       {"music", "cue", "whoosh"},
       reason: "music, a placed cue and a library pick should all play",
     );
     final audio = SoundBundle.foldersOf(folder.out, "talk");
-    for (final clip in output.played) {
+    for (final clip in output.voices.map((voice) => voice.clip)) {
       expect(
         File(audio.pathOf(clip)).existsSync(),
         isTrue,
@@ -288,7 +286,7 @@ void main() {
       );
     }
     expect(
-      output.played.any((clip) => clip.rendered),
+      output.voices.map((voice) => voice.clip).any((clip) => clip.rendered),
       isTrue,
       reason: "the stretched cue should be rendered ahead",
     );
@@ -402,6 +400,110 @@ void main() {
       contains("nobody"),
       reason: "a name without a sound should stop the build",
     );
+  });
+
+  test(
+    "private speech is bundled as audio even when it finishes within a stage",
+    () {
+      final folder = _Folder();
+      final voice = folder.sound("voice", 220, folder: folder.library);
+      folder.stock(SoundLibrary({voice.hash: voice}, const {}));
+      final result = folder.gather(
+        const Deck(title: "Voice", slides: [_Voice()]),
+      );
+      expect(
+        result.problems,
+        isEmpty,
+        reason: "The private recording should be ready offline",
+      );
+      expect(SoundBundle.read(folder.out)!.files, [
+        "library/${voice.file}",
+      ], reason: "Speech needs its audio file and no hidden video container");
+    },
+  );
+
+  test("the build includes and identifies undeclared cues from playback", () {
+    final folder = _Folder();
+    final first = folder.sound("first", 330, folder: folder.library);
+    final second = folder.sound("second", 440, folder: folder.library);
+    folder.stock(
+      SoundLibrary({first.hash: first, second.hash: second}, const {}),
+    );
+    final result = folder.gather(const Deck(title: "Talk", slides: [_Chime()]));
+    expect(
+      SoundBundle.read(
+        folder.out,
+      )!.files.where((file) => file.contains("/pitched/")),
+      hasLength(4),
+      reason:
+          "an undeclared effect needs each pitch even when only heard once in the traversal",
+    );
+    expect(result.problems, isEmpty, reason: "Both recordings exist");
+    expect(
+      result.warnings,
+      unorderedEquals([
+        contains("including first "),
+        contains("including second "),
+      ]),
+      reason: "The build identifies both immediate and delayed undeclared cues",
+    );
+    expect(
+      SoundBundle.read(folder.out)!.files,
+      containsAll(["library/${first.file}", "library/${second.file}"]),
+      reason: "A missed declaration should not silence the show",
+    );
+  });
+
+  testWidgets("a script effect is available before its first cue", (
+    tester,
+  ) async {
+    final folder = _Folder();
+    final cheer = folder.sound("cheer", 330, folder: folder.library);
+    folder.stock(SoundLibrary({cheer.hash: cheer}, const {}));
+    const deck = Deck(
+      title: "Talk",
+      slides: [_Talk()],
+      scriptEffects: [SoundTrack("cheer", pitchSpread: 30)],
+    );
+    expect(
+      folder.gather(deck).problems,
+      isEmpty,
+      reason: "a named script effect should bundle",
+    );
+    final bundle = SoundBundle.read(folder.out)!;
+    expect(
+      bundle.files,
+      contains("library/${cheer.file}"),
+      reason: "the standalone app needs the effect file",
+    );
+    expect(
+      bundle.files.where((file) => file.contains("/pitched/")).map(p.basename),
+      unorderedEquals([
+        for (final cents in [-30, -15, 15, 30]) "${cheer.hash}_$cents.wav",
+      ]),
+      reason: "a live only cue should have every pitch ready offline",
+    );
+    final setting = LiveSoundSetting()..value = const LiveSoundChoice(on: true);
+    final layer = ValueNotifier(
+      StudioLayer(Overrides.none, const []).withLibrary(bundle.library),
+    );
+    final player = LiveSoundPlayer(
+      layer: layer,
+      setting: setting,
+      open: () => RecordingOutput(tester.binding.clock.now),
+      scriptEffects: deck.scriptEffects,
+    );
+    final show = Presentor(signals: Signals(), slides: deck.slides);
+    show.playthrough.playAhead(() => true);
+    final unfollow = player.follow(show);
+    expect(player.offers.value, {
+      LiveSoundPart.effects,
+    }, reason: "the mixer should allow adjustment before a cue");
+    unfollow();
+    await player.dispose();
+    show.dispose();
+    setting.dispose();
+    layer.dispose();
   });
 
   test("an app without sound has no studio", () {

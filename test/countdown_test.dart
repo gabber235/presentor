@@ -14,13 +14,13 @@ class _WorkBlockSlide extends Slide {
   final Signal<Duration?>? signal;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
       yield* ref.countdown(10.seconds, signal: signal);
-      yield* ref.waitFor(1.minutes);
+      yield wait(1.minutes);
     });
-    yield* ref.stage("three", (ref) sync* {});
+    yield ref.stage("three", (ref) sync* {});
   }
 
   @override
@@ -32,8 +32,8 @@ class _PlainSlide extends Slide {
   String get id => "_PlainSlide";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 
   @override

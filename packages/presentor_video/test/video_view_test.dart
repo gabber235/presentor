@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart" show TakeVideoFrames;
 import "package:presentor_video/presentor_video.dart";
 import "package:video_player_platform_interface/video_player_platform_interface.dart";
 
@@ -17,6 +18,7 @@ class _FakeVideos extends VideoPlayerPlatform {
   bool hangs = false;
   Duration position = Duration.zero;
   Completer<void>? seeking;
+  Completer<void>? starting;
   var _next = 0;
 
   @override
@@ -61,6 +63,7 @@ class _FakeVideos extends VideoPlayerPlatform {
   @override
   Future<void> play(int playerId) async {
     calls.add("play");
+    await starting?.future;
     _events[playerId]?.add(
       VideoEvent(
         eventType: VideoEventType.isPlayingStateUpdate,
@@ -119,8 +122,9 @@ extension on WidgetTester {
     bool live = true,
     bool secret = false,
     bool hidden = false,
+    Signals? world,
   }) async {
-    final signals = Signals();
+    final signals = world ?? Signals();
     await pumpWidget(
       PresentationData(
         presentor: Presentor(signals: signals, slides: [_Bare()]),
@@ -161,7 +165,7 @@ class _Bare extends Slide {
   String get id => "bare";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 class _Waiting extends Slide {
@@ -171,10 +175,10 @@ class _Waiting extends Slide {
   String get id => "waiting";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("play", (ref) sync* {
-      yield* ref(_clip.play());
-      yield* _clip.untilEnded(ref, atMost: 3.seconds);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("play", (ref) sync* {
+      yield _clip.play();
+      yield _clip.untilEnded(ref, atMost: 3.seconds);
     });
   }
 }
@@ -182,6 +186,117 @@ class _Waiting extends Slide {
 void main() {
   late _FakeVideos videos;
   setUp(() => VideoPlayerPlatform.instance = videos = _FakeVideos());
+
+  testWidgets("only a revealed private film samples protected video", (
+    tester,
+  ) async {
+    final time = Signal.constant(400.ms);
+    final clip = VideoClip.asset(
+      "photo.mp4",
+      package: "album",
+      name: "photo",
+      syncTo: (signals) => signals.read(time),
+    );
+    final signals = Signals()..set(clip.playing, true);
+    final show = Presentor(signals: signals, slides: [_Bare()]);
+    addTearDown(show.dispose);
+    final samples = <(String, Duration)>[];
+    Future<void> draw({required bool private, required bool locked}) =>
+        tester.pumpWidget(
+          PresentationData(
+            presentor: show,
+            signals: signals,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: SecretMode(
+                hidden: locked,
+                child: LiveMode(
+                  enabled: false,
+                  child: TakeVideoFrames(
+                    at: signals.read(time),
+                    includeSecrets: private,
+                    frame: (asset, position) {
+                      samples.add((asset, position));
+                      return MemoryImage(_pixel);
+                    },
+                    child: VideoView(clip, secret: true),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    await draw(private: false, locked: false);
+    await draw(private: true, locked: true);
+    expect(
+      samples,
+      isEmpty,
+      reason:
+          "Neither a public film nor a locked preview may decode this asset",
+    );
+    await draw(private: true, locked: false);
+    signals
+      ..set(time, 900.ms)
+      ..set(clip.ended, true);
+    await draw(private: true, locked: false);
+    expect(
+      samples,
+      [
+        ("packages/album/photo.mp4", 400.ms),
+        ("packages/album/photo.mp4", 900.ms),
+      ],
+      reason: "The film must seek on the clip clock and hold its final picture",
+    );
+    expect(videos.sources, isEmpty, reason: "A film needs no native player");
+  });
+
+  for (final seeking in [true, false]) {
+    testWidgets(
+      "reveal during the initial ${seeking ? "seek" : "play"} restores sound",
+      (tester) async {
+        final words = Signal.constant(Duration.zero);
+        final clip = VideoClip.asset(
+          "voice.mp4",
+          name: "voice",
+          syncTo: (signals) => signals.read(words),
+        );
+        final signals = await tester.showVideo(
+          clip,
+          secret: true,
+          hidden: true,
+        );
+        final pending = Completer<void>();
+        if (seeking) {
+          videos.seeking = pending;
+        } else {
+          videos.starting = pending;
+        }
+        signals.set(clip.playing, true);
+        await tester.settle();
+        expect(
+          videos.calls,
+          contains(seeking ? "seek 0" : "play"),
+          reason: "Startup should still be pending",
+        );
+        final startup = videos.calls.takeWhile((call) => call != "play");
+        expect(
+          startup.lastWhere((call) => call.startsWith("volume")),
+          "volume 0.0",
+          reason: "The player must mute the locked recording before playback",
+        );
+        await tester.showVideo(clip, secret: true, world: signals);
+        pending.complete();
+        await tester.settle();
+        final volumes = videos.calls.where((call) => call.startsWith("volume"));
+        expect(
+          volumes.last,
+          "volume 1.0",
+          reason: "Revealing during startup should restore the current volume",
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   testWidgets("waits on its first frame until the clip plays", (tester) async {
     final signals = await tester.showVideo(_clip);
@@ -357,6 +472,120 @@ void main() {
       reason: "hiding the secrets again should silence the clip",
     );
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a reveal catches up with the words before unmuting", (
+    tester,
+  ) async {
+    final words = Signal.constant(Duration.zero);
+    final clip = VideoClip.asset(
+      "voice.mp4",
+      name: "voice",
+      syncTo: (signals) => signals.read(words),
+    );
+    final signals = await tester.showVideo(clip, secret: true, hidden: true);
+    signals.set(clip.playing, true);
+    await tester.settle();
+    videos.position = 800.ms;
+    signals.set(words, 1450.ms);
+    await tester.pump(150.ms);
+    videos.calls.clear();
+    final seek = videos.seeking = Completer<void>();
+    await tester.showVideo(clip, secret: true, world: signals);
+    expect(
+      videos.calls,
+      ["seek 1450"],
+      reason:
+          "a late player must stay silent until it reaches the highlighted word",
+    );
+    seek.complete();
+    await tester.settle();
+    expect(videos.calls, [
+      "seek 1450",
+      "volume 1.0",
+    ], reason: "a reveal should keep the existing player running");
+    await tester.showVideo(clip, secret: true, hidden: true, world: signals);
+    videos.calls.clear();
+    videos.position = 1985.ms;
+    signals.set(words, 2.seconds);
+    await tester.showVideo(clip, secret: true, world: signals);
+    expect(videos.calls, [
+      "volume 1.0",
+    ], reason: "a player already in sync should not stumble on a seek");
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a slow seek follows the words and respects a second hide", (
+    tester,
+  ) async {
+    final words = Signal.constant(450.ms);
+    final clip = VideoClip.file(
+      "/voice.mp4",
+      name: "voice",
+      syncTo: (signals) => signals.read(words),
+    );
+    final signals = await tester.showVideo(clip, secret: true, hidden: true);
+    signals.set(clip.playing, true);
+    await tester.settle();
+    expect(
+      videos.calls,
+      containsAllInOrder(["seek 450", "play"]),
+      reason: "a player that opens late should join the words in progress",
+    );
+    videos.calls.clear();
+    final seek = videos.seeking = Completer<void>();
+    signals.set(words, 1200.ms);
+    await tester.showVideo(clip, secret: true, world: signals);
+    signals.set(words, 1350.ms);
+    seek.complete();
+    await tester.settle();
+    expect(videos.calls, [
+      "seek 1200",
+      "seek 1350",
+      "volume 1.0",
+    ], reason: "a slow seek should catch up before becoming audible");
+    await tester.showVideo(clip, secret: true, hidden: true, world: signals);
+    videos.calls.clear();
+    final second = videos.seeking = Completer<void>();
+    signals.set(words, 1900.ms);
+    await tester.showVideo(clip, secret: true, world: signals);
+    await tester.showVideo(clip, secret: true, hidden: true, world: signals);
+    second.complete();
+    await tester.settle();
+    expect(videos.calls, [
+      "seek 1900",
+      "volume 0.0",
+    ], reason: "a pending reveal must never restore sound after hiding again");
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a reveal accounts for the time the muted player took to start", (
+    tester,
+  ) async {
+    final words = Signal.constant(Duration.zero);
+    final clip = VideoClip.asset(
+      "voice.mp4",
+      name: "voice",
+      syncTo: (signals) => signals.read(words),
+    );
+    final signals = await tester.showVideo(clip, secret: true, hidden: true);
+    signals.set(clip.playing, true);
+    await tester.settle();
+    videos.position = 85.ms;
+    signals.set(words, 200.ms);
+    await tester.pump(150.ms);
+    videos.position = 810.ms;
+    signals.set(words, 1600.ms);
+    await tester.pump(150.ms);
+    videos.calls.clear();
+    await tester.showVideo(clip, secret: true, world: signals);
+    expect(
+      videos.calls,
+      ["seek 1715", "volume 1.0"],
+      reason:
+          "a seek should allow for the measured 115 ms startup, even after a later stall",
+    );
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -635,9 +864,9 @@ void main() {
     final signals = Signals();
     final presentor = Presentor(signals: signals, slides: [_Bare()]);
     final animator = Animator((ref) sync* {
-      yield* ref(_clip.play());
-      yield* _clip.untilEnded(ref, atMost: 3.seconds);
-      yield* ref(_clip.stop());
+      yield _clip.play();
+      yield _clip.untilEnded(ref, atMost: 3.seconds);
+      yield _clip.stop();
     });
     final ref = AnimationRef(
       scope: "",

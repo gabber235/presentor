@@ -10,6 +10,9 @@ import "package:presentor_launcher/src/studio/studio_export_io.dart"
     as platform;
 import "package:presentor_launcher/src/studio/studio_export_types.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
+import "package:presentor_launcher/src/studio/take_controller.dart";
+import "package:presentor_launcher/src/studio/take_picture.dart";
+import "package:presentor_launcher/src/studio/take_preview.dart";
 
 export "package:presentor_launcher/src/studio/studio_export_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/studio_export_none.dart"
@@ -18,15 +21,16 @@ export "package:presentor_launcher/src/studio/studio_export_types.dart";
 
 /// Opens the Studio video export dialog for [studio].
 ///
-/// Flushes pending Studio edits through [StudioController.flush] before running
-/// `presentor deck film` from [StudioController.workspacePath], asks for
-/// explicit consent before replacing an existing file, and reports progress,
-/// completion, or failure.
+/// With [take], pauses the open recording and requires its saved revision.
+/// Otherwise flushes Studio edits before running `presentor deck film`.
+/// Asks before replacing a file and reports progress and the result.
 Future<void> showStudioExport(
   BuildContext context,
   StudioController studio, {
+  bool take = false,
   @visibleForTesting StudioExportRunner? runner,
 }) {
+  if (take && (studio.takes?.playing ?? false)) studio.takes!.togglePlay();
   final initialTheme = Theme.of(context).brightness == Brightness.dark
       ? StudioExportTheme.dark
       : StudioExportTheme.light;
@@ -37,6 +41,7 @@ Future<void> showStudioExport(
       studio: studio,
       runner: runner ?? platform.createStudioExportRunner(),
       initialTheme: initialTheme,
+      take: take,
     ),
   );
 }
@@ -47,6 +52,7 @@ class StudioExportDialog extends StatefulWidget {
   const StudioExportDialog({
     required this.studio,
     required this.runner,
+    this.take = false,
     this.initialTheme = StudioExportTheme.light,
     super.key,
   });
@@ -56,6 +62,9 @@ class StudioExportDialog extends StatefulWidget {
 
   /// Platform runner executing `presentor deck film` and local file checks.
   final StudioExportRunner runner;
+
+  /// Whether to film the open recording with its saved edits.
+  final bool take;
 
   /// Initial theme choice matching the active Studio view brightness.
   final StudioExportTheme initialTheme;
@@ -113,6 +122,16 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   late StudioExportTheme _theme = widget.initialTheme;
   final _audioLanes = {...StudioAudioLane.all};
   bool _useSelectionRange = false;
+  ({String folder, int revision})? _privateCopy;
+
+  ({String folder, int revision})? get _recording {
+    final folder = _takeFolder;
+    return folder == null
+        ? null
+        : (folder: folder, revision: _takes!.branch.revision);
+  }
+
+  bool get _privateFilm => _privateCopy != null && _privateCopy == _recording;
   int _fps = 60;
   bool _showAdvanced = false;
   bool _showErrorDetails = false;
@@ -125,8 +144,16 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   Timer? _copiedTimer;
   Stopwatch? _stopwatch;
   bool _cancelling = false;
+  TakePreview? _pausedPreview;
 
   StudioController get _studio => widget.studio;
+  StudioTakes? get _takes => widget.take ? _studio.takes : null;
+  String? get _takeFolder {
+    final takes = _takes;
+    if (takes == null || takes.opened == null) return null;
+    return platform.takeExportFolder(takes.store, takes.opened!.take.id);
+  }
+
   StudioExportRunner get _runner => widget.runner;
   bool get _isRunning => _view is _RunningView;
   bool get _studioBusy => _studio.recording || _studio.importing;
@@ -143,6 +170,22 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     final talkId = _studio.talkId;
     if (talkId == null || talkId.trim().isEmpty) {
       return "This talk does not have a package id to export with.";
+    }
+    if (!widget.take) return null;
+    final takes = _takes;
+    if (takes == null || takes.opened == null || _takeFolder == null) {
+      return "Open a recording saved on this computer to export a film.";
+    }
+    final opened = takes.opened!;
+    if (opened.isDamaged || !opened.take.isClosed) {
+      return "This recording is incomplete or damaged.";
+    }
+    if (takes.resolved.length <= Duration.zero ||
+        takes.resolved.conflicts.isNotEmpty) {
+      return "Resolve the edits and keep at least one visit before exporting.";
+    }
+    if (!takes.isSaved || takes.hasLostEdit) {
+      return "The recording has unsaved edits. Wait for them to save or reopen it.";
     }
     return null;
   }
@@ -183,25 +226,37 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     final workspace = _studio.workspacePath;
     final initialPath = talkId != null && workspace != null && _runner.supported
         ? _runner.displayPath(
-            _runner.defaultOutputPath(talkId: talkId, workspacePath: workspace),
+            _runner.defaultOutputPath(
+              talkId: widget.take ? "$talkId-take" : talkId,
+              workspacePath: workspace,
+            ),
           )
         : "";
     _outputController = TextEditingController(text: initialPath)
       ..addListener(_onOutputChanged);
     _studio.addListener(_onStudioChanged);
+    _takes?.addListener(_onStudioChanged);
+    _pausedPreview = _takes?.preview;
   }
 
   @override
   void dispose() {
     _studio.removeListener(_onStudioChanged);
+    _takes?.removeListener(_onStudioChanged);
     _outputController
       ..removeListener(_onOutputChanged)
       ..dispose();
     _elapsedTimer?.cancel();
     _copiedTimer?.cancel();
     unawaited(_subscription?.cancel());
-    if (_job case final job?) unawaited(job.cancel());
+    unawaited(_letPreviewGo(_job));
     super.dispose();
+  }
+
+  /// Lets the preview draw again once nothing of [job] runs.
+  Future<void> _letPreviewGo(StudioExportJob? job) async {
+    await job?.cancel();
+    _pausedPreview?.resume();
   }
 
   void _onOutputChanged() {
@@ -253,6 +308,8 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       theme: _theme,
       audioLanes: Set.unmodifiable(_audioLanes),
       range: _useSelectionRange ? _studio.range : null,
+      take: _recording,
+      privateFilm: _privateFilm,
     );
     if (_runner.fileExists(resolved)) {
       setState(() {
@@ -298,7 +355,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     });
 
     try {
-      await _studio.flush();
+      widget.take ? await _pausedPreview?.pause() : await _studio.flush();
     } on Object catch (error) {
       _stopTracking();
       if (!mounted) return;
@@ -530,7 +587,10 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(title: "Export video", subtitle: _studio.deck.title),
+        _buildHeader(
+          title: widget.take ? "Export film" : "Export video",
+          subtitle: _studio.deck.title,
+        ),
         const SizedBox(height: 16),
         Text(reason, style: 14.0.chrome(color: ChromeColors.muted)),
         const SizedBox(height: 22),
@@ -550,7 +610,9 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   }
 
   Duration get _audioTail {
-    if (_useSelectionRange && _studio.range != null) return Duration.zero;
+    if (widget.take || (_useSelectionRange && _studio.range != null)) {
+      return Duration.zero;
+    }
     final timeline = _studio.timeline;
     var end = timeline.length;
     for (final placed in timeline.clips) {
@@ -576,34 +638,43 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       _view is _ConfigureView &&
       _unavailableReason == null;
 
-  Widget _poster(String summary, Duration at) {
-    final deck = _studio.deck.withStudio(_studio.layer);
+  Widget? _posterPicture(Duration at) {
+    final brightness = _theme == StudioExportTheme.dark
+        ? Brightness.dark
+        : Brightness.light;
+    if (_takes case final takes?) {
+      return TakePicture(takes: takes, brightness: brightness);
+    }
     final frame = _studio.timeline.at(at);
+    if (frame == null) return null;
+    return _studio.deck
+        .withStudio(_studio.layer)
+        .buildSlide(
+          context,
+          frame.stage.slide,
+          stage: frame.stage.index,
+          time: Animator.onFrame(frame.within),
+          playthrough: _studio.play,
+          brightness: brightness,
+        );
+  }
+
+  Widget _poster(String summary, Duration at) {
+    final deck = _studio.deck;
     return SizedBox(
       width: 254,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (frame != null) ...[
+          if (_posterPicture(at) case final picture?) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(7),
               child: AspectRatio(
                 aspectRatio: deck.canvasSize.aspectRatio,
                 child: IgnorePointer(
                   key: const ValueKey("export_poster"),
-                  child: FittedBox(
-                    child: deck.buildSlide(
-                      context,
-                      frame.stage.slide,
-                      stage: frame.stage.index,
-                      time: Animator.onFrame(frame.within),
-                      playthrough: _studio.play,
-                      brightness: _theme == StudioExportTheme.dark
-                          ? Brightness.dark
-                          : Brightness.light,
-                    ),
-                  ),
+                  child: FittedBox(child: picture),
                 ),
               ),
             ),
@@ -629,11 +700,20 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
 
   Widget _buildConfigure(_ConfigureView state) {
     final size = _studio.deck.canvasSize;
-    final selectedRange = _studio.range;
-    final (:skip, :stop) = _studio.timeline.filmFrames(
-      _fps,
-      range: _useSelectionRange ? selectedRange : null,
-    );
+    final selectedRange = widget.take ? null : _studio.range;
+    final (:skip, :stop) = widget.take
+        ? (
+            skip: 0,
+            stop:
+                (_takes!.resolved.length.inMicroseconds *
+                        _fps /
+                        Duration.microsecondsPerSecond)
+                    .ceil(),
+          )
+        : _studio.timeline.filmFrames(
+            _fps,
+            range: _useSelectionRange ? selectedRange : null,
+          );
     final frames = stop - skip;
     final length = Animator.timeOf(frames * (Animator.framesPerSecond ~/ _fps));
     final preview = _studio.monitorMix;
@@ -650,6 +730,39 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.take) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _OptionChip(
+                key: const ValueKey("export_locked"),
+                label: "Keep secrets hidden",
+                selected: !_privateFilm,
+                onTap: () => setState(() => _privateCopy = null),
+              ),
+              _OptionChip(
+                key: const ValueKey("export_private"),
+                label: "Include private content",
+                selected: _privateFilm,
+                onTap: () => setState(() => _privateCopy = _recording),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _StatusBanner(
+            icon: _privateFilm
+                ? Icons.warning_amber
+                : Icons.movie_creation_outlined,
+            color: _privateFilm
+                ? const Color(0xFFFFBF78)
+                : const Color(0xFFC4B8FF),
+            text: _privateFilm
+                ? "This file can reveal protected photos, answers and voices, even where this preview stays locked. Keep it private."
+                : "Protected pictures and private audio stay hidden. Check visible names and voices before sharing.",
+          ),
+          const SizedBox(height: 12),
+        ],
         if (state.notice case final notice?) ...[
           const SizedBox(height: 12),
           _StatusBanner(
@@ -904,7 +1017,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildHeader(
-          title: "Export video",
+          title: widget.take ? "Export film" : "Export video",
           subtitle: _wide ? null : "${_studio.deck.title} · $summary",
           showClose: false,
         ),
@@ -935,7 +1048,11 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
             const SizedBox(width: 10),
             _ExportButton(
               key: const ValueKey("export_start"),
-              label: "Export video",
+              label: _privateFilm
+                  ? "Export private film"
+                  : widget.take
+                  ? "Export film"
+                  : "Export video",
               icon: Icons.movie_creation_outlined,
               primary: true,
               onPressed: canStart ? _onExportPressed : null,

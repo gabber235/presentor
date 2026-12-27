@@ -33,7 +33,7 @@ enum Reveal {
   /// It plays as stage blocks ([StageExtension.stage]) of the slide's
   /// script: one stage named [name], or with [Reveal.perClick] one stage per
   /// element, named [name] and its number from 1, such as `reveal_2`.
-  Iterable<Performer> play(
+  Iterable<Script> play(
     AnimationRef ref,
     List<RevealGroup> groups, {
     String name = "reveal",
@@ -60,17 +60,17 @@ enum Reveal {
     };
     for (final (index, stage) in stages.indexed) {
       final stageName = this == Reveal.perClick ? "${name}_${index + 1}" : name;
-      yield* ref.stage(stageName, (ref) => ref(stage));
+      yield ref.stage(stageName, (ref) => [stage]);
     }
   }
 }
 
 /// Groups that all start at once and look there once the last of them
 /// does.
-class _Together extends ArrivingChoreographer {
+class _Together extends ArrivingScript {
   const _Together(this.parts);
 
-  final List<ArrivingChoreographer> parts;
+  final List<ArrivingScript> parts;
 
   @override
   Duration arrival(AnimationRef ref) => parts.fold(
@@ -84,5 +84,5 @@ class _Together extends ArrivingChoreographer {
   );
 
   @override
-  Performer generate(AnimationRef ref) => parts.all().generate(ref);
+  Script resolve(AnimationRef ref) => parts.all();
 }

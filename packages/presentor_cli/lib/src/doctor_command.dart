@@ -96,7 +96,10 @@ List<DoctorFinding> doctorFolder(
     studioConflictsFinding(folder),
     studioSoundsFinding(folder),
     soundKindsFinding(kinds),
-    if (kinds case final KindsPlayed played) kindImportanceFinding(played),
+    if (kinds case final KindsPlayed played) ...[
+      kindImportanceFinding(played),
+      repeatedEffectsFinding(played),
+    ],
   ];
 }
 
@@ -626,7 +629,11 @@ final class KindsUnplayed extends KindsPlay {
 /// and the kinds of each that the library has no sounds for.
 final class KindsPlayed extends KindsPlay {
   /// The kinds of [talks], and of those the [silent] ones.
-  const KindsPlayed(this.talks, {this.silent = const {}});
+  const KindsPlayed(
+    this.talks, {
+    this.silent = const {},
+    this.repeated = const {},
+  });
 
   /// The kinds in [json], the report of a timeline of every talk
   /// (`presentor deck timeline` without a talk): each talk's timeline
@@ -649,6 +656,12 @@ final class KindsPlayed extends KindsPlay {
               ),
           ],
       },
+      repeated: {
+        for (final MapEntry(key: talk, value: timeline) in timelines.entries)
+          if (timeline["repeatedEffects"] case final Map effects
+              when effects.isNotEmpty)
+            talk: effects.cast<String, String>(),
+      },
       silent: {
         for (final MapEntry(key: talk, value: timeline) in timelines.entries)
           talk: [...?(timeline["silentKinds"] as List?)?.cast<String>()],
@@ -662,6 +675,32 @@ final class KindsPlayed extends KindsPlay {
   /// The kinds of each talk's play that the folder's library has no sounds
   /// for, by talk id, as its timeline found them.
   final Map<String, List<String>> silent;
+
+  /// Effects worth varying, by talk and recording.
+  final Map<String, Map<String, String>> repeated;
+}
+
+/// A suggestion when the same effect plays often or can repeat on live input.
+DoctorFinding repeatedEffectsFinding(KindsPlayed played) {
+  const check = "Repeated effects";
+  if (played.repeated.isEmpty) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.ok,
+      "no frequent identical effects found",
+    );
+  }
+  final examples = [
+    for (final talk in played.repeated.entries)
+      for (final effect in talk.value.entries)
+        "${talk.key}: ${effect.key} (${effect.value})",
+  ];
+  return DoctorFinding(
+    check,
+    DoctorLevel.warning,
+    examples.join(", "),
+    "Consider pitchSpread: 30 or alternatives on a script SoundTrack, or add recordings to the Studio sound group.",
+  );
 }
 
 /// Whether every sound kind has one importance across the talks of the

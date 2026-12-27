@@ -8,31 +8,31 @@ class _Chapter extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _moved = Signal.constant(0.0, debugLabel: "moved");
 
 /// A stage planned for 2 seconds whose motion takes 1, then an unplanned
 /// stage whose motion takes 3 seconds, longer than the default step.
-Iterable<Performer> _first(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _first(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.plan(const Duration(seconds: 2));
-    yield* ref(_moved(1, 1.seconds));
+    yield _moved(1, 1.seconds);
   });
-  yield* ref.stage("two", (ref) sync* {
-    yield* ref(_moved(2, 3.seconds));
+  yield ref.stage("two", (ref) sync* {
+    yield _moved(2, 3.seconds);
   });
 }
 
-Iterable<Performer> _second(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _second(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.plan(const Duration(seconds: 1));
   });
 }

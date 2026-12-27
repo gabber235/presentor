@@ -11,6 +11,8 @@ import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
+import "package:presentor_launcher/src/studio/take_preview_io.dart"
+    if (dart.library.js_interop) "package:presentor_launcher/src/studio/take_preview_none.dart";
 
 part "studio_editing.dart";
 part "studio_notes.dart";
@@ -146,6 +148,12 @@ class StudioController extends ChangeNotifier {
       audio: session.audio,
       timeline: () => _timeline,
       library: () => session.file.library,
+      previews: (stored) => takePreviewRendererOf(
+        store,
+        stored,
+        talkId: talkId,
+        workspacePath: workspacePath,
+      ),
     ),
   };
 
@@ -343,6 +351,7 @@ class StudioController extends ChangeNotifier {
   }
 
   Set<LiveSoundPart> get _monitoredParts => {
+    if (monitors(StudioAudioLane.voice)) LiveSoundPart.voice,
     if (monitors(StudioAudioLane.sounds)) LiveSoundPart.effects,
     if (monitors(StudioAudioLane.music)) LiveSoundPart.music,
   };

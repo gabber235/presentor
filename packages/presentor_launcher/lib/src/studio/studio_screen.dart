@@ -22,10 +22,14 @@ import "package:presentor_launcher/src/studio/studio_timeline_view.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
+import "package:presentor_launcher/src/studio/take_outcome_fields.dart";
+import "package:presentor_launcher/src/studio/take_picture.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 
 part "studio_inspector.dart";
 part "studio_note_panel.dart";
+part "studio_parameters.dart";
+part "take_outcome_editor.dart";
 part "take_workspace.dart";
 
 /// The launcher's studio for one talk: a top bar with the talk's name
@@ -465,6 +469,13 @@ class _StudioScreenState extends State<StudioScreen>
                     child: _TakeWorkspace(
                       takes: takes,
                       onPerform: widget.onPerform,
+                      onFilm:
+                          _studio.talkId == null ||
+                              _studio.workspacePath == null
+                          ? null
+                          : () => unawaited(
+                              showStudioExport(context, _studio, take: true),
+                            ),
                       onLeaveField: _focus.requestFocus,
                     ),
                   ),
@@ -703,17 +714,19 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .22,
+          if (studio.deck.presenter.parameters.isEmpty ||
+              MediaQuery.sizeOf(context).width >= 1040)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * .22,
+              ),
+              child: Text(
+                studio.deck.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: 16.0.chrome(weight: 650),
+              ),
             ),
-            child: Text(
-              studio.deck.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: 16.0.chrome(weight: 650),
-            ),
-          ),
           const SizedBox(width: 16),
           _ChromeButton(
             key: const ValueKey("studio_toggle"),
@@ -774,6 +787,26 @@ class _TopBar extends StatelessWidget {
               height: 18,
               child: VerticalDivider(width: 20, color: ChromeColors.line),
             ),
+          ],
+          if (!inTakes && studio.deck.presenter.parameters.isNotEmpty) ...[
+            _ChromeButton(
+              key: const ValueKey("studio_behavior"),
+              label: "Behavior",
+              icon: Icons.tune_rounded,
+              onPressed: studio.recording || studio.importing
+                  ? null
+                  : () {
+                      if (studio.playing) studio.togglePlay();
+                      studio.stopPreview();
+                      unawaited(
+                        showDialog<void>(
+                          context: context,
+                          builder: (_) => _BehaviorDialog(studio: studio),
+                        ),
+                      );
+                    },
+            ),
+            const SizedBox(width: 10),
           ],
           if (onTakes != null) ...[
             _ChromeButton(
@@ -938,7 +971,9 @@ class _ChromeButton extends StatelessWidget {
                 Icon(icon, size: 17, color: ink),
                 const SizedBox(width: 4),
               ],
-              Text(label, style: 13.0.chrome(weight: 600, color: ink)),
+              Flexible(
+                child: Text(label, style: 13.0.chrome(weight: 600, color: ink)),
+              ),
             ],
           ),
         ),

@@ -13,41 +13,40 @@ const _step = Duration(milliseconds: 300);
 double _ideal(Duration time) =>
     (time.inMicroseconds / _step.inMicroseconds).clamp(0, 3).toDouble();
 
-/// Three steps in one choreography.
-Iterable<Performer> _chained(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_x(1, _step, curve: Curves.linear).to(2).to(3));
+/// Three steps in one chain.
+Iterable<Script> _chained(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _x(1, _step, curve: Curves.linear).to(2).to(3);
   });
 }
 
 /// Three steps on lines of their own.
-Iterable<Performer> _separate(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_x(1, _step, curve: Curves.linear));
-    yield* ref(_x(2, _step, curve: Curves.linear));
-    yield* ref(_x(3, _step, curve: Curves.linear));
+Iterable<Script> _separate(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _x(1, _step, curve: Curves.linear);
+    yield _x(2, _step, curve: Curves.linear);
+    yield _x(3, _step, curve: Curves.linear);
   });
 }
 
 /// Three steps with instant sets of another signal between them.
-Iterable<Performer> _withSets(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_x(1, _step, curve: Curves.linear));
-    yield* ref(_y.set(1));
-    yield* ref(_y.set(2));
-    yield* ref(_x(2, _step, curve: Curves.linear));
-    yield* ref(_y.set(3));
-    yield* ref(_x(3, _step, curve: Curves.linear));
+Iterable<Script> _withSets(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _x(1, _step, curve: Curves.linear);
+    yield _y.set(1);
+    yield _y.set(2);
+    yield _x(2, _step, curve: Curves.linear);
+    yield _y.set(3);
+    yield _x(3, _step, curve: Curves.linear);
   });
 }
 
-/// Sets [_y] to how often it was generated.
-class _CountingSet extends Choreographer {
-  int generated = 0;
+/// Sets [_y] to how often it was played.
+class _CountingSet extends ContextScript {
+  int played = 0;
 
   @override
-  Performer generate(AnimationRef ref) =>
-      _y.set((++generated).toDouble()).generate(ref);
+  Script resolve(AnimationRef ref) => _y.set((++played).toDouble());
 }
 
 /// How a chain played at a frame rate compares with where it should be.
@@ -72,7 +71,7 @@ extension on AnimationHarness {
 
 void main() {
   for (final (name, script) in [
-    ("in one choreography", _chained),
+    ("in one chain", _chained),
     ("on lines of their own", _separate),
     ("with instant sets between them", _withSets),
   ]) {
@@ -98,7 +97,7 @@ void main() {
   }
 
   for (final (name, script) in [
-    ("in one choreography", _chained),
+    ("in one chain", _chained),
     ("on lines of their own", _separate),
     ("with instant sets between them", _withSets),
   ]) {
@@ -115,13 +114,13 @@ void main() {
   test("a loop of steps that take no time does not hold up a tick", () {
     final counting = _CountingSet();
     AnimationHarness((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield ref.loop("count", () => counting);
+      yield ref.stage("one", (ref) sync* {
+        yield fork(ref.loop("count", () => counting));
       });
     }).tick();
 
     expect(
-      counting.generated,
+      counting.played,
       inInclusiveRange(2, 1000),
       reason: "Sets should play on within the tick, up to a limit",
     );
@@ -129,12 +128,12 @@ void main() {
 
   test("bare frames a script yields still take one frame each", () {
     final harness = AnimationHarness((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
+      yield ref.stage("one", (ref) sync* {
         for (var frame = 1; frame <= 3; frame++) {
-          yield SignalFrame.constant(_x, frame.toDouble());
+          yield frameOf(_x, frame.toDouble());
         }
-        yield const EmptyPerformer();
-        yield* ref(_y.set(1));
+        yield nextFrame;
+        yield _y.set(1);
       });
     });
 

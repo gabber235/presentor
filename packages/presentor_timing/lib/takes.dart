@@ -6,6 +6,7 @@
 library;
 
 export "src/takes/take.dart";
+export "src/takes/take_audio.dart";
 export "src/takes/take_branch.dart";
 export "src/takes/take_edit.dart";
 export "src/takes/take_log.dart";

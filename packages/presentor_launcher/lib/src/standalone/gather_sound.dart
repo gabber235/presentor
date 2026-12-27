@@ -143,55 +143,33 @@ class _Gathering {
     List<String> names,
   ) sync* {
     final book = SoundBook(deck.studio!);
-    final tracks = {
-      for (final bed in _bedsOf(deck, play)) ...bed.tracks,
-      for (final name in names) SoundTrack(name),
+    final declared = {
+      ...names,
+      for (final effect in deck.scriptEffects) effect.name,
     };
-    for (final track in tracks) {
-      final source = book.sourceOf(track);
-      if (source == null) {
-        problems.add(
-          "$id: no one sound of the talk or the library is called "
-          "${track.name}",
-        );
-        continue;
-      }
-      yield source.placedAt(Duration.zero);
+    final heard = LiveSounds.of(deck, play, overrides: deck.presentedOverrides);
+    for (final name
+        in heard.effects
+            .map((effect) => effect.name)
+            .toSet()
+            .difference(declared)) {
+      warnings.add(
+        "$id: including $name reached by the deck. Add it to Deck.scriptEffects to prepare it before the first cue.",
+      );
     }
-  }
-
-  /// Every bed a lane holds on any frame of [deck], also one that is gone
-  /// again before its stage ends.
-  static Set<SoundBed> _bedsOf(Deck deck, Playthrough play) {
-    final signals = Signals(overrides: deck.presentedOverrides);
-    final presentor = Presentor(
-      signals: signals,
-      slides: deck.slides,
-      playthrough: play,
+    void missing(String name) => problems.add(
+      "$id: no one sound of the talk or the library is called $name",
     );
-    final beds = <SoundBed>{};
-    void look() {
-      for (final lane in SoundLane.all) {
-        if (signals.read(lane) case final bed?) beds.add(bed);
-      }
-    }
 
-    look();
-    var frame = 0;
-    for (final (chapter, _) in deck.slides.indexed) {
-      for (final (stage, step) in play.expectedSteps(chapter).indexed) {
-        presentor
-          ..jumpTo(PresentationPosition(chapter, stage), time: Duration.zero)
-          ..tick(Animator.timeOf(frame++));
-        look();
-        for (var left = step.endFrame - step.startFrame; left > 0; left--) {
-          presentor.tick(Animator.timeOf(frame++));
-          look();
-        }
-      }
+    for (final track in {
+      for (final bed in heard.beds)
+        for (final track in bed.tracks) SoundTrack(track.name),
+      for (final name in names) SoundTrack(name),
+      ...deck.scriptEffects,
+      ...heard.effects,
+    }) {
+      yield* book.effectsOf(track, missing: missing);
     }
-    presentor.dispose();
-    return beds;
   }
 
   void _take(String id, PlacedClip clip, AudioFolders from, AudioFolders to) {

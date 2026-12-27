@@ -37,6 +37,8 @@ class PresenterInterface {
   /// view out with [layout].
   const PresenterInterface({
     this.actions = const [],
+    this.parameters = const [],
+    this.outcomeFields = const {},
     this.panels = const [],
     this.layout,
   });
@@ -46,6 +48,13 @@ class PresenterInterface {
 
   /// What the presenter can do besides moving through the deck.
   final List<PresenterAction> actions;
+
+  /// The controls in Studio that tune this talk's behavior.
+  final List<StudioParameter<Object>> parameters;
+
+  /// Editable fields of recorded results, keyed by versioned operation.
+  /// Only the named fields may be changed. Other data stays as recorded.
+  final Map<String, List<StudioParameter<Object>>> outcomeFields;
 
   /// Panels beside the notes, from top to bottom.
   final List<PresenterPanel> panels;
@@ -96,7 +105,11 @@ class PresenterInterface {
   /// ids used twice and shortcuts that are taken.
   List<String> get conflicts {
     final ids = <String>{};
+    final names = <String>{};
     return [
+      for (final parameter in parameters)
+        if (!names.add(parameter.name))
+          'Two Studio parameters have the name "${parameter.name}"',
       for (final action in actions)
         if (!ids.add(action.id))
           'Two presenter actions have the id "${action.id}"'

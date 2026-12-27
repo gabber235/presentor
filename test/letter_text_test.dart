@@ -59,33 +59,33 @@ List<Letter> _lettersOf(String text) {
   ];
 }
 
-/// A slide that shows [show] and plays [script] in its second stage.
+/// A slide that shows [show] and plays [generator] in its second stage.
 class _Show extends Slide {
-  const _Show(this.show, [this.script]) : stages = null;
+  const _Show(this.show, [this.generator]) : stages = null;
 
   /// A slide that shows [show] and plays the stage blocks of [stages]
   /// after its first stage.
-  const _Show.staged(this.show, this.stages) : script = null;
+  const _Show.staged(this.show, this.stages) : generator = null;
 
   @override
   String get id => "_Show";
 
   final Widget Function() show;
-  final Iterable<Performer> Function(AnimationRef ref)? script;
-  final Iterable<Performer> Function(AnimationRef ref)? stages;
+  final Iterable<Script> Function(AnimationRef ref)? generator;
+  final Iterable<Script> Function(AnimationRef ref)? stages;
 
   @override
   Widget build(BuildContext context) => Center(child: show());
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("shown", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("shown", (ref) sync* {});
     final stages = this.stages;
     if (stages != null) {
       yield* stages(ref);
       return;
     }
-    yield* ref.stage("played", (ref) => script?.call(ref) ?? const []);
+    yield ref.stage("played", (ref) => generator?.call(ref) ?? const []);
   }
 }
 
@@ -1213,7 +1213,7 @@ void main() {
           properties: text,
           style: const TextStyle(fontFamily: "IBMPlexMono", fontSize: 60),
         ),
-        (ref) => ref(mark.play(300.ms)),
+        (ref) => [mark.play(300.ms)],
       ),
     ]);
     final take = await tester.take(deck, 0);
@@ -1243,7 +1243,7 @@ void main() {
     final deck = _deck([
       _Show(
         () => LetterText(properties: text, style: _title),
-        (ref) => ref(focus.play(700.ms)),
+        (ref) => [focus.play(700.ms)],
       ),
     ]);
     final take = await tester.take(deck, 0);
@@ -1274,7 +1274,7 @@ void main() {
     final deck = _deck([
       _Show(
         () => LetterText(properties: text, style: _title),
-        (ref) => ref(colours.play(300.ms)),
+        (ref) => [colours.play(300.ms)],
       ),
     ]);
     final take = await tester.take(deck, 0);
@@ -1314,7 +1314,7 @@ void main() {
               textAlign: align,
             ),
           ),
-          (ref) => ref(grow.play(300.ms)),
+          (ref) => [grow.play(300.ms)],
         ),
       ]);
       final take = await tester.take(deck, 0);
@@ -1366,10 +1366,10 @@ void main() {
           ),
         ),
         (ref) sync* {
-          yield* ref.stage("struck", (ref) => ref(strike.play(300.ms)));
-          yield* ref.stage(
+          yield ref.stage("struck", (ref) => [strike.play(300.ms)]);
+          yield ref.stage(
             "retyped",
-            (ref) => ref(address.type("10.0.0.42", 500.ms)),
+            (ref) => [address.type("10.0.0.42", 500.ms)],
           );
         },
       ),
@@ -1409,14 +1409,14 @@ void main() {
           alignment: Alignment.centerLeft,
           child: LetterText(properties: address, style: style),
         ),
-        (ref) => ref(
+        (ref) => [
           address.type(
             "0.0.0.0",
             1.seconds,
             keeps: TypingKeeps.shared,
             span: 2,
           ),
-        ),
+        ],
       ),
     ]);
     final half = TextFrame.layout("0", style: style).size.width / 2;
@@ -1451,7 +1451,7 @@ void main() {
           alignment: Alignment.centerLeft,
           child: LetterText(properties: address, style: style),
         ),
-        (ref) => ref(
+        (ref) => [
           address.type(
             "203.0.113.10",
             1.seconds,
@@ -1459,7 +1459,7 @@ void main() {
             writes: TypingWrites.overwrite,
             span: 3,
           ),
-        ),
+        ],
       ),
     ]);
     final take = await tester.take(deck, 0);
@@ -1501,7 +1501,7 @@ void main() {
     final deck = _deck([
       _Show(
         () => LetterText(properties: text, style: style),
-        (ref) => ref(swap.play(1.seconds)),
+        (ref) => [swap.play(1.seconds)],
       ),
     ]);
     double widthOf(String text) =>
@@ -1537,8 +1537,8 @@ void main() {
         _Show.staged(() => LetterText(properties: text, style: _style), (
           ref,
         ) sync* {
-          yield* ref.stage("marked", (ref) => ref(mark.play(1.seconds)));
-          yield* ref.stage("rewound", (ref) => ref(mark.rewind(1.seconds)));
+          yield ref.stage("marked", (ref) => [mark.play(1.seconds)]);
+          yield ref.stage("rewound", (ref) => [mark.rewind(1.seconds)]);
         }),
       ]);
       List<Rect> marks(Take take) => [
@@ -1596,12 +1596,12 @@ void main() {
       _Show.staged(() => LetterText(properties: text, style: _style), (
         ref,
       ) sync* {
-        yield* ref.stage("marked", (ref) => ref(mark.play(1.seconds)));
-        yield* ref.stage(
+        yield ref.stage("marked", (ref) => [mark.play(1.seconds)]);
+        yield ref.stage(
           "halfway",
-          (ref) => ref(mark.progress.set(const LetterRunProgress(0, 0.5))),
+          (ref) => [mark.progress.set(const LetterRunProgress(0, 0.5))],
         );
-        yield* ref.stage("rewound", (ref) => ref(mark.rewind(1.seconds)));
+        yield ref.stage("rewound", (ref) => [mark.rewind(1.seconds)]);
       }),
     ]);
     List<Rect> marks(Take take) => [
@@ -1663,7 +1663,7 @@ void main() {
         _deck([
           _Show(
             () => LetterText(properties: text, style: _style),
-            (ref) => ref(strike.play(300.ms)),
+            (ref) => [strike.play(300.ms)],
           ),
         ]),
         0,
@@ -1693,7 +1693,7 @@ void main() {
     final deck = _deck([
       _Show(
         () => LetterText(properties: word, style: _style),
-        (ref) => ref(lift.play(1.seconds)),
+        (ref) => [lift.play(1.seconds)],
       ),
     ]);
     final take = await tester.take(deck, 0);
@@ -1709,7 +1709,7 @@ void main() {
     final deck = _deck([
       _Show(
         () => LetterText(properties: _hello, style: _style),
-        (ref) => ref(_bounce.play(1.seconds)),
+        (ref) => [_bounce.play(1.seconds)],
       ),
     ]);
     final take = await tester.take(deck, 0);

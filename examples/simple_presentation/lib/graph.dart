@@ -59,14 +59,12 @@ class GraphDemo extends Slide {
       Turn.slide(beside: [_board.fadeIn(duration: Duration.zero)]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("first_route", (ref) sync* {
-      yield* ref(
-        _graphProperties.visibility({
-          for (final node in [1, 2, 4, 5]) _nodes[node],
-          _message,
-        }),
-      );
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("first_route", (ref) sync* {
+      yield _graphProperties.visibility({
+        for (final node in [1, 2, 4, 5]) _nodes[node],
+        _message,
+      });
 
       var currentIndex = -1;
       final handle = ref.loop("message", () {
@@ -102,20 +100,18 @@ class GraphDemo extends Slide {
         );
       });
 
-      yield handle;
+      yield fork(handle);
     });
 
-    yield* ref.stage("second_route", (ref) sync* {
-      yield* ref(
-        _graphProperties.visibility({
-          for (final node in [0, 2, 4, 5]) _nodes[node],
-          _message,
-        }),
-      );
+    yield ref.stage("second_route", (ref) sync* {
+      yield _graphProperties.visibility({
+        for (final node in [0, 2, 4, 5]) _nodes[node],
+        _message,
+      });
     });
 
-    yield* ref.stage("every_node", (ref) sync* {
-      yield* ref(_graphProperties.visibility({..._nodes, _message}));
+    yield ref.stage("every_node", (ref) sync* {
+      yield _graphProperties.visibility({..._nodes, _message});
     });
   }
 }

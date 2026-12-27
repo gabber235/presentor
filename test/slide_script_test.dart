@@ -16,18 +16,18 @@ class _NarratedSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("frame_starts_left", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("frame_starts_left", (ref) sync* {
       ref
         ..say("A frame starts at the left computer.")
         ..set(_step, 1);
     });
 
-    yield* ref.stage("two", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
 
-    yield* ref.stage("switch_reads_mac", (ref) sync* {
+    yield ref.stage("switch_reads_mac", (ref) sync* {
       ref.set(_step, 2);
-      yield* ref.waitFor(500.ms);
+      yield wait(500.ms);
       ref
         ..say("The switch reads the MAC address.")
         ..say("Not the IP address.");
@@ -41,34 +41,34 @@ class _ScriptedSlide extends Slide {
   @override
   String get id => "_ScriptedSlide";
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 void main() {
   test("each stage says which labelled signals it moves", () {
     final packets = Signal.list(3, (_) => 0.0, label: "packet");
     final slide = _ScriptedSlide((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
+      yield ref.stage("one", (ref) sync* {
         ref.set(_step, 1);
       });
 
-      yield* ref.stage("two", (ref) sync* {});
+      yield ref.stage("two", (ref) sync* {});
 
-      yield* ref.stage("three", (ref) sync* {
+      yield ref.stage("three", (ref) sync* {
         for (final packet in packets) {
-          yield* ref(packet(1.0, 200.ms));
+          yield packet(1.0, 200.ms);
         }
       });
     });
 
     expect(
-      [for (final step in slide.script()) step.moves],
+      [for (final step in slide.scriptSteps()) step.moves],
       [
         // The first stage turns the slide's page in, which puts it on stage.
         ["cast", "slide *_opacity", "step"],
@@ -84,7 +84,7 @@ void main() {
   test("each note belongs to the stage in which it is said", () {
     expect(
       [
-        for (final step in const _NarratedSlide().script())
+        for (final step in const _NarratedSlide().scriptSteps())
           [for (final note in step.notes) note.text],
       ],
       [
@@ -100,7 +100,7 @@ void main() {
 
   test("each step knows how long it animates", () {
     final durations = [
-      for (final step in const _NarratedSlide().script())
+      for (final step in const _NarratedSlide().scriptSteps())
         step.duration.inMilliseconds,
     ];
     expect(
@@ -114,7 +114,7 @@ void main() {
 
   test("each note knows when in its step it is said", () {
     final times = [
-      for (final note in const _NarratedSlide().script()[2].notes)
+      for (final note in const _NarratedSlide().scriptSteps()[2].notes)
         note.at.inMilliseconds,
     ];
     expect(
@@ -128,16 +128,16 @@ void main() {
 
   test("each step has the time planned for it in its script", () {
     final slide = _ScriptedSlide((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
+      yield ref.stage("one", (ref) sync* {
         ref.plan(30.seconds);
       });
-      yield* ref.stage("two", (ref) sync* {});
-      yield* ref.stage("three", (ref) sync* {
+      yield ref.stage("two", (ref) sync* {});
+      yield ref.stage("three", (ref) sync* {
         ref.plan(1.minutes);
       });
     });
     expect(
-      [for (final step in slide.script()) step.planned],
+      [for (final step in slide.scriptSteps()) step.planned],
       [30.seconds, null, 1.minutes],
       reason: "A plan should belong to the stage in which the script makes it",
     );
@@ -145,7 +145,7 @@ void main() {
 
   test("a slide without notes has an empty step for every stage", () {
     expect(
-      MockSlide().script(),
+      MockSlide().scriptSteps(),
       [
         const ScriptStep(
           notes: [],
@@ -161,7 +161,7 @@ void main() {
   });
 
   test("going back a stage does not repeat its notes", () {
-    final harness = AnimationHarness(const _NarratedSlide().animation)..tick();
+    final harness = AnimationHarness(const _NarratedSlide().script)..tick();
     harness.animator
       ..nextStage(harness.ref)
       ..previousStage(harness.ref);

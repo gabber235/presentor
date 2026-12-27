@@ -2,6 +2,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 final _answerShown = Signal.constant(0.0, debugLabel: "answer shown");
 
@@ -15,11 +16,11 @@ class _Question extends Slide {
   final int? revision;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("photo", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("photo", (ref) sync* {
       ref.set(_answerShown, 0.0);
     });
-    yield* ref.stage("answer", (ref) sync* {
+    yield ref.stage("answer", (ref) sync* {
       ref.set(_answerShown, 1.0);
     });
   }
@@ -66,10 +67,10 @@ class _Cast extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("empty", (ref) sync* {});
-    yield* ref.stage("face", (ref) sync* {
-      yield* ref(_face.fadeIn(duration: 400.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("empty", (ref) sync* {});
+    yield ref.stage("face", (ref) sync* {
+      yield _face.fadeIn(duration: 400.ms);
     });
   }
 }
@@ -88,7 +89,7 @@ extension on WidgetTester {
           slides: slides,
           secrets: true,
           positionMemory: PositionMemory.none,
-          scoreMemory: ScoreMemory.none,
+          extensions: [Quiz(players: const [], memory: ScoreMemory.none)],
         ),
       ),
     );

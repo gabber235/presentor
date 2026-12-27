@@ -9,7 +9,7 @@
 ///
 /// ```dart
 /// ref.set(reconfigQueue.traffic, const Sawtooth(flow: cubicFlow));
-/// yield* ref(tcpLoop.fadeIn(duration: Duration.zero));
+/// yield tcpLoop.fadeIn(duration: Duration.zero);
 /// ```
 library;
 
@@ -163,7 +163,7 @@ Place _placeOn(Rect rect, Rect card) => Place.rect(rect.shift(-card.topLeft));
 
 /// Scene 11's plane flies off to the right in [duration], climbing gently,
 /// after its seat streams have faded, and leaves once it is out of sight.
-Choreographer tcpPlaneFliesOff(Duration duration) => [
+Script tcpPlaneFliesOff(Duration duration) => [
   sharedPlane.to(
     sharedPlaneAt.shift(TcpAt.leave),
     duration,
@@ -212,7 +212,7 @@ abstract class TcpSender extends BoxActor {
 
   /// A drop reaching the sender: a flash, and the dial snapping down to
   /// [low].
-  Choreographer backOff(double low, Duration time) => [
+  Script backOff(double low, Duration time) => [
     flash(1, time * (1 / 7), curve: Curves.easeOut),
     flash(0, time * (6 / 7), curve: Curves.easeIn).delayed(time * (1 / 7)),
     dial(
@@ -258,7 +258,7 @@ class CubicSender extends TcpSender {
 
   /// The highlight's move on to [step] of the loop, or none when it is
   /// there.
-  Choreographer _toStep(AnimationRef ref, int step) {
+  Script _toStep(AnimationRef ref, int step) {
     var to = ref.read(phase).round();
     while (to % 4 != step) {
       to++;
@@ -267,34 +267,32 @@ class CubicSender extends TcpSender {
   }
 
   @override
-  Iterable<Performer> behaviour(AnimationRef ref) sync* {
+  Iterable<Script> behaviour(AnimationRef ref) sync* {
     final stage = queue.stage;
     while (true) {
       final traffic = ref.read(queue.traffic);
       bool changed() => ref.read(queue.traffic) != traffic;
       if (traffic is! Sawtooth || traffic.flow != flow) {
-        yield* ref.waitUntil(changed);
+        yield waitUntil((_) => changed());
         continue;
       }
       // The queue has emptied: after a while the sender grows again.
-      yield* ref.waitUntil(() => changed() || queue.isEmpty(ref));
+      yield waitUntil((_) => changed() || queue.isEmpty(ref));
       if (changed()) continue;
-      yield* ref(
-        [
-          _toStep(ref, 0),
-          dial(cubicTop, 1400.ms, curve: Curves.easeOutCubic),
-        ].all().delayed(1200.ms),
-      );
-      yield* ref.waitUntil(() => changed() || queue.isFull(ref));
+      yield [
+        _toStep(ref, 0),
+        dial(cubicTop, 1400.ms, curve: Curves.easeOutCubic),
+      ].all().delayed(1200.ms);
+      yield waitUntil((_) => changed() || queue.isFull(ref));
       if (changed()) continue;
       final dropped = ref.read(stage.queue).dropped;
-      yield* ref(_toStep(ref, 1));
-      yield* ref.waitUntil(
-        () => changed() || ref.read(stage.queue).dropped > dropped,
+      yield _toStep(ref, 1);
+      yield waitUntil(
+        (_) => changed() || ref.read(stage.queue).dropped > dropped,
       );
       if (changed()) continue;
-      yield* ref([_toStep(ref, 2), backOff(cubicLow, 1050.ms)].all());
-      yield* ref(_toStep(ref, 3));
+      yield [_toStep(ref, 2), backOff(cubicLow, 1050.ms)].all();
+      yield _toStep(ref, 3);
     }
   }
 }
@@ -317,7 +315,7 @@ class BbrSender extends TcpSender {
       );
 
   @override
-  Iterable<Performer> behaviour(AnimationRef ref) sync* {
+  Iterable<Script> behaviour(AnimationRef ref) sync* {
     while (true) {
       final traffic = ref.read(queue.traffic);
       bool changed() => ref.read(queue.traffic) != traffic;
@@ -329,14 +327,14 @@ class BbrSender extends TcpSender {
             dial(_bbrLow, 1300.ms, curve: Curves.easeInOutSine),
           ].sequence(),
         );
-        yield probing;
-        yield* ref.waitUntil(changed);
+        yield fork(probing);
+        yield waitUntil((_) => changed());
         ref.cancel(probing);
       } else {
         if (ref.read(dial) != _bbrRest) {
-          yield* ref(dial(_bbrRest, 600.ms, curve: Curves.easeInOut));
+          yield dial(_bbrRest, 600.ms, curve: Curves.easeInOut);
         }
-        yield* ref.waitUntil(changed);
+        yield waitUntil((_) => changed());
       }
     }
   }
@@ -349,7 +347,7 @@ final bbrSender = BbrSender();
 /// How far [bbrSender] takes over from [cubicSender] at the entrance: CUBIC
 /// sinks away in the first half, BBR rises into its place in the second,
 /// both over [duration].
-Choreographer tcpHandOver(Duration duration) {
+Script tcpHandOver(Duration duration) {
   const down = Offset(0, 24);
   final place = _placeOn(TcpAt.sender, tcpCard);
   return [
@@ -609,13 +607,13 @@ final tcpLoop = BoxActor(
 );
 
 /// The loop draws in over [duration] once it is on stage.
-Choreographer tcpLoopIn(Duration duration) => [
+Script tcpLoopIn(Duration duration) => [
   tcpLoop.fadeIn(duration: Duration.zero),
   tcpLoopDrawn(1, duration, curve: Curves.linear),
 ].sequence();
 
 /// The loop undraws over [duration] and leaves.
-Choreographer tcpLoopOut(Duration duration) => [
+Script tcpLoopOut(Duration duration) => [
   tcpLoopDrawn(0, duration, curve: Curves.easeIn),
   tcpLoop.leave(duration: Duration.zero),
 ].sequence();

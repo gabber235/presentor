@@ -44,25 +44,23 @@ class ManagedStackDemo extends Slide {
       Turn.slide(beside: [_room.fadeIn(duration: Duration.zero)]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("boxes", (ref) sync* {
-      yield* ref.all([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("boxes", (ref) sync* {
+      yield parallel([
         for (final box in [_a, _b, _c]) box.fadeIn(duration: Duration.zero),
       ]);
     });
 
-    yield* ref.stage("move_a", (ref) sync* {
-      yield* ref(_a.to(const Place.align(Alignment(0.5, 0.5)), 600.ms));
+    yield ref.stage("move_a", (ref) sync* {
+      yield _a.to(const Place.align(Alignment(0.5, 0.5)), 600.ms);
     });
-    yield* ref.stage("around", (ref) sync* {
-      yield* ref(
-        [
-          for (final anchor in [_c, _a])
-            _b.to(Place.beside(anchor), 1600.ms, arc: true),
-        ].sequence(),
-      );
+    yield ref.stage("around", (ref) sync* {
+      yield [
+        for (final anchor in [_c, _a])
+          _b.to(Place.beside(anchor), 1600.ms, arc: true),
+      ].sequence();
 
-      yield* ref.all([
+      yield parallel([
         _c.to(
           Place.beside(_b, side: Alignment.centerLeft, gap: 4),
           1600.ms,

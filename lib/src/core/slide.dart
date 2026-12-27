@@ -4,7 +4,17 @@ import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/world/turn.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// A chapter of a deck's script: what its [animation] says and moves, step
+/// How advancing back to a parked stage affects the performance.
+/// Explicitly returning to live always resumes the saved moment.
+enum ReviewAdvance {
+  /// Continue from the instant the presenter left.
+  resume,
+
+  /// Start the stage again with fresh cues.
+  replay,
+}
+
+/// A chapter of a deck's script: what its [script] says and moves, step
 /// by step, in the one world of the deck.
 ///
 /// What a slide shows is actors. Its script lets them enter, moves them and
@@ -12,7 +22,7 @@ import "package:presentor_timing/presentor_timing.dart";
 /// script makes them leave. Every slide has a page, an actor that fills the
 /// world with the slide's background and what the slide draws in [build].
 /// Turning to that page is the slide's first move, declared by [turn]; the
-/// [animation] plays once the page has turned in.
+/// [script] plays once the page has turned in.
 abstract class Slide {
   /// Creates a slide. Every slide names its [id].
   const Slide();
@@ -22,10 +32,10 @@ abstract class Slide {
   Widget? build(BuildContext context) => null;
 
   /// The script of this slide: yields what to say, move and wait for, stage by stage.
-  Iterable<Performer> animation(AnimationRef ref);
+  Iterable<Script> script(AnimationRef ref);
 
   /// How this slide's page turns in over the page before it, and what plays
-  /// beside it, before [animation] starts: at once, by default.
+  /// beside it, before [script] starts: at once, by default.
   ///
   /// ```dart
   /// @override
@@ -73,16 +83,12 @@ abstract class Slide {
   /// that.
   bool get movesWhileWaiting => false;
 
-  /// The question this slide asks the players of the deck ([Deck.players]),
-  /// or `null` for a slide that takes no answers.
-  ///
-  /// While a slide with a question is shown, the digit keys mark which
-  /// players answered it right, and the deck's scores count its
-  /// [Question.points] for each of them ([Scores]). Typing a slide number
-  /// to jump to it is off on such a slide. A slide class asks one in a
-  /// getter, `@override Question get question => const Question();`, and
-  /// any slide, such as a template, asks one with [withQuestion].
-  Question? get question => null;
+  /// Overrides [Deck.reviewAdvance] for this slide, for example to replay
+  /// a recording in a deck that otherwise resumes.
+  ReviewAdvance? get reviewAdvance => null;
+
+  /// Metadata a presentation extension associates with this slide.
+  Object? information(Object key) => null;
 
   /// This slide under [id]: it draws, turns and plays as this slide does,
   /// but the keys of its stages, beats and marks start with [id].
@@ -95,27 +101,6 @@ abstract class Slide {
   /// ([ScriptKey.check]).
   Slide withId(String id) =>
       _SlideWithId(this, ScriptKey.check(id, "slide id"));
-
-  /// This slide asking [question]: it draws, turns and plays as this slide
-  /// does, under the same [id], and takes the players' answers ([question]).
-  Slide withQuestion(Question question) => _SlideWithQuestion(this, question);
-}
-
-/// A question a slide asks the players of a deck, worth [points] to each
-/// player who answers it right. See [Slide.question].
-@immutable
-class Question {
-  /// Creates a question worth [points], one by default.
-  const Question({this.points = 1, this.accepting})
-    : assert(points > 0, "a question must be worth at least one point");
-
-  /// What a right answer adds to a player's total.
-  final int points;
-
-  /// When the presenter can mark or correct an answer. While this returns
-  /// false the buttons are hidden and digit keys do nothing. By default
-  /// the presenter can mark throughout the slide.
-  final ScriptCondition? accepting;
 }
 
 /// A slide that draws, turns and plays as [_slide] does, for slides made
@@ -132,7 +117,7 @@ abstract class _SlideOf extends Slide {
   Widget? build(BuildContext context) => _slide.build(context);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => _slide.animation(ref);
+  Iterable<Script> script(AnimationRef ref) => _slide.script(ref);
 
   @override
   Turn turn(AnimationRef ref) => _slide.turn(ref);
@@ -150,7 +135,10 @@ abstract class _SlideOf extends Slide {
   bool get movesWhileWaiting => _slide.movesWhileWaiting;
 
   @override
-  Question? get question => _slide.question;
+  ReviewAdvance? get reviewAdvance => _slide.reviewAdvance;
+
+  @override
+  Object? information(Object key) => _slide.information(key);
 }
 
 /// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
@@ -162,13 +150,4 @@ class _SlideWithId extends _SlideOf {
 
   @override
   Slide withId(String id) => _slide.withId(id);
-}
-
-/// A slide that plays [_slide] asking [question]. Made by
-/// [Slide.withQuestion].
-class _SlideWithQuestion extends _SlideOf {
-  _SlideWithQuestion(super._slide, this.question);
-
-  @override
-  final Question question;
 }

@@ -9,7 +9,7 @@ class _ProblemGapSlide extends Slide {
   String get id => "_ProblemGapSlide";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 void main() {

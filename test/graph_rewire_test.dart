@@ -145,7 +145,7 @@ void main() {
       final graph = _graph();
       final nodes = graph.nodes;
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(graph.rewire(_star, 1.seconds));
+        yield graph.rewire(_star, 1.seconds);
       });
       final before = harness.layoutOf(graph);
       harness.run(500.ms);
@@ -175,7 +175,7 @@ void main() {
         "the rest in the middle", (tester) async {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(graph.rewire(_star, Duration.zero));
+        yield graph.rewire(_star, Duration.zero);
       })..run(100.ms);
       // Only the board and its nodes: not the page the harness turned to.
       final actors = [graph.board, ...graph.nodes];
@@ -203,11 +203,11 @@ void main() {
     test("keeps shown edges both wirings have and leaves new ones hidden", () {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref(graph.visibility(graph.nodes.take(4)));
-          yield* ref(graph.rewire(_star, 500.ms));
+        yield ref.stage("one", (ref) sync* {
+          yield graph.visibility(graph.nodes.take(4));
+          yield graph.rewire(_star, 500.ms);
         });
-        yield* ref(graph.visibility(graph.nodes.skip(1)));
+        yield graph.visibility(graph.nodes.skip(1));
       })..run(10.seconds);
 
       expect(
@@ -234,9 +234,9 @@ void main() {
     test("going back a stage restores the wiring and its layout", () {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {});
-        yield* ref.stage("two", (ref) sync* {
-          yield* ref(graph.rewire(_star, 500.ms));
+        yield ref.stage("one", (ref) sync* {});
+        yield ref.stage("two", (ref) sync* {
+          yield graph.rewire(_star, 500.ms);
         });
       })..run(100.ms);
       harness.animator.nextStage(harness.ref);
@@ -264,7 +264,7 @@ void main() {
         parent: graph.board,
       );
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(graph.visibility({graph.nodes[0], graph.nodes[1], label}));
+        yield graph.visibility({graph.nodes[0], graph.nodes[1], label});
       })..run(3.seconds);
 
       expect(
@@ -290,8 +290,8 @@ void main() {
     test("pops a hidden actor out and takes it off stage", () {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(graph.visibility(graph.nodes.take(2)));
-        yield* ref(graph.visibility(graph.nodes.take(1)));
+        yield graph.visibility(graph.nodes.take(2));
+        yield graph.visibility(graph.nodes.take(1));
       })..run(5.seconds);
 
       expect(graph.isNodeVisible(harness.ref, 0), isTrue);
@@ -306,9 +306,9 @@ void main() {
     test("edgesVisibility without edges shows those between visible nodes", () {
       final graph = _graph();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(graph.nodes[1].fadeIn(duration: Duration.zero));
-        yield* ref(graph.nodes[2].fadeIn(duration: Duration.zero));
-        yield* ref(graph.edgesVisibility());
+        yield graph.nodes[1].fadeIn(duration: Duration.zero);
+        yield graph.nodes[2].fadeIn(duration: Duration.zero);
+        yield graph.edgesVisibility();
       })..run(3.seconds);
 
       expect(

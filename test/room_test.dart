@@ -10,7 +10,7 @@ void main() {
       final part = Signal.constant(0.0, debugLabel: "part");
       final room = Room("table", enter: part(1, Duration.zero));
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(room.show(1.seconds));
+        yield room.show(1.seconds);
       })..run(590.ms);
 
       expect(
@@ -36,7 +36,7 @@ void main() {
       final part = Signal.constant(0.0, debugLabel: "part");
       final room = Room("table", open: true, enter: part(1, Duration.zero));
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(room.show(1.seconds));
+        yield room.show(1.seconds);
       })..run(10.ms);
 
       expect(
@@ -47,7 +47,7 @@ void main() {
     });
 
     test("looks there once its part has arrived", () {
-      final room = Room("table", enter: const _Nothing().arrivesAfter(300.ms));
+      final room = Room("table", enter: nothing.arrivesAfter(300.ms));
       final harness = AnimationHarness((_) => []);
 
       expect(
@@ -67,7 +67,7 @@ void main() {
         leave: part(0, 400.ms, curve: Curves.linear),
       );
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(room.hide(1.seconds));
+        yield room.hide(1.seconds);
       })..run(200.ms);
 
       expect(
@@ -90,7 +90,7 @@ void main() {
       final book = Room("book", open: true);
       final bubble = Room("bubble", open: true);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref([book, bubble].hide(1.seconds));
+        yield [book, bubble].hide(1.seconds);
       })..run(500.ms);
 
       expect(
@@ -105,12 +105,10 @@ void main() {
       final bubble = Room("bubble");
       final part = Signal.constant(0.0, debugLabel: "part");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          RoomChange(
-            {book: 0, bubble: 0},
-            duration: 1.seconds,
-            arriving: [part(1, Duration.zero)],
-          ),
+        yield RoomChange(
+          {book: 0, bubble: 0},
+          duration: 1.seconds,
+          arriving: [part(1, Duration.zero)],
         );
       })..run(10.ms);
 
@@ -181,7 +179,7 @@ void main() {
       final part = Signal.constant(0.0, debugLabel: "part");
       final room = Room("table", enter: part(1, Duration.zero));
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(room.show(1.seconds));
+        yield room.show(1.seconds);
       });
       Future<Clip> clipAt(Duration time) async {
         harness.run(time);
@@ -218,14 +216,4 @@ void main() {
       );
     });
   });
-}
-
-class _Nothing extends Choreographer {
-  const _Nothing();
-
-  @override
-  Performer generate(AnimationRef ref) => SimultaneousPerformerFactory(
-    animatorTime: ref.animator.animatorTime,
-    performers: const [],
-  );
 }

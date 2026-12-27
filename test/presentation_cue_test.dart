@@ -14,15 +14,17 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      yield* ref.beat("rise", 200.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield wait(100.ms);
+      yield ref.beat("rise", 200.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("fall", (ref) sync* {
-      yield ref.loopScript("bounce", (ref) sync* {
-        yield* ref.beat("drop", 300.ms, (time) => _height(0.0, time));
-      });
+    yield ref.stage("fall", (ref) sync* {
+      yield fork(
+        ref.loopScript("bounce", (ref) sync* {
+          yield ref.beat("drop", 300.ms, (time) => _height(0.0, time));
+        }),
+      );
     });
   }
 }
@@ -37,12 +39,12 @@ class _Orbit extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("climb", (ref) sync* {
-      yield* ref.beat("burn", 100.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("climb", (ref) sync* {
+      yield ref.beat("burn", 100.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("coast", (ref) sync* {
-      yield* ref.beat("drift", 100.ms, (time) => _height(0.0, time));
+    yield ref.stage("coast", (ref) sync* {
+      yield ref.beat("drift", 100.ms, (time) => _height(0.0, time));
     });
   }
 }

@@ -116,7 +116,7 @@ class Take {
   /// The moment shown now as a PNG of the canvas drawn at [scale].
   Future<Uint8List> png({double scale = 0.5}) async {
     final bytes = await _tester.runAsync(() async {
-      final image = await canvas.toImage(pixelRatio: scale);
+      final image = await _draw(scale);
       try {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         return data!.buffer.asUint8List();
@@ -126,6 +126,13 @@ class Take {
     });
     return bytes!;
   }
+
+  /// The moment shown now as a picture of the canvas drawn at [scale], which
+  /// the caller disposes.
+  Future<ui.Image> image({double scale = 0.5}) async =>
+      (await _tester.runAsync(() => _draw(scale)))!;
+
+  Future<ui.Image> _draw(double scale) => canvas.toImage(pixelRatio: scale);
 
   R _repeatable<R>(R Function() body) => deck.repeatable(slide, body);
 

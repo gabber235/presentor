@@ -40,29 +40,29 @@ class SlideTransitionsDemo extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("start", (ref) sync* {});
 
-    yield* ref.stage("titles", (ref) sync* {
-      yield* ref(_title.slideIn(400.ms, from: Edge.top, distance: 20));
-      yield* ref.waitFor(200.ms);
+    yield ref.stage("titles", (ref) sync* {
+      yield _title.slideIn(400.ms, from: Edge.top, distance: 20);
+      yield wait(200.ms);
 
-      yield* ref(_subtitle.slideIn(400.ms, from: Edge.bottom, distance: 20));
+      yield _subtitle.slideIn(400.ms, from: Edge.bottom, distance: 20);
     });
 
-    yield* ref.stage("side_boxes", (ref) sync* {
-      yield* ref.stagger([
+    yield ref.stage("side_boxes", (ref) sync* {
+      yield stagger([
         _leftBox.slideIn(300.ms, from: Edge.left, distance: 30),
         _rightBox.slideIn(300.ms, from: Edge.right, distance: 30),
       ]);
     });
 
-    yield* ref.stage("center_box", (ref) sync* {
-      yield* ref(_centerBox.slideIn(500.ms, from: Edge.bottom, distance: 40));
+    yield ref.stage("center_box", (ref) sync* {
+      yield _centerBox.slideIn(500.ms, from: Edge.bottom, distance: 40);
     });
 
-    yield* ref.stage("slide_out", (ref) sync* {
-      yield* ref.all([
+    yield ref.stage("slide_out", (ref) sync* {
+      yield parallel([
         _leftBox.slideOut(300.ms, to: Edge.left, distance: 50),
         _rightBox.slideOut(300.ms, to: Edge.right, distance: 50),
         _centerBox.slideOut(300.ms, to: Edge.top, distance: 50),

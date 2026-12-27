@@ -2,7 +2,7 @@
 /// slide is code and every animation is a script.
 ///
 /// A deck is a list of [Slide]s. Each slide draws its page in `build` and
-/// tells its story in `animation`: a script that yields what to show, move
+/// tells its story in `script`: a script that yields what to show, move
 /// and say, one stage per press of the clicker. What moves is held in
 /// [Signal]s, so going back, jumping to any slide and rendering a still all
 /// show exactly what playing would show.
@@ -17,33 +17,17 @@ export "package:presentor_timing/presentor_timing.dart";
 
 export "script.dart";
 export "src/animation/animator.dart";
-export "src/animation/choreographers/delayed.dart";
-export "src/animation/choreographers/loop.dart";
-export "src/animation/choreographers/sequence.dart";
-export "src/animation/choreographers/signal.dart";
-export "src/animation/choreographers/simultaneous.dart";
-export "src/animation/choreographers/staggered.dart";
-export "src/animation/choreographers/wait_for.dart";
+export "src/animation/beat.dart";
 export "src/animation/closure_tween.dart";
+export "src/animation/countdown.dart";
 export "src/animation/entrance.dart";
 export "src/animation/hermite.dart";
 export "src/animation/overrides.dart";
 export "src/animation/pacing.dart";
-export "src/animation/performers/beat.dart";
-export "src/animation/performers/countdown.dart";
-export "src/animation/performers/delayed.dart";
-export "src/animation/performers/lazy.dart";
-export "src/animation/performers/loop.dart";
-export "src/animation/performers/sequence.dart";
-export "src/animation/performers/signal.dart";
-export "src/animation/performers/simultaneous.dart";
-export "src/animation/performers/stage.dart";
-export "src/animation/performers/staggered.dart";
-export "src/animation/performers/tween.dart";
-export "src/animation/performers/wait_for.dart";
 export "src/animation/playthrough.dart";
 export "src/animation/slide_script.dart";
 export "src/animation/spring.dart";
+export "src/animation/stage.dart";
 export "src/core/consumer.dart";
 export "src/core/knob.dart";
 export "src/core/random.dart";
@@ -52,6 +36,7 @@ export "src/core/signals/clock.dart";
 export "src/core/signals/matrix4.dart";
 export "src/core/signals/positioned.dart";
 export "src/core/slide.dart";
+export "src/core/studio_parameter.dart";
 export "src/debug/debug_hud.dart";
 export "src/debug/inspect.dart";
 export "src/extensions/collection.dart";
@@ -68,6 +53,7 @@ export "src/presentation/chrome/presenter_dock.dart";
 export "src/presentation/clock.dart";
 export "src/presentation/deck.dart";
 export "src/presentation/design_canvas.dart";
+export "src/presentation/extension.dart";
 export "src/presentation/fullscreen.dart";
 export "src/presentation/ink.dart";
 export "src/presentation/interaction.dart";
@@ -84,9 +70,7 @@ export "src/presentation/studio_timeline.dart";
 export "src/presentation/talk_clock.dart";
 export "src/presentation/theme_mode.dart";
 export "src/presentation/windows.dart";
-export "src/quiz/celebration.dart";
-export "src/quiz/scoreboard.dart";
-export "src/quiz/scores.dart";
+export "src/script/tween.dart";
 export "src/templates/big_text_slide.dart";
 export "src/templates/bullet_point_slide.dart";
 export "src/templates/closing_slide.dart";
@@ -111,8 +95,8 @@ export "src/widgets/code/diff_typing.dart";
 export "src/widgets/effects/inner_shadow.dart";
 export "src/widgets/graph/edge_properties.dart";
 export "src/widgets/graph/graph.dart";
-export "src/widgets/graph/graph_choreographers.dart";
 export "src/widgets/graph/graph_layout.dart";
+export "src/widgets/graph/graph_scripts.dart";
 export "src/widgets/layout/comparison_table.dart";
 export "src/widgets/layout/running_heading.dart";
 export "src/widgets/layout/slide_components.dart";

@@ -160,10 +160,10 @@ class AqmSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     final up = farUpQueue;
     final down = farDownQueue;
-    yield* ref.stage("burst", (ref) sync* {
+    yield ref.stage("burst", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "Now for the second strange thing, that burst of loss. On the uplink, we send more than it can carry, and the queue grows to about a thousand packets.",
@@ -173,46 +173,46 @@ class AqmSlide extends Slide {
       // over as everything the scene does not keep leaves. Then the uplink's
       // long rail takes over from the short one, and the stage zooms out
       // over it.
-      yield* ref(
+      yield [
+        aqmQueueChart.fadeIn(duration: Duration.zero),
         [
-          aqmQueueChart.fadeIn(duration: Duration.zero),
+          sky,
+          satellite,
+          skyCard,
+          uploadLabel,
+          nearUpQueue,
+          cornerChart,
+          questionRow,
+          aqmQueueChart,
+        ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
+        uploadTap.label(0, 400.ms),
+        [
           [
-            sky,
-            satellite,
-            skyCard,
-            uploadLabel,
-            nearUpQueue,
-            cornerChart,
-            questionRow,
-            aqmQueueChart,
-          ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
-          uploadTap.label(0, 400.ms),
-          [
-            [
-              nearUpQueue.leave(duration: Duration.zero),
-              up.fadeIn(duration: Duration.zero),
-            ].all(),
-            Beat(
-              "whole_queue",
-              1800.ms,
-              _whole.call,
-              marks: const {"fastest": .5},
-              sounds: [Sounds.whoosh.at("fastest")],
-            ),
-          ].sequence().delayed(500.ms),
-        ].all(),
-      );
+            nearUpQueue.leave(duration: Duration.zero),
+            up.fadeIn(duration: Duration.zero),
+          ].all(),
+          Beat(
+            "whole_queue",
+            1800.ms,
+            _whole.call,
+            marks: const {"fastest": .5},
+            sounds: [Sounds.whoosh.at("fastest")],
+          ),
+        ].sequence().delayed(500.ms),
+      ].all();
 
       ref.set(up.traffic, _pushed);
-      yield up.cueSteps(ref, full: _thousand);
+      yield fork(up.cueSteps(ref, full: _thousand));
       // The level shows as the queue reaches it, also while the step waits.
-      yield ref.loopScript("level", (ref) sync* {
-        yield* ref.waitUntil(() => up.holds(ref, _thousand));
-        yield* ref(aqmThousand(1, 900.ms, curve: Curves.easeOut));
-      }, times: 1);
+      yield fork(
+        ref.loopScript("level", (ref) sync* {
+          yield waitUntil((_) => up.holds(ref, _thousand));
+          yield aqmThousand(1, 900.ms, curve: Curves.easeOut);
+        }, times: 1),
+      );
     });
 
-    yield* ref.stage("expected_growth", (ref) sync* {
+    yield ref.stage("expected_growth", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "If the only limit were the size of the queue, you'd expect it to keep growing until it's full.",
@@ -220,13 +220,11 @@ class AqmSlide extends Slide {
 
       // A click before the queue reached 1,000 lets it get there first. The
       // ghost leaves from where the chart line stands then.
-      yield* ref.waitUntil(
-        () => up.holds(ref, _thousand) && aqmChartRests(ref),
-      );
+      yield waitUntil((_) => up.holds(ref, _thousand) && aqmChartRests(ref));
       ref.set(aqmThousand, 1.0);
       final now = ref.read(aqmTime);
       ref.set(aqmGhostFrom, Offset(now, ref.read(aqmUpTrace).valueAt(now)));
-      yield* ref.beat(
+      yield ref.beat(
         "project_growth",
         2600.ms,
         (time) => aqmGhost(1, time, curve: Curves.easeInOut),
@@ -235,21 +233,23 @@ class AqmSlide extends Slide {
       );
     });
 
-    yield* ref.stage("shrinks", (ref) sync* {
+    yield ref.stage("shrinks", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "But it doesn't. It shrinks back down, to under 500, even though we're still sending way too much.",
       );
 
       ref.set(up.traffic, _managedUp);
-      yield up.cueDrops(
-        ref,
-        full: _thousand,
-        times: 6,
-        byStep: true,
-        sound: Sounds.sink.on,
+      yield fork(
+        up.cueDrops(
+          ref,
+          full: _thousand,
+          times: 6,
+          byStep: true,
+          sound: Sounds.sink.on,
+        ),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "half_full",
         2600.ms,
         (time) => aqmHalf(
@@ -262,14 +262,14 @@ class AqmSlide extends Slide {
       );
     });
 
-    yield* ref.stage("drops_on_purpose", (ref) sync* {
+    yield ref.stage("drops_on_purpose", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So something is throwing packets away on purpose. And the fuller the queue gets, the more it throws away.",
       );
 
       // The view zooms in on the front of the queue, where the drops are.
-      yield* ref.beat(
+      yield ref.beat(
         "zoom_front",
         1500.ms,
         (time) => [
@@ -280,20 +280,22 @@ class AqmSlide extends Slide {
         marks: const {"fastest": .35},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      yield up.cueDrops(
-        ref,
-        full: _managedUp.high,
-        times: 12,
-        sound: Sounds.spill.on,
+      yield fork(
+        up.cueDrops(
+          ref,
+          full: _managedUp.high,
+          times: 12,
+          sound: Sounds.spill.on,
+        ),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "upload_curve",
         1100.ms,
         (time) => aqmUpCurve(1, time, curve: Curves.easeInOut),
         marks: const {"starts": .12},
         sounds: [Sounds.draw.at("starts")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "upload_dot",
         400.ms,
         (time) => aqmUpDot(1, time, curve: Curves.easeOut),
@@ -302,13 +304,13 @@ class AqmSlide extends Slide {
       );
     });
 
-    yield* ref.stage("aqm", (ref) sync* {
+    yield ref.stage("aqm", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "That's called active queue management, or A.Q.M. Think of RED, or CoDel. And Starlink has confirmed they run their own version of it.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "label",
         600.ms,
         (time) => [
@@ -324,7 +326,7 @@ class AqmSlide extends Slide {
       );
     });
 
-    yield* ref.stage("downlink", (ref) sync* {
+    yield ref.stage("downlink", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "The downlink does it too, just more gently. There, the queue gets almost full before the drops really kick in.",
@@ -333,14 +335,12 @@ class AqmSlide extends Slide {
       // The card grows for the downlink while the uplink fades back and the
       // chart makes room for the downlink's numbers. The downlink only shows
       // once the card has grown enough to hold it.
-      yield* ref(
-        [
-          _downBelow(Duration.zero),
-          aqmDownHill.fadeIn(duration: Duration.zero),
-        ].all(),
-      );
+      yield [
+        _downBelow(Duration.zero),
+        aqmDownHill.fadeIn(duration: Duration.zero),
+      ].all();
       final upGraphsAfter = ref.read(_upGraphsAfter);
-      yield* ref.beat(
+      yield ref.beat(
         "two_queues",
         1100.ms,
         (time) => [
@@ -361,17 +361,17 @@ class AqmSlide extends Slide {
         sounds: [Sounds.whoosh.at("fastest")],
       );
       ref.set(down.traffic, _managedDown);
-      yield down.cueJoins(ref, times: _managedDown.low);
+      yield fork(down.cueJoins(ref, times: _managedDown.low));
       // The downlink's hill draws while its queue fills, and its marker rides
       // up it with the queue.
-      yield* ref.beat(
+      yield ref.beat(
         "download_curve",
         1100.ms,
         (time) => aqmDownCurve(1, time, curve: Curves.easeInOut),
         marks: const {"starts": .12},
         sounds: [Sounds.draw.at("starts")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "download_dot",
         400.ms,
         (time) => aqmDownDot(1, time, curve: Curves.easeOut),
@@ -380,12 +380,12 @@ class AqmSlide extends Slide {
       );
       // It breathes from here on without a rest, so the step waits for its
       // packets only.
-      yield* ref.waitUntil(
-        () => ref.read(down.stage.queue).packets.length >= _managedDown.low,
+      yield waitUntil(
+        (_) => ref.read(down.stage.queue).packets.length >= _managedDown.low,
       );
     });
 
-    yield* ref.stage("drops_die_down", (ref) sync* {
+    yield ref.stage("drops_die_down", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "And that's our second strange thing. While the tap is still narrow, the queue fills up and packets get dropped. Then the tap opens, and the drops die down.",
@@ -393,12 +393,12 @@ class AqmSlide extends Slide {
 
       // The drops go on while the note recalls the narrow tap, and die down
       // as the taps open.
-      yield down.cueDrops(ref);
-      yield* ref.waitFor(4500.ms);
+      yield fork(down.cueDrops(ref));
+      yield wait(4500.ms);
       ref
         ..set(up.traffic, _carried)
         ..set(down.traffic, _carried);
-      yield* ref.beat(
+      yield ref.beat(
         "open_taps",
         2400.ms,
         (time) => [
@@ -413,7 +413,7 @@ class AqmSlide extends Slide {
         sounds: const [Sounds.openDownload],
       );
       // Marker 2 of the one second chart is the spike this scene explains.
-      yield* ref.beat(
+      yield ref.beat(
         "check_spike",
         600.ms,
         (time) => cornerChartChecks[1](1, time, curve: Curves.easeInOutSine),

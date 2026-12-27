@@ -22,9 +22,9 @@ class _KnobSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.waitFor(ref.read(_pour));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield wait(ref.read(_pour));
     });
   }
 }
@@ -45,9 +45,9 @@ class _IntroKnobSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
       ref.set(_intro, false);
     });
   }
@@ -139,7 +139,9 @@ void main() {
   test("a slide's script plays with the knobs it is given", () {
     expect(
       const _KnobSlide()
-          .script(overrides: Overrides({StudioSetting.knob.on("pour"): 2000}))
+          .scriptSteps(
+            overrides: Overrides({StudioSetting.knob.on("pour"): 2000}),
+          )
           .first
           .duration,
       within(distance: 20000, from: 2000.ms, distanceFunction: _apart),

@@ -19,7 +19,7 @@ class _CountingSlide extends Slide {
       const Turn.fade(duration: Duration(milliseconds: 100));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) => SizedBox.expand(
@@ -222,8 +222,8 @@ void main() {
 
     await tester.pumpDeck([
       _Script((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref.all([
+        yield ref.stage("one", (ref) sync* {
+          yield parallel([
             stays.fadeIn(duration: Duration.zero),
             leaves.fadeIn(duration: Duration.zero),
           ]);
@@ -231,7 +231,7 @@ void main() {
       }),
       _Script(
         (ref) sync* {
-          yield* ref.stage("one", (ref) sync* {});
+          yield ref.stage("one", (ref) sync* {});
         },
         id: "turn",
         turn: (ref) => Turn.slide(
@@ -262,10 +262,10 @@ void main() {
   });
 }
 
-/// A slide with a page that plays [script].
+/// A slide with a page that plays [generator].
 class _Script extends Slide {
   _Script(
-    this.script, {
+    this.generator, {
     this.id = "_Script",
     Turn Function(AnimationRef ref)? turn,
   }) : _turn = turn;
@@ -273,7 +273,7 @@ class _Script extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
   final Turn Function(AnimationRef ref)? _turn;
 
   @override
@@ -283,7 +283,7 @@ class _Script extends Slide {
   Widget build(BuildContext context) => const SizedBox.expand();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 /// A slide that brings [actor] on stage and never takes it off.
@@ -296,9 +296,9 @@ class _Enters extends Slide {
   final Actor actor;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(actor.fadeIn(duration: Duration.zero));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield actor.fadeIn(duration: Duration.zero);
     });
   }
 }

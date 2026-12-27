@@ -48,13 +48,13 @@ final class Turn {
   final Duration duration;
 
   /// What plays while the page arrives.
-  final Iterable<Choreographer> beside;
+  final Iterable<Script> beside;
 
   /// Whether the page is there at once, without a move of its own.
   bool get isCut => _kind == _Kind.cut;
 
   /// How [page] arrives, or null when it is there at once.
-  Choreographer? entranceOf(SlidePage page) => switch (_kind) {
+  Script? entranceOf(SlidePage page) => switch (_kind) {
     _Kind.cut => null,
     _Kind.slide => page.transition.slideIn(
       duration,

@@ -15,24 +15,24 @@ class _Climbs extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("climb", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("climb", (ref) sync* {
       ref.set(_turned.speed, 1.0);
-      yield* ref.beat(
+      yield ref.beat(
         "rise",
         1.seconds,
         (time) => _height(1, time, curve: Curves.linear),
         marks: const {"half": .5},
       );
-      yield* ref.beat(
+      yield ref.beat(
         "settle",
         600.ms,
         (time) => _height(2, time, curve: Curves.linear),
         wait: 400.ms,
       );
     });
-    yield* ref.stage("fall", (ref) sync* {
-      yield* ref.beat(
+    yield ref.stage("fall", (ref) sync* {
+      yield ref.beat(
         "drop",
         1.seconds,
         (time) => _height(0, time, curve: Curves.linear),

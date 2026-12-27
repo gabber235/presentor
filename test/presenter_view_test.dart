@@ -19,11 +19,11 @@ class _TwoStepSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("switch"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("frame_starts_left", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("frame_starts_left", (ref) sync* {
       ref.say("A frame starts at the left computer.");
     });
-    yield* ref.stage("switch_reads_mac", (ref) sync* {
+    yield ref.stage("switch_reads_mac", (ref) sync* {
       ref.say("The switch reads the MAC address.");
     });
   }
@@ -42,8 +42,8 @@ class _QuietSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("router"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -59,10 +59,10 @@ class _MovingSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: _Progress());
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_progress(10.0, 1000.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
+      yield _progress(10.0, 1000.ms);
     });
   }
 }
@@ -93,9 +93,9 @@ class _RoomSlide extends Slide {
   Widget build(BuildContext context) => SlotBox(_roomSlot);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.all([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield parallel([
         _room.to(_roomSlot.inside(ref.page), Duration.zero),
         for (final actor in [_room, _anchor, _note])
           actor.fadeIn(duration: Duration.zero),
@@ -114,13 +114,13 @@ class _TimedSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("frame_leaves_computer", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("frame_leaves_computer", (ref) sync* {
       ref.say("A frame leaves the computer.");
-      yield* ref.waitFor(2.seconds);
+      yield wait(2.seconds);
       ref.say("It reaches the switch.");
-      yield* ref.waitFor(1.seconds);
+      yield wait(1.seconds);
     });
   }
 }
@@ -138,11 +138,11 @@ class _PlannedSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       ref.plan(10.seconds);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref.plan(20.seconds);
     });
   }
@@ -178,11 +178,11 @@ class _AnswerSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("question", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("question", (ref) sync* {
       ref.say("Where was this?");
     });
-    yield* ref.stage("answer", (ref) sync* {
+    yield ref.stage("answer", (ref) sync* {
       ref.say("It was Paris!", secret: true);
     });
   }

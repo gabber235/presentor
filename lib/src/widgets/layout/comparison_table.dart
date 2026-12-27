@@ -37,13 +37,12 @@ class Comparison {
   final List<TransitionProperties> rowEntrances;
 
   /// The card lands, then each row rises in [apart] after the one before.
-  ArrivingChoreographer enter({
-    Duration apart = const Duration(milliseconds: 1400),
-  }) => [
-    [card].enter(Entrance.frame),
-    for (final row in rowEntrances)
-      [row].enter(Entrance.item).arrivesAfter(apart),
-  ].inTurn();
+  ArrivingScript enter({Duration apart = const Duration(milliseconds: 1400)}) =>
+      [
+        [card].enter(Entrance.frame),
+        for (final row in rowEntrances)
+          [row].enter(Entrance.item).arrivesAfter(apart),
+      ].inTurn();
 }
 
 /// A [Comparison] as a card of [width], as high as its rows.

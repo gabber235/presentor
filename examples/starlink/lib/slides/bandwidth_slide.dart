@@ -74,7 +74,7 @@ final bandwidthRateChart = BoxActor(
           ref.read(bandwidthDownAllocation).valueAt(time),
         )
         ..set(uploadTap.rate, ref.read(bandwidthUpAllocation).valueAt(time));
-      yield const EmptyPerformer();
+      yield nextFrame;
     }
   },
 );
@@ -115,7 +115,7 @@ const _upHold = 1.05;
 /// changed for [seconds], so the eye follows its digits while they roll. The
 /// step forward is the beat [name]; [sound] counts along with the rate, so
 /// it starts with it.
-Choreographer _focusWhileChanging(
+Script _focusWhileChanging(
   Tap tap,
   double seconds,
   String name,
@@ -158,7 +158,7 @@ class BandwidthSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     final down = bandwidthDownQueue;
     final up = nearUpQueue;
 
@@ -174,14 +174,14 @@ class BandwidthSlide extends Slide {
       ref.read(track).glide(at ?? now(), to, seconds: seconds, curve: curve),
     );
 
-    yield* ref.stage("gentle", (ref) sync* {
+    yield ref.stage("gentle", (ref) sync* {
       ref.plan(const Duration(seconds: 20));
       ref.say(
         "To explain it, let's picture the queue like this. Packets wait in line, and they leave through this tap. How wide the tap is open sets how fast the queue drains. If you send gently, say 50 megabits per second, everything flows straight through. The queue stays empty.",
       );
       ref.set(bandwidthTime.speed, 1.0);
-      yield* ref(down.fadeIn(duration: Duration.zero));
-      yield* ref.beat(
+      yield down.fadeIn(duration: Duration.zero);
+      yield ref.beat(
         "open_queue",
         2200.ms,
         (time) => [
@@ -197,9 +197,9 @@ class BandwidthSlide extends Slide {
       ref.set(down.traffic, _gentle);
       final arrivals = down.cueJoins(ref);
       final departures = down.cueSends(ref);
-      yield arrivals;
-      yield departures;
-      yield* ref.beat(
+      yield fork(arrivals);
+      yield fork(departures);
+      yield ref.beat(
         "rate_chart",
         800.ms,
         (time) {
@@ -218,26 +218,26 @@ class BandwidthSlide extends Slide {
       );
     });
 
-    yield* ref.stage("push_hard", (ref) sync* {
+    yield ref.stage("push_hard", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "But now we push hard, 500 megabits per second. At first, Starlink only gives you about 100, so the queue starts filling up.",
       );
 
       ref.set(down.traffic, _hard);
-      yield down.cueJoins(ref, times: down.stage.capacity);
+      yield fork(down.cueJoins(ref, times: down.stage.capacity));
       glide(bandwidthDownReceived, 100, seconds: 1.2);
-      yield* ref.beat(
+      yield ref.beat(
         "label_rate",
         500.ms,
         (time) => bandwidthDownTap.label(1, time, curve: Curves.easeOut),
         marks: const {"lands": .3},
         sounds: [Sounds.mark.at("lands")],
       );
-      yield* ref.waitUntil(() => down.isFull(ref));
+      yield waitUntil((_) => down.isFull(ref));
     });
 
-    yield* ref.stage("tap_opens", (ref) sync* {
+    yield ref.stage("tap_opens", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "And here's the trick. If you keep that queue full, Starlink opens the tap. Within about 400 milliseconds, it's 3.4 times as wide.",
@@ -248,35 +248,33 @@ class BandwidthSlide extends Slide {
       // note says how far and how fast, in reading order.
       glide(bandwidthDownAllocation, 340, seconds: _ramp);
       glide(bandwidthDownReceived, 340, seconds: _ramp);
-      yield* ref(
+      yield [
+        _focusWhileChanging(
+          bandwidthDownTap,
+          _ramp,
+          "open_tap",
+          Sounds.openDownload,
+        ),
         [
-          _focusWhileChanging(
-            bandwidthDownTap,
-            _ramp,
-            "open_tap",
-            Sounds.openDownload,
+          bandwidthDownTap.noted.set(1),
+          Beat(
+            "rate_change",
+            1.seconds,
+            bandwidthDownTap.noteReveal.play,
+            marks: const {"lands": .3},
+            sounds: [Sounds.mark.at("lands")],
           ),
-          [
-            bandwidthDownTap.noted.set(1),
-            Beat(
-              "rate_change",
-              1.seconds,
-              bandwidthDownTap.noteReveal.play,
-              marks: const {"lands": .3},
-              sounds: [Sounds.mark.at("lands")],
-            ),
-          ].all().delayed((_ramp * 1000 + 300).round().ms),
-        ].all(),
-      );
+        ].all().delayed((_ramp * 1000 + 300).round().ms),
+      ].all();
     });
 
-    yield* ref.stage("uplink", (ref) sync* {
+    yield ref.stage("uplink", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "The uplink does the same thing. It climbs from about 30 megabits per second to about 60.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "show_uplink",
         1200.ms,
         (time) => [
@@ -296,21 +294,19 @@ class BandwidthSlide extends Slide {
       );
       glide(bandwidthUpReceived, 30);
       ref.set(up.traffic, _hardUp);
-      yield up.cueJoins(ref, times: up.stage.capacity);
-      yield* ref.waitUntil(() => up.isFull(ref));
+      yield fork(up.cueJoins(ref, times: up.stage.capacity));
+      yield waitUntil((_) => up.isFull(ref));
       glide(bandwidthUpAllocation, 60, seconds: _ramp);
       glide(bandwidthUpReceived, 60, seconds: _ramp);
-      yield* ref(
-        _focusWhileChanging(
-          uploadTap,
-          _ramp,
-          "open_upload_tap",
-          Sounds.openUpload,
-        ),
+      yield _focusWhileChanging(
+        uploadTap,
+        _ramp,
+        "open_upload_tap",
+        Sounds.openUpload,
       );
     });
 
-    yield* ref.stage("tap_closes", (ref) sync* {
+    yield ref.stage("tap_closes", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "And as soon as you stop sending, the tap closes again, within about 200 milliseconds. So that's our climb: it's the tap opening up.",
@@ -322,9 +318,9 @@ class BandwidthSlide extends Slide {
       ref
         ..set(down.traffic, _stopped)
         ..set(up.traffic, _stopped);
-      yield down.cueSends(ref);
+      yield fork(down.cueSends(ref));
       // Each rate steps forward again as its tap turns and closes.
-      yield* ref.waitUntil(() => up.isEmpty(ref));
+      yield waitUntil((_) => up.isEmpty(ref));
       glide(bandwidthUpReceived, 0, seconds: 0.4);
       glide(
         bandwidthUpAllocation,
@@ -333,17 +329,15 @@ class BandwidthSlide extends Slide {
         seconds: _decay,
         curve: Curves.linear,
       );
-      yield SequencePerformerFactory(
-        performers: ref(
-          _focusWhileChanging(
-            uploadTap,
-            _decay,
-            "close_upload_tap",
-            Sounds.closeUpload,
-          ).delayed((_upHold * 1000).round().ms),
-        ),
+      yield fork(
+        _focusWhileChanging(
+          uploadTap,
+          _decay,
+          "close_upload_tap",
+          Sounds.closeUpload,
+        ).delayed((_upHold * 1000).round().ms),
       );
-      yield* ref.waitUntil(() => down.isEmpty(ref));
+      yield waitUntil((_) => down.isEmpty(ref));
       glide(bandwidthDownReceived, 0, seconds: 0.4);
       glide(
         bandwidthDownAllocation,
@@ -351,20 +345,18 @@ class BandwidthSlide extends Slide {
         seconds: _decay,
         curve: Curves.linear,
       );
-      yield SequencePerformerFactory(
-        performers: ref(
-          _focusWhileChanging(
-            bandwidthDownTap,
-            _decay,
-            "close_tap",
-            Sounds.closeDownload,
-          ),
+      yield fork(
+        _focusWhileChanging(
+          bandwidthDownTap,
+          _decay,
+          "close_tap",
+          Sounds.closeDownload,
         ),
       );
       // Marker 1 of the one second chart is the climb this scene explains; it
       // ticks off once the upload tap has closed again.
-      yield* ref.waitFor(((_upHold + _decay) * 1000).round().ms);
-      yield* ref.beat(
+      yield wait(((_upHold + _decay) * 1000).round().ms);
+      yield ref.beat(
         "check_climb",
         600.ms,
         (time) => cornerChartChecks[0](1, time, curve: Curves.easeInOutSine),

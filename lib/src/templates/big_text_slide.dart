@@ -78,11 +78,14 @@ class BigTextSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => ref.stage(
-    "statement",
-    (ref) =>
-        ref(statement.type(text, typingDuration, curve: typingCurve, span: 4)),
-  );
+  Iterable<Script> script(AnimationRef ref) => [
+    ref.stage(
+      "statement",
+      (ref) => [
+        statement.type(text, typingDuration, curve: typingCurve, span: 4),
+      ],
+    ),
+  ];
 
   /// The statement, typed out: each letter comes into focus as a soft
   /// front runs along the text.

@@ -27,11 +27,11 @@ class Deck {
     this.rehearsals,
     this.credit = true,
     this.autoplay,
+    this.reviewAdvance = ReviewAdvance.resume,
     this.overrides = Overrides.none,
     this.studio,
-    this.players = const [],
-    this.scoreMemory,
-    this.celebration,
+    this.scriptEffects = const [],
+    this.extensions = const [],
     this.secrets = false,
     this.presenter = PresenterInterface.standard,
   });
@@ -83,6 +83,9 @@ class Deck {
   /// own, such as a film or a loop on a screen. See [Autoplay].
   final Autoplay? autoplay;
 
+  /// What Forward does on reaching the saved visit unless a slide overrides it.
+  final ReviewAdvance reviewAdvance;
+
   /// The values of the deck's knobs and the times of its stages, beats and
   /// marks, by key, in place of those of their code, as its code gives
   /// them. See [Overrides].
@@ -96,23 +99,12 @@ class Deck {
   /// tell what comes from the code and what from the studio.
   final StudioLayer? studio;
 
-  /// Who answers the deck's questions ([Slide.question]), in the order of
-  /// the digit keys that mark them, 1 for the first. Any number can play: the
-  /// keys 1 to 9 reach the first nine, and the presenter view marks everyone.
-  ///
-  /// While a slide with a question is shown, pressing a player's digit
-  /// marks them as having answered it right, and pressing it again unmarks
-  /// them. Slides read the [Scores] that follow, such as with a
-  /// [Scoreboard]. See [Question.accepting] to limit when players can score.
-  final List<Player> players;
+  /// Sounds that scripts can cue. Listing them here lets the presenter
+  /// adjust effects before the first cue plays.
+  final List<SoundTrack> scriptEffects;
 
-  /// Where to keep the scores. Defaults to a [ScoreMemory.userFile] named
-  /// after [title], so scores survive a restart of the app.
-  final ScoreMemory? scoreMemory;
-
-  /// Builds what shows over the slide when a player is marked, or `null`
-  /// for Presentor's [PlayerCelebration].
-  final CelebrationBuilder? celebration;
+  /// Optional domain behavior attached to this presentation.
+  final List<PresentationExtension> extensions;
 
   /// Whether the deck keeps secrets: content marked with [Secret], such as
   /// photos or the answers of a quiz, that the presenter must not see yet.
@@ -195,11 +187,11 @@ class Deck {
     rehearsals: rehearsals,
     credit: credit,
     autoplay: autoplay,
+    reviewAdvance: reviewAdvance,
     overrides: overrides,
     studio: studio,
-    players: players,
-    scoreMemory: scoreMemory,
-    celebration: celebration,
+    scriptEffects: scriptEffects,
+    extensions: extensions,
     secrets: secrets,
     presenter: presenter,
   );
@@ -250,10 +242,9 @@ class Deck {
       plannedDuration: plannedDuration,
       rehearsals: rehearsals,
       autoplay: autoplay,
+      reviewAdvance: reviewAdvance,
       overrides: presentedOverrides,
-      players: players,
-      scoreMemory: scoreMemory ?? ScoreMemory.userFile(title),
-      celebration: celebration,
+      extensions: extensions,
       secrets: secrets,
     );
     final builder = this.builder;
@@ -275,8 +266,7 @@ class Deck {
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
   /// the brightness of the theme around [context], and wrapped by [builder]
-  /// when set, so it looks the same as in the presentation. Its [Scores]
-  /// are the deck's [players] with nobody marked. With [secrets], each
+  /// when set, so it looks the same as in the presentation. With [secrets], each
   /// [Secret] follows the [SecretMode] around [context], hidden without
   /// one; without secrets, they show. Scale the result
   /// to show it smaller, for example with a [FittedBox]. Like [build], it
@@ -293,24 +283,36 @@ class Deck {
     Widget Function(BuildContext context, Exception error)? errorBuilder,
     Duration? slice,
   }) {
-    final still = SlideAtStage(
-      slides: slides,
-      index: slide,
-      stage: stage,
-      time: time,
-      overrides: playthrough == null
-          ? playedOverrides.merge(overrides ?? Overrides.none)
-          : Overrides.none,
-      playthrough: playthrough,
-      title: title,
-      onSettled: onSettled,
-      errorBuilder: errorBuilder,
-      slice: slice,
+    final still = Builder(
+      builder: (context) => SlideAtStage(
+        slides: slides,
+        index: slide,
+        stage: stage,
+        time: time,
+        overrides: playthrough == null
+            ? playedOverrides.merge(overrides ?? Overrides.none)
+            : Overrides.none,
+        playthrough: playthrough,
+        title: title,
+        onSettled: onSettled,
+        errorBuilder: errorBuilder,
+        slice: slice,
+        state: PresentationContributions.stateOf(context),
+      ),
     );
     final builder = this.builder;
-    final slideWidget = builder == null
-        ? still
-        : Builder(builder: (context) => builder(context, still));
+    var slideWidget = still;
+    for (final extension in extensions.reversed) {
+      final child = slideWidget;
+      slideWidget = Builder(
+        builder: (context) =>
+            extension.preview(context, deck: this, child: child),
+      );
+    }
+    final picture = slideWidget;
+    final shown = builder == null
+        ? picture
+        : Builder(builder: (context) => builder(context, picture));
     return SizedBox.fromSize(
       size: canvasSize,
       child: MediaQuery(
@@ -319,12 +321,7 @@ class Deck {
           data: themeFor(brightness ?? Theme.of(context).brightness),
           child: PresentorCreditScope(
             enabled: credit,
-            child: ScoresScope(
-              scores: Scores.forDeck(players: players, slides: slides),
-              child: secrets
-                  ? slideWidget
-                  : SecretMode(hidden: false, child: slideWidget),
-            ),
+            child: secrets ? shown : SecretMode(hidden: false, child: shown),
           ),
         ),
       ),

@@ -1,6 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 final _score = Signal.constant(0, debugLabel: "score");
 final _height = Signal.constant(0.0, debugLabel: "height");
@@ -96,11 +97,11 @@ class _Bounce extends Slide {
   String get id => "Bounce";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("jump", (ref) sync* {
-      yield* ref.play(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("jump", (ref) sync* {
+      yield ref.named(
         _height.tween(1, 1.seconds).at(0.5, cue("bell"), name: "land"),
-        name: "bounce",
+        "bounce",
       );
     });
   }
@@ -501,7 +502,7 @@ void main() {
         slides: _slides,
         overrides: overrides,
         positionMemory: PositionMemory.none,
-        scoreMemory: ScoreMemory.none,
+        extensions: [Quiz(players: const [], memory: ScoreMemory.none)],
       ),
     );
     Presentor shown() => Presentation.maybePresentorOf(

@@ -2,6 +2,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 class _Round extends Slide {
   const _Round();
@@ -13,9 +14,9 @@ class _Round extends Slide {
   Widget build(BuildContext context) => const Text("Round");
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("rules", (ref) sync* {});
-    yield* ref.stage("play", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("rules", (ref) sync* {});
+    yield ref.stage("play", (ref) sync* {});
   }
 }
 
@@ -53,7 +54,7 @@ void main() {
             child: const Presentation(
               slides: [_Round()],
               positionMemory: PositionMemory.none,
-              scoreMemory: ScoreMemory.none,
+              extensions: [Quiz(players: [], memory: ScoreMemory.none)],
             ),
           ),
         ),

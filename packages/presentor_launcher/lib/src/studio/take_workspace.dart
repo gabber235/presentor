@@ -11,11 +11,13 @@ class _TakeWorkspace extends StatefulWidget {
   const _TakeWorkspace({
     required this.takes,
     required this.onPerform,
+    required this.onFilm,
     required this.onLeaveField,
   });
 
   final StudioTakes takes;
   final VoidCallback? onPerform;
+  final VoidCallback? onFilm;
   final VoidCallback onLeaveField;
 
   @override
@@ -26,6 +28,7 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
   Duration _last = Duration.zero;
+  Brightness _brightness = Brightness.light;
 
   StudioTakes get _takes => widget.takes;
 
@@ -42,6 +45,23 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _brightness = Theme.of(context).brightness;
+    _drawPreview();
+  }
+
+  /// Has the archived code draw in the theme of this screen, once this frame
+  /// is built.
+  void _drawPreview() {
+    final preview = _takes.preview;
+    if (preview == null || preview.brightness == _brightness) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _takes.preview?.drawIn(_brightness);
+    });
+  }
+
   void _tick(Duration elapsed) {
     final step = elapsed - _last;
     _last = elapsed;
@@ -55,6 +75,7 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
       unawaited(_ticker.start());
     }
     if (!ticking && _ticker.isActive) _ticker.stop();
+    _drawPreview();
     setState(() {});
   }
 
@@ -98,7 +119,7 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
     final open = _takes.opened != null;
     return LayoutBuilder(
       builder: (context, size) {
-        final wide = size.maxWidth >= 900;
+        final wide = size.maxWidth >= 1060;
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -124,7 +145,55 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
                 ),
               ),
               const VerticalDivider(width: 1, color: ChromeColors.line),
-              SizedBox(width: 290, child: _TakeInspector(takes: _takes)),
+              SizedBox(
+                width: min(290, size.maxWidth * .4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!wide ||
+                        widget.onFilm != null ||
+                        _takes.resolved.visibleOutcomes.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          runSpacing: 6,
+                          children: [
+                            if (_takes.resolved.visibleOutcomes.isNotEmpty)
+                              _ChromeButton(
+                                key: const ValueKey("take_browse"),
+                                label: "Outcomes",
+                                icon: Icons.search_rounded,
+                                onPressed: () {
+                                  if (_takes.playing) _takes.togglePlay();
+                                  unawaited(
+                                    showDialog<void>(
+                                      context: context,
+                                      builder: (_) => _OutcomeBrowser(_takes),
+                                    ),
+                                  );
+                                },
+                              ),
+                            if (!wide)
+                              _ChromeButton(
+                                label: "All takes",
+                                onPressed: () => unawaited(_takes.close()),
+                              ),
+                            if (widget.onFilm case final film?)
+                              _ChromeButton(
+                                key: const ValueKey("take_film"),
+                                label: "Export film",
+                                icon: Icons.movie_outlined,
+                                on: true,
+                                onPressed: film,
+                              ),
+                          ],
+                        ),
+                      ),
+                    Expanded(child: _TakeInspector(takes: _takes)),
+                  ],
+                ),
+              ),
             ] else if (wide)
               Expanded(
                 child: Center(
@@ -273,14 +342,13 @@ class _TakeRow extends StatelessWidget {
 }
 
 class _TakeSlideView extends StatelessWidget {
-  const _TakeSlideView({required this.takes});
+  const _TakeSlideView({required this.takes, this.preview});
 
   final StudioTakes takes;
+  final ResolvedTake? preview;
 
   @override
   Widget build(BuildContext context) {
-    final shown = takes.shown;
-    final scores = takes.scores;
     final size = takes.deck.canvasSize;
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -291,31 +359,11 @@ class _TakeSlideView extends StatelessWidget {
             decoration: BoxDecoration(
               border: Border.all(color: ChromeColors.line),
             ),
-            child: shown == null
-                ? Center(
-                    child: Text(
-                      "The talk does not have this stage any more",
-                      style: 14.0.chrome(color: ChromeColors.muted),
-                    ),
-                  )
-                : ClipRect(
-                    child: FittedBox(
-                      child: TakeSlide(
-                        deck: takes.deck,
-                        slide: shown.position.slide,
-                        stage: shown.position.stage,
-                        time: shown.time,
-                        playthrough: takes.play,
-                        scores: scores,
-                        celebrations: TakeScores.celebrationsAt(
-                          takes.resolved,
-                          takes.playhead,
-                          scores,
-                        ),
-                        slice: StudioController.pictureSlice,
-                      ),
-                    ),
-                  ),
+            child: ClipRect(
+              child: FittedBox(
+                child: TakePicture(takes: takes, draft: preview),
+              ),
+            ),
           ),
         ),
       ),
@@ -329,10 +377,10 @@ class _TakeTransport extends StatelessWidget {
   final StudioTakes takes;
   final VoidCallback onExport;
 
-  static String _labelOf(TakeRecord record) => switch (record) {
+  String _labelOf(TakeRecord record) => switch (record) {
     TakeVisit(:final key) => key,
     TakeCue(:final key) => key,
-    TakeOutcome(:final operation) => operation,
+    TakeOutcome() => record.label(takes.deck),
     TakeCancel(:final reason) => "stopped: $reason",
     _ => "",
   };
@@ -343,74 +391,115 @@ class _TakeTransport extends StatelessWidget {
     final last = takes.last;
     return ColoredBox(
       color: const Color(0xFF191C23),
-      child: SizedBox(
-        height: 46,
-        child: Row(
-          children: [
-            const SizedBox(width: 10),
-            _IconAction(
-              name: "take_back",
-              label: "Visit before",
-              icon: Icons.skip_previous_rounded,
-              onPressed: () => takes.jumpVisit(forward: false),
-            ),
-            _IconAction(
-              name: "take_play",
-              label: takes.playing ? "Stop" : "Play",
-              icon: takes.playing
-                  ? Icons.pause_rounded
-                  : Icons.play_arrow_rounded,
-              onPressed: takes.togglePlay,
-            ),
-            _IconAction(
-              name: "take_next",
-              label: "Next visit",
-              icon: Icons.skip_next_rounded,
-              onPressed: () => takes.jumpVisit(forward: true),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              "${studioTime(takes.playhead)} / "
-              "${studioTime(takes.resolved.length)}",
-              style: 13.0.chrome(weight: 600),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                message ?? (last == null ? "" : _labelOf(last)),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: 12.0.chrome(color: ChromeColors.muted),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final compact = box.maxWidth < 610;
+          final status = message ?? (last == null ? "" : _labelOf(last));
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 46,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 10),
+                    if (box.maxWidth >= 400)
+                      _IconAction(
+                        name: "take_back",
+                        label: "Visit before",
+                        icon: Icons.skip_previous_rounded,
+                        onPressed: () => takes.jumpVisit(forward: false),
+                      ),
+                    _IconAction(
+                      name: "take_play",
+                      label: takes.playing ? "Stop" : "Play",
+                      icon: takes.playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      onPressed: takes.togglePlay,
+                    ),
+                    if (box.maxWidth >= 400)
+                      _IconAction(
+                        name: "take_next",
+                        label: "Next visit",
+                        icon: Icons.skip_next_rounded,
+                        onPressed: () => takes.jumpVisit(forward: true),
+                      ),
+                    const SizedBox(width: 8),
+                    if (!compact)
+                      Text(
+                        "${studioTime(takes.playhead)} / "
+                        "${studioTime(takes.resolved.length)}",
+                        style: 13.0.chrome(weight: 600),
+                      ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        compact ? studioTime(takes.playhead) : status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: 12.0.chrome(color: ChromeColors.muted),
+                      ),
+                    ),
+                    if (takes.hasLostEdit && !compact)
+                      _ChromeButton(
+                        key: const ValueKey("take_repeat"),
+                        label: "Make it again",
+                        onPressed: takes.repeatLostEdit,
+                      ),
+                    _IconAction(
+                      name: "take_undo",
+                      label: "Undo",
+                      icon: Icons.undo_rounded,
+                      onPressed: takes.branch.steps.isEmpty ? null : takes.undo,
+                    ),
+                    _IconAction(
+                      name: "take_redo",
+                      label: "Redo",
+                      icon: Icons.redo_rounded,
+                      onPressed: takes.branch.undone.isEmpty
+                          ? null
+                          : takes.redo,
+                    ),
+                    const SizedBox(width: 6),
+                    _ChromeButton(
+                      key: const ValueKey("take_export"),
+                      label: "Share",
+                      icon: Icons.ios_share_rounded,
+                      onPressed: onExport,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                ),
               ),
-            ),
-            if (takes.hasLostEdit)
-              _ChromeButton(
-                key: const ValueKey("take_repeat"),
-                label: "Make it again",
-                onPressed: takes.repeatLostEdit,
-              ),
-            _IconAction(
-              name: "take_undo",
-              label: "Undo",
-              icon: Icons.undo_rounded,
-              onPressed: takes.branch.steps.isEmpty ? null : takes.undo,
-            ),
-            _IconAction(
-              name: "take_redo",
-              label: "Redo",
-              icon: Icons.redo_rounded,
-              onPressed: takes.branch.undone.isEmpty ? null : takes.redo,
-            ),
-            const SizedBox(width: 6),
-            _ChromeButton(
-              key: const ValueKey("take_export"),
-              label: "Share",
-              icon: Icons.ios_share_rounded,
-              onPressed: onExport,
-            ),
-            const SizedBox(width: 12),
-          ],
-        ),
+              if (compact && (status.isNotEmpty || takes.hasLostEdit))
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          status,
+                          style: 12.0.chrome(color: ChromeColors.muted),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (takes.hasLostEdit)
+                        _ChromeButton(
+                          key: const ValueKey("take_repeat"),
+                          label: "Make it again",
+                          onPressed: takes.repeatLostEdit,
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -527,7 +616,7 @@ class _TakeTimelineState extends State<_TakeTimeline> {
                               },
                             ),
                           ),
-                        for (final outcome in resolved.outcomes)
+                        for (final outcome in resolved.visibleOutcomes)
                           if (outcome.output case final at?)
                             Positioned(
                               left:
@@ -537,6 +626,7 @@ class _TakeTimelineState extends State<_TakeTimeline> {
                               child: _OutcomeMark(
                                 key: ValueKey("take_outcome:${outcome.id}"),
                                 outcome: outcome,
+                                label: outcome.record.label(takes.deck),
                                 isSelected: takes.selectedOutcome == outcome.id,
                                 onTap: () {
                                   takes
@@ -637,18 +727,20 @@ class _VisitBlock extends StatelessWidget {
 class _OutcomeMark extends StatelessWidget {
   const _OutcomeMark({
     required this.outcome,
+    required this.label,
     required this.isSelected,
     required this.onTap,
     super.key,
   });
 
   final ResolvedOutcome outcome;
+  final String label;
   final bool isSelected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Tooltip(
-    message: outcome.record.operation,
+    message: label,
     child: GestureDetector(
       onTap: onTap,
       child: Icon(
@@ -687,12 +779,13 @@ class _TakeInspector extends StatelessWidget {
     return ColoredBox(
       color: const Color(0xFF15181F),
       child: ListView(
+        key: ValueKey((takes.selectedVisit, takes.selectedOutcome)),
         padding: const EdgeInsets.all(16),
         children: [
           for (final conflict in resolved.conflicts)
             _ConflictCard(takes: takes, conflict: conflict),
           if (outcome != null)
-            ..._outcomeRows(outcome)
+            ..._outcomeRows(context, outcome)
           else if (part != null)
             ..._visitRows(part)
           else
@@ -716,8 +809,8 @@ class _TakeInspector extends StatelessWidget {
     ),
     _Compared(
       label: "Outcomes",
-      before: "${takes.original.outcomes.length}",
-      after: "${takes.resolved.outcomes.length}",
+      before: "${takes.original.visibleOutcomes.length}",
+      after: "${takes.resolved.visibleOutcomes.length}",
     ),
     const SizedBox(height: 12),
     _TakeButtons([
@@ -796,21 +889,35 @@ class _TakeInspector extends StatelessWidget {
     ];
   }
 
-  List<Widget> _outcomeRows(TakeOutcome outcome) {
+  List<Widget> _outcomeRows(BuildContext context, TakeOutcome outcome) {
     final resolved = takes.resolved.outcomes
         .where((each) => each.id == outcome.id)
         .firstOrNull;
     final output = resolved?.output;
+    final current = resolved?.record ?? outcome;
+    final fields = current.fields(takes.deck);
     return [
-      _TakeHeading(outcome.operation),
+      _TakeHeading(current.label(takes.deck)),
       Text(
         "By ${outcome.origin.name}"
         "${outcome.corrects == null ? "" : ", takes back an earlier one"}",
         style: 13.0.chrome(color: ChromeColors.muted),
       ),
       const SizedBox(height: 12),
-      for (final MapEntry(:key, :value) in outcome.result.entries)
-        Text("$key: $value", style: 13.0.chrome()),
+      for (final field in fields)
+        _Compared(
+          label: field.label,
+          before: _display(field, outcome.result[field.name]),
+          after: _display(field, current.result[field.name]),
+        ),
+      for (final MapEntry(:key, :value) in current.result.entries)
+        if (!fields.any((p) => p.name == key))
+          Text(
+            "$key: $value",
+            style: 13.0.chrome(),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
       const SizedBox(height: 12),
       _Compared(
         label: "At",
@@ -819,6 +926,27 @@ class _TakeInspector extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       _TakeButtons([
+        if (fields.isNotEmpty && resolved != null && output != null)
+          _ChromeButton(
+            key: const ValueKey("take_edit_outcome"),
+            label: "Edit outcome",
+            icon: Icons.edit_outlined,
+            on: true,
+            onPressed: () {
+              if (takes.playing) takes.togglePlay();
+              takes.seek(output);
+              unawaited(
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => _OutcomeDialog(
+                    takes: takes,
+                    outcome: resolved,
+                    fields: fields,
+                  ),
+                ),
+              );
+            },
+          ),
         _ChromeButton(
           key: const ValueKey("take_move_outcome"),
           label: "Move to the playhead",
@@ -879,7 +1007,7 @@ class _Compared extends StatelessWidget {
           width: 74,
           child: Text(label, style: 13.0.chrome(color: ChromeColors.muted)),
         ),
-        Text(before, style: 13.0.chrome(weight: 600)),
+        Flexible(child: Text(before, style: 13.0.chrome(weight: 600))),
         if (after != before) ...[
           const Icon(
             Icons.arrow_right_alt_rounded,

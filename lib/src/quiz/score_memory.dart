@@ -2,6 +2,7 @@ import "dart:convert";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 import "package:presentor/src/platform/files.dart";
 import "package:presentor/src/platform/settings_folder.dart";
 

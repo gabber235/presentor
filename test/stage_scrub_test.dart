@@ -9,12 +9,12 @@ final _progress = Signal.constant(0.0, debugLabel: "progress");
 
 /// Moves progress to 1 over a second in the first stage and to 2 over two
 /// seconds in the second.
-Iterable<Performer> _twoStages(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_progress(1, 1.seconds));
+Iterable<Script> _twoStages(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _progress(1, 1.seconds);
   });
-  yield* ref.stage("two", (ref) sync* {
-    yield* ref(_progress(2, 2.seconds));
+  yield ref.stage("two", (ref) sync* {
+    yield _progress(2, 2.seconds);
   });
 }
 
@@ -25,7 +25,7 @@ class _TwoStageSlide extends Slide {
   final String id;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => _twoStages(ref);
+  Iterable<Script> script(AnimationRef ref) => _twoStages(ref);
 
   @override
   Widget build(BuildContext context) => ConsumerBuilder(
@@ -93,11 +93,13 @@ void main() {
     test("plays loops on past the moment the stage waits", () {
       final ticks = Signal.constant(0, debugLabel: "ticks");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield ref.loopScript("tick", (ref) sync* {
-            yield* ref.waitFor(100.ms);
-            ref.update(ticks, (count) => count + 1);
-          });
+        yield ref.stage("one", (ref) sync* {
+          yield fork(
+            ref.loopScript("tick", (ref) sync* {
+              yield wait(100.ms);
+              ref.update(ticks, (count) => count + 1);
+            }),
+          );
         });
       });
 

@@ -19,10 +19,10 @@ class Staggered extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", (ref) sync* {});
-    yield* ref.stage("rise", (ref) sync* {
-      yield* ref.stagger(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("start", (ref) sync* {});
+    yield ref.stage("rise", (ref) sync* {
+      yield stagger(
         translations.map(
           (translation) => translation
               .translate(500.ms, y: -200)
@@ -30,7 +30,7 @@ class Staggered extends Slide {
               .translateTo(y: 0, duration: 500.ms),
         ),
       );
-      yield* ref.stagger(
+      yield stagger(
         translations.map(
           (translation) => translation
               .scale(0.8, 200.ms)

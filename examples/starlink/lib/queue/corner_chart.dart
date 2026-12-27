@@ -9,7 +9,7 @@
 ///   parks the clock below it, from y = 230 down.
 /// * [cornerChartChecks] holds one global signal per marker, from 0 (the
 ///   numbered ring) to 1 (filled, with a tick). Animate one to tick a
-///   marker off: `yield* ref(cornerChartChecks[0](1, 600.ms))`. Signals
+///   marker off: `yield cornerChartChecks[0](1, 600.ms)`. Signals
 ///   outlive slides, so a marker ticked in scene 8 stays ticked later.
 /// * [CornerChart] paints the thumbnail into its box and watches those
 ///   signals: `Positioned.fromRect(rect: cornerChartSlot, child: const

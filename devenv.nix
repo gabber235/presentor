@@ -119,11 +119,11 @@ in
     };
     # The presentor command line of packages/presentor_cli, run from source.
     # It runs where it is called from, so a relative --sketch path means what
-    # the caller sees; PRESENTOR_FOLDER points it at this folder's talks.
+    # the caller sees; the script points it at this folder's talks.
     presentor = {
       description = "Run, check and build the talks: presentor help";
       exec = ''
-        PRESENTOR_FOLDER="$DEVENV_ROOT" dart run "$DEVENV_ROOT/packages/presentor_cli/bin/presentor.dart" "$@"
+        exec "$DEVENV_ROOT/tool/presentor.sh" "$DEVENV_ROOT" "$@"
       '';
     };
     run = {

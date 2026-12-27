@@ -18,15 +18,45 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("rise", (ref) sync* {
-      yield* ref.beat("burn", 200.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("rise", (ref) sync* {
+      yield ref.beat("burn", 200.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("coast", (ref) sync* {
-      yield* ref.beat("drift", 400.ms, (time) => _height(0.5, time));
+    yield ref.stage("coast", (ref) sync* {
+      yield ref.beat("drift", 400.ms, (time) => _height(0.5, time));
     });
-    yield* ref.stage("fall", (ref) sync* {
-      yield* ref.beat("drop", 200.ms, (time) => _height(0.0, time));
+    yield ref.stage("fall", (ref) sync* {
+      yield ref.beat("drop", 200.ms, (time) => _height(0.0, time));
+    });
+  }
+}
+
+class _Interrupted extends Slide {
+  const _Interrupted({required this.named});
+
+  final bool named;
+
+  @override
+  String get id => "flight";
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("rise", (ref) sync* {
+      final motion = named
+          ? ref.named(
+              _height.tween(1, 1.seconds).at(.75, cue("bell"), name: "land"),
+              "jump",
+            )
+          : ref.beat(
+              "jump",
+              1.seconds,
+              (time) => _height(1.0, time),
+              marks: const {"land": .75},
+            );
+      yield fork(motion);
+      yield wait(300.ms);
+      ref.cancel(motion);
+      yield wait(1.seconds);
     });
   }
 }
@@ -114,6 +144,52 @@ class _Show {
 
 void main() {
   setUp(Playthrough.forgetShared);
+
+  for (final named in [true, false]) {
+    test(
+      "cancelling a ${named ? 'named script' : 'beat'} cuts its future cues in the take",
+      () async {
+        final show = _Show(slides: [_Interrupted(named: named)]);
+        final heard = <Object>[];
+        show.presentor.addScriptListener((player, event) {
+          if (event is ScriptCueReached) heard.add(event.payload);
+        });
+        await show.run(() async {
+          await show.play(400.ms);
+          final stopped = show.presentor.signals.read(_height);
+          expect(
+            stopped,
+            inExclusiveRange(0, 1),
+            reason: "The motion should stop partway through",
+          );
+          await show.play(1.seconds);
+          expect(
+            show.presentor.signals.read(_height),
+            stopped,
+            reason:
+                "The cancelled run should leave the signal where it stopped",
+          );
+        });
+        const key = "flight/rise/jump";
+        expect(show.cues, [
+          ("flight/rise", true),
+          (key, true),
+          (ScriptKey.mark(key, "land"), false),
+          (ScriptKey.end(key), false),
+        ], reason: "Only the start should be reached in the recorded timeline");
+        expect(
+          heard,
+          isEmpty,
+          reason: "The cancelled landing should stay silent",
+        );
+        expect(
+          show.memory.take.visits,
+          hasLength(1),
+          reason: "The cut should leave the same visit in the saved log",
+        );
+      },
+    );
+  }
 
   test("a take holds each visit with the cues that came by in it", () async {
     final show = _Show();
@@ -353,7 +429,7 @@ void main() {
       ];
       final deck = Deck(
         title: "Quiz",
-        players: players,
+        extensions: [Quiz(players: players)],
         slides: [
           BigTextSlide(
             id: "one",
@@ -423,7 +499,9 @@ void main() {
     const red = Player("Red", id: "red", color: Color(0xFFFF0000));
     final deck = Deck(
       title: "Quiz",
-      players: const [red],
+      extensions: [
+        Quiz(players: const [red]),
+      ],
       slides: [
         BigTextSlide(
           id: "one",
@@ -432,7 +510,10 @@ void main() {
       ],
     );
     final show = _Show(slides: deck.slides);
-    final keeper = ScoreKeeper(players: deck.players, slides: deck.slides);
+    final keeper = ScoreKeeper(
+      players: Quiz.of(deck)!.players,
+      slides: deck.slides,
+    );
     final detach = keeper.attach(show.presentor.signals);
     addTearDown(detach);
     await show.run(() async {
@@ -577,7 +658,9 @@ void main() {
     const player = Player("Red", id: "p1", color: Color(0xFFE5484D));
     final deck = Deck(
       title: "Quiz",
-      players: const [player],
+      extensions: [
+        Quiz(players: const [player]),
+      ],
       slides: [
         BigTextSlide(
           id: "q1",

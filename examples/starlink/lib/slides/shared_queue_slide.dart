@@ -119,17 +119,19 @@ class SharedQueueSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     final down = reconfigQueue;
     final up = sharedUpQueue;
-    var sounding = <LoopPerformerFactory>[];
-    Iterable<Performer> hear(List<LoopPerformerFactory> cues) sync* {
+    var sounding = <Script>[];
+    Iterable<Script> hear(List<Script> cues) sync* {
       sounding.forEach(ref.cancel);
       sounding = cues;
-      yield* cues;
+      for (final cue in cues) {
+        yield fork(cue);
+      }
     }
 
-    yield* ref.stage("taking_turns", (ref) sync* {
+    yield ref.stage("taking_turns", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "Now for our second question: how do flows share the queue? Let's start with the tap. Here we have two connections taking turns. One stops, and the other one starts.",
@@ -141,7 +143,7 @@ class SharedQueueSlide extends Slide {
       ref
         ..set(down.colours, sharedDownColours)
         ..set(down.traffic, _turns);
-      yield* ref.beat(
+      yield ref.beat(
         "question",
         700.ms,
         (time) => questionSharing(1, time, curve: Curves.linear),
@@ -152,7 +154,7 @@ class SharedQueueSlide extends Slide {
         down.cueJoins(ref, note: _noteOf),
         down.cueSends(ref, note: _noteOf),
       ]);
-      yield* ref.beat(
+      yield ref.beat(
         "zoom_queue",
         1700.ms,
         (time) => [
@@ -169,17 +171,18 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("dish_tap", (ref) sync* {
+    yield ref.stage("dish_tap", (ref) sync* {
       yield* hear(const []);
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "And look, the tap stays wide open. So the tap doesn't belong to your connection. It belongs to the dish.",
       );
 
-      yield* ref(
-        tcpTapGlow.to(tcpTapGlowAt(SkyZoom.queue, SkyZoom.card), Duration.zero),
+      yield tcpTapGlow.to(
+        tcpTapGlowAt(SkyZoom.queue, SkyZoom.card),
+        Duration.zero,
       );
-      yield ref(
+      yield fork(
         Beat(
           "highlight_tap",
           600.ms,
@@ -188,7 +191,7 @@ class SharedQueueSlide extends Slide {
           sounds: [Sounds.click.at("glow")],
         ),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "owner",
         3200.ms,
         (time) => reconfigTap
@@ -199,7 +202,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("two_flows", (ref) sync* {
+    yield ref.stage("two_flows", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "Now let's run two flows at the same time on the downlink. One big download, and one smaller flow.",
@@ -208,7 +211,7 @@ class SharedQueueSlide extends Slide {
       // The turns stop and the line drains quickly; once it is short, every
       // packet leaves soon, whichever flow owns it.
       ref.set(down.traffic, _drain);
-      yield* ref.beat(
+      yield ref.beat(
         "flow_names",
         1.seconds,
         (time) => [
@@ -221,19 +224,19 @@ class SharedQueueSlide extends Slide {
         marks: const {"lit": .6},
         sounds: [Sounds.click.at("lit")],
       );
-      yield* ref.waitUntil(() => down.isDownTo(ref, 1));
+      yield waitUntil((_) => down.isDownTo(ref, 1));
       ref.set(down.traffic, _light);
     });
 
-    yield* ref.stage("jump_the_line", (ref) sync* {
+    yield ref.stage("jump_the_line", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "The smaller flow's packets get to jump the line. They only wait about 12 milliseconds, while the download waits 77.",
       );
 
       ref.set(down.traffic, _hopping);
-      yield down.cueHops(ref);
-      yield* ref.beat(
+      yield fork(down.cueHops(ref));
+      yield ref.beat(
         "show_delays",
         1400.ms,
         (time) => sharedDelays(
@@ -246,7 +249,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("shared_buffer", (ref) sync* {
+    yield ref.stage("shared_buffer", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "But they still share one buffer. So when it fills up, the packet at the front gets dropped, no matter whose it is.",
@@ -258,7 +261,7 @@ class SharedQueueSlide extends Slide {
       yield* hear([down.cueHops(ref), down.cueDrops(ref, note: _noteOf)]);
     });
 
-    yield* ref.stage("uplink", (ref) sync* {
+    yield ref.stage("uplink", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "On the uplink, it's different. There, drops happen per flow, so the smaller flow is protected.",
@@ -271,7 +274,7 @@ class SharedQueueSlide extends Slide {
         ..fill(ref, 1, flow: callFlow);
       ref.set(up.traffic, _upload);
       yield* hear([up.cueHops(ref), up.cueDrops(ref, note: _noteOf)]);
-      yield* ref.beat(
+      yield ref.beat(
         "show_upload",
         1200.ms,
         (time) => [
@@ -285,7 +288,7 @@ class SharedQueueSlide extends Slide {
       );
     });
 
-    yield* ref.stage("one_buffer", (ref) sync* {
+    yield ref.stage("one_buffer", (ref) sync* {
       yield* hear(const []);
       ref.plan(const Duration(seconds: 11));
       ref.say(
@@ -298,30 +301,25 @@ class SharedQueueSlide extends Slide {
       ref
         ..set(up.traffic, const Resting())
         ..set(down.traffic, _plane);
-      yield* ref(
-        [
-          sharedUploadOut(900.ms),
-          down.presence(1, 900.ms, curve: Curves.easeInOut),
-          // The stage makes way for the plane as it rises in below.
-          sharedRaised(1500.ms),
-          Beat(
-            "plane",
-            1800.ms,
-            (time) => sharedPlane.slideIn(
-              sharedPlaneAt,
-              time,
-              offset: sharedPlaneRise,
-            ),
-            sounds: const [Sounds.plane],
-          ).delayed(300.ms),
-          sharedSeatStreams
-              .fadeIn(duration: 900.ms, curve: Curves.easeOut)
-              .delayed(1500.ms),
-          down.recolour(PacketColours.numbered, 900.ms).delayed(1500.ms),
-        ].all(),
-      );
-      yield* ref.waitUntil(() => down.isFull(ref));
-      yield* ref.beat(
+      yield [
+        sharedUploadOut(900.ms),
+        down.presence(1, 900.ms, curve: Curves.easeInOut),
+        // The stage makes way for the plane as it rises in below.
+        sharedRaised(1500.ms),
+        Beat(
+          "plane",
+          1800.ms,
+          (time) =>
+              sharedPlane.slideIn(sharedPlaneAt, time, offset: sharedPlaneRise),
+          sounds: const [Sounds.plane],
+        ).delayed(300.ms),
+        sharedSeatStreams
+            .fadeIn(duration: 900.ms, curve: Curves.easeOut)
+            .delayed(1500.ms),
+        down.recolour(PacketColours.numbered, 900.ms).delayed(1500.ms),
+      ].all();
+      yield waitUntil((_) => down.isFull(ref));
+      yield ref.beat(
         "check_answer",
         2400.ms,
         (time) => questionSharingAnswered(

@@ -65,7 +65,7 @@ sealed class Place {
   ///
   /// ```dart
   /// final computer = BoxActor("computer", Place.centeredAt(spot).inside(network), view);
-  /// yield* ref(computer.to(spotlight.inside(card), 1200.ms));
+  /// yield computer.to(spotlight.inside(card), 1200.ms);
   /// ```
   Place inside(Actor? parent) => InsidePlace(parent, this);
 
@@ -418,8 +418,8 @@ final class BesidePlace extends SizedByView {
 /// // build() of a slide: the slot is laid out like any widget
 /// Row(children: [SlotBox(byNetwork, of: anne), const Network()])
 ///
-/// // animation()
-/// yield* ref(anne.to(byNetwork, 600.ms));
+/// // script()
+/// yield anne.to(byNetwork, 600.ms);
 /// ```
 ///
 /// Guarantees:

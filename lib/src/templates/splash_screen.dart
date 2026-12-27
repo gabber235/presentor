@@ -40,8 +40,9 @@ class SplashScreenSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) =>
-      ref.stage("splash", (ref) => const []);
+  Iterable<Script> script(AnimationRef ref) => [
+    ref.stage("splash", (ref) => const []),
+  ];
 
   @override
   Widget build(BuildContext context) {

@@ -23,18 +23,18 @@ class _Evening extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("arrive", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("arrive", (ref) sync* {
       ref.set(SoundLane.ambience, _fire);
-      yield* ref.beat("move", 1.seconds, (time) => _height(1, time));
+      yield ref.beat("move", 1.seconds, (time) => _height(1, time));
     });
-    yield* ref.stage("sing", (ref) sync* {
+    yield ref.stage("sing", (ref) sync* {
       ref.set(SoundLane.music, _carol);
-      yield* ref.beat("move", 1.seconds, (time) => _height(0, time));
+      yield ref.beat("move", 1.seconds, (time) => _height(0, time));
     });
-    yield* ref.stage("hush", (ref) sync* {
+    yield ref.stage("hush", (ref) sync* {
       ref.set(SoundLane.music, null);
-      yield* ref.beat("move", 1.seconds, (time) => _height(1, time));
+      yield ref.beat("move", 1.seconds, (time) => _height(1, time));
     });
   }
 }

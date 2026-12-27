@@ -4,6 +4,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 const _red = Player("red", color: Color(0xFFE5484D));
 const _blue = Player("blue", color: Color(0xFF3E63DD));
@@ -11,7 +12,7 @@ const _players = [_red, _blue];
 
 /// A slide that shows its label and the totals of every player, as
 /// `label red=1 blue=0`.
-class _Page extends Slide {
+class _Page extends Slide with QuestionSlide {
   const _Page(this.id, {this.question});
 
   @override
@@ -21,7 +22,7 @@ class _Page extends Slide {
   final Question? question;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) {
@@ -53,9 +54,13 @@ extension on WidgetTester {
       MaterialApp(
         home: Presentation(
           slides: slides,
-          players: players,
-          scoreMemory: scoreMemory,
-          celebration: celebration,
+          extensions: [
+            Quiz(
+              players: players,
+              memory: scoreMemory,
+              celebration: celebration,
+            ),
+          ],
           positionMemory: PositionMemory.none,
           initialSlide: start,
         ),
@@ -305,7 +310,7 @@ void main() {
       reason: "one press should only ask to clear",
     );
     expect(
-      find.byKey(const ValueKey("clear_scores")),
+      find.byKey(const ValueKey("presenter_action:quiz.clear")),
       findsOneWidget,
       reason: "the dock should ask to press again",
     );
@@ -484,23 +489,26 @@ void main() {
     final toggled = <Player>[];
     await tester.pumpWidget(
       MaterialApp(
-        home: ScoresScope(
-          scores: Scores.forDeck(
-            players: _players,
-            slides: slides,
-          ).toggled("q1", _blue),
-          child: Actions(
-            actions: {
-              ToggleAnswer: CallbackAction<ToggleAnswer>(
-                onInvoke: (intent) => toggled.add(intent.player),
-              ),
-            },
-            child: PresentationData(
-              presentor: presentor,
-              signals: presentor.signals,
-              child: PresenterView(
+        home: PresentationContributions(
+          presenterHeader: const QuizAnswers(slideId: "q1"),
+          child: ScoresScope(
+            scores: Scores.forDeck(
+              players: _players,
+              slides: slides,
+            ).toggled("q1", _blue),
+            child: Actions(
+              actions: {
+                ToggleAnswer: CallbackAction<ToggleAnswer>(
+                  onInvoke: (intent) => toggled.add(intent.player),
+                ),
+              },
+              child: PresentationData(
                 presentor: presentor,
-                canvasSize: const Size(1920, 1080),
+                signals: presentor.signals,
+                child: PresenterView(
+                  presentor: presentor,
+                  canvasSize: const Size(1920, 1080),
+                ),
               ),
             ),
           ),

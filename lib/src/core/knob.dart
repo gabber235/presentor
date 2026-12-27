@@ -16,7 +16,7 @@ import "package:presentor/presentor.dart";
 /// final shipTurn = Knob.number("shipTurn", 0.6);
 /// final pour = Knob.duration("pour", 800.ms);
 ///
-/// yield* ref.waitFor(ref.read(pour));
+/// yield wait(ref.read(pour));
 /// ```
 class Knob<T> extends Signal<T> {
   /// A knob called [name] with [fallback] as its value until it is set,

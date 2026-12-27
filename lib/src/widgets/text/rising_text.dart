@@ -12,8 +12,8 @@ import "package:flutter/widgets.dart";
 /// ```dart
 /// RisingText("Merry Christmas", shown: ref.watch(wish), style: tokens.display)
 ///
-/// yield* ref(wish(1, 600.ms, curve: Curves.linear)); // in
-/// yield* ref(wish(2, 400.ms, curve: Curves.linear)); // out
+/// yield wish(1, 600.ms, curve: Curves.linear); // in
+/// yield wish(2, 400.ms, curve: Curves.linear); // out
 /// ```
 ///
 /// Each word eases by itself, so move [shown] at a constant speed.

@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:collection";
 
 import "package:flutter/foundation.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/core/signal.dart";
 import "package:presentor/src/script/script.dart";
 import "package:presentor/src/script/script_event.dart";
@@ -155,12 +156,39 @@ class ScriptPeers {
 /// of it.
 class ScriptPlayer extends ChangeNotifier {
   /// Creates a player at time zero with nothing to play.
-  ScriptPlayer(this.signals, {@internal ScriptPeers? peers}) : _peers = peers;
+  ScriptPlayer(
+    this.signals, {
+    @internal ScriptPeers? peers,
+    @internal this.stage,
+    @internal this.onStep,
+  }) : _peers = peers;
 
   /// What the scripts read and write.
   final Signals signals;
 
   final ScriptPeers? _peers;
+
+  /// The root scope for a player driven by a slide.
+  @internal
+  final AnimationRef? stage;
+
+  /// Checks actor membership after writes and before the next step.
+  @internal
+  final void Function()? onStep;
+
+  final _deferred = <_Task>[];
+  _Run? _current;
+
+  /// The run whose script is being read.
+  @internal
+  ScriptHandle? get current => _current?.handle;
+
+  /// Stops a detached script by the object that started it.
+  @internal
+  void cancelFork(Script body) {
+    final run = _keys[body];
+    if (run != null) run.run.handle.cancel();
+  }
 
   final _listeners = <void Function(ScriptEvent)>[];
   final _errors = <(Object, StackTrace)>[];
@@ -205,7 +233,9 @@ class ScriptPlayer extends ChangeNotifier {
   ///
   /// It is false while every play waits for a condition or is held.
   bool get isActive =>
-      nextDue != null || (_conditions.isNotEmpty && signals.hasRunningClocks);
+      _deferred.isNotEmpty ||
+      nextDue != null ||
+      (_conditions.isNotEmpty && signals.hasRunningClocks);
 
   /// Whether a signal moves now, so every frame looks different. When the
   /// player [isActive] but this is false, nothing happens before [nextDue].
@@ -269,6 +299,15 @@ class ScriptPlayer extends ChangeNotifier {
     }
     _checkIdle("advance");
     _giveWay();
+    if (stage != null) {
+      _seenRevision = absoluteTime == _now ? null : signals.revision;
+    }
+    final deferred = _deferred.toList();
+    _deferred.clear();
+    if (deferred.isNotEmpty) {
+      _drive(absoluteTime);
+      _tasks.addAll(deferred.reversed);
+    }
     _drive(absoluteTime);
   }
 
@@ -340,6 +379,7 @@ class ScriptPlayer extends ChangeNotifier {
     }
     _requests.clear();
     _tasks.clear();
+    _deferred.clear();
     _listeners.clear();
     _followSignals();
     super.dispose();
@@ -377,9 +417,14 @@ class ScriptPlayer extends ChangeNotifier {
       while (_next(target, isInclusive: isInclusive)) {}
       if (_isDisposed) return;
       _moveTo(target);
+      if (stage != null) _seenRevision = null;
       while (_next(target, isInclusive: isInclusive)) {}
     } finally {
       _isDriving = false;
+      if (stage != null) {
+        _reached.clear();
+        _outcomes.clear();
+      }
     }
   }
 
@@ -450,12 +495,16 @@ class ScriptPlayer extends ChangeNotifier {
   }
 
   void _step(_Frame frame, void Function() action) {
+    _current = frame.run;
     _steps++;
     _isRepeating = _steps <= _recordedSteps;
     try {
       action();
+      onStep?.call();
     } on Object catch (error, stack) {
       frame.run.fail(error, stack);
+    } finally {
+      _current = null;
     }
     if (_steps > _recordedSteps) _recordedSteps = _steps;
   }
@@ -468,7 +517,7 @@ class ScriptPlayer extends ChangeNotifier {
     entry
       ..at = _now
       ..step = _steps;
-    _log.add(entry);
+    if (stage == null) _log.add(entry);
     _cursor = _log.length;
     entry.apply(this);
   }
@@ -501,7 +550,8 @@ class ScriptPlayer extends ChangeNotifier {
   }
 
   void _followSignals() {
-    final shouldFollow = _conditions.isNotEmpty && !_isDisposed;
+    final shouldFollow =
+        stage == null && _conditions.isNotEmpty && !_isDisposed;
     if (shouldFollow == _isFollowingSignals) return;
     _isFollowingSignals = shouldFollow;
     shouldFollow
@@ -626,7 +676,7 @@ class ScriptPlayer extends ChangeNotifier {
   void _push(_Frame frame) => _tasks.add(_Task(frame, frame.start));
 
   void _schedule(_Frame frame, Duration delay, void Function() action) {
-    final timer = _Timer(_now + delay, _scheduled++, frame, action);
+    final timer = _Timer(frame.deadline(delay), _scheduled++, frame, action);
     frame.timers.add(timer);
     _timers.add(timer);
   }
@@ -680,6 +730,7 @@ class ScriptPlayer extends ChangeNotifier {
         signal: data.copy(),
     });
     _tasks.clear();
+    _deferred.clear();
     _writers.clear();
     _reached.clear();
     _now = Duration.zero;

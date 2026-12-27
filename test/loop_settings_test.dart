@@ -3,9 +3,9 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Launch extends Slide {
-  const _Launch(this.script);
+  const _Launch(this.generator);
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
 
   @override
   String get id => "Launch";
@@ -14,16 +14,16 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 /// Stage `fall` bounces three times, each round a beat `drop` of 200 ms
 /// with a mark `hit` halfway.
-Iterable<Performer> _bounces(AnimationRef ref) sync* {
-  yield* ref.stage("fall", (ref) sync* {
-    yield* ref.loop(
+Iterable<Script> _bounces(AnimationRef ref) sync* {
+  yield ref.stage("fall", (ref) sync* {
+    yield ref.loop(
       "bounce",
       () => Beat(
         "drop",
@@ -38,17 +38,19 @@ Iterable<Performer> _bounces(AnimationRef ref) sync* {
 
 /// Stage `pulse` that pulses forever beside its script, a beat `beat` of
 /// 100 ms per round, for as long as the stage is up.
-Iterable<Performer> _forever(AnimationRef ref) sync* {
-  yield* ref.stage("pulse", (ref) sync* {
-    yield ref.loop(
-      "glow",
-      () => Beat("beat", 100.ms, (time) => _height(1.0, time)),
+Iterable<Script> _forever(AnimationRef ref) sync* {
+  yield ref.stage("pulse", (ref) sync* {
+    yield fork(
+      ref.loop(
+        "glow",
+        () => Beat("beat", 100.ms, (time) => _height(1.0, time)),
+      ),
     );
-    yield* ref.waitFor(1.seconds);
+    yield wait(1.seconds);
   });
 }
 
-List<ScriptBeat> _beatsOf(AnimationGenerator script, Overrides overrides) =>
+List<ScriptBeat> _beatsOf(ScriptGenerator script, Overrides overrides) =>
     Playthrough([_Launch(script)], overrides: overrides).steps(0).single.beats;
 
 void main() {

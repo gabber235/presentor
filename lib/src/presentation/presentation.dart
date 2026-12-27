@@ -18,10 +18,9 @@ class Presentation extends StatefulWidget {
     this.plannedDuration,
     this.rehearsals,
     this.autoplay,
+    this.reviewAdvance = ReviewAdvance.resume,
     this.overrides = Overrides.none,
-    this.players = const [],
-    this.scoreMemory,
-    this.celebration,
+    this.extensions = const [],
     this.secrets = false,
     super.key,
   }) : assert(initialStage >= 0, "initialStage must not be negative");
@@ -30,16 +29,8 @@ class Presentation extends StatefulWidget {
   /// starts until the presenter reveals them. See [Deck.secrets].
   final bool secrets;
 
-  /// Who answers the questions of the slides. See [Deck.players].
-  final List<Player> players;
-
-  /// Remembers the [Scores] of [players] between runs: by default a
-  /// [ScoreMemory.userFile] named after [title]. Pass [ScoreMemory.none] to
-  /// start every run with nobody marked.
-  final ScoreMemory? scoreMemory;
-
-  /// Builds what shows when a player is marked. See [Deck.celebration].
-  final CelebrationBuilder? celebration;
+  /// Optional domain behavior attached to this presentation.
+  final List<PresentationExtension> extensions;
 
   /// The time planned for the whole talk. With the plans of its steps
   /// ([AnimationRef.plan]), the presenter view tells whether the presenter
@@ -57,6 +48,9 @@ class Presentation extends StatefulWidget {
   /// Presses next by itself, so the deck plays on its own, or `null` (the
   /// default) when only the presenter moves on. See [Autoplay].
   final Autoplay? autoplay;
+
+  /// What Forward does on reaching the saved visit unless a slide overrides it.
+  final ReviewAdvance reviewAdvance;
 
   /// The values of the deck's knobs and the times of its stages, beats and
   /// marks, by key, in place of those of their code. Live, a beat plays its
@@ -163,14 +157,6 @@ class _PresentationState extends State<Presentation> {
   late Presentor _presentor;
   late Signals _signals;
   late TalkTiming _talkTiming;
-  late final ScoreKeeper _scores = ScoreKeeper(
-    players: widget.players,
-    slides: widget.slides,
-    memory:
-        widget.scoreMemory ??
-        ScoreMemory.userFile(widget.title ?? "presentation"),
-  );
-  VoidCallback? _detachScores;
   final _secrets = SecretSwitch();
   bool _reassembled = false;
 
@@ -179,7 +165,6 @@ class _PresentationState extends State<Presentation> {
     super.initState();
     _signals = Signals(overrides: widget.overrides);
     _presentor = _createPresentor(_startPosition());
-    _attachScores();
     _talkTiming = _createTalkTiming();
   }
 
@@ -205,22 +190,10 @@ class _PresentationState extends State<Presentation> {
       slides: widget.slides,
       start: start,
       autoplay: widget.autoplay,
+      reviewAdvance: widget.reviewAdvance,
     )..addListener(_rebuild);
     presentor.position.addListener(_rememberPosition);
     return presentor;
-  }
-
-  /// Lets the scripts of the presentor change the scores, in a deck with
-  /// players. The signals must be new to the presentor when it is made, so
-  /// it shares the play of its slides; attach only after that.
-  void _attachScores() {
-    if (widget.players.isEmpty) return;
-    _detachScores = _scores.attach(_signals);
-  }
-
-  void _releaseScores() {
-    _detachScores?.call();
-    _detachScores = null;
   }
 
   void _rebuild() => setState(() {});
@@ -242,12 +215,9 @@ class _PresentationState extends State<Presentation> {
   void didUpdateWidget(covariant Presentation oldWidget) {
     super.didUpdateWidget(oldWidget);
     _reloadAfterReassemble(oldWidget.slides);
-    if (oldWidget.overrides != widget.overrides) _override();
-    if (!identical(oldWidget.players, widget.players) ||
-        !identical(oldWidget.slides, widget.slides)) {
-      _scores.updateDeck(players: widget.players, slides: widget.slides);
-      _releaseScores();
-      _attachScores();
+    if (oldWidget.overrides != widget.overrides ||
+        oldWidget.reviewAdvance != widget.reviewAdvance) {
+      _override();
     }
   }
 
@@ -255,13 +225,11 @@ class _PresentationState extends State<Presentation> {
   /// position it shows.
   void _override() {
     final position = _presentor.position.value;
-    _releaseScores();
     final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
     _signals = Signals(overrides: widget.overrides);
     _presentor = _createPresentor(position)..restoreAccepted(accepted);
-    _attachScores();
     _talkTiming = _createTalkTiming();
   }
 
@@ -273,22 +241,18 @@ class _PresentationState extends State<Presentation> {
       previousSlides,
       widget.slides,
     );
-    _releaseScores();
     final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
     _signals.patchAll(const {});
     _presentor = _createPresentor(position)..restoreAccepted(accepted);
-    _attachScores();
     _talkTiming = _createTalkTiming();
   }
 
   @override
   void dispose() {
-    _releaseScores();
     _talkTiming.dispose();
     _presentor.dispose();
-    _scores.dispose();
     _secrets.dispose();
     super.dispose();
   }
@@ -296,24 +260,29 @@ class _PresentationState extends State<Presentation> {
   @override
   Widget build(BuildContext context) {
     _reloadAfterReassemble(widget.slides);
-    final presentation = ValueListenableBuilder(
-      valueListenable: _scores,
-      builder: (context, scores, child) =>
-          ScoresScope(scores: scores, keeper: _scores, child: child!),
-      child: PresentationData(
+    Widget presentation = PresentationData(
+      presentor: _presentor,
+      signals: _signals,
+      talkTiming: _talkTiming,
+      child: PresentationView(
         presentor: _presentor,
-        signals: _signals,
-        talkTiming: _talkTiming,
-        child: PresentationView(
-          presentor: _presentor,
-          designSize: widget.designSize,
-          letterboxColor: widget.letterboxColor,
-          fullscreen: widget.fullscreen,
-          title: widget.title,
-          celebration: widget.celebration,
-        ),
+        designSize: widget.designSize,
+        letterboxColor: widget.letterboxColor,
+        fullscreen: widget.fullscreen,
+        title: widget.title,
       ),
     );
+    for (final extension in widget.extensions.reversed) {
+      final child = presentation;
+      presentation = Builder(
+        builder: (context) => extension.build(
+          context,
+          presentor: _presentor,
+          title: widget.title,
+          child: child,
+        ),
+      );
+    }
     return ValueListenableBuilder(
       valueListenable: _secrets,
       builder: (context, hidden, child) => SecretMode(
@@ -363,7 +332,6 @@ class PresentationView extends HookWidget {
     this.letterboxColor = Colors.black,
     this.fullscreen = const WindowFullscreenController(),
     this.title,
-    this.celebration,
     super.key,
   });
 
@@ -372,9 +340,6 @@ class PresentationView extends HookWidget {
 
   /// The name of the deck, shown in slide footers and the overview.
   final String? title;
-
-  /// Builds what shows when a player is marked. See [Deck.celebration].
-  final CelebrationBuilder? celebration;
 
   /// The size slides are laid out at before they are scaled to fit, see [DesignCanvas].
   final Size? designSize;
@@ -394,7 +359,6 @@ class PresentationView extends HookWidget {
         fullscreen: fullscreen,
         designSize: designSize,
         title: title,
-        celebration: celebration,
         child: DesignCanvas(
           designSize: designSize,
           letterboxColor: letterboxColor,

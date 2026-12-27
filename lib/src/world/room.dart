@@ -18,7 +18,7 @@ import "package:presentor/presentor.dart";
 /// final _tableRoom = Room("table", enter: _compare.enter());
 ///
 /// // build: Column(children: [address, RoomBox(_tableRoom, child: table)])
-/// yield* ref(_tableRoom.show(800.ms));
+/// yield _tableRoom.show(800.ms);
 /// ```
 ///
 /// While the room opens or closes, what stands around it glides aside or
@@ -47,19 +47,19 @@ class Room {
   final Signal<double> share;
 
   /// How the part arrives, played by [show] once the room looks there.
-  final Choreographer? enter;
+  final Script? enter;
 
   /// How the part goes, played by [hide] while the room closes.
-  final Choreographer? leave;
+  final Script? leave;
 
   /// Opens the room in [duration], and the part arrives ([enter]) once the
   /// room looks there, or straight away when the room is open already; see
   /// [RoomChange].
-  ArrivingChoreographer show(Duration duration) => [this].show(duration);
+  ArrivingScript show(Duration duration) => [this].show(duration);
 
   /// The part goes ([leave]) while the room closes in [duration], so what
   /// stands around it glides back; see [RoomChange].
-  ArrivingChoreographer hide(Duration duration) => [this].hide(duration);
+  ArrivingScript hide(Duration duration) => [this].hide(duration);
 }
 
 /// Opens and closes several rooms together.
@@ -86,47 +86,45 @@ extension RoomsExtension on Iterable<Room> {
 ///
 /// The order is owned here, so every part arrives only where it rests:
 ///
-/// * The rooms move in [duration] on a glide ([Spring]), and take no time
+/// * The rooms move in [travel] on a glide ([Spring]), and take no time
 ///   when none of them changes, as nothing has to move aside.
 /// * The [leaving] parts go from the start, while their rooms close.
 /// * The [arriving] parts start once the rooms look there ([Spring.there]),
 ///   and straight away when the rooms take no time.
 ///
 /// The change looks there once its rooms do and every arriving part that
-/// says when it looks there (an [ArrivingChoreographer]) has.
+/// says when it looks there (an [ArrivingScript]) has.
 ///
 /// ```dart
-/// yield* ref(
-///   RoomChange(
-///     {_bookRoom: 0, _bubbleRoom: 0},
-///     duration: 900.ms,
-///     leaving: [_book.popOut(300.ms)],
-///   ),
+/// yield RoomChange(
+///   {_bookRoom: 0, _bubbleRoom: 0},
+///   duration: 900.ms,
+///   leaving: [_book.popOut(300.ms)],
 /// );
 /// // the same, with the parts the rooms know
-/// yield* ref([_bookRoom, _bubbleRoom].hide(900.ms));
+/// yield [_bookRoom, _bubbleRoom].hide(900.ms);
 /// ```
-class RoomChange extends ArrivingChoreographer {
+class RoomChange extends ArrivingScript {
   /// The rooms in [shares] going to their share in [duration], with the
   /// [leaving] parts going and the [arriving] parts coming.
   const RoomChange(
     this.shares, {
-    required this.duration,
+    required Duration duration,
     this.arriving = const [],
     this.leaving = const [],
-  });
+  }) : travel = duration;
 
   /// The share every room ends at.
   final Map<Room, double> shares;
 
   /// How long the rooms take when they move.
-  final Duration duration;
+  final Duration travel;
 
   /// The parts that come, once the rooms look there.
-  final List<Choreographer> arriving;
+  final List<Script> arriving;
 
   /// The parts that go, from the start.
-  final List<Choreographer> leaving;
+  final List<Script> leaving;
 
   static const _curve = Spring();
 
@@ -136,7 +134,7 @@ class RoomChange extends ArrivingChoreographer {
       shares.entries.any(
         (room) => ref.signals.read(room.key.share) != room.value,
       )
-      ? duration
+      ? travel
       : Duration.zero;
 
   Duration _start(AnimationRef ref) => _travel(ref) * Spring.there;
@@ -145,20 +143,20 @@ class RoomChange extends ArrivingChoreographer {
   Duration arrival(AnimationRef ref) {
     final arrived = [
       for (final part in arriving)
-        if (part is ArrivingChoreographer) part.arrival(ref),
+        if (part is ArrivingScript) part.arrival(ref),
     ].fold(Duration.zero, (latest, part) => part > latest ? part : latest);
     return _start(ref) + arrived;
   }
 
   @override
-  Performer generate(AnimationRef ref) {
+  Script resolve(AnimationRef ref) {
     final travel = _travel(ref);
     return [
       for (final MapEntry(key: room, value: to) in shares.entries)
         room.share(to, travel, curve: _curve),
       ...leaving,
       for (final part in arriving) part.delayed(travel * Spring.there),
-    ].all().generate(ref);
+    ].all();
   }
 }
 

@@ -5,6 +5,7 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 /// A slide with an answer kept secret, a picture kept secret and a text of
 /// its own that says whether the secrets are hidden.
@@ -15,7 +16,7 @@ class _Quiz extends Slide {
   String get id => "quiz";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) => const _QuizPage();
@@ -106,7 +107,7 @@ extension on WidgetTester {
           slides: const [_Quiz()],
           secrets: secrets,
           positionMemory: PositionMemory.none,
-          scoreMemory: ScoreMemory.none,
+          extensions: [Quiz(players: const [], memory: ScoreMemory.none)],
         ),
       ),
     );

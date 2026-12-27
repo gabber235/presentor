@@ -9,9 +9,9 @@
 /// a rail still moves; a scene shows its marks:
 ///
 /// ```dart
-/// yield* ref(aqmQueueChart.enter());
+/// yield aqmQueueChart.enter();
 /// ref.set(farUpQueue.traffic, const Growing(until: 40));
-/// yield* ref(aqmThousand(1, 900.ms));
+/// yield aqmThousand(1, 900.ms);
 /// ```
 library;
 
@@ -204,7 +204,7 @@ final aqmQueueChart = BoxActor(
           _pushes(ref.read(farDownQueue.traffic), ref.read(farDownlink.queue));
       final moving = up != farUplink.held(ref) || down != farDownlink.held(ref);
       ref.set(aqmTime.speed, pushed || moving ? 1.0 : 0.0);
-      yield const EmptyPerformer();
+      yield nextFrame;
     }
   },
 );

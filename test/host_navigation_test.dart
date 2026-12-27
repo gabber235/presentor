@@ -14,19 +14,19 @@ class _Talk extends Slide {
   final String id;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref(_climb(1, 1.seconds, curve: Curves.linear));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield _climb(1, 1.seconds, curve: Curves.linear);
     });
-    yield* ref.stage("game", (ref) sync* {
+    yield ref.stage("game", (ref) sync* {
       yield* ref.countdown(60.seconds, signal: _left);
       ref.set(_drawn, random.nextInt(1 << 30));
-      yield ref.loop("beat", () => _beats(1, 700.ms, from: 0));
-      yield* ref(_climb(2, 4.seconds, curve: Curves.linear));
+      yield fork(ref.loop("beat", () => _beats(1, 700.ms, from: 0)));
+      yield _climb(2, 4.seconds, curve: Curves.linear);
       ref.set(_drawn, random.nextInt(1 << 30));
     });
-    yield* ref.stage("end", (ref) sync* {
-      yield* ref(_climb(3, 1.seconds, curve: Curves.linear));
+    yield ref.stage("end", (ref) sync* {
+      yield _climb(3, 1.seconds, curve: Curves.linear);
     });
   }
 }
@@ -38,9 +38,16 @@ class _Still extends Slide {
   String get id => "Still";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("still", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("still", (ref) sync* {});
   }
+}
+
+class _Recording extends _Talk {
+  const _Recording() : super("Recording");
+
+  @override
+  ReviewAdvance get reviewAdvance => ReviewAdvance.replay;
 }
 
 Presentor _presentor({Slide first = const _Talk("First")}) {
@@ -74,6 +81,79 @@ extension on Presentor {
 
 void main() {
   group("Reviewing something earlier", () {
+    test(
+      "a deck replay default reaches the player and survives a studio copy",
+      () {
+        const deck = Deck(
+          title: "Review",
+          slides: [_Talk("First"), _Talk("Second")],
+          reviewAdvance: ReviewAdvance.replay,
+        );
+        final played = deck.withStudio(StudioLayer.none);
+        final show = Presentor(
+          signals: Signals(),
+          slides: played.slides,
+          reviewAdvance: played.reviewAdvance,
+        );
+        addTearDown(show.dispose);
+        show
+          ..tick(Duration.zero)
+          ..enterGame()
+          ..previousStage()
+          ..nextStage()
+          ..playFor(20.ms);
+        expect(
+          show.stageTime,
+          lessThan(100.ms),
+          reason: "Forward should replay when a slide inherits the deck policy",
+        );
+      },
+    );
+
+    test(
+      "advancing can replay a stage while an explicit return still resumes it",
+      () {
+        final presentor = _presentor(first: const _Recording().withId("Intro"))
+          ..tick(Duration.zero)
+          ..playFor(2.seconds)
+          ..nextStage()
+          ..playFor(2.seconds);
+        final time = presentor.stageTime;
+        final cues = <String>[];
+        presentor
+          ..addCueListener((cue) => cues.add(cue.key))
+          ..previousStage()
+          ..returnToLive();
+        expect(
+          presentor.stageTime,
+          time,
+          reason: "An explicit return should resume the saved moment",
+        );
+        presentor
+          ..previousStage()
+          ..nextStage()
+          ..playFor(20.ms);
+        expect(
+          presentor.parked.value,
+          isNull,
+          reason: "Replay should end the review",
+        );
+        expect(
+          presentor.position.value,
+          const PresentationPosition(0, 1),
+          reason: "Replay starts the parked stage even within a slide",
+        );
+        expect(
+          presentor.read(_left),
+          60.seconds,
+          reason: "A replay should reset the countdown",
+        );
+        expect(cues, [
+          "Intro/game",
+        ], reason: "Only the new visit should tell its cue");
+      },
+    );
+
     test("parks the live stage and returns to the exact moment", () {
       final presentor = _presentor(first: const _Still())..enterGame();
       final climb = presentor.read(_climb);

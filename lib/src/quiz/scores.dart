@@ -2,12 +2,12 @@ import "package:collection/collection.dart";
 import "package:flutter/foundation.dart" hide mergeSort;
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor/src/quiz/quiz_scripts.dart";
+import "package:presentor/quiz.dart";
 
 export "awards.dart";
 export "score_memory.dart";
 
-/// Someone who answers the questions of a deck ([Deck.players]), such as a
+/// Someone who answers the questions of a deck ([Quiz.players]), such as a
 /// team or a member of the audience.
 @immutable
 class Player {
@@ -379,7 +379,7 @@ class _Ids {
 /// corrects awards. It remembers every change in [memory] at once, so a
 /// restart of the app continues with the same scores.
 ///
-/// A [Presentation] owns one for its deck's players and provides its scores
+/// A [Quiz] owns one for its deck's players and provides its scores
 /// to the slides with a [ScoresScope].
 class ScoreKeeper extends ChangeNotifier implements ValueListenable<Scores> {
   /// Keeps the scores of [players] on the questions of [slides], starting

@@ -8,7 +8,7 @@
 ///
 /// ```dart
 /// ref.set(reconfigCourse, Gliding(12, 2400.ms, curve: Curves.easeIn));
-/// yield* ref.waitUntil(() => reconfigClockShows(ref, 12));
+/// yield waitUntil((_) => reconfigClockShows(ref, 12));
 /// // or both in one line:
 /// yield* reconfigClockTo(ref, Gliding(13, 2.seconds));
 /// ```
@@ -151,22 +151,22 @@ bool reconfigClockShows(AnimationRef ref, double second) =>
 
 /// Sets Starlink's clock on [course] and waits until it has arrived. The
 /// wait ends at the exact moment the glide ends.
-Iterable<Performer> reconfigClockTo(AnimationRef ref, Gliding course) sync* {
+Iterable<Script> reconfigClockTo(AnimationRef ref, Gliding course) sync* {
   ref.set(reconfigCourse, course);
-  yield* ref.waitUntil(() => reconfigClockShows(ref, course.second));
+  yield waitUntil((_) => reconfigClockShows(ref, course.second));
 }
 
 /// Sets Starlink's clock on [course], as the movement of a beat as long as
 /// the glide.
-Choreographer reconfigClockGlide(AnimationRef ref, Gliding course) {
+Script reconfigClockGlide(AnimationRef ref, Gliding course) {
   ref.set(reconfigCourse, course);
-  return Choreographer.wait(course.duration);
+  return wait(course.duration);
 }
 
 /// Cues the next [times] reconfigurations Starlink's clock passes, for their
 /// sounds: each a beat `reconfigurations/pass` in the scope of [ref] that
 /// hits [sound]. Yield it next to the scene; it moves nothing.
-LoopPerformerFactory cueReconfigurations(
+Script cueReconfigurations(
   AnimationRef ref, {
   required int times,
   required SoundKind sound,
@@ -174,8 +174,8 @@ LoopPerformerFactory cueReconfigurations(
   final next = ReconfiguredLink.tickOf(
     ReconfiguredLink.intervalAt(ref.read(reconfigTime)) + 1,
   );
-  yield* ref.waitUntil(() => ref.read(reconfigTime) >= next);
-  yield* ref.beat("pass", 250.ms, Choreographer.wait, sounds: [sound]);
+  yield waitUntil((_) => ref.read(reconfigTime) >= next);
+  yield ref.beat("pass", 250.ms, wait, sounds: [sound]);
 }, times: times);
 
 /// Clock seconds the latest reconfiguration's mark on the dial stays
@@ -277,16 +277,16 @@ final reconfigClock = BoxActor(
           break;
         case Gliding(:final second, :final duration, :final curve):
           if (!reconfigClockShows(ref, second)) {
-            yield* ref(reconfigTime(second, duration, curve: curve));
+            yield reconfigTime(second, duration, curve: curve);
           }
         case Lingering():
           while (true) {
-            yield* ref.waitFor(_lingerStep, unless: changed);
+            yield waitUntil((_) => changed(), timeout: _lingerStep);
             if (changed()) break;
             ref.set(reconfigTime.speed, course.paceAt(ref.read(reconfigTime)));
           }
       }
-      yield* ref.waitUntil(changed);
+      yield waitUntil((_) => changed());
     }
   },
 );
@@ -403,16 +403,16 @@ class _AllottedQueue extends QueueActor {
   static const _step = Duration(milliseconds: 50);
 
   @override
-  Iterable<Performer> behaviour(AnimationRef ref) sync* {
-    yield ref.loopScript("allot", _allot);
+  Iterable<Script> behaviour(AnimationRef ref) sync* {
+    yield fork(ref.loopScript("allot", _allot));
     yield* super.behaviour(ref);
   }
 
-  Iterable<Performer> _allot(AnimationRef ref) sync* {
+  Iterable<Script> _allot(AnimationRef ref) sync* {
     final allotment = ref.read(reconfigAllotment);
     switch (allotment) {
       case Granted():
-        yield* ref.waitUntil(() => ref.read(reconfigAllotment) != allotment);
+        yield waitUntil((_) => ref.read(reconfigAllotment) != allotment);
       case Earned(:final narrow, :final wide, :final opening, :final closing):
         var seen = ref.read(reconfigTime);
         while (ref.read(reconfigAllotment) == allotment) {
@@ -431,7 +431,7 @@ class _AllottedQueue extends QueueActor {
               : queue.packets.isEmpty
               ? math.max(narrow, rate - closing * seconds)
               : rate;
-          yield* ref(tap!.rate(next, _step, curve: Curves.linear));
+          yield tap!.rate(next, _step, curve: Curves.linear);
         }
       case Allocated(:final follow):
         while (ref.read(reconfigAllotment) == allotment) {
@@ -441,12 +441,10 @@ class _AllottedQueue extends QueueActor {
               .allocation(clock - 1, clock)
               .valueAt(clock);
           ref.set(tap!.down, ReconfiguredLink.downAt(clock));
-          yield* ref(
-            tap!.rate(
-              rate + (allocated - rate) * follow,
-              _step,
-              curve: Curves.linear,
-            ),
+          yield tap!.rate(
+            rate + (allocated - rate) * follow,
+            _step,
+            curve: Curves.linear,
           );
         }
     }
@@ -475,7 +473,7 @@ final BoxActor reconfigChart = BoxActor(
   (context) => const ReconfigChart(),
   behaviour: (ref) sync* {
     while (true) {
-      yield* ref.waitUntil(() => ref.read(reconfigChart.presence) >= 1);
+      yield waitUntil((_) => ref.read(reconfigChart.presence) >= 1);
       // Once a frame while fully up. A step that ends a wait takes no
       // time, so the wait is only asked again once the chart is no longer
       // fully up; otherwise the thread would play this step a thousand
@@ -488,7 +486,7 @@ final BoxActor reconfigChart = BoxActor(
             reconfiguredLink.allocation(at - 1, at).valueAt(at),
           )
           ..set(reconfigTap.down, ReconfiguredLink.downAt(at));
-        yield const EmptyPerformer();
+        yield nextFrame;
       }
     }
   },

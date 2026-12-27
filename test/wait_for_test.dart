@@ -7,10 +7,10 @@ class _Chapter extends Slide {
   @override
   String get id => "_Chapter";
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _clock = ClockSignal(debugLabel: "rest clock");
@@ -20,13 +20,10 @@ final _after = Signal.constant(0.0, debugLabel: "after the rest");
 /// then takes 300 ms more.
 List<ScriptStep> _rest({required double giveWayAt}) => Playthrough([
   _Chapter((ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       ref.set(_clock.speed, 1.0);
-      yield* ref.waitFor(
-        5.seconds,
-        unless: () => ref.read(_clock) >= giveWayAt,
-      );
-      yield* ref(_after(1, 300.ms));
+      yield waitUntil((_) => ref.read(_clock) >= giveWayAt, timeout: 5.seconds);
+      yield _after(1, 300.ms);
     });
   }),
 ]).steps(0);

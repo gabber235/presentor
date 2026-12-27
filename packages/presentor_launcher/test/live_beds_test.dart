@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/recording_output.dart";
 import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 
@@ -33,28 +34,28 @@ class _Evening extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("arrive", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("arrive", (ref) sync* {
       ref
         ..set(SoundLane.ambience, _fire)
         ..set(SoundLane.music, _carols);
-      yield* ref.beat("move", 200.ms, (time) => _height(1, time));
+      yield ref.beat("move", 200.ms, (time) => _height(1, time));
     });
-    yield* ref.stage("quiz", (ref) sync* {
+    yield ref.stage("quiz", (ref) sync* {
       ref.set(SoundLane.music, _quiz);
-      yield* ref.beat("move", 200.ms, (time) => _height(0, time));
+      yield ref.beat("move", 200.ms, (time) => _height(0, time));
     });
-    yield* ref.stage("tense", (ref) sync* {
+    yield ref.stage("tense", (ref) sync* {
       ref.set(_intensity, 1.0);
-      yield* ref.beat("move", 200.ms, (time) => _height(1, time));
+      yield ref.beat("move", 200.ms, (time) => _height(1, time));
     });
-    yield* ref.stage("song", (ref) sync* {
+    yield ref.stage("song", (ref) sync* {
       ref.set(SoundLane.music, _song);
-      yield* ref.beat("move", 200.ms, (time) => _height(0, time));
+      yield ref.beat("move", 200.ms, (time) => _height(0, time));
     });
-    yield* ref.stage("end", (ref) sync* {
+    yield ref.stage("end", (ref) sync* {
       ref.set(SoundLane.music, null);
-      yield* ref.beat("move", 200.ms, (time) => _height(1, time));
+      yield ref.beat("move", 200.ms, (time) => _height(1, time));
     });
   }
 }
@@ -78,34 +79,9 @@ class _BedVoice implements LiveBedVoice {
   void stop({Duration fade = Duration.zero}) => stopped = true;
 }
 
-class _Voice implements LiveVoice {
-  _Voice(this.clip);
-
-  final PlacedClip clip;
-
-  @override
-  bool started = true;
-
-  @override
-  bool ended = false;
-
-  @override
-  void pause({Duration fade = Duration.zero}) {}
-
-  @override
-  void resume() {}
-
-  @override
-  void stop({Duration fade = Duration.zero}) => ended = true;
-}
-
-class _Output implements LiveSoundOutput, LiveBedOutput {
-  _Output(this._time);
-
-  final DateTime Function() _time;
-  late final DateTime _began = _time();
+class _Output extends RecordingOutput implements LiveBedOutput {
+  _Output(super.clock);
   final beds = <_BedVoice>[];
-  final hits = <_Voice>[];
 
   /// The sounds whose file is not there, and those that do not load.
   final absent = <String>{};
@@ -113,9 +89,6 @@ class _Output implements LiveSoundOutput, LiveBedOutput {
 
   /// What holds up the loading of a sound.
   final slow = <String, Completer<void>>{};
-
-  @override
-  Duration get now => _time().difference(_began);
 
   Map<String, double> get heard => {
     for (final voice in beds)
@@ -136,28 +109,16 @@ class _Output implements LiveSoundOutput, LiveBedOutput {
   }
 
   @override
-  LiveBedVoice playBed(ClipMix mix, {required Duration at}) {
+  LiveBedVoice playBed(
+    ClipMix mix, {
+    required LiveSoundPart part,
+    required Duration at,
+  }) {
+    routes[mix.placed.sound.name] = part;
     final voice = _BedVoice(mix, at);
     beds.add(voice);
     return voice;
   }
-
-  @override
-  Future<void> prepare(Iterable<PlacedClip> clips) async {}
-
-  @override
-  LiveVoice start(
-    PlacedClip clip, {
-    required Duration delay,
-    bool loop = false,
-  }) {
-    final voice = _Voice(clip);
-    hits.add(voice);
-    return voice;
-  }
-
-  @override
-  Future<void> dispose() async {}
 }
 
 StudioSound _sound(String name, Duration length) => StudioSound(
@@ -243,6 +204,174 @@ String get _first => BedProgram.shuffle([
 
 void main() {
   setUp(Playthrough.forgetShared);
+
+  testWidgets("private speech reveals at its clock and relocks immediately", (
+    tester,
+  ) async {
+    final output = _Output(tester.binding.clock.now);
+    final signals = Signals();
+    final speech = SoundBed.once(
+      const SoundTrack("song"),
+      secret: true,
+      fade: Duration.zero,
+      syncTo: (_) => output.now,
+    );
+    signals.set(SoundLane.voice, speech);
+    final beds = LiveBeds(output: output, voices: () => [], onHeld: () {});
+    addTearDown(beds.dispose);
+    beds
+      ..hear((_) => true)
+      ..follow(signals, SoundBook(StudioLayer.none.withLibrary(_library)));
+    await tester.pump(4.seconds);
+    expect(
+      output.beds,
+      isEmpty,
+      reason: "Locked speech must never reach the decoder output",
+    );
+    beds.secretsHidden(false);
+    await tester.pump(100.ms);
+    expect(
+      output.routes["song"],
+      LiveSoundPart.voice,
+      reason: "Speech belongs to the voice mixer",
+    );
+    expect(
+      output["song"].mix.seek,
+      4060.ms,
+      reason:
+          "Unlocking joins the current word without replaying the beginning",
+    );
+    expect(
+      output["song"].stopped,
+      isFalse,
+      reason: "The scheduled speech must survive its short opening ramp",
+    );
+    beds.secretsHidden(true);
+    expect(
+      output["song"].stopped,
+      isTrue,
+      reason: "Relocking releases speech in the same call",
+    );
+    await tester.pump(3.seconds);
+    beds.secretsHidden(false);
+    await tester.pump(100.ms);
+    expect(
+      output["song"].mix.seek,
+      7160.ms,
+      reason: "The second reveal follows the same continuing clock",
+    );
+    signals.set(SoundLane.voice, null);
+    await tester.pump(100.ms);
+    expect(
+      output["song"].stopped,
+      isTrue,
+      reason: "A bounded authored ending leaves no decoder playing",
+    );
+  });
+
+  testWidgets("a single song rejoins a live recording after review", (
+    tester,
+  ) async {
+    final output = _Output(tester.binding.clock.now);
+    final signals = Signals();
+    var position = 12.seconds;
+    final song = SoundBed.once(
+      SoundTrack("song", from: 2.seconds),
+      syncTo: (_) => position,
+    );
+    final beds = LiveBeds(output: output, voices: () => [], onHeld: () {});
+    addTearDown(beds.dispose);
+    signals.set(SoundLane.music, song);
+    beds.follow(signals, SoundBook(StudioLayer.none.withLibrary(_library)));
+    await tester.pump(300.ms);
+    expect(
+      output["song"].mix.seek,
+      14060.ms,
+      reason:
+          "a late start includes the trim, elapsed voice time and scheduling lead",
+    );
+    signals.set(SoundLane.music, null);
+    await tester.pump(2.seconds);
+    position = 34.seconds;
+    signals.set(SoundLane.music, song);
+    await tester.pump(300.ms);
+    expect(
+      output["song"].mix.seek,
+      36060.ms,
+      reason: "review time must not change the saved position",
+    );
+  });
+
+  testWidgets("a pending private load cannot play after relock", (
+    tester,
+  ) async {
+    final output = _Output(tester.binding.clock.now);
+    final loading = Completer<void>();
+    output.slow["song"] = loading;
+    final signals = Signals();
+    final beds = LiveBeds(output: output, voices: () => [], onHeld: () {});
+    addTearDown(beds.dispose);
+    signals.set(
+      SoundLane.voice,
+      SoundBed.once(
+        const SoundTrack("song"),
+        secret: true,
+        fade: Duration.zero,
+      ),
+    );
+    beds
+      ..secretsHidden(false)
+      ..follow(signals, SoundBook(StudioLayer.none.withLibrary(_library)));
+    await tester.pump(100.ms);
+    beds.secretsHidden(true);
+    loading.complete();
+    await tester.pump(100.ms);
+    expect(
+      output.beds,
+      isEmpty,
+      reason: "A stale load completion must not start a private voice",
+    );
+  });
+
+  testWidgets(
+    "music can change level without restarting the fire or the song",
+    (tester) async {
+      final show = _Show(
+        tester,
+        choice: _on.withVolume(LiveSoundPart.music, 65),
+      );
+      await show.run(2.seconds);
+      expect(show.output.routes, {
+        "fire": LiveSoundPart.effects,
+        _first: LiveSoundPart.music,
+      }, reason: "each bed follows its lane's mixer channel");
+      expect(
+        show.output.levels[LiveSoundPart.music],
+        .65,
+        reason: "the first song uses the saved level",
+      );
+      final playing = List.of(show.output.beds);
+      show.setting
+        ..adjustVolume(LiveSoundPart.music, 0)
+        ..adjustVolume(LiveSoundPart.music, 123);
+      await show.run(300.ms);
+      expect(
+        show.output.levels[LiveSoundPart.music],
+        1.23,
+        reason: "the live music gain should change",
+      );
+      expect(
+        show.output.levels[LiveSoundPart.effects],
+        1,
+        reason: "the fire level should stay unchanged",
+      );
+      expect(
+        show.output.beds,
+        playing,
+        reason: "volume changes should keep the original playheads",
+      );
+    },
+  );
 
   testWidgets("a fire burns on under music that changes", (tester) async {
     final show = _Show(tester);
@@ -339,59 +468,50 @@ void main() {
     );
   });
 
-  testWidgets("a review holds every lane and the return goes on in it", (
+  testWidgets("Back reverses a crossfade and keeps the shared ambience", (
     tester,
   ) async {
     final show = _Show(tester);
-    await show.run(2.seconds);
+    await show.run(1300.ms);
+    final fire = show.output["fire"];
+    final carol = show.output[_first];
     await show.next();
     await show.run(300.ms);
-    final before = show.output.heard;
-    final live = {for (final name in before.keys) name: show.output[name]};
-    final parkedAt = show.output.now;
-    final count = show.output.beds.length;
+    final before = show.output.heard[_first]!;
     expect(
-      before[_first],
+      before,
       inExclusiveRange(0, 1),
       reason: "the carol should be fading",
     );
-
     show.presentor.previousStage();
-    expect(show.output.heard, isEmpty, reason: "a review should be silent");
-    await show.run(7.seconds);
+    await show.run(600.ms);
     expect(
-      show.output.beds,
-      hasLength(count),
-      reason: "the beds of the reviewed place should not start",
+      show.output.heard[_first],
+      greaterThan(before),
+      reason: "Back should reverse the fade",
     );
-
-    final away = show.output.now - parkedAt;
+    expect(
+      show.output[_first],
+      same(carol),
+      reason: "the old track should keep its position",
+    );
+    await show.run(900.ms);
+    expect(show.output.heard, {
+      "fire": 1.0,
+      _first: 1.0,
+    }, reason: "only the reviewed music and fire should remain");
     show.presentor.returnToLive();
-    await show.run(80.ms);
+    await show.run(1500.ms);
     expect(
-      show.output.heard.keys,
-      unorderedEquals(before.keys),
-      reason: "what sounded should be back",
+      fire.stopped,
+      isFalse,
+      reason: "the first five seconds of fire should play uninterrupted",
     );
-    for (final MapEntry(key: name, value: voice) in live.entries) {
-      final back = show.output[name];
-      expect(
-        back.mix.seek - (back.at - away),
-        voice.mix.seek - voice.at,
-        reason: "$name should be where it would be without the review",
-      );
-    }
-    expect(
-      show.output[_first].mix.startsAt,
-      closeTo(before[_first]!, .1),
-      reason: "the fade should go on from where it was",
-    );
-    await show.run(4.seconds);
     expect(show.output.heard, {
       "fire": 1.0,
       "calm": 1.0,
       "tense": 0.0,
-    }, reason: "the fade should come to its end");
+    }, reason: "the live music should return");
   });
 
   testWidgets("a jump out of a review brings back only what plays there", (
@@ -407,9 +527,12 @@ void main() {
     show.presentor.jumpTo(const PresentationPosition(0, 3));
     await show.run(3.seconds);
     expect(
-      {for (final voice in show.output.beds.skip(count)) voice.name},
-      {"fire", "song"},
-      reason: "the parked music should not be heard on its way out",
+      {
+        for (final voice in show.output.beds.skip(count))
+          if (voice.name != "fire") voice.name,
+      },
+      {"song"},
+      reason: "only the new song should start alongside the looping fire",
     );
     expect(show.output.heard, {
       "fire": 1.0,
@@ -426,6 +549,7 @@ void main() {
     show.presentor.previousStage();
     await show.run(500.ms);
     show.setting.value = _on.toggled();
+    await show.run(300.ms);
     show.presentor.returnToLive();
     for (var step = 0; step < 50; step++) {
       await show.run(20.ms);
@@ -505,7 +629,7 @@ void main() {
       "tense": 0.0,
     }, reason: "only the music should make room for the voice");
 
-    show.output.hits.single.ended = true;
+    show.output.voices.single.stop();
     await show.run(1.seconds);
     expect(
       show.output.heard["calm"],
@@ -540,6 +664,42 @@ void main() {
     expect(show.output.heard, isEmpty, reason: "off should be silent");
   });
 
+  testWidgets("a music bed covers a Studio change without losing it", (
+    tester,
+  ) async {
+    final show = _Show(
+      tester,
+      clips: [
+        for (final (name, delay) in [
+          ("early", Duration.zero),
+          ("later", 120.ms),
+        ])
+          StudioClip(
+            id: name,
+            key: "Evening/arrive",
+            offset: delay,
+            track: ClipTrack.music,
+            sound: TalkSound(_sound(name, 1.minutes)),
+          ),
+      ],
+    );
+    await show.run(300.ms);
+    expect(
+      show.output.voices.where((voice) => !voice.ended),
+      isEmpty,
+      reason: "The Studio change stays silent under the bed",
+    );
+    show.presentor.signals.set(SoundLane.music, null);
+    await show.run(2.seconds);
+    expect(
+      show.output.voices
+          .where((voice) => !voice.ended)
+          .map((voice) => voice.id),
+      ["later"],
+      reason: "Releasing the bed uncovers the latest Studio piece",
+    );
+  });
+
   testWidgets("a bed stands in for the music of the studio", (tester) async {
     final show = _Show(
       tester,
@@ -554,7 +714,7 @@ void main() {
     );
     await show.run(1.seconds);
     expect(
-      show.output.hits.where((voice) => !voice.ended),
+      show.output.voices.where((voice) => !voice.ended),
       isEmpty,
       reason: "two pieces of music should not play at once",
     );
@@ -562,7 +722,7 @@ void main() {
     show.presentor.jumpTo(const PresentationPosition(0, 4));
     await show.run(500.ms);
     expect(
-      show.output.hits.where((voice) => !voice.ended),
+      show.output.voices.where((voice) => !voice.ended),
       hasLength(1),
       reason: "the studio's piece should take over when the lane is empty",
     );

@@ -146,6 +146,7 @@ ScriptBeat _paced(
   required double faster,
 }) => ScriptBeat(
   key: beat.key,
+  cut: beat.cut,
   start: start,
   length: beat.length * (1 / faster),
   wait: beat.wait * (1 / faster),
@@ -189,6 +190,7 @@ ScriptBeat _retimed(
 
   return ScriptBeat(
     key: beat.key,
+    cut: beat.cut,
     start: beat.start + by + wait - beat.wait,
     length: length,
     wait: wait,

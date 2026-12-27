@@ -1,17 +1,20 @@
 import "dart:async";
 import "dart:convert";
 import "dart:io";
+import "dart:isolate";
 
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_studio/presentor_studio.dart";
 
 /// The takes of the talk [talkId] of the talks folder at [workspacePath], in
 /// the user's settings folder on this computer, or null where there is none.
 TakeStore? takeStoreOf({
   required String? workspacePath,
   required String? talkId,
+  AudioFolders? audioFolders,
 }) {
   final settings = userSettingsFolder;
   if (settings == null || workspacePath == null || talkId == null) return null;
@@ -23,6 +26,8 @@ TakeStore? takeStoreOf({
       "${Uri.encodeComponent(p.basename(workspace))}-${_fingerprint(workspace)}",
       Uri.encodeComponent(talkId),
     ),
+    sources: audioFolders,
+    workspacePath: workspacePath,
   );
 }
 
@@ -41,10 +46,16 @@ String _fingerprint(String text) {
 /// `edits.json`.
 class FileTakeStore implements TakeStore {
   /// Keeps takes in [folder], made once the first is recorded.
-  FileTakeStore(this.folder);
+  FileTakeStore(this.folder, {this.sources, this.workspacePath});
 
   /// Where the takes are.
   final String folder;
+
+  /// The original sources used when pinning a newly recorded sound.
+  final AudioFolders? sources;
+
+  /// The workspace whose local definitions and assets a take retains.
+  final String? workspacePath;
 
   static const _log = "take.jsonl";
   static const _edits = "edits.json";
@@ -93,8 +104,12 @@ class FileTakeStore implements TakeStore {
   }
 
   @override
-  TakeSink begin(TakeManifest manifest) =>
-      _FileSink(File(_pathOf(manifest.id, _log)), manifest);
+  TakeSink begin(TakeManifest manifest) => _FileSink(
+    File(_pathOf(manifest.id, _log)),
+    manifest,
+    sources,
+    workspacePath,
+  );
 
   @override
   Future<StoredTake> open(String id) async {
@@ -109,11 +124,64 @@ class FileTakeStore implements TakeStore {
     if (take.id != id) {
       throw TakeStoreException("The folder $id holds the take ${take.id}");
     }
+    final pinned = Directory(_pathOf(id, "media")).existsSync()
+        ? AudioFolders(
+            talk: _pathOf(id, "media/talk"),
+            library: _pathOf(id, "media/library"),
+          )
+        : null;
+    final mediaProblems = <TakeProblem>[];
+    String? sourceRoot;
+    var sourceUsable = true;
+    if (take.manifest.initial["sourceSnapshot"] == 1) {
+      sourceRoot = _pathOf(id, "source");
+      try {
+        final snapshot = sourceRoot;
+        await Isolate.run(() => verifyTakeSources(snapshot));
+      } on Exception catch (error) {
+        sourceUsable = false;
+        mediaProblems.add(
+          TakeProblem("The recorded code or assets cannot be used: $error"),
+        );
+      }
+    }
+    final checkedSources = <String>{};
+    for (final event in take.records.whereType<TakeOutcome>()) {
+      if (event.operation != "audio.start@1") continue;
+      try {
+        final clip = TakeAudio.decode(event.result).placed;
+        final path = pinned?.sourceOf(clip);
+        if (path != null && !checkedSources.add(path)) continue;
+        if (path == null ||
+            !File(path).existsSync() ||
+            File(path).sha256Hex != clip.sound.hash) {
+          mediaProblems.add(
+            TakeProblem(
+              "The pinned recording ${clip.sound.name} is missing or changed",
+            ),
+          );
+        }
+      } on Exception catch (error) {
+        mediaProblems.add(
+          TakeProblem("The recorded audio is incompatible: $error"),
+        );
+      }
+    }
+    final original = workspacePath;
+    final snapshot = sourceRoot;
+    final matches =
+        snapshot == null ||
+        sourceUsable &&
+            original != null &&
+            await Isolate.run(() => takeSourcesMatch(snapshot, original));
     try {
       return StoredTake(
         take: take,
         branch: await _branchOf(take) ?? TakeBranch.of(take),
-        problems: problems,
+        problems: [...problems, ...mediaProblems],
+        audioFolders: pinned,
+        sourceRoot: sourceRoot,
+        currentDefinition: matches,
       );
     } on FormatException catch (error) {
       return StoredTake(
@@ -121,8 +189,12 @@ class FileTakeStore implements TakeStore {
         branch: TakeBranch.of(take),
         problems: [
           ...problems,
+          ...mediaProblems,
           TakeProblem("The edits cannot be read: ${error.message}"),
         ],
+        audioFolders: pinned,
+        sourceRoot: sourceRoot,
+        currentDefinition: matches,
       );
     }
   }
@@ -195,22 +267,114 @@ class FileTakeStore implements TakeStore {
 }
 
 /// Writes one take, a batch about every second.
-class _FileSink implements TakeSink {
-  _FileSink(this._file, TakeManifest manifest) {
+class _FileSink implements TakeMediaSink {
+  _FileSink(
+    this._file,
+    TakeManifest manifest,
+    this.sources,
+    String? workspace,
+  ) {
     _writing = _write(() async {
       if (_file.existsSync()) {
         throw const TakeStoreException("There is a take with this id already");
       }
       await _file.parent.create(recursive: true);
-      await _file.writeAsString(encodeTakeHeader(manifest), flush: true);
+      final captured = workspace == null
+          ? manifest
+          : TakeManifest.fromJson({
+              ...manifest.toJson(),
+              "initial": {...manifest.initial, "sourceSnapshot": 1},
+            });
+      await _file.writeAsString(encodeTakeHeader(captured), flush: true);
     });
+    _sounds = _writing;
+    _archive = workspace == null
+        ? _writing
+        : _writing.then(
+            (_) => _pin(
+              () => _snapshot(
+                workspace,
+                p.join(_file.parent.path, "source"),
+                manifest.talk,
+              ),
+            ),
+          );
   }
 
+  static Future<void> _snapshot(
+    String workspace,
+    String destination,
+    String talk,
+  ) => Isolate.run(
+    () => snapshotTakeSources(workspace, destination, talk: talk),
+  );
+
+  static Future<void> _copySound(
+    AudioFolders from,
+    AudioFolders destination,
+    PlacedClip clip, {
+    required bool original,
+    required bool rendered,
+  }) => Isolate.run(() {
+    if (original) {
+      final target = File(destination.sourceOf(clip));
+      target.parent.createSync(recursive: true);
+      File(from.sourceOf(clip)).copySync(target.path);
+      if (target.sha256Hex != clip.sound.hash) {
+        throw TakeStoreException(
+          "The recorded sound ${clip.sound.name} is missing or changed",
+        );
+      }
+    }
+    if (!rendered) return;
+    final target = File(destination.pathOf(clip));
+    target.parent.createSync(recursive: true);
+    File(from.readyPathOf(clip)).copySync(target.path);
+  });
+
   final File _file;
+  final AudioFolders? sources;
+  final _pinned = <String>{};
   final _waiting = <TakeRecord>[];
   late Future<void> _writing;
+  late Future<void> _archive;
+  late Future<void> _sounds;
   Timer? _timer;
   Object? _failure;
+  Object? _pinFailure;
+
+  Future<void> _pin(Future<void> Function() save) async {
+    if (_failure != null) return;
+    try {
+      await save();
+    } on Exception catch (error) {
+      _pinFailure ??= error;
+    }
+  }
+
+  @override
+  void pinSound(PlacedClip clip) {
+    final from = sources;
+    if (from == null) return;
+    final original = _pinned.add(from.sourceOf(clip));
+    final rendered = clip.rendered && _pinned.add(from.pathOf(clip));
+    if (!original && !rendered) return;
+    final destination = AudioFolders(
+      talk: p.join(_file.parent.path, "media", "talk"),
+      library: p.join(_file.parent.path, "media", "library"),
+    );
+    _sounds = _sounds.then(
+      (_) => _pin(
+        () => _copySound(
+          from,
+          destination,
+          clip,
+          original: original,
+          rendered: rendered,
+        ),
+      ),
+    );
+  }
 
   Future<void> _write(Future<void> Function() write) async {
     if (_failure != null) return;
@@ -243,8 +407,8 @@ class _FileSink implements TakeSink {
   @override
   Future<void> close() async {
     _flush();
-    await _writing;
-    if (_failure case final failure?) {
+    await Future.wait([_writing, _archive, _sounds]);
+    if (_failure ?? _pinFailure case final failure?) {
       throw TakeStoreException("The take was not saved whole: $failure");
     }
   }

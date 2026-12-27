@@ -32,7 +32,7 @@ final class VideoAsset extends VideoSource {
 /// plays it with.
 ///
 /// The clip waits frozen on its first frame until the script sets
-/// [playing], such as with `yield* ref(clip.play())`, and plays with sound
+/// [playing], such as with `yield clip.play()`, and plays with sound
 /// from its start. Set [playing] back to `false` ([stop]) to freeze it on
 /// its first frame again. A clip that does not [loop] sets [ended] once it
 /// played to its end, which the script can wait for with [untilEnded].
@@ -45,9 +45,9 @@ final class VideoAsset extends VideoSource {
 ///
 /// // In build: VideoView(party)
 /// // In the script:
-/// yield* ref.stage("play", (ref) sync* {
-///   yield* ref(party.play());
-///   yield* party.untilEnded(ref, atMost: 4.seconds);
+/// yield ref.stage("play", (ref) sync* {
+///   yield party.play();
+///   yield party.untilEnded(ref, atMost: 4.seconds);
 /// });
 /// ```
 ///
@@ -63,6 +63,7 @@ class VideoClip {
     required this.name,
     this.loop = false,
     this.volume = 1,
+    this.syncTo,
     this.poster,
   }) : assert(volume >= 0 && volume <= 1, "volume runs from 0 to 1"),
        playing = Signal.constant(false, debugLabel: "${name}_playing"),
@@ -79,12 +80,14 @@ class VideoClip {
     required String name,
     bool loop = false,
     double volume = 1,
+    Duration Function(Signals)? syncTo,
     ImageProvider? poster,
   }) : this(
          VideoFile(path),
          name: name,
          loop: loop,
          volume: volume,
+         syncTo: syncTo,
          poster: poster,
        );
 
@@ -95,12 +98,14 @@ class VideoClip {
     String? package,
     bool loop = false,
     double volume = 1,
+    Duration Function(Signals)? syncTo,
     ImageProvider? poster,
   }) : this(
          VideoAsset(asset, package: package),
          name: name,
          loop: loop,
          volume: volume,
+         syncTo: syncTo,
          poster: poster,
        );
 
@@ -115,6 +120,11 @@ class VideoClip {
 
   /// How loud the clip plays, from 0 (silent) to 1 (its own level).
   final double volume;
+
+  /// The current time of accompanying animation, such as highlighted words.
+  /// A live player samples this when it starts and before a reveal restores
+  /// sound. Without it the clip follows its own playback position.
+  final Duration Function(Signals)? syncTo;
 
   /// What a still of the slide shows in place of the video, such as the
   /// photo of a Live Photo, or `null` for a plain stand-in.
@@ -133,11 +143,11 @@ class VideoClip {
   final Signal<bool> ended;
 
   /// Plays the clip from its first frame, also again after it ended.
-  Choreographer play() =>
+  Script play() =>
       [position.set(Duration.zero), ended.set(false), playing.set(true)].all();
 
   /// Freezes the clip on its first frame.
-  Choreographer stop() =>
+  Script stop() =>
       [playing.set(false), ended.set(false), position.set(Duration.zero)].all();
 
   /// Whether the clip has played to its end, as the script of [ref] sees
@@ -153,15 +163,10 @@ class VideoClip {
   ///
   /// The clip counts as [ended] from then on, so coming back to this slide
   /// later does not play it, and its sound, again.
-  SequencePerformerFactory untilEnded(
-    AnimationRef ref, {
-    required Duration atMost,
-  }) => SequencePerformerFactory(
-    performers: [
-      ref.waitFor(atMost, unless: () => hasEnded(ref)),
-      ended.set(true).generate(ref),
-    ],
-  );
+  Script untilEnded(AnimationRef ref, {required Duration atMost}) => sequence([
+    waitUntil((_) => hasEnded(ref), timeout: atMost),
+    ended.set(true),
+  ]);
 
   @override
   String toString() => "VideoClip($name)";

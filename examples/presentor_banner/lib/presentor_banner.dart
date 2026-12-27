@@ -44,16 +44,16 @@ class BannerSlide extends Slide {
   ];
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     var start = 0.0;
     for (final (index, end) in Acts.stageEnds.indexed) {
       final length = Duration(microseconds: ((end - start) * 1e6).round());
       final (name, say) = _acts[index];
-      yield* ref.stage(name, (ref) sync* {
+      yield ref.stage(name, (ref) sync* {
         ref
           ..plan(length)
           ..say(say);
-        yield* ref(bannerTime(end, length, curve: Curves.linear));
+        yield bannerTime(end, length, curve: Curves.linear);
       });
       start = end;
     }

@@ -473,16 +473,18 @@ class BedLane {
   /// nothing does. Everything that sounds fades on one clock from where it is,
   /// so a switch in the middle of another neither jumps nor dips.
   ///
-  /// The sources of [next] start at [levels], or at full.
+  /// The sources of [next] start at [levels], or at full. An explicit
+  /// [position] joins the program there when switching to it.
   void select(
     BedSelection? next, {
     required Duration at,
     List<double>? levels,
+    Duration? position,
   }) {
     final before = _current;
     if (before?.selection.bed == next?.bed) return;
     final over = (next ?? before!.selection).fade;
-    final run = next == null ? null : _runOf(next, at, levels);
+    final run = next == null ? null : _runOf(next, at, levels, position);
     for (final other in _runs) {
       if (other == run) continue;
       if (other.silentFrom case final silent? when silent <= at) continue;
@@ -492,20 +494,29 @@ class BedLane {
     _current = run;
   }
 
-  BedRun _runOf(BedSelection next, Duration at, List<double>? levels) {
+  BedRun _runOf(
+    BedSelection next,
+    Duration at,
+    List<double>? levels,
+    Duration? position,
+  ) {
     final last = _runs.where((run) => run.selection.bed == next.bed).lastOrNull;
     final silent = last?.silentFrom;
-    if (last != null &&
+    if (position == null &&
+        last != null &&
         silent != null &&
         silent > at &&
         next.returns != BedReturn.restarts) {
       return last;
     }
-    final origin = switch (next.returns) {
-      BedReturn.playsOn => last?.origin,
-      BedReturn.holds => last == null ? null : last.origin + (at - silent!),
-      BedReturn.restarts => null,
-    };
+    final origin = position != null
+        ? at - position
+        : switch (next.returns) {
+            BedReturn.playsOn => last?.origin,
+            BedReturn.holds =>
+              last == null ? null : last.origin + (at - silent!),
+            BedReturn.restarts => null,
+          };
     final run = BedRun._(
       this,
       next,

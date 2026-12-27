@@ -203,9 +203,11 @@ class _TalkViewState extends State<TalkView> {
     if (studio == null || open == null) return;
     _sound = LiveSoundPlayer(
       layer: studio.live,
+      scriptEffects: widget.deck.scriptEffects,
       library: studio.library,
       open: open,
       setting: _soundSetting,
+      recorder: () => _take,
     );
   }
 
@@ -262,6 +264,7 @@ class _TalkViewState extends State<TalkView> {
     await _endTake();
     if (!mounted || _studio == null) return;
     _take = TakeRecorder(
+      capturesAudio: true,
       id: "take_${DateTime.now().toUtc().microsecondsSinceEpoch}",
       talk: _studio?.talkId ?? widget.deck.title,
       title: widget.deck.title,

@@ -30,8 +30,8 @@ import "package:presentor/presentor.dart";
 /// entrance when that is shorter) and never past full opacity.
 ///
 /// ```dart
-/// yield* ref(cards.enter(Entrance.card));
-/// yield* ref(heading.enter(Entrance.block));
+/// yield cards.enter(Entrance.card);
+/// yield heading.enter(Entrance.block);
 /// ```
 @immutable
 class Entrance {
@@ -301,45 +301,44 @@ class ArrivalTween extends Tween<Arrival> {
       end!.at(begin!.progress + (end!.progress - begin!.progress) * t);
 }
 
-/// A choreographer whose elements look there before it ends, so the next
+/// A script whose elements look there before it ends, so the next
 /// part of an [InTurnExtension.inTurn] can start then.
-abstract class ArrivingChoreographer extends Choreographer {
-  /// Creates an arriving choreographer.
-  const ArrivingChoreographer();
+abstract class ArrivingScript extends ContextScript {
+  /// Creates an arriving script.
+  const ArrivingScript();
 
   /// How long after its start every element of it looks there, as the
   /// script stands at [ref] when it starts.
   Duration arrival(AnimationRef ref);
 }
 
-/// Lets any choreographer take part in an [InTurnExtension.inTurn].
-extension ArrivesAfterExtension on Choreographer {
-  /// This choreography, which looks there [after] its start, so it can
+/// Lets any script take part in an [InTurnExtension.inTurn].
+extension ArrivesAfterExtension on Script {
+  /// This script, which looks there [after] its start, so it can
   /// take part in an [InTurnExtension.inTurn]: a text that is typed, a
   /// mark that sweeps or a value that moves.
   ///
   /// ```dart
-  /// yield* ref([
+  /// yield [
   ///   [card].enter(Entrance.frame),
   ///   field.type(address, 800.ms).arrivesAfter(600.ms),
   ///   [chip].enter(Entrance.pop),
-  /// ].inTurn());
+  /// ].inTurn();
   /// ```
-  ArrivingChoreographer arrivesAfter(Duration after) =>
-      _ArrivesAfter(this, after);
+  ArrivingScript arrivesAfter(Duration after) => _ArrivesAfter(this, after);
 }
 
-class _ArrivesAfter extends ArrivingChoreographer {
-  const _ArrivesAfter(this.choreographer, this.after);
+class _ArrivesAfter extends ArrivingScript {
+  const _ArrivesAfter(this.script, this.after);
 
-  final Choreographer choreographer;
+  final Script script;
   final Duration after;
 
   @override
   Duration arrival(AnimationRef ref) => after;
 
   @override
-  Performer generate(AnimationRef ref) => choreographer.generate(ref);
+  Script resolve(AnimationRef ref) => script;
 }
 
 /// Plays [entrance] for [transitions], [Entrance.apart] after each other.
@@ -348,9 +347,9 @@ class _ArrivesAfter extends ArrivingChoreographer {
 /// from the entrance) and fades in to [toOpacity]. [slots] are the places
 /// of the elements in their layout, in the same order, which a layout that
 /// knows the group uses to spread it ([Entrance.spread]).
-class EntranceChoreographer extends ArrivingChoreographer {
+class EntranceScript extends ArrivingScript {
   /// Creates an entrance of [transitions] standing in [slots].
-  const EntranceChoreographer({
+  const EntranceScript({
     required this.entrance,
     required this.transitions,
     required this.slots,
@@ -380,8 +379,8 @@ class EntranceChoreographer extends ArrivingChoreographer {
   Duration arrival(AnimationRef ref) => entrance.arrival(transitions.length);
 
   @override
-  Performer generate(AnimationRef ref) {
-    if (transitions.isEmpty) return const EmptyPerformer();
+  Script resolve(AnimationRef ref) {
+    if (transitions.isEmpty) return nothing;
     final fade = entrance.duration < Entrance.fade
         ? entrance.duration
         : Entrance.fade;
@@ -391,33 +390,25 @@ class EntranceChoreographer extends ArrivingChoreographer {
       for (var index = 0; index < transitions.length; index++)
         Arrival(entrance, progress: 0, index: index, first: first, last: last),
     ];
-    return SimultaneousPerformerFactory(
-      animatorTime: ref.animator.animatorTime,
-      performers: [
-        for (final (index, transition) in transitions.indexed) ...[
-          transition.arrival.set(start[index]).generate(ref),
-          transition.transform.scale(toScale, Duration.zero).generate(ref),
-        ],
-        ref.stagger([
-          for (final (index, transition) in transitions.indexed)
-            [
-              transition.opacity(
-                toOpacity,
-                fade,
-                from: 0,
-                curve: Curves.easeOut,
-              ),
-              transition.arrival(
-                start[index].at(1),
-                entrance.duration,
-                from: start[index],
-                curve: Curves.linear,
-                builder: ArrivalTween.new,
-              ),
-            ].all(),
-        ], stagger: entrance.apart),
+    return parallel([
+      for (final (index, transition) in transitions.indexed) ...[
+        transition.arrival.set(start[index]),
+        transition.transform.scale(toScale, Duration.zero),
       ],
-    );
+      stagger([
+        for (final (index, transition) in transitions.indexed)
+          [
+            transition.opacity(toOpacity, fade, from: 0, curve: Curves.easeOut),
+            transition.arrival(
+              start[index].at(1),
+              entrance.duration,
+              from: start[index],
+              curve: Curves.linear,
+              builder: ArrivalTween.new,
+            ),
+          ].all(),
+      ], stagger: entrance.apart),
+    ]);
   }
 }
 
@@ -426,9 +417,9 @@ extension EnterExtension on List<TransitionProperties> {
   /// Plays [entrance] for these transitions, in this order.
   ///
   /// ```dart
-  /// yield* ref(chips.enter(Entrance.pop));
+  /// yield chips.enter(Entrance.pop);
   /// ```
-  EntranceChoreographer enter(Entrance entrance) => EntranceChoreographer(
+  EntranceScript enter(Entrance entrance) => EntranceScript(
     entrance: entrance,
     transitions: this,
     slots: [for (var slot = 0; slot < length; slot++) slot],
@@ -436,50 +427,46 @@ extension EnterExtension on List<TransitionProperties> {
 }
 
 /// Plays groups of elements one after another, each as the one before arrives.
-extension InTurnExtension on Iterable<ArrivingChoreographer> {
+extension InTurnExtension on Iterable<ArrivingScript> {
   /// Plays these groups one after another, each once the one before looks
-  /// there ([ArrivingChoreographer.arrival]), so the motion leads the eye
+  /// there ([ArrivingScript.arrival]), so the motion leads the eye
   /// from one group to the next with little overlap and no written waits.
   ///
   /// The script continues once the last group has ended.
   ///
   /// ```dart
-  /// yield* ref([
+  /// yield [
   ///   title.enter(Entrance.block),
   ///   panels.enter(Entrance.frame),
   ///   chips.enter(Entrance.pop),
-  /// ].inTurn());
+  /// ].inTurn();
   /// ```
-  InTurnChoreographer inTurn() => InTurnChoreographer(parts: toList());
+  InTurnScript inTurn() => InTurnScript(parts: toList());
 }
 
 /// See [InTurnExtension.inTurn].
 ///
 /// It looks there once its last part does, so a whole turn can be one part
 /// of another.
-class InTurnChoreographer extends ArrivingChoreographer {
+class InTurnScript extends ArrivingScript {
   /// Creates a turn of [parts].
-  const InTurnChoreographer({required this.parts});
+  const InTurnScript({required this.parts});
 
   /// The groups, in the order they play.
-  final List<ArrivingChoreographer> parts;
+  final List<ArrivingScript> parts;
 
   @override
   Duration arrival(AnimationRef ref) =>
       parts.fold(Duration.zero, (total, part) => total + part.arrival(ref));
 
   @override
-  Performer generate(AnimationRef ref) {
-    if (parts.isEmpty) return const EmptyPerformer();
+  Script resolve(AnimationRef ref) {
+    if (parts.isEmpty) return nothing;
     final [first, ...rest] = parts;
     final beat = first.arrival(ref);
-    return SimultaneousPerformerFactory(
-      animatorTime: ref.animator.animatorTime,
-      performers: [
-        first.generate(ref),
-        if (rest.isNotEmpty)
-          InTurnChoreographer(parts: rest).delayed(beat).generate(ref),
-      ],
-    );
+    return parallel([
+      first,
+      if (rest.isNotEmpty) InTurnScript(parts: rest).delayed(beat),
+    ]);
   }
 }

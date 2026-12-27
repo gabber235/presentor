@@ -302,8 +302,8 @@ class _SignSlide extends Slide {
       Turn.slide(beside: [_sign.fadeIn(duration: 200.ms)]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -418,11 +418,9 @@ class _NetworkSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(
-        _anne.slideIn(_byNetwork, 200.ms, offset: const Offset(-18, 0)),
-      );
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _anne.slideIn(_byNetwork, 200.ms, offset: const Offset(-18, 0));
     });
   }
 }
@@ -449,8 +447,8 @@ class _ComputersSlide extends Slide {
       Turn.slide(beside: [_anne.to(_byComputers, 600.ms)]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -530,7 +528,7 @@ void main() {
     test("a move to a slot ends in the slot itself", () {
       final harness = AnimationHarness((ref) sync* {
         ref.set(_anne.place, rect);
-        yield* ref(_anne.to(_byComputers, 200.ms, curve: Curves.linear));
+        yield _anne.to(_byComputers, 200.ms, curve: Curves.linear);
       })..run(100.ms);
 
       expect(
@@ -547,7 +545,7 @@ void main() {
 
     test("a pose names slots and rects alike", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(Pose([_anne.at(_byComputers), _board.at(rect)])(100.ms));
+        yield Pose([_anne.at(_byComputers), _board.at(rect)])(100.ms);
       })..run(200.ms);
 
       expect(harness.read(_anne.place), same(_byComputers));
@@ -556,9 +554,7 @@ void main() {
 
     test("an actor slides in from beside its place", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          _anne.slideIn(_byNetwork, 200.ms, offset: const Offset(-18, 0)),
-        );
+        yield _anne.slideIn(_byNetwork, 200.ms, offset: const Offset(-18, 0));
       })..tick();
 
       expect(
@@ -575,10 +571,8 @@ void main() {
     test("an actor slides out to beside its place and stands there again "
         "off stage", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          _anne.slideIn(_byNetwork, 200.ms, offset: const Offset(-18, 0)),
-        );
-        yield* ref(_anne.slideOut(200.ms, offset: const Offset(24, 0)));
+        yield _anne.slideIn(_byNetwork, 200.ms, offset: const Offset(-18, 0));
+        yield _anne.slideOut(200.ms, offset: const Offset(24, 0));
       })..run(300.ms);
 
       // Halfway out: beside its place, half faded.

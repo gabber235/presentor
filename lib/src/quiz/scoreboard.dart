@@ -1,5 +1,6 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/quiz.dart";
 
 /// The players of the deck ranked by their totals ([Scores.ranking]), each
 /// on a card with their face, name, a bar of their total and the total.

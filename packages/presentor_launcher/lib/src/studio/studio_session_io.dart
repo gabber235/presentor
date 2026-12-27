@@ -39,7 +39,11 @@ StudioSession Function()? studioSessionOf(
       previewStream: audio.previewStream,
       filePeaks: audio.filePeaks,
       recorder: MicrophoneRecorder(),
-      takes: takeStoreOf(workspacePath: workspacePath, talkId: talkId),
+      takes: takeStoreOf(
+        workspacePath: workspacePath,
+        talkId: talkId,
+        audioFolders: file.folders,
+      ),
     );
   };
 }
@@ -73,8 +77,11 @@ Future<StudioSound> _readAudio(String path) => Isolate.run(
   () => File(path).measured(name: p.basenameWithoutExtension(path)),
 );
 
-Future<String> _pitched(AudioFolders folders, PlacedClip placed) =>
-    Isolate.run(() => folders.readyPathOf(placed));
+Future<String> _pitched(AudioFolders folders, PlacedClip placed) async {
+  final path = folders.pathOf(placed);
+  if (File(path).existsSync()) return path;
+  return Isolate.run(() => folders.readyPathOf(placed));
+}
 
 Future<String> _previewWav(String source, String destination) async {
   final output = File(destination);
@@ -111,12 +118,16 @@ Future<String> _previewWav(String source, String destination) async {
 
 /// Plays the first voices as a group and schedules later starts against
 /// the same SoLoud clock, keeping distant effects out of the voice pool.
-class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
+class SoloudStudioAudio
+    implements TakeAudioOutput, LiveSoundOutput, LiveBedOutput {
   /// Plays the audio files in [folders], the talk's and the library's.
   SoloudStudioAudio(this.folders);
 
   /// The folders of the talk and of the sound library.
   final AudioFolders folders;
+
+  @override
+  StudioAudio forFolders(AudioFolders folders) => SoloudStudioAudio(folders);
 
   final _decoding = <String, Future<String>>{};
   final _streamed = <String>{};
@@ -449,17 +460,19 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
     AudioSource source,
     ClipMix play,
     Duration origin,
-    Duration elapsed,
-  ) {
+    Duration elapsed, {
+    int busId = 0,
+  }) {
     final late = elapsed >= play.delay;
     final start = origin + (late ? elapsed : play.delay);
     final remaining = late ? play.resumeAfter(elapsed - play.delay) : play;
     final volume = remaining.volume * remaining.startsAt;
     final handle = late
-        ? _soloud.play(source, paused: true, volume: volume)
+        ? _soloud.play(source, paused: true, volume: volume, busId: busId)
         : _soloud.playScheduled(
             source,
             start,
+            busId: busId,
             duration: remaining.plays,
             volume: volume,
           );
@@ -487,6 +500,26 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
   /// wait for their moment too.
   static const _liveVoices = 128;
 
+  final _levels = <LiveSoundPart, double>{};
+  final _buses = <LiveSoundPart, Bus>{};
+
+  int _busId(LiveSoundPart part) => _buses.putIfAbsent(part, () {
+    final bus = _soloud.createMixingBus(name: part.name);
+    final handle = bus.playOnEngine(volume: _levels[part] ?? 1);
+    _soloud
+      ..setPanAbsolute(handle, 1, 1)
+      ..setInaudibleBehavior(handle, true, false);
+    return bus;
+  }).busId;
+
+  @override
+  void setVolume(LiveSoundPart part, double gain) {
+    _levels[part] = gain;
+    if (_buses[part]?.soundHandle case final handle?) {
+      _soloud.fadeVolume(handle, gain, 20.ms);
+    }
+  }
+
   @override
   Future<void> prepare(Iterable<PlacedClip> clips) async {
     if (_disposed) return;
@@ -496,10 +529,11 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
   @override
   LiveVoice start(
     PlacedClip clip, {
+    required LiveSoundPart part,
     required Duration delay,
     bool loop = false,
   }) {
-    final voice = _SoloudVoice(this, clip, delay, loop: loop);
+    final voice = _SoloudVoice(this, clip, part, delay, loop: loop);
     unawaited(voice._begin());
     return voice;
   }
@@ -523,7 +557,11 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
       !_disposed && await _sources.of(clip) != null;
 
   @override
-  LiveBedVoice playBed(ClipMix mix, {required Duration at}) {
+  LiveBedVoice playBed(
+    ClipMix mix, {
+    required LiveSoundPart part,
+    required Duration at,
+  }) {
     final source = _sources.loadedOf(mix.placed);
     if (source == null) {
       throw StateError("${mix.placed.sound.name} is not loaded");
@@ -535,6 +573,7 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
     final handle = _soloud.playScheduled(
       source,
       at - _engineLead,
+      busId: _busId(part),
       duration: mix.plays,
       volume: volume,
     );
@@ -639,6 +678,10 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
     _disposed = true;
     await stop();
     await _sources.drain();
+    for (final bus in _buses.values) {
+      await Future<void>.sync(bus.dispose);
+    }
+    _buses.clear();
     await Future.wait([
       for (final source in _sources.loaded) _soloud.disposeSource(source),
     ]);
@@ -650,11 +693,17 @@ class SoloudStudioAudio implements StudioAudio, LiveSoundOutput, LiveBedOutput {
 /// the engine, and for a loop one per round, each scheduled on the sample the
 /// one before it stops on.
 class _SoloudVoice implements LiveVoice {
-  _SoloudVoice(this._audio, this._clip, this._delay, {required bool loop})
-    : _loops = loop;
+  _SoloudVoice(
+    this._audio,
+    this._clip,
+    this._part,
+    this._delay, {
+    required bool loop,
+  }) : _loops = loop;
 
   final SoloudStudioAudio _audio;
   final PlacedClip _clip;
+  final LiveSoundPart _part;
   final Duration _delay;
   final bool _loops;
 
@@ -725,7 +774,13 @@ class _SoloudVoice implements LiveVoice {
       _rounds
         ..removeWhere((round) => !_soloud.getIsValidVoiceHandle(round.handle))
         ..add((
-          handle: _audio._schedule(source, mix, start, elapsed),
+          handle: _audio._schedule(
+            source,
+            mix,
+            start,
+            elapsed,
+            busId: _audio._busId(_part),
+          ),
           start: start,
         ));
     }

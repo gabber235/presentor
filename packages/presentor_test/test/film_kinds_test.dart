@@ -23,10 +23,10 @@ class _Short extends _Hits {
   const _Short();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("only", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("only", (ref) sync* {
       ref.plan(Animator.timeOf(62));
-      yield* ref.waitFor(100.ms);
+      yield wait(100.ms);
     });
   }
 }
@@ -49,38 +49,38 @@ class _Hits extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("hits", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("hits", (ref) sync* {
+      yield ref.beat(
         "a",
         150.ms,
         (time) => _height(1.0, time),
         sounds: [_Sounds.pop],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "b",
         150.ms,
         (time) => _height(0.0, time),
         sounds: [_Sounds.pop],
       );
-      yield* ref.waitFor(500.ms);
-      yield* ref.beat(
+      yield wait(500.ms);
+      yield ref.beat(
         "c",
         400.ms,
         (time) => _height(1.0, time),
         sounds: [_Sounds.whoosh],
       );
-      yield* ref.waitFor(300.ms);
-      yield* ref.beat(
+      yield wait(300.ms);
+      yield ref.beat(
         "d",
         400.ms,
         (time) => _height(0.0, time),
         sounds: [_Sounds.impact],
       );
-      yield* ref.waitFor(600.ms);
+      yield wait(600.ms);
     });
-    yield* ref.stage("after", (ref) sync* {
-      yield* ref.waitFor(300.ms);
+    yield ref.stage("after", (ref) sync* {
+      yield wait(300.ms);
     });
   }
 }
@@ -133,18 +133,18 @@ class _Handover extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("score", (ref) => ref.waitFor(1.seconds));
-    yield* ref.stage("bed", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("score", (ref) => [wait(1.seconds)]);
+    yield ref.stage("bed", (ref) sync* {
       ref.set(
         SoundLane.music,
         SoundBed.loop(const SoundTrack("pop"), fade: 100.ms),
       );
-      yield* ref.waitFor(1.seconds);
+      yield wait(1.seconds);
     });
-    yield* ref.stage("again", (ref) sync* {
+    yield ref.stage("again", (ref) sync* {
       ref.set(SoundLane.music, null);
-      yield* ref.waitFor(1.seconds);
+      yield wait(1.seconds);
     });
   }
 }

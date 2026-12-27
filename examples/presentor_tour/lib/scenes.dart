@@ -35,7 +35,7 @@ abstract class TourScene extends Slide {
       Turn.fade(duration: turnTime, beside: opening(ref));
 
   /// What the cast does first, as the page turns and the heading retypes.
-  List<Choreographer> opening(AnimationRef ref) => const [];
+  List<Script> opening(AnimationRef ref) => const [];
 
   @override
   Widget build(BuildContext context) => heading == null
@@ -45,7 +45,7 @@ abstract class TourScene extends Slide {
 
 /// Puts [actor] on stage at [place] at once, as far there as [presence],
 /// at its own size again after an earlier `popOut` shrank it.
-Choreographer standAt(BoxActor actor, Rect place, {double presence = 1}) => [
+Script standAt(BoxActor actor, Rect place, {double presence = 1}) => [
   actor.to(Place.rect(place), Duration.zero),
   actor.transition.transform.set(Matrix4.identity()),
   actor.fadeIn(duration: Duration.zero),
@@ -53,7 +53,7 @@ Choreographer standAt(BoxActor actor, Rect place, {double presence = 1}) => [
 ].sequence();
 
 /// Moves [actor] to [place].
-Choreographer moveTo(
+Script moveTo(
   BoxActor actor,
   Rect place,
   Duration duration, {
@@ -83,12 +83,12 @@ Rect caretStart(Rect card, String text) {
 
 /// The prompt about to type [text], none of it typed yet: laid out at
 /// [text]'s size already.
-Choreographer clearPrompt(String text) =>
+Script clearPrompt(String text) =>
     prompt.typing.set(Typing.between("", text, 0, span: promptSpan));
 
 /// Types [text] into the prompt from nothing in [duration], each letter
 /// rising in over [promptSpan] letters' time.
-Choreographer typePrompt(String text, Duration duration) => prompt.typing(
+Script typePrompt(String text, Duration duration) => prompt.typing(
   Typing(text),
   duration,
   curve: Curves.linear,
@@ -100,7 +100,7 @@ Choreographer typePrompt(String text, Duration duration) => prompt.typing(
 );
 
 /// Puts every effect of the tour's texts back at its start.
-Choreographer resetTexts() => [
+Script resetTexts() => [
   wordmarkText.show(""),
   wordmarkShine.reset(),
   clearPrompt(request),
@@ -154,8 +154,8 @@ class MarkScene extends TourScene {
   Turn turn(AnimationRef ref) => const Turn.cut();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("presentor", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("presentor", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2800))
         ..say("This is Presentor.");
@@ -163,7 +163,7 @@ class MarkScene extends TourScene {
       ref.set(planetTime.speed, 1.0);
       ref.set(tileTurn, mark.tileTurn - 3.2);
       Rect at(Rect part) => markPart(part, markCenter, markScale);
-      yield* ref.all([
+      yield parallel([
         pickedLook.set(0),
         resetTexts(),
         codeFocus.set(0),
@@ -174,7 +174,7 @@ class MarkScene extends TourScene {
         standAt(sun, at(mark.sun).shift(const Offset(380, -700))),
         wordmark.fadeIn(duration: Duration.zero),
       ]);
-      yield* ref.all([
+      yield parallel([
         moveTo(
           backCard,
           at(mark.back),
@@ -230,7 +230,7 @@ class AskScene extends TourScene {
   String get heading => "You ask in one sentence";
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     final around = aroundCard(promptCard, promptUnit * promptScale);
     final caret = caretStart(promptCard, request);
     return [
@@ -245,7 +245,7 @@ class AskScene extends TourScene {
       clearPrompt(request),
       promptFace(1, 500.ms).delayed(450.ms),
       [
-        Choreographer.wait(820.ms),
+        wait(820.ms),
         caretShown.set(1),
         tile.presence(0, 120.ms),
         typePrompt(request, 1700.ms),
@@ -254,21 +254,21 @@ class AskScene extends TourScene {
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("ask", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("ask", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 4400))
         ..say("You tell your agent what you want.");
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
     });
 
-    yield* ref.stage("deck", (ref) sync* {
+    yield ref.stage("deck", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3500))
         ..say("And it writes the deck.");
       // The prompt steps aside to the left as the code comes in beside it.
       final side = aroundCard(promptCardSide, promptUnit * promptSideScale);
-      yield* ref.all([
+      yield parallel([
         runningHeading.show("Your agent writes the code"),
         codeFocus.set(0),
         moveTo(window, promptCardSide, 800.ms),
@@ -276,7 +276,7 @@ class AskScene extends TourScene {
         moveTo(sun, side.sun, 800.ms),
         caretShown(0, 300.ms),
         [
-          Choreographer.wait(300.ms),
+          wait(300.ms),
           standAt(codeCard, codeCardSide, presence: 0),
           codeCard.enter(Entrance.pop),
           code.type(talkCode, 2200.ms),
@@ -301,7 +301,7 @@ class CodeScene extends TourScene {
   String get heading => "Change a number, it moves";
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     // The code card closes in on the one line that sets the spin, large,
     // over the slide it plays. At spin 1 the planet barely turns.
     return [
@@ -324,21 +324,21 @@ class CodeScene extends TourScene {
   static const fastSpin = 5.0;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("plays", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("plays", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2800))
         ..say("The slide is code, so it plays the moment it's written.");
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
     });
 
-    yield* ref.stage("change_number", (ref) sync* {
+    yield ref.stage("change_number", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3000))
         ..say("Change a number, and the slide follows.");
       // The number rolls up from 1 to 4, growing large as it goes; once it
       // lands, the planet speeds up.
-      yield* ref.all([
+      yield parallel([
         code.type(
           talkCode.replaceFirst("planet.spin, 1", "planet.spin, 4"),
           Duration.zero,
@@ -369,7 +369,7 @@ class MotionScene extends TourScene {
   String get heading => "Parts move between slides";
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     return [
       codeCard.slideOut(600.ms, offset: Edge.left.offset(120)),
       code.highlight(lines: []),
@@ -380,22 +380,22 @@ class MotionScene extends TourScene {
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("actors", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("actors", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3600))
         ..say(
           "Things on a slide are actors. They don't vanish on the next slide; "
           "they move.",
         );
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
     });
 
-    yield* ref.stage("one_thing_moves", (ref) sync* {
+    yield ref.stage("one_thing_moves", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2400))
         ..say("And the one thing you talk about is the one thing that moves.");
-      yield* ref.all([
+      yield parallel([
         miniLights(1, 1600.ms, curve: Curves.linear),
         miniFocus(1, 1300.ms).delayed(300.ms),
         planetTime.speed(0.35, 1300.ms).delayed(300.ms),
@@ -418,7 +418,7 @@ class LooksScene extends TourScene {
   String get heading => "Every look, in step";
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     return [
       moveTo(window, looks.at(0), 900.ms),
       miniNight(0, 900.ms),
@@ -431,15 +431,15 @@ class LooksScene extends TourScene {
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("pick_look", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("pick_look", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2900))
         ..say("Pick a look in one click.");
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
     });
 
-    yield* ref.stage("whole_deck", (ref) sync* {
+    yield ref.stage("whole_deck", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2900))
         ..say("Your whole deck changes with it.");
@@ -448,7 +448,7 @@ class LooksScene extends TourScene {
         center: cell.topRight + const Offset(-10, 6),
         radius: 42,
       );
-      yield* ref.all([
+      yield parallel([
         standAt(sun, sunOn(picked).shift(const Offset(0, -700))),
         moveTo(sun, sunOn(picked), 600.ms, curve: Curves.easeOutBack),
         gridPicked(1, 1000.ms).delayed(600.ms),
@@ -457,7 +457,7 @@ class LooksScene extends TourScene {
         // The picked card has grown into the window's frame; the window takes
         // its place in the same look, so the swap cannot be seen.
         [
-          Choreographer.wait(1700.ms),
+          wait(1700.ms),
           moveTo(window, windowMiddle, Duration.zero),
           pickedLook.set(1),
           window.presence(1, Duration.zero),
@@ -501,7 +501,7 @@ class ChecksScene extends TourScene {
   );
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     return [
       scanned.set(0),
       moveTo(window, _windowCell, 900.ms),
@@ -520,35 +520,33 @@ class ChecksScene extends TourScene {
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("sees", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("sees", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 5600))
         ..say(
           "Your agent doesn't guess how it looks. It looks at every slide.",
         );
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
       // The lens comes out of the agents' logos and looks over each frame in
       // turn: a band of light down it, then a check. The window's frame is
       // last, and there it finds the label behind the planet.
-      yield* ref(
+      yield [
         [
-          [
-            lens.presence(1, 200.ms),
-            moveTo(lens, _lensOn(scanOrder.first), 450.ms, arc: true),
-          ].all(),
-          for (final (step, index) in scanOrder.indexed) ...[
-            if (step > 0) moveTo(lens, _lensOn(index), 200.ms),
-            if (index == windowFrameIndex)
-              lintLabel(1, 300.ms)
-            else
-              scanned(step + 1.0, 250.ms, curve: Curves.linear),
-          ],
-        ].sequence(),
-      );
+          lens.presence(1, 200.ms),
+          moveTo(lens, _lensOn(scanOrder.first), 450.ms, arc: true),
+        ].all(),
+        for (final (step, index) in scanOrder.indexed) ...[
+          if (step > 0) moveTo(lens, _lensOn(index), 200.ms),
+          if (index == windowFrameIndex)
+            lintLabel(1, 300.ms)
+          else
+            scanned(step + 1.0, 250.ms, curve: Curves.linear),
+        ],
+      ].sequence();
     });
 
-    yield* ref.stage("fixes", (ref) sync* {
+    yield ref.stage("fixes", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3300))
         ..say("It finds what's wrong, and fixes it.");
@@ -561,13 +559,13 @@ class ChecksScene extends TourScene {
         width: 40,
         height: 40,
       );
-      yield* ref.all([
+      yield parallel([
         lens.popOut(300.ms),
         agentRow.popOut(300.ms),
         filmStrip.leave(duration: 400.ms),
         moveTo(window, windowZoomed, 700.ms),
         [
-          Choreographer.wait(1000.ms),
+          wait(1000.ms),
           standAt(tile, grip(0).shift(const Offset(300, 300)), presence: 0),
           [
             tile.presence(1, 200.ms),
@@ -599,7 +597,7 @@ class PresentScene extends TourScene {
   String get heading => "Present anywhere";
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     // The window becomes the big screen with the audience in front of it,
     // the back card the presenter's laptop with the same slide, the next
     // one, the notes and the clock.
@@ -629,41 +627,41 @@ class PresentScene extends TourScene {
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("second_screen", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("second_screen", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 4300))
         ..say("Present it on a second screen, with your notes beside it.");
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
       // The next slide plays on both screens at once, and the notes follow.
-      yield* ref.all([
+      yield parallel([
         miniLights(1, 1200.ms),
         presenterNotes.type("The city lights come on.", 900.ms, span: 3),
       ]);
     });
 
-    yield* ref.stage("web_or_desktop", (ref) sync* {
+    yield ref.stage("web_or_desktop", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 1800))
         ..say("On the web, or as a desktop app.");
-      yield* ref.all([
+      yield parallel([
         browserFrame(1, 600.ms),
         appFrame(1, 600.ms).delayed(250.ms),
       ]);
     });
 
-    yield* ref.stage("handout", (ref) sync* {
+    yield ref.stage("handout", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 2600))
         ..say("And hand it out after.");
-      yield* ref.all([
+      yield parallel([
         backCard.slideOut(600.ms, offset: Edge.left.offset(160)),
         moveTo(audience, audienceRow.shift(const Offset(0, 260)), 500.ms),
         audience.presence(0, 400.ms),
         moveTo(window, handoutSlide, 800.ms),
         browserFrame(0, 400.ms),
         [
-          Choreographer.wait(700.ms),
+          wait(700.ms),
           handout.fadeIn(duration: Duration.zero),
           [window.presence(0, 300.ms), handoutFan(1, 1100.ms)].all(),
         ].sequence(),
@@ -687,14 +685,14 @@ class SetupScene extends TourScene {
   String get heading => "One line to start";
 
   @override
-  List<Choreographer> opening(AnimationRef ref) {
+  List<Script> opening(AnimationRef ref) {
     const scale = 4.6;
     Rect at(Rect part) => markPart(part, roomCenter, scale);
     final around = aroundCard(setupCard, promptUnit);
     return [
       handoutFan(0, 700.ms),
       [
-        Choreographer.wait(300.ms),
+        wait(300.ms),
         moveTo(window, handoutSlide, Duration.zero),
         [window.presence(1, 250.ms), handout.leave(duration: 300.ms)].all(),
         [
@@ -723,7 +721,7 @@ class SetupScene extends TourScene {
             curve: Curves.easeOutBack,
           ).delayed(400.ms),
         ].all(),
-        Choreographer.wait(150.ms),
+        wait(150.ms),
         clearPrompt(setupLine),
         [
           moveTo(window, setupCard, 900.ms),
@@ -741,24 +739,24 @@ class SetupScene extends TourScene {
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one_line", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one_line", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 6500))
         ..say("Want one? Give your agent one line.");
-      yield* ref(runningHeading.play());
+      yield runningHeading.play();
     });
 
-    yield* ref.stage("thanks", (ref) sync* {
+    yield ref.stage("thanks", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3000))
         ..say("Thanks for watching.");
       // The stage clears to the empty sky the first slide starts from, so
       // the film loops without a seam.
-      yield* ref.all([
+      yield parallel([
         credit.enter(Entrance.item),
         [
-          Choreographer.wait(1500.ms),
+          wait(1500.ms),
           [
             runningHeading.erase,
             window.popOut(500.ms),

@@ -3,9 +3,9 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
 class _Launch extends Slide {
-  const _Launch(this.script);
+  const _Launch(this.generator);
 
-  final AnimationGenerator script;
+  final ScriptGenerator generator;
 
   @override
   String get id => "Launch";
@@ -14,7 +14,7 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 final _height = Signal.constant(0.0, debugLabel: "height");
@@ -22,13 +22,13 @@ final _fade = Signal.constant(0.0, debugLabel: "fade");
 
 /// Stage `a` climbs for a second, then the slide's exit fades out over
 /// half a second, saying goodbye a quarter second into it.
-Iterable<Performer> _climbThenLeave(AnimationRef ref) sync* {
-  yield* ref.stage("a", (ref) sync* {
-    yield* ref.beat("in", 1.seconds, (time) => _height(1.0, time));
+Iterable<Script> _climbThenLeave(AnimationRef ref) sync* {
+  yield ref.stage("a", (ref) sync* {
+    yield ref.beat("in", 1.seconds, (time) => _height(1.0, time));
   });
-  yield* ref.waitFor(250.ms);
+  yield wait(250.ms);
   ref.say("Goodbye.");
-  yield* ref.beat("leave", 500.ms, (time) => _fade(1.0, time));
+  yield ref.beat("leave", 500.ms, (time) => _fade(1.0, time));
 }
 
 void main() {
@@ -106,8 +106,8 @@ void main() {
   test("only the last step has an exit", () {
     final steps = Playthrough([
       _Launch((ref) sync* {
-        yield* ref.stage("a", (ref) sync* {});
-        yield* ref.stage("b", (ref) sync* {});
+        yield ref.stage("a", (ref) sync* {});
+        yield ref.stage("b", (ref) sync* {});
       }),
     ]).steps(0);
     expect(

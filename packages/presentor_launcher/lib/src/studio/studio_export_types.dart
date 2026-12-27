@@ -71,6 +71,9 @@ class StudioExportRequest {
     this.theme = StudioExportTheme.light,
     this.audioLanes = StudioAudioLane.all,
     this.range,
+    this.take,
+    this.frames,
+    this.privateFilm = false,
     this.overwriteConfirmed = false,
   });
 
@@ -95,6 +98,15 @@ class StudioExportRequest {
   /// Optional time range to encode instead of a full talk loop.
   final ({Duration start, Duration end})? range;
 
+  /// Local take folder and saved edit revision, or null for autoplay.
+  final ({String folder, int revision})? take;
+
+  /// A folder to also write each frame into as a picture, or null for none.
+  final String? frames;
+
+  /// Whether this one film may include protected pictures and private audio.
+  final bool privateFilm;
+
   /// Whether the presenter explicitly consented to replacing an existing file.
   final bool overwriteConfirmed;
 
@@ -103,6 +115,13 @@ class StudioExportRequest {
     "deck",
     "film",
     talkId,
+    if (take case final recording?) ...[
+      if (privateFilm) "--reveal",
+      "--take",
+      recording.folder,
+      "--take-revision",
+      "${recording.revision}",
+    ],
     "--theme",
     theme.cliValue,
     "--fps",
@@ -121,6 +140,7 @@ class StudioExportRequest {
       "--range",
       "${r.start.inMicroseconds / 1000}ms..${r.end.inMicroseconds / 1000}ms",
     ],
+    if (frames case final folder?) ...["--frames", folder],
     "--output",
     outputPath,
     "--json",
@@ -143,6 +163,9 @@ class StudioExportRequest {
     fps: fps ?? this.fps,
     theme: theme ?? this.theme,
     audioLanes: audioLanes ?? this.audioLanes,
+    take: take,
+    frames: frames,
+    privateFilm: privateFilm,
     range: range != null ? range() : this.range,
     overwriteConfirmed: overwriteConfirmed ?? this.overwriteConfirmed,
   );
@@ -156,6 +179,9 @@ class StudioExportRequest {
       other.fps == fps &&
       other.theme == theme &&
       setEquals(other.audioLanes, audioLanes) &&
+      other.take == take &&
+      other.frames == frames &&
+      other.privateFilm == privateFilm &&
       other.range == range &&
       other.overwriteConfirmed == overwriteConfirmed;
 
@@ -168,6 +194,9 @@ class StudioExportRequest {
     theme,
     Object.hashAllUnordered(audioLanes),
     range,
+    take,
+    frames,
+    privateFilm,
     overwriteConfirmed,
   );
 }

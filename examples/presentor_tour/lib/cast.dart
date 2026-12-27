@@ -668,11 +668,11 @@ class DaySlide extends Slide {
   @override
   String get id => "day";
   @override
-  Iterable<Performer> animation(ref) sync* {
-    yield* ref.stage("day", (ref) sync* {
+  Iterable<Script> script(ref) sync* {
+    yield ref.stage("day", (ref) sync* {
       ref.set(planet.spin, 1);
-      yield* ref(planet.enter());
-      yield* ref(sun.to(overhead, 900.ms));
+      yield planet.enter();
+      yield sun.to(overhead, 900.ms);
     });
   }
 }""";

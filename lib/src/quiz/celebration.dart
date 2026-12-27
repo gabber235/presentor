@@ -2,10 +2,10 @@ import "dart:math" as math;
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor/src/quiz/quiz_scripts.dart";
+import "package:presentor/quiz.dart";
 
 /// A player just marked as having answered a question right, as a
-/// celebration over the slide shows it ([Deck.celebration]).
+/// celebration over the slide shows it ([Quiz.celebration]).
 @immutable
 class Celebration {
   /// Celebrates [player] scoring [points], showing [face].

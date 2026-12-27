@@ -6,6 +6,8 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/take_outcome_fields.dart";
+import "package:presentor_launcher/src/studio/take_preview.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 
 /// Asks where to save a shared take called [name] and writes [text] there.
@@ -45,6 +47,7 @@ class StudioTakes extends ChangeNotifier {
     required this.audio,
     required this.timeline,
     required this.library,
+    this.previews,
     this.exporter = _saveFile,
   });
 
@@ -63,6 +66,9 @@ class StudioTakes extends ChangeNotifier {
   /// The sound library.
   final SoundLibrary Function() library;
 
+  /// What draws a take with its archived code, or null where nothing can.
+  final TakePreviewRenderer? Function(StoredTake take)? previews;
+
   /// Saves a shared take.
   final TakeExporter exporter;
 
@@ -74,6 +80,12 @@ class StudioTakes extends ChangeNotifier {
   late TakeTraversal _traversal;
   late Playthrough _play;
   List<PlacedClip> _clips = const [];
+  StudioAudio? _pinnedAudio;
+
+  TakePreview? _preview;
+  bool _waiting = false;
+
+  StudioAudio get _output => _pinnedAudio ?? audio;
   Map<String, PresentationPosition> _places = const {};
   List<String> _warnings = const [];
   Duration _playhead = Duration.zero;
@@ -111,6 +123,13 @@ class StudioTakes extends ChangeNotifier {
   /// The clips the open take plays, on its output clock.
   List<PlacedClip> get clips => _clips;
 
+  /// Whether a preview must use the recorded source instead of this binary.
+  bool get requiresPinnedPreview => _opened?.currentDefinition == false;
+
+  /// The pictures of the open take by its archived code, when
+  /// [requiresPinnedPreview] and this computer can draw them.
+  TakePreview? get preview => _preview;
+
   /// What makes the open take look or sound different from the performance.
   List<String> get warnings => _warnings;
 
@@ -120,8 +139,9 @@ class StudioTakes extends ChangeNotifier {
   /// Whether the open take plays.
   bool get playing => _playing;
 
-  /// Whether the take waits for its sound to load.
-  bool get preparing => _playing && _preparing;
+  /// Whether the take waits for its sound to load or its pictures to be
+  /// drawn.
+  bool get preparing => _playing && (_preparing || _waiting);
 
   /// The id of the selected visit, or null.
   String? get selectedVisit => _visit;
@@ -181,8 +201,23 @@ class StudioTakes extends ChangeNotifier {
   }
 
   void _show(StoredTake stored) {
+    final oldAudio = _pinnedAudio;
+    _pinnedAudio = switch ((audio, stored.audioFolders)) {
+      (final TakeAudioOutput output, final folders?) => output.forFolders(
+        folders,
+      ),
+      _ => null,
+    };
+    if (oldAudio != null) unawaited(oldAudio.dispose());
     final take = stored.take;
+    unawaited(_closePreview());
     _opened = stored;
+    if (requiresPinnedPreview) {
+      final renderer = previews?.call(stored);
+      if (renderer != null) {
+        _preview = TakePreview(renderer)..addListener(_onPreview);
+      }
+    }
     _branch = stored.branch;
     _saved = _branch.revision;
     _original = ResolvedTake(take);
@@ -199,6 +234,48 @@ class StudioTakes extends ChangeNotifier {
     _playhead = Duration.zero;
     _resolve();
     _land(_playhead);
+    _followPreview();
+    _notify();
+  }
+
+  Future<void> _closePreview() async {
+    final preview = _preview;
+    _preview = null;
+    preview?.removeListener(_onPreview);
+    await preview?.close();
+  }
+
+  /// Has the preview draw the edits on disk. While they are being saved it
+  /// keeps none of the pictures from before them.
+  void _followPreview() {
+    final stored = _opened;
+    if (stored == null) return;
+    _preview
+      ?..follow(
+        revision: isSaved ? _branch.revision : null,
+        length: _resolved.length,
+        blocker: !stored.take.isClosed || stored.isDamaged
+            ? "This recording is incomplete or damaged, so its recorded "
+                  "slides cannot be drawn"
+            : _resolved.segments.isEmpty
+            ? "The edits leave nothing to show"
+            : _resolved.conflicts.isNotEmpty
+            ? "Settle the conflicts to see the recorded slides"
+            : null,
+      )
+      ..want(_playhead);
+  }
+
+  void _onPreview() {
+    final preview = _preview!;
+    if (_playing && _waiting) {
+      if (preview.readyAt(_playhead)) {
+        _start();
+      } else if (preview.problem case final problem?) {
+        _stop();
+        _message = problem;
+      }
+    }
     _notify();
   }
 
@@ -216,8 +293,11 @@ class StudioTakes extends ChangeNotifier {
       for (final problem in stored.problems) "$problem",
       if (!take.isClosed)
         "The recording broke off, so it ends at the last moment that was saved",
-      for (final key in gone) "The talk has no $key any more, so it is blank",
-      if (missing > 0)
+      if (!stored.currentDefinition)
+        "The talk changed since. The slides are drawn by its recorded version.",
+      if (stored.currentDefinition)
+        for (final key in gone) "The talk has no $key any more, so it is blank",
+      if (missing > 0 && !ResolvedTake(take).hasRecordedSound)
         "$missing sounds of the library then are gone, so a pick can differ",
       for (final record in take.records)
         if (record is TakeLiveOnly) record.what,
@@ -229,6 +309,7 @@ class StudioTakes extends ChangeNotifier {
     _opening++;
     _stop();
     await _saving;
+    await _closePreview();
     _opened = null;
     _message = null;
     _notify();
@@ -265,15 +346,23 @@ class StudioTakes extends ChangeNotifier {
     return (position: place, time: Animator.onFrame(shown.within));
   }
 
-  /// The scores at the playhead.
-  Scores get scores => TakeScores.at(_resolved, _playhead, deck);
-
   /// Goes to [time] without telling what lies between.
   void seek(Duration time) {
     if (_opened == null) return;
     _land(time);
-    if (_playing) unawaited(_sound());
+    _preview?.want(_playhead);
+    if (_playing) _start();
     _notify();
+  }
+
+  /// Plays from the playhead once its picture is there.
+  void _start() {
+    final preview = _preview;
+    _waiting = requiresPinnedPreview && !(preview?.readyAt(_playhead) ?? true);
+    if (!_waiting) return unawaited(_sound());
+    _preparing = false;
+    preview!.want(_playhead);
+    unawaited(_output.stop());
   }
 
   void _land(Duration time) {
@@ -315,8 +404,12 @@ class StudioTakes extends ChangeNotifier {
       return _notify();
     }
     if (_playhead >= _resolved.length) _land(Duration.zero);
+    if (_preview case final preview?
+        when preview.problem != null && !preview.readyAt(_playhead)) {
+      return _say(preview.problem);
+    }
     _playing = true;
-    unawaited(_sound());
+    _start();
     _notify();
   }
 
@@ -326,11 +419,12 @@ class StudioTakes extends ChangeNotifier {
     bool holds() =>
         !_disposed &&
         _playing &&
+        !_waiting &&
         identical(traversal, _traversal) &&
         pass == traversal.pass;
     _preparing = true;
     try {
-      final silent = await audio.play(_clips.mixFrom(_playhead));
+      final silent = await _output.play(soundFrom(_playhead));
       if (!holds()) return;
       if (silent.isNotEmpty) {
         _message =
@@ -348,19 +442,45 @@ class StudioTakes extends ChangeNotifier {
     if (!_playing) return;
     _playing = false;
     _preparing = false;
-    unawaited(audio.stop());
+    _waiting = false;
+    unawaited(_output.stop());
   }
 
   /// Plays on by [elapsed].
   void advance(Duration elapsed) {
-    if (!_playing || _preparing) return;
+    if (!_playing || _preparing || _waiting) return;
     final to = _playhead + elapsed;
     final ends = to >= _resolved.length;
     _playhead = ends ? _resolved.length : to;
     final passed = _traversal.advance(_playhead);
     if (passed.isNotEmpty) _last = passed.last.record;
-    if (ends) _stop();
+    if (ends) {
+      _stop();
+    } else if (_preview case final preview?) {
+      preview.want(_playhead, ahead: true);
+      if (!preview.readyAt(_playhead)) _start();
+    }
     _notify();
+  }
+
+  /// The recorded device mix, or the legacy authored cue mix, from [from].
+  List<ClipMix> soundFrom(Duration from) {
+    if (!_resolved.hasRecordedSound) return _clips.mixFrom(from);
+    return [
+      for (final mix in _resolved.recordedMix(includeSecrets: false))
+        if (mix.delay + mix.plays > from)
+          if (mix.delay >= from)
+            ClipMix.levelled(
+              mix.placed,
+              delay: mix.delay - from,
+              seek: mix.seek,
+              plays: mix.plays,
+              startsAt: mix.startsAt,
+              fades: mix.fades,
+            )
+          else
+            mix.resumeAfter(from - mix.delay),
+    ];
   }
 
   /// Selects a visit or an outcome, or nothing.
@@ -388,6 +508,7 @@ class StudioTakes extends ChangeNotifier {
     _resolve();
     _land(_outputOf(source));
     _saving ??= _save();
+    _followPreview();
     _notify();
   }
 
@@ -417,6 +538,7 @@ class StudioTakes extends ChangeNotifier {
       }
     }
     _saving = null;
+    _followPreview();
     _notify();
   }
 
@@ -486,10 +608,27 @@ class StudioTakes extends ChangeNotifier {
   Map<String, Set<String>> get fields {
     final fields = <String, Set<String>>{};
     for (final outcome in _opened!.take.outcomes.values) {
+      if (!PublicTake.canShare(outcome.operation)) continue;
       (fields[outcome.operation] ??= {}).addAll(outcome.result.keys);
     }
     return fields;
   }
+
+  /// What the deck calls the values of the results, such as the name of the
+  /// player behind an id, before and after the edits.
+  Map<String, String> get _names => {
+    for (final outcome in [
+      ..._opened!.take.outcomes.values,
+      for (final outcome in _resolved.outcomes) outcome.record,
+    ])
+      for (final field in outcome.fields(deck))
+        if (field is StudioChoice)
+          if (outcome.result[field.name] case final String value)
+            value: ?field.choices[value],
+  };
+
+  PublicTake _public(TakeDisclosure disclosure) =>
+      PublicTake(_resolved, disclosure, _names);
 
   /// Why the open take cannot be shared under [disclosure], as lines for the
   /// editor; none when it can.
@@ -498,7 +637,7 @@ class StudioTakes extends ChangeNotifier {
       "Part of the recording is damaged, so it cannot be shared as whole",
     if (_resolved.segments.isEmpty) "The edits leave nothing to share",
     for (final conflict in _resolved.conflicts) "Settle: ${conflict.message}",
-    if (_resolved.conflicts.isEmpty) ...PublicTake(_resolved, disclosure).leaks,
+    if (_resolved.conflicts.isEmpty) ..._public(disclosure).leaks,
   ];
 
   /// Saves what [disclosure] approves of the open take to a file the editor
@@ -509,10 +648,7 @@ class StudioTakes extends ChangeNotifier {
       return false;
     }
     try {
-      final path = await exporter(
-        "take.json",
-        PublicTake(_resolved, disclosure).encode(),
-      );
+      final path = await exporter("take.json", _public(disclosure).encode());
       if (path == null) return false;
       _say("Saved $path");
       return true;
@@ -526,6 +662,9 @@ class StudioTakes extends ChangeNotifier {
   Future<void> end() async {
     _stop();
     await _saving;
+    await _closePreview();
+    await _pinnedAudio?.dispose();
+    _pinnedAudio = null;
     if (!_disposed) dispose();
   }
 

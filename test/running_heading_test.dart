@@ -33,9 +33,9 @@ class _Titled extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(runningHeading.play([card].enter(Entrance.block)));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield runningHeading.play([card].enter(Entrance.block));
     });
   }
 }
@@ -45,9 +45,11 @@ class _Scripted extends _Titled {
   _Scripted(super.heading);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* runningHeading.introduce(ref, ref.stagger([card.fadeIn(400.ms)]));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield* runningHeading.introduce(ref, [
+        stagger([card.fadeIn(400.ms)]),
+      ]);
     });
   }
 }
@@ -74,8 +76,8 @@ class _Untitled extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -89,8 +91,8 @@ class _Poster extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("Talk 2"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 

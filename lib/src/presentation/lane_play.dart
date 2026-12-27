@@ -126,23 +126,51 @@ class TalkBeds {
     SoundBook book, {
     required bool Function(BedSource source) playable,
     Iterable<PlacedClip> voices = const [],
+    bool includeSecrets = false,
   }) {
-    final found = <SoundBed, FoundBed>{};
+    final found = <(SoundBed, LiveSoundPart), FoundBed>{};
     for (final moment in moments) {
       for (final lane in SoundLane.all) {
-        final bed = moment.beds[lane];
+        final chosen = moment.beds[lane];
+        final bed = (chosen?.secret ?? false) && !includeSecrets
+            ? null
+            : chosen;
         _desk.show(
           lane,
           bed == null
               ? null
-              : found[bed] ??= book.find(bed, playable: playable),
+              : found[(bed, lane.part)] ??= book.find(
+                  bed,
+                  playable: playable,
+                  part: lane.part,
+                ),
           at: moment.at,
           read: moment.levelOf,
         );
       }
     }
     missing = {for (final bed in found.values) ...bed.missing};
-    _desk.makeRoomFor(voices);
+    final voiceLane = _desk.laneOf(SoundLane.voice);
+    final voiceEnd = voiceLane.runs.fold(Duration.zero, (end, run) {
+      final length = run.selection.program.sources.fold(
+        Duration.zero,
+        (length, source) => source.length > length ? source.length : length,
+      );
+      final until = run.origin + length;
+      return until > end ? until : end;
+    });
+    _desk.makeRoomFor([
+      ...voices,
+      for (final part in voiceLane.partsIn(Duration.zero, voiceEnd))
+        if (part.mixFrom(part.start).placed case final clip)
+          clip.withClip(
+            clip.clip.copyWith(
+              track: ClipTrack.voice,
+              sound: TalkSound(clip.sound),
+              cutOut: () => clip.from + part.end - clip.start,
+            ),
+          ),
+    ]);
   }
 
   final _desk = SoundDesk(SoundLane.all);

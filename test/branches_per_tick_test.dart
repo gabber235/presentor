@@ -6,41 +6,26 @@ import "_test_helpers.dart";
 final _raised = Signal.constant(0, debugLabel: "raised");
 final _frames = Signal.constant(0, debugLabel: "frames");
 
-/// Counts one frame each time it is applied.
-class _CountFrame extends FramePerformer {
+/// Counts one frame each time it is played, and takes that frame.
+class _CountFrame extends ContextScript {
   const _CountFrame();
 
   @override
-  void apply(AnimationRef ref) => ref.update(_frames, (frames) => frames + 1);
+  Script resolve(AnimationRef ref) {
+    ref.update(_frames, (frames) => frames + 1);
+    return nextFrame;
+  }
 }
 
 /// A branch of [count] bare frames, one per tick.
-class _Frames extends Choreographer {
-  const _Frames(this.count);
-  final int count;
+Script _bareFrames(int count) =>
+    sequence([for (var i = 0; i < count; i++) const _CountFrame()]);
 
-  @override
-  Performer generate(AnimationRef ref) => SequencePerformerFactory(
-    performers: [for (var i = 0; i < count; i++) const _CountFrame()],
-  );
-}
-
-/// A wait for [_raised], as a branch of `ref.all`.
-class _UntilRaised extends Choreographer {
-  const _UntilRaised();
-
-  @override
-  Performer generate(AnimationRef ref) =>
-      ref.waitUntil(() => ref.read(_raised) > 0);
-}
-
-/// The ways to play branches at once: `ref.all` and `ref.stagger`.
-final _together =
-    <String, Performer Function(AnimationRef, List<Choreographer>)>{
-      "all": (ref, branches) => ref.all(branches),
-      "stagger": (ref, branches) =>
-          ref.stagger(branches, stagger: Duration.zero),
-    };
+/// The ways to play branches at once: [parallel] and [stagger].
+final _together = <String, Script Function(List<Script>)>{
+  "parallel": parallel,
+  "stagger": (branches) => stagger(branches, stagger: Duration.zero),
+};
 
 extension on AnimationHarness {
   /// How many frames each of ten ticks of 10 ms applied.
@@ -62,11 +47,8 @@ void main() {
     group("Branches played with $name", () {
       test("a timed sibling that ends does not step frames twice", () {
         final harness = AnimationHarness((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield* together(ref, [
-              Choreographer.wait(45.ms),
-              const _Frames(20),
-            ]).performers;
+          yield ref.stage("one", (ref) sync* {
+            yield together([wait(45.ms), _bareFrames(20)]);
           });
         })..tick();
 
@@ -81,20 +63,20 @@ void main() {
 
       test("a wait that another thread ends does not step frames twice", () {
         final harness = AnimationHarness((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
+          yield ref.stage("one", (ref) sync* {
             // A thread next to the script raises the flag after 50 ms, in
             // its turn after the script's.
-            yield SequencePerformerFactory(
-              performers: () sync* {
-                yield* ref.waitFor(50.ms);
+            yield fork(
+              steps(() sync* {
+                yield wait(50.ms);
                 ref.set(_raised, 1);
-                yield* ref.waitFor(1.seconds);
-              }(),
+                yield wait(1.seconds);
+              }),
             );
-            yield* together(ref, const [
-              _UntilRaised(),
-              _Frames(20),
-            ]).performers;
+            yield together([
+              waitUntil((read) => read(_raised) > 0),
+              _bareFrames(20),
+            ]);
           });
         })..tick();
 

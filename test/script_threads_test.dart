@@ -9,7 +9,7 @@ class _ScriptedSlide extends Slide {
   @override
   final String id;
 
-  final AnimationGenerator generator;
+  final ScriptGenerator generator;
   final String? name;
 
   @override
@@ -19,26 +19,26 @@ class _ScriptedSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
-Iterable<Performer> _plantsClockAndQuestions(AnimationRef ref) sync* {
-  yield* ref.stage("here_clock", (ref) sync* {
+Iterable<Script> _plantsClockAndQuestions(AnimationRef ref) sync* {
+  yield ref.stage("here_clock", (ref) sync* {
     ref.say("Here is the clock.");
   });
-  yield* ref.stage("two", (ref) sync* {
+  yield ref.stage("two", (ref) sync* {
     ref
       ..plant("clock")
       ..plant("questions");
   });
 }
 
-Iterable<Performer> _quiet(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {});
+Iterable<Script> _quiet(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {});
 }
 
-Iterable<Performer> _paysClockAndMarker(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _paysClockAndMarker(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref
       ..payOff("clock")
       ..payOff("marker");
@@ -56,7 +56,7 @@ final _deck = Deck(
 
 void main() {
   test("each plant and payoff belongs to the stage that reaches it", () {
-    final steps = const _ScriptedSlide(_plantsClockAndQuestions).script();
+    final steps = const _ScriptedSlide(_plantsClockAndQuestions).scriptSteps();
 
     expect(
       [for (final step in steps) step.plants],

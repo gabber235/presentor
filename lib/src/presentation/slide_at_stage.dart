@@ -40,6 +40,7 @@ class SlideAtStage extends StatefulWidget {
     this.onSettled,
     this.errorBuilder,
     this.slice,
+    this.state = const {},
     super.key,
   }) : assert(stage == null || stage >= 0, "stage must not be negative"),
        assert(time == null || stage != null, "a time needs the stage it is in"),
@@ -92,6 +93,10 @@ class SlideAtStage extends StatefulWidget {
   /// shows once it is reached. Use it where the moment follows a pointer,
   /// so the app around the slide keeps moving.
   final Duration? slice;
+
+  /// Recorded values overlaid after the authored slide reaches its moment.
+  /// They belong to this isolated preview and never change a live registry.
+  final Map<Signal, SignalData> state;
 
   @override
   State<SlideAtStage> createState() => _SlideAtStageState();
@@ -148,7 +153,8 @@ class _SlideAtStageState extends State<SlideAtStage> {
     if (sameDeck &&
         oldWidget.index == widget.index &&
         oldWidget.stage == widget.stage &&
-        oldWidget.time == widget.time) {
+        oldWidget.time == widget.time &&
+        mapEquals(oldWidget.state, widget.state)) {
       return;
     }
     if (_next != null && !sameDeck) _drop();
@@ -210,6 +216,7 @@ class _SlideAtStageState extends State<SlideAtStage> {
     final (:view, frames: _, :moment) = _next!;
     _next = null;
     if (!identical(view, _view)) _show(view);
+    _applyState(view);
     view.signals.tick();
     _tellSettled();
     if (moment != _asked) _goOn(slice);
@@ -253,8 +260,14 @@ class _SlideAtStageState extends State<SlideAtStage> {
       PresentationPosition(widget.index, widget.stage ?? stageCount - 1),
       time: widget.time,
     );
+    _applyState(_view);
     _view.signals.tick();
     _tellSettled();
+  }
+
+  void _applyState(_View view) {
+    if (widget.state.isEmpty) return;
+    view.signals.patchAll({...view.signals.clone(), ...widget.state});
   }
 
   void _tellSettled() {

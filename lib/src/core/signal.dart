@@ -57,7 +57,7 @@ List<T> labeledList<T>(
 /// final opacity = Signal<double>(() => 1.0);
 ///
 /// // Use in animation
-/// yield* ref(opacity(0.0, 500.ms).to(1.0));
+/// yield opacity(0.0, 500.ms).to(1.0);
 ///
 /// // Use in UI
 /// SignaledOpacity(signal: opacity, child: myWidget)
@@ -175,53 +175,32 @@ class Signal<T> {
   @override
   int get hashCode => identityHashCode(identity);
 
-  /// Shorthand to create a signal tween choreographer for this signal.
+  /// Moves this signal to [to] over [duration], starting at [from] or its
+  /// value when the move begins. Chain further moves with [TweenChain.to].
   ///
-  /// This allows the elegant syntax:
-  /// ```dart
-  /// opacity(0.5, 1.seconds)
-  /// ```
-  ///
-  /// Which creates a choreographer that, when executed, will animate this signal
-  /// from its current value to 0.5 over 1 second.
-  ///
-  /// Without a [builder] the tween is picked from the value type with
-  /// [defaultTween], so `int`, `Color`, `Offset` and similar signals animate
-  /// without extra setup.
-  SignalTweenChoreographer<T> call(
+  /// Without a [builder], [defaultTween] chooses how to interpolate the values.
+  TweenScript<T> call(
     T to,
     Duration duration, {
     T? from,
     Curve curve = Curves.easeInOutCubic,
-    Tween<T> Function(T from, T to)? builder,
-  }) {
-    return SignalTweenChoreographer.constant(
-      signal: this,
-      begin: from,
-      end: to,
-      duration: duration,
-      curve: curve,
-      builder: builder,
-    );
-  }
+    TweenBuilder<T>? builder,
+  }) => TweenScript<T>(
+    this,
+    to,
+    duration,
+    begin: from,
+    curve: curve,
+    builder: builder,
+  );
 
-  /// Creates a choreographer that sets this signal to [value] at once.
-  ///
-  /// Unlike [AnimationRef.set], which runs while the animation script is
-  /// read, this is a step that can be placed inside `ref.all`, `ref.stagger`
-  /// or a delay. Because it is part of the animation it is replayed exactly
-  /// when going back a stage. Several sets in a `ref.stagger` give timed
-  /// steps:
+  /// Sets this signal to [value] as soon as the player reaches this step.
   ///
   /// ```dart
-  /// yield* ref.stagger([digit1.set(2), digit2.set(5)], stagger: 100.ms);
+  /// yield stagger([digit1.set(2), digit2.set(5)], stagger: 100.ms);
   /// ```
-  SignalTweenChoreographer<T> set(T value) => SignalTweenChoreographer.constant(
-    signal: this,
-    end: value,
-    duration: Duration.zero,
-    builder: (_, end) => ConstantTween(end),
-  );
+  TweenScript<T> set(T value) =>
+      call(value, Duration.zero, builder: (_, end) => ConstantTween(end));
 }
 
 /// The base class for storing signal values.

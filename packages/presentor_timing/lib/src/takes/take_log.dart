@@ -35,6 +35,18 @@ typedef TakeReading = ({PerformanceTake? take, List<TakeProblem> problems});
 String encodeTakeHeader(TakeManifest manifest) =>
     "${jsonEncode({"presentorTake": takeSchema, "manifest": manifest.toJson()})}\n";
 
+/// Reads just the manifest before choosing the renderer for this recording.
+TakeManifest readTakeHeader(String line) {
+  final header = TakeJson.of(jsonDecode(line), "The first line");
+  final schema = header.read<int>("presentorTake");
+  if (schema != takeSchema) {
+    throw FormatException(
+      "The take has format $schema and this Presentor reads $takeSchema",
+    );
+  }
+  return TakeManifest.fromJson(header.json["manifest"]);
+}
+
 /// The lines that add [records] to a take's file, closed by a line that says
 /// they are whole. Write them in one go: what comes after the last closing
 /// line does not count.
@@ -68,14 +80,7 @@ TakeReading readTakeLog(String text) {
   if (lines.isEmpty) return unreadable("This is no take: it has no first line");
   final TakeManifest manifest;
   try {
-    final header = TakeJson.of(jsonDecode(lines.first), "The first line");
-    final schema = header.read<int>("presentorTake");
-    if (schema != takeSchema) {
-      return unreadable(
-        "The take has format $schema and this Presentor reads $takeSchema",
-      );
-    }
-    manifest = TakeManifest.fromJson(header.json["manifest"]);
+    manifest = readTakeHeader(lines.first);
   } on FormatException catch (error) {
     return unreadable("The take cannot be read: ${error.message}");
   }

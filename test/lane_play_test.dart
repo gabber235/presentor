@@ -13,41 +13,41 @@ final _stems = SoundBed.stems([
 ]);
 
 class _Scene extends Slide {
-  const _Scene(this.id, this.script);
+  const _Scene(this.id, this.generator);
 
   @override
   final String id;
 
-  final Iterable<Performer> Function(AnimationRef ref) script;
+  final Iterable<Script> Function(AnimationRef ref) generator;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 /// Four stages of two seconds over two slides: silence with a fire, a carol,
 /// silence again, and stems of which one rises.
 final List<Slide> _slides = [
   _Scene("One", (ref) sync* {
-    yield* ref.stage("arrive", (ref) sync* {
+    yield ref.stage("arrive", (ref) sync* {
       ref.set(SoundLane.ambience, _fire);
-      yield* ref.beat("move", 1.seconds, (time) => _height(1, time));
+      yield ref.beat("move", 1.seconds, (time) => _height(1, time));
     });
-    yield* ref.stage("sing", (ref) sync* {
+    yield ref.stage("sing", (ref) sync* {
       ref.set(SoundLane.music, _carol);
-      yield* ref.beat("move", 1.seconds, (time) => _height(0, time));
+      yield ref.beat("move", 1.seconds, (time) => _height(0, time));
     });
   }),
   _Scene("Two", (ref) sync* {
-    yield* ref.stage("hush", (ref) sync* {
+    yield ref.stage("hush", (ref) sync* {
       ref.set(SoundLane.music, null);
-      yield* ref.beat("move", 1.seconds, (time) => _height(1, time));
+      yield ref.beat("move", 1.seconds, (time) => _height(1, time));
     });
-    yield* ref.stage("rise", (ref) sync* {
+    yield ref.stage("rise", (ref) sync* {
       ref.set(SoundLane.music, _stems);
-      yield* ref.beat("move", 1.seconds, (time) => _intensity(1, time));
+      yield ref.beat("move", 1.seconds, (time) => _intensity(1, time));
     });
   }),
 ];
@@ -121,6 +121,53 @@ List<(String, Duration, Duration?)> _shape(List<PlacedClip> clips) => [
 ];
 
 void main() {
+  test("private voice beds need explicit permission in a rendered mix", () {
+    final voice = SoundBed.once(
+      const SoundTrack("voice"),
+      secret: true,
+      fade: Duration.zero,
+    );
+    final moments = [
+      LaneMoment(Duration.zero, beds: {SoundLane.voice: voice}),
+      LaneMoment(3.seconds),
+    ];
+    final book = SoundBook(
+      StudioLayer.none.withLibrary(
+        SoundLibrary({_sound("voice").hash: _sound("voice")}, const {}),
+      ),
+    );
+    final locked = TalkBeds(moments, book, playable: (_) => true);
+    expect(
+      locked.mixFrom(
+        Duration.zero,
+        until: 5.seconds,
+        parts: {LiveSoundPart.voice},
+      ),
+      isEmpty,
+      reason: "The default film and Studio mix must keep private speech silent",
+    );
+    final revealed = TalkBeds(
+      moments,
+      book,
+      playable: (_) => true,
+      includeSecrets: true,
+    );
+    final heard = revealed.mixFrom(
+      Duration.zero,
+      until: 2.seconds,
+      parts: {LiveSoundPart.voice},
+    );
+    expect(
+      heard,
+      hasLength(1),
+      reason: "Explicitly revealed speech joins the voice output",
+    );
+    expect(
+      heard.single.placed.sound.name,
+      "voice",
+      reason: "The mix should contain its authorized recording",
+    );
+  });
   test("a play keeps what its lanes hold on the clock of the talk", () {
     final play = Playthrough(_slides, overrides: _holds());
     final moments = play.laneMoments;
@@ -152,8 +199,8 @@ void main() {
   test("a talk without beds keeps nothing", () {
     final play = Playthrough([
       _Scene("Still", (ref) sync* {
-        yield* ref.stage("only", (ref) sync* {
-          yield* ref.beat("move", 1.seconds, (time) => _height(1, time));
+        yield ref.stage("only", (ref) sync* {
+          yield ref.beat("move", 1.seconds, (time) => _height(1, time));
         });
       }),
     ]);

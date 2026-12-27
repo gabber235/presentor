@@ -17,7 +17,7 @@ class _FullQueue extends Slide {
   final int flow;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     QueueDirector(ref, stage).fill(stage.capacity, flow: flow);
   }
 }

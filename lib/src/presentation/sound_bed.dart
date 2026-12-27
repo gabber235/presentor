@@ -12,13 +12,31 @@ class SoundTrack {
   ///
   /// With a [level] it plays at that share of its volume, from 0 to 1, for as
   /// long as its bed plays, and follows the signal as it changes.
+  /// On [SoundLane.voice] it keeps the mastered recording level.
   const SoundTrack(
     this.name, {
     this.gain = 0,
     this.from = Duration.zero,
     this.to,
     this.level,
-  });
+    this.pitchSpread = 0,
+    this.alternatives = const [],
+  }) : assert(
+         pitchSpread >= 0 && pitchSpread <= 1200,
+         "pitchSpread must be between 0 and 1200 cents",
+       );
+
+  /// For script cues, the maximum pitch change in cents, up to one octave.
+  /// Zero keeps the recording at its own pitch. Beds are unaffected.
+  final int pitchSpread;
+
+  /// Other recordings to rotate through on successive script cues, with
+  /// the same trim, level and gain. Beds always play [name].
+  final List<String> alternatives;
+
+  /// Whether this cue requests a different sound on successive hits.
+  bool get varies =>
+      pitchSpread > 0 || alternatives.any((take) => take != name);
 
   /// The name or the hash of the sound.
   final String name;
@@ -50,10 +68,20 @@ class SoundTrack {
       other.gain == gain &&
       other.from == from &&
       other.to == to &&
-      other.level == level;
+      other.level == level &&
+      other.pitchSpread == pitchSpread &&
+      listEquals(other.alternatives, alternatives);
 
   @override
-  int get hashCode => Object.hash(name, gain, from, to, level);
+  int get hashCode => Object.hash(
+    name,
+    gain,
+    from,
+    to,
+    level,
+    pitchSpread,
+    Object.hashAll(alternatives),
+  );
 
   @override
   String toString() => "SoundTrack($name)";
@@ -80,13 +108,23 @@ enum _BedKind { once, loop, playlist, shuffle, stems }
 @immutable
 class SoundBed {
   /// Plays [track] once. It starts over when its lane comes back to it.
-  SoundBed.once(SoundTrack track, {Duration? fade, BedReturn? returns})
-    : this._(
-        _BedKind.once,
-        [track],
-        fade: fade,
-        returns: returns ?? BedReturn.restarts,
-      );
+  /// With [syncTo], live playback joins the given position instead.
+  SoundBed.once(
+    SoundTrack track, {
+    Duration? fade,
+    BedReturn? returns,
+    Duration Function(Signals)? syncTo,
+    bool secret = false,
+    double? underVoice,
+  }) : this._(
+         _BedKind.once,
+         [track],
+         syncTo: syncTo,
+         secret: secret,
+         underVoice: underVoice,
+         fade: fade,
+         returns: returns ?? BedReturn.restarts,
+       );
 
   /// Plays [track] again and again. With an [overlap] each round fades into
   /// the next, for a recording whose end does not run into its start.
@@ -158,10 +196,23 @@ class SoundBed {
     Duration? fade,
     this.overlap = Duration.zero,
     this.seed = 0,
+    this.syncTo,
+    this.secret = false,
+    this.underVoice,
   }) : tracks = List.unmodifiable(tracks),
        fade = fade ?? 1.seconds;
 
   final _BedKind _kind;
+
+  /// Whether this recording remains silent until the host reveals secrets.
+  final bool secret;
+
+  /// An authored speech balance, replacing the lane's usual ducking.
+  final double? underVoice;
+
+  /// Where to join a single recording when it becomes audible in a live
+  /// show, relative to the start of the trimmed track.
+  final Duration Function(Signals)? syncTo;
 
   /// What it plays.
   final List<SoundTrack> tracks;
@@ -199,11 +250,23 @@ class SoundBed {
       other.seed == seed &&
       other.overlap == overlap &&
       other.fade == fade &&
+      other.syncTo == syncTo &&
+      other.secret == secret &&
+      other.underVoice == underVoice &&
       other.returns == returns;
 
   @override
-  int get hashCode =>
-      Object.hash(_kind, Object.hashAll(tracks), seed, overlap, fade, returns);
+  int get hashCode => Object.hash(
+    _kind,
+    Object.hashAll(tracks),
+    seed,
+    overlap,
+    fade,
+    returns,
+    syncTo,
+    secret,
+    underVoice,
+  );
 
   @override
   String toString() =>
@@ -221,7 +284,7 @@ class SoundLane extends Signal<SoundBed?> {
   /// A lane called [name], heard while the presenter hears [part], that goes
   /// down to [underVoice] of its volume while a recorded voice speaks.
   ///
-  /// The launcher plays [music] and [ambience]; an app with lanes of its own
+  /// The launcher plays [music], [ambience] and [voice]; an app with lanes of its own
   /// names them to what plays them.
   factory SoundLane(
     String name, {
@@ -249,8 +312,11 @@ class SoundLane extends Signal<SoundBed?> {
   /// turns down. It is heard with the effects.
   static final ambience = SoundLane("ambience", part: LiveSoundPart.effects);
 
+  /// A recorded voice, controlled with the presenter's voice mixer.
+  static final voice = SoundLane("voice", part: LiveSoundPart.voice);
+
   /// The lanes a talk has without naming any.
-  static final all = List<SoundLane>.unmodifiable([music, ambience]);
+  static final all = List<SoundLane>.unmodifiable([music, ambience, voice]);
 
   /// What the lane is called.
   final String name;
@@ -303,7 +369,11 @@ class SoundBook {
 
   /// What [track] plays, or null when no one sound is called so. A sound of
   /// the talk goes before one of the library.
-  BedSource? sourceOf(SoundTrack track) {
+  /// The owning lane's [part] chooses its balance. Voice keeps the recording level.
+  BedSource? sourceOf(
+    SoundTrack track, {
+    LiveSoundPart part = LiveSoundPart.music,
+  }) {
     for (final (sounds, inLibrary) in [
       (layer.sounds, false),
       (layer.library.sounds, true),
@@ -322,7 +392,11 @@ class SoundBook {
         return BedSource(
           sound,
           inLibrary: inLibrary,
-          gain: track.gain + _balance.levelOf(sound, ClipTrack.music),
+          gain:
+              track.gain +
+              (part == LiveSoundPart.voice
+                  ? 0
+                  : _balance.levelOf(sound, ClipTrack.music)),
           from: track.from,
           to: track.to,
         );
@@ -333,19 +407,55 @@ class SoundBook {
     return null;
   }
 
+  /// All playable versions of a script cue in performance order. The
+  /// launcher prepares these same files that a standalone app bundles.
+  List<PlacedClip> effectsOf(
+    SoundTrack track, {
+    void Function(String)? missing,
+  }) {
+    final takes = <PlacedClip>[];
+    for (final name in {track.name, ...track.alternatives}) {
+      final source = sourceOf(
+        SoundTrack(name, gain: track.gain, from: track.from, to: track.to),
+      );
+      if (source == null) {
+        missing?.call(name);
+        continue;
+      }
+      takes.add(source.placedAt(Duration.zero));
+    }
+    final spread = track.pitchSpread;
+    if (takes.isEmpty || spread == 0) return takes;
+    final half = spread ~/ 2;
+    final pitches = {0, half, -half, spread, -spread}.toList();
+    final period =
+        takes.length * pitches.length ~/ takes.length.gcd(pitches.length);
+    return List.generate(period, (i) {
+      final take = takes[i % takes.length];
+      return PlacedClip(
+        take.clip,
+        take.sound,
+        take.key,
+        take.at,
+        cents: pitches[i % pitches.length],
+      );
+    });
+  }
+
   /// Finds the tracks of [bed]. One that is not [playable] counts as missing,
   /// and the others play without it: an order is made of what is left, so a
   /// missing song never makes two of the same meet.
   FoundBed find(
     SoundBed bed, {
     bool Function(BedSource source) playable = _always,
+    LiveSoundPart part = LiveSoundPart.music,
   }) {
     final found = <SoundTrack, BedSource>{};
     final sources = <BedSource>[];
     final tracks = <SoundTrack>[];
     final missing = <SoundTrack>[];
     for (final track in bed.tracks) {
-      final source = found[track] ?? sourceOf(track);
+      final source = found[track] ?? sourceOf(track, part: part);
       if (source == null || !playable(source)) {
         missing.add(track);
         continue;
@@ -415,12 +525,18 @@ class SoundDesk {
     FoundBed? bed, {
     required Duration at,
     required double Function(Signal<double> signal) read,
+    Duration? position,
   }) {
     _hold(signal, holds: bed != null, at: at);
     final selection = bed?.selection;
     final lane = laneOf(signal);
     if (selection == null) return lane.select(null, at: at);
-    lane.select(selection, at: at, levels: bed!.levelsIn(read));
+    lane.select(
+      selection,
+      at: at,
+      levels: bed!.levelsIn(read),
+      position: position,
+    );
     if (lane.current?.selection == selection) _found[selection] = bed;
     _level(lane, at, read);
   }
@@ -502,9 +618,18 @@ class SoundDesk {
   /// Makes room for a voice that starts [at], or takes it back once it is
   /// done.
   void speak({required bool speaking, required Duration at}) {
+    final selectedAt = speaking ? at + ducks : at;
     for (final MapEntry(key: signal, value: lane) in _lanes.entries) {
+      final selected = lane.runs
+          .where(
+            (run) =>
+                run.start <= selectedAt &&
+                (run.silentFrom == null || run.silentFrom! > selectedAt),
+          )
+          .lastOrNull;
+      final bed = _found[selected?.selection]?.bed;
       lane.duck(
-        speaking ? signal.underVoice : 1,
+        speaking ? bed?.underVoice ?? signal.underVoice : 1,
         at: at,
         over: speaking ? ducks : recovers,
       );
