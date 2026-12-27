@@ -207,13 +207,27 @@ class _ChartPainter extends CustomPainter {
     return high == _low ? _low + 1 : high;
   }
 
-  String _written(num value) {
-    final decimals = value == value.roundToDouble()
-        ? 0
-        : value * 10 == (value * 10).roundToDouble()
-        ? 1
-        : 2;
-    return "${value.toStringAsFixed(decimals)}$unit";
+  /// [value] as the chart writes it: with as few decimals as say it
+  /// exactly, up to three figures that say something, and as a power of
+  /// ten when it is too small or too large to write out. [like] is the
+  /// value that decides between the two, such as the step of a scale,
+  /// whose lines then all read alike.
+  String _written(num value, {num? like}) {
+    if (value == 0) return "0$unit";
+    final size = (like ?? value).abs();
+    final power = size < 1e-4 || size >= 1e15;
+    final most = power
+        ? 2
+        : math.max(2, 2 - (math.log(value.abs()) / math.ln10).floor());
+    String write(int decimals) => power
+        ? value.toStringAsExponential(decimals)
+        : value.toStringAsFixed(decimals);
+    final decimals = Iterable<int>.generate(most).firstWhere(
+      (decimals) =>
+          (double.parse(write(decimals)) - value).abs() <= value.abs() * 1e-9,
+      orElse: () => most,
+    );
+    return "${write(decimals)}$unit";
   }
 
   TextPainter _text(
@@ -221,15 +235,18 @@ class _ChartPainter extends CustomPainter {
     TextStyle style, {
     double width = double.infinity,
     TextAlign align = TextAlign.left,
+    int? lines,
   }) => TextPainter(
     text: TextSpan(text: text, style: style),
     textDirection: TextDirection.ltr,
     textAlign: align,
+    maxLines: lines,
+    ellipsis: lines == null ? null : "\u2026",
   )..layout(maxWidth: width);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || labels.isEmpty) return;
+    if (size.isEmpty || labels.isEmpty || series.isEmpty) return;
     if (lines) return _paintLines(canvas, size);
     final slot = size.width / labels.length;
     final upright =
@@ -294,7 +311,7 @@ class _ChartPainter extends CustomPainter {
         value.copyWith(color: _valueColor(index, shown)),
       );
       written
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(
             slot * index + (slot - written.width) / 2,
@@ -303,7 +320,7 @@ class _ChartPainter extends CustomPainter {
         )
         ..dispose();
       names[index]
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(slot * index + (slot - names[index].width) / 2, plot + _gap),
         )
@@ -380,7 +397,7 @@ class _ChartPainter extends CustomPainter {
         figure.copyWith(color: _valueColor(index, shown)),
       );
       written
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(
             amount >= 0 ? rect.right + _gap : rect.left - _gap - written.width,
@@ -389,7 +406,7 @@ class _ChartPainter extends CustomPainter {
         )
         ..dispose();
       names[index]
-        ..paint(canvas, Offset(0, middle - names[index].height / 2))
+        ..paintNamed(canvas, Offset(0, middle - names[index].height / 2))
         ..dispose();
     }
     canvas.drawLine(
@@ -452,13 +469,13 @@ class _ChartPainter extends CustomPainter {
         figure.copyWith(color: _valueColor(index, shown)),
       );
       written
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(size.width - written.width, top + high - written.height),
         )
         ..dispose();
       names[index]
-        ..paint(canvas, Offset(0, top + high - names[index].height))
+        ..paintNamed(canvas, Offset(0, top + high - names[index].height))
         ..dispose();
       canvas.drawLine(
         Offset(zero, rect.top - 4),
@@ -487,17 +504,32 @@ class _ChartPainter extends CustomPainter {
 
   void _paintLines(Canvas canvas, Size size) {
     final step = _step;
-    final low = (_low / step).floor() * step;
-    final high = (_high / step).ceil() * step;
+    final first = (_low / step).floor();
+    final last = (_high / step).ceil();
+    final low = first * step;
+    final high = last * step;
     final scale = tick.copyWith(color: muted);
     final marks = [
-      for (var mark = low; mark <= high + step / 2; mark += step)
-        _text(_written(mark), scale),
+      for (var mark = first; mark <= last; mark++)
+        _text(_written(mark * step, like: step), scale),
     ];
     final marksWidth = marks.map((painter) => painter.width).reduce(math.max);
+    final below = [
+      for (final label in labels)
+        _text(
+          label,
+          scale,
+          width: size.width / 3,
+          align: TextAlign.center,
+          lines: 2,
+        ),
+    ];
+    final belowWidth = below.map((painter) => painter.width).reduce(math.max);
+    final belowHeight = below.map((painter) => painter.height).reduce(math.max);
+    final above = size.height - belowHeight;
     final legend = value.fitting(
       series.keys,
-      Size(size.width * 0.28, size.height / series.length),
+      Size(size.width * 0.28, above / series.length),
       largest: 1,
     );
     final named = [
@@ -513,13 +545,11 @@ class _ChartPainter extends CustomPainter {
         ),
     ];
     final namesWidth = named.map((painter) => painter.width).reduce(math.max);
-    final below = [for (final label in labels) _text(label, scale)];
-    final belowWidth = below.map((painter) => painter.width).reduce(math.max);
     final plot = Rect.fromLTRB(
       marksWidth + _gap,
       marks.first.height / 2,
       size.width - (namesWidth > 0 ? namesWidth + _gap * 1.5 : _gap),
-      size.height - below.first.height - _gap,
+      above - _gap,
     );
     double across(int index) => labels.length == 1
         ? plot.center.dx
@@ -528,17 +558,17 @@ class _ChartPainter extends CustomPainter {
         plot.bottom - plot.height * (amount - low) / (high - low);
 
     for (final (index, painter) in marks.indexed) {
-      final mark = low + step * index;
-      final y = up(mark);
+      final zero = first + index == 0;
+      final y = up((first + index) * step);
       canvas.drawLine(
         Offset(plot.left, y),
         Offset(plot.right, y),
         Paint()
-          ..color = ink.withValues(alpha: mark == 0 ? 1 : 0.1)
-          ..strokeWidth = mark == 0 ? 3 : 2,
+          ..color = ink.withValues(alpha: zero ? 1 : 0.1)
+          ..strokeWidth = zero ? 3 : 2,
       );
       painter
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(marksWidth - painter.width, y - painter.height / 2),
         )
@@ -550,12 +580,12 @@ class _ChartPainter extends CustomPainter {
     );
     for (final (index, painter) in below.indexed) {
       if (index % every == 0) {
-        painter.paint(
+        painter.paintNamed(
           canvas,
           Offset(
             (across(index) - painter.width / 2).clamp(
               0.0,
-              size.width - painter.width,
+              math.max(0.0, size.width - painter.width),
             ),
             plot.bottom + _gap,
           ),
@@ -595,12 +625,19 @@ class _ChartPainter extends CustomPainter {
 
     final order = [for (var index = 0; index < named.length; index++) index]
       ..sort((a, b) => ends[a].compareTo(ends[b]));
-    var free = double.negativeInfinity;
+    final tops = <int, double>{};
+    var free = 0.0;
     for (final index in order) {
+      final top = math.max(ends[index] - named[index].height / 2, free);
+      tops[index] = top;
+      free = top + named[index].height;
+    }
+    var room = above;
+    for (final index in order.reversed) {
       final painter = named[index];
-      final top = math.max(ends[index] - painter.height / 2, free);
-      painter.paint(canvas, Offset(plot.right + _gap * 1.5, top));
-      free = top + painter.height;
+      final top = math.min(tops[index]!, room - painter.height);
+      painter.paintNamed(canvas, Offset(plot.right + _gap * 1.5, top));
+      room = top;
       painter.dispose();
     }
   }
@@ -619,4 +656,13 @@ class _ChartPainter extends CustomPainter {
       !listEquals(old.labels, labels) ||
       !listEquals(old.colors, colors) ||
       !mapEquals(old.series, series);
+}
+
+extension on TextPainter {
+  /// Paints these words at [offset] under their own name, so a layout
+  /// report can say which words of the chart it means.
+  void paintNamed(Canvas canvas, Offset offset) {
+    canvas.inspectAs(plainText);
+    paint(canvas, offset);
+  }
 }
