@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/web/talk_page.dart";
 import "package:presentor_cli/src/web/web_build.dart";
 import "package:presentor_cli/src/web/web_site.dart";

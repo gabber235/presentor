@@ -42,9 +42,8 @@ Future<void> runRun(List<String> arguments) async {
 /// and copies it to `build/apps/<talk>/<platform>` named after the talk.
 /// Without a talk it builds the launcher with every talk.
 ///
-/// The app holds only the talks it opens and, on a desktop, the studio
-/// sound they play live ([StandaloneApp]). Audio that is missing stops the
-/// build.
+/// The app holds only the talks it opens and the studio sound they play live
+/// ([StandaloneApp]). Audio that is missing stops the build.
 ///
 /// For the web the copy is a folder to put on any host, in any folder there:
 /// it holds only what a browser asks for and says which talk it is, also
