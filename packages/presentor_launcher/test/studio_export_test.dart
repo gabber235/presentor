@@ -431,13 +431,12 @@ void main() {
       );
     });
 
-    test("parseStudioExportReport extracts metadata despite leading noise", () {
-      const stdout = """
-Can't load Kernel binary: Invalid SDK hash.
+    test("parseStudioExportReport reads what the renderer wrote", () {
+      const report = """
 {"film":"/tmp/intro.mp4","theme":"dark","fps":30,"frames":90,"seconds":3.0,"audio":{"events":[{},{}],"cut":[{"clip":"bgm","key":"Intro/one","cutMs":250,"where":"end"}]}}
 """;
       final result = parseStudioExportReport(
-        stdout,
+        report,
         fallbackOutputPath: "/fallback.mp4",
         fallbackFps: 60,
         fallbackTheme: StudioExportTheme.light,
@@ -959,7 +958,7 @@ Future<void> main(List<String> args) async {
   await Future<void>.delayed(const Duration(milliseconds: 90));
   progress.writeAsStringSync(jsonEncode({"step":"finishing","frame":0,"total":0}));
   await Future<void>.delayed(const Duration(milliseconds: 90));
-  stdout.writeln(jsonEncode({
+  File("${progress.parent.path}/report.json").writeAsStringSync(jsonEncode({
     "film": output.path,
     "theme": "light",
     "fps": 60,
@@ -1036,6 +1035,40 @@ Future<void> main(List<String> args) async {
         );
       },
     );
+
+    test("keeps only the end of what a talkative renderer prints", () async {
+      final script = File("${temp.path}/talkative.dart")
+        ..writeAsStringSync(r"""
+import "dart:io";
+
+void main(List<String> args) {
+  for (var line = 0; line < 5000; line++) stdout.writeln("line $line");
+  File(args[args.indexOf("--output") + 1]).createSync(recursive: true);
+}
+""");
+      final events =
+          await DesktopStudioExportRunner(
+                startProcess: (command) => Process.start("dart", [
+                  script.path,
+                  ...command.arguments,
+                ], workingDirectory: command.workingDirectory),
+              )
+              .start(
+                StudioExportRequest(
+                  talkId: "intro",
+                  workspacePath: temp.path,
+                  outputPath: "talkative.mp4",
+                ),
+              )
+              .events
+              .toList();
+      final told = (events.last as StudioExportFailed).details!.split("\n");
+      expect(
+        (told.length, told.last),
+        (200, "line 4999"),
+        reason: "a long render should not fill the launcher with its log",
+      );
+    });
 
     test("surfaces non-zero exit stderr and supports cancellation", () async {
       final failScript = File("${temp.path}/fail_cli.dart")
@@ -1159,20 +1192,12 @@ void main(List<String> args) {
 
         final okScript = File("${temp.path}/ok_replace.dart")
           ..writeAsStringSync("""
-import "dart:convert";
 import "dart:io";
 
 void main(List<String> args) {
   final out = File(args[args.indexOf("--output") + 1]);
   out.parent.createSync(recursive: true);
   out.writeAsStringSync("new movie bytes");
-  stdout.writeln(jsonEncode({
-    "film": out.path,
-    "theme": "light",
-    "fps": 30,
-    "frames": 30,
-    "seconds": 1.0,
-  }));
 }
 """);
         final okRunner = DesktopStudioExportRunner(
@@ -1217,7 +1242,6 @@ void main(List<String> args) {
       () async {
         final script = File("${temp.path}/race_cli.dart")
           ..writeAsStringSync(r"""
-import "dart:convert";
 import "dart:io";
 
 Future<void> main(List<String> args) async {
@@ -1233,13 +1257,6 @@ Future<void> main(List<String> args) async {
     out.deleteSync();
   }
   out.writeAsBytesSync(List<int>.filled(1024, 9));
-  stdout.writeln(jsonEncode({
-    "film": out.path,
-    "theme": "light",
-    "fps": 60,
-    "frames": 60,
-    "seconds": 1.0,
-  }));
 }
 """);
         final runner = DesktopStudioExportRunner(

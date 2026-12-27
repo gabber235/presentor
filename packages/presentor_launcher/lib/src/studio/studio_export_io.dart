@@ -572,17 +572,13 @@ class _DesktopExportJob implements StudioExportJob {
     }
     _process = process;
 
-    final stdoutBuffer = StringBuffer();
     final stderrLines = <String>[];
     final stdoutLines = <String>[];
 
     final stdoutDone = process.stdout
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
-        .listen((line) {
-          stdoutBuffer.writeln(line);
-          _recordLine(stdoutLines, line);
-        })
+        .listen((line) => _recordLine(stdoutLines, line))
         .asFuture<void>();
 
     final stderrDone = process.stderr
@@ -637,7 +633,7 @@ class _DesktopExportJob implements StudioExportJob {
       _finish(
         StudioExportFailed(
           message: "The renderer did not produce a readable video.",
-          details: stdoutBuffer.toString().trim(),
+          details: stdoutLines.join("\n").trim(),
           exitCode: code,
           commandLine: command.displayCommand,
           workingDirectory: command.workingDirectory,
@@ -651,7 +647,7 @@ class _DesktopExportJob implements StudioExportJob {
         StudioExportFailed(
           message:
               "The renderer produced an empty video. The destination was left unchanged.",
-          details: stdoutBuffer.toString().trim(),
+          details: stdoutLines.join("\n").trim(),
           exitCode: code,
           commandLine: command.displayCommand,
           workingDirectory: command.workingDirectory,
@@ -689,7 +685,7 @@ class _DesktopExportJob implements StudioExportJob {
     }
 
     final parsed = parseStudioExportReport(
-      stdoutBuffer.toString(),
+      _reportText(),
       fallbackOutputPath: targetFile.path,
       fallbackFps: request.fps,
       fallbackTheme: request.theme,
@@ -706,6 +702,14 @@ class _DesktopExportJob implements StudioExportJob {
         audioCuts: parsed.audioCuts,
       ),
     );
+  }
+
+  String _reportText() {
+    try {
+      return File(p.join(jobFolder.path, "report.json")).readAsStringSync();
+    } on FileSystemException {
+      return "";
+    }
   }
 
   /// Tells how far the renderer is once it wrote something new.
@@ -869,15 +873,15 @@ void _deleteIfExists(File file) {
   }
 }
 
-/// Parses the JSON report printed by `presentor deck film --json`, falling back
-/// to the requested values when stdout contains extra lines or no JSON object.
+/// Parses the `report.json` that `presentor deck film` writes, falling back to
+/// the requested values for one that is missing or does not read.
 StudioExportSucceeded parseStudioExportReport(
-  String stdoutText, {
+  String report, {
   required String fallbackOutputPath,
   required int fallbackFps,
   required StudioExportTheme fallbackTheme,
 }) {
-  final map = _extractJsonObject(stdoutText);
+  final map = _tryDecodeMap(report);
   if (map == null) {
     return StudioExportSucceeded(
       outputPath: fallbackOutputPath,
@@ -939,17 +943,6 @@ StudioExportSucceeded parseStudioExportReport(
     audioClipCount: audioClipCount,
     audioCuts: audioCuts,
   );
-}
-
-Map<String, Object?>? _extractJsonObject(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return null;
-  final direct = _tryDecodeMap(trimmed);
-  if (direct != null) return direct;
-  final start = trimmed.indexOf("{");
-  final end = trimmed.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  return _tryDecodeMap(trimmed.substring(start, end + 1));
 }
 
 Map<String, Object?>? _tryDecodeMap(String text) {
