@@ -514,9 +514,22 @@ class _ChartPainter extends CustomPainter {
         _text(_written(mark * step, like: step), scale),
     ];
     final marksWidth = marks.map((painter) => painter.width).reduce(math.max);
+    final below = [
+      for (final label in labels)
+        _text(
+          label,
+          scale,
+          width: size.width / 3,
+          align: TextAlign.center,
+          lines: 2,
+        ),
+    ];
+    final belowWidth = below.map((painter) => painter.width).reduce(math.max);
+    final belowHeight = below.map((painter) => painter.height).reduce(math.max);
+    final above = size.height - belowHeight;
     final legend = value.fitting(
       series.keys,
-      Size(size.width * 0.28, size.height / series.length),
+      Size(size.width * 0.28, above / series.length),
       largest: 1,
     );
     final named = [
@@ -532,23 +545,11 @@ class _ChartPainter extends CustomPainter {
         ),
     ];
     final namesWidth = named.map((painter) => painter.width).reduce(math.max);
-    final below = [
-      for (final label in labels)
-        _text(
-          label,
-          scale,
-          width: size.width / 3,
-          align: TextAlign.center,
-          lines: 2,
-        ),
-    ];
-    final belowWidth = below.map((painter) => painter.width).reduce(math.max);
-    final belowHeight = below.map((painter) => painter.height).reduce(math.max);
     final plot = Rect.fromLTRB(
       marksWidth + _gap,
       marks.first.height / 2,
       size.width - (namesWidth > 0 ? namesWidth + _gap * 1.5 : _gap),
-      size.height - belowHeight - _gap,
+      above - _gap,
     );
     double across(int index) => labels.length == 1
         ? plot.center.dx
@@ -624,12 +625,19 @@ class _ChartPainter extends CustomPainter {
 
     final order = [for (var index = 0; index < named.length; index++) index]
       ..sort((a, b) => ends[a].compareTo(ends[b]));
-    var free = double.negativeInfinity;
+    final tops = <int, double>{};
+    var free = 0.0;
     for (final index in order) {
+      final top = math.max(ends[index] - named[index].height / 2, free);
+      tops[index] = top;
+      free = top + named[index].height;
+    }
+    var room = above;
+    for (final index in order.reversed) {
       final painter = named[index];
-      final top = math.max(ends[index] - painter.height / 2, free);
+      final top = math.min(tops[index]!, room - painter.height);
       painter.paintNamed(canvas, Offset(plot.right + _gap * 1.5, top));
-      free = top + painter.height;
+      room = top;
       painter.dispose();
     }
   }

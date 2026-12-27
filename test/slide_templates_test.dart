@@ -1,4 +1,5 @@
 import "dart:convert";
+import "dart:math" as math;
 
 import "package:clock/clock.dart";
 import "package:flutter/rendering.dart";
@@ -995,6 +996,60 @@ void main() {
         isNull,
         reason: "The chart \"${chart.title}\" should draw without errors",
       );
+    }
+  });
+
+  testWidgets("line names that end together stay beside the chart", (
+    tester,
+  ) async {
+    for (final (edge, end) in [("lowest", 0), ("highest", 10)]) {
+      final words = await tester.wordsOf(
+        ChartSlide.lines(
+          id: "tied",
+          title: "Tied",
+          labels: const ["Then", "Now"],
+          series: {
+            "Sea": [3, end],
+            "Land": [5, end],
+            "Ice": [7, end],
+          },
+        ),
+      );
+      Rect placeOf(String name) =>
+          words.firstWhere((word) => word.label == name).drawn;
+      final names = [
+        for (final name in ["Sea", "Land", "Ice"]) placeOf(name),
+      ]..sort((a, b) => a.top.compareTo(b.top));
+      final scale = [
+        for (final word in words)
+          if (num.tryParse(word.label!) != null) word.drawn,
+      ];
+      final top = scale.map((mark) => mark.top).reduce(math.min);
+      final bottom = placeOf("Then").top;
+      expect(
+        names.first.top,
+        greaterThanOrEqualTo(top - 8),
+        reason:
+            "Three lines that end on the $edge line of the scale should "
+            "keep their names below the top of the scale at $top",
+      );
+      expect(
+        names.last.bottom,
+        lessThanOrEqualTo(bottom),
+        reason:
+            "Three lines that end on the $edge line of the scale should "
+            "keep their names above the labels along the bottom, which "
+            "start at $bottom",
+      );
+      for (final (index, name) in names.indexed.skip(1)) {
+        expect(
+          name.top,
+          greaterThanOrEqualTo(names[index - 1].bottom),
+          reason:
+              "The names of lines that end on the $edge line should stand "
+              "under each other, not on each other",
+        );
+      }
     }
   });
 }
