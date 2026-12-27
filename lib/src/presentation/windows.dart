@@ -12,7 +12,7 @@
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
 import "dart:async";
-import "dart:ui" show AppExitType;
+import "dart:ui" show AppExitResponse, AppExitType;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
@@ -93,11 +93,34 @@ void _anchorFrameClock(Duration _) {
 }
 
 class _QuitWhenClosed with WindowControllerDelegate {
+  bool _isClosing = false;
+
+  @override
+  void onWindowCloseRequested(WindowController controller) {
+    if (_isClosing) return;
+    _isClosing = true;
+    unawaited(
+      closeOnceSaved(controller.destroy).whenComplete(() => _isClosing = false),
+    );
+  }
+
   @override
   void onWindowDestroyed() {
     super.onWindowDestroyed();
     ServicesBinding.instance.exitApplication(AppExitType.required);
   }
+}
+
+/// Calls [close] once everything that listens for the app to exit
+/// ([AppLifecycleListener.onExitRequested]) saved what it holds, or not at
+/// all when one of them keeps the app open.
+///
+/// Closing the main window ends the app without asking them, so it asks
+/// here, as quitting the app does.
+@visibleForTesting
+Future<void> closeOnceSaved(VoidCallback close) async {
+  final response = await WidgetsBinding.instance.handleRequestAppExit();
+  if (response == AppExitResponse.exit) close();
 }
 
 /// Whether the app can open windows besides its own, which it can once

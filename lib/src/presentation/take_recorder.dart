@@ -225,8 +225,7 @@ class TakeRecorder extends ChangeNotifier {
   /// gives the id of the first. [motion] holds the choices made for what it
   /// started to move, such as a random variant.
   ///
-  /// Results are private and stay on this computer unless an editor approves
-  /// a field for an export.
+  /// Results stay on this computer with the take.
   ///
   /// Throws a [FormatException] for a badly named operation and an
   /// [ArgumentError] for a result that is no JSON or an unknown [corrects].
