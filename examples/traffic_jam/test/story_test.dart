@@ -44,6 +44,39 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("select either direction and pull out both traces", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 5);
+    await tester.tap(find.byKey(const ValueKey("Follow the white dot")));
+    await tester.settle();
+    expect(
+      find.text("Jam"),
+      findsOneWidget,
+      reason: "following the car should reveal the opposite direction",
+    );
+    await tester.tap(
+      find.byKey(const ValueKey("Follow the jam")),
+      warnIfMissed: false,
+    );
+    await tester.pump(500.ms);
+    await tester.stepWith(LogicalKeyboardKey.pageDown);
+    for (final name in ["Trace the white dot", "Trace all 22 cars"]) {
+      await tester.tap(find.byKey(ValueKey(name)));
+      await tester.settle();
+      expect(
+        find.text("30 s"),
+        findsOneWidget,
+        reason: "$name should reach the end of the run",
+      );
+    }
+    expect(
+      show.position.value,
+      const PresentationPosition(6, 2),
+      reason: "the full history should hold",
+    );
+  });
+
   testWidgets("earlier rows stay in place when replaying the handoff", (
     tester,
   ) async {

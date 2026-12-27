@@ -10,8 +10,10 @@ import "package:traffic_jam/src/traffic.dart";
 part "src/art.dart";
 part "src/experiment.dart";
 part "src/handoff.dart";
+part "src/history.dart";
 part "src/model.dart";
 part "src/queue.dart";
+part "src/wave.dart";
 
 final _stage = Signal.constant(0, debugLabel: "story step");
 final _progress = Signal.constant(0.0, debugLabel: "motion");
@@ -25,6 +27,9 @@ final trafficJamDeck = Deck(
   credit: false,
   builder: (_, child) => TakeSignals(
     saved: [
+      SavedSignal("history.time", _time),
+      SavedSignal("wave.follow", _follow),
+      SavedSignal("wave.clock", _waveClock),
       for (final (i, replay) in _replays.indexed) SavedSignal("row.$i", replay),
       SavedSignal("model.rotation", _rotation),
       SavedSignal("model.exchange", _exchange),
@@ -98,6 +103,30 @@ final trafficJamDeck = Deck(
         "Now look one place further back. It's passed to them.",
         6,
         750.ms,
+      ),
+    ]),
+    _Scene("wave", "Two directions", _wave, [
+      _Step("cars", "Watch the dot come out at the front.", 11, 9900.ms),
+      _Step(
+        "jam",
+        "Now watch the back of the queue. A car joins, then another one behind it. The queue's moving the other way.",
+        14,
+        13.seconds,
+      ),
+    ]),
+    _Scene("history", "Unroll the road", _history, [
+      _Step("lap", "Here's one lap, stood on end.", 5, 1800.ms),
+      _Step(
+        "trace",
+        "Each line is a car. The steeper it climbs, the faster it's going. That flat bit is a stop.",
+        12,
+        12.seconds,
+      ),
+      _Step(
+        "all",
+        "Follow the orange from left to right. Where does the next car stop?",
+        9,
+        7800.ms,
       ),
     ]),
   ],
