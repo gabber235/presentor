@@ -706,6 +706,44 @@ void main() {
     );
   });
 
+  testWidgets("a film whose sound fails leaves the last good one", (
+    tester,
+  ) async {
+    voiceAndTicks();
+    final good = File("${talk.path}/talk.mp4")
+      ..writeAsStringSync("the last good film");
+    for (final sound in Directory("${talk.path}/audio").listSync()) {
+      File(sound.path).writeAsStringSync("not a sound");
+    }
+    final before = talk.listSync().map((entry) => entry.path).toSet();
+
+    Object? failure;
+    try {
+      await film(tester, "talk.mp4");
+    } on StateError catch (error) {
+      failure = error;
+    }
+    expect(
+      "$failure",
+      contains("ffmpeg could not mix the film"),
+      reason: "A film without its sound is no film",
+    );
+    expect(
+      good.readAsStringSync(),
+      "the last good film",
+      reason: "The film that was there should stay until a whole one is done",
+    );
+    expect(
+      talk
+          .listSync()
+          .map((entry) => entry.path)
+          .where((path) => !path.endsWith("out_talk.mp4"))
+          .toSet(),
+      before,
+      reason: "Nothing of the failed film should be left next to it",
+    );
+  });
+
   testWidgets("film without clips stays silent and unchanged", (tester) async {
     final plain = await film(tester, "plain.mp4", withStudio: false);
     StudioStore.create(studio).close();

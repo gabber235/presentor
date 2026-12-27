@@ -225,16 +225,62 @@ extension StillTester on WidgetTester {
     throw error;
   }
 
-  /// Waits until every [Image] on screen has been decoded.
-  Future<void> loadImages() async {
+  /// Waits until every [Image] on screen has been decoded, at most [limit].
+  ///
+  /// A picture from a file is read while real time passes, and what comes of
+  /// it only reaches the slide in the time of the test, so the two take turns
+  /// until every picture is there. Throws a [StateError] that names the ones
+  /// that are not.
+  Future<void> loadImages({
+    Duration limit = const Duration(seconds: 20),
+  }) async {
     final images = find.byType(Image, skipOffstage: false).evaluate().toList();
     if (images.isEmpty) return;
-    await runAsync(() async {
-      for (final element in images) {
-        final image = element.widget as Image;
-        await precacheImage(image.image, element);
+    final waiting = <ImageProvider>{};
+    final streams = <(ImageStream, ImageStreamListener)>[];
+    final failed = <String>[];
+    for (final element in images) {
+      final image = element.widget as Image;
+      final provider = image.image;
+      final stream = provider.resolve(createLocalImageConfiguration(element));
+      final listener = ImageStreamListener(
+        (info, _) {
+          info.dispose();
+          waiting.remove(provider);
+        },
+        onError: (error, _) {
+          waiting.remove(provider);
+          if (image.errorBuilder == null) failed.add("$provider: $error");
+        },
+      );
+      waiting.add(provider);
+      stream.addListener(listener);
+      streams.add((stream, listener));
+    }
+    try {
+      final since = Stopwatch()..start();
+      while (waiting.isNotEmpty) {
+        if (since.elapsed > limit) {
+          throw StateError(
+            "The slide still waits for ${waiting.join(" and ")} after "
+            "${since.elapsed.inSeconds} seconds",
+          );
+        }
+        await runAsync(() => Future<void>.delayed(1.ms));
+        await pump();
       }
-    });
+    } finally {
+      for (final (stream, listener) in streams) {
+        stream.removeListener(listener);
+      }
+    }
+    if (failed.isNotEmpty) {
+      takeException();
+      throw StateError(
+        "The slide shows a picture that does not load: "
+        "${failed.join(" and ")}",
+      );
+    }
     await pump();
     takeOverflow();
   }

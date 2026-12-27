@@ -226,8 +226,11 @@ void main() {
       }
       final slides = RegExp(r"extends \w*Slide ").allMatches(library).length;
       expect(
-        ("ref.say(".allMatches(library).length, "ref.plan(".allMatches(library).length),
-        (greaterThanOrEqualTo(slides), slides),
+        (
+          "ref.say(".allMatches(library).length,
+          "ref.plan(".allMatches(library).length,
+        ),
+        (slides, slides),
         reason: "every slide should say something and plan its time",
       );
       expect(

@@ -15,6 +15,7 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_run.dart";
+import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 

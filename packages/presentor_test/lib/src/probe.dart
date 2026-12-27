@@ -71,12 +71,12 @@ class Trace {
 
   /// The trace as JSON, for the `deck` command's report.
   Map<String, Object?> toJson() => {
-    "before": _jsonValue(before),
-    "last": _jsonValue(last),
+    "before": jsonValueOf(before),
+    "last": jsonValueOf(last),
     "count": changes.length,
     "changes": [
       for (final change in changes.take(_listedChanges))
-        {"ms": change.time.inMilliseconds, "value": _jsonValue(change.value)},
+        {"ms": change.time.inMilliseconds, "value": jsonValueOf(change.value)},
     ],
     if (changes.length > _listedChanges)
       "moreChanges": changes.length - _listedChanges,
@@ -582,7 +582,9 @@ String _oneLine(String text) {
 String _trim(String number) =>
     number.replaceFirst(RegExp(r"0+$"), "").replaceFirst(RegExp(r"\.$"), "");
 
-Object? _jsonValue(Object? value) => switch (value) {
+/// [value], what a signal held, as JSON shows it: a number to four decimals,
+/// and anything JSON has no form for as its text.
+Object? jsonValueOf(Object? value) => switch (value) {
   null || bool() || int() || String() => value,
   // JSON has no infinity and no NaN, so those read as their names.
   final double number when !number.isFinite => number.toString(),

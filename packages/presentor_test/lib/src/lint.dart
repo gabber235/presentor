@@ -3,7 +3,7 @@ import "dart:math";
 import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_test/src/frame.dart";
+import "package:presentor_test/src/frame/frame.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/take.dart";
 

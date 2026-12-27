@@ -112,13 +112,23 @@ typedef FilmCut = ({PlacedClip sound, Duration cut, String where});
 /// and a stereo sound keeps its sides.
 const _toStereo = "pan=stereo|FL=FL+FC|FR=FR+FC";
 
-/// The filter that keeps the whole mix under [StudioSound.peakCeiling], as
-/// the studio's limiter does: it only lowers the moments sounds that play
-/// together would go over it, with no gain of its own, and keeps them on
-/// their sample.
+/// The filters that keep the whole mix under [StudioSound.peakCeiling], as
+/// the studio's limiter does: they only lower the moments sounds that play
+/// together would go over it, with no gain of its own.
+///
+/// The limiter looks 5 ms ahead and gives every sample one short of that
+/// later ([_limitDelay]). The mix is that much longer and its start is cut,
+/// so every sound keeps its sample: the limiter's own option for it is not in
+/// every ffmpeg.
 final _limit =
     "alimiter=limit=${pow(10, StudioSound.peakCeiling / 20)}:level=false:"
-    "latency=true";
+    "attack=5,atrim=start_sample=$_limitDelay,asetpts=PTS-STARTPTS";
+
+/// The samples a second of the mix.
+const _rate = 48000;
+
+/// How many samples later the limiter gives what it gets.
+const _limitDelay = _rate * 5 ~/ 1000 - 1;
 
 /// Mixes [sounds] into the film at [film], whose video is [length] long,
 /// with the audio files of [folders], the talk's folder and the folder's
@@ -151,7 +161,7 @@ Future<List<FilmCut>> mixFilm(
   required Duration length,
   List<ClipMix> beds = const [],
 }) async {
-  const rate = 48000;
+  const rate = _rate;
   final cuts = <FilmCut>[];
   final files = <String>[];
   final uses = <String, List<String>>{};
@@ -201,7 +211,7 @@ Future<List<FilmCut>> mixFilm(
       "asetpts=PTS-STARTPTS,aresample=$rate,"
       "$_toStereo,aformat=sample_fmts=fltp:channel_layouts=stereo,"
       "volume=${mix.gain}dB,"
-      "${ofBeds.contains(mix) ? _levelsOf(mix) : _fadesOf(mix)}",
+      "${_fadesOf(mix)}",
     );
   }
   final split = [
@@ -235,7 +245,8 @@ Future<List<FilmCut>> mixFilm(
     mixed.write("[row$row]");
   }
   graph.addAll([
-    "anullsrc=r=$rate:cl=stereo,atrim=end=${_seconds(length)}[silence]",
+    "anullsrc=r=$rate:cl=stereo,atrim=end=${_seconds(length)},"
+        "apad=pad_len=$_limitDelay[silence]",
     "[silence]${mixed}amix=inputs=${rows.length + 1}:normalize=0:duration=first,"
         "$_limit,atrim=end=${_seconds(length)}[a]",
   ]);
@@ -304,31 +315,25 @@ Future<String?> _renderMix(
 }
 
 /// The filters that fade [mix], each straight from one share of its volume
-/// to the next as the studio fades it: ffmpeg's `tri` curve, its own.
-///
-/// The filters multiply, so one that fades out goes from all of what the
-/// ones before it left to the share of that its fade ends at.
+/// to the next as the studio fades it: ffmpeg's `tri` curve, its own, for
+/// fades between silence and full volume, and else its levels ([_levelsOf]).
 String _fadesOf(ClipMix mix) {
-  final filters = StringBuffer();
-  final rises =
-      mix.fades.isNotEmpty && mix.fades.first.to > mix.fades.first.from;
-  if (!rises && mix.startsAt < 1) filters.write("volume=${mix.startsAt},");
-  for (final fade in mix.fades) {
-    final time = "st=${_seconds(fade.after)}:d=${_seconds(fade.length)}";
-    if (fade.to <= fade.from) {
-      final left = fade.to > 0 ? ":silence=${fade.to / fade.from}" : "";
-      filters.write("afade=t=out:$time$left,");
-      continue;
-    }
-    final silence = fade.from > 0 ? ":silence=${fade.from}" : "";
-    final unity = fade.to < 1 ? ":unity=${fade.to}" : "";
-    filters.write("afade=t=in:$time$silence$unity,");
-  }
-  return "$filters";
+  final whole = mix.fades.every(
+    (fade) =>
+        (fade.from == 0 && fade.to == 1) || (fade.from == 1 && fade.to == 0),
+  );
+  final once = mix.fades.where((fade) => fade.to > fade.from).length <= 1;
+  if (!whole || !once || mix.fades.isEmpty) return _levelsOf(mix);
+  return [
+    for (final fade in mix.fades)
+      "afade=t=${fade.to > fade.from ? "in" : "out"}:"
+          "st=${_seconds(fade.after)}:d=${_seconds(fade.length)},",
+  ].join();
 }
 
 /// The filters that give [mix] its levels when they go up and down any number
-/// of times: one volume worked out anew for every millisecond.
+/// of times or between any two of them: one volume worked out anew for every
+/// millisecond.
 String _levelsOf(ClipMix mix) {
   if (mix.fades.isEmpty) {
     return mix.startsAt == 1 ? "" : "volume=${mix.startsAt},";

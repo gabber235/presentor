@@ -8,7 +8,7 @@ import "package:presentor_cli/src/add_command.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/deck_command.dart";
-import "package:presentor_cli/src/deck_request.dart";
+import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/doctor_command.dart";
 import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:presentor_cli/src/run_command.dart";

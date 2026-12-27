@@ -63,7 +63,9 @@ void main() {
         help.stdout,
         allOf(
           contains("Presentor $cliVersion"),
-          contains("list, shoot, lint, probe, script, handout, timeline, film"),
+          contains(
+            "list, shoot, lint, check, probe, script, handout, timeline, film",
+          ),
         ),
         reason: "help should name the version and every deck command",
       );

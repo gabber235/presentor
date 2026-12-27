@@ -7,6 +7,7 @@ import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_failure.dart";
 import "package:presentor_cli/src/deck/deck_output.dart";
 import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";

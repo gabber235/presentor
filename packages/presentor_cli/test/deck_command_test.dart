@@ -56,6 +56,27 @@ void main() {
     }
   });
 
+  test("a film's name is checked before a frame is drawn", () {
+    for (final name in ["talk", "talk.mov", "mp4"]) {
+      expect(
+        () => DeckRequest.parse(["film", "intro", "--output", name]),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            "message",
+            allOf(contains(".mp4"), contains(".mkv"), contains(name)),
+          ),
+        ),
+        reason: "ffmpeg cannot make a film of $name",
+      );
+    }
+    expect(
+      DeckRequest.parse(["film", "intro", "--output", "Talk.MKV"]).output,
+      "Talk.MKV",
+      reason: "The case of the extension does not matter",
+    );
+  });
+
   test("the pictures of a film are the command's own business", () {
     final request = DeckRequest.parse(["film", "intro", "--frames", "folder"]);
     expect(request.frames, "folder", reason: "the option names a folder");
