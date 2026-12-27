@@ -2,6 +2,7 @@ import "dart:convert";
 
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor_test/presentor_test.dart";
 
 import "lint_slides.dart";
@@ -30,6 +31,36 @@ class _Card extends StatelessWidget {
       ),
     ),
   );
+}
+
+final _grown = Signal.constant(0.1, debugLabel: "grown");
+
+/// Text that grows to its own size.
+class _ScaleIn extends Slide {
+  const _ScaleIn();
+
+  @override
+  String get id => "ScaleIn";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConsumerBuilder(
+      builder: (context, ref) => Transform.scale(
+        scale: ref.watch(_grown),
+        child: const Text("Grows", style: TextStyle(fontSize: 40)),
+      ),
+    ),
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("grow", (ref) sync* {
+      yield _grown(1.0, 1.seconds);
+    });
+  }
 }
 
 void main() {
@@ -72,6 +103,86 @@ void main() {
 
     final small = findings.singleWhere((finding) => finding.rule == "small");
     expect(small.level, LintLevel.warning);
+  });
+
+  for (final (name, child) in [
+    (
+      "a box that fits it in",
+      const SizedBox(
+        width: 60,
+        child: FittedBox(
+          child: Text("Shrunk to fit", style: TextStyle(fontSize: 40)),
+        ),
+      ),
+    ),
+    (
+      "a scale",
+      Transform.scale(
+        scale: 0.25,
+        child: const Text("Shrunk", style: TextStyle(fontSize: 40)),
+      ),
+    ),
+    (
+      "a turn and a scale",
+      Transform.rotate(
+        angle: 1,
+        child: Transform.scale(
+          scale: 0.25,
+          child: const Text("Shrunk", style: TextStyle(fontSize: 40)),
+        ),
+      ),
+    ),
+  ]) {
+    testWidgets("warns about text $name draws too small to read", (
+      tester,
+    ) async {
+      final take = await tester.takeOf(
+        Still([Positioned(left: 300, top: 300, child: child)]),
+      );
+
+      expect(
+        (await take.lint()).of("small"),
+        hasLength(1),
+        reason: "What counts is the size the letters have on the slide",
+      );
+    });
+  }
+
+  testWidgets("accepts small text that a widget draws large", (tester) async {
+    final take = await tester.takeOf(
+      Still([
+        Positioned(
+          left: 300,
+          top: 300,
+          child: Transform.scale(
+            scale: 4,
+            child: const Text("Grown", style: TextStyle(fontSize: 10)),
+          ),
+        ),
+      ]),
+    );
+
+    expect(
+      (await take.lint()).of("small"),
+      isEmpty,
+      reason: "The letters are 40 px tall on the slide",
+    );
+  });
+
+  testWidgets("does not warn about text that is still growing", (tester) async {
+    final take = await tester.takeOf(const _ScaleIn());
+    await take.seek(stage: 0, time: 100.ms);
+    expect(
+      take.frame().lint().of("small"),
+      hasLength(1),
+      reason: "On its way the text is too small to read",
+    );
+
+    expect(
+      (await take.lint(during: true)).of("small"),
+      isEmpty,
+      reason: "An entrance starts small on purpose",
+    );
   });
 
   testWidgets("warns once about a family of small texts", (tester) async {

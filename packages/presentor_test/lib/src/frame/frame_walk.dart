@@ -133,7 +133,7 @@ class FrameWalk {
           solid: true,
           color: paragraph.text.styled((style) => style.color),
           fontSize: switch (paragraph.fontSize) {
-            final size? => size * onto.getMaxScaleOnAxis(),
+            final size? => size * onto.canvasScale,
             null => null,
           },
           letterHeight: switch (paragraph.fontSize) {
