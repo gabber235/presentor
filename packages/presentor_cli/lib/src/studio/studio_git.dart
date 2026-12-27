@@ -58,6 +58,46 @@ List<StudioConflict> mergeStudio({
   final schema = _schemaOf([ours, theirs, base]);
   for (final path in [base, ours, theirs]) {
     _checkUp(path, schema);
+  }
+  final work = Directory.systemTemp.createTempSync("presentor_merge");
+  try {
+    String copied(String path, _Side side) =>
+        File(path).copySync(p.join(work.path, "${side.name}.db")).path;
+    final merging = copied(ours, _Side.ours);
+    final conflicts = _mergeInto(
+      merging,
+      base: copied(base, _Side.base),
+      theirs: copied(theirs, _Side.theirs),
+      schema: schema,
+      inner: inner,
+    );
+    final merged = File("$ours.merged");
+    try {
+      File(merging).copySync(merged.path);
+      merged.renameSync(ours);
+    } on Object {
+      if (merged.existsSync()) merged.deleteSync();
+      rethrow;
+    }
+    return conflicts;
+  } on FileSystemException catch (error) {
+    throw StateError("$error");
+  } finally {
+    work.deleteSync(recursive: true);
+  }
+}
+
+/// Merges [base] and [theirs] into [ours], as [mergeStudio] says, bringing
+/// each of them to [schema] first. When it fails it may leave any of them
+/// halfway, so they are copies.
+List<StudioConflict> _mergeInto(
+  String ours, {
+  required String base,
+  required String theirs,
+  required StudioSchema schema,
+  required bool inner,
+}) {
+  for (final path in [base, ours, theirs]) {
     _bringUp(path, schema);
   }
   final db = sqlite3.open(ours, mode: OpenMode.readWrite);
@@ -511,44 +551,53 @@ String _talkOf(String path) {
   return p.basename(p.absolute(folder));
 }
 
-/// What the clean filter gives git to store of the file at [path]: its
-/// bytes read under a shared lock ([studioCleanCopy]), or [sent], what git
-/// sent, when the file is no SQLite file, such as a file of that name that
-/// is not a studio file.
+/// What the clean filter gives git to store for [path], for which git sent
+/// [sent]: the bytes git sent, unless they are no sound studio file because
+/// git read the file while a save was writing it. Then it gives the file's
+/// bytes, read under a shared lock ([StudioStore.bytesOf]).
+///
+/// Git does not always send what is on disk: a merge that renormalizes files
+/// sends other versions of it, which are stored as sent, as is a file of
+/// that name that is no studio file.
 ///
 /// Throws the [SqliteException] when a studio file cannot be copied, such
-/// as when a writer holds its lock past [busyTimeout], so the filter fails
+/// as when a writer holds its lock past [wait], so the filter fails
 /// and git says so instead of storing a copy that may be halfway written.
-List<int> studioClean(String path, List<int> sent, {Duration? busyTimeout}) {
+List<int> studioClean(String path, List<int> sent, {Duration? wait}) {
+  final Uint8List held;
   try {
-    return studioCleanCopy(path, busyTimeout: busyTimeout);
+    held = StudioStore.bytesOf(path, wait: wait);
   } on SqliteException catch (error) {
     if (error.resultCode != _notADatabase) rethrow;
     return sent;
   }
+  return _isTorn(sent) ? held : sent;
+}
+
+/// Whether [bytes] start as a SQLite file and are not a sound one.
+bool _isTorn(List<int> bytes) {
+  final folder = Directory.systemTemp.createTempSync("presentor_clean");
+  try {
+    final file = File(p.join(folder.path, StudioStore.file))
+      ..writeAsBytesSync(bytes);
+    if (!StudioStore.isWhole(file.path)) return _startsAsSqlite(bytes);
+    StudioStore.checkSound(file.path);
+    return false;
+  } on StudioFileException {
+    return true;
+  } finally {
+    folder.deleteSync(recursive: true);
+  }
+}
+
+bool _startsAsSqlite(List<int> bytes) {
+  final magic = utf8.encode("SQLite format 3");
+  return bytes.length > magic.length &&
+      magic.indexed.every((at) => bytes[at.$1] == at.$2);
 }
 
 /// SQLITE_NOTADB: the file is no SQLite file.
 const _notADatabase = 26;
-
-/// The bytes of the studio file at [path], read while holding a SQLite
-/// shared lock, so no writer can be halfway through a transaction, waiting
-/// [busyTimeout] for one ([StudioStore.busyTimeout] when not given).
-Uint8List studioCleanCopy(String path, {Duration? busyTimeout}) {
-  final wait = busyTimeout ?? StudioStore.busyTimeout;
-  final db = sqlite3.open(path, mode: OpenMode.readWrite);
-  try {
-    db
-      ..execute("PRAGMA busy_timeout = ${wait.inMilliseconds}")
-      ..execute("BEGIN")
-      ..select("SELECT count(*) FROM sqlite_master");
-    final bytes = File(path).readAsBytesSync();
-    db.execute("COMMIT");
-    return bytes;
-  } finally {
-    db.close();
-  }
-}
 
 /// Sorted lines of every row of the studio file at [path], one per cell:
 /// `table key column value`, of each table and column its description has,

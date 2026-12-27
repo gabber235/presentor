@@ -2,6 +2,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/version.dart";
 import "package:yaml/yaml.dart";
 
 /// The `.gitattributes` line that has git merge, add and diff every
@@ -27,6 +28,11 @@ const studioIgnores = ["studio.db-journal", "sounds/library.db-journal"];
 ///
 /// git runs them in its own shell. On Windows pub installs a batch file, and
 /// that shell only finds one by its whole name.
+///
+/// The filter is required: git then refuses to add a studio file when the
+/// filter fails, where it would store the file as it is, which may be
+/// halfway a save. A required filter needs a command to check a file out
+/// with too, which here changes nothing.
 Map<String, String> studioGitConfig({bool? windows}) {
   final presentor = windows ?? Platform.isWindows
       ? "presentor.bat"
@@ -39,7 +45,13 @@ Map<String, String> studioGitConfig({bool? windows}) {
         "Presentor studio merge of merge bases",
     "merge.presentor-studio-inner.driver":
         "$presentor studio merge-inner %O %A %B",
-    "filter.presentor-studio.clean": "$presentor studio clean %f",
+    "filter.presentor-studio.clean":
+        "command -v $presentor >/dev/null || { "
+        "echo 'presentor is not installed, and git needs it to add a studio "
+        "file. Install it with: $cliUpdateCommand' >&2; exit 1; }; "
+        "$presentor studio clean %f",
+    "filter.presentor-studio.smudge": "cat",
+    "filter.presentor-studio.required": "true",
     "diff.presentor-studio.textconv": "$presentor studio textconv",
   };
 }

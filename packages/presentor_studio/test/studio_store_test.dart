@@ -334,6 +334,54 @@ void main() {
     );
   });
 
+  test("a conflict that does not read is reported, and the rest plays", () {
+    final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final raw = sqlite3.open(path)
+      ..execute(
+        "INSERT INTO conflicts (table_name, row_key, column_name) "
+        "VALUES ('settings', 'oops', 'value')",
+      );
+    addTearDown(raw.close);
+    final opened = StudioStore.open(path);
+    addTearDown(opened.close);
+
+    expect(opened.error, isNull, reason: "one bad row should not hide a talk");
+    expect(
+      opened.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      3.seconds,
+      reason: "what reads should play",
+    );
+    expect(
+      [for (final row in opened.broken) "$row"],
+      ['conflicts settings oops value: "oops" is no JSON'],
+      reason: "the row should be named with what is wrong",
+    );
+    expect(
+      opened.unsettled,
+      hasLength(1),
+      reason: "a prune cannot know which sound the conflict was on",
+    );
+
+    studio.apply(
+      StudioChange(
+        [],
+        keptConflicts: [
+          (
+            table: StudioTable.conflicts.name,
+            row: ["settings", "oops", "value"],
+            column: null,
+          ),
+        ],
+      ),
+    );
+    opened.refresh();
+    expect(
+      opened.broken,
+      isEmpty,
+      reason: "the row should be removable by its own key",
+    );
+  });
+
   test("an outside write is seen through data_version", () async {
     final studio = store();
     final seen = <Overrides>[];
@@ -543,6 +591,89 @@ void main() {
         0,
         reason: "opening a file git may still be writing should not write it",
       );
+    });
+  });
+
+  group("an empty file", () {
+    setUp(() => File(path).writeAsBytesSync(const []));
+
+    test("is explained once git had the time to write it", () async {
+      final studio = StudioStore.open(path);
+      addTearDown(studio.close);
+      expect(
+        (studio.refresh(), studio.error),
+        (false, null),
+        reason: "git makes a file empty before it writes it",
+      );
+      await Future<void>.delayed(StudioStore.replaceWait + 100.ms);
+      expect(
+        studio.refresh,
+        throwsA(_problem(StudioFileProblem.empty, "delete it")),
+        reason: "a file that stays empty should be told of",
+      );
+      expect(studio.refresh(), isFalse, reason: "it should be told of once");
+    });
+
+    test("is no talk without times to a reader or a writer", () {
+      for (final open in [
+        () => StudioStore.read(path, (store) => store.overrides),
+        () => StudioStore.create(path),
+      ]) {
+        expect(
+          open,
+          throwsA(_problem(StudioFileProblem.empty, "git checkout -- $path")),
+          reason: "a talk that lost its times should say so",
+        );
+      }
+      expect(
+        File(path).lengthSync(),
+        0,
+        reason: "a file git may hold a good copy of should not be made anew",
+      );
+    });
+  });
+
+  group("the backup", () {
+    test("brings back a damaged file and keeps the damaged one", () {
+      store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+      final backup = StudioBackup(path)..keep();
+      final file = File(path);
+      final whole = file.readAsBytesSync();
+      file.writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
+
+      expect(
+        () => StudioStore.read(path, (store) => store.overrides),
+        throwsA(_problem(StudioFileProblem.notWhole, backup.file.path)),
+        reason: "the message should name the copy",
+      );
+      final aside = backup.restore();
+      expect(
+        StudioStore.read(
+          path,
+          (store) => store.overrides.valueOf<Duration>(
+            StudioSetting.hold,
+            "Intro/title",
+          ),
+        ),
+        3.seconds,
+        reason: "the copy should be the studio file again",
+      );
+      expect(
+        File(aside!).lengthSync(),
+        whole.length ~/ 2,
+        reason: "nothing should be thrown away",
+      );
+    });
+
+    test("clears the way for a new file where there is no copy", () {
+      File(path).writeAsBytesSync(const []);
+      StudioBackup(path).restore();
+      expect(
+        StudioStore.exists(path),
+        isFalse,
+        reason: "the next edit should make a new file",
+      );
+      store().put(StudioSetting.hold, "Intro/title", 3.seconds);
     });
   });
 

@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:io";
+import "dart:typed_data";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
@@ -60,7 +61,8 @@ class StudioStore {
   ///
   /// While no whole file is at [path] (none yet, or one git is halfway
   /// writing), [overrides] stays [Overrides.none] and the store looks again
-  /// on the next [refresh]. A file it cannot read, such as one of another
+  /// on the next [refresh], which reports a file that stays so for longer
+  /// than [replaceWait]. A file it cannot read, such as one of another
   /// schema than [schemaVersion] or a damaged one, never throws here: it is
   /// kept as [error], [changes] reports it, and the store opens that file
   /// again only once it changes.
@@ -101,12 +103,11 @@ class StudioStore {
 
   /// What [read] gives of the studio file at [path], read once without
   /// writing it: what `presentor studio show`, a build and the deck tool
-  /// read. [read] sees no settings and no conflicts when no file is there,
-  /// or an empty one, as git makes it before it writes it.
+  /// read. [read] sees no settings and no conflicts when no file is there.
   ///
   /// Throws a [StudioFileException] when the file cannot be read: of
-  /// another schema, damaged, or with bytes that are no whole SQLite file
-  /// within [replaceWait].
+  /// another schema, damaged, or no whole SQLite file within
+  /// [replaceWait], such as an empty one.
   static T read<T>(
     String path,
     T Function(StudioStore store) read, {
@@ -115,8 +116,7 @@ class StudioStore {
     final store = StudioStore.open(path, schema: schema);
     try {
       if (store.error case final error?) throw error;
-      if (FileIdentity.of(path) case final identity?
-          when identity.size > 0 && store._db == null) {
+      if (exists(path) && store._db == null) {
         store
           .._waitForWhole()
           .._connect();
@@ -375,6 +375,7 @@ class StudioStore {
   Database? _db;
   FileIdentity? _identity;
   FileIdentity? _failed;
+  ({FileIdentity identity, Stopwatch since})? _halfway;
   StudioFileException? _error;
   int _dataVersion = 0;
   _Read _state = _Read.none;
@@ -452,7 +453,8 @@ class StudioStore {
 
   /// What keeps a prune from knowing every sound the file needs, in words:
   /// each merge conflict on a clip or a note, whose other side can name a
-  /// sound this one does not, and each row of them that does not read.
+  /// sound this one does not, and each clip, note or conflict that does not
+  /// read.
   /// Empty when a prune is safe.
   List<String> get unsettled => [
     for (final conflict in conflicts)
@@ -466,13 +468,15 @@ class StudioStore {
   static final _naming = {
     StudioTable.clips.name: "clip",
     StudioTable.notes.name: "note",
+    StudioTable.conflicts.name: "merge conflict",
   };
 
   /// Why the store could not read the file at [path] the last time it
   /// tried, or null when it could, or no whole file was there.
   StudioFileException? get error => _error;
 
-  /// The cells a git merge left in conflict, as last read, by key.
+  /// The cells a git merge left in conflict, as last read, by key. One that
+  /// does not read is left out and reported ([broken]).
   List<StudioConflict> get conflicts => _state.conflicts;
 
   /// Waits for other writers, and keeps the rollback journal of a write in
@@ -490,7 +494,9 @@ class StudioStore {
   /// [StudioFileException].
   void _connect() {
     final identity = FileIdentity.of(path);
-    if (identity == null || !isWhole(path)) return;
+    if (identity == null) return;
+    if (!isWhole(path)) return _waitHalfway(identity);
+    _halfway = null;
     try {
       _guard(path, () {
         connections++;
@@ -519,8 +525,7 @@ class StudioStore {
         }
       });
     } on StudioFileException catch (error) {
-      _failed = identity;
-      _error = error;
+      _fail(identity, error);
       rethrow;
     }
     _identity = identity;
@@ -529,8 +534,42 @@ class StudioStore {
     _dataVersion = _versionOf(_db!);
   }
 
-  /// Runs [open] on the file at [path], turning what SQLite says of a file
-  /// it cannot read into a [StudioFileException].
+  void _fail(FileIdentity identity, StudioFileException error) {
+    _failed = identity;
+    _error = error;
+  }
+
+  /// Lets a file that is not whole be, as git may be writing it, until it
+  /// has been [identity] for longer than git takes ([replaceWait]).
+  void _waitHalfway(FileIdentity identity) {
+    if (_halfway?.identity != identity) {
+      _halfway = (identity: identity, since: Stopwatch()..start());
+      return;
+    }
+    if (_halfway!.since.elapsed < replaceWait) return;
+    final error = _notWhole(path);
+    _fail(identity, error);
+    throw error;
+  }
+
+  static StudioFileException _notWhole(String path) => switch (FileIdentity.of(
+    path,
+  )?.size) {
+    null => StudioFileException(
+      path,
+      StudioFileProblem.notWhole,
+      "no file is there",
+    ),
+    0 => StudioFileException(path, StudioFileProblem.empty, "it holds nothing"),
+    _ => StudioFileException(
+      path,
+      StudioFileProblem.notWhole,
+      "it is cut short or no SQLite file",
+    ),
+  };
+
+  /// Runs [open] on the file at [path], turning whatever keeps it from
+  /// being read into a [StudioFileException].
   static T _guard<T>(String path, T Function() open) {
     try {
       return open();
@@ -544,12 +583,30 @@ class StudioStore {
         damaged ? StudioFileProblem.damaged : StudioFileProblem.unreadable,
         error.message,
       );
+    } on StudioFileException {
+      rethrow;
+    } on Object catch (error, stack) {
+      Error.throwWithStackTrace(
+        StudioFileException(path, StudioFileProblem.unreadable, "$error"),
+        stack,
+      );
     }
   }
 
   /// SQLITE_CORRUPT and SQLITE_NOTADB: a file whose pages make no sense.
   static const _corrupt = 11;
   static const _notADatabase = 26;
+
+  /// Throws a [StudioFileException] when SQLite finds the file at [path]
+  /// damaged.
+  static void checkSound(String path) => _guard(path, () {
+    final db = sqlite3.open(path, mode: OpenMode.readOnly);
+    try {
+      _checkSound(path, db);
+    } finally {
+      db.close();
+    }
+  });
 
   /// Throws a [StudioFileException] when SQLite finds the file damaged.
   static void _checkSound(String path, Database db) {
@@ -588,18 +645,33 @@ class StudioStore {
 
   static const _magic = "SQLite format 3\u0000";
 
+  /// The bytes of the studio file at [path], read while holding a SQLite
+  /// shared lock, so no writer can be halfway through a transaction, waiting
+  /// [wait], or else [busyTimeout], for one.
+  ///
+  /// Throws a [SqliteException] when the file is no SQLite file or a writer
+  /// holds its lock for longer.
+  static Uint8List bytesOf(String path, {Duration? wait}) {
+    final db = sqlite3.open(path, mode: OpenMode.readWrite);
+    try {
+      db
+        ..execute(
+          "PRAGMA busy_timeout = ${(wait ?? busyTimeout).inMilliseconds}",
+        )
+        ..execute("BEGIN")
+        ..select("SELECT count(*) FROM sqlite_master");
+      final bytes = File(path).readAsBytesSync();
+      db.execute("COMMIT");
+      return bytes;
+    } finally {
+      db.close();
+    }
+  }
+
   void _waitForWhole() {
     final deadline = DateTime.now().add(replaceWait);
     while (FileIdentity.of(path) == null || !isWhole(path)) {
-      if (DateTime.now().isAfter(deadline)) {
-        throw StudioFileException(
-          path,
-          StudioFileProblem.notWhole,
-          FileIdentity.of(path) == null
-              ? "no file is there"
-              : "it is cut short or no SQLite file",
-        );
-      }
+      if (DateTime.now().isAfter(deadline)) throw _notWhole(path);
       sleep(10.ms);
     }
   }
@@ -607,10 +679,24 @@ class StudioStore {
   static int _versionOf(Database db) =>
       db.select("PRAGMA data_version").first.values.first! as int;
 
-  static _Read _readFrom(Database db) => _Read(_rowsIn(db), [
-    for (final row in _rows(db, StudioTable.conflicts))
-      StudioConflict.ofRow(row),
-  ]);
+  static _Read _readFrom(Database db) {
+    final conflicts = <StudioConflict>[];
+    final broken = <StudioRowProblem>[];
+    for (final row in _rows(db, StudioTable.conflicts)) {
+      try {
+        conflicts.add(StudioConflict.ofRow(row));
+      } on FormatException catch (error) {
+        broken.add(
+          StudioRowProblem(
+            StudioTable.conflicts.name,
+            StudioTable.conflicts.keyOf(row),
+            error.message,
+          ),
+        );
+      }
+    }
+    return _Read(_rowsIn(db), conflicts, broken);
+  }
 
   static List<Map<String, Object?>> _rows(Database db, StudioTable table) => [
     if (_hasTable(db, table.name))
@@ -646,7 +732,13 @@ class StudioStore {
     final db = _db!;
     _identity = identity;
     _dataVersion = _versionOf(db);
-    _state = _readIn(db);
+    try {
+      _state = _guard(path, () => _readIn(db));
+    } on StudioFileException catch (error) {
+      if (identity != null) _fail(identity, error);
+      rethrow;
+    }
+    _error = null;
   }
 
   /// What [db] holds, read in one read transaction, so no writer commits
@@ -783,7 +875,8 @@ class StudioStore {
     );
   }
 
-  /// Deletes the conflict on [on]; returns whether it was there.
+  /// Deletes the conflict on [on], or the row [on] names of the conflicts
+  /// table itself, one that does not read; returns whether it was there.
   static bool _deleteConflict(Database db, ConflictOn on) {
     final row = StudioConflict(
       table: on.table,
@@ -794,9 +887,14 @@ class StudioStore {
       theirs: null,
     ).toRow();
     final keys = [for (final key in StudioTable.conflicts.keys) key.columnName];
+    final values = on.table == StudioTable.conflicts.name
+        ? on.row
+        : [for (final key in keys) row[key]];
+    if (values.length != keys.length) return false;
     db.execute(
-      "DELETE FROM conflicts WHERE ${keys.map((key) => "$key = ?").join(" AND ")}",
-      [for (final key in keys) row[key]],
+      "DELETE FROM conflicts WHERE "
+      "${keys.map((key) => "$key IS ?").join(" AND ")}",
+      values,
     );
     return db.updatedRows > 0;
   }
@@ -835,12 +933,7 @@ class StudioStore {
       _failed = null;
       _connect();
     }
-    return _db ??
-        (throw StudioFileException(
-          path,
-          StudioFileProblem.notWhole,
-          "no file is there",
-        ));
+    return _db ?? (throw _notWhole(path));
   }
 
   /// SQLITE_READONLY_DBMOVED: the file was renamed or deleted under the
@@ -956,12 +1049,13 @@ class StudioRowProblem {
 /// conflicts and the rows it could not read.
 @immutable
 class _Read {
-  const _Read(this.rows, this.conflicts);
+  const _Read(this.rows, this.conflicts, this.brokenConflicts);
 
-  static final none = _Read(StudioRows.empty, const []);
+  static final none = _Read(StudioRows.empty, const [], const []);
 
   final StudioRows rows;
   final List<StudioConflict> conflicts;
+  final List<StudioRowProblem> brokenConflicts;
 
   StudioLayer get layer => rows.layer;
 
@@ -982,18 +1076,25 @@ class _Read {
   List<StudioRowProblem> get problems => [
     for (final (:table, :row, :why) in rows.unread)
       StudioRowProblem(table.name, table.keyOf(row), why),
+    ...brokenConflicts,
   ];
 
   static const _conflicts = ListEquality<StudioConflict>();
+  static const _broken = ListEquality<StudioRowProblem>();
 
   @override
   bool operator ==(Object other) =>
       other is _Read &&
       other.rows == rows &&
-      _conflicts.equals(other.conflicts, conflicts);
+      _conflicts.equals(other.conflicts, conflicts) &&
+      _broken.equals(other.brokenConflicts, brokenConflicts);
 
   @override
-  int get hashCode => Object.hash(rows, _conflicts.hash(conflicts));
+  int get hashCode => Object.hash(
+    rows,
+    _conflicts.hash(conflicts),
+    _broken.hash(brokenConflicts),
+  );
 }
 
 /// The rows one write transaction of a [StudioStore] puts and removes, by

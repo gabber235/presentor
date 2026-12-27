@@ -107,17 +107,96 @@ void main() {
   );
 
   test("on Windows git runs the batch file that pub installs", () {
-    for (final MapEntry(:key, :value) in studioGitConfig(
-      windows: true,
-    ).entries) {
-      if (key.endsWith(".name") || key.endsWith(".recursive")) continue;
-      expect(
-        value,
-        startsWith("presentor.bat studio "),
-        reason: "git's shell finds no presentor without its extension: $key",
-      );
-    }
+    final config = studioGitConfig(windows: true);
+    expect(
+      [
+        for (final MapEntry(:key, :value) in config.entries)
+          if (value.contains("presentor.bat studio ")) key,
+      ],
+      [
+        "merge.presentor-studio.driver",
+        "merge.presentor-studio-inner.driver",
+        "filter.presentor-studio.clean",
+        "diff.presentor-studio.textconv",
+      ],
+      reason: "git's shell finds no presentor without its extension",
+    );
+    expect(
+      config.values,
+      everyElement(isNot(contains("presentor studio "))),
+      reason: "no command should call presentor by its bare name",
+    );
   });
+
+  group("git add of a studio file", () {
+    late Directory tools;
+
+    setUp(() {
+      tools = Directory.systemTemp.createTempSync("studio_setup_tools");
+      syncStudioGit(root.path);
+      File(p.join(root.path, "studio.db")).writeAsStringSync("rows");
+    });
+    tearDown(() => tools.deleteSync(recursive: true));
+
+    ProcessResult git(List<String> arguments) => Process.runSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", ...arguments],
+      workingDirectory: root.path,
+      environment: {"PATH": "${tools.path}:/usr/bin:/bin"},
+    );
+
+    void presentor(String script) {
+      final file = File(p.join(tools.path, "presentor"))
+        ..writeAsStringSync("#!/bin/sh\n$script\n");
+      Process.runSync("chmod", ["+x", file.path]);
+    }
+
+    test("refuses the file when the filter fails", () {
+      presentor("cat >/dev/null; echo locked >&2; exit 1");
+      final added = git(["add", "studio.db"]);
+      expect(
+        added.exitCode,
+        isNot(0),
+        reason: "git should not store a file that may be halfway a save",
+      );
+      expect(
+        "${git(["ls-files"]).stdout}",
+        isEmpty,
+        reason: "nothing should be staged",
+      );
+    });
+
+    test("says how to install presentor where it is missing", () {
+      final added = git(["add", "studio.db"]);
+      expect(
+        added.exitCode,
+        isNot(0),
+        reason: "git should not store the file unchecked",
+      );
+      expect(
+        "${added.stderr}",
+        contains("dart pub global activate presentor_cli"),
+        reason: "the presenter should read what to do",
+      );
+    });
+
+    test("stores and checks out what the filter gives", () {
+      presentor("cat");
+      expect(
+        git(["add", "studio.db"]).exitCode,
+        0,
+        reason: "a filter that works should let git add the file",
+      );
+      git(["commit", "-qm", "studio"]);
+      File(p.join(root.path, "studio.db")).deleteSync();
+      final restored = git(["checkout", "--", "studio.db"]);
+      expect(
+        (restored.exitCode, read("studio.db")),
+        (0, "rows"),
+        reason: "a required filter should not stop a checkout",
+      );
+    });
+  }, testOn: "!windows");
 
   test("a folder outside git needs no git setup", () {
     final plain = Directory.systemTemp.createTempSync("studio_plain");

@@ -42,23 +42,37 @@ class StudioConflict {
   });
 
   /// The conflict a row of the conflicts table stores ([toRow]).
+  ///
+  /// Throws a [FormatException] for a row [toRow] does not write.
   factory StudioConflict.ofRow(Map<String, Object?> row) {
-    final table = row[ConflictField.table.columnName]! as String;
-    final key =
-        (jsonDecode(row[ConflictField.row.columnName]! as String) as List)
-            .cast<Object?>();
-    final column = row[ConflictField.column.columnName]! as String;
+    final table = row[ConflictField.table.columnName];
+    final key = row[ConflictField.row.columnName];
+    final column = row[ConflictField.column.columnName];
+    if (table is! String || key is! String || column is! String) {
+      throw const FormatException("it does not name a table, row and column");
+    }
     Object? side(Object? stored) => column.isEmpty && stored is String
-        ? (jsonDecode(stored) as Map).cast<String, Object?>()
+        ? _decoded<Map<String, Object?>>(stored)
         : stored;
     return StudioConflict(
       table: table,
-      key: key,
+      key: _decoded<List<Object?>>(key),
       column: column.isEmpty ? null : column,
       base: side(row[ConflictField.base.columnName]),
       ours: side(row[ConflictField.ours.columnName]),
       theirs: side(row[ConflictField.theirs.columnName]),
     );
+  }
+
+  static T _decoded<T>(String stored) {
+    final Object? value;
+    try {
+      value = jsonDecode(stored);
+    } on FormatException {
+      throw FormatException('"$stored" is no JSON');
+    }
+    if (value is T) return value;
+    throw FormatException('"$stored" is no row or key of one');
   }
 
   /// How a side without the row reads to people.

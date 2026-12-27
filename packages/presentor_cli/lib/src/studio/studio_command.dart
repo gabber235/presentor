@@ -442,7 +442,7 @@ void _merged(int code) {
 }
 
 /// The clean filter: drains what git sends, then gives it the file at
-/// [path] read under a shared lock ([studioClean]). When the copy fails,
+/// [path] ([studioClean]). When the copy fails,
 /// such as when a writer holds the lock past the busy timeout, it says so
 /// and exits non zero, so git reports it instead of storing a copy that
 /// may be halfway written.
@@ -456,7 +456,7 @@ Future<void> _clean(String path) async {
   } on SqliteException catch (error) {
     stderr.writeln(
       "presentor studio clean: could not copy $path under a lock "
-      "(${error.message}); nothing was staged. Try git add again.",
+      "(${error.message}). Try git add again.",
     );
     throw const CommandException.reported(1);
   }

@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -70,7 +71,9 @@ extension StudioCheck on StudioFolder {
     if (broken.isNotEmpty) {
       stderr.writeln("These rows of $id do not read, so nothing plays them:");
       for (final row in broken) {
-        final remove = StudioTable.called(row.table)?.removeWords(id, row.key);
+        final remove = row.table == StudioTable.conflicts.name
+            ? ["resolve", id, row.table, jsonEncode(row.key)]
+            : StudioTable.called(row.table)?.removeWords(id, row.key);
         stderr.writeln(
           "  $row${remove == null ? "" : "\n    remove it: ${shellCommand(["presentor", "studio", ...remove])}"}",
         );

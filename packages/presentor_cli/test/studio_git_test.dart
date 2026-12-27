@@ -361,6 +361,30 @@ void main() {
     }
   });
 
+  test("a merge that fails leaves every side as it was", () {
+    sides(
+      "PRAGMA user_version = 2",
+      "CREATE TABLE mine (id INTEGER PRIMARY KEY)",
+    );
+    final names = ["base.db", "ours.db", "theirs.db"];
+    final before = [for (final name in names) File(at(name)).readAsBytesSync()];
+    expect(
+      merge,
+      throwsStateError,
+      reason: "a table no description has should stop the merge",
+    );
+    expect(
+      [for (final name in names) File(at(name)).readAsBytesSync()],
+      before,
+      reason: "a side that was brought up to date first should not show it",
+    );
+    expect(
+      folder.listSync().map((entry) => p.basename(entry.path)).toSet(),
+      names.toSet(),
+      reason: "nothing should be left next to the file",
+    );
+  });
+
   test("a side of a newer schema stops the merge", () {
     sides("", "PRAGMA user_version = ${StudioStore.schemaVersion + 1}");
     final before = File(at("ours.db")).readAsBytesSync();
@@ -744,7 +768,7 @@ void main() {
     });
   });
 
-  test("clean filter copies under a shared lock", () async {
+  test("a copy of a studio file waits for a writer", () async {
     final path = at(StudioStore.file);
     seed(path);
     final writer = sqlite3.open(path)
@@ -752,7 +776,7 @@ void main() {
       ..execute("BEGIN EXCLUSIVE")
       ..execute("UPDATE settings SET value = 9000 WHERE setting = 'hold'")
       ..execute("INSERT INTO settings VALUES ('S9', 'hold', 9)");
-    final copy = Isolate.run(() => studioCleanCopy(path));
+    final copy = Isolate.run(() => StudioStore.bytesOf(path));
     var done = false;
     unawaited(copy.then((_) => done = true));
     await Future<void>.delayed(300.ms);
@@ -787,6 +811,38 @@ void main() {
       ], reason: "a file of that name that is not a studio file passes as is");
     });
 
+    test("gives git another version it asks about, as it sent it", () {
+      final path = at(StudioStore.file);
+      seed(path);
+      final before = File(path).readAsBytesSync();
+      sql(path, "UPDATE settings SET value = 9000");
+
+      expect(
+        studioClean(path, before),
+        before,
+        reason: "a merge asks about versions that are not on disk",
+      );
+    });
+
+    test("gives git the whole file where it read a save halfway", () {
+      final path = at(StudioStore.file);
+      seed(path);
+      final torn = at("torn.db");
+      File(path).copySync(torn);
+      damageStudioFile(torn);
+
+      expect(
+        studioClean(path, File(torn).readAsBytesSync()),
+        File(path).readAsBytesSync(),
+        reason: "git should store a file that reads",
+      );
+      expect(
+        studioClean(path, File(path).readAsBytesSync().sublist(0, 5000)),
+        File(path).readAsBytesSync(),
+        reason: "bytes that are cut short are no studio file",
+      );
+    });
+
     test("fails loudly when a writer holds the lock too long", () async {
       final path = at(StudioStore.file);
       seed(path);
@@ -797,7 +853,7 @@ void main() {
       });
 
       expect(
-        () => studioClean(path, [1, 2, 3], busyTimeout: 100.ms),
+        () => studioClean(path, [1, 2, 3], wait: 100.ms),
         throwsA(isA<SqliteException>()),
         reason:
             "a lock held past the timeout should fail, not pass the "

@@ -241,10 +241,12 @@ void main() {
     }
     final words = shellWords(command);
     if (words.take(2).join(" ") != "presentor studio") {
-      final result = Process.runSync(posixShell, [
-        "-c",
-        command,
-      ], workingDirectory: root.path);
+      final result = Process.runSync(
+        posixShell,
+        ["-c", command],
+        workingDirectory: root.path,
+        environment: installed,
+      );
       expect(result.exitCode, 0, reason: "$command: ${result.stderr}");
       return;
     }
