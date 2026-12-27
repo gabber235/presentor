@@ -11,6 +11,7 @@ import "package:presentor_launcher/src/playback.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/take_store_io.dart";
+import "package:presentor_launcher/src/studio/talk_code_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:record/record.dart";
 
@@ -39,6 +40,7 @@ StudioSession Function()? studioSessionOf(
       previewStream: audio.previewStream,
       filePeaks: audio.filePeaks,
       recorder: MicrophoneRecorder(),
+      code: TalkCodeFiles(file.folder),
       takes: takeStoreOf(
         workspacePath: workspacePath,
         talkId: talkId,

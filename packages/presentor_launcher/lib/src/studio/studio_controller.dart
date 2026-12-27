@@ -1,11 +1,12 @@
 import "dart:async";
 import "dart:collection";
 import "dart:math";
-import "dart:ui" show Color;
 
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
+import "package:flutter/services.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
@@ -15,6 +16,7 @@ import "package:presentor_launcher/src/studio/studio_voice_recorder.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
 import "package:presentor_launcher/src/studio/take_preview_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/take_preview_none.dart";
+import "package:presentor_launcher/src/studio/talk_code.dart";
 
 part "studio_editing.dart";
 part "studio_notes.dart";
@@ -84,6 +86,25 @@ final class SelectedClips extends StudioItem {
 
   @override
   int get hashCode => Object.hashAllUnordered(rounds.keys);
+}
+
+/// A sound the code of the talk plays is selected.
+final class SelectedCodeSound extends StudioItem {
+  /// Selects the sound of [lane] that comes at [index].
+  const SelectedCodeSound(this.lane, this.index);
+
+  /// The lane that plays it.
+  final SoundLane lane;
+
+  /// Which of the sounds of its lane it is ([CodeSound.index]).
+  final int index;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SelectedCodeSound && other.lane == lane && other.index == index;
+
+  @override
+  int get hashCode => Object.hash(lane, index);
 }
 
 /// The note of [id] is selected.
@@ -337,16 +358,10 @@ class StudioController extends ChangeNotifier {
             beds.missing.isEmpty) {
       return beds;
     }
-    final audio = session.audio;
     final beds = TalkBeds(
       _play.laneMoments,
       SoundBook(_layer),
-      playable: (source) => switch (audio) {
-        final LiveSoundOutput output => output.has(
-          source.placedAt(Duration.zero),
-        ),
-        _ => true,
-      },
+      playable: _canPlay,
       voices: voices ? _timeline.clips : const [],
     );
     _placedBeds = (
@@ -356,6 +371,50 @@ class StudioController extends ChangeNotifier {
       beds: beds,
     );
     return beds;
+  }
+
+  bool _canPlay(BedSource source) => switch (session.audio) {
+    final LiveSoundOutput output => output.has(source.placedAt(Duration.zero)),
+    _ => true,
+  };
+
+  /// The sounds the code of the talk plays, by lane and in the order they
+  /// come, such as its music and its ambience.
+  List<CodeSound> get codeSounds {
+    if (_placedCode case (
+      :final timeline,
+      :final play,
+      :final sounds,
+    ) when identical(timeline, _timeline) && identical(play, _play)) {
+      return sounds;
+    }
+    final book = SoundBook(_layer);
+    final sounds = _play.laneMoments.soundsUntil(
+      _timeline.length,
+      find: (bed, lane) => book.find(bed, playable: _canPlay, part: lane.part),
+    );
+    _placedCode = (timeline: _timeline, play: _play, sounds: sounds);
+    return sounds;
+  }
+
+  ({StudioTimeline timeline, Playthrough play, List<CodeSound> sounds})?
+  _placedCode;
+
+  /// The selected sound of the talk's code, or null.
+  CodeSound? get selectedCodeSound => switch (_selected) {
+    SelectedCodeSound(:final lane, :final index) =>
+      codeSounds
+          .where((sound) => sound.lane == lane && sound.index == index)
+          .firstOrNull,
+    _ => null,
+  };
+
+  /// Opens the file of [line], or copies where it is when no app opens it.
+  Future<void> openCode(CodeLine line) async {
+    if (await session.code?.open(line) ?? false) return;
+    await Clipboard.setData(ClipboardData(text: "$line"));
+    _say("No app here opens that file. Copied $line");
+    _notify();
   }
 
   Set<LiveSoundPart> get _monitoredParts => {

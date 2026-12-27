@@ -1,12 +1,14 @@
 import "dart:async";
 
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/talk_code.dart";
 
 import "studio_fakes.dart";
 
@@ -132,12 +134,21 @@ class _Audio extends RecordingStudioAudio implements LiveSoundOutput {
   ];
 }
 
+class _Code implements TalkCode {
+  @override
+  Future<CodeLine?> lineNaming(String name) async =>
+      name == "carol" ? const CodeLine("lib/evening.dart", 7) : null;
+
+  @override
+  Future<bool> open(CodeLine line) async => false;
+}
+
 void main() {
   late _File file;
   late _Audio audio;
   late StudioController studio;
 
-  void open() {
+  void open({TalkCode? code}) {
     file = _File();
     audio = _Audio();
     studio = StudioController(
@@ -146,6 +157,7 @@ void main() {
         file: file,
         audio: audio,
         recorder: const SilentRecorder(),
+        code: code,
       ),
     );
     addTearDown(studio.dispose);
@@ -293,5 +305,61 @@ void main() {
       contains("carol"),
       reason: "the track should play once its file is there",
     );
+  });
+
+  test("the timeline lists what the code plays, until it stops", () {
+    open();
+    expect(
+      [
+        for (final sound in studio.codeSounds)
+          (sound.lane, sound.name, sound.start, sound.end, sound.isSilent),
+      ],
+      [
+        (SoundLane.music, "Carol", 4.seconds, 8.seconds, false),
+        (SoundLane.ambience, "Fire", Duration.zero, 12.seconds, false),
+      ],
+      reason: "each lane should show its sound from when it takes it",
+    );
+  });
+
+  test("a sound of the code whose file is gone says so", () {
+    open();
+    audio.absent.add("carol");
+    expect(
+      [for (final sound in studio.codeSounds) (sound.name, sound.isSilent)],
+      [("Carol", true), ("Fire", false)],
+      reason: "the strip should stay, as a sound that cannot play",
+    );
+  });
+
+  testWidgets("a strip shows what the code plays and leads to its line", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    open(code: _Code());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: StudioScreen(controller: studio, onClose: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey("code:music:0")));
+    await tester.pumpAndSettle();
+    expect(
+      studio.selectedCodeSound?.name,
+      "Carol",
+      reason: "a click on the strip should select its sound",
+    );
+    await tester.tap(find.text("Open evening.dart, line 7"));
+    await tester.pumpAndSettle();
+    expect(
+      studio.toast,
+      contains("lib/evening.dart:7"),
+      reason: "without an app for it the place should be copied and said",
+    );
+    await tester.pump(StudioController.toastTime);
   });
 }

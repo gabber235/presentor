@@ -9,6 +9,7 @@ import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
@@ -35,17 +36,33 @@ enum _Track {
   notes("Notes", 20),
   stages("Stages", 26),
   beats("Beats", 22),
-  voice("Voice", 58, {ClipTrack.voice, ClipTrack.narration}),
-  sounds("Sounds", 54, {ClipTrack.sound, ClipTrack.pick}),
-  music("Music", 50, {ClipTrack.music});
+  voice("Voice", 58, {
+    ClipTrack.voice,
+    ClipTrack.narration,
+  }, "What you say: record it on a stage, or drop a recording here"),
+  sounds("Sounds", 54, {
+    ClipTrack.sound,
+    ClipTrack.pick,
+  }, "Effects on a beat or a stage: drop one here"),
+  music("Music", 50, {
+    ClipTrack.music,
+  }, "Music under the talk: drop a piece here");
 
-  const _Track(this.label, this.height, [this.clips = const {}]);
+  const _Track(
+    this.label,
+    this.height, [
+    this.clips = const {},
+    this.purpose = "",
+  ]);
 
   final String label;
   final double height;
 
   /// The clip tracks whose clips it shows.
   final Set<ClipTrack> clips;
+
+  /// What it is for, said while it is empty.
+  final String purpose;
 
   /// Whether it stays below the ruler while the tracks under it scroll.
   bool get pinned => clips.isEmpty;
@@ -221,6 +238,7 @@ typedef _RowLayout = ({
   int count,
   List<(PlacedClip, int)> items,
   List<(SilentHit, int)> silent,
+  List<(CodeSound, int)> code,
 });
 
 class _TimelineViewState extends State<StudioTimelineView>
@@ -1771,8 +1789,27 @@ class _TimelineViewState extends State<StudioTimelineView>
     bool chosen((PlacedClip, int) item) =>
         _studio.isSelected(SelectedClip(item.$1.clip.id));
     return [
+      if (layout.count == 0)
+        Positioned.fill(
+          key: ValueKey("empty:${track.label}"),
+          left: 10,
+          child: IgnorePointer(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                track.purpose,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: 12.0.chrome(color: ChromeColors.muted),
+              ),
+            ),
+          ),
+        ),
       for (final item in layout.items)
         if (!chosen(item) && seen(item.$1.start, item.$1.end)) block(item),
+      for (final (sound, row) in layout.code)
+        if (seen(sound.start, sound.end))
+          _codeBlock(sound, track, row * step, (layout.count - 1 - row) * step),
       for (final (hit, row) in layout.silent)
         if (seen(hit.at, hit.at + _silentLength))
           _silentBlock(hit, row * step, (layout.count - 1 - row) * step),
@@ -1861,29 +1898,55 @@ class _TimelineViewState extends State<StudioTimelineView>
           final order = a.start.compareTo(b.start);
           return order == 0 ? a.clip.id.compareTo(b.clip.id) : order;
         });
-    final ends = <Duration>[];
-    int rowFor(Duration start, Duration end) => _freeRow(ends, start, end);
-
-    final silent = track == _Track.sounds
-        ? _studio.timeline.silentHits
-        : const <SilentHit>[];
     final items = <(PlacedClip, int)>[];
-    final hits = <(SilentHit, int)>[];
-    var next = 0;
-    void addHits(Duration? before) {
-      while (next < silent.length &&
-          (before == null || silent[next].at < before)) {
-        final hit = silent[next++];
-        hits.add((hit, rowFor(hit.at, hit.at + _silentLength)));
-      }
+    final silent = <(SilentHit, int)>[];
+    final code = <(CodeSound, int)>[];
+    final blocks = <({Duration start, Duration end, ValueChanged<int> put})>[
+      for (final sound in _studio.codeSounds)
+        if (track.clips.contains(sound.track))
+          (
+            start: sound.start,
+            end: sound.end,
+            put: (row) => code.add((sound, row)),
+          ),
+      for (final p in clips)
+        (start: p.start, end: p.end, put: (row) => items.add((p, row))),
+      if (track == _Track.sounds)
+        for (final hit in _studio.timeline.silentHits)
+          (
+            start: hit.at,
+            end: hit.at + _silentLength,
+            put: (row) => silent.add((hit, row)),
+          ),
+    ];
+    mergeSort(blocks, compare: (a, b) => a.start.compareTo(b.start));
+    final ends = <Duration>[];
+    for (final (:start, :end, :put) in blocks) {
+      put(_freeRow(ends, start, end));
     }
+    return (count: ends.length, items: items, silent: silent, code: code);
+  }
 
-    for (final p in clips) {
-      addHits(p.start);
-      items.add((p, rowFor(p.start, p.end)));
-    }
-    addHits(null);
-    return (count: ends.length, items: items, silent: hits);
+  Widget _codeBlock(CodeSound sound, _Track track, double top, double bottom) {
+    final left = _x(sound.start);
+    final inset = max(0.0, -left);
+    final item = SelectedCodeSound(sound.lane, sound.index);
+    return _TimedBlock(
+      key: ValueKey("code:${sound.lane.name}:${sound.index}"),
+      left: left,
+      width: max(3.0, _wide(sound.end - sound.start)),
+      top: top,
+      bottom: bottom,
+      item: item,
+      studio: _studio,
+      shows: [sound, inset],
+      builder: (width) => _CodeSoundBody(
+        sound: sound,
+        track: track,
+        inset: inset,
+        selected: _studio.isSelected(item),
+      ),
+    );
   }
 
   Widget _clipBlock(

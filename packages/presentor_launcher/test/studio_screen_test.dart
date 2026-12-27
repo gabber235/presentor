@@ -616,6 +616,8 @@ void main() {
       1200.ms,
       reason: "Typing seconds uses the same clock",
     );
+    await tester.ensureVisible(find.text("voice").first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text("voice").first);
     await tester.pumpAndSettle();
     expect(

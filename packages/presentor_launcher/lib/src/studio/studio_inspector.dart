@@ -13,6 +13,7 @@ class _Inspector extends StatelessWidget {
       SelectedBeat() => _beat(studio.selectedBeat),
       SelectedClip() => _clip(studio.selectedClip),
       SelectedClips() => [_ClipsPanel(studio: studio)],
+      SelectedCodeSound() => _codeSound(studio.selectedCodeSound),
       SelectedNote() => switch (studio.selectedNote) {
         final placed? => [_NotePanel(studio: studio, placed: placed)],
         null => _atPlayhead(),
@@ -103,6 +104,11 @@ class _Inspector extends StatelessWidget {
         const Divider(height: 22, color: ChromeColors.line),
       ],
       Text("At playhead", style: 14.0.chrome(weight: 650)),
+      const SizedBox(height: 4),
+      Text(
+        "Select a block on the timeline to change it.",
+        style: 12.0.chrome(color: ChromeColors.muted),
+      ),
       const SizedBox(height: 6),
       if (stage != null && stage.key.isNotEmpty) ...[
         row(
@@ -142,6 +148,14 @@ class _Inspector extends StatelessWidget {
               () => studio.selectPlacement(p),
             ),
           },
+      for (final sound in studio.codeSounds)
+        if (sound.start <= at && at < sound.end)
+          row(
+            StudioAudioLane.of(sound.track).label,
+            sound.name,
+            sound.track.tint,
+            () => studio.select(SelectedCodeSound(sound.lane, sound.index)),
+          ),
       if (studio.audioEnd > studio.timeline.length) _Overhang(studio: studio),
       if (studio.notes.isNotEmpty) _NoteList(studio: studio),
     ];
@@ -200,6 +214,42 @@ class _Inspector extends StatelessWidget {
         on: studio.recording,
         onPressed: studio.savingVoice ? null : () => unawaited(onRecord()),
       ),
+    ];
+  }
+
+  List<Widget> _codeSound(CodeSound? sound) {
+    if (sound == null) return _atPlayhead();
+    return [
+      _Heading(
+        "${StudioAudioLane.of(sound.track).label} from the code",
+        sound.name,
+        color: sound.track.tint,
+      ),
+      _TimingSpan(studio, sound.start, sound.end),
+      if (!sound.bed.secret)
+        for (final (:track, :name, :found) in sound.tracks)
+          _Fact(
+            audioTitle(name),
+            [
+              if (!found)
+                "not found"
+              else
+                StudioValue.decibels.show(track.gain),
+              if (track.level != null) "follows the talk",
+            ].join(", "),
+          ),
+      const Divider(height: 24, color: ChromeColors.line),
+      Text(
+        "The code of this talk plays it. Change it there.",
+        style: 13.0.chrome(color: ChromeColors.muted),
+      ),
+      if (studio.session.code case final code?)
+        _CodeButton(
+          key: ValueKey("code:${sound.tracks.first.track.name}"),
+          studio: studio,
+          code: code,
+          sound: sound,
+        ),
     ];
   }
 
@@ -1616,6 +1666,54 @@ class _FadeField extends StatelessWidget {
       },
     );
   }
+}
+
+/// Opens the line of the talk's code that plays a sound, once it is found.
+class _CodeButton extends StatefulWidget {
+  const _CodeButton({
+    required this.studio,
+    required this.code,
+    required this.sound,
+    super.key,
+  });
+
+  final StudioController studio;
+  final TalkCode code;
+  final CodeSound sound;
+
+  @override
+  State<_CodeButton> createState() => _CodeButtonState();
+}
+
+class _CodeButtonState extends State<_CodeButton> {
+  CodeLine? _line;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_find());
+  }
+
+  Future<void> _find() async {
+    final line = await widget.code.lineNaming(
+      widget.sound.tracks.first.track.name,
+    );
+    if (mounted) setState(() => _line = line);
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_line) {
+    null => const SizedBox.shrink(),
+    final line => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: _ChromeButton(
+        key: const ValueKey("inspector_code"),
+        label: "Open ${line.file.split("/").last}, line ${line.line}",
+        icon: Icons.code_rounded,
+        onPressed: () => unawaited(widget.studio.openCode(line)),
+      ),
+    ),
+  };
 }
 
 class _Heading extends StatelessWidget {

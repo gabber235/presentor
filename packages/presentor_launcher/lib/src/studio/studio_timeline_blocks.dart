@@ -1187,6 +1187,77 @@ class _FadePainter extends CustomPainter {
 }
 
 /// Draws the dashed outline of a sound that has nothing to play.
+/// A sound the talk's code plays: a strip with its name, drawn hatched since
+/// it is not changed here, and dashed when nothing of it can play.
+class _CodeSoundBody extends StatelessWidget {
+  const _CodeSoundBody({
+    required this.sound,
+    required this.track,
+    required this.inset,
+    required this.selected,
+  });
+
+  final CodeSound sound;
+  final _Track track;
+
+  /// How much of it lies left of what the timeline shows.
+  final double inset;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final gain = sound.tracks.length == 1 ? sound.tracks.single.track.gain : 0;
+    final name = Padding(
+      padding: EdgeInsets.only(left: inset + 6, right: 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.code_rounded, size: 14, color: track.tint),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                [
+                  sound.name,
+                  if (sound.isSilent) "not found",
+                  if (gain != 0) StudioValue.decibels.show(gain.toDouble()),
+                ].join("  "),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: 12.0.chrome(weight: 550),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (sound.isSilent) {
+      return CustomPaint(
+        painter: _DashPainter(track.tint, faint: !selected),
+        child: name,
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(right: 1),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: selected ? ChromeColors.text : track.ink,
+          width: selected ? 2 : 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: CustomPaint(
+          painter: _HatchPainter(solid: 0, color: track.ink),
+          child: name,
+        ),
+      ),
+    );
+  }
+}
+
 class _DashPainter extends CustomPainter {
   const _DashPainter(this.color, {required this.faint});
 

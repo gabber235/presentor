@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_launcher/src/studio/talk_code.dart";
 
 /// One talk's studio file as the launcher follows it: its layer, [live],
 /// and how to open the session that writes it ([openSession]), when the
@@ -62,6 +63,7 @@ class StudioSession {
     this.previewStream,
     this.filePeaks,
     this.takes,
+    this.code,
   });
 
   /// Identifier used by the local film command.
@@ -102,6 +104,9 @@ class StudioSession {
   /// Where the performances of the talk that the presenter records are kept,
   /// or null where they are not.
   final TakeStore? takes;
+
+  /// The talk's code, or null where it does not run from source.
+  final TalkCode? code;
 
   /// The talk's studio file.
   final StudioFile file;

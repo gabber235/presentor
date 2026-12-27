@@ -2,7 +2,6 @@ import "dart:async";
 import "dart:math";
 
 import "package:desktop_drop/desktop_drop.dart";
-
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
@@ -10,9 +9,11 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/playback_meter.dart";
+import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/file_size.dart";
 import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
+import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
@@ -29,6 +30,7 @@ import "package:presentor_launcher/src/studio/take_controller.dart";
 import "package:presentor_launcher/src/studio/take_outcome_fields.dart";
 import "package:presentor_launcher/src/studio/take_picture.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_launcher/src/studio/talk_code.dart";
 
 part "studio_inspector.dart";
 part "studio_note_panel.dart";
