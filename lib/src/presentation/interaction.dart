@@ -544,6 +544,7 @@ class Interaction extends HookWidget {
                     )
                   : null,
               child: AlwaysFocused(
+                presentor: presentor,
                 child: Swiper(
                   enabled: !showOverview.value && tool.value == null,
                   child: Stack(

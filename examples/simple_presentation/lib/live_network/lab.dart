@@ -95,6 +95,13 @@ class NetworkLab {
   bool get isRunning =>
       _run?.status == ScriptStatus.running && _presentor.parked.value == null;
 
+  /// Moves the talk on to its transfer step, which starts a transfer, or
+  /// starts a new one when the talk is there already.
+  void begin() {
+    if (_presentor.position.value.stage == 0) return _presentor.nextStage();
+    start();
+  }
+
   /// Starts a new transfer, in place of the one under way.
   ///
   /// Each transfer has inputs of its own, so a message meant for an earlier

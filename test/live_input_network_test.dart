@@ -359,6 +359,97 @@ void main() {
     expect(now(presentor).bandwidth, set, reason: "the slider stays put");
   });
 
+  testWidgets("a transfer started by touch keeps every change to its graph", (
+    tester,
+  ) async {
+    final presentor = await open(tester);
+    await tester.tap(find.text("Start"));
+    await pass(tester, 1.seconds);
+    expect(
+      presentor.position.value,
+      const PresentationPosition(0, 1),
+      reason: "Start should bring the talk to its transfer step",
+    );
+    NetworkLab.of(presentor).setBandwidth(16);
+    await pass(tester, 2.seconds);
+    NetworkLab.of(presentor).setBandwidth(24);
+    await pass(tester, 2.seconds);
+    final left = clock(presentor);
+    final delivered = now(presentor).megabytes;
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pump();
+
+    expect(presentor.position.value.slide, 1, reason: "the graph is next");
+    expect(
+      clock(presentor),
+      greaterThanOrEqualTo(left),
+      reason: "the clicker should not start the transfer over",
+    );
+    expect(
+      now(presentor).megabytes,
+      closeTo(delivered, 0.5),
+      reason: "what the learner got delivered should stay",
+    );
+    expect(
+      presentor.signals.read(linkHistory)!.inputs.map((change) => change.input),
+      equals(const [BandwidthSet(16), BandwidthSet(24)]),
+      reason: "the graph should show both speeds the learner chose",
+    );
+  });
+
+  testWidgets("the controls work from the keyboard", (tester) async {
+    final presentor = await open(tester);
+    Future<void> tabTo(Finder control) async {
+      bool isFocused() => Focus.of(tester.element(control)).hasPrimaryFocus;
+      for (var tab = 0; tab < 12 && !isFocused(); tab++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(isFocused(), isTrue, reason: "Tab should reach $control");
+    }
+
+    await tabTo(find.text("Start"));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await pass(tester, 1.seconds);
+    expect(
+      presentor.position.value,
+      const PresentationPosition(0, 1),
+      reason: "Enter on Start should start the transfer",
+    );
+
+    await tabTo(
+      find.descendant(
+        of: find.byType(Slider),
+        matching: find.byType(CompositedTransformTarget),
+      ),
+    );
+    final before = now(presentor).bandwidth;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(
+      now(presentor).bandwidth,
+      greaterThan(before),
+      reason: "a slider the presenter tabbed to should get its arrow keys",
+    );
+    expect(presentor.position.value.slide, 0, reason: "the talk stays put");
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await pass(tester, 1.seconds);
+    expect(
+      presentor.position.value.slide,
+      1,
+      reason: "the clicker should move the talk whatever has the focus",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(
+      presentor.position.value.slide,
+      0,
+      reason: "the arrow keys should be the talk's again on the next slide",
+    );
+  });
+
   testWidgets("moving on early keeps the result for the graph", (tester) async {
     final presentor = await open(tester);
     presentor.nextStage();

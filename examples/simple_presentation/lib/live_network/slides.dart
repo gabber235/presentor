@@ -106,8 +106,9 @@ class _DownloadPage extends ConsumerWidget {
   }
 }
 
-/// The controls keep out of the keyboard's way: arrows and space stay with
-/// the presentation, also after a click on one of them.
+/// The controls, by touch or with Tab. A slider that has the focus gets the
+/// arrow keys; Page Up and Page Down, the keys of a clicker, always move the
+/// talk.
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.lab,
@@ -135,12 +136,12 @@ class _Controls extends StatelessWidget {
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     );
-    return ExcludeFocus(
+    return FocusTraversalGroup(
       child: Row(
         children: [
           FilledButton.icon(
             style: button,
-            onPressed: () => lab?.start(),
+            onPressed: () => lab?.begin(),
             icon: Icon(
               hasStarted ? Icons.replay_rounded : Icons.play_arrow_rounded,
             ),
