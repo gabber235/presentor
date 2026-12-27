@@ -110,6 +110,15 @@ class AnimationRef {
     signals.setSignalData(signal, signals.initialData(signal));
   }
 
+  /// Leaves the stage being played out of handouts, which otherwise get a
+  /// page for every stage at rest: for a stage that ends on an empty page,
+  /// such as a last one that clears the slide so a film can loop.
+  ///
+  /// Like [say], it belongs to the stage in which the script reaches it.
+  void skipInHandout() {
+    animator.skipInHandout();
+  }
+
   /// Adds [note] to the speaker notes of the stage being played: what the
   /// presenter says while this part of the animation shows it.
   ///
@@ -432,6 +441,10 @@ class Animator {
     planned: _record(stage).plan,
   );
 
+  /// Leaves the stage the script is playing out of handouts, as
+  /// [AnimationRef.skipInHandout].
+  void skipInHandout() => _record(_reading).inHandout = false;
+
   /// Adds [note] to the stage the script is playing, as [AnimationRef.say].
   void say(String note, {bool secret = false}) => _record(
     _reading,
@@ -549,6 +562,7 @@ class Animator {
         ...{...record.sounds, ...?exit?.sounds},
       ],
       exit: phase,
+      inHandout: record.inHandout,
     );
   }
 
@@ -1161,6 +1175,7 @@ class _StageRecord {
   final beats = <ScriptBeat>[];
   final sounds = <SoundTrack>{};
   List<String> moves = const [];
+  bool inHandout = true;
 
   /// Forgets what a play of the script recorded, for a replay; when the
   /// stage was first entered stays.
@@ -1173,6 +1188,7 @@ class _StageRecord {
     beats.clear();
     sounds.clear();
     moves = const [];
+    inHandout = true;
   }
 }
 

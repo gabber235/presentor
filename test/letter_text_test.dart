@@ -1183,6 +1183,24 @@ void main() {
     }
   });
 
+  testWidgets("the narrowest a letter text can be is its widest word, so a "
+      "parent that asks how narrow it can get lets it wrap", (tester) async {
+    final text = LetterTextProperties("one three", debugLabel: "words");
+    final deck = _deck([
+      _Show(() => LetterText(properties: text, style: _style)),
+    ]);
+    await tester.take(deck, 0);
+    final box = tester.renderObject<RenderBox>(find.byType(LetterText));
+
+    expect(
+      box.getMinIntrinsicWidth(double.infinity),
+      moreOrLessEquals(_style.fontSize! * "three".length, epsilon: 2),
+      reason:
+          "The text can wrap after \"one\", so it is as narrow as "
+          "\"three\"",
+    );
+  });
+
   testWidgets("a letter text keeps room for every glyph of its font, also "
       "where its line height is tighter than the font", (tester) async {
     // The title's line is shorter than its font: descenders and accents

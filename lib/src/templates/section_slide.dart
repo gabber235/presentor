@@ -1,11 +1,17 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
-/// A slide template that opens a new part of a deck.
+/// A slide template that opens a new part of a deck: a band of tiles along
+/// the top edge and the [title] as large as fits below it, with an optional
+/// [subtitle].
 ///
-/// Shows a band of two rows of tiles along the top edge, and in the bottom left an
-/// optional [kicker] such as "Part B" as a chip, the [title] one and a half
-/// times the size of a slide title, and an optional [subtitle].
+/// An optional [kicker], such as "Part B", stands in a round window that
+/// hangs over the lower edge of the band. The band comes in tile by tile
+/// and keeps turning a tile over now and then while the slide is held.
+///
+/// ```dart
+/// SectionSlide(id: "sea", title: "The sea", kicker: "Part 2");
+/// ```
 class SectionSlide extends Slide {
   /// Creates a section slide with [title].
   SectionSlide({
@@ -21,7 +27,7 @@ class SectionSlide extends Slide {
   /// The name of the new part.
   final String title;
 
-  /// A short label above the title, such as "Part B".
+  /// A few words that count the part, such as "Part B".
   final String? kicker;
 
   /// A line below the title, if any.
@@ -33,69 +39,88 @@ class SectionSlide extends Slide {
   @override
   bool get hasFooter => false;
 
-  /// The size of the tiles of the band along the top.
-  static const _tile = 160.0;
+  /// Its band keeps turning tiles over between clicks.
+  @override
+  bool get movesWhileWaiting => true;
+
+  /// How many rows of tiles the band has.
+  static const _rows = 2;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
+    final spacing = tokens.spacing;
     final kicker = this.kicker;
     final subtitle = this.subtitle;
-    final width = MediaQuery.sizeOf(context).width;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final page = MediaQuery.sizeOf(context);
+    final tile = page.shortestSide / TileWallPage.tilesAcross;
+    final band = tile * _rows;
+    final window = tile * 1.5;
+    return Stack(
       children: [
-        SizedBox(
-          height: _tile * 2,
-          width: width,
-          // The last column runs off the edge rather than leaving a gap.
-          child: ClipRect(
-            child: OverflowBox(
-              alignment: Alignment.topLeft,
-              maxWidth: double.infinity,
-              child: TileWall(
-                title,
-                columns: (width / _tile).ceil(),
-                rows: 2,
-                tile: _tile,
+        Positioned(
+          left: 0,
+          top: 0,
+          right: 0,
+          height: band,
+          child: ConsumerBuilder(
+            builder: (context, ref) => TileWall(
+              title,
+              tile: tile,
+              time: ref.watch(_wall.time),
+              shown: ref.watch(_wall.shown),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          top: band + (kicker == null ? 0 : window / 2),
+          child: Padding(
+            padding: spacing.page.copyWith(top: spacing.lg),
+            child: Transition(
+              properties: _words,
+              child: SlideFit(
+                largest: 3,
+                alignment: Alignment.bottomLeft,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: tokens.display),
+                    if (subtitle != null) ...[
+                      SizedBox(height: spacing.sm),
+                      Text(subtitle, style: tokens.subtitle),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        Expanded(
-          child: SlideFrame(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (kicker != null) ...[
-                  Transition(
-                    properties: _kickerTransition,
-                    child: SlideChip(kicker),
-                  ),
-                  SizedBox(height: tokens.spacing.md),
-                ],
-                Transition(
-                  properties: _titleTransition,
-                  child: Text(
-                    title,
-                    style: tokens.display.copyWith(
-                      fontSize: (tokens.title.fontSize ?? 57) * 1.5,
-                      height: 1.1,
+        if (kicker != null)
+          Positioned(
+            left: spacing.page.left,
+            top: band - window / 2,
+            width: window,
+            height: window,
+            child: Transition(
+              properties: _kicker,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(window * 0.16),
+                  child: FittedBox(
+                    child: Text(
+                      kicker,
+                      style: tokens.heading.copyWith(color: tokens.accent),
                     ),
                   ),
                 ),
-                if (subtitle != null) ...[
-                  SizedBox(height: tokens.spacing.md),
-                  Transition(
-                    properties: _subtitleTransition,
-                    child: Text(subtitle, style: tokens.subtitle),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -104,23 +129,25 @@ class SectionSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield* Reveal.staggered.play(ref, [
-      if (kicker != null) (Entrance.pop, [_kickerTransition]),
-      (Entrance.block, [_titleTransition]),
-      if (subtitle != null) (Entrance.item, [_subtitleTransition]),
-    ]);
-  }
+  Iterable<Script> script(AnimationRef ref) => [
+    ref.stage(
+      "section",
+      (ref) => [
+        fork(_wall.turn),
+        [
+          _wall.enter,
+          [
+            [_words].enter(Entrance.block),
+            if (kicker != null) [_kicker].enter(Entrance.pop),
+          ].inTurn().delayed(300.ms),
+        ].all(),
+      ],
+    ),
+  ];
 
-  late final _kickerTransition = TransitionProperties.hidden(
-    debugLabel: "section_slide_kicker",
-  );
+  late final _wall = TileWallMotion(id);
 
-  late final _titleTransition = TransitionProperties.hidden(
-    debugLabel: "section_slide_title",
-  );
+  late final _words = TransitionProperties.hidden(debugLabel: "$id words");
 
-  late final _subtitleTransition = TransitionProperties.hidden(
-    debugLabel: "section_slide_subtitle",
-  );
+  late final _kicker = TransitionProperties.hidden(debugLabel: "$id kicker");
 }

@@ -34,12 +34,6 @@ List<Slide> _templates() => [
     caption: "Presentor",
     image: MemoryImage(File("assets/brand/icon-1024.png").readAsBytesSync()),
   ),
-  PromptSlide(
-    id: "PromptSlide",
-    prompt: "Build a planet",
-    items: ["Pick a radius", "Lay the tiles", "Let it turn"],
-    marks: PromptItems.steps,
-  ),
   CardGridSlide(
     id: "CardGridSlide",
     title: "Four kinds",
@@ -50,24 +44,52 @@ List<Slide> _templates() => [
     quote: "Every planet starts with one tile.",
     attribution: "The tile guide",
   ),
-  TwoColumnSlide(
-    id: "TwoColumnSlide",
-    title: "Sea and land",
-    left: const _Word("Sea"),
-    right: const _Word("Land"),
+  StepsSlide(
+    id: "StepsSlide",
+    title: "Build a planet",
+    steps: ["Pick a radius", "Lay the tiles", "Let it turn"],
+  ),
+  MilestonesSlide(
+    id: "MilestonesSlide",
+    title: "How the planet grew",
+    milestones: [
+      ("2019", "The first tile"),
+      ("2022", "A whole coast"),
+      ("2026", "Every sea"),
+    ],
+  ),
+  ChartSlide.bars(
+    id: "ChartSlideBars",
+    title: "Tiles per planet",
+    values: {"Sea": 620, "Land": 310, "Ice": 94},
+    highlight: "Sea",
+  ),
+  ChartSlide.lines(
+    id: "ChartSlideLines",
+    title: "Planets made per year",
+    labels: ["2023", "2024", "2025", "2026"],
+    series: {
+      "Sea": [2, 5, 9, 14],
+      "Land": [1, 2, 6, 8],
+    },
+  ),
+  BigNumberSlide(
+    id: "BigNumberSlide",
+    number: "1,024",
+    caption: "tiles in one planet",
+  ),
+  PhotoSlide(
+    id: "PhotoSlide",
+    title: "The icon",
+    image: MemoryImage(File("assets/brand/icon-1024.png").readAsBytesSync()),
+  ),
+  BeforeAfterSlide(
+    id: "BeforeAfterSlide",
+    title: "Drawing a coast",
+    before: "Forty minutes by hand",
+    after: "Four seconds with tiles",
   ),
 ];
-
-/// One word as a slide heading inside a card.
-class _Word extends StatelessWidget {
-  const _Word(this.word);
-
-  final String word;
-
-  @override
-  Widget build(BuildContext context) =>
-      SlideCard(width: 480, child: SlideHeading(word));
-}
 
 /// A tile planet rising from the lower right under a field of tile stars,
 /// on the sky background, at a fixed moment.

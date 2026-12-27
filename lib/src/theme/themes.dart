@@ -272,7 +272,7 @@ TextStyle _slideText(
 SlideTheme _slideTheme(SlidePalette palette) {
   return SlideTheme(
     display: _slideText(palette, 92, 700, height: 1.06),
-    title: _slideText(palette, 60, 700, height: 1.1),
+    title: _slideText(palette, 72, 700, height: 1.1),
     subtitle: _slideText(palette, 44, 450, color: palette.muted),
     heading: _slideText(palette, 40, 600),
     body: _slideText(palette, 44, 400, height: 1.35),

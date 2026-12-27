@@ -351,13 +351,12 @@ final $deck = Deck(
   colors: talkColors,
   background: talkBackground,
   plannedDuration: _goal,
-  slides: [const _Opening(), _Steps(), _Goal(), _Closing()],
+  slides: [_Opening(), _Steps(), _Goal(), _Closing()],
 );
 
 /// The opening slide, with what the presenter says and how long it takes.
-class _Opening extends SplashScreenSlide {
-  const _Opening()
-    : super(id: "title", title: "$title", subtitle: "A first talk");
+class _Opening extends TitleSlide {
+  _Opening() : super(id: "title", title: "$title", subtitle: "A first talk");
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {

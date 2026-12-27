@@ -115,7 +115,7 @@ class _HandoutExportState extends State<HandoutExport> {
     final (:slide, :stage, :stageCount) = progress;
     final position = [
       "Slide ${slide + 1} of $slides",
-      if (stageCount != null) "stage ${stage + 1} of $stageCount",
+      "stage ${stage + 1} of $stageCount",
     ].join(", ");
     return LayoutBuilder(
       builder: (context, constraints) {

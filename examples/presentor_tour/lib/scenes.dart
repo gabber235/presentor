@@ -750,7 +750,8 @@ class SetupScene extends TourScene {
     yield ref.stage("thanks", (ref) sync* {
       ref
         ..plan(const Duration(milliseconds: 3000))
-        ..say("Thanks for watching.");
+        ..say("Thanks for watching.")
+        ..skipInHandout();
       // The stage clears to the empty sky the first slide starts from, so
       // the film loops without a seam.
       yield [

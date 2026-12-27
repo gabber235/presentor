@@ -127,6 +127,7 @@ ScriptStep _forecast(
     beats: [...beats, ...?leaves?.beats],
     sounds: step.sounds,
     exit: leaves,
+    inHandout: step.inHandout,
   );
 }
 

@@ -8,9 +8,12 @@ import "package:presentor/presentor.dart";
 
 final _step = Signal.constant("unset", debugLabel: "handout step");
 
-/// Shows "one", "two" and "three" at its three stages.
+/// Shows "one", "two" and "three" at its three stages, and leaves those
+/// named in [skipped] out of handouts.
 class _ThreeStageSlide extends Slide {
-  const _ThreeStageSlide();
+  const _ThreeStageSlide({this.skipped = const {}});
+
+  final Set<String> skipped;
 
   @override
   String get id => "_ThreeStageSlide";
@@ -22,6 +25,7 @@ class _ThreeStageSlide extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     for (final label in ["one", "two", "three"]) {
       yield ref.stage(label, (ref) sync* {
+        if (skipped.contains(label)) ref.skipInHandout();
         ref.set(_step, label);
       });
     }
@@ -202,6 +206,43 @@ void main() {
       await tester.imageSize(handout.pages.first),
       const Size(320, 180),
       reason: "A page is as large as the deck's canvas",
+    );
+  });
+
+  testWidgets("a stage that leaves itself out gets no page", (tester) async {
+    final handout = await tester.renderHandout(
+      _deck(const [
+        _TextSlide("intro"),
+        _ThreeStageSlide(skipped: {"three"}),
+      ]),
+    );
+
+    expect(
+      handout.pageNames,
+      equals(["slide_01_1.png", "slide_02_1.png", "slide_02_2.png"]),
+      reason: "The handout should end on the last stage that stays in it",
+    );
+    expect(
+      await tester.pdfText(handout),
+      contains("/Count 3"),
+      reason: "The PDF should have no page for the stage left out",
+    );
+  });
+
+  testWidgets("a first stage left out keeps the pages after it", (
+    tester,
+  ) async {
+    final handout = await tester.renderHandout(
+      _deck(const [
+        _TextSlide("intro"),
+        _ThreeStageSlide(skipped: {"one"}),
+      ]),
+    );
+
+    expect(
+      handout.pageNames,
+      equals(["slide_01_1.png", "slide_02_2.png", "slide_02_3.png"]),
+      reason: "Only the stage left out should lose its page",
     );
   });
 
