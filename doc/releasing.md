@@ -69,7 +69,7 @@ These packages are new in 1.0.0:
 - [ ] Rerun every publish run that stopped, from the Actions tab. A version that is on pub.dev already is skipped.
 - [ ] For each new package: pub.dev → Admin tab → Automated publishing → Enable publishing from GitHub Actions, repository `gabber235/presentor`, tag pattern `<package>-v{{version}}`, such as `presentor_timing-v{{version}}`.
 - [ ] Check that all packages show the same version on pub.dev.
-- [ ] On a computer with Flutter, type `dart install presentor_cli`, make a talks folder and run one `presentor studio set`, as `SETUP.md` says.
+- [ ] On a computer with Flutter, type `dart install presentor_cli`, follow [setup](../SETUP.md) and retime the beat in [the first slide](guide.md#stages-and-beats) with `presentor studio set`.
 
 The next release publishes them all by itself. A package added later goes into `release-please-config.json` and `.release-please-manifest.json` (a test fails while it is missing), gets a `CHANGELOG.md` with its first version, and follows this list once.
 

@@ -24,11 +24,19 @@ For Studio audio and film export install FFmpeg with ffprobe. Use Git LFS when k
 ## 2. Install the command
 
 ```sh
-dart pub global activate presentor_cli
+dart install presentor_cli
 presentor --version
 ```
 
-If the command is missing, add the directory printed by Dart to `PATH` and reopen the shell.
+Run the same install command to update. The 1.0 command in the old pub cache forwards to the installed program. If `presentor --version` still shows an older release, put the new directory first on `PATH`.
+
+| System | Directory to add if `presentor` is missing |
+| --- | --- |
+| macOS | `"$HOME/Library/Application Support/Dart/install/bin"` |
+| Linux | `$HOME/.local/state/Dart/install/bin` |
+| Windows | `%LOCALAPPDATA%\Dart\install\bin` |
+
+Reopen the shell and check `presentor --version` again.
 
 ## 3. Make the folder
 
@@ -45,7 +53,7 @@ The first check builds the talks and may take a few minutes. Follow any reported
 
 ## 4. Choose a look
 
-Run `presentor run`. If Flutter asks for a device, add `-d macos`, `-d windows` or `-d linux`. Choose a talk and open **Style**. Compare the same slide in light and dark. Save a choice, run `presentor generate` and restart. For brand colours use the `style` skill.
+Run `presentor run`. If Flutter asks for a device, add `-d macos`, `-d windows` or `-d linux`. Choose a talk and open **Style**. Compare the selected slide in light and dark. **Save** updates the talk's own style if it has one. Otherwise it updates the folder style. Run `presentor generate` and restart. For brand colours use the `style` skill.
 
 Use `presentor run relay` to open the talk directly. Press Right to advance and P for notes. See [the first slide](doc/guide.md#your-first-slide).
 

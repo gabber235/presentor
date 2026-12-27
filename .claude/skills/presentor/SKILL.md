@@ -13,4 +13,4 @@ For Studio requests go straight to [studio.md](studio.md). It covers `SoundKind`
 4. Run `flutter analyze` and the talk's `flutter test` in its package. From the root run `presentor deck check relay --theme both`. Read notes against the plan and inspect every changed picture. Apply the `style` checklist.
 5. For motion run `presentor deck lint relay --during` and `presentor deck shoot relay --every 250ms`. Inspect halfway and at rest. Explain each remaining finding. Check Back, R to resume and Shift + R to restart. Report anything you could not verify.
 
-For bounds and clipping see `doc/checks.md`. Keep secrets covered. Private performance films require [explicit approval and export settings](https://github.com/gabber235/presentor/blob/main/doc/takes.md#private-film).
+For bounds and clipping see `doc/checks.md`. Keep secrets covered. On a secret deck `deck probe` masks signal text unless you add `--reveal`. Numbers remain visible. Private performance films require [explicit approval and export settings](https://github.com/gabber235/presentor/blob/main/doc/takes.md#private-film).

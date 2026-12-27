@@ -5,7 +5,7 @@ description: Choose or change Presentor colours, background, layout and typograp
 
 # Style a talk
 
-Keep the existing look unless asked to change it. With `presentor run`, select the talk and open **Style**. Compare **This talk**, **Title**, **Content** and **Chart** in light and dark. Let the presenter choose.
+Keep the existing look unless asked to change it. With `presentor run`, select the talk and open **Style**. Compare **This talk**, **Title**, **Content** and **Chart** in light and dark. Let the presenter choose. Save updates the selected talk if it has a style override, otherwise the folder.
 
 Set `presentor.style` in the root `pubspec.yaml` or override just the keys for one talk beside its `deck` entry. Run `presentor generate`. Keep `colors: talkColors` and `background: talkBackground` on the deck. Never edit `lib/style.g.dart`.
 

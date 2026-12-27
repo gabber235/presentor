@@ -50,7 +50,7 @@ For Studio requests go straight to [studio.md](studio.md). It covers `SoundKind`
 4. Run `flutter analyze` and the talk's `flutter test` in its package. From the root run `presentor deck check relay --theme both`. Read notes against the plan and inspect every changed picture. Apply the `style` checklist.
 5. For motion run `presentor deck lint relay --during` and `presentor deck shoot relay --every 250ms`. Inspect halfway and at rest. Explain each remaining finding. Check Back, R to resume and Shift + R to restart. Report anything you could not verify.
 
-For bounds and clipping see `doc/checks.md`. Keep secrets covered. Private performance films require [explicit approval and export settings](https://github.com/gabber235/presentor/blob/main/doc/takes.md#private-film).
+For bounds and clipping see `doc/checks.md`. Keep secrets covered. On a secret deck `deck probe` masks signal text unless you add `--reveal`. Numbers remain visible. Private performance films require [explicit approval and export settings](https://github.com/gabber235/presentor/blob/main/doc/takes.md#private-film).
 ''',
   "presentor/recipes.md": r'''
 # Write the steps
@@ -94,7 +94,7 @@ class Relay extends Slide {
 
 Use unique slide ids and stable names for stages, beats and loops. Avoid `/`, `#` and `@`. Each stage ends at a click. `yield` waits. `yield fork(script)` lets the rest continue. Give any wait for a person a timeout and a useful outcome when nobody answers.
 
-Keep state in signals so seeking can rebuild it. For motion across slides see `doc/actors.md`. For a live decision use `act` from `doc/scripts.md`. For a vote with retries see `doc/live_input.md`.
+Keep state in signals so seeking can rebuild it. For motion across slides see `doc/actors.md`. For a live decision use `act` from `doc/scripts.md`. For an accessible drawing use `SlideButton`. For keyboard controls and votes with retries see `doc/live_input.md`.
 
 ## Compare two values
 
@@ -103,7 +103,7 @@ Use `ChartSlide.bars(id: "walks", title: "Walking time", values: {"Before": 12, 
   "presentor/studio.md": r'''
 # Work in Studio
 
-Run `presentor studio help` for the installed syntax and `presentor studio show relay` to find stage keys, times and clip ids. Substitute the actual talk name. Use the commands or Studio to edit. Keep the original media.
+Run `presentor studio help` for the installed syntax and `presentor studio show relay` to find stage keys, times and clip ids. Substitute the actual talk name. Use the commands or Studio to edit. Keep the original media. If another writer changed the same value, read it again before retrying. Check the saved result.
 
 | Request | Action |
 | --- | --- |
@@ -124,7 +124,7 @@ description: Choose or change Presentor colours, background, layout and typograp
 
 # Style a talk
 
-Keep the existing look unless asked to change it. With `presentor run`, select the talk and open **Style**. Compare **This talk**, **Title**, **Content** and **Chart** in light and dark. Let the presenter choose.
+Keep the existing look unless asked to change it. With `presentor run`, select the talk and open **Style**. Compare **This talk**, **Title**, **Content** and **Chart** in light and dark. Let the presenter choose. Save updates the selected talk if it has a style override, otherwise the folder.
 
 Set `presentor.style` in the root `pubspec.yaml` or override just the keys for one talk beside its `deck` entry. Run `presentor generate`. Keep `colors: talkColors` and `background: talkBackground` on the deck. Never edit `lib/style.g.dart`.
 
@@ -206,7 +206,7 @@ description: Update a Presentor talks folder, read release notes or resolve .pre
 Run `presentor upgrade --check`. Report the installed and available versions. Proceed when the presenter asks for the update. Leave unrelated work in place. If it blocks the upgrade, ask before moving it.
 
 1. List talks with `presentor talks`. Before updating, save `presentor deck list <talk>` and `presentor deck script <talk>` reports and each `rehearsals.json` outside build output.
-2. Follow the printed command to update the CLI if needed. Run `presentor upgrade` from the folder root. Read each migration in order. For missed notes give the old version, for example `presentor upgrade --notes 0.1.3`.
+2. To update the CLI run `dart install presentor_cli` and verify `presentor --version`. Run `presentor upgrade` from the folder root. Read each migration in order. For missed notes give the old version, for example `presentor upgrade --notes 0.1.3`.
 3. Apply each change across all talks and shared packages. For conflicts or interrupted upgrades read [repair.md](repair.md).
 4. Run `presentor setup sync` and `presentor doctor`. Analyze the workspace and run each talk's Flutter tests. Use `presentor` to check changed slides. Compare stages, notes, times and pictures with the saved versions.
 
@@ -216,6 +216,8 @@ Report changes, intentional differences and any remaining failures.
 # Finish an interrupted upgrade
 
 Check `presentor --version` and the last lines of the upgrade. A network failure can leave the old version in place. A package resolution error may name a newer Flutter requirement. Check the project's SDK pin before changing any shared toolchain.
+
+If setup reports a path outside the talks folder, inspect the path and its links in `.presentor/managed.json` before trying again. Only restore trusted files inside the folder.
 
 Find files ending in `.presentor-new`. Compare each with its neighbour. Carry local changes into the new template, save the merged contents under the original name and remove only the resolved copy. For a binary or an unclear conflict, show both choices and ask which to keep.
 
@@ -238,10 +240,17 @@ const migrationNotes = <String, String>{
 
 ## Before changing code
 
-1. Save a copy of `rehearsals.json` and the reports from `presentor deck list <talk>` and `presentor deck script <talk>` for **each** talk. Keep them outside `build`. Use `presentor talks` to find the packages.
-2. Already upgraded? Use a separate checkout of the last working revision. For example, `git worktree add --detach ../before REVISION`, then `cd ../before` and `flutter pub get`. Run the old commands with an isolated pub cache and `dart pub global activate presentor_cli 0.1.3`. Return to the upgraded folder and its current CLI. Leave unrelated edits intact.
+1. Before updating, save each talk's `rehearsals.json` and the reports below outside `build`. Use `presentor talks` to find the packages. If you already updated, make a separate checkout with `git worktree add --detach ../before REVISION` using your last working revision. Run `flutter pub get` there and collect the reports in that checkout.
+
+   ```sh
+   dart run presentor_cli:presentor@0.1.3 deck list relay
+   dart run presentor_cli:presentor@0.1.3 deck script relay
+   ```
+
+   Replace `relay` with the talk id. These commands run the old version without installing it. Return to the folder you want to upgrade.
+2. Use Flutter 3.50 or newer. Install or update with `dart install presentor_cli` so the command includes SQLite. Check `presentor --version`. If the shell still finds 0.1.3, put the directory printed by Dart first on `PATH`.
 3. If you use a checkout, update its revision first. In the root `dependency_overrides` point all seven packages to that checkout. Alongside `presentor`, `presentor_cli`, `presentor_launcher` and `presentor_test`, add `presentor_studio`, `presentor_timing` and `presentor_video`. Each new path is `<checkout>/packages/<package name>`.
-4. Use Flutter 3.50 or newer. Check `presentor --version`. Update the CLI as directed by `presentor upgrade --check`, then run `presentor upgrade` if needed. Merge local changes with each neighbouring `.presentor-new` and remove the resolved copy.
+4. Run `presentor upgrade --check`, then `presentor upgrade` if needed. Merge local changes with each neighbouring `.presentor-new` and remove the resolved copy.
 5. Work through every talk, shared kit, test, launcher and custom runner. To read these notes again, pass your old version to `presentor upgrade --notes 0.1.3`.
 
 ## Move a slide first
@@ -313,6 +322,7 @@ Use stable names in the talk's language. Slide ids are unique per deck, stages p
 | `BulletPointSlide.maxWidth` and `bulletStyle`, `QuoteSlide.maxWidth` | Drop these arguments. The text fits its room. Both accept `image:` and `alt:`. Add `alt:` on `ImageSlide` too. |
 | `TileWall(columns: ..., rows: ...)` | Pass the seed and `tile: 216`. The available space sets the grid. `time` animates a turn and `shown` controls entry. |
 | `CodeSlide` with `Reveal.perClick` | The card now includes the first line. Remove one advance and map rehearsal times to the new stages. |
+| `HandoutRenderer(onFailed: (error) { ... })` | Accept the stack too with `onFailed: (error, stack) { ... }`. The exporter stages pages before replacing its own files. |
 | Nullable `HandoutProgress.stageCount` | Read an `int` directly. Check stages marked `ref.skipInHandout()`. |
 
 If a new template clashes with your own type, rename the local one or hide the import, for example `import "package:presentor/presentor.dart" hide TitleSlide;`. Also check `ChartSlide`, `StepsSlide`, `BigNumberSlide`, `PhotoSlide`, `BeforeAfterSlide` and `MilestonesSlide`.
@@ -331,6 +341,8 @@ If a new template clashes with your own type, rename the local one or hide the i
 | `yield ref.loop(() => glow.pulse(400.ms))` | `yield fork(ref.loop("pulse", (ref) => [glow.pulse(400.ms)]))` |
 | `yield ref.loopScript(() sync* { ... }, times: 3)` | `yield fork(ref.loop("orbit", (ref) sync* { ... }, times: 3))` |
 | `yield* ref(drop.loop(times: 2))`, `LoopChoreographer` | `yield drop.loop(times: 2)` |
+| `Signal.call`, `Matrix4Signal.call` and `Signal.set` returning a choreographer | Keep the call. The return type is `TweenScript<T>`. A chain such as `x.set(1.0).to(2.0, duration: 1.seconds)` now animates the second move. |
+| `ComputedSignalData` and `DerivedSignalData` declaring `value` and `dependencies` | The fields are inherited from `ReactiveSignalData`. Keep reading them on the same objects. |
 | `SignalTweenChoreographer.constant(signal: height, begin: 0, end: 1, duration: 400.ms)` | `height(1.0, 400.ms, from: 0.0)` for a double |
 | `SignalTweenChoreographer` with functions for endpoints | `TweenScript.derived` with the same arguments |
 | `SignalMultiTweenChoreographer(signal: s, choreographers: moves)` | `TweenSequenceScript(signal: s, tweens: moves)`. Read `tweens`. Keep `to`, `next` and `extend`. |
@@ -377,11 +389,16 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `AnimatorTime`, `animator.animatorTime` | Use `animator.elapsed`, `stageTime` or `presentor.visitTime` for the relevant clock. Use `waitUntil` for milestones. |
 | `Animator(hold: time)`, `animator.hold`, `Playthrough(hold: time)`, `playthrough.hold` | Use `pacing: StagePacing.afterRest(time)` and read `pacing.past`. |
 | `Autoplay.durationOf` | Use `autoplay.pacing.pressAt(rest: frames, hold: hold, planned: plan).frames`. |
-| `AnimationRef(...)` | Add `scope: ""` outside slides. Within a slide use the supplied ref. |
+| `AnimationRef(presentor: show, signals: signals, animator: animator, scope: "")` | Use the supplied ref in slides. In a tool import `package:presentor/engine.dart` and use `animator.refIn(show)`. The same import exposes `ref.animator` and `playthrough.animatorFor(i)`. |
+| `SignaledPageView(pageSnapping: ..., padEnds: ...)` | Remove both arguments. A signal controls the page. |
+| `Signals.clone()` for a picture | Use `signals.still()` for displayed values, including bindings. `playthrough.worldAtEndOf(i, stage)` returns a still. Keep `signals.clone()` for resuming without bindings. |
+| `RehearsalRecorder(earlier: ..., ...)` and `await recorder.close()` | Keep one `RehearsalRecorder(talkClock: clock, log: log, plan: () => plan)` per talk. Call `start()` and `await recorder.stop()` per run. Read `history`, `isRecording` and `problem`. Dispose it once at the end. |
+| Assuming rehearsal saves succeed | Check `talkTiming.rehearsalProblem`. The presenter clock reports a failed save and the next step retries it. A file with invalid rehearsal data gets an `.old` suffix before replacement. |
 | `ScriptStep(duration: time, notes: notes)` | `ScriptStep(restFrames: time.inFrames, notes: notes)`. The last step owns `exit`. |
 | `slide.script(knobs: values)` | `slide.scriptSteps(overrides: settings)`, or `playthrough.steps(i)` with earlier slides included. |
 | `slides.stepKey(slide, stage)` from `StepKeys` | `playthrough.stageKey(slide, stage)` |
 | `knobs: {"gap": 8}` on `Signals`, `Playthrough`, `Playthrough.shared`, `SlideAtStage`, `deck.buildSlide`, `deck.still` and `tester.take` | `overrides: Overrides({StudioSetting.knob.on("gap"): 8})`. Read `overrides.valueOf(StudioSetting.knob, "gap")` in place of `knobs["gap"]`. |
+| `Take.knobs`, `Signals.knobs`, `Playthrough.knobs` and `SlideAtStage.knobs` | Read `overrides` on each. `take.knobsRead` still lists the names read. |
 | `deck.withAutoplay(value)`, `deck.withRehearsals(log)` | `deck.copyWith(autoplay: value, rehearsals: log)` |
 | `Presentation.maybeTimingOf`, `PresentationData.timing` | `Presentation.maybeTalkTimingOf`, `PresentationData.talkTiming` and constructor argument `talkTiming:` |
 | `position.afterSlidesChanged(before, after)` on object lists | Pass two `List<Slide>` values. |
@@ -401,6 +418,7 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 
 | Before | After |
 | --- | --- |
+| `LauncherApp(talks: [weatherDeck])` | Use `LauncherApp(talks: {"weather": weatherDeck})`. The map key is the package id. Read `app.talks.values` to iterate decks. Browser links use that id, for example `#weather/2`. |
 | `void runLauncher(...)` | `runLauncher` returns `Future<void>`. Use `Future<void> main() => runLauncher(talks);` if the caller needs to wait. |
 | Old launcher runner files and a manual `talkFolders` call | Sync the launcher. Pass JSON in `PRESENTOR_TALKS` and read with `talkFoldersFromDefine` in custom runners. Use `launcherDefines` and `launcherDefinesFile` for `presentor_launcher.json`. |
 | A separately installed Linux secret storage library | Optional `secret-tool` for Freesound keys or the environment variable `FREESOUND_API_KEY`. Linux video needs GStreamer. |
@@ -428,6 +446,20 @@ Skip this table when coming straight from the published 0.1.3.
 | `StudioFileProblem.unreadable` or `SqliteException` for a busy database | Handle `StudioFileProblem.locked` and retry later. Use `db.waitForWriters(wait)` on the connection. |
 | `NamedSounds.of(report)` | `NamedSounds.of(talks, report: report)` includes `Talk.listedSounds`. |
 | `snapshotTakeSources(workspace, destination)` | Supply `shared: SharedFiles(folder)` as well. Use `userDataFolder` for recordings. |
+| `ScoresScope(recordedProgress: progress)` | Use `recorded: RecordedScores(progress: progress, changes: changes)`. Read `TakeScores.changesAt` for changes at a moment. |
+| `scores/<deck title>.json` | Desktop scores now use a readable title prefix plus an underscore and 16 hex digits of its hash. The old file stays in place and is ignored. Recovery uses the same rule with its deck name. |
+| Assuming `ScoreMemory.write` always succeeds | Allow an `Exception`. `ScoreKeeper.saveProblem` holds the error. The presenter sees **Scores are not saved** until a retry succeeds. |
+| `SlideLinks.nameOf` and title based links | Use the talk package id in the link. Add `isLocal: true` only to actions that affect input in one tab. |
+| `LiveBedOutput` alongside `LiveSoundOutput` | Implement `LiveSoundOutput` with `LiveVoice` and `LiveBedVoice`. Use `LiveBeds.fill(piece)` to supply the Studio music. |
+| `SheetCell.image` assumed present | Handle a null image from `SheetCell.blank` for a missing moment in a knob comparison. |
+| `StudioStore.bytesOf` and removing unused media beside a write | Check `StudioStore.isWhole` and call `StudioStore.prune(change, folder: folder)` under the write lock. |
+| `StudioHeld` record patterns | Read `rows`, `conflicts`, `layer`, `sounds`, `pruning`, `unsettled` and `broken` on the object. |
+| `clip.stopAfter(start, starts)` | Use `clip.stopAfter(start, starts, key: key)`. A match has a `key` and a `value` with the stop time. |
+| `setNoteText(id, text)` and synchronous note edits | Pass the note to `setNoteText(note, text)`. Await its boolean result, also for `leaveNote`, `sendBack` and `setParameters`. |
+| `readTakeLog(text)` and `edits.lock` | Pass bytes to `readTakeLog`. Respect `take.lock` through `WriterLock`. Check `TakeEntry.isRecording` before opening a performance. |
+| `TakeSink.close()` failing | Retry `close()` or call `abandon()` to keep only what reached disk. Handle `TakePreviewException` when drawing a preview. |
+| `SharedFiles.sweep(users, settled: ...)` | Call `SharedFiles.sweep(users)`. It uses a lock. `recordedMix(parts: parts)` selects audio lanes. |
+| `doctorFolder(linuxLibraries: ...)`, `missingLinuxLibraries`, `checkLinuxLibraries` | Remove the Linux library argument and those calls. Use `presentor doctor` for video dependencies. |
 | `PublicTake`, `TakeDisclosure`, `TakeExporter` and `recordedSounds` | Store whole shows through **Performances**. Keep `.presentor/performances_key` in the talks folder. Export a film for sharing. |
 
 ## Rehearsals and final checks

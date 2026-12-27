@@ -1,6 +1,6 @@
 # Work in Studio
 
-Run `presentor studio help` for the installed syntax and `presentor studio show relay` to find stage keys, times and clip ids. Substitute the actual talk name. Use the commands or Studio to edit. Keep the original media.
+Run `presentor studio help` for the installed syntax and `presentor studio show relay` to find stage keys, times and clip ids. Substitute the actual talk name. Use the commands or Studio to edit. Keep the original media. If another writer changed the same value, read it again before retrying. Check the saved result.
 
 | Request | Action |
 | --- | --- |
