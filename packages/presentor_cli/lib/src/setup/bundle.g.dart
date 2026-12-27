@@ -95,6 +95,10 @@ class Relay extends Slide {
 Use unique slide ids and stable names for stages, beats and loops. Avoid `/`, `#` and `@`. Each stage ends at a click. `yield` waits. `yield fork(script)` lets the rest continue. Give any wait for a person a timeout and a useful outcome when nobody answers.
 
 Keep state in signals so seeking can rebuild it. For motion across slides see `doc/actors.md`. For a live decision use `act` from `doc/scripts.md`. For a vote with retries see `doc/live_input.md`.
+
+## Compare two values
+
+Use `ChartSlide.bars(id: "walks", title: "Walking time", values: {"Before": 12, "After": 8}, unit: " min", highlight: "After")` in the generated slide list. Preserve the leading space in the unit. Use a shared zero and name the baseline. For a second click or custom labels follow `doc/charts.md` in the installed package. Check both the data and the rendered labels.
 ''',
   "presentor/studio.md": r'''
 # Work in Studio
@@ -294,6 +298,22 @@ Use the inner `ref` for all beats and loops. Put exits after the final block. A 
 
 Use stable names in the talk's language. Slide ids are unique per deck, stages per slide and beats or loops per scope. Names cannot be empty or contain `/`, `#` or `@`. This also applies to marks and actors with behaviours.
 
+## Templates
+
+| Before | After |
+| --- | --- |
+| `const SplashScreenSlide(title: "Relay", subtitle: "Teamwork")` | `TitleSlide(id: "title", title: "Relay", subtitle: "Teamwork")`. Remove `const` from subclasses too. Use `date: ""` for no date. |
+| `SplashScreen` widget | Use the full `TitleSlide` or supply your own body to `ContentSlide`. |
+| `PromptSlide(prompt: text, items: list)`, `PromptItems` | `BulletPointSlide(id: "points", title: text, bullets: list)`. For numbered items use `StepsSlide(id: "steps", title: text, steps: list)`. Without items use `BigTextSlide`. |
+| `TwoColumnSlide` | Use `ComparisonSlide`, `BeforeAfterSlide` or `ContentSlide(id: "pair", title: title, body: Row(children: [Expanded(child: left), Expanded(child: right)]))`. |
+| `BigTextSlide.maxWidth`, `textStyle`, `typingDuration` and `typingCurve` | Supply just `id` and `text`. Use a custom slide for fixed timing. |
+| `BulletPointSlide.maxWidth` and `bulletStyle`, `QuoteSlide.maxWidth` | Drop these arguments. The text fits its room. Both accept `image:`. |
+| `TileWall(columns: ..., rows: ...)` | Pass the seed and `tile: 216`. The available space sets the grid. `time` animates a turn and `shown` controls entry. |
+| `CodeSlide` with `Reveal.perClick` | The card now includes the first line. Remove one advance and map rehearsal times to the new stages. |
+| Nullable `HandoutProgress.stageCount` | Read an `int` directly. Check stages marked `ref.skipInHandout()`. |
+
+If a new template clashes with your own type, rename the local one or hide the import, for example `import "package:presentor/presentor.dart" hide TitleSlide;`. Also check `ChartSlide`, `StepsSlide`, `BigNumberSlide`, `PhotoSlide`, `BeforeAfterSlide` and `MilestonesSlide`.
+
 ## Scripts, helpers and types
 
 | Before | After |
@@ -343,6 +363,8 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | Before | After |
 | --- | --- |
 | `Animator.frame` | `1.frames` for one frame. For the next grid instant use `time.frameAfter`. Replace `n * 16667` microseconds with `n.frames`. |
+| `Animator.playThrough`, `playOn` and `seek` with `frame:` | Remove the argument. Use the frame grid. `finishStage` still accepts a nullable frame interval. |
+| `animator.nextWaitingStage`, `animator.mark` | Remove manual stage counting and story markers. Each `ref.stage` advances the count. Read `animator.stage`. |
 | `Animator.onFrame(time)` | `time.onFrame`. Convert back with `time.inFrames`. The rate is `framesPerSecond`. |
 | `Animator`, `AnimatorResult`, `Running`, `Waiting`, `Finished` | Import `package:presentor/engine.dart` only for engine tools. This library can change between releases. |
 | `AnimatorTime`, `animator.animatorTime` | Use `animator.elapsed`, `stageTime` or `presentor.visitTime` for the relevant clock. Use `waitUntil` for milestones. |
@@ -367,6 +389,17 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `StringX.titleCase()`, `InnerShadow`, `RenderInnerShadow`, `paintInnerShadow` | Supply the exact title text. Use a local decoration or painter if that shadow matters. |
 
 `Overrides` copies a map of cells and is not const. Other settings include `StudioSetting.length.on("LaunchSlide/rise/climb")`, `StudioSetting.at` and `StudioSetting.hold`. The CLI keeps `--knob`. `deck.withStudio(layer)` adds a Studio layer. Read the effective values with `deck.playedOverrides`.
+
+## Studio and builds
+
+| Before | After |
+| --- | --- |
+| Old launcher runner files and a manual `talkFolders` call | Sync the launcher. Pass JSON in `PRESENTOR_TALKS` and read with `talkFoldersFromDefine` in custom runners. Use `launcherDefines` and `launcherDefinesFile` for `presentor_launcher.json`. |
+| A separately installed Linux secret storage library | Optional `secret-tool` for Freesound keys or the environment variable `FREESOUND_API_KEY`. Linux video needs GStreamer. |
+| An old Studio Git setup | Run `presentor setup sync` once per clone. Close the launcher on Windows before Git replaces a database. |
+| A command that prunes immediately | Inspect `presentor sounds prune` or `presentor studio sound prune <talk>` and add `--yes` only when removal is intended. |
+
+For a folder that followed development builds, remove `Deck.scriptEffects`. The launcher discovers slide effects. List effects reached only by live input under `presentor: sounds:` or return them from `PresentationExtension.liveEffects`. Use `presentor.listen` and filter `event.isReview` for live events. Store whole shows through **Performances**. Keep `.presentor/performances_key` in the talks folder. Export a film for sharing.
 
 ## Rehearsals and final checks
 
