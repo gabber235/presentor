@@ -1420,7 +1420,7 @@ class _RenderLetterText extends RenderCustomPaint {
         );
       }
       if (!look.moves) {
-        piece.paint(canvas, at);
+        piece.paintWords(canvas, at);
         continue;
       }
       final centre = place.center;
@@ -1433,7 +1433,7 @@ class _RenderLetterText extends RenderCustomPaint {
         ..rotate(look.rotation)
         ..scale(look.scale)
         ..translate(-centre.dx, -centre.dy);
-      piece.paint(canvas, at);
+      piece.paintWords(canvas, at);
       canvas.restore();
     }
     _paintMarks(canvas, looks, places, baselines, behind: false);
@@ -1489,7 +1489,7 @@ class _RenderLetterText extends RenderCustomPaint {
               : "${_setup.name} ${frame.wordTexts[word]}",
         );
       }
-      piece.paint(
+      piece.paintWords(
         canvas,
         Offset(
           place.left + (place.width - piece.width) / 2,

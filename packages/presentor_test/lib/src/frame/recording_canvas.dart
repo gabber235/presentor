@@ -4,6 +4,7 @@ import "dart:ui" as ui;
 
 import "package:flutter/rendering.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/frame/ink.dart";
 import "package:presentor_test/src/frame/shape.dart";
 
@@ -38,6 +39,7 @@ class RecordingCanvas implements InspectingCanvas {
   final _saved = <_CanvasState>[];
   String? _nextName;
   Rect? _nextChart;
+  InlineSpan? _nextWords;
 
   @override
   void nameNext(String name, {Rect? chart}) {
@@ -47,6 +49,9 @@ class RecordingCanvas implements InspectingCanvas {
         : MatrixUtils.transformRect(_state.transform, chart);
   }
 
+  @override
+  void wordsNext(InlineSpan words) => _nextWords = words;
+
   void _record(
     ShapeKind kind,
     Rect local,
@@ -54,9 +59,10 @@ class RecordingCanvas implements InspectingCanvas {
     bool area = true,
     List<LineEnds>? line,
   }) {
-    final (name, chart) = (_nextName, _nextChart);
+    final (name, chart, words) = (_nextName, _nextChart, _nextWords);
     _nextName = null;
     _nextChart = null;
+    _nextWords = null;
     final alpha = _state.opacity * (paint.shader == null ? paint.color.a : 1);
     if (alpha < invisible) return;
     final stroked = paint.style == PaintingStyle.stroke || !area;
@@ -83,6 +89,11 @@ class RecordingCanvas implements InspectingCanvas {
         regions: regions,
         page: page,
         line: line,
+        lettersWithoutFont: switch (words) {
+          final words? when kind == ShapeKind.text =>
+            words.lettersWithoutFont(),
+          _ => const [],
+        },
         chart: chart,
       ),
     );
@@ -313,6 +324,7 @@ class RecordingCanvas implements InspectingCanvas {
     ];
     if (lines.isEmpty) {
       _nextName = null;
+      _nextWords = null;
       return;
     }
     // The colour of painted text is not known, so it counts as opaque.

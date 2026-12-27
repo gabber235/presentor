@@ -43,6 +43,10 @@ abstract interface class InspectingCanvas implements Canvas {
   /// Names the next thing drawn on this canvas, and says it is data of the
   /// chart that fills [chart] when given.
   void nameNext(String name, {Rect? chart});
+
+  /// Says which [words] the next text drawn on this canvas holds, in their
+  /// style, so they can be judged like the words of a text widget.
+  void wordsNext(InlineSpan words);
 }
 
 /// A render object that paints shapes on its own canvas, without a
@@ -88,5 +92,19 @@ extension InspectCanvas on Canvas {
     if (this case final InspectingCanvas canvas) {
       canvas.nameNext(name, chart: chart);
     }
+  }
+}
+
+/// Words a painter draws, for layout checks.
+extension InspectText on TextPainter {
+  /// Paints this text at [offset], as [TextPainter.paint] does, and tells a
+  /// canvas that checks the slide which words it draws. A check can then
+  /// judge them like the words of a text widget, such as whether a font of
+  /// the talk has every letter. Costs nothing when the slide is presented.
+  void paintWords(Canvas canvas, Offset offset) {
+    if ((canvas, text) case (final InspectingCanvas inspecting, final words?)) {
+      inspecting.wordsNext(words);
+    }
+    paint(canvas, offset);
   }
 }

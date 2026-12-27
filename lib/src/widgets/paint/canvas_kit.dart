@@ -1,4 +1,5 @@
 import "package:flutter/painting.dart";
+import "package:presentor/src/debug/inspect.dart";
 
 /// Drawing steps that painters of slides share: text placed by a point of
 /// its box, a group of shapes faded as one, an arrow head.
@@ -29,7 +30,7 @@ extension CanvasKit on Canvas {
           painter.width * (anchor.x + 1) / 2,
           painter.height * (anchor.y + 1) / 2,
         );
-    if (style.color?.a != 0) painter.paint(this, origin);
+    if (style.color?.a != 0) painter.paintWords(this, origin);
     final box = origin & painter.size;
     painter.dispose();
     return box;

@@ -58,6 +58,88 @@ class _Photo extends Slide {
   }
 }
 
+const _plex = TextStyle(
+  fontFamily: ibmPlexSansFamily,
+  fontSize: 12,
+  color: Color(0xFF000000),
+);
+
+/// Draws a word with a painter that says which word it draws.
+class _Painted extends CustomPainter {
+  const _Painted(this.word);
+
+  final String word;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      canvas.drawText(word, _plex, Offset.zero);
+
+  @override
+  bool shouldRepaint(_Painted old) => old.word != word;
+}
+
+/// Greets in scripts the fonts of the talk do not have: in a heading, in a
+/// text and in a word a painter draws.
+class _Greetings extends Slide {
+  const _Greetings();
+
+  @override
+  String get id => "greetings";
+
+  @override
+  String get heading => "こんにちは";
+
+  @override
+  Widget build(BuildContext context) => SlideFrame.titled(
+    child: Column(
+      children: [
+        const Text("Welcome ようこそ", style: _plex),
+        const CustomPaint(size: Size(100, 20), painter: _Painted("مرحبا")),
+        Text("Привет", style: _plex.copyWith(fontFamily: atkinsonMonoFamily)),
+      ],
+    ),
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {
+      yield runningHeading.play();
+    });
+  }
+}
+
+/// Shows what a font of the talk need not have: emoji, signs, an accent
+/// that joins its letter, a space that does not break, an icon, text in a
+/// font of the computer and letters the second font of a style has.
+class _Signs extends Slide {
+  const _Signs();
+
+  @override
+  String get id => "signs";
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      const Text("😀 👍 ★ ⚠ → ✓ █ a\u00A0b e\u0301", style: _plex),
+      const Icon(IconData(0xe156, fontFamily: "MaterialIcons")),
+      const Text("ようこそ", style: TextStyle(fontFamily: "Helvetica")),
+      Text(
+        "Привет",
+        style: _plex.copyWith(
+          fontFamily: atkinsonMonoFamily,
+          fontFamilyFallback: const [jetBrainsMonoFamily],
+        ),
+      ),
+      Secret.text("ようこそ", style: _plex),
+    ],
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
+  }
+}
+
 /// Shows a picture that is not among the assets.
 class _Lost extends Slide {
   const _Lost();
@@ -186,11 +268,12 @@ void main() {
     List<String> arguments, {
     List<Slide> slides = const [_Endless()],
     bool secrets = false,
+    Size size = const Size(320, 180),
   }) async {
     final out = "${folder.path}/out";
     final talk = Deck(
       title: "My talk",
-      designSize: const Size(320, 180),
+      designSize: size,
       slides: slides,
       secrets: secrets,
     );
@@ -467,6 +550,72 @@ void main() {
       reason: "The message should say which picture to look for",
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
+
+  /// The messages of the `font` findings in [report].
+  List<String> lettersIn(Map<String, Object?> json) => [
+    for (final slide in json["slides"]! as List)
+      for (final finding in (slide as Map)["findings"] as List)
+        if ((finding as Map)["rule"] == "font") finding["message"] as String,
+  ];
+
+  testWidgets("lint names the letters none of a text's fonts has", (
+    tester,
+  ) async {
+    final report = await deck(
+      tester,
+      ["lint", "my_talk"],
+      slides: const [_Greetings()],
+      size: const Size(1920, 1080),
+    );
+    final found = lettersIn(report.json);
+    for (final (text, letters) in [
+      ("こんにちは", "こ ん に ち は"),
+      ("Welcome ようこそ", "よ う こ そ"),
+      ("_Painted", "م ر ح ب ا"),
+      ("Привет", "П р и в е т"),
+    ]) {
+      expect(
+        found,
+        contains(allOf(contains(text), contains(letters))),
+        reason:
+            "No font of $text has the letters $letters, which the pictures "
+            "show as empty boxes, so the report should name them",
+      );
+    }
+    expect(
+      found,
+      everyElement(contains("fontFamilyFallback")),
+      reason: "Each finding should say what to do about it",
+    );
+    expect(
+      report.text,
+      contains("problem font"),
+      reason: "An empty box is a problem the audience sees",
+    );
+    expect(
+      report.text,
+      contains("greetings"),
+      reason: "The report should say which slide it is on",
+    );
+  });
+
+  testWidgets("lint says nothing of signs, emoji, icons and letters another "
+      "font of the style has", (tester) async {
+    final report = await deck(
+      tester,
+      ["lint", "my_talk"],
+      slides: const [_Signs(), _Endless()],
+      secrets: true,
+    );
+    expect(
+      lettersIn(report.json),
+      isEmpty,
+      reason:
+          "Emoji, signs, an icon, text in a font of the computer, letters "
+          "the second font has and a hidden answer are no letters the talk "
+          "forgot a font for",
+    );
+  });
 
   testWidgets("a picture that is not among the assets is named with its "
       "slide", (tester) async {

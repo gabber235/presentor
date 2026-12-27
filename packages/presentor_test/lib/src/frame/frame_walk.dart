@@ -2,6 +2,7 @@ import "dart:math";
 
 import "package:flutter/rendering.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/frame/ink.dart";
 import "package:presentor_test/src/frame/recording_canvas.dart";
 import "package:presentor_test/src/frame/shape.dart";
@@ -70,6 +71,7 @@ class FrameWalk {
         Color? color,
         double? fontSize,
         EdgeInsets? overflow,
+        List<String> lettersWithoutFont = const [],
       }) {
         final cut = rect.intersect(bounds);
         final shape = Shape(
@@ -85,6 +87,7 @@ class FrameWalk {
           regions: inside,
           page: page,
           overflow: overflow,
+          lettersWithoutFont: lettersWithoutFont,
         );
         if (cut.width <= 0 || cut.height <= 0) return shape;
         // A fill of the whole canvas is the slide's background; a see
@@ -108,8 +111,14 @@ class FrameWalk {
         return shape;
       }
 
-      /// Adds the text of [paragraph], which reads as [text] on the slide.
-      void addText(RenderParagraph paragraph, String text) {
+      /// Adds the text of [paragraph], which reads as [text] on the slide,
+      /// the words it lays out itself unless [standIn] says they stand in
+      /// for those.
+      void addText(
+        RenderParagraph paragraph,
+        String text, {
+        bool standIn = false,
+      }) {
         final local = paragraph.inkBounds;
         if (text.trim().isEmpty || local == null) return;
         final onto = paragraph.getTransformTo(root);
@@ -123,6 +132,9 @@ class FrameWalk {
             final size? => size * onto.getMaxScaleOnAxis(),
             null => null,
           },
+          lettersWithoutFont: standIn
+              ? const []
+              : paragraph.text.lettersWithoutFont(),
         );
       }
 
@@ -135,7 +147,7 @@ class FrameWalk {
           :final standInFills,
         ):
           if (standInWords case (:final paragraph, :final words)) {
-            addText(paragraph, words);
+            addText(paragraph, words, standIn: true);
           }
           if (standInFills) add(ShapeKind.image, box, solid: true);
         case RenderInspect(:final name):

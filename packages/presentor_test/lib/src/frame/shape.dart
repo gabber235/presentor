@@ -72,10 +72,17 @@ class Shape {
     this.line,
     this.chart,
     this.overflow,
+    this.lettersWithoutFont = const [],
   }) : drawn = drawn ?? bounds;
 
   /// What kind of thing it is.
   final ShapeKind kind;
+
+  /// The letters of this text that none of its fonts has
+  /// (`LettersWithoutFont`), each once: for text laid out by a widget, and
+  /// for text a painter draws once it says which words they are
+  /// ([InspectText.paintWords]).
+  final List<String> lettersWithoutFont;
 
   /// The box on the canvas of the chart this is data of, a series or a
   /// dot on one, as its painter said with [InspectCanvas.inspectAs], or

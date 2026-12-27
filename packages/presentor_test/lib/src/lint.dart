@@ -101,6 +101,13 @@ extension FrameLint on Frame {
   ///   marks with yellow and black stripes ([ShapeKind.overflow]), such as
   ///   a row too narrow for its text, with the region it is in and how far
   ///   its content reaches past which edge.
+  /// - `font`: text with letters that none of its fonts has
+  ///   (`LettersWithoutFont`), such as Japanese in a Latin font. Each is an
+  ///   empty box in pictures, films and handouts, and in the running app
+  ///   unless the computer has a font for it. Emoji, signs, icons and text
+  ///   in a font of the computer are left out, and so is text a painter
+  ///   draws without saying which words it draws
+  ///   ([InspectText.paintWords]).
   ///
   /// Shapes drawn at less than a third of their opacity are left out of
   /// `overlap`, `touch` and `contrast`, since they are fading or in the
@@ -117,7 +124,42 @@ extension FrameLint on Frame {
     ..._contrasts(),
     ..._escapes(),
     ..._overflows(),
+    ..._fonts(),
   ];
+
+  Iterable<LintFinding> _fonts() sync* {
+    final texts = <String, List<Shape>>{};
+    for (final shape in shapes) {
+      if (shape.lettersWithoutFont.isEmpty) continue;
+      final text = switch (shape.label) {
+        final label? => '"${_short(label)}"',
+        null => "Text that ${shape.source} paints",
+      };
+      texts.putIfAbsent(text, () => []).add(shape);
+    }
+    for (final MapEntry(key: text, value: pieces) in texts.entries) {
+      final letters = {
+        for (final piece in pieces) ...piece.lettersWithoutFont,
+      }.toList();
+      final more = letters.length - _lettersNamed;
+      yield LintFinding(
+        rule: "font",
+        level: LintLevel.problem,
+        message:
+            "$text needs letters that none of its fonts has: "
+            "${letters.take(_lettersNamed).join(" ")}"
+            "${more > 0 ? " and $more more" : ""}. Pictures, films and "
+            "handouts show an empty box for each, and so does the running "
+            "app unless the computer has a font for them. Add a font that "
+            "has them to the talk and name it in fontFamilyFallback of the "
+            'style of this text, as "packages/<talk>/<family>"',
+        shapes: pieces,
+      );
+    }
+  }
+
+  /// How many letters a `font` finding names one by one.
+  static const _lettersNamed = 12;
 
   /// The gap in pixels that named shapes keep at least, below which
   /// `touch` reports them.
@@ -511,14 +553,15 @@ extension TakeLint on Take {
 
 /// The rules whose findings are wrong whether their shapes move or not.
 ///
-/// Only `overflow`: a box its content does not fit is laid out wrong in
-/// every frame it shows, and no motion means it. The others report what
+/// `overflow`: a box its content does not fit is laid out wrong in every
+/// frame it shows, and no motion means it. `font`: a letter no font has is
+/// an empty box wherever it stands. The others report what
 /// motion looks like on its way: `overlap` and `touch` when things pass
 /// each other, `contrast` while text fades, `cut` while text slides in from
 /// an edge or crosses the edge of a card that clips it, `small` while text
 /// scales in, and `escape` while a shape comes into its region from
 /// outside. What they find at rest on shapes that stand still is judged.
-const _wrongInMotion = {"overflow"};
+const _wrongInMotion = {"overflow", "font"};
 
 /// Opacity below which a shape counts as fading or in the background.
 const _faded = 1 / 3;
