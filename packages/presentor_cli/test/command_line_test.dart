@@ -121,7 +121,7 @@ void main() {
       );
     });
 
-    for (final step in ["flutter create", "flutter pub get", "dart pub"]) {
+    for (final step in ["flutter create", "flutter pub get"]) {
       test("runs again after $step failed", () async {
         final failed = await presentor.run(
           ["create", "talks"],
@@ -196,6 +196,31 @@ void main() {
       );
     });
 
+    test("leaves a workspace that finds the talk itself alone", () async {
+      final folder = await made();
+      final pubspec = File(p.join(folder, "pubspec.yaml"));
+      final text = pubspec.readAsStringSync().replaceFirst(
+        "talks/my_talk",
+        "talks/*",
+      );
+      expect(text, contains("talks/*"), reason: "a glob should be there");
+      pubspec.writeAsStringSync(text);
+      final result = await presentor.run(["add", "second"], folder: folder);
+      expect(result.exitCode, 0, reason: "${result.stderr}");
+      expect(
+        pubspec.readAsStringSync(),
+        text,
+        reason: "a talk listed twice is not a workspace",
+      );
+      expect(
+        File(
+          p.join(folder, "launcher", "lib", "talks.g.dart"),
+        ).readAsStringSync(),
+        contains("second"),
+        reason: "the launcher should know the talk",
+      );
+    });
+
     test("leaves the folder as it was when it fails", () async {
       final folder = await made();
       final before = File(p.join(folder, "pubspec.yaml")).readAsStringSync();
@@ -257,7 +282,7 @@ void main() {
       for (final (version, _) in given) contains("## Presentor $version"),
     ]);
 
-    for (final step in ["flutter pub get", "dart pub", "dart fix"]) {
+    for (final step in ["flutter pub get", "dart fix"]) {
       test("gives the notes on the run after $step failed", () async {
         final folder = await old();
         final failed = await upgrade(folder, failing: step);
@@ -287,6 +312,37 @@ void main() {
         );
       });
     }
+
+    test("changes nothing when a folder leads out of it", () async {
+      final folder = await old();
+      final outside = Directory(p.join(scratch.path, "outside"))..createSync();
+      final skills = Directory(p.join(folder, ".claude", "skills"))
+        ..deleteSync(recursive: true);
+      Link(skills.path).createSync(outside.path);
+      final runner = File(
+        p.join(folder, "launcher", "macos", "Runner", "AppDelegate.swift"),
+      )..writeAsStringSync("older");
+      final before = File(p.join(folder, "pubspec.yaml")).readAsStringSync();
+      expectSaid(
+        await upgrade(folder),
+        1,
+        contains(p.join(".claude", "skills")),
+      );
+      expect(
+        [
+          runner.readAsStringSync(),
+          File(p.join(folder, "pubspec.yaml")).readAsStringSync(),
+          outside.listSync(),
+        ],
+        ["older", before, isEmpty],
+        reason: "the whole plan is checked before the first step",
+      );
+      expect(
+        presentor.calls,
+        isNot(contains("flutter pub get")),
+        reason: "an upgrade that cannot be finished should not start",
+      );
+    });
 
     test("still gives the notes after a sync of the skills", () async {
       final folder = await old();
@@ -382,6 +438,55 @@ void main() {
         "slide_02.png",
       }, reason: "a next run replaces what the last one made");
     });
+
+    test("keeps what a person put in its folder", () async {
+      final folder = await made();
+      await shoot(folder);
+      final results = p.join(folder, "build", "deck", "my_talk", "shoot");
+      for (final name in ["mine.png", p.join("best", "one.png")]) {
+        File(p.join(results, name))
+          ..createSync(recursive: true)
+          ..writeAsStringSync("mine");
+      }
+      await shoot(folder, picture: "slide_02");
+      expect(pictures(folder), {
+        "slide_02.png",
+        "mine.png",
+      }, reason: "only what an earlier run made is replaced");
+      expect(
+        File(p.join(results, "best", "one.png")).existsSync(),
+        isTrue,
+        reason: "a folder of the person's own stays too",
+      );
+    });
+
+    for (final (name, path) in [
+      ("next to the report", p.join("film", "mine.mp4")),
+      ("where the last film was", p.join("film", "my_talk-light.mp4")),
+      ("in a folder of its own", p.join("film", "good", "mine.mp4")),
+    ]) {
+      test("keeps the film it was asked to put $name", () async {
+        final folder = await made();
+        Future<ProcessResult> film(List<String> options) => presentor.run([
+          ...["deck", "film", "my_talk", "--jobs", "1", ...options],
+        ], folder: folder);
+        await film([]);
+        final output = p.join("build", "deck", "my_talk", path);
+        final result = await film(["--output", output, "--captions"]);
+        expect(result.exitCode, 0, reason: "${result.stderr}");
+        final said = RegExp(
+          "Film (.*)",
+        ).firstMatch(result.stdout as String)![1]!;
+        expect(said, p.join(folder, output), reason: "it says where it is");
+        for (final file in [said, p.setExtension(said, ".srt")]) {
+          expect(
+            File(file).existsSync(),
+            isTrue,
+            reason: "finishing a run should not remove what it made: $file",
+          );
+        }
+      });
+    }
 
     test("a failed run keeps the pictures and names the reason", () async {
       final folder = await made();

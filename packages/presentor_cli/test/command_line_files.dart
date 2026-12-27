@@ -119,6 +119,13 @@ case "$1" in
     sleep "$SECONDS_TO_RUN"
     echo "picture of $PICTURE" > "$out/$PICTURE.png"
     echo "Made $out/$PICTURE.png" > "$out/report.txt"
+    film=$(sed -n 's/.*"output":"\([^"]*\)".*/\1/p' "$request")
+    if [ -n "$film" ]; then
+      mkdir -p "$(dirname "$film")"
+      echo film > "$film"
+      echo words > "${film%.*}.srt"
+      echo "Film $film" >> "$out/report.txt"
+    fi
     echo "{\"picture\": \"$out/$PICTURE.png\"}" > "$out/report.json"
     ;;
 esac
@@ -128,17 +135,6 @@ const _dart =
     _start +
     r"""
 case "$1 $2" in
-  "pub workspace")
-    first=true
-    printf '{"packages":['
-    for file in pubspec.yaml launcher/pubspec.yaml talks/*/pubspec.yaml; do
-      $first || printf ','
-      first=false
-      printf '{"name":"%s","path":"%s"}' \
-        "$(sed -n 's/^name: //p' "$file")" "$PWD/$(dirname "$file")"
-    done
-    echo ']}'
-    ;;
   "pub add")
     shift 2
     for package in "$@"; do

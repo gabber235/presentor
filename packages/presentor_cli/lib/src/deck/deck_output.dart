@@ -87,35 +87,59 @@ class DeckOutput {
     }
   }
 
-  /// Moves what [work] made to [results]. What was there before [work]
-  /// started goes; what another run placed there since stays.
+  /// Moves the files [work] made to [results]. What a run before it made goes;
+  /// what another run placed there since stays, and so does every file no run
+  /// placed.
   DeckReport _place(DeckWork work) => _exclusive(() {
+    final report = DeckReport.read(work.folder, placed: results)
+      ..write(work.folder);
+    _emptyOldLayout();
     results.createSync(recursive: true);
     final placed = <String, int>{
       if (_index.existsSync())
         ...(jsonDecode(_index.readAsStringSync()) as Map).cast<String, int>(),
-    }..removeWhere((_, at) => at < work._started);
-    for (final entity in results.listSync()) {
-      if (placed.containsKey(p.basename(entity.path))) continue;
-      entity.deleteSync(recursive: true);
+    };
+    for (final name in placed.keys.toList()) {
+      if (placed[name]! >= work._started) continue;
+      placed.remove(name);
+      _remove(name);
     }
-    final report = DeckReport.read(work.folder, placed: results)
-      ..write(work.folder);
     final now = DateTime.now().microsecondsSinceEpoch;
-    for (final entity in work.folder.listSync()) {
-      final name = p.basename(entity.path);
-      if (DeckWork._own.contains(name)) continue;
-      final target = p.join(results.path, name);
-      if (Directory(target).existsSync()) {
-        Directory(target).deleteSync(recursive: true);
-      }
-      entity.renameSync(target);
-      placed[name] = now;
+    for (final file
+        in work.folder.listSync(recursive: true).whereType<File>()) {
+      final names = p.split(p.relative(file.path, from: work.folder.path));
+      if (DeckWork._own.contains(names.first)) continue;
+      final target = File(p.joinAll([results.path, ...names]));
+      target.parent.createSync(recursive: true);
+      file.renameSync(target.path);
+      placed[p.posix.joinAll(names)] = now;
     }
     _index.writeAsStringSync(jsonEncode(placed));
     if (log.existsSync()) log.deleteSync();
     return report;
   });
+
+  /// Presentor 0.1 kept no index and emptied the folder on every run, which
+  /// its request file tells.
+  void _emptyOldLayout() {
+    if (_index.existsSync()) return;
+    if (!File(p.join(results.path, DeckWork._requestFile)).existsSync()) return;
+    results.deleteSync(recursive: true);
+  }
+
+  /// Removes the result [name] and the folders below [results] it leaves
+  /// empty.
+  void _remove(String name) {
+    final file = File(p.joinAll([results.path, ...p.posix.split(name)]));
+    if (file.existsSync()) file.deleteSync();
+    var folder = file.parent;
+    while (p.isWithin(results.path, folder.path) &&
+        folder.existsSync() &&
+        folder.listSync().isEmpty) {
+      folder.deleteSync();
+      folder = folder.parent;
+    }
+  }
 }
 
 /// The folder one run works in.
@@ -165,6 +189,14 @@ class DeckWork {
     for (final entity in folder.listSync().whereType<Directory>())
       if (entity.path.endsWith(".frames")) entity,
   ];
+
+  /// Where the run makes a file that is asked for at [path]: in [folder] when
+  /// that is among the results, so it is placed there with the others.
+  String placeFor(String path) {
+    final results = _output?.results.path;
+    if (results == null || !p.isWithin(results, path)) return path;
+    return p.join(folder.path, p.relative(path, from: results));
+  }
 
   /// Puts the results where a person finds them and returns the report.
   DeckReport finish() {
