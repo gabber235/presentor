@@ -5,6 +5,7 @@ import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/widgets/primitives/stand_in.dart";
 
 /// Whether the secrets ([Secret]) below [child] show their stand-in.
 ///
@@ -68,8 +69,12 @@ class SecretSwitch extends ValueNotifier<bool> {
 
 /// How a [Secret] looks while it is hidden.
 enum SecretLook {
-  /// A neutral block the size of the content, for text such as an answer.
+  /// A neutral block the size of the content, for anything drawn.
   block,
+
+  /// Neutral words in the place of the real ones, for text such as an
+  /// answer, so the slide can be judged as the audience will see it.
+  words,
 
   /// The content blurred so heavily that only its colours and shape are
   /// left, for pictures, faces and videos.
@@ -77,24 +82,49 @@ enum SecretLook {
 }
 
 /// Content the presenter must not see yet, such as a photo or the answer to
-/// a question: while secrets are hidden ([SecretMode]), a stand-in with a
-/// small lock mark takes its place.
+/// a question: while secrets are hidden ([SecretMode]), a stand-in takes its
+/// place. Text gets neutral words, anything else a block or a blur with a
+/// small lock mark.
 ///
 /// The stand-in keeps the size of [child], so the slide keeps its layout,
 /// and [child] stays built underneath, so a video plays on and the content
 /// shows at once when the secrets are revealed.
 ///
 /// ```dart
-/// Secret(child: Text("Paris", style: theme.display))
+/// Secret.text("Paris", style: theme.display)
 /// Secret.image(AssetImage("photos/team.jpg"))
 /// ```
+///
+/// An answer that comes up later leaves nothing on the slide before that
+/// when its cover follows the same signal ([shown]):
+///
+/// ```dart
+/// Secret.text("Paris", shown: ref.watch(answer))
+/// Secret(
+///   shown: ref.watch(answer),
+///   child: Badge(shown: ref.watch(answer)),
+/// )
+/// ```
 class Secret extends StatelessWidget {
-  /// Hides [child] behind a neutral block, as for the text of an answer.
-  const Secret({required this.child, super.key}) : look = SecretLook.block;
+  /// Hides [child] behind a neutral block.
+  const Secret({required this.child, this.shown = 1, super.key})
+    : look = SecretLook.block;
 
   /// Hides [child] behind a heavy blur of itself, as for a picture.
-  const Secret.blurred({required this.child, super.key})
+  const Secret.blurred({required this.child, this.shown = 1, super.key})
     : look = SecretLook.blur;
+
+  /// Shows [text] as a [Text], in neutral words of the same number and size
+  /// while hidden ([StandInText.standIn]). It fades in and out as [shown]
+  /// says.
+  Secret.text(
+    String text, {
+    TextStyle? style,
+    TextAlign? textAlign,
+    this.shown = 1,
+    super.key,
+  }) : look = SecretLook.words,
+       child = Text(text, style: style, textAlign: textAlign);
 
   /// Shows [image] as an [Image] of [width] by [height] with [fit], blurred
   /// while hidden.
@@ -104,6 +134,7 @@ class Secret extends StatelessWidget {
     double? height,
     BoxFit fit = BoxFit.cover,
     Alignment alignment = Alignment.center,
+    this.shown = 1,
     super.key,
   }) : look = SecretLook.blur,
        child = Image(
@@ -121,15 +152,30 @@ class Secret extends StatelessWidget {
   /// How the content looks while hidden.
   final SecretLook look;
 
+  /// How far the content is on the slide: 0 not there yet, 1 in place and 2
+  /// gone again, as for a [RisingText]. The cover fades along with it.
+  ///
+  /// A [child] draws its own way in, so give it the same value. An [Opacity]
+  /// around the whole secret needs no [shown].
+  final double shown;
+
+  static double _strength(double shown) =>
+      (1 - (1 - shown).abs()).clamp(0.0, 1.0);
+
   @override
   Widget build(BuildContext context) {
     final hidden = SecretMode.hiddenOf(context);
+    final strength = _strength(shown);
     final content = switch (look) {
       SecretLook.block => Opacity(opacity: hidden ? 0 : 1, child: child),
+      SecretLook.words => Opacity(
+        opacity: strength,
+        child: StandIn(enabled: hidden, child: child),
+      ),
       SecretLook.blur => _Blur(enabled: hidden, child: child),
     };
     return Semantics(
-      label: hidden ? "Hidden" : null,
+      label: hidden && strength > 0 ? "Hidden" : null,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
@@ -137,12 +183,14 @@ class Secret extends StatelessWidget {
             ignoring: hidden,
             child: ExcludeSemantics(excluding: hidden, child: content),
           ),
-          if (hidden)
+          if (hidden && look != SecretLook.words)
             Positioned.fill(
-              child: switch (look) {
-                SecretLook.block => const _Block(),
-                SecretLook.blur => const _LockBadge(),
-              },
+              child: Opacity(
+                opacity: strength,
+                child: look == SecretLook.block
+                    ? const _Block()
+                    : const _LockBadge(),
+              ),
             ),
         ],
       ),

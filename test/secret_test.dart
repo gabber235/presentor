@@ -6,6 +6,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
+import "package:presentor_test/presentor_test.dart";
 
 /// A slide with an answer kept secret, a picture kept secret and a text of
 /// its own that says whether the secrets are hidden.
@@ -195,6 +196,8 @@ extension on WidgetTester {
 }
 
 void main() {
+  setUpAll(loadAppFonts);
+
   group("a secret", () {
     testWidgets("is hidden without a secret mode around it", (tester) async {
       await tester.show(const Secret(child: Text("Paris")));
@@ -223,6 +226,120 @@ void main() {
         find.text("Paris"),
         findsOneWidget,
         reason: "a shown secret should show its content",
+      );
+    });
+
+    test("stands in for a text with as many words of the same length", () {
+      const answer = 'The "Eiffel Tower", PARIS, is 330 m high!';
+      final standIn = answer.standIn;
+      List<int> lengths(String text) => [
+        for (final word in text.split(" ")) word.length,
+      ];
+      expect(
+        lengths(standIn),
+        equals(lengths(answer)),
+        reason: "the slide should look as full as with the answer",
+      );
+      expect(
+        standIn,
+        allOf(contains(" 000 "), endsWith("!"), startsWith("S")),
+        reason: "numbers, capitals and punctuation should keep their shape",
+      );
+      expect(
+        ["Eiffel", "Tower", "PARIS", "330", "high"].where(standIn.contains),
+        isEmpty,
+        reason: "no word of the answer may be left",
+      );
+      expect(
+        "Paris \u{1F5FC}".standIn,
+        isNot(contains("\u{1F5FC}")),
+        reason: "an emoji can give the answer away too",
+      );
+    });
+
+    testWidgets("a text shows neutral words of the same size", (tester) async {
+      Future<List<int>> pixels({
+        required bool hidden,
+        Color color = const Color(0xFF000000),
+      }) async {
+        await tester.show(
+          RepaintBoundary(
+            key: const ValueKey("page"),
+            child: Secret.text(
+              "Paris by night",
+              style: TextStyle(fontFamily: ibmPlexSansFamily, color: color),
+            ),
+          ),
+          hidden: hidden,
+        );
+        final page = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey("page")),
+        );
+        return (await tester.runAsync(() async {
+          final image = await page.toImage();
+          final bytes = await image.toByteData();
+          image.dispose();
+          return bytes!.buffer.asUint8List();
+        }))!;
+      }
+
+      final real = await pixels(hidden: false);
+      final size = tester.getSize(find.byType(Secret));
+      expect(
+        find.semantics.byLabel("Paris by night"),
+        findsOneWidget,
+        reason: "a shown text should be read out",
+      );
+      final neutral = await pixels(hidden: true);
+      expect(
+        tester.getSize(find.byType(Secret)),
+        equals(size),
+        reason: "the reveal should move nothing",
+      );
+      expect(
+        neutral.any((channel) => channel != 0),
+        isTrue,
+        reason: "words should stand in for the answer",
+      );
+      expect(neutral, isNot(equals(real)), reason: "and not the real ones");
+      expect(_block, findsNothing, reason: "words need no block over them");
+      expect(
+        await pixels(hidden: true, color: const Color(0xFF3E63DD)),
+        isNot(equals(neutral)),
+        reason: "the words should follow the colour of the text",
+      );
+      expect(
+        find.semantics.byLabel("Paris by night"),
+        findsNothing,
+        reason: "a screen reader should not read a hidden answer out",
+      );
+    });
+
+    testWidgets("has no cover before its content comes up", (tester) async {
+      double strengthOf(Finder cover) => tester
+          .widget<Opacity>(
+            find.ancestor(of: cover, matching: find.byType(Opacity)).first,
+          )
+          .opacity;
+      for (final (shown, strength) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)]) {
+        await tester.show(
+          Secret(shown: shown, child: const Text("Paris")),
+          hidden: true,
+        );
+        expect(
+          strengthOf(_block),
+          equals(strength),
+          reason: "the block should come up with the answer, now at $shown",
+        );
+      }
+      await tester.show(
+        const Secret(shown: 0, child: SizedBox(width: 9, height: 9)),
+        hidden: true,
+      );
+      expect(
+        find.bySemanticsLabel("Hidden"),
+        findsNothing,
+        reason: "nothing is on the slide yet to read out",
       );
     });
 
