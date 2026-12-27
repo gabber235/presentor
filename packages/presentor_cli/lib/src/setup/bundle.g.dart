@@ -349,6 +349,26 @@ const migrationNotes = <String, String>{
   "1.0.0": r'''
 Presentor 1.0.0 plays everything as a `Script` and names every stage. Choreographers and performers are gone, `Slide.animation` is `Slide.script`, and `ref.waitForInput()`, which ended a stage, is replaced by stage blocks with a name. Every slide declares an id. Move every talk over before you run it; the analyzer points at most places that need a change, and "What the analyzer does not catch" below lists the rest. "Stages and beats" and "Usage" in the guide (`doc/guide.md` of the `presentor` package) and `doc/scripts.md` explain the new API.
 
+### Write down what the talks do now
+
+Do this first, with the old version: the old code stops compiling after the upgrade. The folder is most likely upgraded by the time you read this, so look at the commit before the upgrade in a second folder:
+
+```sh
+git worktree add ../before <commit before the upgrade>
+cd ../before
+dart pub global activate presentor_cli 0.1.3
+flutter pub get
+```
+
+Then, for each talk:
+
+```sh
+presentor deck list <talk>
+presentor deck script <talk>
+```
+
+Both write a report under `build/deck/<talk>/`. Keep those reports until every talk is moved, then run `dart pub global activate presentor_cli` for the new version again and remove the second folder with `git worktree remove`. After the upgrade the same commands should name the same slides, stages, notes and plans.
+
 ### One kind of script
 
 A generator now yields scripts. `yield` plays one to its end before the next line runs, and `fork` starts one beside the rest:
@@ -363,10 +383,10 @@ Iterable<Performer> animation(AnimationRef ref) sync* {
 }
 
 // After, inside a stage block of script(AnimationRef ref)
-yield fork(ref.loop("pulse", () => glow.pulse(400.ms)));
+yield fork(ref.loop("pulse", (ref) => [glow.pulse(400.ms)]));
 yield card.enter();
 yield wait(200.ms);
-yield parallel([a, b]);
+yield [a, b].all();
 ```
 
 | Before | After |
@@ -374,29 +394,29 @@ yield parallel([a, b]);
 | `Iterable<Performer> animation(AnimationRef ref)` | `Iterable<Script> script(AnimationRef ref)` |
 | `Iterable<Performer>? behaviour(AnimationRef ref)` | `Iterable<Script>? behaviour(AnimationRef ref)` |
 | `yield* ref(a)` | `yield a` |
-| `yield ref(a)`, `yield ref.loop(...)`, `yield ref.loopScript(...)` | `yield fork(a)`, `yield fork(ref.loop(...))`, `yield fork(ref.loopScript(...))` |
+| `yield ref(a)`, `yield ref.loop(...)`, `yield ref.loopScript(...)` | `yield fork(a)`, `yield fork(ref.loop(...))`; see "Named loops" |
 | `yield* helper(ref)` | the same, with a helper that returns `Iterable<Script>` |
-| `ref.all([...])` | `parallel([...])` |
-| `ref.sequence([...])` | `sequence([...])` |
-| `ref.stagger([...], stagger: 50.ms)` | `stagger([...], stagger: 50.ms)` |
+| `ref.all([...])` | `[...].all()` |
+| `ref.sequence([...])` | `[...].sequence()` |
+| `ref.stagger([...], stagger: 50.ms)`, `[...].stagger(stagger: 50.ms)` | `[...].stagger(50.ms)`, 100 ms when left out |
 | `ref.delayed(time, a)` | `a.delayed(time)` |
 | `ref.waitFor(time)`, `Choreographer.wait(time)` | `wait(time)` |
 | `ref.waitFor(time, unless: () => done)` | `waitUntil((_) => done, timeout: time)` |
 | `ref.waitUntil(() => ref.read(a) > 1)` | `waitUntil((read) => read(a) > 1)` |
 | `yield` of a bare frame | `yield nextFrame` |
 | `Choreographer`, `SimultaneousChoreographer` and other return types | `Script` |
-| `SignalTweenChoreographer.constant(...)` | `TweenScript.constant(...)` with the same arguments |
+| `SignalTweenChoreographer.constant(signal: height, begin: 0, end: 1, duration: 400.ms)` | `height(1, 400.ms, from: 0)` |
 | `SignalTweenChoreographer(...)` whose ends are functions | `TweenScript.derived(...)` with the same arguments |
 | `SignalMultiTweenChoreographer(signal: ..., choreographers: ...)` | `TweenSequenceScript(signal: ..., tweens: ...)` |
 | `AnimationGenerator` | `ScriptGenerator` |
 
-`[a, b].all()`, `.sequence()`, `.stagger()` and `.delayed()` stay and return a `Script`. `ref.cancel` takes the script that was forked.
+`[a, b].all()`, `[a, b].sequence()` and `a.delayed(time)` stay and return a `Script`; they are the only form now. `ref.cancel` takes the script that was forked.
 
 A choreographer of your own becomes a function that returns a `Script`. When it needs the `ref`, extend `ContextScript` and turn `Performer generate(AnimationRef ref)` into `Script resolve(AnimationRef ref)`, returning what plays, or `nothing` to end at once. Never call `resolve` or the old `generate` yourself. A performer of your own is written with the scripts above, `nextFrame` for work per frame and `steps(() sync* { ... })` to nest a generator.
 
 #### What the analyzer does not catch
 
-- **Loops without a `fork`.** `yield ref.loop(...)` still compiles and now waits for the loop, so an endless one keeps its stage from coming to rest. Look at every `yield` in front of a `loop` or `loopScript`.
+- **Loops without a `fork`.** `yield ref.loop(...)` still compiles and now waits for the loop, so an endless one keeps its stage from coming to rest. Look at every `yield` in front of a `loop`.
 - **`yield` in place of `yield*`.** Decide each by its old form: with the star it waited, without it it played beside.
 - **`ref.cancel` of a loop** now cuts the round that plays. Before, it only stopped the next rounds. To let a round finish, have the loop script read a signal instead.
 - **The same script object forked twice** starts over instead of playing twice. Build one per copy.
@@ -433,7 +453,7 @@ Stage counts, notes, plans and timing stay as they were. Check with `presentor d
 
 ### Named loops
 
-`ref.loop` and `ref.loopScript` take a name first; the number of rounds stays `times:`. A loop script takes the `ref` of its round. The `loop` of a choreographer is `repeat` with a name, or `loop(times:)` without one:
+`ref.loop` takes a name first, then what plays in a round: a list or a generator that takes the `ref` of that round. It replaces `ref.loopScript` too. The number of rounds stays `times:`. The `loop(times:)` of a choreographer stays, on a script:
 
 ```dart
 // Before
@@ -442,9 +462,9 @@ yield ref.loopScript(() sync* { ... }, times: 3);
 yield* ref(drop.loop(times: 2));
 
 // After
-yield fork(ref.loop("pulse", () => glow.pulse(400.ms)));
-yield fork(ref.loopScript("orbit", (ref) sync* { ... }, times: 3));
-yield drop.repeat("bounce", times: 2);
+yield fork(ref.loop("pulse", (ref) => [glow.pulse(400.ms)]));
+yield fork(ref.loop("orbit", (ref) sync* { ... }, times: 3));
+yield drop.loop(times: 2);
 ```
 
 Name the loop for what it does, unique among the loops of its stage. Names of stages, beats, marks and loops, slide ids and the names of actors that play a behaviour may not be empty or hold `/`, `#` or `@`.
@@ -465,10 +485,22 @@ Every slide now declares its `id`, the first part of every key of its stages, be
   ```
 
 - a slide class that takes an id keeps it in a field, `@override final String id;`, set by `this.id` or from what tells its slides apart, `const LessonSlide(this.topic) : id = topic;` (the old `super.id` and `super(id: ...)` are gone);
-- a template takes `id:`, such as `BulletPointSlide(id: "goals", title: ...)`; give one that had none the name of its class, `BulletPointSlide(id: "BulletPointSlide", ...)`, to keep its names;
+- a template takes `id:`, such as `BulletPointSlide(id: "goals", title: ...)`; give each its own short name that says what the slide shows. A template that had no id and is the only one of its class may take the name of its class, `BulletPointSlide(id: "BulletPointSlide", ...)`, to keep the names of its golden images; two of one class may not, as they would share an id;
 - a slide played twice, or decks joined into one whose slides share ids, take another id with `slide.withId("again")`: it draws and plays as before, keyed by the new id.
 
 A deck with two slides of one id throws an `ArgumentError` that names the id. Every tool names a slide by its id: the deck commands and golden image names (a slide given a new id gets images named after it, so rename its golden files or redraw them). `testGoldens(skip:)` takes slide ids: `skip: {MySlide: "why"}` becomes `skip: {"MySlide": "why"}`.
+
+The talk that `presentor create` made has two `ContentSlide`s, so it becomes:
+
+```dart
+slides: [
+  const SplashScreenSlide(id: "title", title: "My talk", subtitle: "A first talk"),
+  SectionSlide(id: "start", title: "Getting started"),
+  ContentSlide(id: "steps", title: "Three steps", body: const _Steps()),
+  ContentSlide(id: "count", title: "Slides in this talk", body: const _Count()),
+  ClosingSlide(id: "closing", title: "Thank you", subtitle: "Questions?"),
+],
+```
 
 ### A script needs a stage block
 
@@ -476,7 +508,31 @@ A slide script that plays anything without a stage block now throws a `StateErro
 
 ### Rehearsals
 
-Rehearsals keep the time of each stage under its stage key, such as `Launch/liftoff`, in place of `label#n/stage`, so a retitled or moved slide keeps its times. `slides.stepKey(slide, stage)` is gone; use `playthrough.stageKey(slide, stage)`. Rename the keys under `seconds` and `plan.steps` in a committed `rehearsals.json` to the stage keys that `presentor deck script <talk>` lists, or they no longer match.
+Rehearsals keep the time of each stage under its stage key, such as `Launch/liftoff`, so a slide with a new title or another place keeps its times. The old key was the slide's label (its title, or its class without one), its number among the slides of that label, and the number of the stage: `Three steps#1/0`. `slides.stepKey(slide, stage)` is gone; use `playthrough.stageKey(slide, stage)`.
+
+A committed `rehearsals.json` needs its keys renamed, or its times no longer match:
+
+1. `presentor deck timeline <talk>` prints the new key of every stage, in the order of the talk. `deck script` does not show keys.
+2. The steps under `plan.steps` of the old file are in that same order. Stage 0 of the old numbers is the first stage of a slide.
+3. Rename every key in both places, in `plan.steps[].key` and in the `seconds` of every run under `runs`:
+
+```json
+{
+  "plan": {"steps": [{"key": "Three steps#1/0", "slide": 2, "stage": 0}]},
+  "runs": [{"seconds": {"Three steps#1/0": 41.5}}]
+}
+```
+
+becomes, for the slide `steps`, whose stage the timeline calls `steps/reveal`:
+
+```json
+{
+  "plan": {"steps": [{"key": "steps/reveal", "slide": 2, "stage": 0}]},
+  "runs": [{"seconds": {"steps/reveal": 41.5}}]
+}
+```
+
+Change nothing else in the file. Then `presentor rehearsals <talk>` shows the old times next to the plan.
 
 ### Overrides
 
@@ -510,8 +566,18 @@ A talk can keep its timings in a studio file, `talks/<talk>/studio.db`, which `p
 - `Presentation.maybeTimingOf` is `Presentation.maybeTalkTimingOf`, and `PresentationData.timing` is `PresentationData.talkTiming`.
 - `Playthrough(hold:)` is `Playthrough(pacing: StagePacing.afterRest(hold))`, and `Playthrough.hold` is `Playthrough.pacing`. `Animator.pressAt` and `Autoplay.durationOf` are gone: the pacing of a play decides every press, and a presentation with autoplay plays with `autoplay.pacing`.
 - `AnimationRef` takes a `scope:`; pass `""` for a ref outside a slide.
-- `Animator.checkName` and `Animator.scopedName` are `ScriptKey.check` and `ScriptKey.scoped`.
+- `Animator.onFrame(time)` is `time.onFrame`.
+- `Animator` and its results are no longer part of `package:presentor/presentor.dart`. They are in `package:presentor/engine.dart`, which may change in any release.
+- Gone, with nothing in their place: `ref.plant`, `ref.payOff` and `deck.threads`; `list.indices`, `list.randomOrNull()`, `list.randomElement()`, `size.mainAxisSize`, `size.crossAxisSize`, `text.titleCase()` and the `InnerShadow` widget. Write the few that a talk uses in the talk.
 - The last `ScriptStep` of a slide carries its `exit`, the part of the script after its last stage block, timed on the clock of the last stage.
+
+### The command line
+
+- `presentor build <talk>` builds for the web, macOS, Windows and Linux. `apk` and `ios` are gone.
+- Every command stops at an option it does not know; some ignored it before.
+- `presentor deck film --output` takes a name that ends in `.mp4` or `.mkv`.
+- `presentor doctor` also reports a talk that does not build.
+- `presentor add <talk>` adds a talk to the folder, and `presentor deck check <talk>` runs lint, checks notes against their plan and draws every stage in one run.
 
 ### Building the launcher
 
