@@ -20,7 +20,7 @@ void paintMoon(Canvas canvas) {
 const moonDesign = Rect.fromLTRB(-150, -130, 130, 130);
 
 /// The stars of one page [size] large, twinkling by [time] in seconds.
-void paintStars(Canvas canvas, Size size, double time) {
+void paintStars(Canvas canvas, Size size, double time, List<Rect> quiet) {
   final unit = size.unit;
   final random = math.Random(7);
   final count = (size.width * size.height / (unit * unit) / 23000).round();
@@ -32,14 +32,19 @@ void paintStars(Canvas canvas, Size size, double time) {
     final kind = random.nextInt(8);
     final phase = random.nextDouble() * math.pi * 2;
     final pace = 0.5 + random.nextDouble();
+    final radius =
+        (kind < 6 ? 1.3 + kind % 3 : 10.0 + random.nextInt(18)) * unit;
+    if (quiet.any((rect) => rect.inflate(radius + 14 * unit).contains(at))) {
+      continue;
+    }
     final shine = 0.62 + 0.38 * math.sin(time * pace + phase);
     final color = (kind == 7 ? Tint.cream : Tint.brass).withValues(
       alpha: shine,
     );
     if (kind < 6) {
-      canvas.disc(at, (1.3 + kind % 3) * unit, color);
+      canvas.disc(at, radius, color);
     } else {
-      canvas.spark(at, (10 + random.nextInt(18)) * unit, color);
+      canvas.spark(at, radius, color);
     }
   }
 }
@@ -202,9 +207,9 @@ void paintHouse(Canvas canvas, {double wave = 0}) {
 /// The garden in front of [paintHouse], its leaves swaying by [sway].
 void paintGarden(Canvas canvas, {double sway = 0}) {
   const clumps = [
-    (Offset(-319, 367), -23.0, 1.07),
-    (Offset(304, 360), 26.0, 1.21),
-    (Offset(481, 382), -14.0, 2.0),
+    (Offset(-349, 367), -23.0, 1.07),
+    (Offset(337, 360), 26.0, 1.21),
+    (Offset(502, 382), -14.0, 1.8),
     (Offset(-540, 420), 12.0, 1.3),
   ];
   for (final (at, turn, scale) in clumps) {

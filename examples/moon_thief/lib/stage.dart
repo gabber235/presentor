@@ -340,7 +340,7 @@ class _MaskView extends ConsumerWidget {
   }
 }
 
-/// The page every slide stands on: the night, its stars and the gilt
+/// The page every slide stands on: the ink and the gilt
 /// frame, with what [builder] lays out between them.
 class Theatre extends ConsumerStatefulWidget {
   const Theatre({required this.builder, super.key});
@@ -378,7 +378,6 @@ class _TheatreState extends ConsumerState<Theatre> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            const RepaintBoundary(child: _Stars()),
             widget.builder(context, ref, size),
             IgnorePointer(
               child: RepaintBoundary(
@@ -392,25 +391,22 @@ class _TheatreState extends ConsumerState<Theatre> {
   );
 }
 
-class _Stars extends ConsumerWidget {
-  const _Stars();
+/// Stars in the sky beyond the stage, keeping clear of the cast and type.
+class Stars extends ConsumerWidget {
+  const Stars({required this.quiet, super.key});
+
+  final List<Rect> quiet;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => CustomPaint(
-    painter: _StarsPainter(ref.watch(still) ? 0 : ref.watch(night)),
-  );
-}
-
-class _StarsPainter extends CustomPainter {
-  const _StarsPainter(this.time);
-
-  final double time;
-
-  @override
-  void paint(Canvas canvas, Size size) => paintStars(canvas, size, time);
-
-  @override
-  bool shouldRepaint(_StarsPainter old) => old.time != time;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final time = ref.watch(still) ? 0.0 : ref.watch(night);
+    return RepaintBoundary(
+      child: PageArt(
+        state: (time, quiet),
+        paint: (canvas, size) => paintStars(canvas, size, time, quiet),
+      ),
+    );
+  }
 }
 
 class _GiltPainter extends CustomPainter {
@@ -728,10 +724,10 @@ class PhotoDesk extends ConsumerWidget {
 extension PhotoPlaces on Size {
   /// Where the photograph waits in the corner of a page this large.
   Rect get photoCorner {
-    final wide = (upright ? 232 : 212) * unit;
+    final wide = (upright ? 275 : 212) * unit;
     return Rect.fromLTWH(
-      width - wide - (upright ? 84 : 88) * unit,
-      (upright ? 84 : 72) * unit,
+      width - wide - (upright ? 65 : 88) * unit,
+      72 * unit,
       wide,
       wide * photoDesign.height / photoDesign.width,
     );
@@ -739,7 +735,7 @@ extension PhotoPlaces on Size {
 
   /// Where the photograph lies when it is looked at.
   Rect get photoOpen {
-    final wide = upright ? width * 0.92 : math.min(width * 0.62, height * 1.1);
+    final wide = upright ? width * 0.95 : math.min(width * 0.62, height * 1.1);
     return Rect.fromCenter(
       center: center(Offset.zero),
       width: wide,
@@ -756,8 +752,12 @@ class Words extends StatelessWidget {
     required this.style,
     this.shown = 1,
     this.align = Alignment.center,
+    this.lineWidth,
     super.key,
   });
+
+  /// The width available for line breaks before scaling the type.
+  final double? lineWidth;
 
   /// The words.
   final String text;
@@ -779,7 +779,10 @@ class Words extends StatelessWidget {
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: align,
-        child: Text(text, style: style, textAlign: TextAlign.center),
+        child: SizedBox(
+          width: lineWidth,
+          child: Text(text, style: style, textAlign: TextAlign.center),
+        ),
       ),
     );
   }

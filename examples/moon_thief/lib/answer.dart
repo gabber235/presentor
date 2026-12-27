@@ -3,6 +3,7 @@ import "dart:math" as math;
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
 import "package:moon_thief/case.dart";
+import "package:moon_thief/gallery.dart";
 import "package:moon_thief/look.dart";
 import "package:moon_thief/stage.dart";
 import "package:presentor/presentor.dart";
@@ -14,7 +15,10 @@ extension type _Lineup(Size size) {
   double get _unit => size.unit;
 
   Offset _middle(int index) => size.upright
-      ? Offset(size.width * 0.30, size.height * const [0.31, 0.52, 0.73][index])
+      ? Offset(
+          size.width * 0.262,
+          size.height * const [0.323, 0.532, 0.741][index],
+        )
       : Offset(
           size.width * const [390 / 1920, 0.5, 1530 / 1920][index],
           size.height * 0.503,
@@ -22,7 +26,7 @@ extension type _Lineup(Size size) {
 
   Rect frame(int index) {
     final tall = size.upright
-        ? math.min(382 * _unit, size.height * 0.19)
+        ? math.min(490 * _unit, size.height * 0.202)
         : 628 * _unit;
     return Rect.fromCenter(
       center: _middle(index),
@@ -33,9 +37,9 @@ extension type _Lineup(Size size) {
 
   Rect name(int index) => size.upright
       ? Rect.fromCenter(
-          center: Offset(size.width * 0.64, _middle(index).dy),
-          width: size.width * 0.34,
-          height: 130 * _unit,
+          center: Offset(size.width * 0.62, _middle(index).dy),
+          width: size.width * 0.33,
+          height: 154 * _unit,
         )
       : Rect.fromCenter(
           center: Offset(_middle(index).dx, size.height * 0.87),
@@ -43,22 +47,49 @@ extension type _Lineup(Size size) {
           height: 110 * _unit,
         );
 
-  Rect get headline {
-    final top = size.upright
-        ? math.max(size.height * 0.115, 250 * _unit)
-        : size.height * 0.085;
-    return Rect.fromLTRB(
-      size.width * (size.upright ? 0.07 : 0.2),
-      top,
-      size.width * (size.upright ? 0.93 : 0.8),
-      top + 150 * _unit,
-    );
-  }
+  Rect get headline => size.upright
+      ? Rect.fromLTRB(
+          size.width * 0.055,
+          size.height * 0.044,
+          size.width * 0.667,
+          size.height * 0.21,
+        )
+      : Rect.fromLTWH(
+          size.width * 0.2,
+          size.height * 0.085,
+          size.width * 0.6,
+          150 * _unit,
+        );
+
+  Rect row(int index) => size.upright
+      ? Rect.fromCenter(
+          center: Offset(size.width / 2, _middle(index).dy),
+          width: size.width * 0.88,
+          height: size.height * 0.204,
+        )
+      : frame(index);
+
+  Widget gallery(Gallery room) => room.wall(
+    frames: [for (var i = 0; i < 3; i++) frame(i)],
+    quiet: [
+      Rect.fromLTRB(0, 0, size.width, headline.bottom),
+      if (size.upright)
+        Rect.fromLTRB(
+          size.width * 0.43,
+          headline.bottom,
+          size.width * 0.79,
+          size.height,
+        )
+      else
+        Rect.fromLTRB(0, name(0).top, size.width, size.height),
+      if (size.upright) Rect.fromLTRB(0, buttons.top, size.width, size.height),
+    ],
+  );
 
   Rect get buttons => Rect.fromCenter(
-    center: Offset(size.width / 2, size.height * (size.upright ? 0.89 : 0.87)),
+    center: Offset(size.width / 2, size.height * (size.upright ? 0.908 : 0.87)),
     width: size.width * (size.upright ? 0.9 : 0.6),
-    height: math.max(52, 130 * _unit),
+    height: math.max(52, (size.upright ? 168 : 130) * _unit),
   );
 
   /// Where a mask hovers before it is tried on the guest at [index].
@@ -272,6 +303,7 @@ class _AccusationPageState extends State<_AccusationPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            places.gallery(Gallery.lineup),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _first.requestFocus,
@@ -280,9 +312,10 @@ class _AccusationPageState extends State<_AccusationPage> {
               rect: places.headline,
               child: Words(
                 text,
+                lineWidth: size.upright ? places.headline.width : null,
                 style: picked != null && over
-                    ? Serif.said(96 * unit)
-                    : Serif.bold(98 * unit),
+                    ? Serif.said((size.upright ? 115 : 96) * unit)
+                    : Serif.bold((size.upright ? 124 : 98) * unit),
                 shown: ref.watch(_headline),
               ),
             ),
@@ -302,7 +335,10 @@ class _AccusationPageState extends State<_AccusationPage> {
                         : () => show.scripts.play(_pick(sitter.guest)),
                     child: Words(
                       sitter.guest.title,
-                      style: Serif.bold(83 * unit, color: Tint.brass),
+                      style: Serif.bold(
+                        (size.upright ? 118 : 83) * unit,
+                        color: Tint.brass,
+                      ),
                       shown: picked == null || picked == sitter.guest
                           ? 1
                           : 0.35,
@@ -310,7 +346,7 @@ class _AccusationPageState extends State<_AccusationPage> {
                   ),
                 ),
               Positioned.fromRect(
-                rect: places.frame(index).reachable,
+                rect: places.row(index).reachable,
                 child: Touch(
                   label: picked != sitter.guest
                       ? "${sitter.guest.title}. Turn the portrait over"
@@ -319,7 +355,7 @@ class _AccusationPageState extends State<_AccusationPage> {
                             "${Statement.of(sitter.guest).answer} Turn the "
                             "portrait back"
                       : "${sitter.guest.title}. Turn the portrait over again",
-                  round: true,
+                  round: !size.upright,
                   marked: nudged && picked == null && index == 0,
                   focusNode: index == 0 ? _first : null,
                   onTap: show == null
@@ -353,7 +389,7 @@ class _AccusationPageState extends State<_AccusationPage> {
                                 show.nextSlide();
                               },
                       ),
-                      SizedBox(width: 90 * unit),
+                      SizedBox(width: (size.upright ? 45 : 90) * unit),
                       _Answer(
                         "Go back",
                         label: "Go back to the three portraits",
@@ -396,7 +432,13 @@ class _Answer extends StatelessWidget {
     onTap: onTap,
     child: Padding(
       padding: EdgeInsets.symmetric(horizontal: 36 * unit, vertical: 8 * unit),
-      child: Text(text, style: Serif.bold(83 * unit, color: color)),
+      child: Text(
+        text,
+        style: Serif.bold(
+          (MediaQuery.sizeOf(context).upright ? 112 : 83) * unit,
+          color: color,
+        ),
+      ),
     ),
   );
 }
@@ -578,14 +620,16 @@ class _VerdictPage extends StatelessWidget {
       return Stack(
         fit: StackFit.expand,
         children: [
+          places.gallery(Gallery.proof),
           if (verdict != null)
             Positioned.fromRect(
               rect: places.headline,
               child: Words(
                 verdict.caught ? "\u201C${verdict.words}\u201D" : verdict.words,
+                lineWidth: size.upright ? places.headline.width : null,
                 style: verdict.caught
-                    ? Serif.said(100 * unit)
-                    : Serif.bold(96 * unit),
+                    ? Serif.said((size.upright ? 116 : 100) * unit)
+                    : Serif.bold((size.upright ? 123 : 96) * unit),
                 shown: ref.watch(_said),
               ),
             ),
@@ -606,7 +650,10 @@ class _VerdictPage extends StatelessWidget {
               rect: places.name(index),
               child: Words(
                 sitter.guest.title,
-                style: Serif.bold(83 * unit, color: Tint.brass),
+                style: Serif.bold(
+                  (size.upright ? 118 : 83) * unit,
+                  color: Tint.brass,
+                ),
               ),
             ),
           ],
@@ -781,6 +828,18 @@ class _TidePage extends StatelessWidget {
         keel + bob + sail,
         star,
       )!;
+      final boat = Rect.fromCenter(
+        center: keel - Offset(0, 140 * small),
+        width: 590 * small,
+        height: 400 * small,
+      ).reachable;
+      final side = math.max(52.0, 110 * unit);
+      final restart = Rect.fromLTWH(
+        70 * unit,
+        size.height - 70 * unit - side,
+        side,
+        side,
+      );
       final show = context.show;
       return Listener(
         behavior: HitTestBehavior.translucent,
@@ -803,6 +862,7 @@ class _TidePage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            Stars(quiet: [boat, moonBox.inflate(20 * unit), restart, tassel]),
             PageArt(
               state: (time, rock, star >= 1),
               paint: (canvas, size) {
@@ -880,13 +940,14 @@ class _TidePage extends StatelessWidget {
                 ),
               ),
             Positioned(
-              left: size.width * (upright ? 0.10 : 0.14),
+              left: size.width * (upright ? 0.19 : 0.14),
               right: size.width * (upright ? 0.24 : 0.14),
               top: size.height * (upright ? 0.24 : 0.2),
-              height: 150 * unit,
+              height: (upright ? 325 : 150) * unit,
               child: Words(
                 "Pull the cord.",
-                style: Serif.bold(98 * unit),
+                lineWidth: upright ? size.width * 0.55 : null,
+                style: Serif.bold((upright ? 141 : 98) * unit),
                 shown: 1 - open * 3,
               ),
             ),
@@ -911,11 +972,7 @@ class _TidePage extends StatelessWidget {
               ),
             if (open >= 1)
               Positioned.fromRect(
-                rect: Rect.fromCenter(
-                  center: keel - Offset(0, 140 * small),
-                  width: 590 * small,
-                  height: 400 * small,
-                ).reachable,
+                rect: boat,
                 child: Touch(
                   label: "Rock the boat",
                   onTap: show == null
@@ -932,11 +989,8 @@ class _TidePage extends StatelessWidget {
                 ),
               ),
             if (open >= 1)
-              Positioned(
-                left: 70 * unit,
-                bottom: 70 * unit,
-                width: math.max(48, 110 * unit),
-                height: math.max(48, 110 * unit),
+              Positioned.fromRect(
+                rect: restart,
                 child: Touch(
                   label: "Start a fresh game",
                   round: true,
@@ -952,8 +1006,13 @@ class _TidePage extends StatelessWidget {
                           show.jumpTo(PresentationPosition.start);
                         },
                   child: Cutout(
-                    design: const Rect.fromLTRB(-56, -56, 56, 56),
-                    paint: (canvas) => paintReturn(canvas, Tint.cream),
+                    design: const Rect.fromLTRB(-72, -72, 72, 72),
+                    paint: (canvas) {
+                      canvas
+                        ..disc(Offset.zero, 69, Tint.ink)
+                        ..ring(Offset.zero, 65, Tint.brass, 4);
+                      paintReturn(canvas, Tint.cream);
+                    },
                   ),
                 ),
               ),

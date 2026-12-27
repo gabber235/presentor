@@ -1,12 +1,29 @@
+import "dart:typed_data";
+
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:moon_thief/gallery.dart";
 import "package:moon_thief/moon_thief.dart";
 import "package:moon_thief/stage.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/presentor_test.dart";
 
 extension Play on WidgetTester {
+  Future<Uint32List> pixels({double scale = 1}) async {
+    final boundary = renderObject<RenderRepaintBoundary>(
+      find.byType(RepaintBoundary).first,
+    );
+    final bytes = await runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: scale);
+      final data = await image.toByteData();
+      image.dispose();
+      return data!.buffer.asUint32List();
+    });
+    return bytes!;
+  }
+
   Future<void> play(Duration time) async {
     await pump();
     for (var left = time; left > Duration.zero; left -= 100.ms) {
@@ -51,6 +68,161 @@ extension Play on WidgetTester {
 void main() {
   setUpAll(() => loadAppFonts(package: "moon_thief"));
   setUp(Playthrough.forgetShared);
+
+  for (final size in [
+    const Size(1280, 720),
+    const Size(1024, 768),
+    const Size(390, 844),
+    const Size(360, 640),
+  ]) {
+    testWidgets("No glints cross the lettering, faces or controls at $size", (
+      tester,
+    ) async {
+      final show = await tester.open(size);
+      for (final (slide, stage) in [
+        (0, 0),
+        (1, 1),
+        (3, 0),
+        (3, 2),
+        (4, 1),
+        (5, 1),
+        (6, 1),
+        (7, 0),
+        (8, 1),
+        (9, 0),
+      ]) {
+        show.jumpTo(PresentationPosition(slide, stage));
+        await tester.play(1.seconds);
+        final regions = [
+          for (final type in [
+            Text,
+            Touch,
+            if (slide >= 3 && slide <= 8) SlotBox,
+          ])
+            for (final item
+                in find
+                    .descendant(
+                      of: find.byType(Theatre),
+                      matching: find.byType(type),
+                    )
+                    .evaluate())
+              tester
+                  .getRect(find.byElementPredicate((e) => e == item))
+                  .inflate(4)
+                  .intersect(Offset.zero & size),
+        ];
+        expect(
+          regions,
+          isNotEmpty,
+          reason: "Slide ${slide + 1} must expose its reading areas",
+        );
+        final before = await tester.pixels();
+        await tester.play(800.ms);
+        final after = await tester.pixels();
+        for (final area in regions) {
+          Offset? firstChange;
+          for (var y = area.top.ceil(); y < area.bottom.floor(); y++) {
+            for (var x = area.left.ceil(); x < area.right.floor(); x++) {
+              final pixel = y * size.width.toInt() + x;
+              if (before[pixel] != after[pixel]) {
+                firstChange ??= Offset(x.toDouble(), y.toDouble());
+              }
+            }
+          }
+          expect(
+            firstChange,
+            isNull,
+            reason:
+                "The reading area $area on slide ${slide + 1} must stay still",
+          );
+        }
+      }
+    });
+  }
+
+  testWidgets("Each reply appears before its dancers and stays in place", (
+    tester,
+  ) async {
+    final show = await tester.open(const Size(390, 844));
+    for (final guest in Guest.values) {
+      show.jumpTo(PresentationPosition(4 + guest.index));
+      await tester.play(1.seconds);
+      show.nextStage();
+      await tester.play(switch (guest) {
+        Guest.nell => 1200.ms,
+        Guest.otto => 950.ms,
+        Guest.pip => 1100.ms,
+      });
+      final reply = find.textContaining("“");
+      final words = tester.getRect(reply);
+      final stage = tester.getRect(find.byType(Ballroom));
+      expect(
+        words.bottom,
+        lessThan(stage.top),
+        reason: "The dancers must stay clear of ${guest.title}'s reply",
+      );
+      final start = tester.widget<Ballroom>(find.byType(Ballroom));
+      expect(
+        start.progress,
+        0,
+        reason: "The words arrive before the curtains open",
+      );
+      await tester.play(650.ms);
+      final moving = tester.widget<Ballroom>(find.byType(Ballroom));
+      expect(
+        moving.progress,
+        inExclusiveRange(0, 1),
+        reason: "${guest.title}'s encounter should play once",
+      );
+      expect(
+        tester.getRect(reply),
+        words,
+        reason: "The words should hold while the partners move",
+      );
+      await tester.play(2.seconds);
+      expect(
+        tester.widget<Ballroom>(find.byType(Ballroom)).progress,
+        1,
+        reason: "The encounter comes to rest",
+      );
+    }
+  });
+
+  testWidgets(
+    "Phone controls fill the row and the masks have room to show their shapes",
+    (tester) async {
+      final show = await tester.open(const Size(390, 844));
+      show.jumpTo(const PresentationPosition(3, 0));
+      await tester.play(1.seconds);
+      for (final mask in Mask.values) {
+        expect(
+          tester.getSize(tester.control("Hold the ${mask.name}")).width,
+          greaterThan(144),
+          reason: "Each mask needs a broad silhouette",
+        );
+      }
+      show.jumpTo(const PresentationPosition(7, 0));
+      await tester.play(1.seconds);
+      for (final guest in Guest.values) {
+        final target = tester.getSize(tester.control("${guest.title}. Turn"));
+        expect(
+          target.width,
+          greaterThan(320),
+          reason: "The whole row must accept a tap",
+        );
+        expect(
+          target.height,
+          greaterThan(150),
+          reason: "Each portrait needs a tall row of its own",
+        );
+        expect(
+          tester.widget<Text>(find.text(guest.title)).style!.fontSize,
+          greaterThanOrEqualTo(40),
+          reason: "Names should be readable at arm's length",
+        );
+      }
+    },
+  );
 
   testWidgets("Play every scene, revisit every clue and start a fresh game", (
     tester,
@@ -97,7 +269,7 @@ void main() {
       await tester.choose("Put the photograph");
       await tester.choose(
         guest == Guest.otto ? "Ask Otto about" : "Ask ${guest.title}",
-        time: 2.seconds,
+        time: 3.seconds,
       );
       expect(
         show.position.value,

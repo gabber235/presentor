@@ -58,9 +58,15 @@ class _HousePage extends StatelessWidget {
       final time = calm ? 0.0 : ref.watch(night);
       final gaze = calm ? 0.0 : ref.watch(_gaze);
       final approach = ref.watch(_approach);
-      final scale = unit * (upright ? 0.95 : 1);
+      final scale = upright
+          ? math.min(0.95 * unit, size.height * 0.00045)
+          : unit;
+      final titleUnit = upright
+          ? math.min(1.31 * unit, size.height * 0.00057)
+          : unit;
+      final titleTop = upright ? 250 * unit : 236 * unit;
       final origin = upright
-          ? Offset(size.width * 0.5, size.height * 0.69)
+          ? Offset(size.width * 0.5, size.height * 0.707)
           : Offset(size.width * 0.692, size.height * 0.628);
       const door = Rect.fromLTRB(-79, 25, 79, 271);
       final onPage = Rect.fromPoints(
@@ -101,6 +107,18 @@ class _HousePage extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
+            Stars(
+              quiet: [
+                Rect.fromLTWH(
+                  upright ? size.width * 0.055 : 90 * unit,
+                  titleTop - 20 * unit,
+                  upright ? size.width * 0.89 : 740 * unit,
+                  700 * titleUnit,
+                ),
+                moonBox.inflate(20 * unit),
+                onPage.inflate(40 * unit),
+              ],
+            ),
             PageArt(
               state: (time, gaze, approach),
               paint: (canvas, size) {
@@ -129,10 +147,10 @@ class _HousePage extends StatelessWidget {
             Positioned(
               left: upright ? 0 : 20 * unit,
               width: upright ? size.width : 870 * unit,
-              top: (upright ? 210 : 236) * unit,
+              top: titleTop,
               child: Opacity(
                 opacity: (1 - approach * 3).clamp(0, 1),
-                child: _Title(unit: unit * (upright ? 0.97 : 1)),
+                child: _Title(unit: titleUnit),
               ),
             ),
             Positioned.fromRect(
@@ -312,10 +330,23 @@ class _FlashPage extends StatelessWidget {
       final handed = ref.watch(_handed);
       final lit = ref.watch(_starLit);
       final blink = ref.watch(_blink);
+      final question = Rect.fromLTWH(
+        size.width * (upright ? 0.07 : 0.2),
+        size.height * (upright ? 0.23 : 0.13),
+        size.width * (upright ? 0.86 : 0.6),
+        (upright ? 328 : 130) * unit,
+      );
       final show = context.show;
       return Stack(
         fit: StackFit.expand,
         children: [
+          Stars(
+            quiet: [
+              standBox.expandToInclude(moonBox).inflate(20 * unit),
+              cameraBox.expandToInclude(printBox).reachable,
+              question,
+            ],
+          ),
           Positioned.fromRect(
             rect: standBox,
             child: Cutout(
@@ -357,18 +388,13 @@ class _FlashPage extends StatelessWidget {
             paint: (canvas, size) =>
                 paintCurtain(canvas, size, drawn: ref.read(_drawn)),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: size.height * (upright ? 0.2 : 0.13),
-            height: 130 * unit,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: size.width * 0.2),
-              child: Words(
-                "Who took it?",
-                style: Serif.bold(98 * unit),
-                shown: ref.watch(_asked),
-              ),
+          Positioned.fromRect(
+            rect: question,
+            child: Words(
+              "Who took it?",
+              lineWidth: upright ? size.width * 0.52 : null,
+              style: Serif.bold((upright ? 145 : 98) * unit),
+              shown: ref.watch(_asked),
             ),
           ),
           PageArt(
@@ -481,7 +507,7 @@ class _PhotographPage extends StatelessWidget {
     builder: (context, ref, size) {
       final upright = size.upright;
       final wide = upright
-          ? size.width * 0.9
+          ? size.width * 0.94
           : math.min(size.width * 0.695, size.height * 1.18);
       final box = Rect.fromCenter(
         center: Offset(size.width / 2, size.height * (upright ? 0.45 : 0.47)),

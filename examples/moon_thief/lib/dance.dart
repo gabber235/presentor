@@ -3,6 +3,7 @@ import "dart:math" as math;
 import "package:material_ui/material_ui.dart";
 import "package:moon_thief/art.dart";
 import "package:moon_thief/case.dart";
+import "package:moon_thief/gallery.dart";
 import "package:moon_thief/look.dart";
 import "package:moon_thief/stage.dart";
 import "package:presentor/presentor.dart";
@@ -115,46 +116,77 @@ class _RulesPage extends StatelessWidget {
             width: wide * unit,
             height: tall * unit,
           );
-      final hook = upright ? 300.0 : 452.0;
-      final shelf = upright ? 250.0 : 300.0;
+      Rect hook(int i) {
+        if (!upright) return box(i, 0.565, 468, 468);
+        final side = math.min(458 * unit, size.height * 0.254);
+        return Rect.fromCenter(
+          center: Offset(
+            size.width * const [0.28, 0.72, 0.5][i],
+            size.height * (i == 2 ? 0.726 : 0.425),
+          ),
+          width: side,
+          height: side,
+        );
+      }
+
+      Rect shelf(int i) =>
+          upright ? box(i, 0.452, 319, 319) : box(i, 0.439, 299, 299);
+      Rect face(int i) =>
+          upright ? box(i, 0.716, 327, 417) : box(i, 0.738, 271, 345);
       final raised = ref.watch(_raised);
+      Rect mask(int i) => Rect.lerp(hook(i), shelf(i), raised)!;
+      final words = Rect.fromCenter(
+        center: Offset(size.width / 2, size.height * (upright ? 0.189 : 0.16)),
+        width: size.width * (upright ? 0.89 : 0.61),
+        height: upright ? size.height * 0.153 : 140 * unit,
+      );
+      final rule = ref.watch(_rule);
       final show = context.show;
       return Stack(
         fit: StackFit.expand,
         children: [
-          Positioned(
-            left: size.width * (upright ? 0.09 : 0.19),
-            right: size.width * (upright ? 0.09 : 0.19),
-            top: size.height * (upright ? 0.185 : 0.08),
-            height: 150 * unit,
+          Gallery.masks.wall(
+            frames: [for (var i = 0; i < 3; i++) mask(i)],
+            quiet: [
+              Rect.fromLTRB(0, 0, size.width, words.bottom),
+              size.photoCorner,
+            ],
+          ),
+          Positioned.fromRect(
+            rect: words,
             child: Words(
-              _rules[ref.watch(_rule)],
-              style: Serif.bold((ref.watch(_rule) == 2 ? 89 : 98) * unit),
+              upright && rule == 2
+                  ? "Everyone tells\nthe truth."
+                  : _rules[rule],
+              style: Serif.bold(
+                (upright
+                        ? 136
+                        : rule == 2
+                        ? 89
+                        : 98) *
+                    unit,
+              ),
               shown: ref.watch(_ruleShown),
             ),
           ),
           for (final (index, hanging) in hangings.values.indexed) ...[
             Positioned.fromRect(
-              rect: box(index, upright ? 0.46 : 0.575, hook, hook),
+              rect: hook(index),
               child: SlotBox(hanging.hook, depth: SlotDepth.inPage),
             ),
             Positioned.fromRect(
-              rect: box(index, upright ? 0.38 : 0.435, shelf, shelf),
+              rect: shelf(index),
               child: SlotBox(hanging.shelf, depth: SlotDepth.inPage),
             ),
           ],
           for (final (index, sitter) in sitters.values.indexed)
             Positioned.fromRect(
-              rect: box(index, upright ? 0.63 : 0.745, 250, 319),
+              rect: face(index),
               child: SlotBox(sitter.wall, depth: SlotDepth.inPage),
             ),
           for (final (index, hanging) in hangings.values.indexed)
             Positioned.fromRect(
-              rect: Rect.lerp(
-                box(index, upright ? 0.46 : 0.575, hook, hook),
-                box(index, upright ? 0.38 : 0.435, shelf, shelf),
-                raised,
-              )!.reachable,
+              rect: mask(index).reachable,
               child: Touch(
                 label:
                     "Hold the ${hanging.mask.name} mask against the "
@@ -175,6 +207,10 @@ class _RulesPage extends StatelessWidget {
 final _answered = {
   for (final guest in Guest.values)
     guest: Signal.constant(0.0, debugLabel: "${guest.name} answered"),
+};
+final _memory = {
+  for (final guest in Guest.values)
+    guest: Signal.constant(0.0, debugLabel: "${guest.name} at the ball"),
 };
 final _shoe = Signal.constant(0.0, debugLabel: "shoe lifted");
 
@@ -254,6 +290,7 @@ class InterviewSlide extends Scene {
           yield sitter.bow(0, ref.pace(300.ms));
       }
       yield _answered[guest]!(1, ref.pace(360.ms));
+      yield _memory[guest]!(1, ref.pace(1160.ms)).delayed(ref.pace(220.ms));
     });
     yield [
       sitter.gaze(Offset.zero, ref.pace(200.ms)),
@@ -276,11 +313,13 @@ class _InterviewPage extends StatelessWidget {
       final upright = size.upright;
       final statement = Statement.of(guest);
       final answered = ref.watch(_answered[guest]!);
+      final turned = ref.watch(sitters[guest]!.turned);
+      final tall = math.min(size.width * 0.894, size.height * 0.397);
       final frame = upright
           ? Rect.fromCenter(
-              center: Offset(size.width / 2, size.height * 0.30),
-              width: math.min(620 * unit, size.height * 0.36),
-              height: math.min(790 * unit, size.height * 0.46),
+              center: Offset(size.width / 2, size.height * 0.286),
+              width: tall * portraitDesign.width / portraitDesign.height,
+              height: tall,
             )
           : Rect.fromCenter(
               center: Offset(size.width * 0.255, size.height * 0.487),
@@ -289,22 +328,39 @@ class _InterviewPage extends StatelessWidget {
             );
       final words = upright
           ? Rect.fromLTRB(
-              size.width * 0.08,
-              size.height * 0.60,
-              size.width * 0.92,
-              size.height * 0.84,
+              size.width * 0.055,
+              size.height * 0.566,
+              size.width * 0.945,
+              size.height * 0.737,
             )
           : Rect.fromCenter(
-              center: Offset(size.width * 0.71, size.height * 0.46),
-              width: math.min(860 * unit, size.width * 0.5),
-              height: 360 * unit,
+              center: Offset(size.width * 0.716, size.height * 0.417),
+              width: size.width * 0.45,
+              height: 320 * unit,
             );
       final name = upright
-          ? Rect.fromLTRB(0, size.height * 0.545, size.width, size.height * 0.6)
+          ? Rect.fromLTRB(
+              0,
+              size.height * 0.493,
+              size.width,
+              size.height * 0.556,
+            )
           : Rect.fromCenter(
-              center: Offset(size.width * 0.71, size.height * 0.71),
+              center: Offset(size.width * 0.716, size.height * 0.207),
               width: 500 * unit,
-              height: 100 * unit,
+              height: 110 * unit,
+            );
+      final ballroom = upright
+          ? Rect.fromLTRB(
+              size.width * 0.063,
+              size.height * 0.746,
+              size.width * 0.937,
+              size.height * 0.96,
+            )
+          : Rect.fromCenter(
+              center: Offset(size.width * 0.716, size.height * 0.758),
+              width: size.width * 0.42,
+              height: 360 * unit,
             );
       final lift = ref.watch(_shoe);
       final shoe = Rect.fromCenter(
@@ -318,6 +374,23 @@ class _InterviewPage extends StatelessWidget {
       return Stack(
         fit: StackFit.expand,
         children: [
+          Gallery.portrait.wall(
+            frames: [frame],
+            quiet: [
+              if (upright)
+                Rect.fromLTRB(0, name.top, size.width, words.bottom)
+              else
+                Rect.fromLTRB(words.left, 0, size.width, words.bottom),
+            ],
+          ),
+          Positioned.fromRect(
+            rect: ballroom,
+            child: Ballroom(
+              guest: guest,
+              progress: ref.watch(_memory[guest]!),
+              closing: turned,
+            ),
+          ),
           Positioned.fromRect(
             rect: frame,
             child: SlotBox(witness, depth: SlotDepth.inPage),
@@ -341,39 +414,32 @@ class _InterviewPage extends StatelessWidget {
             rect: name,
             child: Words(
               guest.title,
-              style: Serif.bold((upright ? 92 : 78) * unit, color: Tint.brass),
+              shown: 1 - turned,
+              style: Serif.bold((upright ? 130 : 84) * unit, color: Tint.brass),
             ),
           ),
           Positioned.fromRect(
             rect: words,
-            child: Center(
-              child: Opacity(
-                opacity: (1 - answered * 2).clamp(0, 1),
-                child: Text(
-                  guest == Guest.nell
-                      ? "Who did you\ndance with?"
-                      : statement.question,
-                  textAlign: TextAlign.center,
-                  style: Serif.bold((upright ? 92 : 88) * unit),
-                ),
-              ),
+            child: Words(
+              switch (guest) {
+                Guest.nell => "Who did you\ndance with?",
+                Guest.pip when upright => "What did\nyou see?",
+                _ => statement.question,
+              },
+              style: Serif.bold((upright ? 132 : 88) * unit),
+              shown: (1 - answered * 2).clamp(0, 1),
             ),
           ),
           Positioned.fromRect(
             rect: words,
-            child: Center(
-              child: Opacity(
-                opacity: (answered * 2 - 1).clamp(0, 1),
-                child: Text(
-                  switch (guest) {
-                    Guest.nell => "“I waltzed\nwith the fox.”",
-                    Guest.otto => "“My partner\nwas the fox.”",
-                    Guest.pip => "“Nell bowed\nto the hare.”",
-                  },
-                  textAlign: TextAlign.center,
-                  style: Serif.said((upright ? 112 : 120) * unit),
-                ),
-              ),
+            child: Words(
+              switch (guest) {
+                Guest.nell => "“I waltzed\nwith the fox.”",
+                Guest.otto => "“My partner\nwas the fox.”",
+                Guest.pip => "“Nell bowed\nto the hare.”",
+              },
+              style: Serif.said((upright ? 154 : 120) * unit),
+              shown: (answered * 2 - 1).clamp(0, 1) * (1 - turned),
             ),
           ),
           if (answered < 0.5) ...[
