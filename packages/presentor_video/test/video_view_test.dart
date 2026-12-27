@@ -823,6 +823,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets("a Linux app without GStreamer never starts a player", (
+    tester,
+  ) async {
+    const channel = MethodChannel("presentor/video");
+    final messenger = tester.binding.defaultBinaryMessenger;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      throw PlatformException(code: "missing_gstreamer");
+    });
+    final signals = await tester.showVideo(_poster);
+    await tester.settle();
+    expect(
+      videos.sources,
+      isEmpty,
+      reason:
+          "a player that cannot be created would keep its lifecycle observer",
+    );
+    expect(
+      find.image(_poster.poster!),
+      findsOneWidget,
+      reason: "the poster must stay visible when the library is absent",
+    );
+    expect(
+      signals.read(_poster.ended),
+      isTrue,
+      reason: "a missing runtime must release the script immediately",
+    );
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets("a clip ends at once on a platform without a video player", (
     tester,
   ) async {
@@ -832,7 +864,7 @@ void main() {
     expect(
       signals.read(_clip.ended),
       isTrue,
-      reason: "a script should not wait where no video can play, as on Linux",
+      reason: "a script should not wait where no video can play",
     );
     expect(
       find.text("party could not play"),

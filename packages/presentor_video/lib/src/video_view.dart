@@ -1,6 +1,8 @@
 import "dart:async";
 import "dart:io";
 
+import "package:flutter/foundation.dart" show defaultTargetPlatform;
+import "package:flutter/services.dart" show OptionalMethodChannel;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart" show TakeVideoFrames;
@@ -225,6 +227,11 @@ class _LiveVideoState extends State<_LiveVideo> {
 
   Future<void> _start(VideoPlayerController controller) async {
     try {
+      if (defaultTargetPlatform == TargetPlatform.linux) {
+        const video = OptionalMethodChannel("presentor/video");
+        await video.invokeMethod<void>("check");
+        if (!_isCurrent(controller)) return;
+      }
       await controller.initialize();
       if (!_isCurrent(controller)) return;
       if (controller.value.size.isEmpty) {
