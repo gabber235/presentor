@@ -294,7 +294,7 @@ class _ChartPainter extends CustomPainter {
         value.copyWith(color: _valueColor(index, shown)),
       );
       written
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(
             slot * index + (slot - written.width) / 2,
@@ -303,7 +303,7 @@ class _ChartPainter extends CustomPainter {
         )
         ..dispose();
       names[index]
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(slot * index + (slot - names[index].width) / 2, plot + _gap),
         )
@@ -380,7 +380,7 @@ class _ChartPainter extends CustomPainter {
         figure.copyWith(color: _valueColor(index, shown)),
       );
       written
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(
             amount >= 0 ? rect.right + _gap : rect.left - _gap - written.width,
@@ -389,7 +389,7 @@ class _ChartPainter extends CustomPainter {
         )
         ..dispose();
       names[index]
-        ..paint(canvas, Offset(0, middle - names[index].height / 2))
+        ..paintNamed(canvas, Offset(0, middle - names[index].height / 2))
         ..dispose();
     }
     canvas.drawLine(
@@ -452,13 +452,13 @@ class _ChartPainter extends CustomPainter {
         figure.copyWith(color: _valueColor(index, shown)),
       );
       written
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(size.width - written.width, top + high - written.height),
         )
         ..dispose();
       names[index]
-        ..paint(canvas, Offset(0, top + high - names[index].height))
+        ..paintNamed(canvas, Offset(0, top + high - names[index].height))
         ..dispose();
       canvas.drawLine(
         Offset(zero, rect.top - 4),
@@ -538,7 +538,7 @@ class _ChartPainter extends CustomPainter {
           ..strokeWidth = mark == 0 ? 3 : 2,
       );
       painter
-        ..paint(
+        ..paintNamed(
           canvas,
           Offset(marksWidth - painter.width, y - painter.height / 2),
         )
@@ -550,7 +550,7 @@ class _ChartPainter extends CustomPainter {
     );
     for (final (index, painter) in below.indexed) {
       if (index % every == 0) {
-        painter.paint(
+        painter.paintNamed(
           canvas,
           Offset(
             (across(index) - painter.width / 2).clamp(
@@ -599,7 +599,7 @@ class _ChartPainter extends CustomPainter {
     for (final index in order) {
       final painter = named[index];
       final top = math.max(ends[index] - painter.height / 2, free);
-      painter.paint(canvas, Offset(plot.right + _gap * 1.5, top));
+      painter.paintNamed(canvas, Offset(plot.right + _gap * 1.5, top));
       free = top + painter.height;
       painter.dispose();
     }
@@ -619,4 +619,13 @@ class _ChartPainter extends CustomPainter {
       !listEquals(old.labels, labels) ||
       !listEquals(old.colors, colors) ||
       !mapEquals(old.series, series);
+}
+
+extension on TextPainter {
+  /// Paints these words at [offset] under their own name, so a layout
+  /// report can say which words of the chart it means.
+  void paintNamed(Canvas canvas, Offset offset) {
+    canvas.inspectAs(plainText);
+    paint(canvas, offset);
+  }
 }
