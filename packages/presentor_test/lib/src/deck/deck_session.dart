@@ -88,7 +88,15 @@ class DeckSession {
       if (!work.claim(items[index])) continue;
       _knobsRead.clear();
       await tester.pumpWidget(const SizedBox());
-      final result = await part(slide);
+      final Map<String, Object?> result;
+      try {
+        result = await part(slide);
+      } on Object catch (error, stack) {
+        Error.throwWithStackTrace(
+          SlideFailure("slide ${slide + 1}, ${slideName(slide)}", error),
+          stack,
+        );
+      }
       work.finish(
         items[index],
         jsonEncode({...result, "knobsRead": _knobsRead.toList()}),
@@ -263,6 +271,29 @@ class DeckSession {
   /// The name of the picture of [slide] in [theme], without its extension.
   String stillName(int slide, Brightness theme) =>
       "${deck.pictureName(slide)}_${theme.name}";
+}
+
+/// What went wrong while a run looked at one slide, with the slide it
+/// happened on, so the message says where to look.
+class SlideFailure implements Exception {
+  /// The failure of [slide], as a report names it, for [cause].
+  const SlideFailure(this.slide, this.cause);
+
+  /// The slide, such as `slide 3, Welcome [welcome]`.
+  final String slide;
+
+  /// What was thrown.
+  final Object cause;
+
+  @override
+  String toString() {
+    final why = switch (cause) {
+      StateError(:final message) => message,
+      ArgumentError(:final message?) => "$message",
+      _ => "$cause",
+    };
+    return "On $slide: $why";
+  }
 }
 
 /// What a run found.

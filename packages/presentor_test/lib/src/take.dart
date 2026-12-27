@@ -140,6 +140,7 @@ class Take {
   R _repeatable<R>(R Function() body) => deck.repeatable(slide, body);
 
   Future<void> _show() async {
+    _tester.keepErrors();
     await _tester.pumpWidget(
       deck.still(
         slide,
@@ -150,9 +151,16 @@ class Take {
       ),
     );
     // The slide shows its stage from the first frame.
-    _tester.takeOverflow();
     await _tester.loadImages();
+    _tester.takeOverflow();
   }
+}
+
+extension on Object {
+  /// Whether this is the error of a box whose content does not fit in it.
+  bool get isOverflow =>
+      this is FlutterError &&
+      (this as FlutterError).message.contains("overflowed");
 }
 
 /// The key of the [RepaintBoundary] that [DeckStills.still] draws a slide
@@ -211,17 +219,45 @@ extension DeckStills on Deck {
   );
 }
 
+/// The errors Flutter reported in a test since [StillTester.takeOverflow]
+/// last took them, once [StillTester.keepErrors] began to keep them.
+final _reports = Expando<List<FlutterErrorDetails>>();
+
 /// What showing a slide headless needs of a [WidgetTester].
 extension StillTester on WidgetTester {
-  /// Takes a layout overflow error of the last frame, which a picture of
-  /// the slide shows already and lint reports as an `overflow` problem at
-  /// the box that overflows, and leaves any other error to fail the test.
-  /// Flutter reports an overflow only the first time a box shows it, so
-  /// lint does not rely on this error; it asks the box itself.
+  /// Keeps every error Flutter reports from now on, each on its own, until
+  /// the test ends. A test only remembers the first, and of two or more it
+  /// says how many there were and no longer what they were. Call it before
+  /// the first frame of a slide, so [takeOverflow] can say what went wrong.
+  void keepErrors() {
+    if (_reports[this] != null) return;
+    final reports = _reports[this] = [];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) {
+      reports.add(details);
+      report?.call(details);
+    };
+  }
+
+  /// Takes the layout overflow errors of the last frames, which a picture
+  /// of the slide shows already and lint reports as an `overflow` problem
+  /// at the box that overflows, and throws the first other error, with its
+  /// own words and stack, to fail the test. Flutter reports an overflow
+  /// only the first time a box shows it, so lint does not rely on this
+  /// error; it asks the box itself.
   void takeOverflow() {
     final error = takeException();
+    final reports = [...?_reports[this]];
+    _reports[this]?.clear();
     if (error == null) return;
-    if (error is FlutterError && error.message.contains("overflowed")) return;
+    final first = reports.where((report) => !report.exception.isOverflow);
+    if (first.firstOrNull case FlutterErrorDetails(
+      :final exception,
+      :final stack,
+    )) {
+      Error.throwWithStackTrace(exception, stack ?? StackTrace.current);
+    }
+    if (reports.isNotEmpty || error.isOverflow) return;
     throw error;
   }
 

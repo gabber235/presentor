@@ -58,6 +58,44 @@ class _Photo extends Slide {
   }
 }
 
+/// Shows a picture that is not among the assets.
+class _Lost extends Slide {
+  const _Lost();
+
+  @override
+  String get id => "lost";
+
+  @override
+  Widget build(BuildContext context) =>
+      const Image(image: AssetImage("assets/lumi.png"));
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
+  }
+}
+
+/// Fails twice while it builds.
+class _Broken extends Slide {
+  const _Broken();
+
+  @override
+  String get id => "broken";
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Builder(builder: (context) => throw StateError("the first cause")),
+      Builder(builder: (context) => throw StateError("the second cause")),
+    ],
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
+  }
+}
+
 /// White on a day in 2030, black on any other.
 class _Calendar extends Slide {
   const _Calendar();
@@ -429,6 +467,41 @@ void main() {
       reason: "The message should say which picture to look for",
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets("a picture that is not among the assets is named with its "
+      "slide", (tester) async {
+    for (final command in ["check", "lint", "shoot"]) {
+      final failure = await failureOf(
+        tester,
+        [command, "my_talk"],
+        slides: const [_Endless(), _Lost()],
+      );
+      expect(
+        "$failure",
+        allOf(contains("assets/lumi.png"), contains("slide 2, lost")),
+        reason:
+            "$command should say which picture is missing and on which "
+            "slide, not only how many errors there were",
+      );
+    }
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets("a slide that fails more than once says the first cause", (
+    tester,
+  ) async {
+    final failure = await failureOf(
+      tester,
+      ["check", "my_talk"],
+      slides: const [_Broken()],
+    );
+    expect(
+      "$failure",
+      allOf(contains("the first cause"), contains("slide 1, broken")),
+      reason:
+          "Two errors in one frame should come out as the first of them "
+          "and the slide, not as a count",
+    );
+  });
 
   testWidgets("check looks at a slide in every way at once", (tester) async {
     final report = await deck(tester, ["check", "my_talk"]);

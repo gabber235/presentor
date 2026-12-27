@@ -137,6 +137,7 @@ extension on WidgetTester {
   }) async {
     int? stageCount;
     var settled = false;
+    keepErrors();
     await pumpWidget(
       deck.still(
         index,
