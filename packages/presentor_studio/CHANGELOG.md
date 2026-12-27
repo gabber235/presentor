@@ -1,5 +1,3 @@
 # Changelog
 
-## 0.1.3
-
-* First release: a talk's studio file, `studio.db`, the SQLite store of its studio settings.
+Presentor 0.1.3 did not include this package. Its first release is 1.0.0.

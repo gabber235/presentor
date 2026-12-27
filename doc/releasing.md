@@ -6,7 +6,7 @@ Presentor's seven packages (`presentor`, `presentor_cli`, `presentor_launcher`, 
 
 1. Commits land on `main`. `feat` and `fix` commits, and any commit with `!` or a `BREAKING CHANGE:` footer, count for a release; `docs`, `test`, `ci`, `chore` and `refactor` do not.
 2. [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) keeps one pull request open, named `chore: release main`. It sets the next version in every `pubspec.yaml`, in the dependency constraints between the packages and in `cliVersion`, and adds the notes to each package's `CHANGELOG.md`. Before 1.0.0 a breaking change raises the minor version, and anything else the patch version.
-3. Every release ships upgrade notes for agents in `packages/presentor_cli/migrations/<version>.md`, and a test fails while they are missing. When the release pull request has none for its version, the workflow's `notes` job adds an empty file and the regenerated bundle to it, so nothing needs doing for a release without notes. When a version does need notes, write them on `main` before merging (then run `dart run tool/bundle.dart` in `packages/presentor_cli`) and commit them as `docs(cli): ...`; release-please refreshes its pull request and the job leaves it alone.
+3. Every release needs `packages/presentor_cli/migrations/<version>.md`. A test checks for it. If there are no notes, the workflow's `notes` job adds an empty file and regenerates the bundle. Otherwise write the notes on `main` before merging. Run `dart run tool/bundle.dart` in `packages/presentor_cli` and commit both files with `docs(cli)`. Release Please updates its pull request and keeps your notes.
 4. Merge the release pull request. release-please tags each package (`presentor-v0.2.0`, `presentor_cli-v0.2.0`, and so on) and makes its GitHub release.
 5. Each tag starts `.github/workflows/publish.yml`, which publishes that one package to pub.dev. It checks that the tag matches the pubspec and runs a dry run that fails on any warning. A package that needs another one of them waits (up to 45 minutes) until pub.dev lists that version. A version already on pub.dev is skipped, so a run can be repeated safely.
 
@@ -71,7 +71,7 @@ These packages are new in 1.0.0:
 - [ ] Check that all packages show the same version on pub.dev.
 - [ ] On a computer with Flutter, type `dart install presentor_cli`, follow [setup](../SETUP.md) and retime the beat in [the first slide](guide.md#stages-and-beats) with `presentor studio set`.
 
-The next release publishes them all by itself. A package added later goes into `release-please-config.json` and `.release-please-manifest.json` (a test fails while it is missing), gets a `CHANGELOG.md` with its first version, and follows this list once.
+Later releases publish automatically. When adding a package, include it in `release-please-config.json` and `.release-please-manifest.json`. Start its changelog with the first planned release. If its pubspec still carries the previous version, explain that the package did not ship with it. Follow the checklist once.
 
 ## When a publish fails
 

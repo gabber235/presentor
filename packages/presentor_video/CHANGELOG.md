@@ -1,5 +1,3 @@
 # Changelog
 
-## 0.1.3
-
-* First release: `VideoClip` and `VideoView`, a video on a slide that a script plays, waits for and stops.
+Presentor 0.1.3 did not include this package. Its first release is 1.0.0.

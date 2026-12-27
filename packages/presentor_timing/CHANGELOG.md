@@ -1,5 +1,3 @@
 # Changelog
 
-## 0.1.3
-
-* First release: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with.
+Presentor 0.1.3 did not include this package. Its first release is 1.0.0.
