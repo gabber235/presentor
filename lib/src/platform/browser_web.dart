@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:js_interop";
 import "dart:js_interop_unsafe";
 import "dart:math";
@@ -114,16 +115,21 @@ class _WebTab implements BrowserTab {
   bool get canOpenPresenter =>
       _broadcastChannel.isDefinedAndNotNull && !isTouchOnly;
 
+  /// Opens the tab in a turn of its own: Firefox handles other events of the
+  /// page, frames included, before it returns from opening a window, which
+  /// breaks a build that is still going on.
   @override
   void openPresenter({required int width, required int height}) {
     final at = Uri.parse(window.location.href);
     final page = at.replace(
       queryParameters: {...at.queryParameters, _presenter: linkId},
     );
-    window.open(
-      "$page",
-      "_blank",
-      "noopener,popup,width=$width,height=$height",
+    Timer.run(
+      () => window.open(
+        "$page",
+        "_blank",
+        "noopener,popup,width=$width,height=$height",
+      ),
     );
   }
 
