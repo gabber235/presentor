@@ -1,6 +1,6 @@
 import "dart:ui";
 
-import "package:presentor/presentor.dart";
+import "package:presentor/presentor.dart" hide TitleSlide;
 import "package:starlink/slides/aqm_slide.dart";
 import "package:starlink/slides/bandwidth_slide.dart";
 import "package:starlink/slides/closing_slide.dart";

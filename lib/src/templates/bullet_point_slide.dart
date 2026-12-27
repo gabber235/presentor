@@ -57,6 +57,7 @@ class BulletPointSlide extends Slide {
     final image = this.image;
     final page = MediaQuery.sizeOf(context);
     final points = SlideFit(
+      largest: 2.6,
       alignment: Alignment.centerLeft,
       child: Column(
         mainAxisSize: MainAxisSize.min,
