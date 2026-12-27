@@ -72,7 +72,7 @@ class TabLink {
 
   final Map<String, LinkedState> _states;
   late final List<VoidCallback> _following;
-  final _id = Random().nextInt(1 << 32).toRadixString(36);
+  final _id = Random().nextInt(1 << 30).toRadixString(36);
   final _latest = <String, (int, String)>{};
   int _count = 0;
   bool _applying = false;

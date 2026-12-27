@@ -4,6 +4,7 @@ import "dart:ui" show PointerDeviceKind;
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/platform/browser.dart";
 
 /// Shows [dock] at the bottom center of [child] while the presenter reaches
 /// for it, and hides it again so the audience sees a clean slide.
@@ -361,7 +362,8 @@ class DockButton extends StatelessWidget {
   /// What the button does, for screen readers and the tooltip.
   final String label;
 
-  /// The key that does the same, shown under the icon.
+  /// The key that does the same, shown under the icon where there may be a
+  /// keyboard.
   final String keyLabel;
 
   /// Called when the button is pressed, or null for one that cannot be.
@@ -370,6 +372,9 @@ class DockButton extends StatelessWidget {
   /// Whether what the button toggles is on.
   final bool? active;
 
+  bool get _showsKey =>
+      keyLabel.isNotEmpty && !(browserTab?.isTouchOnly ?? false);
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
@@ -377,7 +382,7 @@ class DockButton extends StatelessWidget {
       toggled: active,
       label: label,
       child: Tooltip(
-        message: keyLabel.isEmpty ? label : "$label ($keyLabel)",
+        message: _showsKey ? "$label ($keyLabel)" : label,
         excludeFromSemantics: true,
         textStyle: 13.0.chrome(),
         decoration: BoxDecoration(
@@ -404,19 +409,20 @@ class DockButton extends StatelessWidget {
                           : ChromeColors.text,
                     ),
                   ),
-                  Positioned(
-                    right: 5,
-                    bottom: 3,
-                    child: Text(
-                      keyLabel,
-                      style: 10.0.chrome(
-                        weight: 600,
-                        color: (active ?? false)
-                            ? const Color(0xFFCFE5FF)
-                            : ChromeColors.muted,
+                  if (_showsKey)
+                    Positioned(
+                      right: 5,
+                      bottom: 3,
+                      child: Text(
+                        keyLabel,
+                        style: 10.0.chrome(
+                          weight: 600,
+                          color: (active ?? false)
+                              ? const Color(0xFFCFE5FF)
+                              : ChromeColors.muted,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -427,16 +433,20 @@ class DockButton extends StatelessWidget {
   }
 }
 
-/// A thin upright line between groups of [DockButton]s.
+/// A thin upright line between groups of [DockButton]s, left out on a screen
+/// too narrow to keep the groups on one row.
 class DockSeparator extends StatelessWidget {
   /// Creates a separator.
   const DockSeparator({super.key});
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: 1,
-    height: 28,
-    margin: const EdgeInsets.symmetric(horizontal: 6),
-    color: ChromeColors.line,
-  );
+  Widget build(BuildContext context) {
+    if (MediaQuery.widthOf(context) < 600) return const SizedBox.shrink();
+    return Container(
+      width: 1,
+      height: 28,
+      margin: const EdgeInsets.symmetric(horizontal: 6),
+      color: ChromeColors.line,
+    );
+  }
 }

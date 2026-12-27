@@ -1,0 +1,12 @@
+{
+  "name": "web_check",
+  "private": true,
+  "type": "module",
+  "description": "Opens a built talk in real browsers and presents it",
+  "scripts": {
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.56.1"
+  }
+}

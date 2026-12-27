@@ -43,7 +43,6 @@ class BrowserPresenting extends Presenting {
 
   @override
   void presenterChanged(Object? presenter) {}
-
 }
 
 /// A [SideWindow] in a browser: the window is a tab of its own that opens
