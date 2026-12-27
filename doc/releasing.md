@@ -38,6 +38,7 @@ These packages are new in 1.0.0:
 **Before the release pull request is merged**
 
 - [ ] The `publish dry run` job of CI is green on `main`.
+- [ ] The three `install like a person` jobs of CI are green on `main`. They install the packages of the checkout from a server of their own, the old way and the new way, and work in a talks folder.
 - [ ] You are signed in to pub.dev (`dart pub login`) with an account that may publish `presentor`.
 
 **After it is merged and the tags are there**, with `VERSION` the version that was released:
@@ -68,6 +69,7 @@ These packages are new in 1.0.0:
 - [ ] Rerun every publish run that stopped, from the Actions tab. A version that is on pub.dev already is skipped.
 - [ ] For each new package: pub.dev → Admin tab → Automated publishing → Enable publishing from GitHub Actions, repository `gabber235/presentor`, tag pattern `<package>-v{{version}}`, such as `presentor_timing-v{{version}}`.
 - [ ] Check that all packages show the same version on pub.dev.
+- [ ] On a computer with Flutter, type `dart install presentor_cli`, make a talks folder and run one `presentor studio set`, as `SETUP.md` says.
 
 The next release publishes them all by itself. A package added later goes into `release-please-config.json` and `.release-please-manifest.json` (a test fails while it is missing), gets a `CHANGELOG.md` with its first version, and follows this list once.
 
