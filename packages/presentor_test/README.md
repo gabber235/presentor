@@ -4,11 +4,15 @@ Test helpers for [Presentor](https://github.com/gabber235/presentor) decks: gold
 
 ```dart
 import "package:presentor_test/presentor_test.dart";
-import "package:my_talk/my_talk.dart";
+import "package:presentor/presentor.dart";
 
 void main() {
-  myTalkDeck.testGoldens(directory: "goldens/my_talk", stages: true);
+  final deck = Deck(
+    title: "Weather",
+    slides: [BigTextSlide(id: "rain", text: "Rain tomorrow?")],
+  );
+  deck.testGoldens(directory: "goldens/weather", stages: true);
 }
 ```
 
-See "Testing and inspecting talks" in the [Presentor guide](https://github.com/gabber235/presentor/blob/main/doc/guide.md).
+See [checks](https://github.com/gabber235/presentor/blob/main/doc/checks.md).

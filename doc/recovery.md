@@ -8,7 +8,7 @@ import "package:presentor/script.dart";
 
 final score = Signal.constant(0, debugLabel: "score");
 
-final player = ScriptPlayer(signals);
+final player = ScriptPlayer(Signals());
 final recovery = ScriptRecovery.restore(
   player,
   deck: "christmas_quiz",
@@ -16,10 +16,12 @@ final recovery = ScriptRecovery.restore(
   folder: userRecoveryFolder,
 );
 
-player.play(act((tx) {
-  tx.update(score, (points) => points + 1);
-  return cue("bell");
-}));
+void addPoint() {
+  player.play(act((tx) {
+    tx.update(score, (points) => points + 1);
+    return cue("bell");
+  }));
+}
 ```
 
 Restore before the player plays anything. Call `recovery.dispose()` with the player; the file stays for the next start. Pass `folder: null` for a rehearsal, a preview or an export, so it neither reads nor saves.
@@ -35,13 +37,17 @@ Only values come back. A celebration that was playing does not start again, and 
 
 After a detour, keep corrections with `parking.resume(keep: recovery.signals)`. Otherwise the parked values return, and the file differs until the next decision.
 
-This is separate from a recorded take, which holds what happened and when.
+This is separate from a recorded performance, which holds what happened and when.
 
 ## Names, codecs and versions
 
 The deck name and the key of each signal find the values again, so keep them the same when titles and labels change. Bools, numbers, strings and null need no codec. Anything else does:
 
 ```dart
+import "package:presentor/recovery.dart";
+import "package:presentor/script.dart";
+
+final namesSignal = Signal.constant(<String>[]);
 final names = SavedSignal(
   "names",
   namesSignal,
@@ -64,7 +70,10 @@ Raise `version` when the shape changes. `decode` gets the version that was saved
 `recovery.problem` can be listened to. When the file is damaged, newer than the talk or from another talk, none of it is restored and it is left as it was. The problem is then `isHolding`: **nothing is saved** until you call `startFresh()`, so show it to the presenter.
 
 ```dart
-ValueListenableBuilder(
+import "package:flutter/material.dart";
+import "package:presentor/recovery.dart";
+
+Widget warning(ScriptRecovery recovery) => ValueListenableBuilder(
   valueListenable: recovery.problem,
   builder: (context, problem, _) {
     if (problem == null) return const SizedBox.shrink();

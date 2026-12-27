@@ -3,29 +3,29 @@
 A **signal** holds a value. A **script** says what to do over time. A **binding** says what should be true while its script plays. A `ScriptPlayer` plays scripts on a `Signals`, all of them on one clock.
 
 ```dart
-final score = Signal.constant(9, debugLabel: "score");
-final music = Signal.constant("room", debugLabel: "music");
-final lift = Signal.constant(0.0, debugLabel: "lift");
+import "package:presentor/presentor.dart";
 
-final theme = music.bind((read) => read(score) >= 10 ? "victory" : "quiz");
+final score = Signal.constant(9, debugLabel: "score");
+final lift = Signal.constant(0.0, debugLabel: "lift");
 
 Script award() => act((tx) {
   final after = tx.read(score) + 1;
   tx.set(score, after);
-  return sequence([
-    lift.tween(1, 400.ms).at(0.5, cue("bell"), name: "land"),
+  return [
+    lift(1.0, 400.ms).at(0.5, cue("bell"), name: "land"),
     if (after == 10) cue("fanfare"),
-  ]);
+  ].sequence();
 });
 
-final player = ScriptPlayer(signals);
-final round = player.play(
-  sequence([wait(1.seconds), award()]).withBinding(theme),
-);
-player.play(award()); // a press, beside the round
+void main() {
+  final player = ScriptPlayer(Signals());
+  player.play([wait(1.seconds), award()].sequence());
+  player.advance(2.seconds);
+  player.dispose();
+}
 ```
 
-Everything here comes with `package:presentor/presentor.dart`, and on its own with `package:presentor/script.dart`.
+Here the cues are messages for a listener. For audible effects see [music](music.md).
 
 ## Writing a script
 
@@ -34,14 +34,14 @@ A script is an immutable description. Building one has no effects, and one scrip
 | To | Write |
 | --- | --- |
 | Do nothing | `nothing` |
-| Play in order | `sequence([a, b])` |
-| Play together and wait for all | `parallel([a, b])` |
+| Play in order | `[a, b].sequence()` |
+| Play together and wait for all | `[a, b].all()` |
 | Let time pass | `wait(300.ms)` |
 | Wait for a value | `waitUntil((read) => read(isOpen), timeout: 5.seconds)` |
-| Move a signal | `signal.tween(to, 400.ms, from: ..., curve: ...)` |
+| Move a signal | `signal(to, 400.ms, from: ..., curve: ...)` |
 | Decide and write | `act((tx) => ...)` |
 | Mark a moment for sound or a recorder | `cue(payload)` |
-| Start each a fixed time after the one before | `stagger([a, b], stagger: 50.ms)` |
+| Start each a fixed time after the one before | `[a, b].stagger(50.ms)` |
 | Start after a pause | `script.delayed(200.ms)` |
 | Go on at the next frame | `nextFrame` |
 | Write the steps as a generator | `steps(() sync* { yield a; yield b; })` |
@@ -56,24 +56,30 @@ A script is an immutable description. Building one has no effects, and one scrip
 
 `Slide.script`, a stage body and an actor's `behaviour` are generators of scripts. Each `yield` plays to its end before the next line runs, so what the generator reads after a `yield` is the world as that script left it.
 
+Give a named move a [beat](guide.md#stages-and-beats). Start a repeating script alongside the rest with `fork`. This example stops pulsing after three rounds. In a live poll it waits up to five seconds for a choice. On timeout it picks the default, so a film can always finish.
+
 ```dart
-@override
-Iterable<Script> script(AnimationRef ref) sync* {
-  yield ref.stage("arrive", (ref) sync* {
-    ref.say("There it is.");
-    yield fork(ref.loop("glow", () => glow.tween(1.0, 1.seconds, from: 0.4)));
-    yield parallel([card.enter(), lift.tween(1.0, 400.ms)]);
-    yield wait(200.ms);
-    yield ref.named(land(), "land");
+import "package:presentor/presentor.dart";
+
+final glow = Signal.constant(0.4);
+final choice = Signal<String?>.constant(null);
+
+Iterable<Script> poll(AnimationRef ref) sync* {
+  yield ref.stage("vote", (ref) sync* {
+    yield fork(ref.loop("pulse", (ref) => [
+      glow(1.0, 400.ms),
+      glow(0.4, 400.ms),
+    ], times: 3));
+    yield waitUntil((read) => read(choice) != null, timeout: 5.seconds);
+    yield act((tx) {
+      if (tx.read(choice) == null) tx.set(choice, "Draw");
+      return nothing;
+    });
   });
 }
 ```
 
-- **`fork`** starts a script beside the rest and takes no time itself. Loops without an end belong in one. `ref.cancel(script)` stops the fork of that script. Forking the same object again starts it over, so build a new script for each copy.
-- **`ref.named`** gives a script of a known length a key, so the studio can change its length and move its named points. `ref.beat` does the same for a body that is made from its length.
-- **`ref.loop`** and **`ref.loopScript`** give every round a scope of its own; `script.repeat("name")` does it for a finished script.
-- **`yield*`** plays the steps of a helper that returns an `Iterable<Script>`.
-- **`contextual((ref) => ...)`** and a class that extends `ContextScript` build a script at the moment it starts, from the slide or actor it plays in. They need that `ref`, so play them from a slide or an actor.
+An endless loop must run in a fork or the stage never rests. `ref.cancel(script)` stops the fork, including its current round. Forking the same object again restarts it. Give each independent copy its own script. Use `yield* poll(ref)` to include a generator in a slide. A `ContextScript` resolves at the start of playback with that slide's or actor's ref.
 
 ### Decisions
 

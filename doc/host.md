@@ -8,7 +8,7 @@ and a separate `preview` wrapper for quiet frames. Its widget owns its
 resources and releases them when that presentation leaves.
 
 `PresentationContributions` adds a canvas overlay, presenter header content
-or key handling. Presenter actions run first. A key left unhandled reaches
+public dock controls or key handling. Presenter actions run first. A key left unhandled reaches
 slide numbering. Several extensions can contribute independently. In a
 preview, the same scope can provide signal state to reconstruct the frame
 without accepting live input.
@@ -21,55 +21,17 @@ two places, and the choice says who owns it.
 
 | | From a slide | From the presenter or the audience |
 | --- | --- | --- |
-| Start it with | `yield script` in `Slide.script`, or a `ScriptSlide` | `presentor.scripts.play(script)` |
+| Start it with | `yield script` in `Slide.script`, | `presentor.scripts.play(script)` |
 | Clock | The slide's script | The time the presentation plays |
 | Lives until | It ends, or its slide does | It ends, or the presentation does |
 | In a film, a thumbnail or a jump | Played again, the same way | Not there |
 | Next | Plays it to its end at once | Leaves it alone |
 
-## Stages as a list
+## What happens at a click
 
-A `ScriptSlide` lists its stops. Each one plays its script and waits for
-next.
+Use [stage blocks](guide.md#stages-and-beats) for the part everyone sees. Keep the order fixed and decide what changes inside a script with `act`. A fork can keep playing across stages on the same slide. A wait for a person needs a timeout and a fallback for films and previews.
 
-```dart
-class Launch extends ScriptSlide {
-  const Launch();
-
-  @override
-  String get id => "Launch";
-
-  @override
-  List<ScriptStage> get stages => [
-    ScriptStage(
-      "liftoff",
-      script: height.tween(1, 1.seconds).at(0.5, cue("bell"), name: "halfway"),
-      notes: const ["Up it goes."],
-      plan: 20.seconds,
-    ),
-    ScriptStage("orbit", beside: [angle.tween(1, 4.seconds, from: 0).loop()]),
-  ];
-}
-```
-
-- **Keys** come from the names: the stage is `Launch/liftoff`, its script
-  the beat `Launch/liftoff/script` and the named position the mark
-  `Launch/liftoff/script@halfway`. The studio changes the length of the beat
-  and moves the mark. Reordering stages keeps the keys.
-- **`beside`** plays next to the script and through the later stages, until
-  the slide ends. Endless loops belong there.
-- **The list is fixed.** Decide what depends on the state of the talk inside
-  a script, with `act`.
-- **Waiting for the audience** with `waitUntil` in a stage's own `script`
-  needs a `timeout`. Films, thumbnails and the presenter view play the deck
-  with nobody there to answer, and report an error for a stage that never
-  comes to rest. A wait in `beside` needs none.
-
-A slide that overrides `script` with `ref.stage` blocks runs on the same
-player. `yield cheer();` plays a script to its end and
-`yield ref.named(cheer(), "cheer");` also gives it a key. Only a named
-script of a known duration is a beat. `yield fork(cheer());` plays it beside
-what follows.
+For automatic playback give the deck `autoplay: Autoplay(step: 3.seconds, loop: false)`. A hold takes priority over a plan, then the default step applies. A longer move finishes before the next stage. To start at a chosen place in development, `Presentation` takes `initialSlide` and `initialStage` counted from zero. A debug launch can remember its position. Set `positionMemory: PositionMemory.none` to disable this.
 
 ## What the performance accepted
 
@@ -93,7 +55,7 @@ Going back (`previousStage`, `previousSlide`, `skipToPreviousSlide` or
 - **Parked** are the picture, the moves under way, the countdowns, the random
   choices, the scripts and their bindings. `presentor.parked` holds the
   place, or null without a review.
-- **A review** has its own cursor. Listeners can opt into its cues. Scripts
+- **A review** has its own cursor. Listeners receive its cues with `isReview` set. Scripts
   started on `presentor.scripts` during it do play, so a score can be
   corrected.
 - **Return** with `returnToLive()`, or by moving on until the live stage
@@ -116,26 +78,20 @@ script reaches it with effects enabled. The track names a sound of the
 talk or library. Its level is sampled at that moment. Cancelling the play
 fades only its own effects. A finished play lets them ring out.
 
-List those sounds in `Deck.scriptEffects` for
-[standalone apps](standalone.md). These cues play live. For a sound that
-also belongs in a film, place a Studio clip on the named mark.
-
-Use a listener for your own cue payloads.
+The launcher discovers sounds during playback. Declare effects reached only by live controls for [standalone apps](standalone.md). For an effect in a film place a clip on the beat or mark.
 
 ```dart
-final stop = presentor.addScriptListener((player, event) {
-  if (event is ScriptCueReached) sounds.start(player, event);
-  if (event is ScriptEnded) sounds.release(player, event.run);
-});
+import "package:presentor/presentor.dart";
+
+void Function() watchLive(Presentor show, void Function(ScriptEvent) send) {
+  return show.listen((event) {
+    if (event.isReview) return;
+    if (event is PresentationScriptEvent) send(event.event);
+  });
+}
 ```
 
-This tells of the scripts of the slides and of `presentor.scripts` alike. The
-player comes along because only it knows the ids of its events. Both
-`addScriptListener` and `addCueListener` accept `includeReview: true` to
-hear movements played forward while reviewing an earlier stage. By default
-they follow the live visit. Reconstructing a position stays silent.
-The end of a script that was told of is always told.
-`presentor.scripts.listen` tells only of what the presenter plays.
+Call the returned function to stop. Use the event's `player` to distinguish runs. `PresentationCue` can announce future marks. Cancel them on `PresentationWithdrawal`. `PresentationHurry` means the presenter skipped the remaining motion. Reconstruction is silent. `presentor.scripts.listen` follows only scripts started on that player.
 
 ## Cost
 

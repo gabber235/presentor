@@ -5,6 +5,10 @@ Video on [Presentor](https://github.com/gabber235/presentor) slides: a `.mov` or
 A `VideoClip` names the video and holds the signals a slide's script plays it with; a `VideoView` shows it. The clip waits frozen on its first frame until the script plays it:
 
 ```dart
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_video/presentor_video.dart";
+
 final party = VideoClip.asset("assets/party.mp4", name: "party", length: 3.4.seconds);
 
 class Party extends Slide {
@@ -33,4 +37,4 @@ class Party extends Slide {
 - Stopping a clip, or leaving its slide, also takes back a play that is still being asked for, so nothing sounds late.
 - Only the live presentation opens the video. Stills of a slide (thumbnails, the presenter view, golden tests, `presentor deck shoot`) show the clip's `poster`, or a plain stand-in, so nothing headless needs the plugin. There, and in the play through of the deck that jumps land on, the clip never ends by itself, so a wait for its end lasts its whole `atMost`.
 
-See "Video" in the [guide](https://github.com/gabber235/presentor/blob/main/doc/guide.md).
+See [video and posters](https://github.com/gabber235/presentor/blob/main/doc/video.md).
