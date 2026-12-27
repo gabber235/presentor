@@ -106,7 +106,7 @@ class Visit {
   }
 
   #listen(page) {
-    page.on("pageerror", (error) => this.problems.push(`threw ${error}`));
+    page.on("pageerror", (error) => this.problems.push(`threw ${error.message || error.stack || error.name}`));
     page.on("console", (message) => {
       if (message.type() === "error") this.problems.push(`logged ${message.text()}`);
     });
