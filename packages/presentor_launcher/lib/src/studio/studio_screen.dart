@@ -100,10 +100,22 @@ class _StudioScreenState extends State<StudioScreen>
   void initState() {
     super.initState();
     _studio.addListener(_changed);
+    _studio.takes?.addListener(_showUnsettled);
     if (widget.showTakes) unawaited(_studio.takes?.refresh());
   }
 
   late bool _inTakes = widget.showTakes && _studio.takes != null;
+
+  /// Shows the performance whose edits hold up leaving the studio.
+  void _showUnsettled() {
+    if (_inTakes || !(_studio.takes?.asksToSettle ?? false)) return;
+    setState(() => _inTakes = true);
+  }
+
+  /// Does [then], which leaves the studio, once nothing would be lost by it.
+  Future<void> _leave(VoidCallback then) async {
+    if (await _studio.settle() && mounted) then();
+  }
 
   void _toggleTakes() {
     final takes = _studio.takes;
@@ -120,13 +132,19 @@ class _StudioScreenState extends State<StudioScreen>
   void didUpdateWidget(StudioScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller == widget.controller) return;
-    oldWidget.controller.removeListener(_changed);
-    widget.controller.addListener(_changed);
+    oldWidget.controller
+      ..removeListener(_changed)
+      ..takes?.removeListener(_showUnsettled);
+    widget.controller
+      ..addListener(_changed)
+      ..takes?.addListener(_showUnsettled);
   }
 
   @override
   void dispose() {
-    _studio.removeListener(_changed);
+    _studio
+      ..removeListener(_changed)
+      ..takes?.removeListener(_showUnsettled);
     _ticker.dispose();
     _focus.dispose();
     _clockFocus.dispose();
@@ -310,7 +328,7 @@ class _StudioScreenState extends State<StudioScreen>
       case LogicalKeyboardKey.keyN when event is KeyDownEvent:
         _studio.toggleSnap();
       case LogicalKeyboardKey.keyS when event is KeyDownEvent:
-        widget.onClose();
+        unawaited(_leave(widget.onClose));
       case LogicalKeyboardKey.space when event is KeyDownEvent:
         if (_studio.listening) {
           _studio.stopPreview();
@@ -355,7 +373,7 @@ class _StudioScreenState extends State<StudioScreen>
     }
     final isPress = event is KeyDownEvent;
     if (isPress && event.logicalKey == LogicalKeyboardKey.keyS) {
-      widget.onClose();
+      unawaited(_leave(widget.onClose));
       return KeyEventResult.handled;
     }
     if (isPress && event.logicalKey == LogicalKeyboardKey.escape) {
@@ -418,14 +436,14 @@ class _StudioScreenState extends State<StudioScreen>
                     _studio,
                     (_studio.error, _studio.toast),
                     (_studio.importStatus, _studio.importFile),
-                    (_studio.recording, _studio.importing),
+                    (_studio.recording, _studio.savingVoice, _studio.importing),
                     (_studio.canUndo, _studio.canRedo),
                     (_showBrowser, _showTimeline, _inspectorVisible),
                     _inTakes,
                   ),
                   builder: () => _TopBar(
                     studio: _studio,
-                    onClose: widget.onClose,
+                    onClose: () => unawaited(_leave(widget.onClose)),
                     onTakes: _studio.takes == null ? null : _toggleTakes,
                     inTakes: _inTakes,
                     panels: Row(
@@ -469,7 +487,10 @@ class _StudioScreenState extends State<StudioScreen>
                   Expanded(
                     child: _TakeWorkspace(
                       takes: takes,
-                      onPerform: widget.onPerform,
+                      onPerform: switch (widget.onPerform) {
+                        null => null,
+                        final perform => () => unawaited(_leave(perform)),
+                      },
                       onFilm:
                           _studio.talkId == null ||
                               _studio.workspacePath == null
@@ -812,7 +833,7 @@ class _TopBar extends StatelessWidget {
           if (onTakes != null) ...[
             _ChromeButton(
               key: const ValueKey("studio_takes"),
-              label: "Takes",
+              label: "Performances",
               icon: Icons.history_rounded,
               on: inTakes,
               onPressed: studio.recording ? null : onTakes,
@@ -1051,7 +1072,7 @@ class _ReplaceDialog extends StatelessWidget {
               Text("Replace the voice?", style: 17.0.chrome(weight: 650)),
               const SizedBox(height: 10),
               Text(
-                "$stage has the voice ${voice.talkSound?.name}. A new take takes "
+                "$stage has the voice ${voice.talkSound?.name}. A new recording takes "
                 "its place; its sound stays in the studio until a prune, "
                 "and undo brings it back.",
                 style: 14.0.chrome(color: ChromeColors.muted),
@@ -1068,7 +1089,7 @@ class _ReplaceDialog extends StatelessWidget {
                   const SizedBox(width: 8),
                   _ChromeButton(
                     key: const ValueKey("replace_confirm"),
-                    label: "Record a new take",
+                    label: "Record voice",
                     on: true,
                     onPressed: () => Navigator.of(context).pop(true),
                   ),

@@ -523,7 +523,15 @@ class _Writer implements StudioFile {
 
   @override
   String takePath() {
-    Directory(_takes).createSync(recursive: true);
+    try {
+      Directory(_takes).createSync(recursive: true);
+    } on FileSystemException catch (error) {
+      throw StateError(
+        "Recordings cannot be saved in $_takes "
+        "(${error.osError?.message ?? error.message}). Make that folder "
+        "writable and record again.",
+      );
+    }
     return p.join(_takes, "take_${DateTime.now().millisecondsSinceEpoch}.wav");
   }
 

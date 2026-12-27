@@ -327,6 +327,38 @@ void main() {
     );
   });
 
+  test("edits nobody can read do not stand in the way of new ones", () async {
+    await record("take");
+    fileOf("take", "edits.json").writeAsStringSync('{"revision":7}');
+    final opened = await store.open("take");
+    await store.saveEdits(
+      opened.branch.adding([TrimTake(1.seconds, 3.seconds)]),
+      over: 0,
+    );
+    expect(
+      (await store.open("take")).branch.revision,
+      1,
+      reason: "a number in a broken file is no version of someone else",
+    );
+    expect(
+      fileOf("take", "edits.json.unread").readAsStringSync(),
+      '{"revision":7}',
+      reason: "the broken file should be kept aside",
+    );
+  });
+
+  test("an older version never takes the place of a later one", () async {
+    await record("take");
+    final opened = await store.open("take");
+    final later = opened.branch.adding([TrimTake(1.seconds, 3.seconds)]);
+    await store.saveEdits(later, over: 0);
+    await expectLater(
+      store.saveEdits(opened.branch, over: 1),
+      throwsA(isA<TakeEditConflict>()),
+      reason: "going back in revisions would lose the edit",
+    );
+  });
+
   test("a take that cannot be written says so when it closes", () async {
     File(store.folder).writeAsStringSync("in the way");
     final sink = store.begin(_manifest("take"))..add(_visit);

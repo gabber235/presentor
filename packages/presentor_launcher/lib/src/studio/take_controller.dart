@@ -1,33 +1,134 @@
 import "dart:async";
-import "dart:convert";
 
-import "package:file_selector/file_selector.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
-import "package:presentor_launcher/src/studio/take_outcome_fields.dart";
+import "package:presentor_launcher/src/studio/take_edit_queue.dart";
 import "package:presentor_launcher/src/studio/take_preview.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 
-/// Asks where to save a shared take called [name] and writes [text] there.
-/// Gives the path, or null when the editor closed the dialog.
-typedef TakeExporter = Future<String?> Function(String name, String text);
+/// What an editor did to a take that was not saved, since someone else saved
+/// their own edits first: both sides, to choose between.
+@immutable
+class LostTakeEdits {
+  /// Holds [mine] against [theirs], which are kept now.
+  const LostTakeEdits({
+    required this.mine,
+    required this.theirs,
+    required this.replay,
+  });
 
-Future<String?> _saveFile(String name, String text) async {
-  final location = await getSaveLocation(
-    suggestedName: name,
-    acceptedTypeGroups: const [
-      XTypeGroup(label: "Take", extensions: ["json"]),
-    ],
-  );
-  if (location == null) return null;
-  await XFile.fromData(
-    utf8.encode(text),
-    mimeType: "application/json",
-    name: name,
-  ).saveTo(location.path);
-  return location.path;
+  /// What was not saved.
+  final TakeBranchChange mine;
+
+  /// What the other editor did meanwhile.
+  final TakeBranchChange theirs;
+
+  /// Their version with what can be done again of [mine], or null when
+  /// nothing can: an undo of a step they built on since.
+  final TakeBranch? replay;
+
+  /// Whether both decided about the same thing, so doing [mine] again takes
+  /// the place of what they did.
+  bool get overwrites => mine.overlaps(theirs);
+}
+
+/// Everything of the take that is open, let go of as a whole.
+class _OpenTake {
+  _OpenTake(
+    this.stored, {
+    required this.edits,
+    required this.play,
+    required this.places,
+    required this.warnings,
+    required this.pinnedAudio,
+    required this.preview,
+    required this.placeSound,
+  }) {
+    resolve();
+  }
+
+  final StoredTake stored;
+  final TakeEditQueue edits;
+  final Playthrough play;
+  final Map<String, PresentationPosition> places;
+  final List<String> warnings;
+
+  /// Plays the sounds pinned beside the take, or null where it has none.
+  final StudioAudio? pinnedAudio;
+  final TakePreview? preview;
+  final List<PlacedClip> Function(ResolvedTake take) placeSound;
+
+  late final original = ResolvedTake(take);
+  late ResolvedTake resolved;
+  late TakeTraversal traversal;
+  List<ClipMix>? _recorded;
+  List<PlacedClip>? _placed;
+  LostTakeEdits? lost;
+  Duration playhead = Duration.zero;
+  String? visit;
+  String? outcome;
+  TakeRecord? last;
+
+  PerformanceTake get take => stored.take;
+
+  /// Whether leaving the take now would lose edits.
+  bool get isUnsettled => !edits.isSaved || lost != null;
+
+  /// Applies the edits, and lets go of a selection they left out.
+  void resolve() {
+    resolved = ResolvedTake(take, edits.branch.edits.toList());
+    traversal = TakeTraversal(resolved);
+    _recorded = null;
+    _placed = null;
+    if (!resolved.outcomes.any((each) => each.id == outcome)) outcome = null;
+    if (!resolved.segments.any((part) => part.visit.id == visit)) visit = null;
+  }
+
+  List<ClipMix> soundFrom(Duration from) {
+    if (!resolved.hasRecordedSound) {
+      return (_placed ??= placeSound(resolved)).mixFrom(from);
+    }
+    return [
+      for (final mix in _recorded ??= resolved.recordedMix(
+        includeSecrets: false,
+      ))
+        if (mix.delay + mix.plays > from)
+          if (mix.delay >= from)
+            ClipMix.levelled(
+              mix.placed,
+              delay: mix.delay - from,
+              seek: mix.seek,
+              plays: mix.plays,
+              startsAt: mix.startsAt,
+              fades: mix.fades,
+            )
+          else
+            mix.resumeAfter(from - mix.delay),
+    ];
+  }
+
+  void land(Duration time) {
+    playhead = time < Duration.zero
+        ? Duration.zero
+        : time > resolved.length
+        ? resolved.length
+        : time;
+    traversal.land(playhead);
+    last = null;
+  }
+
+  Duration get sourceTime =>
+      resolved.segmentAt(playhead)?.sourceAt(playhead) ?? Duration.zero;
+
+  Duration outputOf(Duration source) {
+    for (final part in resolved.segments) {
+      if (source < part.from) return part.start;
+      if (source < part.to) return part.outputAt(source);
+    }
+    return resolved.length;
+  }
 }
 
 /// The takes of a talk in its studio: the list of them, and the one that is
@@ -48,7 +149,6 @@ class StudioTakes extends ChangeNotifier {
     required this.timeline,
     required this.library,
     this.previews,
-    this.exporter = _saveFile,
   });
 
   /// The talk.
@@ -69,72 +169,50 @@ class StudioTakes extends ChangeNotifier {
   /// What draws a take with its archived code, or null where nothing can.
   final TakePreviewRenderer? Function(StoredTake take)? previews;
 
-  /// Saves a shared take.
-  final TakeExporter exporter;
-
   List<TakeEntry> _entries = const [];
-  StoredTake? _opened;
-  late TakeBranch _branch;
-  late ResolvedTake _original;
-  late ResolvedTake _resolved;
-  late TakeTraversal _traversal;
-  late Playthrough _play;
-  List<PlacedClip> _clips = const [];
-  StudioAudio? _pinnedAudio;
-
-  TakePreview? _preview;
+  _OpenTake? _open;
   bool _waiting = false;
-
-  StudioAudio get _output => _pinnedAudio ?? audio;
-  Map<String, PresentationPosition> _places = const {};
-  List<String> _warnings = const [];
-  Duration _playhead = Duration.zero;
   bool _playing = false;
   bool _preparing = false;
-  int _saved = 0;
-  Future<void>? _saving;
-  List<TakeEdit>? _lost;
-  String? _visit;
-  String? _outcome;
+  bool _asksToSettle = false;
   String? _message;
-  TakeRecord? _last;
-  bool _disposed = false;
+  int _playRequest = 0;
   int _opening = 0;
+  bool _disposed = false;
+
+  StudioAudio get _output => _open?.pinnedAudio ?? audio;
 
   /// Every take, newest first.
   List<TakeEntry> get entries => _entries;
 
   /// The take that is open, or null.
-  StoredTake? get opened => _opened;
+  StoredTake? get opened => _open?.stored;
 
   /// The edits of the open take.
-  TakeBranch get branch => _branch;
+  TakeBranch get branch => _open!.edits.branch;
 
   /// The open take as it was performed.
-  ResolvedTake get original => _original;
+  ResolvedTake get original => _open!.original;
 
   /// The open take with its edits.
-  ResolvedTake get resolved => _resolved;
+  ResolvedTake get resolved => _open!.resolved;
 
   /// The play that shows the slides of the open take, with the times the
   /// talk had when it was recorded.
-  Playthrough get play => _play;
-
-  /// The clips the open take plays, on its output clock.
-  List<PlacedClip> get clips => _clips;
+  Playthrough get play => _open!.play;
 
   /// Whether a preview must use the recorded source instead of this binary.
-  bool get requiresPinnedPreview => _opened?.currentDefinition == false;
+  bool get requiresPinnedPreview => opened?.currentDefinition == false;
 
   /// The pictures of the open take by its archived code, when
   /// [requiresPinnedPreview] and this computer can draw them.
-  TakePreview? get preview => _preview;
+  TakePreview? get preview => _open?.preview;
 
   /// What makes the open take look or sound different from the performance.
-  List<String> get warnings => _warnings;
+  List<String> get warnings => _open?.warnings ?? const [];
 
   /// Where the open take stands on its output clock.
-  Duration get playhead => _playhead;
+  Duration get playhead => _open?.playhead ?? Duration.zero;
 
   /// Whether the open take plays.
   bool get playing => _playing;
@@ -144,23 +222,32 @@ class StudioTakes extends ChangeNotifier {
   bool get preparing => _playing && (_preparing || _waiting);
 
   /// The id of the selected visit, or null.
-  String? get selectedVisit => _visit;
+  String? get selectedVisit => _open?.visit;
 
   /// The id of the selected outcome, or null.
-  String? get selectedOutcome => _outcome;
+  String? get selectedOutcome => _open?.outcome;
 
   /// What went wrong last or was done, for the editor, or null.
   String? get message => _message;
 
   /// What came by last while playing, or null after a landing.
-  TakeRecord? get last => _last;
+  TakeRecord? get last => _open?.last;
 
-  /// Whether a change was not saved because someone else edited the take,
-  /// and can be made again on top of theirs.
-  bool get hasLostEdit => _lost != null;
+  /// The edits that gave way to those of someone else, until the editor
+  /// chose ([repeatLostEdit], [discardEdits]), or null.
+  LostTakeEdits? get lost => _open?.lost;
+
+  /// Why the edits of the open take are not on disk, or null while nothing
+  /// went wrong. They are kept until they are saved ([retrySave]) or the
+  /// editor lets go of them ([discardEdits]).
+  String? get saveProblem => _open?.edits.problem;
 
   /// Whether every edit is on disk.
-  bool get isSaved => _opened == null || _branch.revision == _saved;
+  bool get isSaved => _open?.edits.isSaved ?? true;
+
+  /// Whether the editor wanted to leave the open take while its edits were
+  /// not settled ([settle]), so it should show.
+  bool get asksToSettle => _asksToSettle && (_open?.isUnsettled ?? false);
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -185,91 +272,108 @@ class StudioTakes extends ChangeNotifier {
   }
 
   /// Opens the take [id] at its start, once the edits of the one before are
-  /// saved.
+  /// settled. An edit made while it is read keeps the take that is open.
   Future<void> open(String id) async {
     final opening = ++_opening;
-    await _saving;
-    final StoredTake stored;
-    try {
-      stored = await store.open(id);
-    } on Exception catch (error) {
-      return _say("$error");
+    while (await settle() && opening == _opening) {
+      final before = _open?.edits.branch;
+      final StoredTake stored;
+      try {
+        stored = await store.open(id);
+      } on Exception catch (error) {
+        return _say("$error");
+      }
+      if (_disposed || opening != _opening) return;
+      if (identical(before, _open?.edits.branch)) return _show(stored);
+      if (opened?.take.id == id) return;
     }
-    if (_disposed || opening != _opening) return;
-    _stop();
-    _show(stored);
   }
 
   void _show(StoredTake stored) {
-    final oldAudio = _pinnedAudio;
-    _pinnedAudio = switch ((audio, stored.audioFolders)) {
-      (final TakeAudioOutput output, final folders?) => output.forFolders(
-        folders,
-      ),
-      _ => null,
-    };
-    if (oldAudio != null) unawaited(oldAudio.dispose());
+    _stop();
+    final before = _open;
     final take = stored.take;
-    unawaited(_closePreview());
-    _opened = stored;
-    if (requiresPinnedPreview) {
-      final renderer = previews?.call(stored);
-      if (renderer != null) {
-        _preview = TakePreview(renderer)..addListener(_onPreview);
-      }
-    }
-    _branch = stored.branch;
-    _saved = _branch.revision;
-    _original = ResolvedTake(take);
-    _play = Playthrough(deck.slides, overrides: take.manifest.played);
-    _places = {
+    final places = {
       for (final stage in timeline().stages)
         stage.key: PresentationPosition(stage.slide, stage.index),
     };
-    _warnings = _warningsOf(stored);
-    _lost = null;
-    _visit = null;
-    _outcome = null;
+    late final _OpenTake open;
+    open = _open = _OpenTake(
+      stored,
+      edits: TakeEditQueue(
+        store,
+        stored.branch,
+        onChanged: () {
+          if (!identical(_open, open)) return;
+          _followPreview();
+          _notify();
+        },
+        onConflict: () => _takeTheirs(open),
+      ),
+      play: Playthrough(deck.slides, overrides: take.manifest.played),
+      places: places,
+      warnings: _warningsOf(stored, places),
+      pinnedAudio: switch ((audio, stored.audioFolders)) {
+        (final TakeAudioOutput output, final folders?) => output.forFolders(
+          folders,
+        ),
+        _ => null,
+      },
+      preview: stored.currentDefinition ? null : _previewOf(stored),
+      placeSound: (resolved) =>
+          resolved.placeSound(kinds: timeline().kinds, library: library()),
+    );
+    unawaited(_release(before));
     _message = null;
-    _playhead = Duration.zero;
-    _resolve();
-    _land(_playhead);
+    open.land(Duration.zero);
     _followPreview();
     _notify();
   }
 
-  Future<void> _closePreview() async {
-    final preview = _preview;
-    _preview = null;
-    preview?.removeListener(_onPreview);
-    await preview?.close();
+  TakePreview? _previewOf(StoredTake stored) {
+    final renderer = previews?.call(stored);
+    if (renderer == null) return null;
+    return TakePreview(renderer)..addListener(_onPreview);
+  }
+
+  /// Shows no take any more.
+  Future<void> _letGo() {
+    final open = _open;
+    _open = null;
+    return _release(open);
+  }
+
+  /// Lets go of the pictures and the loaded sounds of [open].
+  Future<void> _release(_OpenTake? open) async {
+    open?.preview?.removeListener(_onPreview);
+    await Future.wait([?open?.preview?.close(), ?open?.pinnedAudio?.dispose()]);
   }
 
   /// Has the preview draw the edits on disk. While they are being saved it
   /// keeps none of the pictures from before them.
   void _followPreview() {
-    final stored = _opened;
-    if (stored == null) return;
-    _preview
+    final open = _open;
+    if (open == null) return;
+    open.preview
       ?..follow(
-        revision: isSaved ? _branch.revision : null,
-        length: _resolved.length,
-        blocker: !stored.take.isClosed || stored.isDamaged
+        revision: isSaved ? open.edits.branch.revision : null,
+        length: open.resolved.length,
+        blocker: !open.take.isClosed || open.stored.isDamaged
             ? "This recording is incomplete or damaged, so its recorded "
                   "slides cannot be drawn"
-            : _resolved.segments.isEmpty
+            : open.resolved.segments.isEmpty
             ? "The edits leave nothing to show"
-            : _resolved.conflicts.isNotEmpty
+            : open.resolved.conflicts.isNotEmpty
             ? "Settle the conflicts to see the recorded slides"
             : null,
       )
-      ..want(_playhead);
+      ..want(open.playhead);
   }
 
   void _onPreview() {
-    final preview = _preview!;
+    final preview = this.preview!;
     if (_playing && _waiting) {
-      if (preview.readyAt(_playhead)) {
+      if (preview.readyAt(playhead)) {
         _start();
       } else if (preview.problem case final problem?) {
         _stop();
@@ -279,11 +383,14 @@ class StudioTakes extends ChangeNotifier {
     _notify();
   }
 
-  List<String> _warningsOf(StoredTake stored) {
+  List<String> _warningsOf(
+    StoredTake stored,
+    Map<String, PresentationPosition> places,
+  ) {
     final take = stored.take;
     final gone = {
       for (final visit in take.visits)
-        if (!_places.containsKey(visit.key)) visit.key,
+        if (!places.containsKey(visit.key)) visit.key,
     };
     final sounds = library().sounds.keys.toSet();
     final missing = take.manifest.library
@@ -304,20 +411,57 @@ class StudioTakes extends ChangeNotifier {
     ];
   }
 
-  /// Closes the open take, once its edits are saved.
-  Future<void> close() async {
-    _opening++;
-    _stop();
-    await _saving;
-    await _closePreview();
-    _opened = null;
-    _message = null;
+  /// Saves the edits of the open take, and says whether nothing of them is
+  /// left to decide. When it is not, the take stays open and [asksToSettle],
+  /// with [saveProblem] or [lost] to settle.
+  Future<bool> settle() async {
+    await _open?.edits.save();
+    if (_disposed) return false;
+    _asksToSettle = _open?.isUnsettled ?? false;
+    if (_asksToSettle) _notify();
+    return !_asksToSettle;
+  }
+
+  /// Saves the edits once more after a [saveProblem].
+  void retrySave() {
+    unawaited(_open?.edits.save());
     _notify();
   }
 
-  /// Removes the take [id] for good.
+  /// Lets go of the edits that were not saved: the take is as it is on disk.
+  void discardEdits() {
+    final open = _open;
+    if (open == null) return;
+    open.lost = null;
+    if (open.edits.isSaved) return _notify();
+    _stop();
+    final source = open.sourceTime;
+    open.edits.discard();
+    open.resolve();
+    open.land(open.outputOf(source));
+    _followPreview();
+    _notify();
+  }
+
+  /// Closes the open take, once its edits are settled ([settle]).
+  Future<void> close() async {
+    final opening = ++_opening;
+    _stop();
+    if (!await settle() || opening != _opening) return;
+    _message = null;
+    final gone = _letGo();
+    _notify();
+    await gone;
+  }
+
+  /// Removes the take [id] for good, with its edits.
   Future<void> remove(String id) async {
-    if (_opened?.take.id == id) await close();
+    if (_open case final open? when open.take.id == id) {
+      _opening++;
+      _stop();
+      await open.edits.idle;
+      await _letGo();
+    }
     try {
       await store.delete(id);
     } on Exception catch (error) {
@@ -326,70 +470,52 @@ class StudioTakes extends ChangeNotifier {
     await refresh();
   }
 
-  void _resolve() {
-    _resolved = ResolvedTake(_opened!.take, _branch.edits.toList());
-    _traversal = TakeTraversal(_resolved);
-    _clips = _resolved.placeSound(kinds: timeline().kinds, library: library());
-    final visits = {for (final part in _resolved.segments) part.visit.id};
-    if (_outcome case final id? when !_opened!.take.outcomes.containsKey(id)) {
-      _outcome = null;
-    }
-    if (_visit case final id? when !visits.contains(id)) _visit = null;
-  }
-
   /// The slide, stage and time at the playhead, or null for a stage the talk
   /// does not have any more or a take with nothing to play.
   ({PresentationPosition position, Duration time})? get shown {
-    final shown = _resolved.shownAt(_playhead);
-    final place = _places[shown?.visit.key];
+    final open = _open!;
+    final shown = open.resolved.shownAt(open.playhead);
+    final place = open.places[shown?.visit.key];
     if (shown == null || place == null) return null;
     return (position: place, time: shown.within.onFrame);
   }
 
   /// Goes to [time] without telling what lies between.
   void seek(Duration time) {
-    if (_opened == null) return;
-    _land(time);
-    _preview?.want(_playhead);
+    final open = _open;
+    if (open == null) return;
+    open.land(time);
+    open.preview?.want(open.playhead);
     if (_playing) _start();
     _notify();
   }
 
   /// Plays from the playhead once its picture is there.
   void _start() {
-    final preview = _preview;
-    _waiting = requiresPinnedPreview && !(preview?.readyAt(_playhead) ?? true);
-    if (!_waiting) return unawaited(_sound());
+    final request = ++_playRequest;
+    _waiting = requiresPinnedPreview && !(preview?.readyAt(playhead) ?? true);
+    if (!_waiting) return unawaited(_sound(request));
     _preparing = false;
-    preview!.want(_playhead);
+    preview!.want(playhead);
     unawaited(_output.stop());
   }
 
-  void _land(Duration time) {
-    _playhead = time < Duration.zero
-        ? Duration.zero
-        : time > _resolved.length
-        ? _resolved.length
-        : time;
-    _traversal.land(_playhead);
-    _last = null;
-  }
-
   /// Goes [count] frames on.
-  void stepFrame(int count) => seek(_playhead.onFrame + 1.frames * count);
+  void stepFrame(int count) => seek(playhead.onFrame + 1.frames * count);
 
   /// Goes to the start of the next visit, or of this one or the one before.
   void jumpVisit({required bool forward}) {
-    if (_opened == null) return;
-    final starts = [for (final part in _resolved.segments) part.start];
+    final open = _open;
+    if (open == null) return;
+    final starts = [for (final part in open.resolved.segments) part.start];
     seek(
       forward
           ? starts.firstWhere(
-              (start) => start > _playhead,
-              orElse: () => _resolved.length,
+              (start) => start > open.playhead,
+              orElse: () => open.resolved.length,
             )
           : starts.lastWhere(
-              (start) => start < _playhead,
+              (start) => start < open.playhead,
               orElse: () => Duration.zero,
             ),
     );
@@ -397,14 +523,15 @@ class StudioTakes extends ChangeNotifier {
 
   /// Plays from the playhead, or stops.
   void togglePlay() {
-    if (_opened == null || _resolved.segments.isEmpty) return;
+    final open = _open;
+    if (open == null || open.resolved.segments.isEmpty) return;
     if (_playing) {
       _stop();
       return _notify();
     }
-    if (_playhead >= _resolved.length) _land(Duration.zero);
-    if (_preview case final preview?
-        when preview.problem != null && !preview.readyAt(_playhead)) {
+    if (open.playhead >= open.resolved.length) open.land(Duration.zero);
+    if (open.preview case final preview?
+        when preview.problem != null && !preview.readyAt(open.playhead)) {
       return _say(preview.problem);
     }
     _playing = true;
@@ -412,25 +539,23 @@ class StudioTakes extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _sound() async {
-    final pass = _traversal.pass;
-    final traversal = _traversal;
-    bool holds() =>
-        !_disposed &&
-        _playing &&
-        !_waiting &&
-        identical(traversal, _traversal) &&
-        pass == traversal.pass;
+  /// Loads and starts the sound of the press [request], and does nothing any
+  /// more once another took its place.
+  Future<void> _sound(int request) async {
     _preparing = true;
     try {
-      final silent = await _output.play(soundFrom(_playhead));
-      if (!holds()) return;
+      final silent = await _output.play(_open!.soundFrom(playhead));
+      if (request != _playRequest) return;
       if (silent.isNotEmpty) {
         _message =
             "No audio for ${silent.map((s) => s.name).toSet().join(", ")}";
       }
+    } on StateError catch (error) {
+      if (request != _playRequest) return;
+      _stop();
+      _message = "${error.message} Trim the performance so fewer play at once.";
     } on Exception catch (error) {
-      if (!holds()) return;
+      if (request != _playRequest) return;
       _message = "The sound does not play: $error";
     }
     _preparing = false;
@@ -439,6 +564,7 @@ class StudioTakes extends ChangeNotifier {
 
   void _stop() {
     if (!_playing) return;
+    _playRequest++;
     _playing = false;
     _preparing = false;
     _waiting = false;
@@ -447,146 +573,106 @@ class StudioTakes extends ChangeNotifier {
 
   /// Plays on by [elapsed].
   void advance(Duration elapsed) {
-    if (!_playing || _preparing || _waiting) return;
-    final to = _playhead + elapsed;
-    final ends = to >= _resolved.length;
-    _playhead = ends ? _resolved.length : to;
-    final passed = _traversal.advance(_playhead);
-    if (passed.isNotEmpty) _last = passed.last.record;
+    final open = _open;
+    if (open == null || !_playing || _preparing || _waiting) return;
+    final to = open.playhead + elapsed;
+    final ends = to >= open.resolved.length;
+    open.playhead = ends ? open.resolved.length : to;
+    final passed = open.traversal.advance(open.playhead);
+    if (passed.isNotEmpty) open.last = passed.last.record;
     if (ends) {
       _stop();
-    } else if (_preview case final preview?) {
-      preview.want(_playhead, ahead: true);
-      if (!preview.readyAt(_playhead)) _start();
+    } else if (open.preview case final preview?) {
+      preview.want(open.playhead, ahead: true);
+      if (!preview.readyAt(open.playhead)) _start();
     }
     _notify();
   }
 
-  /// The recorded device mix, or the legacy authored cue mix, from [from].
-  List<ClipMix> soundFrom(Duration from) {
-    if (!_resolved.hasRecordedSound) return _clips.mixFrom(from);
-    return [
-      for (final mix in _resolved.recordedMix(includeSecrets: false))
-        if (mix.delay + mix.plays > from)
-          if (mix.delay >= from)
-            ClipMix.levelled(
-              mix.placed,
-              delay: mix.delay - from,
-              seek: mix.seek,
-              plays: mix.plays,
-              startsAt: mix.startsAt,
-              fades: mix.fades,
-            )
-          else
-            mix.resumeAfter(from - mix.delay),
-    ];
-  }
+  /// What is heard of the open take from [from] on: the sound that was
+  /// recorded, or for a take without any its clips on the cues it reached.
+  List<ClipMix> soundFrom(Duration from) => _open!.soundFrom(from);
 
   /// Selects a visit or an outcome, or nothing.
   void select({String? visit, String? outcome}) {
-    _visit = visit;
-    _outcome = outcome;
+    _open
+      ?..visit = visit
+      ..outcome = outcome;
     _notify();
   }
 
   /// Makes the decision [edits], one step to undo.
-  void edit(List<TakeEdit> edits) => _change(_branch.adding(edits));
+  void edit(List<TakeEdit> edits) => _change(branch.adding(edits));
 
   /// Undoes the last decision.
-  void undo() => _change(_branch.undo());
+  void undo() => _change(branch.undo());
 
   /// Makes the decision undone last again.
-  void redo() => _change(_branch.redo());
+  void redo() => _change(branch.redo());
 
   void _change(TakeBranch next) {
-    if (_opened == null || next.revision == _branch.revision) return;
+    final open = _open;
+    if (open == null || next.revision == open.edits.branch.revision) return;
     _stop();
-    final source = _sourceTime;
-    _branch = next;
+    final source = open.sourceTime;
+    open.edits.change(next);
     _message = null;
-    _resolve();
-    _land(_outputOf(source));
-    _saving ??= _save();
+    open.resolve();
+    open.land(open.outputOf(source));
     _followPreview();
     _notify();
   }
 
-  Duration get _sourceTime =>
-      _resolved.segmentAt(_playhead)?.sourceAt(_playhead) ?? Duration.zero;
-
-  Duration _outputOf(Duration source) {
-    for (final part in _resolved.segments) {
-      if (source < part.from) return part.start;
-      if (source < part.to) return part.outputAt(source);
+  /// Shows the edits someone else saved in place of those of [mine], and
+  /// keeps what they did not have to choose from.
+  Future<void> _takeTheirs(_OpenTake mine) async {
+    final theirs = await store.open(mine.take.id);
+    if (_disposed || !identical(_open, mine)) return;
+    final base = mine.edits.saved;
+    final change = mine.edits.branch.since(base);
+    _show(theirs);
+    _open!.land(_open!.outputOf(mine.sourceTime));
+    if (!change.isEmpty) {
+      _open!.lost = LostTakeEdits(
+        mine: change,
+        theirs: theirs.branch.since(base),
+        replay: theirs.branch.replaying(change),
+      );
     }
-    return _resolved.length;
-  }
-
-  Future<void> _save() async {
-    while (_branch.revision != _saved) {
-      final branch = _branch;
-      try {
-        await store.saveEdits(branch, over: _saved);
-        _saved = branch.revision;
-      } on TakeEditConflict {
-        await _takeTheirs(branch);
-        break;
-      } on Exception catch (error) {
-        _message = "$error";
-        break;
-      }
-    }
-    _saving = null;
-    _followPreview();
     _notify();
   }
 
-  /// Shows the edits someone else saved, and remembers the last decision that
-  /// was not saved, to make again.
-  Future<void> _takeTheirs(TakeBranch mine) async {
-    final lost = mine.steps.lastOrNull;
-    try {
-      final theirs = await store.open(mine.take);
-      if (_disposed || _opened?.take.id != mine.take) return;
-      _show(theirs);
-      _lost = lost;
-      _message =
-          "Someone else edited this take. Their edits are shown and your last "
-          "change was not saved";
-    } on Exception catch (error) {
-      _message = "$error";
-    }
-  }
-
-  /// Makes the decision that was not saved again, on top of the edits of
-  /// someone else.
+  /// Makes the edits that were not saved again, on top of those of someone
+  /// else, as far as they can be.
   void repeatLostEdit() {
-    final lost = _lost;
-    _lost = null;
-    if (lost != null) edit(lost);
+    final open = _open;
+    final replay = open?.lost?.replay;
+    if (open == null || replay == null) return;
+    open.lost = null;
+    _change(replay);
   }
-
-  TrimTake get _trim =>
-      _branch.edits.whereType<TrimTake>().lastOrNull ??
-      TrimTake(Duration.zero, _opened!.take.length);
 
   /// Has the take start at the playhead, or end there.
   void trimToPlayhead({required bool start}) {
-    if (_opened == null || _resolved.segments.isEmpty) return;
-    final at = _playhead >= _resolved.length
-        ? _resolved.segments.last.to
-        : _sourceTime;
-    final trim = _trim;
+    final open = _open;
+    if (open == null || open.resolved.segments.isEmpty) return;
+    final at = open.playhead >= open.resolved.length
+        ? open.resolved.segments.last.to
+        : open.sourceTime;
+    final trim =
+        branch.edits.whereType<TrimTake>().lastOrNull ??
+        TrimTake(Duration.zero, open.take.length);
     final (from, to) = start ? (at, trim.to) : (trim.from, at);
-    if (to <= from) return _say("That would leave nothing of the take");
+    if (to <= from) return _say("That would leave nothing of the performance");
     edit([TrimTake(from, to)]);
   }
 
   /// Leaves the selected visit out, or the selected outcome.
   void removeSelected() {
-    if (_opened == null) return;
-    if (_outcome case final outcome?) return edit([DropOutcome(outcome)]);
-    if (_visit case final visit?) return edit([CutVisit(visit)]);
+    if (selectedOutcome case final outcome?) {
+      return edit([DropOutcome(outcome)]);
+    }
+    if (selectedVisit case final visit?) return edit([CutVisit(visit)]);
   }
 
   /// Has the whole visit [visit] last [length].
@@ -597,73 +683,20 @@ class StudioTakes extends ChangeNotifier {
 
   /// Has the selected outcome happen at the playhead.
   void moveSelectedOutcome() {
-    final outcome = _outcome;
-    if (_opened == null || outcome == null) return;
-    edit([MoveOutcome(outcome, _sourceTime)]);
-  }
-
-  /// The fields of the results of the open take, by operation, which an
-  /// editor can approve to share.
-  Map<String, Set<String>> get fields {
-    final fields = <String, Set<String>>{};
-    for (final outcome in _opened!.take.outcomes.values) {
-      if (!PublicTake.canShare(outcome.operation)) continue;
-      (fields[outcome.operation] ??= {}).addAll(outcome.result.keys);
-    }
-    return fields;
-  }
-
-  /// What the deck calls the values of the results, such as the name of the
-  /// player behind an id, before and after the edits.
-  Map<String, String> get _names => {
-    for (final outcome in [
-      ..._opened!.take.outcomes.values,
-      for (final outcome in _resolved.outcomes) outcome.record,
-    ])
-      for (final field in outcome.fields(deck))
-        if (field is StudioChoice)
-          if (outcome.result[field.name] case final String value)
-            value: ?field.choices[value],
-  };
-
-  PublicTake _public(TakeDisclosure disclosure) =>
-      PublicTake(_resolved, disclosure, _names);
-
-  /// Why the open take cannot be shared under [disclosure], as lines for the
-  /// editor; none when it can.
-  List<String> blockersOf(TakeDisclosure disclosure) => [
-    if (_opened!.isDamaged)
-      "Part of the recording is damaged, so it cannot be shared as whole",
-    if (_resolved.segments.isEmpty) "The edits leave nothing to share",
-    for (final conflict in _resolved.conflicts) "Settle: ${conflict.message}",
-    if (_resolved.conflicts.isEmpty) ..._public(disclosure).leaks,
-  ];
-
-  /// Saves what [disclosure] approves of the open take to a file the editor
-  /// picks. Returns whether it was saved.
-  Future<bool> export(TakeDisclosure disclosure) async {
-    if (blockersOf(disclosure).firstOrNull case final blocker?) {
-      _say(blocker);
-      return false;
-    }
-    try {
-      final path = await exporter("take.json", _public(disclosure).encode());
-      if (path == null) return false;
-      _say("Saved $path");
-      return true;
-    } on Exception catch (error) {
-      _say("The take was not saved: $error");
-      return false;
+    if (selectedOutcome case final outcome?) {
+      edit([MoveOutcome(outcome, _open!.sourceTime)]);
     }
   }
 
   /// Stops and waits for the edits to be saved, then lets go.
   Future<void> end() async {
+    _opening++;
     _stop();
-    await _saving;
-    await _closePreview();
-    await _pinnedAudio?.dispose();
-    _pinnedAudio = null;
+    await _open?.edits.save();
+    if (saveProblem case final problem?) {
+      debugPrint("studio: the edits of a performance were not saved: $problem");
+    }
+    await _letGo();
     if (!_disposed) dispose();
   }
 

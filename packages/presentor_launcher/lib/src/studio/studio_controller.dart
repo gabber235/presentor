@@ -10,6 +10,7 @@ import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
+import "package:presentor_launcher/src/studio/studio_voice_recorder.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
 import "package:presentor_launcher/src/studio/take_preview_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/take_preview_none.dart";
@@ -157,13 +158,15 @@ class StudioController extends ChangeNotifier {
     ),
   };
 
-  /// Waits for the edits the film will read from disk.
+  /// Waits for the edits the film will read from disk, also those of a voice
+  /// that is still being saved.
   Future<void> flush() async {
     if (recording || importing || previewing) {
       throw StateError("Finish the current edit before exporting.");
     }
     _finishPlay();
     final failures = _writeFailures;
+    await _voice.idle;
     while (_pending.isNotEmpty) {
       await _pending.last.done.future;
     }
@@ -232,7 +235,6 @@ class StudioController extends ChangeNotifier {
   StudioLayer _layer;
   late final StreamSubscription<StudioFileEvent> _events;
   final _pending = Queue<_Pending>();
-  Future<bool>? _starting;
   bool _closed = false;
 
   /// Whether the studio is closed or closing, after which nothing may be
@@ -644,7 +646,6 @@ class StudioController extends ChangeNotifier {
       ? RowEdit.clipFields(clip, fields)
       : RowEdit.clip(clip.id, clip);
 
-  bool _recording = false;
   bool _snapping = true;
   Duration? _returnTime;
   String? _occurrence;
@@ -1170,8 +1171,26 @@ class StudioController extends ChangeNotifier {
   /// Whether the studio plays from the playhead.
   bool get playing => _playing;
 
-  /// Whether a voice take is being recorded.
-  bool get recording => _recording;
+  late final _voice = StudioVoiceRecorder(
+    session,
+    place: (clip, sound, path) async {
+      final applied = await _edit(
+        StudioChange([RowEdit.clip(clip.id, clip)], audio: {sound.hash: path}),
+      );
+      return applied == null ? _error ?? "The studio file was closed" : null;
+    },
+    say: (problem) {
+      _error = problem;
+      _notify();
+    },
+    onChanged: _notify,
+  );
+
+  /// Whether a voice is being recorded.
+  bool get recording => _voice.recording;
+
+  /// Whether a voice that was recorded is still being saved.
+  bool get savingVoice => _voice.saving;
 
   /// What is selected, or null.
   StudioItem? get selected => _selected;
@@ -1804,7 +1823,7 @@ class StudioController extends ChangeNotifier {
 
   Future<void> _stepBack(List<StudioChange> from, _Kind kind) async {
     await _sent();
-    if (from.isEmpty || _recording) return;
+    if (from.isEmpty || recording) return;
     await _send(from.removeLast(), kind);
   }
 
@@ -1826,130 +1845,25 @@ class StudioController extends ChangeNotifier {
       .where((clip) => clip.track == ClipTrack.voice && clip.key == key)
       .firstOrNull;
 
-  String? _take;
-  String? _takePath;
-
-  /// Starts recording a voice take for the stage of [key]; false when the
+  /// Starts recording a voice for the stage of [key]; false when the
   /// microphone may not be used or does not start, which [error] says, and
-  /// while a recording starts, runs or is still being kept. Stops playing
+  /// while a recording starts, runs or is still being saved. Stops playing
   /// first.
   Future<bool> startRecording(String key) {
-    if (_recording || _starting != null || _keeping || _closed) {
-      return Future.value(false);
-    }
+    if (recording || savingVoice || _closed) return Future.value(false);
     if (_playing) togglePlay();
     stopPreview();
-    return _starting = _startRecording(
-      key,
-    ).whenComplete(() => _starting = null);
+    return _voice.start(key);
   }
 
-  Future<bool> _startRecording(String key) async {
-    final path = session.file.takePath();
-    final bool started;
-    try {
-      started = await session.recorder.start(path);
-    } on Object catch (error) {
-      session.file.discardTake(path);
-      _error = "The microphone did not start: $error";
-      _notify();
-      return false;
-    }
-    if (_closed) {
-      if (started) await session.recorder.stop();
-      session.file.discardTake(path);
-      return false;
-    }
-    if (!started) {
-      session.file.discardTake(path);
-      _error =
-          "The microphone may not be used; allow it in the system's "
-          "privacy settings";
-      _notify();
-      return false;
-    }
-    _take = key;
-    _takePath = path;
-    _recording = true;
-    _error = null;
-    _notify();
-    return true;
-  }
+  /// Stops recording and places what was said as the voice of the stage it
+  /// was recorded for, in place of its voice ([StudioVoiceRecorder.stop]).
+  Future<StudioClip?> stopRecording() => _voice.stop();
 
-  /// Stops recording, adds the take as a sound by content and places it as
-  /// the voice of the stage it was recorded for, in place of its voice;
-  /// returns that clip, or null when nothing was recorded or it could not
-  /// be written. A take that could not be written stays where it was
-  /// recorded, in the talk's `build/studio_takes`, and [error] says where
-  /// and how to add it.
-  Future<StudioClip?> stopRecording() {
-    if (!_recording) return Future.value();
-    _recording = false;
-    _keeping = true;
-    return _keepTake().whenComplete(() => _keeping = false);
-  }
-
-  bool _keeping = false;
-
-  Future<StudioClip?> _keepTake() async {
-    final key = _take!;
-    final take = _takePath!;
-    _take = null;
-    _takePath = null;
-    final String? path;
-    try {
-      path = await session.recorder.stop();
-    } on Object catch (error) {
-      session.file.discardTake(take);
-      _error = "The take could not be stopped: $error";
-      _notify();
-      return null;
-    }
-    _notify();
-    if (path == null) {
-      session.file.discardTake(take);
-      return null;
-    }
-    final StudioClip clip;
-    final StudioSound sound;
-    try {
-      sound = await session.file.measure(
-        path,
-        name: "${key.split("/").last} take",
-      );
-      clip = StudioClip(
-        track: ClipTrack.voice,
-        key: key,
-        sound: TalkSound(sound),
-      );
-    } on FormatException catch (error) {
-      session.file.discardTake(path);
-      _error = "The take could not be read: ${error.message}";
-      _notify();
-      return null;
-    } on Object catch (error) {
-      _keptTake(key, path, error);
-      return null;
-    }
-    final applied = await _edit(
-      StudioChange([RowEdit.clip(clip.id, clip)], audio: {sound.hash: path}),
-    );
-    if (applied == null) {
-      _keptTake(key, path, _error);
-      return null;
-    }
-    session.file.discardTake(path);
-    return clip;
-  }
-
-  /// Says that the take at [path] for the stage of [key] could not be
-  /// written, for [why], and that it stays there to add by hand.
-  void _keptTake(String key, String path, Object? why) {
-    _error =
-        "The take could not be written ($why). It is kept at $path; add "
-        "it with presentor studio clip add <talk> $key $path";
-    _notify();
-  }
+  /// Whether the studio can be left without losing anything that needs a
+  /// decision first: edits of a performance that could not be saved. When it
+  /// is not, [takes] ask for that decision ([StudioTakes.asksToSettle]).
+  Future<bool> settle() async => await takes?.settle() ?? true;
 
   /// Ends the studio: stops playing, waits for a recording that is still
   /// starting and keeps a take being recorded as the voice of its stage,
@@ -1969,9 +1883,8 @@ class StudioController extends ChangeNotifier {
     } on Object catch (error) {
       debugPrint("studio: cannot stop playing: $error");
     }
-    await _starting;
     await _importDone?.future;
-    if (_recording) await stopRecording();
+    await _voice.close();
     while (_pending.isNotEmpty) {
       await _pending.last.done.future;
     }

@@ -223,10 +223,37 @@ class _TalkViewState extends State<TalkView> {
   }
 
   /// Ends the open studio and waits for every studio still closing, so a
-  /// take being kept is written before the app exits.
+  /// take being kept is written before the app exits. The app stays while the
+  /// studio needs a decision first ([StudioController.settle]).
   Future<AppExitResponse> _endBeforeExit() async {
-    await Future.wait([?_studio?.end().logged(), _endTake(), ..._ending]);
-    return AppExitResponse.exit;
+    final slow = Timer(300.ms, _tellSaving);
+    try {
+      if (_studio case final studio? when !await studio.settle()) {
+        return AppExitResponse.cancel;
+      }
+      await Future.wait([?_studio?.end().logged(), _endTake(), ..._ending]);
+      return AppExitResponse.exit;
+    } finally {
+      slow.cancel();
+      _savingNote?.remove();
+      _savingNote = null;
+    }
+  }
+
+  OverlayEntry? _savingNote;
+
+  void _tellSaving() {
+    if (!mounted) return;
+    final note = _savingNote = OverlayEntry(
+      builder: (context) => Align(
+        alignment: const Alignment(0, -.8),
+        child: ChromeSurface(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          child: Text("Saving before closing", style: 15.0.chrome()),
+        ),
+      ),
+    );
+    Overlay.of(context, rootOverlay: true).insert(note);
   }
 
   void _openStudio(PresentationPosition at) {

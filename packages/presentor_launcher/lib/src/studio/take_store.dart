@@ -112,7 +112,8 @@ abstract interface class TakeStore {
 
   /// Saves [branch] over the edits with the revision [over].
   ///
-  /// Throws a [TakeEditConflict] when those are not the ones kept now.
+  /// Throws a [TakeEditConflict] when those are not the ones kept now, or
+  /// [branch] is no later version of them.
   Future<void> saveEdits(TakeBranch branch, {required int over});
 
   /// Removes the take [id] and its edits for good.

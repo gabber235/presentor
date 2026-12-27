@@ -1,5 +1,3 @@
-import "dart:convert";
-
 import "package:presentor_timing/presentor_timing.dart";
 import "package:presentor_timing/takes.dart";
 import "package:test/test.dart";
@@ -439,6 +437,31 @@ void main() {
         );
       }
     });
+
+    test("a visit of an hour keeps the length and the moments it is given", () {
+      final script = _Script()
+        ..visit("v1", "Quiz/ask", 0)
+        ..end(3600000);
+      final resolved = ResolvedTake(script.take, [
+        RetimeVisit("v1", 3500.seconds),
+      ]);
+      expect(resolved.length, 3500.seconds, reason: "it should not vanish");
+      final segment = resolved.segments.single;
+      expect(
+        (
+          segment.sourceAt(Duration.zero),
+          segment.sourceAt(1750.seconds),
+          segment.sourceAt(3500.seconds),
+        ),
+        (Duration.zero, 1800.seconds, 3600.seconds),
+        reason: "its start, middle and end should stay those",
+      );
+      expect(
+        segment.outputAt(1800.seconds),
+        1750.seconds,
+        reason: "a moment should map back to where it plays",
+      );
+    });
   });
 
   group("a traversal", () {
@@ -567,174 +590,54 @@ void main() {
         reason: "edits of another recording mean nothing here",
       );
     });
-  });
 
-  group("a public take", () {
-    test("shares numbers and nothing that names anything", () {
-      final evening = _evening();
-      final public = PublicTake(ResolvedTake(evening.take));
-      expect(public.leaks, isEmpty, reason: "nothing private is in it");
-      final text = jsonEncode(public.json);
-      for (final secret in [
-        "blue",
-        "Quiz",
-        "Aside",
-        "voice",
-        "take1",
-        "2030",
-        "presenter",
-        "award",
-      ]) {
+    group("that two editors changed", () {
+      final start = TakeBranch.of(_evening().take)
+          .adding([RetimeVisit("v1", 9.seconds)])
+          .adding([RetimeVisit("v1", 10.seconds)]);
+
+      test("takes a step back only while it is still the last one", () {
+        final undo = start.undo().since(start);
+        final theirs = start.adding([RetimeVisit("v1", 12.seconds)]);
         expect(
-          text.toLowerCase(),
-          isNot(contains(secret.toLowerCase())),
-          reason: "$secret was never approved",
+          theirs.replaying(undo),
+          isNull,
+          reason: "the undo was never about the step they added",
         );
-      }
-    });
-
-    test("finds a private name in approved text", () {
-      final script = _Script()..visit("v1", "Quiz/ask", 0);
-      script.records.add(
-        TakeOutcome(
-          order: 2,
-          at: 10.ms,
-          id: "take1/2",
-          visit: "v1",
-          operation: "answer@1",
-          result: const {"player": "Blue", "caption": "Well done, blue!"},
-          origin: TakeOrigin.audience,
-        ),
-      );
-      final public = PublicTake(
-        ResolvedTake(script.take),
-        const TakeDisclosure(
-          fields: {
-            "answer@1": {"caption"},
-          },
-        ),
-      );
-      expect(
-        public.leaks,
-        hasLength(1),
-        reason: "the caption gives away the private player",
-      );
-    });
-
-    group("with an edited recipient", () {
-      ResolvedTake taken([List<TakeEdit> edits = const []]) {
-        final script = _Script()..visit("v1", "Quiz/ask", 0);
-        script.records.add(
-          TakeOutcome(
-            order: 2,
-            at: 10.ms,
-            id: "win",
-            visit: "v1",
-            operation: "award@1",
-            result: const {"player": "p1", "points": 1},
-            origin: TakeOrigin.presenter,
-          ),
+        final untouched = start.adding([const CutVisit("v2")]).undo();
+        expect(
+          untouched.replaying(undo)!.steps,
+          hasLength(1),
+          reason: "the step to undo is still the last one there",
         );
-        return ResolvedTake(script.take, edits);
-      }
-
-      const names = {"p1": "Rowan", "p2": "Morgan"};
-      const reassigned = [
-        ReplaceOutcome("win", {"player": "p2", "points": 1}),
-      ];
-      List<String> leaksOf(
-        String title, {
-        List<TakeEdit> edits = reassigned,
-        bool approved = false,
-      }) => PublicTake(
-        taken(edits),
-        TakeDisclosure(
-          title: title,
-          fields: {
-            if (approved) "award@1": const {"player"},
-          },
-        ),
-        names,
-      ).leaks;
-
-      test("holds back a title with either recipient", () {
-        for (final name in ["p1", "p2", "Rowan", "Morgan"]) {
-          expect(
-            leaksOf("The evening of $name"),
-            hasLength(1),
-            reason: "$name was never approved",
-          );
-        }
       });
 
-      test("approves only the recipient the file shares", () {
+      test("gets every step one of them could not save", () {
+        final mine = start.undo().adding([const CutVisit("v2")]).adding([
+          TrimTake(1.seconds, 2.seconds),
+        ]);
+        final theirs = start.adding([const DropOutcome("take1/3")]);
+        final change = mine.since(start);
+        expect(theirs.replaying(change)!.edits.map((edit) => edit.subject), [
+          "visit v1",
+          "visit v1",
+          "outcome take1/3",
+          "visit v2",
+          "trim",
+        ], reason: "both later steps should come on top of theirs");
         expect(
-          leaksOf("Morgan won", approved: true),
-          isEmpty,
-          reason: "the file says that Morgan won",
+          change.overlaps(theirs.since(start)),
+          isFalse,
+          reason: "they decided about different things",
         );
         expect(
-          leaksOf("Rowan lost it", approved: true),
-          hasLength(1),
-          reason: "the edits took the recorded recipient out of the file",
-        );
-        expect(
-          leaksOf(
-            "Rowan won",
-            edits: const [DropOutcome("win")],
-            approved: true,
+          change.overlaps(
+            start.adding([TrimTake(0.seconds, 1.seconds)]).since(start),
           ),
-          hasLength(1),
-          reason: "a dropped award shares nobody",
+          isTrue,
+          reason: "both trimmed the take",
         );
       });
-    });
-
-    test("never shares the sounds or the state of a performance", () {
-      final script = _Script()..visit("v1", "Quiz/ask", 0);
-      for (final (index, operation) in [
-        "audio.start@1",
-        "state.sample@1",
-      ].indexed) {
-        script.records.add(
-          TakeOutcome(
-            order: index + 2,
-            at: 10.ms,
-            id: "device$index",
-            visit: "v1",
-            operation: operation,
-            result: const {"name": "whisper"},
-            origin: TakeOrigin.script,
-          ),
-        );
-      }
-      const all = {"name"};
-      const fields = {"audio.start@1": all, "state.sample@1": all};
-      final resolved = ResolvedTake(script.take);
-      expect(
-        PublicTake(resolved, const TakeDisclosure(fields: fields)).encode(),
-        isNot(contains("whisper")),
-        reason: "approving an internal field should not share it",
-      );
-      expect(
-        PublicTake(
-          resolved,
-          const TakeDisclosure(title: "A whisper", fields: fields),
-        ).leaks,
-        hasLength(1),
-        reason: "the title still gives the private sound away",
-      );
-    });
-
-    test("waits until conflicts are settled", () {
-      final evening = _evening();
-      expect(
-        () => PublicTake(
-          ResolvedTake(evening.take, [DropOutcome(evening.second)]),
-        ),
-        throwsStateError,
-        reason: "a contradiction must not be shared as a fact",
-      );
     });
   });
 }

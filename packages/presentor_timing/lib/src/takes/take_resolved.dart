@@ -38,13 +38,13 @@ class TakeSegment {
   Duration sourceAt(Duration output) =>
       from + _scaled(output - start, end - start, to - from);
 
-  static Duration _scaled(Duration time, Duration of, Duration onto) =>
-      of == onto
-      ? time
-      : Duration(
-          microseconds:
-              time.inMicroseconds * onto.inMicroseconds ~/ of.inMicroseconds,
-        );
+  static Duration _scaled(Duration time, Duration of, Duration onto) {
+    if (of == onto) return time;
+    final product =
+        BigInt.from(time.inMicroseconds) * BigInt.from(onto.inMicroseconds);
+    final scaled = product ~/ BigInt.from(of.inMicroseconds);
+    return Duration(microseconds: scaled.toInt());
+  }
 }
 
 /// An outcome as the edits leave it.
@@ -284,7 +284,7 @@ class _Resolver {
     _conflicts.add(
       TakeConflict._(
         TakeConflictKind.missing,
-        "$what is edited and this take does not have it",
+        "$what is edited and this performance does not have it",
       ),
     );
     return false;
@@ -296,7 +296,7 @@ class _Resolver {
       _conflicts.add(
         const TakeConflict._(
           TakeConflictKind.empty,
-          "The edits leave nothing of the take to play",
+          "The edits leave nothing of the performance to play",
         ),
       );
     }
@@ -357,20 +357,7 @@ class _Resolver {
   ResolvedOutcome _outcome(TakeOutcome record) {
     final source = _moved[record.id] ?? record.at;
     final result = _results[record.id];
-    final edited = result == null
-        ? record
-        : TakeOutcome(
-            order: record.order,
-            at: record.at,
-            id: record.id,
-            visit: record.visit,
-            operation: record.operation,
-            result: Map.unmodifiable(result),
-            origin: record.origin,
-            corrects: record.corrects,
-            delivery: record.delivery,
-            motion: record.motion,
-          );
+    final edited = result == null ? record : record.withResult(result);
     return ResolvedOutcome._(
       edited,
       source: source,

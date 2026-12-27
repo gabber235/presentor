@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:ui" show AppExitResponse;
 
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -59,6 +60,13 @@ class _Store implements TakeStore {
   final logs = <String, String>{};
   final edits = <String, String>{};
 
+  /// Holds what was read, or keeps what is written, until it completes.
+  Completer<void>? reading;
+  Completer<void>? writing;
+
+  /// Why nothing can be written, or null.
+  String? failure;
+
   @override
   Future<List<TakeEntry>> list() async => [
     for (final MapEntry(key: id, value: log) in logs.entries)
@@ -83,7 +91,7 @@ class _Store implements TakeStore {
   @override
   Future<StoredTake> open(String id) async {
     final (:take, :problems) = readTakeLog(logs[id]!);
-    return StoredTake(
+    final stored = StoredTake(
       take: take!,
       problems: problems,
       branch: switch (edits[id]) {
@@ -91,10 +99,14 @@ class _Store implements TakeStore {
         final text => TakeBranch.decode(text, take),
       },
     );
+    await reading?.future;
+    return stored;
   }
 
   @override
   Future<void> saveEdits(TakeBranch branch, {required int over}) async {
+    await writing?.future;
+    if (failure case final failure?) throw TakeStoreException(failure);
     final take = readTakeLog(logs[branch.take]!).take!;
     final kept = switch (edits[branch.take]) {
       null => 0,
@@ -106,6 +118,49 @@ class _Store implements TakeStore {
 
   @override
   Future<void> delete(String id) async => logs.remove(id);
+}
+
+/// Takes with sounds of their own beside them.
+class _PinnedStore extends _Store {
+  @override
+  Future<StoredTake> open(String id) async {
+    final stored = await super.open(id);
+    return StoredTake(
+      take: stored.take,
+      branch: stored.branch,
+      audioFolders: const AudioFolders(talk: "pinned", library: "pinned"),
+    );
+  }
+}
+
+/// Loads every sound until the test says it is there.
+class _SlowAudio extends SilentStudioAudio {
+  final loads = <Completer<List<StudioSound>>>[];
+
+  @override
+  Future<List<StudioSound>> play(List<ClipMix> plays) {
+    final load = Completer<List<StudioSound>>();
+    loads.add(load);
+    return load.future;
+  }
+}
+
+class _PinningAudio extends SilentStudioAudio implements TakeAudioOutput {
+  final opened = <_PinnedAudio>[];
+
+  @override
+  StudioAudio forFolders(AudioFolders folders) {
+    final audio = _PinnedAudio();
+    opened.add(audio);
+    return audio;
+  }
+}
+
+class _PinnedAudio extends SilentStudioAudio {
+  bool disposed = false;
+
+  @override
+  Future<void> dispose() async => disposed = true;
 }
 
 class _Sink implements TakeSink {
@@ -555,11 +610,6 @@ void main() {
       findsOneWidget,
       reason: "an answer in a cut visit should not vanish silently",
     );
-    expect(
-      takes.blockersOf(const TakeDisclosure()),
-      isNotEmpty,
-      reason: "a take with something to settle should not be shared",
-    );
     while (takes.resolved.conflicts.isNotEmpty) {
       await tester.tap(
         find.text(takes.resolved.conflicts.first.resolutions.first.label).first,
@@ -567,9 +617,9 @@ void main() {
       await tester.pump(100.ms);
     }
     expect(
-      takes.blockersOf(const TakeDisclosure()),
-      isEmpty,
-      reason: "a settled take can be shared",
+      find.text(conflict.message),
+      findsNothing,
+      reason: "a settled conflict should be gone",
     );
   });
 
@@ -591,87 +641,275 @@ void main() {
     );
   });
 
-  testWidgets("edits of someone else are kept and mine offered again", (
+  group("edits of someone else", () {
+    testWidgets("are shown and mine are offered on top of them", (
+      tester,
+    ) async {
+      final store = _Store();
+      await tester.perform(store);
+      final takes = tester.takes;
+      final detour = takes.resolved.segments[2].visit.id;
+      store.edits[takes.opened!.take.id] = takes.branch.adding([
+        CutVisit(detour),
+      ]).encode();
+      final writing = store.writing = Completer<void>();
+      takes
+        ..edit([TrimTake(Duration.zero, 2.seconds)])
+        ..edit([
+          RetimeVisit(takes.resolved.segments.first.visit.id, 1.seconds),
+        ]);
+      writing.complete();
+      store.writing = null;
+      await tester.pump();
+      await tester.pump();
+      expect(
+        (takes.lost?.overwrites, takes.resolved.segments.length),
+        (false, 4),
+        reason: "the edits saved in between should show",
+      );
+      expect(
+        find.text("Add mine to theirs"),
+        findsOneWidget,
+        reason: "both decided about something else, so both can hold",
+      );
+      await tester.tapOn("take_repeat");
+      expect(takes.branch.edits.map((edit) => edit.runtimeType), [
+        CutVisit,
+        TrimTake,
+        RetimeVisit,
+      ], reason: "every edit of mine should come on top of theirs");
+    });
+
+    testWidgets("are not undone by an undo of mine", (tester) async {
+      final store = _Store();
+      await tester.perform(store);
+      final takes = tester.takes;
+      final id = takes.resolved.segments.first.visit.id;
+      takes.retime(id, 9.seconds);
+      await tester.pump();
+      takes.retime(id, 10.seconds);
+      await tester.pump();
+      await store.saveEdits(
+        takes.branch.adding([RetimeVisit(id, 12.seconds)]),
+        over: takes.branch.revision,
+      );
+      takes.undo();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        (takes.lost?.overwrites, takes.lost?.replay),
+        (true, null),
+        reason: "the step to undo is not the last one any more",
+      );
+      for (final line in ["Yours", "Theirs", "one/ask lasts 00:12.000"]) {
+        expect(
+          find.text(line),
+          findsOneWidget,
+          reason: "the editor should see what each of them did",
+        );
+      }
+      takes.repeatLostEdit();
+      await tester.tapOn("take_discard");
+      expect(
+        (takes.lost, takes.resolved.segments.first.end),
+        (null, 12.seconds),
+        reason: "the newer length should stay",
+      );
+    });
+  });
+
+  testWidgets("an edit made while its take is read again is kept", (
     tester,
   ) async {
     final store = _Store();
     await tester.perform(store);
     final takes = tester.takes;
     final id = takes.opened!.take.id;
-    final detour = takes.resolved.segments[2].visit.id;
-    store.edits[id] = takes.branch.adding([CutVisit(detour)]).encode();
-    takes.edit([TrimTake(Duration.zero, 2.seconds)]);
+    final reading = store.reading = Completer<void>();
+    final writing = store.writing = Completer<void>();
+    final opening = takes.open(id);
     await tester.pump();
+    takes.retime(takes.resolved.segments.first.visit.id, 9.seconds);
+    reading.complete();
+    await opening;
+    writing.complete();
     await tester.pump();
     expect(
-      (takes.hasLostEdit, takes.resolved.segments.length),
-      (true, 4),
-      reason: "the edits saved in between should show",
+      (await store.open(id)).branch.revision,
+      1,
+      reason: "a stale read should not write the version before the edit back",
     );
-    await tester.tapOn("take_repeat");
-    expect(takes.branch.edits.map((edit) => edit.runtimeType), [
-      CutVisit,
-      TrimTake,
-    ], reason: "my edit should come on top of theirs");
+    expect(
+      takes.resolved.segments.first.end,
+      9.seconds,
+      reason: "the edit should still show",
+    );
   });
 
-  testWidgets("sharing leaves names out unless they are approved", (
-    tester,
-  ) async {
+  group("edits that cannot be saved", () {
+    Future<(_Store, StudioTakes)> failing(WidgetTester tester) async {
+      final store = _Store();
+      await tester.perform(store);
+      final takes = tester.takes;
+      store.failure = "The disk is full";
+      takes.retime(takes.resolved.segments.first.visit.id, 9.seconds);
+      await tester.pump();
+      return (store, takes);
+    }
+
+    testWidgets("keep their take open until they are saved", (tester) async {
+      final (store, takes) = await failing(tester);
+      await takes.close();
+      await tester.pump();
+      expect(
+        (takes.isSaved, takes.opened == null),
+        (false, false),
+        reason: "closing would lose the edit",
+      );
+      expect(
+        find.textContaining("The disk is full"),
+        findsOneWidget,
+        reason: "the editor should see why",
+      );
+      store.failure = null;
+      await tester.tapOn("take_save_again");
+      expect(
+        (takes.isSaved, takes.saveProblem),
+        (true, null),
+        reason: "the edit should be on disk now",
+      );
+      await takes.close();
+      expect(takes.opened, isNull, reason: "nothing keeps it open any more");
+    });
+
+    testWidgets("can be let go of", (tester) async {
+      final (_, takes) = await failing(tester);
+      await tester.tapOn("take_discard");
+      expect(
+        (takes.isSaved, takes.branch.steps.length),
+        (true, 0),
+        reason: "the take should be as it is on disk",
+      );
+    });
+
+    testWidgets("keep the studio and the app open", (tester) async {
+      final (store, takes) = await failing(tester);
+      await tester.tapOn("studio_takes");
+      await tester.hit(LogicalKeyboardKey.keyS);
+      expect(
+        find.byKey(const ValueKey("take_save_again")),
+        findsOneWidget,
+        reason: "the studio should stay and show what needs a decision",
+      );
+      expect(
+        await tester.binding.handleRequestAppExit(),
+        AppExitResponse.cancel,
+        reason: "quitting would lose the edit as well",
+      );
+      store.failure = null;
+      takes.retrySave();
+      await tester.pump();
+      await tester.hit(LogicalKeyboardKey.keyS);
+      expect(
+        find.byType(StudioScreen),
+        findsNothing,
+        reason: "a saved take should let the presenter leave",
+      );
+    });
+  });
+
+  testWidgets("a second play waits for its own sound", (tester) async {
     await tester.perform(_Store());
     final open = tester.takes;
-    final texts = <String>[];
+    final audio = _SlowAudio();
     final takes = StudioTakes(
       deck: _deck,
       store: open.store,
-      audio: const SilentStudioAudio(),
+      audio: audio,
       timeline: open.timeline,
       library: open.library,
-      exporter: (name, text) async {
-        texts.add(text);
-        return name;
-      },
     );
-    addTearDown(takes.dispose);
     await takes.open(open.opened!.take.id);
-    expect(
-      await takes.export(const TakeDisclosure()),
-      isTrue,
-      reason: "a whole take without conflicts can be shared",
-    );
-    for (final private in ["Quiz night", "p1", "one", "ask", "award"]) {
-      expect(
-        texts.single,
-        isNot(contains('"$private')),
-        reason: "$private was never approved",
-      );
-    }
-    expect(
-      await takes.export(const TakeDisclosure(title: "The day p1 won")),
-      isFalse,
-      reason: "a title that names a player should be held back",
-    );
-  });
-
-  testWidgets("the share dialog lists only fields to approve", (tester) async {
-    await tester.perform(_Store());
-    await tester.tapOn("take_export");
-    expect(
-      tester
-          .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
-          .every((box) => box.value == false),
-      isTrue,
-      reason: "nothing should be approved beforehand",
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey("take_export_title")),
-      "Quiz with p1",
-    );
+    takes
+      ..togglePlay()
+      ..togglePlay()
+      ..togglePlay();
+    audio.loads.first.complete([]);
     await tester.pump();
     expect(
-      find.textContaining('"p1"'),
-      findsOneWidget,
-      reason: "the editor should see what a title gives away",
+      takes.preparing,
+      isTrue,
+      reason: "only the first, stopped sound was loaded",
+    );
+    audio.loads.last.complete([]);
+    await tester.pump();
+    expect(
+      (takes.playing, takes.preparing),
+      (true, false),
+      reason: "its own sound lets the playhead go",
+    );
+    takes
+      ..togglePlay()
+      ..togglePlay();
+    audio.loads.last.completeError(StateError("Too many sounds overlap."));
+    await tester.pump();
+    expect(
+      (takes.playing, takes.preparing),
+      (false, false),
+      reason: "a mix that cannot play should stop",
+    );
+    expect(
+      takes.message,
+      startsWith("Too many sounds overlap."),
+      reason: "the editor should know why it stopped",
+    );
+    await takes.end();
+  });
+
+  testWidgets("closing a take lets go of its sounds", (tester) async {
+    final store = _PinnedStore();
+    await tester.perform(store);
+    final open = tester.takes;
+    final audio = _PinningAudio();
+    final takes = StudioTakes(
+      deck: _deck,
+      store: store,
+      audio: audio,
+      timeline: open.timeline,
+      library: open.library,
+    );
+    await takes.open(open.opened!.take.id);
+    expect(audio.opened.single.disposed, isFalse, reason: "the take is open");
+    await takes.close();
+    expect(
+      audio.opened.single.disposed,
+      isTrue,
+      reason: "the list of performances plays nothing",
+    );
+    await takes.end();
+  });
+
+  testWidgets("a result that is left out is not selected any more", (
+    tester,
+  ) async {
+    await tester.perform(_Store());
+    final takes = tester.takes;
+    final award = takes.resolved.outcomes.first.id;
+    takes
+      ..select(outcome: award)
+      ..removeSelected();
+    await tester.pump();
+    final revision = takes.branch.revision;
+    takes.moveSelectedOutcome();
+    expect(
+      (takes.selectedOutcome, takes.branch.revision),
+      (null, revision),
+      reason: "moving what is not there should add no step",
+    );
+    expect(
+      find.byKey(const ValueKey("take_move_outcome")),
+      findsNothing,
+      reason: "there is nothing to move",
     );
   });
 

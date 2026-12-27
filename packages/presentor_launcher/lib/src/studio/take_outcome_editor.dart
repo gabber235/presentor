@@ -72,7 +72,8 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
         : null;
     return _TakeDialog(
       title: _record.label(takes.deck),
-      text: "Preview at ${studioTime(takes.playhead)}. Only this take changes.",
+      text:
+          "Preview at ${studioTime(takes.playhead)}. Only this performance changes.",
       actions: [
         _ChromeButton(
           key: const ValueKey("outcome_cancel"),
@@ -90,7 +91,7 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
                     takes.edit([edit]);
                   } else {
                     takes.tell(
-                      "The take changed. Reopen this outcome to edit it.",
+                      "The performance changed. Reopen this outcome to edit it.",
                     );
                   }
                   Navigator.pop(context);
@@ -157,7 +158,7 @@ class _OutcomeBrowserState extends State<_OutcomeBrowser> {
     ];
     return _TakeDialog(
       title: "Outcomes",
-      text: "Choose an outcome to see it in the take and edit it.",
+      text: "Choose an outcome to see it in the performance and edit it.",
       actions: [
         _ChromeButton(label: "Close", onPressed: () => Navigator.pop(context)),
       ],

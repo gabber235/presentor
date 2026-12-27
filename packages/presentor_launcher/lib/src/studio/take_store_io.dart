@@ -63,7 +63,7 @@ class FileTakeStore implements TakeStore {
 
   String _pathOf(String id, [String? file]) {
     if (!TakeManifest.isId(id)) {
-      throw TakeStoreException('"$id" is not the id of a take');
+      throw TakeStoreException('"$id" is not the id of a performance');
     }
     return p.join(folder, id, file);
   }
@@ -118,12 +118,16 @@ class FileTakeStore implements TakeStore {
     try {
       text = await File(_pathOf(id, _log)).readAsString();
     } on FileSystemException catch (error) {
-      throw TakeStoreException("The take cannot be opened: ${error.message}");
+      throw TakeStoreException(
+        "The performance cannot be opened: ${error.message}",
+      );
     }
     final (:take, :problems) = readTakeLog(text);
     if (take == null) throw TakeStoreException(problems.join("\n"));
     if (take.id != id) {
-      throw TakeStoreException("The folder $id holds the take ${take.id}");
+      throw TakeStoreException(
+        "The folder $id holds the performance ${take.id}",
+      );
     }
     final pinned = Directory(_pathOf(id, "media")).existsSync()
         ? AudioFolders(
@@ -210,7 +214,7 @@ class FileTakeStore implements TakeStore {
   Future<void> saveEdits(TakeBranch branch, {required int over}) async {
     final folder = Directory(_pathOf(branch.take));
     if (!folder.existsSync()) {
-      throw const TakeStoreException("The take is not there any more");
+      throw const TakeStoreException("The performance is not there any more");
     }
     final file = File(p.join(folder.path, _edits));
     final guard = await File(
@@ -218,10 +222,10 @@ class FileTakeStore implements TakeStore {
     ).open(mode: FileMode.append);
     try {
       await guard.lock(FileLock.blockingExclusive);
-      final kept = _revisionIn(file);
+      final kept = _keptOf(branch, file);
       if (kept == null) {
         file.copySync(_freeName("${file.path}.unread"));
-      } else if (kept != over) {
+      } else if (kept != over || branch.revision <= kept) {
         throw TakeEditConflict(kept);
       }
       file.replaceWithString(branch.encode());
@@ -232,15 +236,12 @@ class FileTakeStore implements TakeStore {
     }
   }
 
-  /// The revision of the edits in [file], 0 without any, or null when they
-  /// cannot be read.
-  static int? _revisionIn(File file) {
+  /// The revision of the edits in [file] beside [branch], 0 without any, or
+  /// null for a file that [open] cannot read either.
+  static int? _keptOf(TakeBranch branch, File file) {
     if (!file.existsSync()) return 0;
     try {
-      final json = jsonDecode(file.readAsStringSync());
-      return json is Map && json["revision"] is int
-          ? json["revision"] as int
-          : null;
+      return branch.decodeSibling(file.readAsStringSync()).revision;
     } on FormatException {
       return null;
     }
@@ -260,7 +261,9 @@ class FileTakeStore implements TakeStore {
     try {
       await Directory(path).delete(recursive: true);
     } on FileSystemException catch (error) {
-      throw TakeStoreException("The take was not removed: ${error.message}");
+      throw TakeStoreException(
+        "The performance was not removed: ${error.message}",
+      );
     }
   }
 }
@@ -275,7 +278,9 @@ class _FileSink implements TakeMediaSink {
   ) {
     _writing = _write(() async {
       if (_file.existsSync()) {
-        throw const TakeStoreException("There is a take with this id already");
+        throw const TakeStoreException(
+          "There is a performance with this id already",
+        );
       }
       await _file.parent.create(recursive: true);
       final captured = workspace == null
@@ -408,7 +413,7 @@ class _FileSink implements TakeMediaSink {
     _flush();
     await Future.wait([_writing, _archive, _sounds]);
     if (_failure ?? _pinFailure case final failure?) {
-      throw TakeStoreException("The take was not saved whole: $failure");
+      throw TakeStoreException("The performance was not saved whole: $failure");
     }
   }
 }

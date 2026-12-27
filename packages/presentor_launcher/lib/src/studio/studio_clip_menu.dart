@@ -132,7 +132,7 @@ Future<void> showClipMenu(
     ),
     const PopupMenuDivider(),
     if (studio.takeStage != null)
-      _action(Icons.mic_rounded, "Use as stage take", studio.useAsTake),
+      _action(Icons.mic_rounded, "Use as stage voice", studio.useAsTake),
     if (clip.track != ClipTrack.narration)
       _action(
         Icons.mic_none_rounded,

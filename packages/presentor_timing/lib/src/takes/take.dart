@@ -409,8 +409,7 @@ final class TakeOutcome extends TakeRecord {
   /// The operation and its version, such as `award@1`.
   final String operation;
 
-  /// What was decided. It may name people, so it stays private unless an
-  /// export approves a field.
+  /// What was decided. It may name people, so it stays on this computer.
   final Map<String, Object?> result;
 
   /// Who caused it.
@@ -424,6 +423,20 @@ final class TakeOutcome extends TakeRecord {
 
   /// The motion it started, with the choices made for it, or null.
   final Map<String, Object?>? motion;
+
+  /// This outcome with [result] in place of what was decided.
+  TakeOutcome withResult(Map<String, Object?> result) => TakeOutcome(
+    order: order,
+    at: at,
+    id: id,
+    visit: visit,
+    operation: operation,
+    result: Map.unmodifiable(result),
+    origin: origin,
+    corrects: corrects,
+    delivery: delivery,
+    motion: motion,
+  );
 
   @override
   String get _type => "outcome";

@@ -31,6 +31,18 @@ sealed class TakeEdit {
     };
   }
 
+  /// What it decides about: the trim, a visit or an outcome. Of two edits
+  /// about the same, the later one can undo what the earlier one was for.
+  String get subject => switch (this) {
+    TrimTake() => "trim",
+    CutVisit(:final visit) || RetimeVisit(:final visit) => "visit $visit",
+    MoveOutcome(:final outcome) ||
+    DropOutcome(:final outcome) ||
+    ReplaceOutcome(:final outcome) ||
+    KeepOutcome(:final outcome) ||
+    RetargetCorrection(:final outcome) => "outcome $outcome",
+  };
+
   /// This edit as JSON, for [TakeEdit.fromJson].
   Map<String, Object?> toJson();
 }
@@ -61,7 +73,9 @@ final class TrimTake extends TakeEdit {
   /// Throws a [FormatException] when that leaves nothing.
   TrimTake(this.from, this.to) {
     if (from.isNegative || to <= from) {
-      throw const FormatException("A trim keeps at least a moment of the take");
+      throw const FormatException(
+        "A trim keeps at least a moment of the performance",
+      );
     }
   }
 

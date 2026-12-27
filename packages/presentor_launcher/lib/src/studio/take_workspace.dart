@@ -83,7 +83,7 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
     final remove = await showDialog<bool>(
       context: context,
       builder: (context) => _TakeDialog(
-        title: "Remove this take?",
+        title: "Remove this performance?",
         text:
             "The recording and its edits are deleted from this computer. This "
             "cannot be undone.",
@@ -102,15 +102,6 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
       ),
     );
     if (remove ?? false) await _takes.remove(entry.id);
-    widget.onLeaveField();
-  }
-
-  Future<void> _export() async {
-    if (_takes.playing) _takes.togglePlay();
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _TakeExportDialog(takes: _takes),
-    );
     widget.onLeaveField();
   }
 
@@ -139,7 +130,7 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(child: _TakeSlideView(takes: _takes)),
-                    _TakeTransport(takes: _takes, onExport: _export),
+                    _TakeTransport(takes: _takes),
                     SizedBox(height: 170, child: _TakeTimeline(takes: _takes)),
                   ],
                 ),
@@ -176,7 +167,7 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
                               ),
                             if (!wide)
                               _ChromeButton(
-                                label: "All takes",
+                                label: "All performances",
                                 onPressed: () => unawaited(_takes.close()),
                               ),
                             if (widget.onFilm case final film?)
@@ -200,9 +191,8 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 420),
                     child: Text(
-                      "A take is a performance as you gave it: every step, "
-                      "detour and answer at the moment it happened. Nothing is "
-                      "recorded until you ask, and takes stay on this computer.",
+                      "Record a run of your talk to replay it, trim it and "
+                      "export it as a film. It stays on this computer.",
                       textAlign: TextAlign.center,
                       style: 15.0.chrome(color: ChromeColors.muted),
                     ),
@@ -245,7 +235,7 @@ class _TakeList extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child: _ChromeButton(
             key: const ValueKey("take_record"),
-            label: "Record a performance",
+            label: "Record performance",
             icon: Icons.fiber_manual_record_rounded,
             on: true,
             onPressed: onPerform,
@@ -261,7 +251,7 @@ class _TakeList extends StatelessWidget {
           child: takes.entries.isEmpty
               ? Center(
                   child: Text(
-                    "No takes yet",
+                    "No performances yet",
                     style: 13.0.chrome(color: ChromeColors.muted),
                   ),
                 )
@@ -329,7 +319,7 @@ class _TakeRow extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: "Remove this take",
+              tooltip: "Remove this performance",
               icon: const Icon(Icons.delete_outline_rounded, size: 17),
               color: ChromeColors.muted,
               onPressed: onRemove,
@@ -372,10 +362,9 @@ class _TakeSlideView extends StatelessWidget {
 }
 
 class _TakeTransport extends StatelessWidget {
-  const _TakeTransport({required this.takes, required this.onExport});
+  const _TakeTransport({required this.takes});
 
   final StudioTakes takes;
-  final VoidCallback onExport;
 
   String _labelOf(TakeRecord record) => switch (record) {
     TakeVisit(:final key) => key,
@@ -441,12 +430,6 @@ class _TakeTransport extends StatelessWidget {
                         style: 12.0.chrome(color: ChromeColors.muted),
                       ),
                     ),
-                    if (takes.hasLostEdit && !compact)
-                      _ChromeButton(
-                        key: const ValueKey("take_repeat"),
-                        label: "Make it again",
-                        onPressed: takes.repeatLostEdit,
-                      ),
                     _IconAction(
                       name: "take_undo",
                       label: "Undo",
@@ -461,40 +444,21 @@ class _TakeTransport extends StatelessWidget {
                           ? null
                           : takes.redo,
                     ),
-                    const SizedBox(width: 6),
-                    _ChromeButton(
-                      key: const ValueKey("take_export"),
-                      label: "Share",
-                      icon: Icons.ios_share_rounded,
-                      onPressed: onExport,
-                    ),
                     const SizedBox(width: 12),
                   ],
                 ),
               ),
-              if (compact && (status.isNotEmpty || takes.hasLostEdit))
+              if (compact && status.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 4,
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          status,
-                          style: 12.0.chrome(color: ChromeColors.muted),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (takes.hasLostEdit)
-                        _ChromeButton(
-                          key: const ValueKey("take_repeat"),
-                          label: "Make it again",
-                          onPressed: takes.repeatLostEdit,
-                        ),
-                    ],
+                  child: Text(
+                    status,
+                    style: 12.0.chrome(color: ChromeColors.muted),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
@@ -754,7 +718,7 @@ class _OutcomeMark extends StatelessWidget {
 
 extension on VisitEntry {
   String get label => switch (this) {
-    VisitEntry.start => "where the take started",
+    VisitEntry.start => "where the performance started",
     VisitEntry.next => "reached with next",
     VisitEntry.back => "looked at again",
     VisitEntry.resume => "gone on with",
@@ -772,7 +736,9 @@ class _TakeInspector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final resolved = takes.resolved;
-    final outcome = takes.opened!.take.outcomes[takes.selectedOutcome];
+    final outcome = resolved.outcomes
+        .where((outcome) => outcome.id == takes.selectedOutcome)
+        .firstOrNull;
     final part = resolved.segments
         .where((part) => part.visit.id == takes.selectedVisit)
         .firstOrNull;
@@ -782,6 +748,24 @@ class _TakeInspector extends StatelessWidget {
         key: ValueKey((takes.selectedVisit, takes.selectedOutcome)),
         padding: const EdgeInsets.all(16),
         children: [
+          if (takes.lost case final lost?)
+            _LostEditsCard(takes: takes, lost: lost)
+          else if (takes.saveProblem case final problem?)
+            _ProblemCard(
+              text: "Your last edits are not saved: $problem",
+              actions: [
+                _ChromeButton(
+                  key: const ValueKey("take_save_again"),
+                  label: "Try again",
+                  onPressed: takes.retrySave,
+                ),
+                _ChromeButton(
+                  key: const ValueKey("take_discard"),
+                  label: "Discard them",
+                  onPressed: takes.discardEdits,
+                ),
+              ],
+            ),
           for (final conflict in resolved.conflicts)
             _ConflictCard(takes: takes, conflict: conflict),
           if (outcome != null)
@@ -826,7 +810,11 @@ class _TakeInspector extends StatelessWidget {
       ),
     ]),
     Text(
-      takes.isSaved ? "Every edit is saved" : "Saving",
+      takes.isSaved
+          ? "Every edit is saved"
+          : takes.saveProblem == null
+          ? "Saving"
+          : "Not saved",
       style: 12.0.chrome(color: ChromeColors.muted),
     ),
     if (takes.warnings.isNotEmpty) const SizedBox(height: 18),
@@ -889,12 +877,10 @@ class _TakeInspector extends StatelessWidget {
     ];
   }
 
-  List<Widget> _outcomeRows(BuildContext context, TakeOutcome outcome) {
-    final resolved = takes.resolved.outcomes
-        .where((each) => each.id == outcome.id)
-        .firstOrNull;
-    final output = resolved?.output;
-    final current = resolved?.record ?? outcome;
+  List<Widget> _outcomeRows(BuildContext context, ResolvedOutcome resolved) {
+    final outcome = takes.opened!.take.outcomes[resolved.id]!;
+    final output = resolved.output;
+    final current = resolved.record;
     final fields = current.fields(takes.deck);
     return [
       _TakeHeading(current.label(takes.deck)),
@@ -926,7 +912,7 @@ class _TakeInspector extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       _TakeButtons([
-        if (fields.isNotEmpty && resolved != null && output != null)
+        if (fields.isNotEmpty && output != null)
           _ChromeButton(
             key: const ValueKey("take_edit_outcome"),
             label: "Edit outcome",
@@ -955,7 +941,7 @@ class _TakeInspector extends StatelessWidget {
         _ChromeButton(
           key: const ValueKey("take_drop_outcome"),
           label: "Leave out",
-          onPressed: resolved == null ? null : takes.removeSelected,
+          onPressed: takes.removeSelected,
         ),
       ]),
     ];
@@ -1033,6 +1019,102 @@ class _ConflictCard extends StatelessWidget {
   final TakeConflict conflict;
 
   @override
+  Widget build(BuildContext context) => _ProblemCard(
+    text: conflict.message,
+    actions: [
+      for (final (:label, :edits) in conflict.resolutions)
+        _ChromeButton(label: label, onPressed: () => takes.edit(edits)),
+      if (conflict.resolutions.isEmpty)
+        _ChromeButton(label: "Undo", onPressed: takes.undo),
+    ],
+  );
+}
+
+/// The edits that gave way to those of someone else beside theirs, to choose
+/// from.
+class _LostEditsCard extends StatelessWidget {
+  const _LostEditsCard({required this.takes, required this.lost});
+
+  final StudioTakes takes;
+  final LostTakeEdits lost;
+
+  List<String> _lines(TakeBranchChange change) => [
+    for (final step in change.undone)
+      for (final edit in step) "Undone: ${edit.label(takes)}",
+    for (final step in change.added)
+      for (final edit in step) edit.label(takes),
+  ];
+
+  @override
+  Widget build(BuildContext context) => _ProblemCard(
+    text:
+        "Someone else edited this performance first. Their version is shown and "
+        "yours was not saved.",
+    detail: [
+      for (final (who, change) in [
+        ("Yours", lost.mine),
+        ("Theirs", lost.theirs),
+      ])
+        if (_lines(change) case final lines when lines.isNotEmpty) ...[
+          Text(who, style: 13.0.chrome(weight: 650)),
+          for (final line in lines) Text(line, style: 13.0.chrome()),
+          const SizedBox(height: 8),
+        ],
+    ],
+    actions: [
+      if (lost.replay != null)
+        _ChromeButton(
+          key: const ValueKey("take_repeat"),
+          label: lost.overwrites ? "Use mine instead" : "Add mine to theirs",
+          onPressed: takes.repeatLostEdit,
+        ),
+      _ChromeButton(
+        key: const ValueKey("take_discard"),
+        label: "Keep theirs",
+        onPressed: takes.discardEdits,
+      ),
+    ],
+  );
+}
+
+extension on TakeEdit {
+  /// What it does to the open take of [takes], in a line.
+  String label(StudioTakes takes) {
+    final take = takes.opened!.take;
+    String visit(String id) =>
+        take.visits.where((visit) => visit.id == id).firstOrNull?.key ?? id;
+    String outcome(String id) => take.outcomes[id]?.label(takes.deck) ?? id;
+    return switch (this) {
+      TrimTake(:final from, :final to) =>
+        "Plays from ${studioTime(from)} to ${studioTime(to)}",
+      CutVisit(visit: final id) => "${visit(id)} is cut",
+      RetimeVisit(visit: final id, :final length) =>
+        "${visit(id)} lasts ${studioTime(length)}",
+      MoveOutcome(outcome: final id, :final to) =>
+        "${outcome(id)} moves to ${studioTime(to)}",
+      DropOutcome(outcome: final id) => "${outcome(id)} is left out",
+      ReplaceOutcome(outcome: final id, :final result) =>
+        "${outcome(id)} becomes ${take.outcomes[id]?.withResult(result).label(takes.deck) ?? result}",
+      KeepOutcome(outcome: final id) => "${outcome(id)} stays",
+      RetargetCorrection(outcome: final id, :final target) =>
+        "${outcome(id)} takes back ${outcome(target)}",
+    };
+  }
+}
+
+/// Something that is wrong with a take, and what can be done about it.
+class _ProblemCard extends StatelessWidget {
+  const _ProblemCard({
+    required this.text,
+    required this.actions,
+    this.detail = const [],
+  });
+
+  final String text;
+  final List<Widget> detail;
+  final List<Widget> actions;
+
+  @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 14),
     padding: const EdgeInsets.all(12),
@@ -1043,18 +1125,10 @@ class _ConflictCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(conflict.message, style: 13.0.chrome()),
+        Text(text, style: 13.0.chrome()),
         const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (:label, :edits) in conflict.resolutions)
-              _ChromeButton(label: label, onPressed: () => takes.edit(edits)),
-            if (conflict.resolutions.isEmpty)
-              _ChromeButton(label: "Undo", onPressed: takes.undo),
-          ],
-        ),
+        ...detail,
+        Wrap(spacing: 8, runSpacing: 8, children: actions),
       ],
     ),
   );
@@ -1103,104 +1177,6 @@ class _TakeDialog extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Asks what of the take may be shared: nothing by name until the editor
-/// says so.
-class _TakeExportDialog extends StatefulWidget {
-  const _TakeExportDialog({required this.takes});
-
-  final StudioTakes takes;
-
-  @override
-  State<_TakeExportDialog> createState() => _TakeExportDialogState();
-}
-
-class _TakeExportDialogState extends State<_TakeExportDialog> {
-  final _title = TextEditingController();
-  final _approved = <(String, String)>{};
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  TakeDisclosure get _disclosure {
-    final title = _title.text.trim();
-    final fields = <String, Set<String>>{};
-    for (final (operation, field) in _approved) {
-      (fields[operation] ??= {}).add(field);
-    }
-    return TakeDisclosure(title: title.isEmpty ? null : title, fields: fields);
-  }
-
-  Future<void> _save() async {
-    final saved = await widget.takes.export(_disclosure);
-    if (saved && mounted) Navigator.of(context).pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final blockers = widget.takes.blockersOf(_disclosure);
-    return _TakeDialog(
-      title: "Share this take",
-      text:
-          "The file holds the numbers of the slides and stages and the "
-          "edited times. Names, the title and results stay out unless you add "
-          "them here.",
-      actions: [
-        _ChromeButton(
-          label: "Cancel",
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        _ChromeButton(
-          key: const ValueKey("take_export_save"),
-          label: "Save",
-          on: true,
-          onPressed: blockers.isEmpty ? () => unawaited(_save()) : null,
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 14),
-          TextField(
-            key: const ValueKey("take_export_title"),
-            controller: _title,
-            style: 14.0.chrome(),
-            decoration: InputDecoration(
-              hintText: "A title to share, or nothing",
-              hintStyle: 14.0.chrome(color: ChromeColors.muted),
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 10),
-          for (final MapEntry(key: operation, value: fields)
-              in widget.takes.fields.entries)
-            for (final field in fields)
-              CheckboxListTile(
-                key: ValueKey("take_share:$operation/$field"),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text("$field of $operation", style: 13.0.chrome()),
-                value: _approved.contains((operation, field)),
-                onChanged: (approved) => setState(() {
-                  (approved ?? false)
-                      ? _approved.add((operation, field))
-                      : _approved.remove((operation, field));
-                }),
-              ),
-          for (final blocker in blockers)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(blocker, style: 13.0.chrome(color: _problemInk)),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _TakeKeyHints extends StatelessWidget {

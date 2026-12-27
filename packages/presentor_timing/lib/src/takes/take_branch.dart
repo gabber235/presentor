@@ -32,7 +32,13 @@ class TakeBranch {
   ///
   /// Throws a [FormatException] for anything else, and for edits made to
   /// another recording.
-  factory TakeBranch.decode(String text, PerformanceTake take) {
+  factory TakeBranch.decode(String text, PerformanceTake take) =>
+      TakeBranch.of(take).decodeSibling(text);
+
+  /// Reads another version of the same recording that [encode] wrote.
+  ///
+  /// Throws a [FormatException] for anything else.
+  TakeBranch decodeSibling(String text) {
     final json = TakeJson.of(jsonDecode(text), "The edits");
     final schema = json.read<int>("presentorTakeEdits");
     if (schema != _schema) {
@@ -40,8 +46,8 @@ class TakeBranch {
         "The edits have format $schema and this Presentor reads $_schema",
       );
     }
-    if (json.read<String>("take") != take.id ||
-        json.read<int>("records") != take.records.length) {
+    if (json.read<String>("take") != take ||
+        json.read<int>("records") != records) {
       throw const FormatException("The edits belong to another recording");
     }
     final revision = json.read<int>("revision");
@@ -54,8 +60,8 @@ class TakeBranch {
           throw FormatException('"$name" holds something that is no step'),
     ];
     return TakeBranch._(
-      take: take.id,
-      records: take.records.length,
+      take: take,
+      records: records,
       revision: revision,
       steps: steps("steps"),
       undone: steps("undone"),
@@ -106,11 +112,86 @@ class TakeBranch {
         undone: undone,
       );
 
+  /// What was done since [base] was this version: the steps of it that do not
+  /// hold any more and those that came instead.
+  TakeBranchChange since(TakeBranch base) {
+    var same = 0;
+    while (same < steps.length &&
+        same < base.steps.length &&
+        _isSame(steps[same], base.steps[same])) {
+      same++;
+    }
+    return TakeBranchChange(
+      undone: base.steps.sublist(same),
+      added: steps.sublist(same),
+    );
+  }
+
+  /// This version with [change] made to it, or null when nothing of that can
+  /// be. Steps are only undone while they are still the last ones here, so
+  /// this never takes back a decision someone else made since.
+  TakeBranch? replaying(TakeBranchChange change) {
+    final undone = change.undone;
+    final from = steps.length - undone.length;
+    final undoes =
+        undone.isNotEmpty &&
+        from >= 0 &&
+        undone.indexed.every((step) => _isSame(steps[from + step.$1], step.$2));
+    if (!undoes && change.added.isEmpty) return null;
+    var next = this;
+    if (undoes) {
+      for (final _ in undone) {
+        next = next.undo();
+      }
+    }
+    return change.added.fold(next, (branch, step) => branch!.adding(step));
+  }
+
+  static bool _isSame(List<TakeEdit> a, List<TakeEdit> b) =>
+      jsonEncode(_json([a])) == jsonEncode(_json([b]));
+
+  static List<Object?> _json(List<List<TakeEdit>> steps) => [
+    for (final step in steps) [for (final edit in step) edit.toJson()],
+  ];
+
   /// This version as text, for [TakeBranch.decode].
   String encode() {
-    List<Object?> json(List<List<TakeEdit>> steps) => [
-      for (final step in steps) [for (final edit in step) edit.toJson()],
-    ];
-    return "${const JsonEncoder.withIndent("  ").convert({"presentorTakeEdits": _schema, "take": take, "records": records, "revision": revision, "steps": json(steps), "undone": json(undone)})}\n";
+    final text = const JsonEncoder.withIndent("  ").convert({
+      "presentorTakeEdits": _schema,
+      "take": take,
+      "records": records,
+      "revision": revision,
+      "steps": _json(steps),
+      "undone": _json(undone),
+    });
+    return "$text\n";
   }
+}
+
+/// What one editor did to a [TakeBranch] ([TakeBranch.since]), to compare
+/// with what another did and to do again on their version
+/// ([TakeBranch.replaying]).
+@immutable
+class TakeBranchChange {
+  /// Takes [undone] back and adds [added].
+  const TakeBranchChange({required this.undone, required this.added});
+
+  /// The steps that do not hold any more, in the order they were made.
+  final List<List<TakeEdit>> undone;
+
+  /// The steps that came instead.
+  final List<List<TakeEdit>> added;
+
+  /// Whether nothing was done.
+  bool get isEmpty => undone.isEmpty && added.isEmpty;
+
+  Set<String> get _subjects => {
+    for (final step in [...undone, ...added])
+      for (final edit in step) edit.subject,
+  };
+
+  /// Whether this decides about something [other] decided about too, so
+  /// making both leaves only the last.
+  bool overlaps(TakeBranchChange other) =>
+      _subjects.intersection(other._subjects).isNotEmpty;
 }

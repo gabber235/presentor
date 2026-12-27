@@ -184,7 +184,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
         takes.resolved.conflicts.isNotEmpty) {
       return "Resolve the edits and keep at least one visit before exporting.";
     }
-    if (!takes.isSaved || takes.hasLostEdit) {
+    if (!takes.isSaved || takes.lost != null) {
       return "The recording has unsaved edits. Wait for them to save or reopen it.";
     }
     return null;

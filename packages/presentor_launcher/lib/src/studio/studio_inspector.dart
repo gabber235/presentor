@@ -186,15 +186,19 @@ class _Inspector extends StatelessWidget {
         ),
       const Divider(height: 24, color: ChromeColors.line),
       if (voice != null) ...[
-        _Fact("Stage take", voice.talkSound?.name ?? voice.id),
+        _Fact("Voice", voice.talkSound?.name ?? voice.id),
         const SizedBox(height: 8),
       ],
       _ChromeButton(
         key: const ValueKey("inspector_record"),
-        label: studio.recording ? "Stop recording" : "Record a take",
+        label: studio.recording
+            ? "Stop recording"
+            : studio.savingVoice
+            ? "Saving voice"
+            : "Record voice",
         icon: studio.recording ? Icons.stop_rounded : Icons.mic_rounded,
         on: studio.recording,
-        onPressed: () => unawaited(onRecord()),
+        onPressed: studio.savingVoice ? null : () => unawaited(onRecord()),
       ),
     ];
   }
@@ -247,8 +251,7 @@ class _Inspector extends StatelessWidget {
                       child: Text(
                         switch (placed?.kind) {
                           final kind? => "Sound of ${kind.name}",
-                          null when clip.track == ClipTrack.voice =>
-                            "Stage take",
+                          null when clip.track == ClipTrack.voice => "Voice",
                           null => clip.track.label,
                         },
                         maxLines: 1,

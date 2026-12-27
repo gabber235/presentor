@@ -41,7 +41,7 @@ TakeManifest readTakeHeader(String line) {
   final schema = header.read<int>("presentorTake");
   if (schema != takeSchema) {
     throw FormatException(
-      "The take has format $schema and this Presentor reads $takeSchema",
+      "The recording has format $schema and this Presentor reads $takeSchema",
     );
   }
   return TakeManifest.fromJson(header.json["manifest"]);
@@ -77,12 +77,16 @@ TakeReading readTakeLog(String text) {
 
   final lines = text.split("\n");
   final open = lines.removeLast();
-  if (lines.isEmpty) return unreadable("This is no take: it has no first line");
+  if (lines.isEmpty) {
+    return unreadable(
+      "This is no recording of a performance: it has no first line",
+    );
+  }
   final TakeManifest manifest;
   try {
     manifest = readTakeHeader(lines.first);
   } on FormatException catch (error) {
-    return unreadable("The take cannot be read: ${error.message}");
+    return unreadable("The recording cannot be read: ${error.message}");
   }
 
   final check = _RecordCheck(problems);
@@ -128,7 +132,10 @@ TakeReading readTakeLog(String text) {
   if (take.visits.isEmpty) {
     return (
       take: null,
-      problems: [...problems, const TakeProblem("The take shows no stage")],
+      problems: [
+        ...problems,
+        const TakeProblem("The recording shows no stage"),
+      ],
     );
   }
   if (!take.isClosed) {
@@ -178,7 +185,7 @@ class _RecordCheck {
 
   String? _problemOf(TakeRecord record) {
     final last = records.lastOrNull;
-    if (last is TakeEnd) return "It comes after the end of the take";
+    if (last is TakeEnd) return "It comes after the end of the performance";
     if (last != null && record.order <= last.order) {
       return "Its order ${record.order} does not follow ${last.order}";
     }

@@ -115,14 +115,6 @@ extension TakeRecordedAudio on ResolvedTake {
         (event) => event.operation.startsWith("audio."),
       );
 
-  /// The actual audio sources pinned by the performance, by hash.
-  Map<String, StudioSound> get recordedSounds => {
-    for (final event in take.records.whereType<TakeOutcome>())
-      if (event.operation == "audio.start@1")
-        if (TakeAudio.decode(event.result).placed.sound case final sound)
-          sound.hash: sound,
-  };
-
   /// Exact starts, silence, pauses and fades, transformed by the same edits
   /// as the picture. Retiming changes cue placement and preserves source rate.
   List<ClipMix> get recordedSound => recordedMix();

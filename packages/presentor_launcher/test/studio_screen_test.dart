@@ -5275,6 +5275,50 @@ void main() {
     );
   }
 
+  testWidgets("closing while the microphone still finishes keeps the voice", (
+    tester,
+  ) async {
+    final studio = await recordOrbit(tester);
+    final finishing = talk.recorder.stopping = Completer<void>();
+    final stopping = studio.stopRecording();
+    await tester.pump();
+    expect(
+      find.text("Saving voice"),
+      findsOneWidget,
+      reason: "the presenter should see that the voice is not saved yet",
+    );
+    var flushed = false;
+    unawaited(studio.flush().then((_) => flushed = true));
+    final ending = studio.end();
+    await tester.pump();
+    expect(
+      (talk.recorder.events.contains("dispose"), flushed),
+      (false, false),
+      reason: "neither closing nor an export should overtake the voice",
+    );
+    finishing.complete();
+    await tester.runAsync(() => ending);
+    expect(await stopping, isNotNull, reason: "the voice should be placed");
+    expectKept("the microphone still busy");
+  });
+
+  testWidgets("a folder that cannot hold recordings is explained", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    File("${talk.folder}/build/studio_takes").createSync(recursive: true);
+    expect(
+      await studio.startRecording(_orbit),
+      isFalse,
+      reason: "there is nowhere to record to",
+    );
+    expect(
+      studio.error,
+      contains("Make that folder writable"),
+      reason: "the presenter should know what to do",
+    );
+  });
+
   testWidgets("closing the studio with S while recording keeps the take", (
     tester,
   ) async {

@@ -32,7 +32,7 @@ class _BehaviorDialogState extends State<_BehaviorDialog> {
       return _TakeDialog(
         title: "Talk behavior",
         text:
-            "These settings apply when you present this talk. Existing takes keep their recorded settings.",
+            "These settings apply when you present this talk. Recorded performances keep their recorded settings.",
         actions: [
           _ChromeButton(
             label: "Cancel",
