@@ -199,8 +199,7 @@ class Signal<T> {
   /// ```dart
   /// yield [digit1.set(2), digit2.set(5)].stagger(100.ms);
   /// ```
-  TweenScript<T> set(T value) =>
-      call(value, Duration.zero, builder: (_, end) => ConstantTween(end));
+  TweenScript<T> set(T value) => call(value, Duration.zero);
 }
 
 /// The base class for storing signal values.
@@ -577,8 +576,9 @@ class Signals {
     }
   }
 
-  /// How often these signals changed: it grows with every write to a signal
-  /// and every new value a computed signal gets, and never otherwise.
+  /// How often these signals changed: it grows with every write to a signal,
+  /// every binding that comes, goes or is set aside, and every new value a
+  /// computed signal gets, and never otherwise.
   ///
   /// Whoever acts on what the signals hold, such as an animation that waits
   /// for them to get somewhere, compares it with the number it saw last to
@@ -695,6 +695,7 @@ class Signals {
     } finally {
       _change = outer;
     }
+    _revision++;
     _announce(
       change.changed,
       isActivity: isActivity,
@@ -923,7 +924,6 @@ class Signals {
     }
     change.undo.add(() => _install(signal, old));
     _install(signal, data);
-    _revision++;
     if (data is! ReactiveSignalData) return;
     change.staleData.add(signal);
     change.forced.add(signal);
@@ -953,7 +953,6 @@ class Signals {
       change.staleLayers.add(layer);
       change.forced.add(layer);
     }, reportsErrors: true);
-    _revision++;
     return layer;
   }
 
@@ -970,7 +969,6 @@ class Signals {
       reportsErrors: true,
       mustHold: true,
     );
-    _revision++;
   }
 
   void _suspendLayer(SignalLayer layer, {required bool isSuspended}) {
@@ -988,7 +986,6 @@ class Signals {
       reportsErrors: true,
       mustHold: isSuspended,
     );
-    _revision++;
   }
 
   /// Has [signal] follow the signals it read in [result] and no others, since
@@ -1169,9 +1166,9 @@ class Signals {
     final before = data.value;
     _follow(signal, data.recompute(this, delta: delta));
     if (before == data.value) return;
-    _revision++;
-    if (_topLayer(signal) != null) return;
-    _apply((change) => change.changed[signal] = before, isActivity: false);
+    _apply((change) {
+      if (_topLayer(signal) == null) change.changed[signal] = before;
+    }, isActivity: false);
   }
 
   /// Updates a signal by applying a function to its current value.
@@ -1227,7 +1224,7 @@ class Signals {
       }
     }
 
-    _refreshBound();
+    _refreshReadersOf(_layers.keys);
 
     // A watched signal changes when [data] holds another value, also when it
     // had none before and stood at its initial value.
@@ -1241,15 +1238,16 @@ class Signals {
     _announce(changed, isActivity: true, reportsErrors: false);
   }
 
-  /// Works out every layer again, and every derived signal that follows from
-  /// one, since a restored value may come from when other layers were there.
-  void _refreshBound() {
-    if (_layers.isEmpty) return;
+  /// Works out the layers on [signals] again, and every derived signal that
+  /// follows from one of [signals], since a value that was restored may come
+  /// from when other layers were there.
+  void _refreshReadersOf(Iterable<Signal> signals) {
+    if (signals.isEmpty) return;
     final outer = _change;
     final change = _change = _Change();
     try {
-      for (final MapEntry(key: signal, value: layers) in _layers.entries) {
-        change.staleLayers.addAll(layers);
+      for (final signal in signals) {
+        change.staleLayers.addAll(_layers[signal] ?? const []);
         _markReaders(signal);
       }
       change.staleData.removeWhere(
@@ -1297,14 +1295,40 @@ class Signals {
     for (final signal in _signals.keys) signal: _shown(signal),
   };
 
-  /// Creates a copy of the current signal values, without the bindings that
-  /// lie over them.
+  /// A copy of the values these signals have underneath the bindings that lie
+  /// over them, with every derived value as it is without those bindings.
   ///
-  /// This is used for creating snapshots that can be restored later,
-  /// particularly for animation rewinding functionality.
+  /// It is a world to play on from: restore it with [patchAll], and whatever
+  /// held a binding puts it back itself. For a picture of what the signals
+  /// show, use [still].
   Map<Signal, SignalData> clone() {
-    return _signals.map((signal, value) => MapEntry(signal, value.copy()));
+    final values = _signals.map(
+      (signal, value) => MapEntry(signal, value.copy()),
+    );
+    final bound = _bound.toList();
+    if (bound.isEmpty) return values;
+    final bare = Signals(overrides: overrides)
+      ..patchAll(values)
+      .._refreshReadersOf(bound);
+    return bare._signals;
   }
+
+  /// A copy of what these signals show, in which what a binding gives is the
+  /// signal's own value.
+  ///
+  /// Restored with [patchAll] it shows the same picture where the bindings
+  /// are not. To play on from this moment, use [clone].
+  Map<Signal, SignalData> still() => {
+    for (final MapEntry(key: signal, value: data) in _signals.entries)
+      signal: switch (_topLayer(signal)) {
+        null => data.copy(),
+        final layer => signal.dataOf(layer._value),
+      },
+  };
+
+  /// The signals a binding lies over now.
+  Iterable<Signal> get _bound =>
+      _layers.keys.where((signal) => _topLayer(signal) != null);
 }
 
 /// Represents a subscription to changes in a signal's value.

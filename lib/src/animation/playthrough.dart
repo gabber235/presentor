@@ -237,7 +237,8 @@ class Playthrough {
   final _worlds = <Map<Signal, SignalData>>[];
   final _steps = <List<ScriptStep>>[];
 
-  /// The world at the end of each stage of each chapter played so far.
+  /// What the signals show at the end of each stage of each chapter played
+  /// so far.
   final _rests = <List<Map<Signal, SignalData>>>[];
 
   /// What the lanes hold during each chapter played so far, on its own clock.
@@ -317,10 +318,11 @@ class Playthrough {
     return steps[min(stage, steps.length - 1)].key!;
   }
 
-  /// The world once [stage] of chapter [chapter] came to its end, as
-  /// [Animator.skipTo] leaves it when next was pressed on every stage
-  /// before it as [pacing] says. A [stage] past the last gives the last.
-  /// Restore it with [Signals.patchAll].
+  /// What the signals show once [stage] of chapter [chapter] came to its
+  /// end ([Signals.still]), as [Animator.skipTo] leaves it when next was
+  /// pressed on every stage before it as [pacing] says. A [stage] past the
+  /// last gives the last. Restore it with [Signals.patchAll] to look at it;
+  /// playing on from there takes the animation itself.
   ///
   /// It is kept from playing the deck through, so showing a stage costs no
   /// replay of its chapter.
@@ -419,7 +421,7 @@ class Playthrough {
         animator: animator,
         scope: "",
       ),
-      onRest: () => rests.add(_signals.clone()),
+      onRest: () => rests.add(_signals.still()),
       onEnd: (steps) {
         _steps.add(steps);
         _rests.add(rests);
