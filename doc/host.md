@@ -7,7 +7,7 @@ Each `PresentationExtension` builds a wrapper around the live presentation
 and a separate `preview` wrapper for quiet frames. Its widget owns its
 resources and releases them when that presentation leaves.
 
-`PresentationContributions` adds a canvas overlay, presenter header content
+`PresentationContributions` adds a canvas overlay, presenter header content,
 public dock controls or key handling. Presenter actions run first. A key left unhandled reaches
 slide numbering. Several extensions can contribute independently. In a
 preview, the same scope can provide signal state to reconstruct the frame
@@ -21,7 +21,7 @@ two places, and the choice says who owns it.
 
 | | From a slide | From the presenter or the audience |
 | --- | --- | --- |
-| Start it with | `yield script` in `Slide.script`, | `presentor.scripts.play(script)` |
+| Start it with | `yield script` in `Slide.script` | `presentor.scripts.play(script)` |
 | Clock | The slide's script | The time the presentation plays |
 | Lives until | It ends, or its slide does | It ends, or the presentation does |
 | In a film, a thumbnail or a jump | Played again, the same way | Not there |
@@ -96,7 +96,7 @@ Call the returned function to stop. Use the event's `player` to distinguish runs
 ## Cost
 
 A presentation makes the player on the first use of `scripts`. It ticks only
-while a script needs time and rests while scripts only wait for a signal; a
-script started from rest wakes it, and the time spent resting does not count.
-Never call `advance`, `seek`, `park` or `dispose` on `presentor.scripts`: the
-presentation does.
+while a script needs time and rests while scripts only wait for a signal.
+Starting a script wakes it. The time spent resting does not count.
+Never call `advance`, `seek`, `park` or `dispose` on `presentor.scripts`.
+The presentation owns that player.

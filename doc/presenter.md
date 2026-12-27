@@ -1,9 +1,6 @@
 # The presenter's tools
 
-The presenter view (P) shows the notes, the live slide, the next step, the
-clock and every slide. A deck can add buttons and panels to it, or lay the
-whole window out itself. Everything here stays in the presenter's window:
-the dock over the slides never shows it.
+Press **P** for your notes, the current and next steps, the clock and a strip of slides. Your panels stay on your screen. For the browser see [Presenter tab](web.md#presenter-tab).
 
 ## Give the show
 
@@ -70,32 +67,10 @@ class Turns extends ConsumerWidget {
 
 Pass `presenter: controls` to a deck with slide id `wheel`.
 
-`onInvoke` is a plain callback that gets the running `Presentor`. The key
-works in the window of the slides and in that of the presenter, once per
-press. The button (`PresenterActionButton`) greys out while `isAvailable` is
-false and lights up while `isActive` is true. Both functions are called every
-frame while the button shows, so they should only read. Whether the action
-can be done is asked again at the moment it is used, so a button that is a
-frame behind does nothing.
-
-A `confirmation`, such as `"Close the round?"`, asks first. The presenter
-answers with the same key, or with Confirm; Escape or Cancel takes the
-question away. It also goes away after three seconds and on another step, and
-an answer to an older question never counts for a newer one. While the
-presenter view is open the question shows only there. On a single screen the
-dock asks "Are you sure?" unless you supply a safe `publicConfirmation`.
-
-**Keys that are taken.** An action cannot take a key of the presentation, such
-as Space, Escape or B, or a key another action has. The key stays with its
-owner, the button shows no key, and Flutter reports the conflict when the
-deck opens. The digits are free to take: while the action is available its
-digit does the action, and otherwise it marks a player or types a slide
-number as usual.
-
-A longer reaction is a script: `onInvoke: (presentor) =>
-presentor.scripts.play(cheer)`. An action also works while something earlier
-is reviewed; one that should not checks `presentor.parked.value == null` in
-`isAvailable`.
+* `onInvoke` receives the running `Presentor`. A shortcut in either window triggers the action once. `PresenterActionButton` greys out while `isAvailable` is false and lights up when `isActive` is true. Both checks run every frame. Keep them free of side effects. The button checks availability again on use.
+* For a second press set `confirmation: "Close the round?"`. Use the same key or **Confirm**. Escape, **Cancel**, a new step or three seconds dismisses the question. It stays in the presenter view. On a single screen the dock asks “Are you sure?” unless you give it a safe `publicConfirmation`.
+* Built in keys such as Space, Escape and B have priority. Flutter reports clashes when the deck opens. A digit runs an available action first, then falls back to scoring or slide numbers.
+* A longer reaction can call `show.scripts.play(cheer)`. Actions work during review. To disable one then, check `show.parked.value == null` in `isAvailable`.
 
 ## Going back, returning and playing again
 
@@ -177,7 +152,7 @@ Widget clue(ImageProvider photo) => Column(
 );
 ```
 
-- A question left halfway shows its photo; its answer stays covered.
+- Leave after the photo and the answer stays covered.
 - A question that was skipped stays covered, also between two finished ones.
 - Hiding the secrets again (Shift + H) covers everything. A later reveal
   brings back what was seen.
