@@ -124,6 +124,7 @@ export "src/widgets/primitives/positioned.dart";
 export "src/widgets/primitives/presentor_credit.dart";
 export "src/widgets/primitives/rolling_number.dart";
 export "src/widgets/primitives/secret.dart";
+export "src/widgets/primitives/slide_button.dart";
 export "src/widgets/primitives/stand_in.dart" show StandInText;
 export "src/widgets/primitives/text.dart";
 export "src/widgets/primitives/transform.dart";

@@ -1,5 +1,7 @@
 part of "fold_in_half.dart";
 
+final _posterCamera = Signal.constant(Rect.zero, debugLabel: "camera");
+final _ticketCamera = Signal.constant(Rect.zero, debugLabel: "camera");
 final _spread = Signal.constant(0.0, debugLabel: "spread");
 final _picked = Signal.constant(-1, debugLabel: "sheet");
 final _rise = Signal.constant(0.0, debugLabel: "paper height");
@@ -156,13 +158,10 @@ extension _CameraView on _Table {
     printWidth / stack.sheets.last.shortestSide,
   );
 
-  void world(Camera camera) {
-    layers.add(
-      World(
-        camera: Signal.constant(camera.view(size), debugLabel: "camera"),
-        actors: [stack.paper],
-      ),
-    );
+  void world(Signal<Rect> view, Camera camera) {
+    final bounds = camera.view(size);
+    if (ref.read(view) != bounds) ref.set(view, bounds);
+    layers.add(World(camera: view, actors: [stack.paper]));
   }
 }
 
@@ -179,7 +178,7 @@ void _nest(_Table t) {
     start.shortestSide / fourth.shortestSide,
   ).towards(t.overview, spread.between(0, .74));
   if (spread > .34) t.draw((c) => c.contact(camera.projectRect(sheets.first)));
-  t.world(camera);
+  t.world(_posterCamera, camera);
   if (spread < .26) {
     final a = spread.between(0, .26);
     t.draw((c) {

@@ -21,13 +21,13 @@ extension on _Page {
     final track = ring ?? brakeView(frame, rotation);
     final unit = _mix(
       track.r * _turn / Traffic.lap,
-      math.min(w, h * 1.79) * .0206,
+      tall ? w * .0262 : math.min(w, h * 1.79) * .0206,
       flat,
     );
     final scale = unit * Traffic.lap / _turn * _carScale;
     final theta = _turn * (frame.position(0) + rotation) / Traffic.lap;
     final start = (theta + track.turn + math.pi) % _turn - math.pi;
-    final anchor = Offset(w * (tall ? .82 : .87), y);
+    final anchor = Offset(w * (tall ? .91 : .87), y);
     final axis = Offset.lerp(track.point(theta), anchor, flat)!;
     final curvature = (1 - flat) * _turn / Traffic.lap;
     Offset point(double metres) {
@@ -149,7 +149,7 @@ void _handoff(_Page page) {
       "Replay ${_times[i]} seconds",
       Offset(page.w / 2, y),
       page.w,
-      page.h * .235,
+      page.h * (page.tall ? .284 : .235),
       () {
         page.play(
           _replays[row](

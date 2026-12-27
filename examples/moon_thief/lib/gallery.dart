@@ -18,7 +18,8 @@ enum Gallery {
   Widget wall({required List<Rect> frames, required List<Rect> quiet}) =>
       RepaintBoundary(
         child: PageArt(
-          state: (this, frames, quiet),
+          state: (this, frames.length),
+          regions: [...frames, ...quiet],
           paint: (canvas, size) => _paint(canvas, size, frames, quiet),
         ),
       );

@@ -48,7 +48,7 @@ extension Play on WidgetTester {
   }
 
   Finder control(String label) => find.byWidgetPredicate(
-    (widget) => widget is Touch && widget.label.startsWith(label),
+    (widget) => widget is SlideButton && widget.label.startsWith(label),
     description: label,
   );
 
@@ -68,6 +68,106 @@ extension Play on WidgetTester {
 void main() {
   setUpAll(() => loadAppFonts(package: "moon_thief"));
   setUp(Playthrough.forgetShared);
+
+  for (final slide in [1, 3, 7, 8]) {
+    testWidgets("Space presses the focused control on slide ${slide + 1}", (
+      tester,
+    ) async {
+      final show = await tester.open(const Size(1280, 720));
+      final position = PresentationPosition(slide);
+      show.jumpTo(position);
+      await tester.play(1.seconds);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.play(1.seconds);
+      expect(
+        show.position.value,
+        position,
+        reason: "The focused button owns Space on slide ${slide + 1}",
+      );
+      if (slide == 3) {
+        expect(
+          show.signals.read(opened),
+          1,
+          reason: "Space should open the photograph",
+        );
+      }
+    });
+  }
+
+  testWidgets("Tab draws a visible outline around the photograph", (
+    tester,
+  ) async {
+    const size = Size(1280, 720);
+    final show = await tester.open(size);
+    show.jumpTo(const PresentationPosition(3));
+    await tester.play(1.seconds);
+    final before = await tester.pixels();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.pump();
+    final after = await tester.pixels();
+    final area = size.photoCorner.inflate(18);
+    var changed = 0;
+    for (var y = area.top.ceil(); y < area.bottom.floor(); y++) {
+      for (var x = area.left.ceil(); x < area.right.floor(); x++) {
+        final index = y * size.width.toInt() + x;
+        if (before[index] != after[index]) changed++;
+      }
+    }
+    expect(
+      changed,
+      greaterThan(500),
+      reason: "The print must leave the focus ring visible",
+    );
+  });
+
+  testWidgets("Reduced motion keeps the pause after the shutter", (
+    tester,
+  ) async {
+    final show = await tester.open(const Size(1280, 720), calm: true);
+    show.jumpTo(const PresentationPosition(1));
+    await tester.play(1.seconds);
+    show.nextStage();
+    await tester.play(1850.ms);
+    double question() => tester.widget<Words>(find.byType(Words)).shown;
+    expect(
+      question(),
+      0,
+      reason: "The 200 ms pause should keep the question back until 1990 ms",
+    );
+    await tester.play(250.ms);
+    expect(
+      question(),
+      1,
+      reason: "At its cue the question appears without a fade",
+    );
+  });
+
+  testWidgets("Equal gallery layouts keep the wall painting", (tester) async {
+    Future<CustomPainter> wall(double x) async {
+      await tester.pumpWidget(
+        Gallery.portrait.wall(
+          frames: [Rect.fromLTWH(x, 90, 120, 190)],
+          quiet: [const Rect.fromLTWH(300, 0, 500, 130)],
+        ),
+      );
+      return tester.widget<CustomPaint>(find.byType(CustomPaint)).painter!;
+    }
+
+    final original = await wall(40);
+    expect(
+      (await wall(40)).shouldRepaint(original),
+      isFalse,
+      reason: "An equal list of rectangles leaves the wallpaper unchanged",
+    );
+    expect(
+      (await wall(70)).shouldRepaint(original),
+      isTrue,
+      reason: "The shadow follows a moved frame",
+    );
+  });
 
   testWidgets("the front door has room for a fingertip on a phone", (
     tester,
@@ -108,7 +208,7 @@ void main() {
         final regions = [
           for (final type in [
             Text,
-            Touch,
+            SlideButton,
             if (slide >= 3 && slide <= 8) SlotBox,
           ])
             for (final item
