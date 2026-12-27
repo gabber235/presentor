@@ -10,8 +10,16 @@ import "package:video_player/video_player.dart";
 /// while both players are moving and keeps the log if a check fails.
 final playback = Deck(title: "Playback", slides: [_Movies()]);
 
-final _folder = Platform.environment["VIDEO_CHECK"]!;
+final _folder =
+    Platform.environment["VIDEO_POSTER"] ??
+    Platform.environment["VIDEO_CHECK"]!;
 final _file = File("$_folder/clip.mp4");
+final _posterOnly = Platform.environment.containsKey("VIDEO_POSTER");
+final _poster = VideoClip.file(
+  _file.path,
+  name: "test pattern",
+  poster: FileImage(File("$_folder/poster.png")),
+);
 final _broken = VideoClip.file("$_folder/broken.mp4", name: "broken");
 
 class _Movies extends Slide {
@@ -59,6 +67,10 @@ class _PlayersState extends State<_Players> {
   Future<void> _check() async {
     try {
       final signals = Presentation.signalsOf(context);
+      if (_posterOnly) {
+        await _until("poster", () => signals.read(_poster.ended));
+        return;
+      }
       final opening = VideoPlayerController.file(_file);
       unawaited(opening.initialize().catchError((Object _) {}));
       await opening.dispose();
@@ -109,17 +121,19 @@ class _PlayersState extends State<_Players> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Expanded(
-        child: Row(
+  Widget build(BuildContext context) => _posterOnly
+      ? VideoView(_poster)
+      : Column(
           children: [
-            for (final player in [_first, _second])
-              Expanded(child: VideoPlayer(player)),
+            Expanded(
+              child: Row(
+                children: [
+                  for (final player in [_first, _second])
+                    Expanded(child: VideoPlayer(player)),
+                ],
+              ),
+            ),
+            SizedBox(height: 60, child: VideoView(_broken)),
           ],
-        ),
-      ),
-      SizedBox(height: 60, child: VideoView(_broken)),
-    ],
-  );
+        );
 }

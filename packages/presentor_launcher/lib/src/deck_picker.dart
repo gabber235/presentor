@@ -29,6 +29,7 @@ class DeckPicker extends StatefulWidget {
     required this.decks,
     required this.onStart,
     this.talksFolder,
+    this.talkFolders = const {},
     super.key,
   });
 
@@ -42,6 +43,9 @@ class DeckPicker extends StatefulWidget {
   /// style, or `null` when the launcher does not know it. Without it the
   /// style picker shows what to paste instead.
   final String? talksFolder;
+
+  /// Source folders where individual talks may override the folder style.
+  final Map<Deck, String> talkFolders;
 
   @override
   State<DeckPicker> createState() => _DeckPickerState();
@@ -379,15 +383,12 @@ class _DeckPickerState extends State<DeckPicker> {
     _filmstripFocus.requestFocus();
   }
 
-  /// Saves the folder style into [DeckPicker.talksFolder], where the
-  /// launcher can write it.
-  StyleSaver? get _styleSaver => switch (widget.talksFolder) {
-    final folder? when canSaveFolderStyle => (choice) => saveFolderStyle(
-      folder,
-      choice,
-    ),
-    _ => null,
-  };
+  StyleSaver? get _styleSaver {
+    final folder = widget.talksFolder;
+    if (folder == null || !canSaveFolderStyle) return null;
+    final talk = widget.talkFolders[_selection.deck];
+    return (choice) => saveStyle(folder, choice, talk: talk);
+  }
 
   void _closeStyle() {
     setState(() => _styling = false);

@@ -35,6 +35,7 @@ class LauncherApp extends StatefulWidget {
     required this.talks,
     this.themeMemory = const ThemeModeMemory.userFile(),
     this.talksFolder,
+    this.talkFolders = const {},
     this.studios = const {},
     super.key,
   });
@@ -50,6 +51,9 @@ class LauncherApp extends StatefulWidget {
   /// The root of the talks folder, where the style picker saves the folder
   /// style. See [DeckPicker.talksFolder].
   final String? talksFolder;
+
+  /// Source folders where individual talks may override the folder style.
+  final Map<Deck, String> talkFolders;
 
   /// The studio of each talk whose studio file the launcher follows, such
   /// as from `followStudios`: a started talk plays its layer over its own
@@ -107,6 +111,7 @@ class _LauncherAppState extends State<LauncherApp> {
               decks: widget.talks.values.toList(),
               onStart: (selection) => setState(() => _started = selection),
               talksFolder: widget.talksFolder,
+              talkFolders: widget.talkFolders,
             )
           : Actions(
               actions: {
