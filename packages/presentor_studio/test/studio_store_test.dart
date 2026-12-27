@@ -704,6 +704,34 @@ void main() {
     });
   });
 
+  test("the backup makes a new file while another program has it open", () {
+    store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final file = File(path);
+    final whole = file.readAsBytesSync();
+    file.writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
+
+    final aside = StudioBackup(path).restore();
+
+    expect(
+      File(aside!).lengthSync(),
+      whole.length ~/ 2,
+      reason: "nothing should be thrown away",
+    );
+    expect(
+      StudioStore.read(path, (store) => store.overrides),
+      Overrides.none,
+      reason: "the talk should start anew",
+    );
+    final next = StudioStore.create(path);
+    open.add(next);
+    next.put(StudioSetting.hold, "Intro/title", 5.seconds);
+    expect(
+      next.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      5.seconds,
+      reason: "the next edit should be kept",
+    );
+  });
+
   test("a write never puts a journal next to the file", () async {
     store().put(StudioSetting.hold, "Intro/title", 3.seconds);
     final reader = sqlite3.open(path, mode: OpenMode.readOnly)

@@ -1,4 +1,5 @@
 import "dart:io";
+import "dart:typed_data";
 
 import "package:path/path.dart" as p;
 import "package:presentor_studio/src/studio_file_exception.dart";
@@ -50,6 +51,11 @@ class StudioBackup {
   /// its next edit makes a new one. Returns where the old file now is, or
   /// null when there was none.
   ///
+  /// Windows moves no file that another program has open, such as a second
+  /// Presentor. There the old file is copied out of the way instead, and the
+  /// studio file is written over: with the copy, or else as a new one that
+  /// holds nothing.
+  ///
   /// Throws a [FileSystemException] when a file cannot be moved or copied.
   String? restore() {
     Directory(_folder).createSync(recursive: true);
@@ -61,9 +67,30 @@ class StudioBackup {
         "set_aside_${DateTime.now().millisecondsSinceEpoch}_"
         "${p.basename(path)}",
       );
-      old.renameSync(aside);
+      try {
+        old.renameSync(aside);
+      } on PathAccessException {
+        old
+          ..copySync(aside)
+          ..writeAsBytesSync(
+            file.existsSync() ? file.readAsBytesSync() : _newFile(),
+            flush: true,
+          );
+        return aside;
+      }
     }
     if (file.existsSync()) file.copySync(path);
     return aside;
+  }
+
+  Uint8List _newFile() {
+    final made = Directory(_folder).createTempSync("new_");
+    try {
+      final studio = p.join(made.path, p.basename(path));
+      StudioStore.create(studio).close();
+      return File(studio).readAsBytesSync();
+    } finally {
+      made.deleteSync(recursive: true);
+    }
   }
 }
