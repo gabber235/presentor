@@ -19,3 +19,4 @@ export "src/studio_schema.dart";
 export "src/studio_sound_files.dart";
 export "src/studio_store.dart";
 export "src/take_snapshot.dart";
+export "src/writer_wait.dart";

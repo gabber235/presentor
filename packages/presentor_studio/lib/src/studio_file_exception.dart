@@ -20,15 +20,19 @@ enum StudioFileProblem {
   /// one, such as after a copy to a full disk.
   empty,
 
-  /// SQLite could not read the file for another reason, such as a lock
-  /// held past the busy timeout or an error of the disk.
-  unreadable;
+  /// SQLite could not read the file for another reason, such as an error
+  /// of the disk.
+  unreadable,
+
+  /// Another program held the lock of the file for longer than a connection
+  /// waits ([StudioStore.busyTimeout]). It says nothing about the file.
+  locked;
 
   /// Whether nothing in the file can be read any more, so putting another
   /// file in its place ([StudioBackup.restore]) loses nothing.
   bool get isLost => switch (this) {
     damaged || notWhole || empty => true,
-    newer || older || unreadable => false,
+    newer || older || unreadable || locked => false,
   };
 }
 
@@ -63,6 +67,8 @@ class StudioFileException implements Exception {
           "leave it.",
     StudioFileProblem.unreadable =>
       "The studio file $path cannot be read ($detail).",
+    StudioFileProblem.locked =>
+      "Another program is writing the studio file $path ($detail).",
   };
 
   /// What is wrong and how to fix it, in one or two sentences.
@@ -78,6 +84,7 @@ class StudioFileException implements Exception {
     StudioFileProblem.unreadable =>
       "$summary Try again; if it stays, restore the last committed copy: "
           "git checkout -- $path",
+    StudioFileProblem.locked => "$summary Try again once it is done.",
   };
 
   String get _restore {

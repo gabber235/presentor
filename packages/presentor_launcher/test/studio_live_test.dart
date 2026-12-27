@@ -1,5 +1,6 @@
 import "dart:convert";
 import "dart:io";
+import "dart:isolate";
 
 import "package:crypto/crypto.dart";
 import "package:flutter/services.dart";
@@ -143,6 +144,39 @@ void main() {
       reason: "a committed write should arrive within a few frames",
     );
   });
+
+  test(
+    "a save in a running app waits for another program that writes",
+    () async {
+      final folder = Directory.systemTemp.createTempSync("studio_live_lock");
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final path = "${folder.path}/${StudioStore.file}";
+      final store = StudioStore.create(path);
+      addTearDown(store.close);
+      final other = sqlite3.open(path)..execute("BEGIN IMMEDIATE");
+      addTearDown(other.close);
+
+      final hold = StudioSetting.hold.on("Launch/intro");
+      final saved = Isolate.run(() {
+        final saving = StudioStore.open(path);
+        try {
+          saving.apply(StudioChange([RowEdit.cell(hold, 6.seconds)]));
+        } finally {
+          saving.close();
+        }
+      });
+      await Future.any([saved, Future<void>.delayed(1.seconds)]);
+      other.execute("COMMIT");
+      await saved;
+
+      store.refresh();
+      expect(
+        store.layer.settings,
+        Overrides({hold: 6.seconds}),
+        reason: "the save should land once the other program is done",
+      );
+    },
+  );
 
   test("a take is measured by the owner in the background", () async {
     final folder = Directory.systemTemp.createTempSync("studio_live");

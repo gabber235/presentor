@@ -452,6 +452,33 @@ void main() {
     );
   }, skip: replacedWhileOpen);
 
+  test("a file locked for longer than the wait is read once it is free", () {
+    store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final other = sqlite3.open(path)..execute("BEGIN EXCLUSIVE");
+    addTearDown(other.close);
+
+    final follower = StudioStore.open(path);
+    open.add(follower);
+    expect(
+      follower.error?.problem,
+      StudioFileProblem.locked,
+      reason: "another program that writes for long is no broken file",
+    );
+    other.execute("COMMIT");
+    follower.refresh();
+
+    expect(
+      (
+        follower.error,
+        follower.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      ),
+      (null, 3.seconds),
+      reason:
+          "a lock says nothing about the file, so the next look should read "
+          "it, also when nothing in it changed",
+    );
+  });
+
   test("a write right after a replace lands in the new file", () {
     final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
     final branch = "${folder.path}/branch.db";

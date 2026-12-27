@@ -8,6 +8,7 @@ import "package:presentor_studio/src/file_identity.dart";
 import "package:presentor_studio/src/studio_conflict.dart";
 import "package:presentor_studio/src/studio_file_exception.dart";
 import "package:presentor_studio/src/studio_schema.dart";
+import "package:presentor_studio/src/writer_wait.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 
@@ -360,15 +361,15 @@ class StudioStore {
   /// memory (see [StudioStore]).
   static void _setUp(Database db) {
     db
-      ..execute("PRAGMA busy_timeout = ${busyTimeout.inMilliseconds}")
+      ..waitForWriters(busyTimeout)
       ..select("PRAGMA journal_mode = MEMORY");
   }
 
   /// Opens the whole file at [path] read write, without making or
   /// changing it, and reads it; keeps the open connection and what it read
   /// when there is no whole file. When the file cannot be read it keeps
-  /// them too, remembers the file as failed and throws a
-  /// [StudioFileException].
+  /// them too and throws a [StudioFileException], and remembers the file as
+  /// failed unless it was only locked.
   void _connect() {
     final identity = FileIdentity.of(path);
     if (identity == null) return;
@@ -383,10 +384,11 @@ class StudioStore {
           _checkSound(path, db);
           _checkKind(db, path, schema);
           _checkVersion(db, path, schema);
-          final state = _readIn(db);
+          final (version, state) = _versionAndRowsOf(db);
           _db?.close();
           _db = db;
           _state = state;
+          _dataVersion = version;
         } on Object {
           db.close();
           rethrow;
@@ -399,11 +401,10 @@ class StudioStore {
     _identity = identity;
     _failed = null;
     _error = null;
-    _dataVersion = _versionOf(_db!);
   }
 
   void _fail(FileIdentity identity, StudioFileException error) {
-    _failed = identity;
+    _failed = error.problem == StudioFileProblem.locked ? null : identity;
     _error = error;
   }
 
@@ -442,15 +443,11 @@ class StudioStore {
     try {
       return open();
     } on SqliteException catch (error) {
-      final damaged = const {
-        _corrupt,
-        _notADatabase,
-      }.contains(error.resultCode);
-      throw StudioFileException(
-        path,
-        damaged ? StudioFileProblem.damaged : StudioFileProblem.unreadable,
-        error.message,
-      );
+      throw StudioFileException(path, switch (error.resultCode) {
+        _corrupt || _notADatabase => StudioFileProblem.damaged,
+        _busy => StudioFileProblem.locked,
+        _ => StudioFileProblem.unreadable,
+      }, error.message);
     } on StudioFileException {
       rethrow;
     } on Object catch (error, stack) {
@@ -464,6 +461,10 @@ class StudioStore {
   /// SQLITE_CORRUPT and SQLITE_NOTADB: a file whose pages make no sense.
   static const _corrupt = 11;
   static const _notADatabase = 26;
+
+  /// SQLITE_BUSY: another connection held its lock for longer than
+  /// [busyTimeout].
+  static const _busy = 5;
 
   /// Throws a [StudioFileException] when SQLite finds the file at [path]
   /// damaged.
@@ -523,9 +524,7 @@ class StudioStore {
     final db = sqlite3.open(path, mode: OpenMode.readWrite);
     try {
       db
-        ..execute(
-          "PRAGMA busy_timeout = ${(wait ?? busyTimeout).inMilliseconds}",
-        )
+        ..waitForWriters(wait ?? busyTimeout)
         ..execute("BEGIN")
         ..select("SELECT count(*) FROM sqlite_master");
       final bytes = File(path).readAsBytesSync();
@@ -598,16 +597,22 @@ class StudioStore {
       return;
     }
     final db = _db!;
-    _identity = identity;
-    _dataVersion = _versionOf(db);
     try {
-      _state = _guard(path, () => _readIn(db));
+      final (version, state) = _guard(path, () => _versionAndRowsOf(db));
+      _dataVersion = version;
+      _state = state;
     } on StudioFileException catch (error) {
       if (identity != null) _fail(identity, error);
       rethrow;
     }
+    _identity = identity;
     _error = null;
   }
+
+  /// The version of [db], taken before its rows, so a write while they are
+  /// read is seen on the next look.
+  static (int, _Read) _versionAndRowsOf(Database db) =>
+      (_versionOf(db), _readIn(db));
 
   /// What [db] holds, read in one read transaction, so no writer commits
   /// between the rows of two tables.
@@ -785,6 +790,13 @@ class StudioStore {
           rethrow;
         }
       } on SqliteException catch (error) {
+        if (error.resultCode == _busy) {
+          throw StudioFileException(
+            path,
+            StudioFileProblem.locked,
+            error.message,
+          );
+        }
         if (error.extendedResultCode != _readonlyMoved || attempt > 2) rethrow;
         continue;
       }
@@ -816,7 +828,8 @@ class StudioStore {
   /// checkout, it keeps what it read last and looks again next time. A file
   /// it cannot read, such as one of a newer schema, throws a
   /// [StudioFileException] once; the store keeps what it read last and
-  /// opens that file again only once it changes.
+  /// opens that file again only once it changes, or on the next look when
+  /// it was only locked ([StudioFileProblem.locked]).
   bool refresh() {
     final before = _state;
     final identity = FileIdentity.of(path);
@@ -825,7 +838,8 @@ class StudioStore {
     if (identity != _identity || db == null) {
       _connect();
     } else {
-      if (_versionOf(db) == _dataVersion) return false;
+      final version = _guard(path, () => _versionOf(db));
+      if (version == _dataVersion && _error == null) return false;
       _read();
     }
     return _state != before;

@@ -103,9 +103,7 @@ List<StudioConflict> _mergeInto(
   final db = sqlite3.open(ours, mode: OpenMode.readWrite);
   try {
     db
-      ..execute(
-        "PRAGMA busy_timeout = ${StudioStore.busyTimeout.inMilliseconds}",
-      )
+      ..waitForWriters(StudioStore.busyTimeout)
       ..select("PRAGMA journal_mode = DELETE")
       ..execute("ATTACH ? AS base", [base])
       ..execute("ATTACH ? AS theirs", [theirs]);
@@ -185,9 +183,7 @@ void _bringUp(String path, StudioSchema schema) {
   final db = sqlite3.open(path, mode: OpenMode.readWrite);
   try {
     db
-      ..execute(
-        "PRAGMA busy_timeout = ${StudioStore.busyTimeout.inMilliseconds}",
-      )
+      ..waitForWriters(StudioStore.busyTimeout)
       ..select("PRAGMA journal_mode = DELETE");
     StudioStore.bringUp(db, path: path, schema: schema);
   } on StudioFileException catch (error) {
