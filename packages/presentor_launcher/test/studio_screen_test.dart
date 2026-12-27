@@ -18,6 +18,7 @@ import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_session_io.dart";
+import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_launcher/src/studio_live_none.dart" as none;
 import "package:presentor_studio/presentor_studio.dart";
@@ -4377,7 +4378,9 @@ void main() {
     );
   });
 
-  testWidgets("leaving a trim field restores the actual edit", (tester) async {
+  testWidgets("leaving a trim field keeps its time, and Escape does not", (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final studio = await _open(tester, talk);
@@ -4410,9 +4413,39 @@ void main() {
     await tester.tapAt(const Offset(400, 200));
     await tester.pumpAndSettle();
     expect(
+      (
+        displayed(),
+        tester.widget<TextField>(field).decoration!.errorText == null,
+        studio.selectedClip!.cutIn,
+      ),
+      ("oops", false, null),
+      reason: "a time that does not read should stay, saying why it is no time",
+    );
+    await tester.tap(field);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
       displayed(),
       original,
-      reason: "A discarded time cannot appear to have been saved",
+      reason: "Escape should put the time in effect back",
+    );
+    for (final (typed, leave) in [
+      ("320ms", () => tester.tapAt(const Offset(400, 200))),
+      ("340ms", () => tester.sendKeyEvent(LogicalKeyboardKey.tab)),
+    ]) {
+      await tester.enterText(field, typed);
+      await leave();
+      await tester.pumpAndSettle();
+      expect(
+        displayed(),
+        studioTime(StudioValue.duration.parse(typed) as Duration),
+        reason: "leaving the field should keep the typed time",
+      );
+    }
+    expect(
+      studio.selectedClip!.cutIn,
+      340.ms,
+      reason: "the clip should play from the time that shows",
     );
   });
 

@@ -1799,6 +1799,8 @@ class _ClipField extends StatelessWidget {
   }
 }
 
+/// A field that keeps what is typed on Enter and on leaving it. Escape puts
+/// the value in effect back, and what does not read stays with the reason.
 class _TextEntry extends StatefulWidget {
   const _TextEntry({
     required this.label,
@@ -1823,19 +1825,31 @@ class _TextEntry extends StatefulWidget {
 
 class _TextEntryState extends State<_TextEntry> {
   late final _text = TextEditingController(text: widget.text);
-  String? _problem;
   final _focus = FocusNode();
+  String? _problem;
+
+  /// Whether what stands in the field was typed and is not in effect yet.
+  bool _typing = false;
 
   @override
   void initState() {
     super.initState();
-    _focus.addListener(_restore);
+    _focus.addListener(_settle);
+  }
+
+  void _settle() {
+    if (!_focus.hasFocus && _typing && _problem == null) _keep();
   }
 
   void _restore() {
-    if (_focus.hasFocus) return;
-    if (_text.text != widget.text) _text.text = widget.text;
+    _show();
     if (_problem != null) setState(() => _problem = null);
+    _leave();
+  }
+
+  void _show() {
+    _typing = false;
+    _text.text = widget.text;
   }
 
   void _leave() {
@@ -1845,7 +1859,8 @@ class _TextEntryState extends State<_TextEntry> {
   @override
   void didUpdateWidget(_TextEntry oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _text.text = widget.text;
+    if (oldWidget.text == widget.text || _typing) return;
+    _show();
   }
 
   @override
@@ -1855,14 +1870,32 @@ class _TextEntryState extends State<_TextEntry> {
     super.dispose();
   }
 
-  void _submit(String text) {
+  /// Whether what is typed is now the value in effect.
+  bool _keep() {
     try {
-      widget.onSubmit(text.trim());
-      _leave();
-      setState(() => _problem = null);
+      widget.onSubmit(_text.text.trim());
     } on FormatException catch (error) {
       setState(() => _problem = error.message);
+      return false;
     }
+    setState(() {
+      _problem = null;
+      _typing = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_typing) _show();
+    });
+    return true;
+  }
+
+  void _submit() {
+    if (_keep()) _leave();
+  }
+
+  void _leaveKeeping() {
+    if (!_focus.hasFocus) return;
+    if (_typing) _keep();
+    _leave();
   }
 
   @override
@@ -1892,7 +1925,7 @@ class _TextEntryState extends State<_TextEntry> {
       ],
     );
     final input = CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _leave},
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _restore},
       child: TextField(
         focusNode: _focus,
         controller: _text,
@@ -1902,8 +1935,9 @@ class _TextEntryState extends State<_TextEntry> {
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
         cursorColor: const Color(0xFFC4B8FF),
-        onSubmitted: _submit,
-        onTapOutside: (_) => _leave(),
+        onChanged: (_) => _typing = true,
+        onSubmitted: (_) => _submit(),
+        onTapOutside: (_) => _leaveKeeping(),
         decoration: InputDecoration(
           isDense: true,
           filled: true,
