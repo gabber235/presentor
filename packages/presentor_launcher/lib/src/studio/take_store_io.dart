@@ -93,7 +93,7 @@ class FileTakeStore implements TakeStore {
     }
     final bytes = await _sizeOf(file.parent);
     final take = reading.take;
-    final isRecording = !(take?.isClosed ?? false) && _isWritten(id);
+    final isRecording = !(take?.isClosed ?? false) && isWriting(id);
     if (take == null) {
       return TakeEntry(
         id: id,
@@ -114,7 +114,8 @@ class FileTakeStore implements TakeStore {
     );
   }
 
-  bool _isWritten(String id) {
+  @override
+  bool isWriting(String id) {
     try {
       final lock = WriterLock.tryTake(_pathOf(id, _lock));
       lock?.release();
@@ -178,7 +179,7 @@ class FileTakeStore implements TakeStore {
         "The folder $id holds the performance ${take.id}",
       );
     }
-    if (!take.isClosed && _isWritten(id)) {
+    if (!take.isClosed && isWriting(id)) {
       final lock = await _lockOf(id);
       lock.release();
       return open(id);

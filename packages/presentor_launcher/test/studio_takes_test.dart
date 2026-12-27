@@ -60,6 +60,19 @@ const _deck = Deck(
 
 /// Takes kept in memory as the text of their files.
 class _Store implements TakeStore {
+  bool recording = false;
+
+  @override
+  bool isWriting(String id) => recording;
+
+  void interrupt(PerformanceTake take) {
+    logs[take.id] =
+        encodeTakeHeader(take.manifest) +
+        encodeTakeBatch(
+          take.records.where((record) => record is! TakeEnd).toList(),
+        );
+  }
+
   final logs = <String, String>{};
   final edits = <String, String>{};
 
@@ -86,6 +99,7 @@ class _Store implements TakeStore {
           length: take.length,
           visits: take.visits.length,
           isWhole: take.isClosed,
+          isRecording: recording,
         ),
   ];
 
@@ -299,6 +313,46 @@ List<(String, VisitEntry)> _visitsOf(ResolvedTake take) => [
 
 void main() {
   setUp(Playthrough.forgetShared);
+
+  testWidgets("Studio explains an interrupted recording once", (tester) async {
+    final store = _Store();
+    await tester.perform(store);
+    final takes = tester.takes;
+    final take = takes.opened!.take;
+    store.interrupt(take);
+    await takes.open(take.id);
+    expect(takes.warnings, [
+      "The recording stopped unexpectedly and ends at the last save.",
+    ], reason: "The last save needs just one explanation");
+  });
+
+  testWidgets("Studio notices when another recorder dies without a click", (
+    tester,
+  ) async {
+    final store = _Store();
+    await tester.perform(store);
+    final takes = tester.takes;
+    final take = takes.opened!.take;
+    await takes.close();
+    store
+      ..interrupt(take)
+      ..recording = true;
+    await takes.refresh();
+    await tester.pump();
+    expect(
+      find.textContaining("being recorded"),
+      findsOneWidget,
+      reason: "The other Studio holds the lock",
+    );
+    store.recording = false;
+    await tester.pump(5.seconds);
+    await tester.pump();
+    expect(
+      find.textContaining("not whole"),
+      findsOneWidget,
+      reason: "The writer left the recording incomplete",
+    );
+  });
 
   testWidgets("preview, cancel and apply a reassigned award as a single edit", (
     tester,

@@ -147,8 +147,7 @@ TakeReading readTakeLog(List<int> bytes) {
   if (!take.isClosed) {
     problems.add(
       const TakeProblem(
-        "The recording was not stopped, such as by a crash, and ends at the "
-        "last thing it saved",
+        "The recording stopped unexpectedly and ends at the last save.",
         isDamage: false,
       ),
     );

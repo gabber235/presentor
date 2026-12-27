@@ -170,6 +170,7 @@ class StudioTakes extends ChangeNotifier {
   final TakePreviewRenderer? Function(StoredTake take)? previews;
 
   List<TakeEntry> _entries = const [];
+  Timer? _recordings;
   _OpenTake? _open;
   bool _waiting = false;
   bool _playing = false;
@@ -265,6 +266,16 @@ class StudioTakes extends ChangeNotifier {
   Future<void> refresh() async {
     try {
       _entries = await store.list();
+      if (_disposed) return;
+      _recordings?.cancel();
+      final active = _entries.where((entry) => entry.isRecording).toList();
+      if (active.isNotEmpty) {
+        _recordings = Timer.periodic(2.seconds, (timer) {
+          if (active.every((entry) => store.isWriting(entry.id))) return;
+          timer.cancel();
+          unawaited(refresh());
+        });
+      }
     } on Exception catch (error) {
       _message = "$error";
     }
@@ -402,8 +413,6 @@ class StudioTakes extends ChangeNotifier {
         .length;
     return [
       for (final problem in stored.problems) "$problem",
-      if (!take.isClosed)
-        "The recording broke off, so it ends at the last moment that was saved",
       if (!stored.currentDefinition)
         "The talk changed since. The slides are drawn by its recorded version.",
       if (stored.currentDefinition)
@@ -710,6 +719,7 @@ class StudioTakes extends ChangeNotifier {
 
   @override
   void dispose() {
+    _recordings?.cancel();
     _disposed = true;
     super.dispose();
   }
