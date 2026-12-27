@@ -96,6 +96,29 @@ void main() {
     });
   }
 
+  testWidgets("Reduced motion keeps the pause after the shutter", (
+    tester,
+  ) async {
+    final show = await tester.open(const Size(1280, 720), calm: true);
+    show.jumpTo(const PresentationPosition(1));
+    await tester.play(1.seconds);
+    show.nextStage();
+    await tester.play(1850.ms);
+    double question() => tester.widget<Words>(find.byType(Words)).shown;
+    expect(
+      question(),
+      0,
+      reason:
+          "The 200 ms pause should keep the question back until 1990 ms",
+    );
+    await tester.play(250.ms);
+    expect(
+      question(),
+      1,
+      reason: "At its cue the question appears without a fade",
+    );
+  });
+
   testWidgets("Equal gallery layouts keep the wall painting", (tester) async {
     Future<CustomPainter> wall(double x) async {
       await tester.pumpWidget(

@@ -28,13 +28,10 @@ class RulesSlide extends Scene {
 
   @override
   List<Script> entrance(AnimationRef ref) => [
-    photo.to(printCorner, ref.pace(800.ms)),
-    printTilt(4.degrees, ref.pace(800.ms)),
-    hangings[photographed]!.plaque.to(
-      hangings[photographed]!.hook,
-      ref.pace(900.ms),
-    ),
-    shadow(0, ref.pace(680.ms)).delayed(ref.pace(180.ms)),
+    photo.to(printCorner, 800.ms),
+    printTilt(4.degrees, 800.ms),
+    hangings[photographed]!.plaque.to(hangings[photographed]!.hook, 900.ms),
+    shadow(0, 680.ms).delayed(180.ms),
   ];
 
   @override
@@ -51,50 +48,50 @@ class RulesSlide extends Scene {
           ))
             hanging.plaque.slideIn(
               hanging.hook,
-              ref.pace(520.ms),
+              520.ms,
               offset: const Offset(0, 70),
               curve: Curves.easeOutBack,
             ),
-        ].stagger(ref.pace(130.ms)),
-        _ruleShown(1, ref.pace(320.ms)),
+        ].stagger(130.ms),
+        _ruleShown(1, 320.ms),
       ].all();
     });
     yield ref.stage("no swaps", (ref) sync* {
       ref.say("Each friend kept the same mask on all evening.");
-      yield _ruleShown(0, ref.pace(140.ms));
+      yield _ruleShown(0, 140.ms);
       yield _rule.set(1);
       yield [
-        _ruleShown(1, ref.pace(260.ms)),
+        _ruleShown(1, 260.ms),
         [
           for (final hanging in hangings.values)
-            hanging.tied(1, ref.pace(520.ms), curve: Curves.easeOutCubic),
-        ].stagger(ref.pace(130.ms)),
+            hanging.tied(1, 520.ms, curve: Curves.easeOutCubic),
+        ].stagger(130.ms),
       ].all();
     });
     yield ref.stage("truth", (ref) sync* {
       ref.say(
         "And here's my favourite rule. Even the thief has to tell the truth.",
       );
-      yield _ruleShown(0, ref.pace(140.ms));
+      yield _ruleShown(0, 140.ms);
       yield _rule.set(2);
       yield [
-        _ruleShown(1, ref.pace(260.ms)),
-        _raised(1, ref.pace(600.ms)),
+        _ruleShown(1, 260.ms),
+        _raised(1, 600.ms),
         for (final hanging in hangings.values)
-          hanging.plaque.to(hanging.shelf, ref.pace(600.ms)),
+          hanging.plaque.to(hanging.shelf, 600.ms),
       ].all();
       yield [
         for (final sitter in sitters.values)
           sitter.frame.slideIn(
             sitter.wall,
-            ref.pace(480.ms),
+            480.ms,
             offset: const Offset(0, 50),
             curve: Curves.easeOutCubic,
           ),
-      ].stagger(ref.pace(110.ms));
+      ].stagger(110.ms);
       yield [
-        for (final sitter in sitters.values) sitter.smile(1, ref.pace(360.ms)),
-      ].stagger(ref.pace(110.ms));
+        for (final sitter in sitters.values) sitter.smile(1, 360.ms),
+      ].stagger(110.ms);
     });
   }
 }
@@ -233,25 +230,25 @@ class InterviewSlide extends Scene {
     final sitter = sitters[guest]!;
     if (guest == Guest.values.first) {
       return [
-        _ruleShown(0, ref.pace(200.ms)),
-        sitter.frame.to(sitter.witness, ref.pace(800.ms)),
+        _ruleShown(0, 200.ms),
+        sitter.frame.to(sitter.witness, 800.ms),
         for (final other in sitters.values)
-          if (other != sitter) other.frame.leave(duration: ref.pace(300.ms)),
+          if (other != sitter) other.frame.leave(duration: 300.ms),
         for (final hanging in hangings.values)
-          hanging.plaque.leave(duration: ref.pace(300.ms)),
+          hanging.plaque.leave(duration: 300.ms),
       ];
     }
     final before = sitters[Guest.values[guest.index - 1]]!;
     return [
-      before.frame.slideOut(ref.pace(420.ms), offset: const Offset(-90, 0)),
+      before.frame.slideOut(420.ms, offset: const Offset(-90, 0)),
       sitter.frame
           .slideIn(
             sitter.witness,
-            ref.pace(520.ms),
+            520.ms,
             offset: const Offset(110, 0),
             curve: Curves.easeOutCubic,
           )
-          .delayed(ref.pace(180.ms)),
+          .delayed(180.ms),
     ];
   }
 
@@ -269,7 +266,7 @@ class InterviewSlide extends Scene {
         Guest.pip => "Pip, did you see anyone with the hare?",
       });
       if (guest != Guest.otto) return;
-      yield _shoe(1, ref.pace(420.ms), curve: Curves.easeOutBack);
+      yield _shoe(1, 420.ms, curve: Curves.easeOutBack);
     });
     yield ref.stage("answer", (ref) sync* {
       ref.say(switch (guest) {
@@ -280,24 +277,21 @@ class InterviewSlide extends Scene {
       switch (guest) {
         case Guest.nell:
           yield [
-            sitter.flower(1, ref.pace(700.ms), curve: Curves.easeInOutCubic),
-            sitter.gaze(const Offset(0, -1), ref.pace(300.ms)),
+            sitter.flower(1, 700.ms, curve: Curves.easeInOutCubic),
+            sitter.gaze(const Offset(0, -1), 300.ms),
           ].all();
         case Guest.otto:
-          yield sitter.askew(0, ref.pace(420.ms), curve: Curves.easeOutBack);
+          yield sitter.askew(0, 420.ms, curve: Curves.easeOutBack);
         case Guest.pip:
-          yield sitter.bow(13.degrees, ref.pace(260.ms));
-          yield sitter.bow(0, ref.pace(300.ms));
+          yield sitter.bow(13.degrees, 260.ms);
+          yield sitter.bow(0, 300.ms);
       }
-      yield _answered[guest]!(1, ref.pace(360.ms));
-      yield _memory[guest]!(1, ref.pace(1160.ms)).delayed(ref.pace(220.ms));
+      yield _answered[guest]!(1, 360.ms);
+      yield _memory[guest]!(1, 1160.ms).delayed(220.ms);
     });
-    yield [
-      sitter.gaze(Offset.zero, ref.pace(200.ms)),
-      _shoe(0, ref.pace(240.ms)),
-    ].all();
-    yield sitter.turned(1, ref.pace(420.ms), curve: Curves.easeInOutCubic);
-    yield wait(ref.pace(360.ms));
+    yield [sitter.gaze(Offset.zero, 200.ms), _shoe(0, 240.ms)].all();
+    yield sitter.turned(1, 420.ms, curve: Curves.easeInOutCubic);
+    yield wait(360.ms);
   }
 }
 

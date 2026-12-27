@@ -37,10 +37,10 @@ class HouseSlide extends Scene {
       ref.set(night.speed, 1.0);
       yield [
         moon.to(moonSky, Duration.zero),
-        moon.fadeIn(duration: ref.pace(700.ms)),
+        moon.fadeIn(duration: 700.ms),
       ].sequence();
     });
-    yield _approach(1, ref.pace(1300.ms), curve: Curves.easeInOutSine);
+    yield _approach(1, 1300.ms, curve: Curves.easeInOutSine);
   }
 }
 
@@ -54,7 +54,7 @@ class _HousePage extends StatelessWidget {
     builder: (context, ref, size) {
       final unit = size.unit;
       final upright = size.upright;
-      final calm = ref.watch(still);
+      final calm = context.still;
       final time = calm ? 0.0 : ref.watch(night);
       final gaze = calm ? 0.0 : ref.watch(_gaze);
       final approach = ref.watch(_approach);
@@ -249,7 +249,7 @@ class FlashSlide extends Scene {
   @override
   List<Script> entrance(AnimationRef ref) => [
     moonString.set(1),
-    moon.to(moonStand, ref.pace(1200.ms)),
+    moon.to(moonStand, 1200.ms),
   ];
 
   @override
@@ -259,23 +259,23 @@ class FlashSlide extends Scene {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("moon", (ref) sync* {
       ref.say("There it was a moment ago.");
-      yield moonString(0, ref.pace(500.ms));
+      yield moonString(0, 500.ms);
     });
     yield ref.stage("gone", (ref) sync* {
       ref.say(
         "See the star on the stand? Oh, look. Someone had a camera ready.",
       );
-      yield _drawn(1, ref.pace(520.ms), curve: Curves.easeInOutCubic);
+      yield _drawn(1, 520.ms, curve: Curves.easeInOutCubic);
       yield [moon.leave(duration: Duration.zero), _camera.set(1)].all();
-      yield _shutter(1, ref.pace(170.ms), curve: Curves.easeIn);
-      yield _shutter(0, ref.pace(340.ms), curve: Curves.easeOut);
-      yield wait(ref.pace(200.ms));
-      yield _drawn(0, ref.pace(760.ms), curve: Curves.easeInOutCubic);
-      yield _asked(1, ref.pace(300.ms));
+      yield _shutter(1, 170.ms, curve: Curves.easeIn);
+      yield _shutter(0, 340.ms, curve: Curves.easeOut);
+      yield wait(200.ms);
+      yield _drawn(0, 760.ms, curve: Curves.easeInOutCubic);
+      yield _asked(1, 300.ms);
     });
     yield [
-      _starLit(1, ref.pace(400.ms)),
-      _printed(1, ref.pace(500.ms), curve: Curves.easeOutCubic),
+      _starLit(1, 400.ms),
+      _printed(1, 500.ms, curve: Curves.easeOutCubic),
     ].all();
     yield [
       photo.to(printCamera, Duration.zero),
@@ -410,12 +410,7 @@ class _FlashPage extends StatelessWidget {
               label: "Look at the stand. A star is cut into it.",
               onTap: show == null
                   ? null
-                  : () => show.scripts.play(
-                      touched(
-                        500.ms,
-                        (time) => _starLit(1, time),
-                      ).keyed("star"),
-                    ),
+                  : () => show.scripts.play(_starLit(1, 500.ms).keyed("star")),
             ),
           ),
           if (camera > 0)
@@ -427,16 +422,10 @@ class _FlashPage extends StatelessWidget {
                 onTap: show == null
                     ? null
                     : () => show.scripts.play(
-                        touched(
-                          560.ms,
-                          (time) => [
-                            _printed(1, time, curve: Curves.easeOutCubic),
-                            [
-                              _blink(1, time * 0.25),
-                              _blink(0, time * 0.5),
-                            ].sequence(),
-                          ].all(),
-                        ).keyed("camera"),
+                        [
+                          _printed(1, 560.ms, curve: Curves.easeOutCubic),
+                          [_blink(1, 140.ms), _blink(0, 280.ms)].sequence(),
+                        ].all().keyed("camera"),
                       ),
               ),
             ),
@@ -471,13 +460,9 @@ class PhotographSlide extends Scene {
 
   @override
   List<Script> entrance(AnimationRef ref) => [
-    photo.to(printHeld, ref.pace(900.ms)),
-    printTilt((-5).degrees, ref.pace(900.ms)),
-    thumb(
-      1,
-      ref.pace(520.ms),
-      curve: Curves.easeOutCubic,
-    ).delayed(ref.pace(420.ms)),
+    photo.to(printHeld, 900.ms),
+    printTilt((-5).degrees, 900.ms),
+    thumb(1, 520.ms, curve: Curves.easeOutCubic).delayed(420.ms),
   ];
 
   @override
@@ -490,9 +475,9 @@ class PhotographSlide extends Scene {
     });
     yield ref.stage("uncovered", (ref) sync* {
       ref.say("Can you see what's on the thief's head?");
-      yield thumb(0, ref.pace(560.ms), curve: Curves.easeInOutCubic);
+      yield thumb(0, 560.ms, curve: Curves.easeInOutCubic);
     });
-    yield closeUp(0, ref.pace(300.ms));
+    yield closeUp(0, 300.ms);
     final mask = hangings[photographed]!.plaque;
     yield shadow.set(1);
     yield mask.to(photographedMask, Duration.zero);
@@ -533,13 +518,10 @@ class _PhotographPage extends StatelessWidget {
       final close = ref.watch(closeUp) > 0;
       final show = context.show;
       void look(Offset at) => show?.scripts.play(
-        touched(
-          440.ms,
-          (time) => [
-            detail.set(at),
-            closeUp(1, time, curve: Curves.easeInOutCubic),
-          ].sequence(),
-        ).keyed("detail"),
+        [
+          detail.set(at),
+          closeUp(1, 440.ms, curve: Curves.easeInOutCubic),
+        ].sequence().keyed("detail"),
       );
       return Stack(
         fit: StackFit.expand,
@@ -566,7 +548,7 @@ class _PhotographPage extends StatelessWidget {
                   onPanUpdate: (event) {
                     final delta = event.delta;
 
-                    if (ref.read(still)) return;
+                    if (context.still) return;
                     ref.set(
                       thumb,
                       (ref.read(thumb) - delta.distance / wide).clamp(
@@ -604,12 +586,8 @@ class _PhotographPage extends StatelessWidget {
                 label: "Step back from the photograph",
                 onTap: show == null
                     ? null
-                    : () => show.scripts.play(
-                        touched(
-                          320.ms,
-                          (time) => closeUp(0, time),
-                        ).keyed("detail"),
-                      ),
+                    : () =>
+                          show.scripts.play(closeUp(0, 320.ms).keyed("detail")),
               ),
             ),
         ],

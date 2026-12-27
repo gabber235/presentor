@@ -135,7 +135,7 @@ final _headline = Signal.constant(1.0, debugLabel: "headline");
 final _nudge = Signal.constant(0.0, debugLabel: "nudge");
 
 Script _pick(Guest guest) => act((tx) {
-  final time = tx.read(still) ? Duration.zero : 420.ms;
+  final time = 420.ms;
   final sitter = sitters[guest]!;
   if (tx.read(_picked) != guest) {
     return [
@@ -164,17 +164,14 @@ Script _pick(Guest guest) => act((tx) {
   ].sequence();
 }).keyed("accuse");
 
-Script _release() => touched(
-  420.ms,
-  (time) => [
-    _headline(0, time * 0.3),
-    [_picked.set(null), _turnedOver.set(false)].all(),
-    [
-      for (final sitter in sitters.values) sitter.rest(time),
-      _headline(1, time * 0.6),
-    ].all(),
-  ].sequence(),
-).keyed("accuse");
+Script _release() => [
+  _headline(0, 126.ms),
+  [_picked.set(null), _turnedOver.set(false)].all(),
+  [
+    for (final sitter in sitters.values) sitter.rest(420.ms),
+    _headline(1, 252.ms),
+  ].all(),
+].sequence().keyed("accuse");
 
 /// The three suspects. A touch turns a frame over to what that guest
 /// said; another turns it back and asks whether to accuse them. Only a
@@ -192,18 +189,18 @@ class AccusationSlide extends Scene {
   List<Script> entrance(AnimationRef ref) => [
     for (final sitter in sitters.values)
       if (sitter.guest == Guest.values.last)
-        sitter.frame.to(sitter.row, ref.pace(700.ms))
+        sitter.frame.to(sitter.row, 700.ms)
       else
         sitter.frame.slideIn(
           sitter.row,
-          ref.pace(600.ms),
+          600.ms,
           offset: const Offset(-90, 0),
           curve: Curves.easeOutCubic,
         ),
     [
       for (final sitter in sitters.values)
-        sitter.turned(0, ref.pace(420.ms), curve: Curves.easeInOutCubic),
-    ].stagger(ref.pace(120.ms)).delayed(ref.pace(650.ms)),
+        sitter.turned(0, 420.ms, curve: Curves.easeInOutCubic),
+    ].stagger(120.ms).delayed(650.ms),
   ];
 
   @override
@@ -220,11 +217,8 @@ class AccusationSlide extends Scene {
     yield ref.stage("decide", (ref) sync* {
       yield [
         for (final sitter in sitters.values)
-          [
-            sitter.bow(4.degrees, ref.pace(160.ms)),
-            sitter.bow(0, ref.pace(240.ms)),
-          ].sequence(),
-      ].stagger(ref.pace(110.ms));
+          [sitter.bow(4.degrees, 160.ms), sitter.bow(0, 240.ms)].sequence(),
+      ].stagger(110.ms);
       yield _nudge.set(1);
     });
     yield [
@@ -232,7 +226,7 @@ class AccusationSlide extends Scene {
       _picked.set(null),
       _turnedOver.set(false),
       _headline.set(1),
-      for (final sitter in sitters.values) sitter.rest(ref.pace(300.ms)),
+      for (final sitter in sitters.values) sitter.rest(300.ms),
     ].all();
   }
 }
@@ -473,8 +467,7 @@ class VerdictSlide extends Scene {
 
   @override
   List<Script> entrance(AnimationRef ref) => [
-    for (final sitter in sitters.values)
-      sitter.frame.to(sitter.proof, ref.pace(500.ms)),
+    for (final sitter in sitters.values) sitter.frame.to(sitter.proof, 500.ms),
   ];
 
   @override
@@ -491,7 +484,7 @@ class VerdictSlide extends Scene {
       hanging.worn.set(1),
       hanging.plaque.slideIn(
         _on[guest]!,
-        ref.pace(560.ms),
+        560.ms,
         offset: const Offset(0, -80),
         curve: Curves.easeOutCubic,
       ),
@@ -512,17 +505,17 @@ class VerdictSlide extends Scene {
           "Otto! You spotted the only person who could have worn those "
               "ears.",
       });
-      yield _said(1, ref.pace(300.ms));
+      yield _said(1, 300.ms);
       switch (verdict) {
         case Verdict.nell:
-          yield _figure(1, ref.pace(420.ms), curve: Curves.easeOutBack);
-          yield nell.bow((-11).degrees, ref.pace(380.ms));
+          yield _figure(1, 420.ms, curve: Curves.easeOutBack);
+          yield nell.bow((-11).degrees, 380.ms);
         case Verdict.pip:
-          yield [wear(fox, Guest.pip), _shoes(1, ref.pace(620.ms))].all();
+          yield [wear(fox, Guest.pip), _shoes(1, 620.ms)].all();
         case Verdict.otto:
           yield [
-            otto.ears(1, ref.pace(620.ms), curve: Curves.easeOutBack),
-            otto.gaze(const Offset(0, -0.6), ref.pace(300.ms)),
+            otto.ears(1, 620.ms, curve: Curves.easeOutBack),
+            otto.gaze(const Offset(0, -0.6), 300.ms),
           ].all();
       }
     });
@@ -532,35 +525,33 @@ class VerdictSlide extends Scene {
         "must be Otto. And Nell was our owl.",
       );
       yield [
-        _said(0, ref.pace(200.ms)),
-        _figure(0, ref.pace(200.ms)),
-        _shoes(0, ref.pace(200.ms)),
-        for (final sitter in sitters.values)
-          sitter.frame.presence(1, ref.pace(300.ms)),
-        nell.bow(0, ref.pace(200.ms)),
-        otto.ears(0, ref.pace(200.ms)),
-        otto.gaze(Offset.zero, ref.pace(200.ms)),
-        if (ref.read(guess) == Guest.pip)
-          fox.plaque.leave(duration: ref.pace(200.ms)),
+        _said(0, 200.ms),
+        _figure(0, 200.ms),
+        _shoes(0, 200.ms),
+        for (final sitter in sitters.values) sitter.frame.presence(1, 300.ms),
+        nell.bow(0, 200.ms),
+        otto.ears(0, 200.ms),
+        otto.gaze(Offset.zero, 200.ms),
+        if (ref.read(guess) == Guest.pip) fox.plaque.leave(duration: 200.ms),
       ].all();
       yield fox.worn.set(1);
       yield fox.plaque.slideIn(
         _over[Guest.nell]!,
-        ref.pace(420.ms),
+        420.ms,
         offset: const Offset(0, -50),
       );
-      yield _marks[Guest.nell]!(1, ref.pace(320.ms), curve: Curves.easeOutBack);
-      yield fox.plaque.to(_over[Guest.otto]!, ref.pace(480.ms));
-      yield _marks[Guest.otto]!(1, ref.pace(320.ms), curve: Curves.easeOutBack);
-      yield fox.plaque.to(_over[Guest.pip]!, ref.pace(480.ms));
-      yield fox.plaque.to(_on[Guest.pip]!, ref.pace(520.ms));
-      yield nell.bow(9.degrees, ref.pace(300.ms));
+      yield _marks[Guest.nell]!(1, 320.ms, curve: Curves.easeOutBack);
+      yield fox.plaque.to(_over[Guest.otto]!, 480.ms);
+      yield _marks[Guest.otto]!(1, 320.ms, curve: Curves.easeOutBack);
+      yield fox.plaque.to(_over[Guest.pip]!, 480.ms);
+      yield fox.plaque.to(_on[Guest.pip]!, 520.ms);
+      yield nell.bow(9.degrees, 300.ms);
       yield wear(hare, Guest.otto);
-      yield nell.bow(0, ref.pace(300.ms));
+      yield nell.bow(0, 300.ms);
       yield wear(owl, Guest.nell);
-      yield [for (final mark in _marks.values) mark(0, ref.pace(300.ms))].all();
+      yield [for (final mark in _marks.values) mark(0, 300.ms)].all();
     });
-    yield otto.gaze(const Offset(1, -0.4), ref.pace(320.ms));
+    yield otto.gaze(const Offset(1, -0.4), 320.ms);
   }
 }
 
@@ -733,11 +724,10 @@ class TideSlide extends Scene {
 
   @override
   List<Script> entrance(AnimationRef ref) => [
-    for (final sitter in sitters.values)
-      sitter.frame.leave(duration: ref.pace(400.ms)),
+    for (final sitter in sitters.values) sitter.frame.leave(duration: 400.ms),
     for (final hanging in hangings.values)
-      hanging.plaque.leave(duration: ref.pace(400.ms)),
-    photo.leave(duration: ref.pace(400.ms)),
+      hanging.plaque.leave(duration: 400.ms),
+    photo.leave(duration: 400.ms),
   ];
 
   @override
@@ -750,28 +740,24 @@ class TideSlide extends Scene {
     });
     yield ref.stage("sea", (ref) sync* {
       ref.say("Well, you can't sail home in the dark.");
-      yield _pull(1, ref.pace(200.ms), curve: Curves.easeOut);
+      yield _pull(1, 200.ms, curve: Curves.easeOut);
       yield [
-        _pull(0, ref.pace(700.ms), curve: Curves.elasticOut),
-        _open(1, ref.pace(1100.ms), curve: Curves.easeInOutCubic),
-        _star(
-          1,
-          ref.pace(1200.ms),
-          curve: Curves.easeInOutCubic,
-        ).delayed(ref.pace(300.ms)),
+        _pull(0, 700.ms, curve: Curves.elasticOut),
+        _open(1, 1100.ms, curve: Curves.easeInOutCubic),
+        _star(1, 1200.ms, curve: Curves.easeInOutCubic).delayed(300.ms),
         [
           moonString.set(0),
           [
             moon.slideIn(
               moonSea,
-              ref.pace(900.ms),
+              900.ms,
               offset: const Offset(260, 0),
               curve: Curves.easeOutCubic,
             ),
-            _hand(1, ref.pace(900.ms), curve: Curves.easeOutCubic),
+            _hand(1, 900.ms, curve: Curves.easeOutCubic),
           ].all(),
-          _hand(0, ref.pace(600.ms), curve: Curves.easeInCubic),
-        ].sequence().delayed(ref.pace(800.ms)),
+          _hand(0, 600.ms, curve: Curves.easeInCubic),
+        ].sequence().delayed(800.ms),
       ].all();
     });
   }
@@ -789,7 +775,7 @@ class _TidePage extends StatelessWidget {
     builder: (context, ref, size) {
       final unit = size.unit;
       final upright = size.upright;
-      final calm = ref.watch(still);
+      final calm = context.still;
       final time = calm ? 0.0 : ref.watch(night);
       final open = ref.watch(_open);
       final pull = ref.watch(_pull);
@@ -860,10 +846,7 @@ class _TidePage extends StatelessWidget {
                 ),
               ),
         onPointerUp: (_) => show?.scripts.play(
-          touched(
-            1400.ms,
-            (time) => _rock(0, time, curve: Curves.elasticOut),
-          ).keyed("rock"),
+          _rock(0, 1400.ms, curve: Curves.elasticOut).keyed("rock"),
         ),
         child: Stack(
           fit: StackFit.expand,
@@ -991,13 +974,10 @@ class _TidePage extends StatelessWidget {
                   onTap: show == null
                       ? null
                       : () => show.scripts.play(
-                          touched(
-                            300.ms,
-                            (time) => [
-                              _rock(0.7, time),
-                              _rock(0, time * 4, curve: Curves.elasticOut),
-                            ].sequence(),
-                          ).keyed("rock"),
+                          [
+                            _rock(0.7, 300.ms),
+                            _rock(0, 1200.ms, curve: Curves.elasticOut),
+                          ].sequence().keyed("rock"),
                         ),
                 ),
               ),

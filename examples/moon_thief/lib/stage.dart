@@ -10,24 +10,8 @@ import "package:presentor/presentor.dart";
 /// Who the visitor accused on this visit to the lineup.
 final guess = Signal<Guest?>.constant(null, debugLabel: "guess");
 
-/// Whether the visitor asked for less motion. Every move then takes no
-/// time, so poses swap, and nothing drifts while a slide waits.
-final still = Signal.constant(false, debugLabel: "still");
-
 /// Seconds of night: the stars, the flags and the sea move by it.
 final night = ClockSignal(debugLabel: "night");
-
-extension Pace on AnimationRef {
-  /// How long a move that is written to take [time] takes for this
-  /// visitor.
-  Duration pace(Duration time) =>
-      presentor.reducesMotion ? Duration.zero : time;
-}
-
-/// A move a touch starts, which takes [time] unless the visitor asked for
-/// less motion.
-Script touched(Duration time, Script Function(Duration time) move) =>
-    act((tx) => move(tx.read(still) ? Duration.zero : time));
 
 /// A slide of the talk: it fills the page itself, keeps moving while it
 /// waits, and its page fades in over the one before.
@@ -45,12 +29,15 @@ abstract class Scene extends Slide {
 
   @override
   Turn turn(AnimationRef ref) =>
-      Turn.fade(duration: ref.pace(500.ms), beside: entrance(ref));
+      Turn.fade(duration: 500.ms, beside: entrance(ref));
 }
 
 extension Showing on BuildContext {
   /// The presentation this page plays in, or null in a still picture.
   Presentor? get show => Presentation.maybePresentorOf(this);
+
+  /// Keeps clock driven drawings still when motion is reduced.
+  bool get still => show?.reducesMotion ?? MediaQuery.disableAnimationsOf(this);
 }
 
 /// Where the moon hangs over the house.
@@ -74,7 +61,7 @@ class _MoonView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final string = ref.watch(moonString);
-    final sway = ref.watch(still) ? 0.0 : math.sin(ref.watch(night) * 0.9);
+    final sway = context.still ? 0.0 : math.sin(ref.watch(night) * 0.9);
     return Cutout(
       design: moonDesign,
       state: (string, sway),
@@ -350,35 +337,14 @@ class _MaskView extends ConsumerWidget {
 
 /// The page every slide stands on: the ink and the gilt
 /// frame, with what [builder] lays out between them.
-class Theatre extends ConsumerStatefulWidget {
+class Theatre extends ConsumerWidget {
   const Theatre({required this.builder, super.key});
 
   /// Lays out the slide on a page [size] large.
   final Widget Function(BuildContext context, WidgetRef ref, Size size) builder;
 
   @override
-  ConsumerState<Theatre> createState() => _TheatreState();
-}
-
-class _TheatreState extends ConsumerState<Theatre> {
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final show = context.show;
-    if (show == null || show.signals.read(still) == show.reducesMotion) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      show.scripts.play(
-        act((tx) {
-          tx.set(still, show.reducesMotion);
-          return nothing;
-        }),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context, WidgetRef ref) => ColoredBox(
     color: Tint.ink,
     child: LayoutBuilder(
       builder: (context, constraints) {
@@ -386,7 +352,7 @@ class _TheatreState extends ConsumerState<Theatre> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            widget.builder(context, ref, size),
+            builder(context, ref, size),
             IgnorePointer(
               child: RepaintBoundary(
                 child: CustomPaint(painter: _GiltPainter()),
@@ -407,7 +373,7 @@ class Stars extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final time = ref.watch(still) ? 0.0 : ref.watch(night);
+    final time = context.still ? 0.0 : ref.watch(night);
     return RepaintBoundary(
       child: PageArt(
         state: time,
@@ -523,22 +489,18 @@ final opened = Signal.constant(0.0, debugLabel: "photo opened");
 final tried = Signal.constant(0.0, debugLabel: "mask tried");
 
 /// Opens the photograph over the page, with [mask] held against it.
-Script openPhoto([Mask? mask]) => touched(
-  420.ms,
-  (time) => [
-    held.set(mask),
-    tried.set(0),
-    opened(1, time, curve: Curves.easeOutCubic),
-    if (mask != null) tried(1, time * 1.4),
-  ].sequence(),
-).keyed("photo");
+Script openPhoto([Mask? mask]) => [
+  held.set(mask),
+  tried.set(0),
+  opened(1, 420.ms, curve: Curves.easeOutCubic),
+  if (mask != null) tried(1, 588.ms),
+].sequence().keyed("photo");
 
 /// Puts the photograph back in its corner.
-Script closePhoto() => touched(
-  320.ms,
-  (time) =>
-      [opened(0, time, curve: Curves.easeInCubic), held.set(null)].sequence(),
-).keyed("photo");
+Script closePhoto() => [
+  opened(0, 320.ms, curve: Curves.easeInCubic),
+  held.set(null),
+].sequence().keyed("photo");
 
 /// The photograph kept within reach: it waits at [corner] and a touch
 /// opens it over the page at [open], where another touch closes it.
