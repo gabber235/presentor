@@ -88,6 +88,9 @@ void main() {
         ],
       }),
     );
+    File("${config.parent.path}/package_graph.json").writeAsStringSync(
+      jsonEncode({"roots": <String>[], "packages": <Object>[]}),
+    );
     File("${workspace.path}/pubspec.yaml").writeAsStringSync("name: launch\n");
     final source = File("${workspace.path}/lib/launch.dart");
     source.parent.createSync();
