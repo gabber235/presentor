@@ -50,6 +50,7 @@ const _timeline = <String, Object?>{
   ],
   "unreached": <String, Object?>{},
   "unreachedClips": <Object?>[],
+  "namedSounds": <Object?>[],
 };
 
 /// The talk's own sound a clip plays, and where in it the clip starts.
@@ -389,10 +390,13 @@ void main() {
     }
 
     /// What [arguments] print to stdout, run with `presentor studio`.
-    Future<String> outputOf(List<String> arguments) async {
+    Future<String> outputOf(
+      List<String> arguments, {
+      Map<String, Object?> timeline = _timeline,
+    }) async {
       final out = <String>[];
       await IOOverrides.runZoned(
-        () => studio(arguments),
+        () => studio(arguments, timeline: timeline),
         stdout: () => _Lines(out),
       );
       return out.join();
@@ -599,7 +603,22 @@ void main() {
         reason: "check should name the unplayed sound and the prune command",
       );
 
-      final pruned = await outputOf(["sound", "prune", "intro"]);
+      final listed = await outputOf(["sound", "prune", "intro"]);
+      expect(
+        listed,
+        allOf(
+          contains("intro: ${introVoice.file}"),
+          contains("presentor studio sound prune intro --yes"),
+        ),
+        reason: "a prune should first say what would go and how to do it",
+      );
+      expect(
+        audioOf(introVoice).existsSync(),
+        isTrue,
+        reason: "listing should remove nothing",
+      );
+
+      final pruned = await outputOf(["sound", "prune", "intro", "--yes"]);
 
       expect(failedWith, 0, reason: "sound prune should run");
       expect(
@@ -619,6 +638,61 @@ void main() {
         await outputOf(["check", "intro"]),
         isNot(contains("sound prune")),
         reason: "check should name no prune once nothing is unplayed",
+      );
+    });
+
+    test("sound prune keeps what the code of the talk names", () async {
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/intro",
+        tone("intro.wav", 600.ms),
+      ]);
+      final voice = clips().single.played;
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+      for (final name in [voice.name, voice.hash]) {
+        final said = await outputOf(
+          ["sound", "prune", "intro", "--yes"],
+          timeline: {
+            ..._timeline,
+            "namedSounds": [name],
+          },
+        );
+        expect(
+          said,
+          contains("none removed"),
+          reason: "a sound a script plays by $name is in use",
+        );
+      }
+      expect(
+        audioOf(voice).existsSync(),
+        isTrue,
+        reason: "the audio the code plays should stay",
+      );
+    });
+
+    test("sound prune removes nothing when the talk does not play", () async {
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/intro",
+        tone("intro.wav", 600.ms),
+      ]);
+      final voice = clips().single.played;
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+      await runStudio(
+        ["sound", "prune", "intro", "--yes"],
+        folder: folder,
+        timeline: (_) async => null,
+      );
+      expect(
+        audioOf(voice).existsSync(),
+        isTrue,
+        reason: "without a play no one knows what the code names",
       );
     });
 
@@ -1204,7 +1278,7 @@ void main() {
         );
       }
       expect(
-        () => studioDefines(folder.talks, p.join(root.path, "build")),
+        () => launcherDefines(folder.talks, p.join(root.path, "build")),
         throwsA(isA<StudioFileException>()),
         reason: "run and build should refuse a damaged file the same way",
       );
@@ -1282,9 +1356,9 @@ void main() {
     final db = File(talk.studioFile)..writeAsBytesSync(const []);
 
     expect(
-      talk.readStudio((store) => store.overrides),
-      Overrides.none,
-      reason: "an empty file, such as one git just made, has no settings yet",
+      () => talk.readStudio((store) => store.overrides),
+      throwsA(isA<StudioFileException>()),
+      reason: "a file that stays empty is no talk without settings",
     );
     expect(
       db.lengthSync(),
@@ -1318,13 +1392,13 @@ void main() {
       ..close();
     final build = p.join(folder.path, "build");
 
-    final flags = studioDefines([intro, outro], build);
+    final flags = launcherDefines([intro, outro], build);
 
     expect(flags, [
-      "--dart-define-from-file=${p.join(build, studioDefinesFile)}",
+      "--dart-define-from-file=${p.join(build, launcherDefinesFile)}",
     ], reason: "the settings should reach the build as one define file");
     final defines =
-        jsonDecode(File(p.join(build, studioDefinesFile)).readAsStringSync())
+        jsonDecode(File(p.join(build, launcherDefinesFile)).readAsStringSync())
             as Map<String, Object?>;
     expect(jsonDecode(defines["PRESENTOR_STUDIO"]! as String), {
       "intro": {
@@ -1336,6 +1410,35 @@ void main() {
         "clips": <Object?>[],
       },
     }, reason: "each talk with settings should carry them by key and setting");
+    expect(defines.keys, [
+      "PRESENTOR_STUDIO",
+    ], reason: "a build to hand out should name no folder of this computer");
+  });
+
+  test("a run names the folder of each talk, whatever it is called", () {
+    final folder = Directory.systemTemp.createTempSync("studio_run");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final talk = Talk(
+      WorkspacePackage("demo", p.join(folder.path, "a, b=1", "demo")),
+      "deck",
+    );
+    Directory(talk.package.path).createSync(recursive: true);
+    final build = p.join(folder.path, "build");
+
+    expect(launcherDefines([talk], build, root: folder.path), [
+      "--dart-define-from-file=${p.join(build, launcherDefinesFile)}",
+    ], reason: "a talk without studio settings still has a folder");
+    final defines =
+        jsonDecode(File(p.join(build, launcherDefinesFile)).readAsStringSync())
+            as Map<String, Object?>;
+    expect(
+      (
+        (jsonDecode(defines["PRESENTOR_TALKS"]! as String) as Map)["demo"],
+        defines["TALKS_ROOT"],
+      ),
+      (talk.package.path, folder.path),
+      reason: "no character of a folder should be special",
+    );
   });
 
   test("the whole studio layer reaches builds through the define file", () {
@@ -1387,10 +1490,10 @@ void main() {
       ..close();
     final build = p.join(folder.path, "build");
 
-    studioDefines([intro], build);
+    launcherDefines([intro], build);
 
     final defines =
-        jsonDecode(File(p.join(build, studioDefinesFile)).readAsStringSync())
+        jsonDecode(File(p.join(build, launcherDefinesFile)).readAsStringSync())
             as Map<String, Object?>;
     final carried = StudioLayer.fromJson(
       ((jsonDecode(defines["PRESENTOR_STUDIO"]! as String) as Map)["intro"]

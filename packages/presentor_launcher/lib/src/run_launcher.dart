@@ -12,7 +12,7 @@ import "package:presentor_launcher/src/studio_live.dart";
 const _talkId = String.fromEnvironment("TALK");
 
 // ignore: do_not_use_environment
-const _talkDirs = String.fromEnvironment("TALK_DIRS");
+const _talkFolders = String.fromEnvironment("PRESENTOR_TALKS");
 
 // ignore: do_not_use_environment
 const _talksRoot = String.fromEnvironment("TALKS_ROOT");
@@ -24,14 +24,15 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 ///
 /// `--dart-define=TALK=<id>` opens one talk straight away, as
 /// `presentor build <talk>` does for a standalone app. With
-/// `--dart-define=TALK_DIRS=<id>=<folder>,...`, which `presentor run` passes,
+/// `PRESENTOR_TALKS`, the folder of each talk by id as JSON, which
+/// `presentor run` passes,
 /// each talk records its rehearsals in `rehearsals.json` in its folder,
 /// except on the web, which has no folders to record into.
-/// `--dart-define=TALKS_ROOT=<folder>`, which `presentor run` passes too,
+/// `TALKS_ROOT`, the talks folder, which `presentor run` passes too,
 /// lets the style picker save the folder style into its root pubspec.
 ///
 /// Each talk plays what its studio file (`studio.db`) gives over its code:
-/// its settings and its clips. With its folder known from `TALK_DIRS`, the launcher reads the
+/// its settings and its clips. With its folder known, the launcher reads the
 /// file itself and follows it live ([followStudios]), so a change by an
 /// agent or a git checkout plays within a frame. A built app or a web page
 /// has no file to read: it plays the layer `presentor build` carries in the
@@ -49,7 +50,7 @@ void runLauncher(Map<String, Deck> talks, {String title = "Presentor"}) {
   final launcher = launcherOf(
     talks,
     talk: _talkId,
-    folders: kIsWeb ? const {} : talkFolders(_talkDirs),
+    folders: kIsWeb ? const {} : talkFoldersFromDefine(_talkFolders),
     talksRoot: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
     built: built,
     bundled: bundledStudios(built),
@@ -143,11 +144,11 @@ Map<String, StudioLayer> studioFromDefine(String define) {
   };
 }
 
-/// The folder of each talk by its id, from `<id>=<folder>,...`.
-Map<String, String> talkFolders(String dirs) => {
-  for (final entry in dirs.split(","))
-    if (entry.split("=") case [final id, final folder]) id: folder,
-};
+/// The folder of each talk by its id in [define], the `PRESENTOR_TALKS`
+/// define `presentor run` passes; an empty define gives none.
+Map<String, String> talkFoldersFromDefine(String define) => define.isEmpty
+    ? const {}
+    : (jsonDecode(define) as Map).cast<String, String>();
 
 /// [talks] with each one recording its rehearsals in its folder, when
 /// [folders] knows it.

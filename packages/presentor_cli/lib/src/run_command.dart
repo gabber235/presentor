@@ -21,16 +21,15 @@ Future<void> runRun(List<String> arguments) async {
   await checkLinuxLibraries();
   final launcher = await generate(folder);
 
-  final folders = [
-    for (final talk in folder.talks) "${talk.id}=${talk.package.path}",
-  ].join(",");
   final code = await HostProgram.flutter().found(
     () => HostProgram.flutter().runHere([
       "run",
-      "--dart-define=TALK_DIRS=$folders",
-      "--dart-define=TALKS_ROOT=${folder.root}",
       if (talk != null) "--dart-define=TALK=${talk.id}",
-      ...studioDefines(folder.talks, p.join(launcher.path, "build")),
+      ...launcherDefines(
+        folder.talks,
+        p.join(launcher.path, "build"),
+        root: folder.root,
+      ),
       ...flags,
     ], folder: launcher.path),
   );
@@ -69,7 +68,7 @@ Future<void> runBuild(List<String> arguments) async {
       "build",
       platform.name,
       if (talk != null) "--dart-define=TALK=${talk.id}",
-      ...studioDefines(talks, p.join(standalone.path, "build")),
+      ...launcherDefines(talks, p.join(standalone.path, "build")),
       ...flags,
     ], folder: standalone.path),
   );
@@ -150,16 +149,18 @@ extension on TalksFolder {
   );
 }
 
-/// The file in a build folder that carries the studio layer of every talk
-/// into a build ([studioDefines]).
-const studioDefinesFile = "presentor_studio.json";
+/// The file in a build folder that carries what the launcher is told of
+/// its talks ([launcherDefines]).
+const launcherDefinesFile = "presentor_launcher.json";
 
 /// Writes what the studio file of each of [talks] gives its deck into
-/// [studioDefinesFile] in the folder [build], as the `PRESENTOR_STUDIO`
+/// [launcherDefinesFile] in the folder [build], as the `PRESENTOR_STUDIO`
 /// define: per talk id, its studio layer as JSON ([StudioLayer.toJson]),
-/// its settings, sounds and clips. Returns the flag that hands the file to
-/// `flutter run` or `flutter build`, or none when no talk has a setting or
-/// a clip.
+/// its settings, sounds and clips. With the [root] of the talks folder, for
+/// a launcher that runs from it, it holds that too (`TALKS_ROOT`), and the
+/// folder of each talk by id as JSON (`PRESENTOR_TALKS`). Returns the flag
+/// that hands the file to `flutter run` or `flutter build`, or none when
+/// there is nothing to tell.
 ///
 /// Throws a [StudioFileException] when a talk's studio file cannot be
 /// read, which the command line prints with how to fix it.
@@ -168,18 +169,27 @@ const studioDefinesFile = "presentor_studio.json";
 /// have no studio file to read; the launcher on a desktop reads each talk's
 /// file itself, live. Nothing is written into a talk, so no copy of
 /// the file can go stale.
-List<String> studioDefines(List<Talk> talks, String build) {
+List<String> launcherDefines(List<Talk> talks, String build, {String? root}) {
   final layers = {
     for (final talk in talks)
       if (talk.readStudio((store) => store.layer) case final layer
           when !layer.isEmpty)
         talk.id: layer.toJson(),
   };
-  final file = File(p.join(build, studioDefinesFile));
-  if (layers.isEmpty) {
+  final defines = {
+    if (layers.isNotEmpty) "PRESENTOR_STUDIO": jsonEncode(layers),
+    if (root != null) ...{
+      "TALKS_ROOT": root,
+      "PRESENTOR_TALKS": jsonEncode({
+        for (final talk in talks) talk.id: talk.package.path,
+      }),
+    },
+  };
+  final file = File(p.join(build, launcherDefinesFile));
+  if (defines.isEmpty) {
     if (file.existsSync()) file.deleteSync();
     return const [];
   }
-  file.replaceWithString(jsonEncode({"PRESENTOR_STUDIO": jsonEncode(layers)}));
+  file.replaceWithString(jsonEncode(defines));
   return ["--dart-define-from-file=${file.path}"];
 }

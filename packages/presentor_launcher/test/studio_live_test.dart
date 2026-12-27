@@ -82,6 +82,20 @@ void main() {
     );
   });
 
+  test("the folder of a talk may have any name", () {
+    final folders = {"demo": "/work/a, b/talks/demo", "other": "/x=1/other"};
+    expect(
+      talkFoldersFromDefine(jsonEncode(folders)),
+      folders,
+      reason: "a comma or an equals sign should not lose a talk",
+    );
+    expect(
+      talkFoldersFromDefine(""),
+      isEmpty,
+      reason: "a built app knows no folders",
+    );
+  });
+
   test("follows a talk's studio.db in the background", () async {
     final folder = Directory.systemTemp.createTempSync("studio_live");
     addTearDown(() => folder.deleteSync(recursive: true));
