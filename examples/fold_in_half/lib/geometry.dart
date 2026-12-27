@@ -1,6 +1,25 @@
 import "dart:math";
 import "dart:ui";
 
+/// A point on the moving paper and its position on the table.
+class Camera {
+  const Camera(this.anchor, this.position, this.scale);
+  final Offset anchor;
+  final Offset position;
+  final double scale;
+
+  Offset project(Offset p) => position + (p - anchor) * scale;
+  Offset world(Offset p) => anchor + (p - position) / scale;
+  Rect view(Size size) => world(Offset.zero) & (size / scale);
+  Rect projectRect(Rect r) => project(r.topLeft) & (r.size * scale);
+
+  Camera towards(Camera end, double t) => Camera(
+    end.anchor,
+    Offset.lerp(project(end.anchor), end.position, t)!,
+    scale * pow(end.scale / scale, t),
+  );
+}
+
 /// The ideal fold is independent of the rounding used at the paper mill.
 extension Fold on double {
   double get foldedRatio => 2 / this;

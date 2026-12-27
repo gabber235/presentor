@@ -37,11 +37,7 @@ extension _Square on _Table {
       c.restore();
     }
     final start = tall ? at(.5, 1.4) : at(1.35, .5);
-    final pos = Offset.lerp(
-      start,
-      Offset.lerp(centre, sample, crease),
-      enter,
-    )!;
+    final pos = Offset.lerp(start, Offset.lerp(centre, sample, crease), enter)!;
     final scrap = pos.sheet(s, 1);
     c.around(pos, .15 * (1 - enter), () {
       c.block(scrap.shift(const Offset(9, 13)), _shade);

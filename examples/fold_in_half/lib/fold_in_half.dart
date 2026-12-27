@@ -8,11 +8,16 @@ import "package:presentor/takes.dart";
 
 import "geometry.dart";
 
+part "diagonal.dart";
+part "fit.dart";
 part "fold.dart";
 part "hinge.dart";
+part "length.dart";
+part "nest.dart";
 part "paper.dart";
 part "poster.dart";
 part "square.dart";
+part "ticket.dart";
 
 final _lift = Signal.constant(0.0, debugLabel: "corner");
 final _order = Signal.constant(0.0, debugLabel: "order");
@@ -25,6 +30,11 @@ final foldInHalfDeck = Deck(
       SavedSignal("corner", _lift),
       SavedSignal("fill", _crop),
       SavedSignal("hinge", _angle),
+      SavedSignal("alignment", _align),
+      SavedSignal("compass", _swing),
+      SavedSignal("ratio", _ratio),
+      SavedSignal("sheet", _picked),
+      SavedSignal("height", _rise),
     ],
     child: child,
   ),
@@ -44,6 +54,11 @@ final foldInHalfDeck = Deck(
     }),
     const _Page("square", _square, _trySquare),
     const _Page("paper", _fold, _startAgain),
+    const _Page("fit", _fit, _checkFit),
+    const _Page("diagonal", _diagonal, _measure),
+    const _Page("test", _length, _testLength),
+    const _Page("inside", _nest, _openPoster),
+    const _Page("ticket", _ticket, _ticketScript),
   ],
 );
 
