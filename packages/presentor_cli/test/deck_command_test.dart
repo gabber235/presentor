@@ -90,6 +90,26 @@ void main() {
       for (var number = 1; number <= 30; number++)
         "f${"$number".padLeft(5, "0")}.jpg",
     ], reason: "no frame may be dropped or doubled");
+
+    final own = File(p.join(pictures.path, "notes.txt"))
+      ..writeAsStringSync("mine");
+    final shorter = p.join(folder.path, "shorter.mkv");
+    Process.runSync("ffmpeg", [
+      ...["-v", "error", "-f", "lavfi"],
+      ...["-i", "testsrc=size=320x180:rate=15:duration=1"],
+      ...["-c:v", "ffv1", "-pix_fmt", "bgr0", shorter],
+    ]);
+    await writeFilmPictures(shorter, pictures);
+    expect(
+      pictures.listSync().where((file) => file.path.endsWith(".jpg")),
+      hasLength(15),
+      reason: "pictures of the longer film would show what is not in this one",
+    );
+    expect(
+      own.readAsStringSync(),
+      "mine",
+      reason: "only pictures of a film go",
+    );
   });
 
   test("numbers slides and stages from 1 on the command line", () {

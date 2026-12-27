@@ -224,7 +224,7 @@ void main() {
           reason: "uses $template",
         );
       }
-      final slides = "extends ".allMatches(library).length;
+      final slides = RegExp(r"extends \w*Slide ").allMatches(library).length;
       expect(
         ("ref.say(".allMatches(library).length, "ref.plan(".allMatches(library).length),
         (greaterThanOrEqualTo(slides), slides),

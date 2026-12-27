@@ -22,8 +22,9 @@ bool isNewer(String? candidate, String? current) {
   }
 }
 
-/// Asks pub.dev for the latest version of the `presentor` package. Returns
-/// `null` on any failure or after [timeout]; never throws.
+/// Asks pub.dev, or the server `PUB_HOSTED_URL` names, as pub does, for the
+/// latest version of the `presentor` package. Returns `null` on any failure
+/// or after [timeout]; never throws.
 Future<String?> latestFromPubDev({
   Duration timeout = const Duration(seconds: 4),
 }) async {
@@ -32,7 +33,12 @@ Future<String?> latestFromPubDev({
     ..userAgent = "presentor-cli";
   try {
     final request = await client
-        .getUrl(Uri.https("pub.dev", "/api/packages/presentor"))
+        .getUrl(
+          Uri.parse(
+            "${Platform.environment["PUB_HOSTED_URL"] ?? "https://pub.dev"}"
+            "/api/packages/presentor",
+          ),
+        )
         .timeout(timeout);
     request.headers.set(HttpHeaders.acceptHeader, "application/json");
     final response = await request.close().timeout(timeout);

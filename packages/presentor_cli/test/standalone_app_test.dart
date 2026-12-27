@@ -135,4 +135,93 @@ presentor: {launcher: true}
       reason: "sound of an earlier build should never ship",
     );
   });
+
+  test("an app of one talk is that talk to the system", () async {
+    write("launcher/macos/Runner/Configs/AppInfo.xcconfig", """
+PRODUCT_NAME = launcher
+PRODUCT_BUNDLE_IDENTIFIER = com.example.launcher
+PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+""");
+    write("launcher/linux/CMakeLists.txt", """
+set(BINARY_NAME "launcher")
+set(APPLICATION_ID "com.example.launcher")
+""");
+    write("launcher/linux/runner/my_application.cc", """
+gtk_header_bar_set_title(header_bar, "launcher");
+gtk_window_set_title(window, "launcher");
+""");
+    write("launcher/windows/runner/Runner.rc", r"""
+VALUE "CompanyName", "com.example" "\0"
+VALUE "FileDescription", "launcher" "\0"
+VALUE "InternalName", "launcher" "\0"
+VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
+VALUE "OriginalFilename", "launcher.exe" "\0"
+VALUE "ProductName", "launcher" "\0"
+""");
+    final app = StandaloneApp(
+      folder,
+      folder.launcher!,
+      name: "shown_twice",
+      talks: [folder.talk("shown")!],
+      ownName: true,
+    );
+    await app.prepare(BuildPlatform.web);
+
+    String made(String path) => File(p.join(app.path, path)).readAsStringSync();
+    final macos = made("macos/Runner/Configs/AppInfo.xcconfig");
+    final linux = made("linux/CMakeLists.txt");
+    final window = made("linux/runner/my_application.cc");
+    final windows = made("windows/runner/Runner.rc");
+    expect(
+      [macos, linux, window, windows].join(),
+      isNot(contains("com.example")),
+      reason: "an audience should never see the example of flutter create",
+    );
+    for (final file in [macos, linux]) {
+      expect(
+        file,
+        contains("presentor.talks.shown-twice"),
+        reason: "each talk needs an id of its own that stays the same",
+      );
+    }
+    for (final file in [macos, window, windows]) {
+      expect(
+        file,
+        contains("Shown Twice"),
+        reason: "the system should show the name of the talk",
+      );
+    }
+    expect(
+      linux,
+      contains('set(BINARY_NAME "launcher")'),
+      reason: "the build finds the executable by the launcher's name",
+    );
+  });
+
+  test("the app of a launcher with an id of its own is below it", () async {
+    write(
+      "launcher/macos/Runner/Configs/AppInfo.xcconfig",
+      "PRODUCT_NAME = Lectures\n"
+          "PRODUCT_BUNDLE_IDENTIFIER = org.school.lectures\n"
+          "PRODUCT_COPYRIGHT = Copyright © 2026 The school.\n",
+    );
+    final app = StandaloneApp(
+      folder,
+      folder.launcher!,
+      name: "shown",
+      talks: [folder.talk("shown")!],
+      ownName: true,
+    );
+    await app.prepare(BuildPlatform.web);
+    expect(
+      File(
+        p.join(app.path, "macos", "Runner", "Configs", "AppInfo.xcconfig"),
+      ).readAsStringSync(),
+      allOf(
+        contains("org.school.lectures.shown\n"),
+        contains("Copyright © 2026 The school."),
+      ),
+      reason: "what the presenter chose should stay",
+    );
+  });
 }
