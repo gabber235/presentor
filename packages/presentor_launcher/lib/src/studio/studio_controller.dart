@@ -10,6 +10,7 @@ import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
+import "package:presentor_launcher/src/studio/studio_selection.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_voice_recorder.dart";
@@ -18,109 +19,11 @@ import "package:presentor_launcher/src/studio/take_preview_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/take_preview_none.dart";
 import "package:presentor_launcher/src/studio/talk_code.dart";
 
+part "studio_clip_edits.dart";
 part "studio_editing.dart";
 part "studio_notes.dart";
-
-/// What is selected on the studio's timeline.
-sealed class StudioItem {
-  const StudioItem();
-}
-
-/// The stage of [key] is selected.
-final class SelectedStage extends StudioItem {
-  /// Selects the stage of [key].
-  const SelectedStage(this.key);
-
-  /// The stage's key.
-  final String key;
-
-  @override
-  bool operator ==(Object other) => other is SelectedStage && other.key == key;
-
-  @override
-  int get hashCode => key.hashCode;
-}
-
-/// The beat of [key] is selected.
-final class SelectedBeat extends StudioItem {
-  /// Selects the beat of [key].
-  const SelectedBeat(this.key);
-
-  /// The beat's key, with its rounds.
-  final String key;
-
-  @override
-  bool operator ==(Object other) => other is SelectedBeat && other.key == key;
-
-  @override
-  int get hashCode => key.hashCode;
-}
-
-/// The clip of [id] is selected.
-final class SelectedClip extends StudioItem {
-  /// Selects the clip of [id].
-  const SelectedClip(this.id);
-
-  /// The clip's id.
-  final String id;
-
-  @override
-  bool operator ==(Object other) => other is SelectedClip && other.id == id;
-
-  @override
-  int get hashCode => id.hashCode;
-}
-
-/// Several clips are selected, to move, note, mute or remove together.
-final class SelectedClips extends StudioItem {
-  /// Selects the clips of [rounds].
-  const SelectedClips(this.rounds);
-
-  /// The key each clip was chosen at, by its id, since a clip on a loop plays
-  /// in every round.
-  final Map<String, String> rounds;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SelectedClips && mapEquals(other.rounds, rounds);
-
-  @override
-  int get hashCode => Object.hashAllUnordered(rounds.keys);
-}
-
-/// A sound the code of the talk plays is selected.
-final class SelectedCodeSound extends StudioItem {
-  /// Selects the sound of [lane] that comes at [index].
-  const SelectedCodeSound(this.lane, this.index);
-
-  /// The lane that plays it.
-  final SoundLane lane;
-
-  /// Which of the sounds of its lane it is ([CodeSound.index]).
-  final int index;
-
-  @override
-  bool operator ==(Object other) =>
-      other is SelectedCodeSound && other.lane == lane && other.index == index;
-
-  @override
-  int get hashCode => Object.hash(lane, index);
-}
-
-/// The note of [id] is selected.
-final class SelectedNote extends StudioItem {
-  /// Selects the note of [id].
-  const SelectedNote(this.id);
-
-  /// The note's id.
-  final String id;
-
-  @override
-  bool operator ==(Object other) => other is SelectedNote && other.id == id;
-
-  @override
-  int get hashCode => id.hashCode;
-}
+part "studio_playing.dart";
+part "studio_timing_edits.dart";
 
 /// The state of the launcher's studio for one talk: its timeline, the one
 /// a film follows and `presentor studio show` prints
@@ -297,190 +200,15 @@ class StudioController extends ChangeNotifier {
   final _mutedLanes = <StudioAudioLane>{};
   StudioAudioLane? _soloLane;
 
-  /// A temporary solo overrides the monitor mix until released.
-  StudioAudioLane? get soloLane => _soloLane;
-
-  /// Whether this lane plays in the current Studio session.
-  bool monitors(StudioAudioLane lane) =>
-      _soloLane == null ? !_mutedLanes.contains(lane) : _soloLane == lane;
-
-  /// The lanes currently heard, independent of the saved clip mutes.
-  Set<StudioAudioLane> get monitorMix =>
-      StudioAudioLane.values.where(monitors).toSet();
-
-  /// Changes only what the presenter hears while editing.
-  void toggleMonitor(StudioAudioLane lane, {bool solo = false}) {
-    if (solo || lane == _soloLane) {
-      _soloLane = _soloLane == lane ? null : lane;
-    } else {
-      if (_soloLane != null) {
-        _mutedLanes
-          ..clear()
-          ..addAll(StudioAudioLane.values.where((item) => item != _soloLane));
-        _soloLane = null;
-      }
-      if (!_mutedLanes.remove(lane)) _mutedLanes.add(lane);
-    }
-    _refreshMonitor();
-  }
-
-  /// Restores every lane without changing any clip.
-  void resetMonitor() {
-    _mutedLanes.clear();
-    _soloLane = null;
-    _refreshMonitor();
-  }
-
-  void _refreshMonitor() {
-    if (playing && waveform == null) unawaited(_startAudio());
-    _notify();
-  }
-
-  Iterable<PlacedClip> get _monitored => _timeline.clips.where(
-    (p) =>
-        monitors(StudioAudioLane.of(p.clip.track)) &&
-        !(trying && p.kind != null && p.key == _choosing),
-  );
-
   ({StudioTimeline timeline, Playthrough play, bool voices, TalkBeds beds})?
   _placedBeds;
   final _unfound = <String>{};
 
-  /// The beds of the last play that was played to its end, placed again when
-  /// the talk or what is heard of its voice changes, or while a file lacks.
-  TalkBeds get _beds {
-    final voices = monitors(StudioAudioLane.voice);
-    if (_placedBeds
-        case (:final timeline, :final play, voices: final heard, :final beds)
-        when identical(timeline, _timeline) &&
-            identical(play, _play) &&
-            heard == voices &&
-            beds.missing.isEmpty) {
-      return beds;
-    }
-    final beds = TalkBeds(
-      _play.laneMoments,
-      SoundBook(_layer),
-      playable: _canPlay,
-      voices: voices ? _timeline.clips : const [],
-    );
-    _placedBeds = (
-      timeline: _timeline,
-      play: _play,
-      voices: voices,
-      beds: beds,
-    );
-    return beds;
-  }
-
-  bool _canPlay(BedSource source) => switch (session.audio) {
-    final LiveSoundOutput output => output.has(source.placedAt(Duration.zero)),
-    _ => true,
-  };
-
-  /// The sounds the code of the talk plays, by lane and in the order they
-  /// come, such as its music and its ambience.
-  List<CodeSound> get codeSounds {
-    if (_placedCode case (
-      :final timeline,
-      :final play,
-      :final sounds,
-    ) when identical(timeline, _timeline) && identical(play, _play)) {
-      return sounds;
-    }
-    final book = SoundBook(_layer);
-    final sounds = _play.laneMoments.soundsUntil(
-      _timeline.length,
-      find: (bed, lane) => book.find(bed, playable: _canPlay, part: lane.part),
-    );
-    _placedCode = (timeline: _timeline, play: _play, sounds: sounds);
-    return sounds;
-  }
-
   ({StudioTimeline timeline, Playthrough play, List<CodeSound> sounds})?
   _placedCode;
 
-  /// The selected sound of the talk's code, or null.
-  CodeSound? get selectedCodeSound => switch (_selected) {
-    SelectedCodeSound(:final lane, :final index) =>
-      codeSounds
-          .where((sound) => sound.lane == lane && sound.index == index)
-          .firstOrNull,
-    _ => null,
-  };
-
-  /// Opens the file of [line], or copies where it is when no app opens it.
-  Future<void> openCode(CodeLine line) async {
-    if (await session.code?.open(line) ?? false) return;
-    await Clipboard.setData(ClipboardData(text: "$line"));
-    _say("No app here opens that file. Copied $line");
-    _notify();
-  }
-
-  Set<LiveSoundPart> get _monitoredParts => {
-    if (monitors(StudioAudioLane.voice)) LiveSoundPart.voice,
-    if (monitors(StudioAudioLane.sounds)) LiveSoundPart.effects,
-    if (monitors(StudioAudioLane.music)) LiveSoundPart.music,
-  };
-
-  /// What is heard of the talk from [from] until [until] or its end: its
-  /// clips, its beds and [tried], a sound that is tried with them.
-  List<ClipMix> _mixFrom(Duration from, {Duration? until, PlacedClip? tried}) {
-    final beds = _beds;
-    return [
-      ...[...beds.beside(_monitored), ?tried].mixFrom(from, until: until),
-      ...beds.mixFrom(
-        from,
-        until: until ?? _timeline.length,
-        parts: _monitoredParts,
-      ),
-    ];
-  }
-
-  List<ClipMix> _scrubAt(Duration at) {
-    final beds = _beds;
-    return [
-      ...beds.beside(_monitored).scrubAt(at),
-      for (final mix in beds.mixFrom(
-        at,
-        until: at + ClipMix.scrubLength,
-        parts: _monitoredParts,
-      ))
-        if (mix.delay == Duration.zero) mix,
-    ];
-  }
-
-  void _sayUnfound() {
-    final names = {for (final track in _beds.missing) track.name};
-    _unfound.retainAll(names);
-    final fresh = names.where(_unfound.add).toList();
-    if (fresh.isEmpty) return;
-    _say(
-      "Cannot play ${fresh.join(", ")}. The talk or its sound library needs "
-      "one sound called so, with its file.",
-    );
-  }
-
   /// The selected interval on the talk clock, with an exclusive end.
   ({Duration start, Duration end})? get range => _range;
-
-  /// Whether playback wraps at the selected end.
-  bool get looping => _looping;
-
-  /// Marks the part of the talk between [a] and [b], in either order. The
-  /// playhead stays where it is. With [glances] the slide shows [b], the side
-  /// a drag moves, until [endGlance].
-  void selectRange(Duration a, Duration b, {bool glances = false}) {
-    if (trying) endTry();
-    if (_playing) togglePlay();
-    final start = _bounded(a < b ? a : b);
-    final end = _bounded(a < b ? b : a);
-    _looping = false;
-    _range = end - start >= 1.frames ? (start: start, end: end) : null;
-    _rangeIsNew = _range != null;
-    if (glances) _glance = _bounded(b);
-    notifyListeners();
-  }
 
   /// Where the slide looks while a side of the range is dragged, or null
   /// where it shows the playhead.
@@ -488,47 +216,6 @@ class StudioController extends ChangeNotifier {
 
   /// Whether the range was marked after the playhead last moved.
   bool _rangeIsNew = false;
-
-  /// Has the slide show the playhead again.
-  void endGlance() {
-    if (_glance == null) return;
-    _glance = null;
-    notifyListeners();
-  }
-
-  /// Sets a boundary at the playhead without interrupting playback.
-  void markRange({required bool start}) {
-    if (waveform != null || recording) return;
-    final at = _bounded(playhead);
-    final frame = 1.frames;
-    final old = _range;
-    final left = start
-        ? at
-        : old != null && at - old.start >= frame
-        ? old.start
-        : Duration.zero;
-    final right = !start
-        ? at
-        : old != null && old.end - at >= frame
-        ? old.end
-        : timeline.length;
-    if (right - left < frame) return;
-    _range = (start: left, end: right);
-    turnToRange();
-    final loop = _looping;
-    _looping = false;
-    if (loop && playing) unawaited(_startAudio());
-    _notify();
-  }
-
-  /// Lets go of the selected sounds when none of them plays in the marked
-  /// range: the presenter is with the range now.
-  void turnToRange() {
-    final sounds = placements;
-    final range = _range;
-    if (sounds.isEmpty || range == null || sounds.any(range.holds)) return;
-    select(null);
-  }
 
   /// Restores the selection and transport after an abandoned ruler drag.
   void restoreRange(
@@ -544,45 +231,6 @@ class StudioController extends ChangeNotifier {
     _playing = play;
     if (play) unawaited(_startAudio());
     _notify();
-  }
-
-  /// Releases the range without interrupting playback.
-  void clearRange() {
-    _range = null;
-    _looping = false;
-    if (_playing) unawaited(_startAudio());
-    notifyListeners();
-  }
-
-  /// Starts a loop at its left edge or lets the current pass play on.
-  void toggleLoop() {
-    final range = _range;
-    if (range == null) return;
-    _looping = !_looping;
-    if (_looping) {
-      _playhead = range.start;
-      _playing = true;
-    }
-    if (_playing) unawaited(_startAudio());
-    notifyListeners();
-  }
-
-  /// Pauses and moves by whole frames on the animation clock.
-  void stepFrame(int count) {
-    if (_playing) togglePlay();
-    seek((_playhead.inFrames + count).frames, sound: false);
-  }
-
-  /// Jumps to the adjacent stage, keeping one clock across slides.
-  void jumpStage({required bool forward}) {
-    final stages = timeline.stages;
-    final currentStart = shown?.stage.start ?? _playhead;
-    final target = forward
-        ? stages.where((s) => s.start > _playhead).firstOrNull?.start ??
-              timeline.length
-        : stages.where((s) => s.start < currentStart).lastOrNull?.start ??
-              Duration.zero;
-    seek(target, sound: false);
   }
 
   Duration _bounded(Duration time) => time.isNegative
@@ -613,33 +261,6 @@ class StudioController extends ChangeNotifier {
     _show();
   }
 
-  StudioChange _withFollowers(RowEdit edit) {
-    final row = edit.row;
-    if (edit.table != StudioTable.clips ||
-        !edit.patch ||
-        row == null ||
-        row.containsKey(ClipField.track.columnName) ||
-        !row.containsKey(ClipField.cutIn.columnName) ||
-        !row.containsKey(ClipField.offset.columnName)) {
-      return StudioChange([edit]);
-    }
-    final clips = _pending.fold(_file, _written).layer.clips;
-    final original = clips
-        .where((clip) => clip.id == edit.key.single)
-        .firstOrNull;
-    if (original == null) return StudioChange([edit]);
-    final delta =
-        (row[ClipField.offset.columnName]! as int).ms - original.offset;
-    return StudioChange([
-      edit,
-      for (final child in clips)
-        if (child.parentId == original.id)
-          RowEdit.clipFields(child.copyWith(offset: child.offset - delta), {
-            ClipField.offset,
-          }),
-    ]);
-  }
-
   /// Saves only the last position as one undoable edit.
   void commitPreview() {
     final change = _preview;
@@ -647,69 +268,6 @@ class StudioController extends ChangeNotifier {
     _preview = null;
     unawaited(_edit(change));
   }
-
-  /// Only the offset changes, including when a pick needs its first row.
-  RowEdit movedClip(StudioClip clip, Duration offset) =>
-      _fieldEdit(clip.copyWith(offset: _rounded(offset)), ClipField.offset);
-
-  /// The edits that move [clips] by [by] and keep the time between them. None
-  /// goes before the start of the talk, and one that follows another of them
-  /// moves along with that one.
-  List<RowEdit> movedTogether(List<PlacedClip> clips, Duration by) {
-    if (clips.isEmpty) return const [];
-    final moved = {for (final p in clips) p.clip.id: p.clip};
-    final rows = {for (final clip in _layer.clips) clip.id: clip};
-    bool follows(StudioClip clip) {
-      final passed = {clip.id};
-      var parent = clip.parentId;
-      while (parent != null && passed.add(parent)) {
-        if (moved.containsKey(parent)) return true;
-        parent = rows[parent]?.parentId;
-      }
-      return false;
-    }
-
-    final first = clips
-        .map((p) => p.lands)
-        .reduce((first, lands) => lands < first ? lands : first);
-    final bounded = (first + by).isNegative ? -first : by;
-    return [
-      for (final clip in moved.values)
-        if (!follows(clip)) movedClip(clip, clip.offset + bounded),
-    ];
-  }
-
-  /// Mutes the selected clips, or lets them be heard again.
-  void mutePlacements({required bool muted}) {
-    final edits = [
-      for (final clip in {for (final p in placements) p.clip.id: p.clip}.values)
-        if (clip.muted != muted)
-          _fieldEdit(clip.copyWith(muted: muted), ClipField.muted),
-    ];
-    if (edits.isEmpty) return;
-    unawaited(_edit(StudioChange(edits)));
-  }
-
-  /// Only the fade at [edge], [ClipField.fadeIn] or [ClipField.fadeOut],
-  /// changes, to [length] or what the other fade leaves of the clip.
-  RowEdit fadeEdit(PlacedClip placed, ClipField edge, Duration length) {
-    final other = edge == ClipField.fadeIn ? placed.fadeOut : placed.fadeIn;
-    final room = placed.played - other;
-    final fits = length.isNegative
-        ? Duration.zero
-        : length > room
-        ? room
-        : length;
-    return _fieldEdit(placed.clip.withValues({edge: _rounded(fits)}), edge);
-  }
-
-  RowEdit _fieldEdit(StudioClip clip, ClipField field) =>
-      _fieldsEdit(clip, {field});
-
-  RowEdit _fieldsEdit(StudioClip clip, Set<ClipField> fields) =>
-      _pending.fold(_file, _written).layer.clips.any((row) => row.id == clip.id)
-      ? RowEdit.clipFields(clip, fields)
-      : RowEdit.clip(clip.id, clip);
 
   bool _snapping = true;
   Duration? _returnTime;
@@ -813,177 +371,8 @@ class StudioController extends ChangeNotifier {
   PlacedClip _solo(PlacedClip p) =>
       p.clip.muted ? p.withClip(p.clip.copyWith(muted: false)) : p;
 
-  /// Previews the selected clip at the playhead or, outside it, at its start.
-  void listen() {
-    final p = placement;
-    if (p == null || recording) return;
-    if (listeningTo(p.clip)) {
-      stopPreview();
-      return;
-    }
-    if (_playing) togglePlay();
-    final at = playhead >= p.start && playhead < p.end ? playhead : p.start;
-    unawaited(
-      _sound(
-        [_solo(p)].mixFrom(at, until: p.end),
-        preview: p.sound,
-        previewId: p.clip.id,
-      ),
-    );
-  }
-
-  /// Stops a solo preview without starting timeline playback.
-  void stopPreview() {
-    if (trying) return endTry();
-    if (!listening) return;
-    unawaited(_stopAudio());
-    _notify();
-  }
-
   List<StudioTarget>? _targets;
   String? _targetsFor;
-
-  /// Destinations shared by the inspector and drag feedback for one selection.
-  List<StudioTarget> targets(StudioClip clip) {
-    if (_targetsFor != clip.id) {
-      _targetsFor = clip.id;
-      _targets = null;
-    }
-    return _targets ??= List.unmodifiable(_destinations(clip));
-  }
-
-  Iterable<StudioTarget> _destinations(StudioClip clip) sync* {
-    yield const StudioTarget(StudioClip.fixed, Duration.zero, "Fixed time");
-    for (final stage in timeline.stages) {
-      if (stage.key.isNotEmpty) {
-        yield StudioTarget(
-          stage.key,
-          stage.start,
-          "Stage · ${studioName(stage.key)}",
-          stage: true,
-          end: stage.end,
-        );
-      }
-      for (final beat in stage.beats) {
-        final name = studioName(beat.key);
-        yield StudioTarget(beat.key, beat.start, "Beat · $name", end: beat.end);
-        for (final mark in beat.marks) {
-          yield StudioTarget(
-            mark.key,
-            beat.start + mark.at,
-            "$name · ${mark.key.split("@").last}",
-          );
-        }
-        yield StudioTarget(ScriptKey.end(beat.key), beat.end, "$name · end");
-      }
-    }
-    final rows = {for (final row in layer.clips) row.id: row}..remove(clip.id);
-    for (final p in timeline.clips) {
-      if (p.kind != null ||
-          p.clip.id == clip.id ||
-          p.clip.rootIn(rows) == null) {
-        continue;
-      }
-      yield StudioTarget(
-        StudioClip.attachedTo(p.clip.id),
-        p.start,
-        "${p.sound.name} · ${studioTime(p.start)}",
-        end: p.end,
-        audio: p.clip.track,
-        occurrence: p.key,
-      );
-    }
-  }
-
-  /// Changes the timing reference, preserving the audible position.
-  void attach(StudioTarget target) {
-    final p = placement;
-    if (p == null || p.clip.track.onePerKey) return;
-    _occurrence = target.occurrence ?? target.key;
-    setClip(
-      p.clip.copyWith(key: target.key, offset: _rounded(p.start - target.at)),
-    );
-  }
-
-  /// Preserves the audible position when changing the source start. A
-  /// timeline at zero has no earlier space for previously trimmed samples.
-  StudioClip trimmedStart(PlacedClip placed, StudioClip updated) {
-    final clip = placed.clip;
-    final from = clip.fromIn(placed.sound);
-    final delta = updated.fromIn(placed.sound) - from;
-    final earliest = placed.start.isNegative ? Duration.zero : -placed.start;
-    if (delta < earliest) {
-      final room = (earliest.inMicroseconds ~/ 1000).ms;
-      if (room == Duration.zero) return clip;
-      final cut = updated.copyWith(cutIn: () => from + room);
-      return cut.copyWith(offset: clip.offset + room + _led(placed, cut));
-    }
-    return updated.copyWith(
-      offset: clip.offset + delta + _led(placed, updated),
-    );
-  }
-
-  /// How much later [updated] has to land than the clip of [placed] to start
-  /// where it does: a pick that is cut elsewhere has another lead.
-  Duration _led(PlacedClip placed, StudioClip updated) {
-    final landing = placed.kind?.landing;
-    if (landing == null) return Duration.zero;
-    final sound = placed.sound;
-    return updated.leadIn(sound, landing) - placed.clip.leadIn(sound, landing);
-  }
-
-  /// The edit that brings the side of [p] at [edge], [ClipField.cutIn] or
-  /// [ClipField.cutOut], to the moment [to] of the talk, with the other side
-  /// where it is. It cuts the sound there, or plays it slower or faster
-  /// where the clip is stretched ([ClipFit.stretch]).
-  ///
-  /// A cut is made in one wave, so a pick left to the library stays with the
-  /// sound it plays now. A side dragged by hand no longer follows the beat,
-  /// and keeps the short fade it had there.
-  RowEdit trimEdit(PlacedClip p, Duration to, ClipField edge) {
-    if (p.fit == ClipFit.stretch) return _stretchEdit(p, to, edge);
-    if (p.kind == null) {
-      return sourceEdit(
-        p,
-        to - (edge == ClipField.cutIn ? p.start : p.start + p.played),
-        edge,
-      );
-    }
-    final clip = _held(p);
-    final from = clip.fromIn(p.sound);
-    if (edge == ClipField.cutIn) {
-      final last = from + _inSource(p, p.played) - _shortest;
-      final cut = from + _inSource(p, to - p.start);
-      final at = cut.isNegative
-          ? Duration.zero
-          : cut > last
-          ? last
-          : cut;
-      return _fieldsEdit(
-        trimmedStart(p, clip.copyWith(cutIn: () => _rounded(at))),
-        {ClipField.cutIn, ClipField.offset, ClipField.sound},
-      );
-    }
-    final cut = from + _inSource(p, to - p.start);
-    final at = cut < from + _shortest
-        ? from + _shortest
-        : cut > p.sound.length
-        ? p.sound.length
-        : cut;
-    final trimmed = clip.copyWith(
-      cutOut: () => _rounded(at),
-      fit: () => null,
-      fadeOut: _rounded(p.fadeOut),
-    );
-    final led = _led(p, trimmed);
-    return _fieldsEdit(trimmed.copyWith(offset: clip.offset + led), {
-      ClipField.cutOut,
-      ClipField.fit,
-      ClipField.fadeOut,
-      ClipField.sound,
-      if (led != Duration.zero) ClipField.offset,
-    });
-  }
 
   /// The shortest an automatic sound is trimmed to.
   static final _shortest = 20.ms;
@@ -996,210 +385,9 @@ class StudioController extends ChangeNotifier {
       ? p.clip.copyWith(sound: PinnedSound(p.sound.hash))
       : p.clip;
 
-  RowEdit _stretchEdit(PlacedClip p, Duration to, ClipField edge) {
-    final clip = _held(p);
-    final window = clip.toIn(p.sound) - clip.fromIn(p.sound);
-    final lead = _inSource(p, p.lead);
-    Duration bounded(Duration length) {
-      final (:slowest, :fastest) = PlacedClip.stretches;
-      final least = window * (1 / fastest);
-      final most = window * (1 / slowest);
-      return _rounded(
-        length < least
-            ? least
-            : length > most
-            ? most
-            : length,
-      );
-    }
-
-    if (edge == ClipField.cutOut) {
-      final heard = window - lead;
-      final length = heard > Duration.zero && to > p.lands
-          ? window * ((to - p.lands).inMicroseconds / heard.inMicroseconds)
-          : _shortest;
-      return _fieldsEdit(clip.copyWith(length: () => bounded(length)), {
-        ClipField.length,
-        ClipField.sound,
-      });
-    }
-    final end = p.start + p.played;
-    final length = bounded(end - to);
-    final share = length.inMicroseconds / max(1, window.inMicroseconds);
-    return _fieldsEdit(
-      clip.copyWith(
-        length: () => length,
-        offset: _rounded(end - length + lead * share - p.at),
-      ),
-      {ClipField.length, ClipField.offset, ClipField.sound},
-    );
-  }
-
-  /// Fits [p] to the beat it plays with as [fit] says, undoing a cut or a
-  /// length made by hand: cut off or stretched to end with it, or whole. It
-  /// starts where it did, also where a cut had left out its hit. A
-  /// sound that plays with no beat is stretched from the length it has.
-  void setFit(PlacedClip p, ClipFit fit) {
-    final byItself = p.kind?.ending == SoundEnding.beat
-        ? ClipFit.cut
-        : ClipFit.whole;
-    final stretches = fit == ClipFit.stretch;
-    final clip = (stretches ? _held(p) : p.clip).copyWith(
-      fit: () => fit == byItself ? null : fit,
-      length: () => stretches && p.beatEnd == null ? _rounded(p.played) : null,
-      cutOut: stretches ? null : () => null,
-    );
-    setClip(clip.copyWith(offset: clip.offset + _led(p, clip)));
-  }
-
-  /// Sets how long [p] plays from its start to [length], by a cut or a
-  /// stretch as it is fitted now.
-  void setPlayed(PlacedClip p, Duration length) {
-    preview(trimEdit(p, p.start + length, ClipField.cutOut));
-    commitPreview();
-  }
-
-  /// The edit that moves the part of its sound [p] plays by [delta]: its
-  /// side at [edge], or both sides together without one.
-  ///
-  /// A clip placed by hand keeps the samples that remain in sync. An
-  /// automatic or stretched sound keeps its moment instead, so the part that
-  /// is chosen plays there ([_partEdit]).
-  RowEdit sourceEdit(PlacedClip p, Duration delta, ClipField? edge) {
-    final clip = p.clip;
-    final (start: a, end: b) = p.part;
-    final limit = p.sound.length;
-    final least = p.kind == null ? 1.ms : _shortest;
-    final minLength = b - a < least ? b - a : least;
-    Duration bound(Duration low, Duration high) {
-      final d = _rounded(delta);
-      return d < low
-          ? low
-          : d > high
-          ? high
-          : d;
-    }
-
-    final d = switch (edge) {
-      ClipField.cutIn => bound(-a, b - a - minLength),
-      ClipField.cutOut => bound(a + minLength - b, limit - b),
-      _ => bound(-a, limit - b),
-    };
-    final from = edge == ClipField.cutOut ? a : a + d;
-    final to = edge == ClipField.cutIn ? b : b + d;
-    if (p.kind != null || p.fit == ClipFit.stretch) {
-      return _partEdit(p, from, to);
-    }
-    if (edge == ClipField.cutIn) {
-      return RowEdit.clipFields(
-        trimmedStart(p, clip.copyWith(cutIn: () => from)),
-        {ClipField.cutIn, ClipField.offset},
-      );
-    }
-    if (edge == ClipField.cutOut) {
-      final cut = clip.copyWith(cutOut: () => to);
-      if (!p.isCut) return RowEdit.clipFields(cut, {ClipField.cutOut});
-      return RowEdit.clipFields(
-        cut.copyWith(fit: () => null, fadeOut: _rounded(p.fadeOut)),
-        {ClipField.cutOut, ClipField.fit, ClipField.fadeOut},
-      );
-    }
-    return RowEdit.clipFields(
-      clip.copyWith(cutIn: () => from, cutOut: () => to),
-      {ClipField.cutIn, ClipField.cutOut},
-    );
-  }
-
-  /// Has [p] play its sound [from] one moment of it [to] another and nothing
-  /// else of it, so its beat no longer cuts it, though a stretch still fits
-  /// it, and a speed of its own ([speedEdit]) stays. It holds on to the sound
-  /// the part was chosen in.
-  RowEdit _partEdit(PlacedClip p, Duration from, Duration to) {
-    final clip = _held(p).copyWith(cutIn: () => from, cutOut: () => to);
-    final fields = {
-      ClipField.cutIn,
-      ClipField.cutOut,
-      if (p.kind != null) ClipField.sound,
-    };
-    if (p.fit == ClipFit.stretch) {
-      if (clip.length == null) return _fieldsEdit(clip, fields);
-      return _fieldsEdit(
-        clip.copyWith(length: () => _lasting(to - from, p.speed)),
-        {...fields, ClipField.length},
-      );
-    }
-    return _fieldsEdit(
-      clip.copyWith(
-        fit: () => null,
-        fadeOut: p.isCut ? _rounded(p.fadeOut) : null,
-      ),
-      {...fields, ClipField.fit, if (p.isCut) ClipField.fadeOut},
-    );
-  }
-
   static Duration _lasting(Duration source, double speed) {
     final length = _rounded(source * (1 / speed));
     return length < 1.ms ? 1.ms : length;
-  }
-
-  /// The edit that plays the part of its sound [p] plays now at [speed] times
-  /// as recorded, at its own pitch and still on its moment, or null when it
-  /// plays at that speed already. The speed is held to
-  /// [PlacedClip.stretches]; at 1 the sound plays as recorded.
-  ///
-  /// A sound its beat cuts off keeps the part that is heard, so it ends
-  /// sooner or later than the beat, and the short fade it had there is played
-  /// at that speed too.
-  RowEdit? speedEdit(PlacedClip p, double speed) {
-    final (:slowest, :fastest) = PlacedClip.stretches;
-    final to = speed.clamp(slowest, fastest);
-    if ((to - p.stretch).abs() < .0005) return null;
-    final (:start, :end) = p.part;
-    final held = _held(p);
-    final part = p.isCut
-        ? held.copyWith(
-            cutIn: () => start,
-            cutOut: () => _rounded(end),
-            fadeOut: p.clip.fadeOut == Duration.zero
-                ? _lasting(p.fadeOut, to / p.stretch)
-                : null,
-          )
-        : held;
-    final window = part.toIn(p.sound) - part.fromIn(p.sound);
-    final recorded = to == 1;
-    final wouldBeCut =
-        p.kind?.ending == SoundEnding.beat && part.cutOut == null;
-    final clip = part.copyWith(
-      fit: () => !recorded
-          ? ClipFit.stretch
-          : wouldBeCut
-          ? ClipFit.whole
-          : null,
-      length: () =>
-          recorded ? null : _lasting(window, to * p.speed / p.stretch),
-    );
-    final led = _led(p, clip);
-    return _fieldsEdit(clip.copyWith(offset: clip.offset + led), {
-      ClipField.fit,
-      ClipField.length,
-      if (p.kind != null) ClipField.sound,
-      if (p.isCut) ...{ClipField.cutIn, ClipField.cutOut, ClipField.fadeOut},
-      if (led != Duration.zero) ClipField.offset,
-    });
-  }
-
-  /// Plays [p] at [speed] times as recorded ([speedEdit]).
-  void setSpeed(PlacedClip p, double speed) {
-    preview(speedEdit(p, speed));
-    commitPreview();
-  }
-
-  /// Moves the side of the part [p] plays at [edge] to [to] in its sound.
-  void setPart(PlacedClip p, ClipField edge, Duration to) {
-    final (:start, :end) = p.part;
-    final was = edge == ClipField.cutIn ? start : end;
-    preview(sourceEdit(p, to - was, edge));
-    commitPreview();
   }
 
   StudioItem? _selected;
@@ -1607,100 +795,6 @@ class StudioController extends ChangeNotifier {
     _notify();
   }
 
-  /// Moves the playhead to [time], the slide with it, and plays the sound
-  /// under it for a moment when [sound] is set and the studio is not
-  /// playing.
-  void seek(Duration time, {bool sound = true}) {
-    if (trying) endTry();
-    if (waveform case final p?) {
-      _playhead = time < p.start
-          ? p.start
-          : time > p.end
-          ? p.end
-          : time;
-      if (_playing) unawaited(_startAudio());
-      notifyListeners();
-      return;
-    }
-    _playhead = _bounded(time);
-    _rangeIsNew = false;
-    if (_range case final r? when _playhead < r.start || _playhead >= r.end) {
-      _looping = false;
-    }
-    if (_playing) {
-      unawaited(_startAudio());
-    } else if (sound) {
-      unawaited(_sound(_scrubAt(_playhead)));
-    }
-    notifyListeners();
-  }
-
-  /// Plays from the playhead, or stops playing.
-  void togglePlay() {
-    if (trying) return endTry();
-    _playing = !_playing;
-    _rangeIsNew = false;
-    if (waveform case final p?) {
-      if (_playing && (_playhead < p.start || _playhead >= p.end)) {
-        _playhead = p.start;
-      }
-    } else if (_playing && _playhead >= timeline.length) {
-      _playhead = Duration.zero;
-    }
-    unawaited(_playing ? _startAudio() : _stopAudio());
-    notifyListeners();
-  }
-
-  Future<void> _stopAudio() {
-    _playRequest++;
-    _preparingAudio = false;
-    _clearAudition();
-    return session.audio.stop();
-  }
-
-  Future<void> _startAudio() async {
-    if (trying) return endTry();
-    if (waveform case final placed?) {
-      return _sound([_solo(placed)].mixFrom(_playhead, until: placed.end));
-    }
-    _sayUnfound();
-    await _sound(_mixFrom(_playhead, until: _looping ? _range?.end : null));
-  }
-
-  /// Moves the playhead on by [elapsed] while playing, and stops at the
-  /// end of the talk.
-  void advance(Duration elapsed) {
-    if (!_playing || _preparingAudio) return;
-    if (_try case (:final left, :final back)) {
-      if (left <= elapsed) return endTry();
-      _try = (left: left - elapsed, back: back);
-      _playhead = _bounded(_playhead + elapsed);
-      return notifyListeners();
-    }
-    _playhead += elapsed;
-    if (waveform case final p?) {
-      if (_playhead >= p.end) {
-        _playhead = p.end;
-        togglePlay();
-      } else {
-        notifyListeners();
-      }
-      return;
-    }
-    if (_range case final r? when _looping && _playhead >= r.end) {
-      final extra =
-          (_playhead - r.start).inMicroseconds %
-          (r.end - r.start).inMicroseconds;
-      _playhead = r.start + Duration(microseconds: extra);
-      unawaited(_startAudio());
-    } else if (_playhead >= _timeline.length) {
-      _playhead = _timeline.length;
-      _playing = false;
-      unawaited(_stopAudio());
-    }
-    notifyListeners();
-  }
-
   /// Selects [item], or nothing.
   void select(StudioItem? item) {
     if (item == _selected) return;
@@ -1708,32 +802,6 @@ class StudioController extends ChangeNotifier {
     _occurrence = null;
     _selected = item;
     notifyListeners();
-  }
-
-  /// Has the stage of [key] last [hold], playing its motion faster where
-  /// that is shorter than it takes ([endEdit]).
-  void setHold(String key, Duration hold) {
-    final stage = timeline.stages.where((s) => s.key == key).firstOrNull;
-    if (stage == null) return _cell(StudioSetting.hold.on(key), _hold(hold));
-    previewAll(endEdit(stage, hold));
-    commitPreview();
-  }
-
-  /// The edits that have [stage] last [length].
-  ///
-  /// Longer than its motion, it is held at rest. Shorter, the motion plays
-  /// that much faster ([StudioSetting.speed]), so it still comes to rest
-  /// before the next stage. A stage that was made faster and is not held
-  /// slows down again before it is held.
-  List<RowEdit> endEdit(TimelineStage stage, Duration length) {
-    final hold = _hold(length);
-    final edit = holdEdit(stage.key, hold);
-    final eases = stage.speed > 1 && !_isHeld(stage);
-    if (stage.rests == Duration.zero) return [edit];
-    if (hold >= stage.rests && !eases) return [edit];
-    final fits =
-        stage.rests.inMicroseconds * stage.speed / max(1, hold.inMicroseconds);
-    return [edit, ?_paceEdit(stage, eases ? max(1, fits) : fits)];
   }
 
   /// The edits that have [stage] last [length] and [next], the stage after
@@ -1764,23 +832,6 @@ class StudioController extends ChangeNotifier {
   static Duration _shortestOf(TimelineStage stage) =>
       stage.rests * (stage.speed / StudioValue.fastest) + 2.frames;
 
-  /// The edits that play the motion of [stage] at [speed] times as written.
-  /// A stage that is not held past its motion keeps ending with it.
-  List<RowEdit> stageSpeedEdit(TimelineStage stage, double speed) {
-    final edit = _paceEdit(stage, speed);
-    if (edit == null) return const [];
-    final held = stage.hold != null && _isHeld(stage);
-    if (held || stage.holdFrom != StudioSource.studio) return [edit];
-    final to = speed.clamp(StudioValue.slowest, StudioValue.fastest);
-    return [edit, holdEdit(stage.key, stage.rests * (stage.speed / to))];
-  }
-
-  /// Plays the motion of [stage] at [speed] times as written.
-  void setStageSpeed(TimelineStage stage, double speed) {
-    previewAll(stageSpeedEdit(stage, speed));
-    commitPreview();
-  }
-
   /// How long [stage] was set to last where that holds it at rest, and how
   /// long it lasts otherwise.
   static Duration lengthOf(TimelineStage stage) => switch (stage.hold) {
@@ -1791,37 +842,11 @@ class StudioController extends ChangeNotifier {
   static bool _isHeld(TimelineStage stage) =>
       stage.length - stage.rests > 2.frames;
 
-  RowEdit? _paceEdit(TimelineStage stage, double speed) {
-    final bounded = speed.clamp(StudioValue.slowest, StudioValue.fastest);
-    final to = (bounded * 1000).round() / 1000;
-    if (to == stage.speed) return null;
-    return RowEdit.cell(StudioSetting.speed.on(stage.key), to == 1 ? null : to);
-  }
-
-  /// [time] of the talk within the beat of [key], at the pace its script is
-  /// written in ([TimelineBeat.speed]).
-  Duration _atScriptPace(String key, Duration time) {
-    final beat = timeline.stages
-        .expand((stage) => stage.beats)
-        .where((beat) => beat.key == key)
-        .firstOrNull;
-    return beat == null || beat.speed == 1 ? time : time * beat.speed;
-  }
-
-  Duration _hold(Duration hold) =>
-      _rounded(hold.isNegative ? Duration.zero : hold);
-
-  /// The same hold for a drag preview and a saved edit.
-  RowEdit holdEdit(String key, Duration hold) =>
-      RowEdit.cell(StudioSetting.hold.on(key), _hold(hold));
-
   /// Sets the length of the beat of [key], and of every round of its loop.
   void setLength(String key, Duration length) => _cell(
     StudioSetting.length.on(ScriptKey.withoutRounds(key)),
     _length(_atScriptPace(key, length)),
   );
-
-  Duration _length(Duration length) => _rounded(length < 1.ms ? 1.ms : length);
 
   /// The same length for a drag preview and a saved edit.
   RowEdit lengthEdit(String key, Duration length) => RowEdit.cell(
@@ -1835,9 +860,6 @@ class StudioController extends ChangeNotifier {
     StudioSetting.wait.on(ScriptKey.withoutRounds(key)),
     _wait(_atScriptPace(key, wait)),
   );
-
-  Duration _wait(Duration wait) =>
-      _rounded(wait.isNegative ? Duration.zero : wait);
 
   /// The same wait for a drag preview and a saved edit.
   RowEdit waitEdit(String key, Duration wait) => RowEdit.cell(
@@ -2199,42 +1221,6 @@ String _describe(RowEdit edit) {
         "${shown(was[name])} → ${shown(row[name])}";
   }
   return "$named changed";
-}
-
-/// A timing reference shown by both the inspector and timeline.
-@immutable
-class StudioTarget {
-  /// A stage, beat, mark, audio occurrence or the absolute clock.
-  const StudioTarget(
-    this.key,
-    this.at,
-    this.label, {
-    this.end,
-    this.audio,
-    this.occurrence,
-    this.stage = false,
-  });
-
-  /// The key persisted in the clip row.
-  final String key;
-
-  /// Start time on the talk clock.
-  final Duration at;
-
-  /// Name shown when choosing a target.
-  final String label;
-
-  /// Right boundary of a draggable target.
-  final Duration? end;
-
-  /// Audio lane of a parent clip.
-  final ClipTrack? audio;
-
-  /// The root cue for a repeated parent.
-  final String? occurrence;
-
-  /// Whether this belongs on the stage lane.
-  final bool stage;
 }
 
 /// The short name of a stage, a beat or a mark of one in the editor.

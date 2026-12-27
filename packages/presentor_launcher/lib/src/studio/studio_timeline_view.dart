@@ -13,6 +13,7 @@ import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_selection.dart";
 import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";

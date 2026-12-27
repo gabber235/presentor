@@ -16,6 +16,7 @@ import "package:presentor_launcher/presentor_launcher.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
+import "package:presentor_launcher/src/studio/studio_selection.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_session_io.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
