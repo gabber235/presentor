@@ -69,7 +69,7 @@ goldens=false
 if [[ $launcher == true || ${#selected[@]} -gt 0 ]]; then goldens=true; fi
 
 web=$launcher
-matches '^examples/' && web=true
+matches '^(examples/|tool/web_check/)' && web=true
 
 desktop=false
 if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
