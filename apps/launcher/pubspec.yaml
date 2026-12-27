@@ -25,6 +25,10 @@ dependencies:
     path: ../../packages/presentor_launcher
   presentor_tour:
     path: ../../examples/presentor_tour
+  showcase_a:
+    path: ../../examples/showcase_a
+  showcase_b:
+    path: ../../examples/showcase_b
   starlink:
     path: ../../examples/starlink
   traffic_jam:

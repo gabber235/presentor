@@ -21,6 +21,8 @@ workspace:
   - examples/moon_thief
   - examples/presentor_banner
   - examples/presentor_tour
+  - examples/showcase_a
+  - examples/showcase_b
   - examples/simple_presentation
   - examples/starlink
   - examples/traffic_jam
