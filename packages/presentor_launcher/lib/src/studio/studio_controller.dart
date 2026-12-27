@@ -235,6 +235,8 @@ class StudioController extends ChangeNotifier {
   StudioLayer _layer;
   late final StreamSubscription<StudioFileEvent> _events;
   final _pending = Queue<_Pending>();
+  late StudioFileBroken? _broken = session.file.broken;
+  bool _repairing = false;
   bool _closed = false;
 
   /// Whether the studio is closed or closing, after which nothing may be
@@ -1201,6 +1203,33 @@ class StudioController extends ChangeNotifier {
   /// Why the last edit could not be written, or null.
   String? get error => _error;
 
+  /// What is wrong with the studio file when nothing of it reads, or null;
+  /// [repair] puts another in its place.
+  StudioFileBroken? get brokenFile => _broken;
+
+  /// Puts the copy Studio keeps of a file that does not read in its place,
+  /// or starts a new one without a copy ([StudioFile.repair]).
+  Future<void> repair() async {
+    final broken = _broken;
+    if (broken == null || _repairing) return;
+    _repairing = true;
+    try {
+      await session.file.repair();
+      _error = null;
+      _saveError = null;
+      _say(
+        broken.backup == null
+            ? "Started a new studio file. The old one is in build/studio_backup"
+            : "Restored the copy. The old file is in build/studio_backup",
+      );
+    } on StateError catch (error) {
+      _error = "The studio file could not be replaced: ${error.message}";
+      _notify();
+    } finally {
+      _repairing = false;
+    }
+  }
+
   /// Whether an edit can be undone.
   bool get canUndo => _undo.isNotEmpty;
 
@@ -1324,7 +1353,11 @@ class StudioController extends ChangeNotifier {
   /// with what else changed since the file was last told of.
   void _onFile(StudioFileEvent event) {
     switch (event) {
+      case final StudioFileBroken broken:
+        _broken = broken;
+        _notify();
       case StudioFileRead(:final rows):
+        _broken = null;
         final before = _file;
         final change = before.layer.changeTo(rows.layer);
         _file = rows;
@@ -1332,6 +1365,7 @@ class StudioController extends ChangeNotifier {
         if (_sayAnswered(before) || change.isEmpty) return;
         _say(describeChange(change));
       case StudioFileWrote(:final applied):
+        _broken = null;
         if (_pending.isEmpty) return;
         final sent = _pending.removeFirst();
         final before = _file;

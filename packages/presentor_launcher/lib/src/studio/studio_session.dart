@@ -147,6 +147,17 @@ abstract interface class StudioFile {
   /// a play hits pick from.
   SoundLibrary get library;
 
+  /// Why nothing of the file reads, or null when it does or there is none:
+  /// what [events] told last ([StudioFileBroken]).
+  StudioFileBroken? get broken;
+
+  /// Puts the copy Studio keeps of the file in its place, or clears the way
+  /// for a new one without a copy, and keeps the file that did not read
+  /// ([StudioBackup.restore]). What the talk then holds comes on [events].
+  ///
+  /// Throws a [StateError] saying why when it could not.
+  Future<void> repair();
+
   /// The rows the file held when it was last told of, those that do not
   /// read too: what the studio shows an edit on until the file gives its
   /// rows back.
@@ -155,7 +166,8 @@ abstract interface class StudioFile {
   /// What happens to the file, in the order it happens: what another
   /// process wrote ([StudioFileRead]), and for every [apply], in the order
   /// they were sent, what it did ([StudioFileWrote]) or why it could not
-  /// be written ([StudioFileFailed]).
+  /// be written ([StudioFileFailed]). A file that stops reading is told of
+  /// too ([StudioFileBroken]).
   Stream<StudioFileEvent> get events;
 
   /// Sends [change] to be written in one transaction (`StudioStore.apply`);
@@ -184,7 +196,7 @@ abstract interface class StudioFile {
   /// to be no take, such as no WAV.
   void discardTake(String path);
 
-  /// Lets go of the file: [events] ends.
+  /// Lets go of the file once a copy of it is kept: [events] ends.
   Future<void> close();
 }
 
@@ -222,6 +234,21 @@ final class StudioFileFailed extends StudioFileEvent {
 
   /// Why, such as a value a setting cannot hold or a file that is gone.
   final String reason;
+}
+
+/// Nothing of the file reads any more, for [reason], such as after a crash
+/// halfway a save.
+final class StudioFileBroken extends StudioFileEvent {
+  /// The file does not read for [reason], and Studio kept a copy of it at
+  /// [backup], when it has one.
+  const StudioFileBroken(this.reason, {this.backup});
+
+  /// What is wrong, in one sentence.
+  final String reason;
+
+  /// When the copy [StudioFile.repair] puts back was made, or null when
+  /// there is none.
+  final DateTime? backup;
 }
 
 /// The sounds of a talk, loaded once each by the file a placed clip plays

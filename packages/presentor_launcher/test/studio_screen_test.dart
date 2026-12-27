@@ -310,6 +310,12 @@ class _HeldFile implements StudioFile {
   void apply(StudioChange change) => _file.apply(change);
 
   @override
+  StudioFileBroken? get broken => _file.broken;
+
+  @override
+  Future<void> repair() => _file.repair();
+
+  @override
   Future<StudioSound> measure(String path, {required String name}) =>
       _file.measure(path, name: name);
 
@@ -4648,6 +4654,41 @@ void main() {
       greaterThan(4010.ms),
       reason: "the stage itself presses next on the nearest whole frame",
     );
+  });
+
+  testWidgets("a studio file that broke is put back with one button", (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1600, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final studio = await _open(tester, talk);
+    await tester.pump();
+    final whole = File(talk.db).readAsBytesSync();
+    final before = studio.layer;
+    File(talk.db).writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
+    studio.setHold(_orbit, 4.seconds);
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey("studio_broken_file")),
+      findsOneWidget,
+      reason: "the presenter should see that the talk's times do not read",
+    );
+    await tester.tap(find.byKey(const ValueKey("studio_repair")));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey("studio_broken_file")),
+      findsNothing,
+      reason: "the file should read again",
+    );
+    expect(
+      studio.layer,
+      before,
+      reason: "the studio should show what the copy holds",
+    );
+    await tester.pumpAndSettle(StudioController.toastTime);
   });
 
   testWidgets("undo and redo restore the cells", (tester) async {

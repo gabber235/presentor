@@ -16,6 +16,7 @@ import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export.dart"
     show showStudioExport;
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
 import "package:presentor_launcher/src/studio/studio_switch.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -434,7 +435,7 @@ class _StudioScreenState extends State<StudioScreen>
                 StudioWatch(
                   shows: (
                     _studio,
-                    (_studio.error, _studio.toast),
+                    (_studio.error, _studio.toast, _studio.brokenFile),
                     (_studio.importStatus, _studio.importFile),
                     (_studio.recording, _studio.savingVoice, _studio.importing),
                     (_studio.canUndo, _studio.canRedo),
@@ -765,13 +766,17 @@ class _TopBar extends StatelessWidget {
                       status: studio.importStatus!,
                       file: studio.importFile,
                     )
-                  : switch ((error, toast)) {
-                      (final error?, _) => _Toast(
+                  : switch ((studio.brokenFile, error, toast)) {
+                      (final broken?, _, _) => _BrokenFile(
+                        broken,
+                        onRepair: () => unawaited(studio.repair()),
+                      ),
+                      (_, final error?, _) => _Toast(
                         key: const ValueKey("studio_error"),
                         text: error,
                         color: ChromeColors.ink,
                       ),
-                      (_, final toast?) => _Toast(
+                      (_, _, final toast?) => _Toast(
                         key: const ValueKey("studio_toast"),
                         text: toast,
                         color: const Color(0xFF464260),
@@ -920,11 +925,53 @@ class _ImportProgress extends StatelessWidget {
   }
 }
 
+/// Says that nothing of the talk's studio file reads, and offers the way
+/// back.
+class _BrokenFile extends StatelessWidget {
+  const _BrokenFile(this.broken, {required this.onRepair});
+
+  final StudioFileBroken broken;
+  final VoidCallback onRepair;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(
+        child: _Toast(
+          key: const ValueKey("studio_broken_file"),
+          text: "The timings and sounds of this talk cannot be read",
+          detail: broken.reason,
+          color: ChromeColors.ink,
+        ),
+      ),
+      const SizedBox(width: 10),
+      _ChromeButton(
+        key: const ValueKey("studio_repair"),
+        label: switch (broken.backup) {
+          final made? => "Restore the copy of ${made.stamp}",
+          null => "Start a new file",
+        },
+        icon: Icons.settings_backup_restore_rounded,
+        onPressed: onRepair,
+      ),
+    ],
+  );
+}
+
 class _Toast extends StatelessWidget {
-  const _Toast({required this.text, required this.color, super.key});
+  const _Toast({
+    required this.text,
+    required this.color,
+    this.detail,
+    super.key,
+  });
 
   final String text;
   final Color color;
+
+  /// What the tooltip says, [text] when null.
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
@@ -936,7 +983,7 @@ class _Toast extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Tooltip(
-          message: text,
+          message: detail ?? text,
           child: Text(
             text,
             maxLines: 1,

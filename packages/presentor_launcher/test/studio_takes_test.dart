@@ -195,6 +195,9 @@ class _File implements StudioFile {
   Stream<StudioFileEvent> get events => _events.stream;
 
   @override
+  StudioFileBroken? get broken => null;
+
+  @override
   Future<void> close() => _events.close();
 
   @override

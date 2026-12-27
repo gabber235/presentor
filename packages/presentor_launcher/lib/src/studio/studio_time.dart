@@ -27,6 +27,17 @@ String studioTimeInput(String text) {
   return "${match[1] == "-" ? "-" : ""}${time.inMilliseconds}ms";
 }
 
+/// How Studio writes a moment something was made.
+extension StudioStamp on DateTime {
+  /// This moment on the clock of this computer, such as `2026-03-04 15:06`.
+  String get stamp {
+    final at = toLocal();
+    String two(int number) => "$number".padLeft(2, "0");
+    return "${at.year}-${two(at.month)}-${two(at.day)} "
+        "${two(at.hour)}:${two(at.minute)}";
+  }
+}
+
 /// How the browser writes the length of a sound.
 extension BrowserLength on Duration {
   /// This length to compare down a list, in seconds under a minute: `0.2s`,

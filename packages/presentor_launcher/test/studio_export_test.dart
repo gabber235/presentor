@@ -98,6 +98,12 @@ class _HeldFile implements StudioFile {
   void apply(StudioChange change) => _inner.apply(change);
 
   @override
+  StudioFileBroken? get broken => _inner.broken;
+
+  @override
+  Future<void> repair() => _inner.repair();
+
+  @override
   Future<StudioSound> measure(String path, {required String name}) =>
       _inner.measure(path, name: name);
 

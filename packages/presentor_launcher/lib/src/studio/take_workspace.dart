@@ -217,13 +217,7 @@ class _TakeList extends StatelessWidget {
   final VoidCallback? onPerform;
   final ValueChanged<TakeEntry> onRemove;
 
-  static String _nameOf(TakeEntry entry) {
-    final started = entry.started?.toLocal();
-    if (started == null) return entry.id;
-    String two(int number) => "$number".padLeft(2, "0");
-    return "${started.year}-${two(started.month)}-${two(started.day)} "
-        "${two(started.hour)}:${two(started.minute)}";
-  }
+  static String _nameOf(TakeEntry entry) => entry.started?.stamp ?? entry.id;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
