@@ -10,7 +10,7 @@ void _rewind(_Page page) {
   final ring = page.graphRing;
   final center = ring.center;
   final r = ring.r;
-  final choices = time <= 2 && !steady;
+  final choices = time <= 2;
   final plot = page.plot;
   final x = plot.left + plot.width * time / 30;
   page.graph(steady ? _even : _braked, time, all: true, handle: reveal);
@@ -112,12 +112,7 @@ class _PanelState extends State<_Panel> {
     playback?.cancel();
     widget.show?.scripts.play(
       act((tx) {
-        tx
-          ..set(_time, 30.0)
-          ..set(_steady, false)
-          ..set(_rotation, 0.0)
-          ..set(_follow, -1)
-          ..set(_waveClock, 27.0);
+        tx.resetRun();
         return nothing;
       }),
     );

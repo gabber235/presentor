@@ -101,14 +101,10 @@ void _front(_Page page) {
       page.play(
         act((tx) {
           tx
-            ..set(_rotation, 0.0)
-            ..set(_steady, false)
-            ..set(_time, 30.0)
+            ..resetRun()
             ..set(_seat, 2)
             ..set(_ride, 0.0)
-            ..set(_start, -1.0)
-            ..set(_follow, -1)
-            ..set(_waveClock, 27.0);
+            ..set(_start, -1.0);
           return nothing;
         }),
       );

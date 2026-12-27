@@ -258,6 +258,32 @@ void main() {
       7,
       reason: "playing the model should never advance the deck",
     );
+    await tester.tap(find.byKey(const ValueKey("Rewind to two seconds")));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey("Brake again")),
+      findsOneWidget,
+      reason: "the audience can try another brake after the even run",
+    );
+  });
+  testWidgets("a fresh pick replaces a parked future after navigating back", (
+    tester,
+  ) async {
+    final show = await tester.open(slide: 7, size: const Size(390, 844));
+    final plot = tester.getRect(find.byKey(const ValueKey("Seek"))).deflate(24);
+    await tester.tapAt(plot.center);
+    await tester.pump();
+    show.jumpTo(const PresentationPosition(3, 1));
+    await tester.settle();
+    await tester.tapAt(const Offset(195, 378));
+    await tester.settle();
+    show.jumpTo(const PresentationPosition(7, 0));
+    await tester.settle();
+    expect(
+      find.text("30 s"),
+      findsOneWidget,
+      reason: "choosing a new driver should open the full new history",
+    );
   });
   testWidgets("a replacement starts at the car picker", (tester) async {
     final show = await tester.open(slide: 7);

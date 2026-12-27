@@ -4,6 +4,17 @@ final _braked = Traffic(brake: true);
 final _rotation = Signal.constant(0.0, debugLabel: "starting distance");
 final _exchange = Signal.constant(4.5, debugLabel: "first exchange");
 
+extension _Run on ScriptTransaction {
+  void resetRun({double rotation = 0}) {
+    set(_rotation, rotation);
+    set(_exchange, 4.5);
+    set(_time, 30.0);
+    set(_steady, false);
+    set(_follow, -1);
+    set(_waveClock, 27.0);
+  }
+}
+
 Color _speed(double speed) => speed < 1.5
     ? _orange
     : speed < 6
@@ -88,9 +99,7 @@ void _model(_Page page) {
             page
               ..play(
                 act((tx) {
-                  tx
-                    ..set(_rotation, distance - Traffic.speed * 2)
-                    ..set(_exchange, 4.5);
+                  tx.resetRun(rotation: distance - Traffic.speed * 2);
                   return nothing;
                 }),
               )
