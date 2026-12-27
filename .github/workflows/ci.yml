@@ -243,6 +243,30 @@ jobs:
         run: dart test
         working-directory: packages/presentor_studio
 
+  install:
+    name: install like a person (${{ matrix.platform }})
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+          - platform: macos
+            os: macos-latest
+          - platform: windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - name: Install presentor, change a talk and merge it with git
+        run: dart run tool/install_check.dart
+        working-directory: packages/presentor_cli
+
   build-web:
     name: launcher (build web)
     needs: plan

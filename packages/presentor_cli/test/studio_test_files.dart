@@ -50,9 +50,8 @@ extension GitPath on String {
   String get forGit => "'${replaceAll(r"\", "/")}'";
 }
 
-/// Puts [program] in [folder] as the `presentor` that `dart pub global
-/// activate` installs, a batch file on Windows and a script elsewhere, and
-/// returns the environment that has it on the path.
+/// Puts [program] in [folder] as the `presentor` that `dart install` puts on
+/// the path, a batch file on Windows and a script elsewhere, and returns the environment that has it on the path.
 Map<String, String> installPresentor(Directory folder, String program) {
   final bin = Directory(p.join(folder.path, "pub_bin"))..createSync();
   if (Platform.isWindows) {

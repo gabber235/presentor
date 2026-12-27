@@ -4,5 +4,5 @@
 /// version in the package's pubspec.
 const cliVersion = "0.1.3"; // x-release-please-version
 
-/// How a person updates this command line itself.
-const cliUpdateCommand = "dart pub global activate presentor_cli";
+/// How a person installs this command line, and updates it.
+const cliUpdateCommand = "dart install presentor_cli";

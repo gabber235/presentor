@@ -26,7 +26,7 @@ const studioIgnores = ["studio.db-journal", "sounds/library.db-journal"];
 /// The local git config that defines the merge driver, the merge of
 /// criss cross bases, the clean filter and the diff of studio files.
 ///
-/// git runs them in its own shell. On Windows pub installs a batch file, and
+/// git runs them in its own shell. On Windows `dart install` puts a batch file on the path, and
 /// that shell only finds one by its whole name.
 ///
 /// The filter is required: git then refuses to add a studio file when the

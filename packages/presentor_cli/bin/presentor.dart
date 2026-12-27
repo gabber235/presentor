@@ -10,6 +10,7 @@ import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/deck_command.dart";
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/native_install.dart";
 import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:presentor_cli/src/run_command.dart";
 import "package:presentor_cli/src/setup_command.dart";
@@ -78,6 +79,15 @@ final _commands = <String, (String, Future<void> Function(List<String>))>{
 const _noUpdateCheck = {"create", "upgrade", "studio"};
 
 Future<void> main(List<String> arguments) async {
+  if (!opensStudioFiles) {
+    try {
+      exitCode = await runInstalled(arguments);
+    } on CommandException catch (error) {
+      stderr.writeln(error.message);
+      exitCode = error.code;
+    }
+    return;
+  }
   if (arguments.firstOrNull == "--version") {
     print(cliVersion);
     return;

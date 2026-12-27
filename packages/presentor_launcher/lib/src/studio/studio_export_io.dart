@@ -167,7 +167,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   /// Uses a local `presentor_cli` checkout alongside a `package_config.json`
   /// that resolves `presentor_cli` when present so the CLI matches the
   /// workspace's framework version; otherwise invokes `presentor` from `PATH`
-  /// or pub cache.
+  /// or where `dart install` puts it.
   ResolvedExportCommand resolveCommand(StudioExportRequest request) {
     final root = p.normalize(Directory(request.workspacePath).absolute.path);
     final cliArgs = request.cliArguments;
@@ -277,7 +277,6 @@ class DesktopStudioExportRunner implements StudioExportRunner {
     final searchDirs = <String>[
       for (final dir in effectivePath.split(sep))
         if (dir.isNotEmpty) dir,
-      ..._pubCacheBinDirs(),
     ];
     final names = _isWindows
         ? const ["presentor.exe", "presentor.bat"]
@@ -288,26 +287,14 @@ class DesktopStudioExportRunner implements StudioExportRunner {
         if (candidate.existsSync()) return candidate.path;
       }
     }
-    return "presentor";
-  }
-
-  List<String> _pubCacheBinDirs() {
-    final dirs = <String>[];
-    final pubCache = _environment["PUB_CACHE"]?.trim();
-    if (pubCache != null && pubCache.isNotEmpty) {
-      dirs.add(p.join(pubCache, "bin"));
-    }
-    if (_isWindows) {
-      final localAppData = _environment["LOCALAPPDATA"]?.trim();
-      if (localAppData != null && localAppData.isNotEmpty) {
-        dirs.add(p.join(localAppData, "Pub", "Cache", "bin"));
-      }
-    }
-    final home = _home?.trim();
-    if (home != null && home.isNotEmpty) {
-      dirs.add(p.join(home, ".pub-cache", "bin"));
-    }
-    return dirs;
+    return HostProgram.installed(
+          "presentor",
+          ProgramHost(
+            operatingSystem: _operatingSystem,
+            environment: _environment,
+          ),
+        )?.executable ??
+        "presentor";
   }
 
   static bool _needsWindowsShell(String executable) =>
