@@ -17,6 +17,7 @@ class _FakeVideos extends VideoPlayerPlatform {
   final sources = <String>[];
   bool fails = false;
   bool hangs = false;
+  Size size = const Size(1920, 1080);
   Duration position = Duration.zero;
   Completer<void>? seeking;
   Completer<void>? starting;
@@ -37,7 +38,7 @@ class _FakeVideos extends VideoPlayerPlatform {
         VideoEvent(
           eventType: VideoEventType.initialized,
           duration: 3.seconds,
-          size: const Size(1920, 1080),
+          size: size,
         ),
       );
     }
@@ -643,6 +644,27 @@ void main() {
       reason: "a broken clip should say so in its stand-in",
     );
 
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("a missing video decoder cannot leave audio playing alone", (
+    tester,
+  ) async {
+    videos.size = Size.zero;
+    final clip = VideoClip.file("mixed.mp4", name: "mixed", loop: true);
+    final signals = await tester.showVideo(clip);
+    signals.set(clip.playing, true);
+    await tester.settle();
+    expect(
+      signals.read(clip.ended),
+      isTrue,
+      reason: "a clip without a picture should fail even when audio opens",
+    );
+    expect(
+      videos.calls,
+      isNot(contains("play")),
+      reason: "the audience should never hear a clip without its picture",
+    );
     await tester.pumpWidget(const SizedBox());
   });
 

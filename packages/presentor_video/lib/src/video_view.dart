@@ -226,6 +226,10 @@ class _LiveVideoState extends State<_LiveVideo> {
   Future<void> _start(VideoPlayerController controller) async {
     try {
       await controller.initialize();
+      if (!_isCurrent(controller)) return;
+      if (controller.value.size.isEmpty) {
+        return _fail(controller, "no video track could be decoded");
+      }
       await controller.setLooping(_clip.loop);
       await controller.setVolume(_volume);
     } on Exception catch (error) {
