@@ -134,6 +134,12 @@ void main() {
     environment: installed,
   );
 
+  void make(List<String> arguments) {
+    final made = git(arguments);
+    if (made.exitCode == 0) return;
+    throw StateError("git ${arguments.join(" ")}: ${made.stderr}");
+  }
+
   File audioOf(StudioSound sound) =>
       File(p.join(talk.package.path, sound.file));
 
@@ -177,23 +183,23 @@ void main() {
       for (final MapEntry(:key, :value) in studioGitConfig().entries)
         ["config", key, value],
     ]) {
-      git(arguments);
+      make(arguments);
     }
     File(
       p.join(root.path, ".gitattributes"),
     ).writeAsStringSync("$studioAttributes\n*.wav -text\n");
     apply(base);
-    git(["add", "."]);
-    git(["commit", "-qm", "base"]);
-    git(["checkout", "-qb", "theirs"]);
+    make(["add", "."]);
+    make(["commit", "-qm", "base"]);
+    make(["checkout", "-qb", "theirs"]);
     apply(theirs);
-    git(["add", "-A"]);
-    git(["commit", "-qm", "theirs"]);
-    git(["checkout", "-q", "main"]);
+    make(["add", "-A"]);
+    make(["commit", "-qm", "theirs"]);
+    make(["checkout", "-q", "main"]);
     apply(ours);
-    git(["add", "-A"]);
-    git(["commit", "-qm", "ours"]);
-    if (meet == _Meet.rebase) git(["checkout", "-q", "theirs"]);
+    make(["add", "-A"]);
+    make(["commit", "-qm", "ours"]);
+    if (meet == _Meet.rebase) make(["checkout", "-q", "theirs"]);
     final met = git(meet.arguments);
     expect(
       met.exitCode == 0,
