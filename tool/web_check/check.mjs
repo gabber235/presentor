@@ -2,14 +2,17 @@
  * Opens a talk built for the web in real browsers and presents it.
  *
  * node check.mjs <site folder> [--browsers chromium,firefox,webkit]
- *   [--pictures <folder>] [--sound]
+ *   [--pictures <folder>] [--sound] [--headed]
  *
  * The site is served from a folder below the root, the way a project page
  * is, to a desktop and to a phone. Every other host is cut off. It fails
  * when the talk does not open, does not move, does not follow a link to a
  * slide, asks for a file that is not there, asks another host for something
  * or logs an error. With --sound the talk has a sound on its first step,
- * which should wait for the first press and stop with A.
+ * which should wait for the first press and stop with A. A talk that plays
+ * by itself moves away from the slides this asks for, so give it one that
+ * waits for next. Firefox only draws fast enough and sounds on a machine
+ * with a screen, real or virtual, a sound card, and --headed.
  */
 import { createReadStream, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
@@ -23,11 +26,12 @@ const { positionals, values } = parseArgs({
     browsers: { type: "string", default: "chromium" },
     pictures: { type: "string" },
     sound: { type: "boolean", default: false },
+    headed: { type: "boolean", default: false },
   },
 });
 if (positionals.length !== 1) {
   console.error(
-    "node check.mjs <site folder> [--browsers chromium,firefox,webkit] [--pictures <folder>] [--sound]",
+    "node check.mjs <site folder> [--browsers chromium,firefox,webkit] [--pictures <folder>] [--sound] [--headed]",
   );
   process.exit(2);
 }
@@ -55,9 +59,19 @@ const devices = {
 
 const engines = {
   chromium: {
-    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    args: [
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--autoplay-policy=document-user-activation-required",
+    ],
   },
-  firefox: { firefoxUserPrefs: { "webgl.force-enabled": true } },
+  firefox: {
+    firefoxUserPrefs: {
+      "webgl.force-enabled": true,
+      "media.autoplay.default": 1,
+      "media.autoplay.blocking_policy": 0,
+    },
+  },
   webkit: {},
 };
 
@@ -158,8 +172,12 @@ const isSilent = () => window.loudness() < 0.001;
 
 async function hear(visit, press) {
   const page = await visit.open();
-  await page.waitForTimeout(1_000);
-  await visit.expect("nothing should sound before the first press", page, isSilent);
+  const mayPlay = await page.evaluate(async () => {
+    const context = new AudioContext();
+    await new Promise((waited) => setTimeout(waited, 3_000));
+    return context.state === "running";
+  });
+  if (!mayPlay) await visit.expect("nothing should sound before the first press", page, isSilent);
   await press(page);
   await visit.expect("the first press should let the talk be heard", page, isLoud);
   await page.waitForTimeout(4_000);
@@ -271,7 +289,10 @@ const server = await serve(resolve(positionals[0]));
 const home = `http://127.0.0.1:${server.address().port}${folder}`;
 const seen = await Promise.all(
   values.browsers.split(",").map(async (engine) => {
-    const browser = await playwright[engine].launch(engines[engine]);
+    const browser = await playwright[engine].launch({
+      ...engines[engine],
+      headless: !values.headed,
+    });
     const both = await Promise.all(
       Object.keys(devices).map((device) => visit(browser, engine, device, home)),
     );
