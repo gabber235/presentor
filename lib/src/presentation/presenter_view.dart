@@ -6,7 +6,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor/src/presentation/take_recorder.dart";
+import "package:presentor/src/presentation/recording_pill.dart";
 
 part "presenter_clock.dart";
 part "presenter_notes.dart";
@@ -342,6 +342,10 @@ class PresenterTopBar extends StatelessWidget {
           const _SecretsPill(),
           for (final item in PresentationContributions.of(context))
             ?item.presenterHeader,
+          const Padding(
+            padding: EdgeInsets.only(right: 10),
+            child: RecordingPill(),
+          ),
           const PresenterClock(),
         ],
       ),

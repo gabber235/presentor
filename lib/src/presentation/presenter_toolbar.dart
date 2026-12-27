@@ -118,7 +118,6 @@ class PresenterToolbar extends StatelessWidget {
             onPressed: () => invoke(const ToggleTool(PresenterTool.laser)),
           ),
           const LiveSoundButtons(),
-          const TakeRecorderButton(),
           const DockSeparator(),
           ScreenButton(blank: audience.blank),
           const DockSeparator(),

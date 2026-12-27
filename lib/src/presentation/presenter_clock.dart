@@ -51,7 +51,7 @@ class PresenterClock extends HookWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (timing?.isRehearsing ?? false) ...[
-                  const _RecordingDot(),
+                  const RecordingDot(label: "Rehearsing"),
                   const SizedBox(width: 12),
                 ],
                 if (current != null) ...[
@@ -116,43 +116,6 @@ class _RoundButton extends StatelessWidget {
           child: SizedBox.square(
             dimension: 38,
             child: Icon(icon, size: 22, color: ChromeColors.text),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A red dot that slowly pulses, off under reduced motion: a rehearsal is
-/// being recorded.
-class _RecordingDot extends HookWidget {
-  const _RecordingDot();
-
-  @override
-  Widget build(BuildContext context) {
-    final still = MediaQuery.disableAnimationsOf(context);
-    final controller = useAnimationController(duration: 1600.ms);
-    useEffect(() {
-      if (still) {
-        controller.value = 0;
-      } else {
-        unawaited(controller.repeat(reverse: true));
-      }
-      return null;
-    }, [still]);
-    final opacity = useAnimation(
-      controller.drive(Tween(begin: 1.0, end: 0.35)),
-    );
-    return Semantics(
-      label: "Rehearsing",
-      child: Opacity(
-        opacity: opacity,
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(
-            color: ChromeColors.ink,
-            shape: BoxShape.circle,
           ),
         ),
       ),

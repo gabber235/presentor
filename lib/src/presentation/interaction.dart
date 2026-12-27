@@ -6,6 +6,7 @@ import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/presentation/presentation_history.dart";
+import "package:presentor/src/presentation/recording_pill.dart";
 import "package:presentor/src/presentation/take_recorder.dart";
 import "package:presentor/src/presentation/take_signals.dart";
 
@@ -631,6 +632,7 @@ class Interaction extends HookWidget {
                             color: color,
                           ),
                         ),
+                      if (!showPresenter.value) const RecordingBadge(),
                     ],
                   ),
                 ),

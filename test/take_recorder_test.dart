@@ -673,6 +673,21 @@ void main() {
       ),
     );
     await tester.pump(1.seconds);
+    expect(
+      find.byKey(const ValueKey("recording_stop")),
+      findsOneWidget,
+      reason: "a recording should show, with its stop, while the dock hides",
+    );
+    await tester.tap(find.byKey(const ValueKey("recording_hide")));
+    await tester.pump();
+    expect(
+      (
+        find.byKey(const ValueKey("recording")).evaluate().length,
+        recorder.isRecording,
+      ),
+      (0, true),
+      reason: "hiding it from the audience should keep the recording going",
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
     await tester.pump(1.seconds);
     await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
