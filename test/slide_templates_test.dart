@@ -963,4 +963,38 @@ void main() {
           "line of the scale, which is at ${scale.center.dy}",
     );
   });
+
+  testWidgets("a chart without bars, labels or lines stays empty", (
+    tester,
+  ) async {
+    final charts = [
+      ChartSlide.bars(id: "bars", title: "No bars", values: const {}),
+      ChartSlide.lines(
+        id: "labels",
+        title: "No labels",
+        labels: const [],
+        series: const {"Sea": []},
+      ),
+      ChartSlide.lines(
+        id: "lines",
+        title: "No lines",
+        labels: const ["2025", "2026"],
+        series: const {},
+      ),
+      ChartSlide.lines(
+        id: "nothing",
+        title: "Nothing",
+        labels: const [],
+        series: const {},
+      ),
+    ];
+    for (final chart in charts) {
+      await tester.present(chart);
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "The chart \"${chart.title}\" should draw without errors",
+      );
+    }
+  });
 }

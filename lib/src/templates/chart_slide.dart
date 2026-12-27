@@ -246,7 +246,7 @@ class _ChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || labels.isEmpty) return;
+    if (size.isEmpty || labels.isEmpty || series.isEmpty) return;
     if (lines) return _paintLines(canvas, size);
     final slot = size.width / labels.length;
     final upright =
