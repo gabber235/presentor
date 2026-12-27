@@ -108,28 +108,40 @@ class FrameWalk {
         return shape;
       }
 
+      /// Adds the text of [paragraph], which reads as [text] on the slide.
+      void addText(RenderParagraph paragraph, String text) {
+        final local = paragraph.inkBounds;
+        if (text.trim().isEmpty || local == null) return;
+        final onto = paragraph.getTransformTo(root);
+        add(
+          _isIcon(text) ? ShapeKind.icon : ShapeKind.text,
+          MatrixUtils.transformRect(onto, local),
+          label: text,
+          solid: true,
+          color: paragraph.text.styled((style) => style.color),
+          fontSize: switch (paragraph.fontSize) {
+            final size? => size * onto.getMaxScaleOnAxis(),
+            null => null,
+          },
+        );
+      }
+
       switch (object) {
         case RenderLiveStandIn(:final label):
           add(ShapeKind.image, box, label: label, solid: true);
+        case RenderCover(
+          covers: true,
+          :final standInWords,
+          :final standInFills,
+        ):
+          if (standInWords case (:final paragraph, :final words)) {
+            addText(paragraph, words);
+          }
+          if (standInFills) add(ShapeKind.image, box, solid: true);
         case RenderInspect(:final name):
           inside = [...regions, add(ShapeKind.region, box, label: name)];
         case RenderParagraph():
-          final text = object.text.toPlainText();
-          final local = object.inkBounds;
-          if (text.trim().isNotEmpty && local != null) {
-            final scale = transform.getMaxScaleOnAxis();
-            add(
-              _isIcon(text) ? ShapeKind.icon : ShapeKind.text,
-              onCanvas(local),
-              label: text,
-              solid: true,
-              color: object.text.styled((style) => style.color),
-              fontSize: switch (object.fontSize) {
-                final size? => size * scale,
-                null => null,
-              },
-            );
-          }
+          addText(object, object.text.toPlainText());
         case RenderDecoratedBox(:final BoxDecoration decoration):
           final plain = decoration.gradient == null && decoration.image == null;
           final filled = (decoration.color?.a ?? 0) > invisible || !plain;
@@ -209,6 +221,7 @@ class FrameWalk {
 
     // What a stand-in for live content draws is never seen live.
     if (object is RenderLiveStandIn) return;
+    if (object case RenderCover(covers: true)) return;
     // A world paints only the actors that show, each as present as it is.
     // What the page of a slide draws is on that page; every other actor
     // stands over the pages, on none of them.

@@ -81,6 +81,33 @@ class _Calendar extends Slide {
   }
 }
 
+final _answer = Signal.constant("SIGNALLED", debugLabel: "answer");
+
+/// Answers too small to read, each hidden in its own way.
+class _Answers extends Slide {
+  const _Answers();
+
+  static const _tiny = TextStyle(fontSize: 2, color: Color(0xFF000000));
+
+  @override
+  String get id => "answers";
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Secret.text("WORDED", style: _tiny),
+      const Secret.blurred(child: Text("BLURRED", style: _tiny)),
+      const Secret(child: Text("BLOCKED", style: _tiny)),
+      Secret(child: SignaledText(_answer, style: _tiny)),
+    ],
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
+  }
+}
+
 const _pixel =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9"
     "awAAAABJRU5ErkJggg==";
@@ -99,12 +126,14 @@ void main() {
     WidgetTester tester,
     List<String> arguments, {
     List<Slide> slides = const [_Endless()],
+    bool secrets = false,
   }) async {
     final out = "${folder.path}/out";
     final talk = Deck(
       title: "My talk",
       designSize: const Size(320, 180),
       slides: slides,
+      secrets: secrets,
     );
     await runDeckRequest(tester, {
       "my_talk": talk,
@@ -130,6 +159,53 @@ void main() {
     }
     return null;
   }
+
+  testWidgets("lint never writes what a slide hides", (tester) async {
+    final report = await deck(
+      tester,
+      ["lint", "my_talk"],
+      slides: const [_Answers()],
+      secrets: true,
+    );
+    final written = "${report.text}\n${jsonEncode(report.json)}";
+    for (final answer in ["WORDED", "BLURRED", "BLOCKED", "SIGNALLED"]) {
+      expect(
+        written,
+        isNot(contains(answer)),
+        reason: "$answer is hidden on the slide, so no report may hold it",
+      );
+    }
+    expect(
+      report.text,
+      contains("small"),
+      reason:
+          "The neutral words that stand in for an answer are as small as "
+          "the answer, and the report should still say so",
+    );
+  });
+
+  testWidgets("lint of revealed secrets writes the text as it is drawn", (
+    tester,
+  ) async {
+    final report = await deck(
+      tester,
+      ["lint", "my_talk", "--reveal"],
+      slides: const [_Answers()],
+      secrets: true,
+    );
+    for (final answer in ["WORDED", "BLURRED", "BLOCKED", "SIGNALLED"]) {
+      expect(
+        report.text,
+        contains(answer),
+        reason: "$answer is drawn too small once revealed and should be named",
+      );
+      expect(
+        jsonEncode(report.json),
+        contains(answer),
+        reason: "The JSON report should name $answer as well",
+      );
+    }
+  });
 
   testWidgets("a signal without an end reads as its name at a moment", (
     tester,
