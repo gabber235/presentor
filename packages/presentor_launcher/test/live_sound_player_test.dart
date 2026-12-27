@@ -28,6 +28,23 @@ class _Talk extends Slide {
   }
 }
 
+/// A slide whose stages are there at once, such as a title.
+class _Still extends Slide {
+  const _Still();
+
+  @override
+  String get id => "Still";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
+  }
+}
+
 /// A slide that takes a computer long to play to its end.
 class _Long extends Slide {
   const _Long();
@@ -261,6 +278,19 @@ void main() {
       reason: "changing a gain should replay nothing",
     );
     await show.run(250.ms);
+  });
+
+  testWidgets("music starts with a stage that does not move", (tester) async {
+    final show = _Show(
+      tester,
+      [_clip("song", "Still/one", track: ClipTrack.music, loop: true)],
+      slides: const [_Still()],
+    );
+    await show.run(1.seconds);
+    expect(show.output.playing, ["song"], reason: "The title is up");
+    await show.next();
+    await show.run(1.seconds);
+    expect(show.output.playing, ["song"], reason: "Nothing takes over");
   });
 
   testWidgets("a slide sounds before the rest of the talk is played", (

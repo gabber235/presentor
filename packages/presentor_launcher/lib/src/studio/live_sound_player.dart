@@ -383,9 +383,8 @@ class LiveSoundPlayer implements LiveSound {
 
   void _playMusicFrom(_LivePlan plan, _LiveStage stage, Duration ago) {
     _cancelTurns();
-    final last = stage.end - 1.ms;
     final now = stage.start + ago;
-    _beds?.fill(plan.musicAt(now < last ? now : last));
+    _beds?.fill(plan.musicAt(now < stage.last ? now : stage.last));
     _turnMusic(plan, stage, ago);
   }
 
@@ -530,10 +529,7 @@ class LiveSoundPlayer implements LiveSound {
     if (plan == null || at == null || !setting.value.on) return;
     final stage = plan.stageAt(at);
     if (stage == null && at.slide >= plan.slides) return;
-    _beds?.fill(
-      stage == null ? null : plan.musicAt(stage.end - 1.ms),
-      again: again,
-    );
+    _beds?.fill(stage == null ? null : plan.musicAt(stage.last), again: again);
   }
 
   void _cued(StudioCue cue) {
@@ -806,6 +802,9 @@ class _LiveStage {
   final String key;
   final Duration start;
   final Duration end;
+
+  /// The last moment that is its own: its start when it does not move.
+  Duration get last => end - start > 1.ms ? end - 1.ms : start;
   final Set<String> keys;
   final List<PlacedClip> clips;
 }
