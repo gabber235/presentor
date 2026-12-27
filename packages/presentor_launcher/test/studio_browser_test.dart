@@ -20,6 +20,8 @@ import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 
+import "studio_fakes.dart";
+
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 class _Launch extends Slide {
@@ -51,40 +53,6 @@ const _deck = Deck(
 );
 
 /// Audio that plays nothing and remembers what it was asked to play.
-class _Audio implements StudioAudio {
-  final played = <List<ClipMix>>[];
-
-  @override
-  Future<List<StudioSound>> play(List<ClipMix> plays) async {
-    played.add(plays);
-    return const [];
-  }
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Future<List<double>?> peaks(PlacedClip placed, int count) async =>
-      List.filled(count, 0.6);
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class _Recorder implements StudioRecorder {
-  @override
-  Future<bool> start(String path) async => false;
-
-  @override
-  Future<String?> stop() async => null;
-
-  @override
-  Stream<double> get level => const Stream.empty();
-
-  @override
-  Future<void> dispose() async {}
-}
-
 /// A sound named [name] that lasts [length], with a made up hash.
 StudioSound _sound(String name, Duration length) => StudioSound(
   hash: sha256.convert(utf8.encode(name)).toString(),
@@ -189,7 +157,7 @@ class _Talk {
       ..close();
   }
 
-  final audio = _Audio();
+  final audio = RecordingStudioAudio();
 
   /// The files the studio was asked to play as a preview, and their gains.
   final previews = <String>[];
@@ -210,7 +178,7 @@ class _Talk {
       previewStream: (bytes, length, gain, talk) async => gains.add(gain),
       file: files.writerOf("launch"),
       audio: audio,
-      recorder: _Recorder(),
+      recorder: const SilentRecorder(),
     ),
   );
 

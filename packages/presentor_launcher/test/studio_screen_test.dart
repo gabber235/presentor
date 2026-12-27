@@ -24,6 +24,8 @@ import "package:presentor_launcher/src/studio_live_none.dart" as none;
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 
+import "studio_fakes.dart";
+
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 class _Launch extends Slide {
@@ -173,39 +175,6 @@ const _longDeck = Deck(
 
 /// Audio that plays nothing and remembers what it was asked to play and
 /// whose waveforms it was asked for; the sounds of [missing] do not load.
-class _Audio implements StudioAudio {
-  final played = <List<ClipMix>>[];
-  Completer<void>? loading;
-  final missing = <String>{};
-  int stops = 0;
-
-  @override
-  Future<List<StudioSound>> play(List<ClipMix> plays) async {
-    played.add(plays);
-    if (loading case final gate?) await gate.future;
-    return [
-      for (final play in plays)
-        if (missing.contains(play.placed.sound.hash)) play.placed.sound,
-    ];
-  }
-
-  @override
-  Future<void> stop() async => stops++;
-
-  final peaksAsked = <String, int>{};
-
-  @override
-  Future<List<double>?> peaks(PlacedClip placed, int count) async {
-    final sound = placed.sound;
-    peaksAsked.update(sound.hash, (asked) => asked + 1, ifAbsent: () => 1);
-    if (missing.contains(sound.hash)) return null;
-    return List.filled(count, 0.5);
-  }
-
-  @override
-  Future<void> dispose() async {}
-}
-
 /// A recorder that writes a short tone as its take when stopped, after a
 /// pause as the system's recorder takes, and lets go of its take when it is
 /// disposed. A start waits for [starting] when it is set, and fails with
@@ -420,7 +389,7 @@ class _Talk {
   late final StudioFiles files;
   final voice = _sound("voice", 1500.ms);
   final tick = _sound("tick", 200.ms);
-  final audio = _Audio();
+  final audio = RecordingStudioAudio();
   late final recorder = _Recorder();
 
   String get db => "$folder/studio.db";
@@ -2101,7 +2070,7 @@ void main() {
       deck: _deck,
       session: StudioSession(
         file: files.writerOf("launch"),
-        audio: _Audio(),
+        audio: RecordingStudioAudio(),
         recorder: _Recorder(),
       ),
     );
@@ -4433,6 +4402,7 @@ void main() {
       ("320ms", () => tester.tapAt(const Offset(400, 200))),
       ("340ms", () => tester.sendKeyEvent(LogicalKeyboardKey.tab)),
     ]) {
+      await tester.tap(field);
       await tester.enterText(field, typed);
       await leave();
       await tester.pumpAndSettle();

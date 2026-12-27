@@ -16,6 +16,8 @@ import "package:presentor_launcher/src/studio/take_store_io.dart";
 import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
+import "studio_fakes.dart";
+
 final _height = Signal.constant(0.0, debugLabel: "export_height");
 
 class _SampleSlide extends Slide {
@@ -40,20 +42,6 @@ const _sampleDeck = Deck(
   slides: [_SampleSlide()],
   designSize: Size(1920, 1080),
 );
-
-class _FakeRecorder implements StudioRecorder {
-  @override
-  Future<bool> start(String path) async => true;
-
-  @override
-  Future<String?> stop() async => null;
-
-  @override
-  Stream<double> get level => const Stream.empty();
-
-  @override
-  Future<void> dispose() async {}
-}
 
 class _HeldFile implements StudioFile {
   _HeldFile(this._inner) {
@@ -217,7 +205,7 @@ class _StudioFixture {
         file: heldFile,
         takes: FileTakeStore("${root.path}/local takes"),
         audio: const SilentStudioAudio(),
-        recorder: _FakeRecorder(),
+        recorder: const SilentRecorder(),
         talkId: includeWorkspace ? "sample_talk" : null,
         workspacePath: includeWorkspace ? root.path : null,
       ),

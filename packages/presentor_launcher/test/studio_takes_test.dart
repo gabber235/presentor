@@ -13,6 +13,8 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 
+import "studio_fakes.dart";
+
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 class _Quiz extends Slide with QuestionSlide {
@@ -204,14 +206,6 @@ class _File implements StudioFile {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Recorder implements StudioRecorder {
-  @override
-  Future<void> dispose() async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 extension on WidgetTester {
   Future<void> hit(LogicalKeyboardKey key, [Duration? then]) async {
     await sendKeyEvent(key);
@@ -253,7 +247,7 @@ extension on WidgetTester {
             workspacePath: "/studio_test",
             file: _File(),
             audio: const SilentStudioAudio(),
-            recorder: _Recorder(),
+            recorder: const SilentRecorder(),
             takes: store,
           ),
         ),

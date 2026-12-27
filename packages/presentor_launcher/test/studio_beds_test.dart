@@ -8,6 +8,8 @@ import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 
+import "studio_fakes.dart";
+
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 final _fire = SoundBed.loop(const SoundTrack("fire"));
@@ -105,24 +107,11 @@ class _File implements StudioFile {
 
 /// Audio that remembers what it was asked to play, without the files of
 /// [absent].
-class _Audio implements StudioAudio, LiveSoundOutput {
-  final played = <List<ClipMix>>[];
+class _Audio extends RecordingStudioAudio implements LiveSoundOutput {
   final absent = <String>{};
 
   @override
   bool has(PlacedClip clip) => !absent.contains(clip.sound.name);
-
-  @override
-  Future<List<StudioSound>> play(List<ClipMix> plays) async {
-    played.add(plays);
-    return const [];
-  }
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Future<void> dispose() async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -143,14 +132,6 @@ class _Audio implements StudioAudio, LiveSoundOutput {
   ];
 }
 
-class _Recorder implements StudioRecorder {
-  @override
-  Future<void> dispose() async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
   late _File file;
   late _Audio audio;
@@ -161,7 +142,11 @@ void main() {
     audio = _Audio();
     studio = StudioController(
       deck: const Deck(title: "Evening", slides: [_Evening()]),
-      session: StudioSession(file: file, audio: audio, recorder: _Recorder()),
+      session: StudioSession(
+        file: file,
+        audio: audio,
+        recorder: const SilentRecorder(),
+      ),
     );
     addTearDown(studio.dispose);
   }
