@@ -43,6 +43,26 @@ In a talk use `presentor.scripts`. For a stream pass a `Stream<LiveEvent<int>>` 
 
 Give message values a meaningful `==`. Validate with `refuse` and check changing conditions again inside `act`. A new input forgets old ids. Make one per round. Dispose it to stop listening. Accepted scripts continue.
 
+## Make a drawing pressable
+
+Use `SlideButton` from `package:presentor/presentor.dart`. Give it at least 48 by 48 logical pixels and a label that says what a press does.
+
+```dart
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+
+Widget openPhoto(Widget photo, VoidCallback? open) => SlideButton(
+  label: "Open the photograph",
+  onTap: open,
+  focusBorder: const StadiumBorder(
+    side: BorderSide(color: Color(0xFFFFFFFF), width: 3),
+  ),
+  child: photo,
+);
+```
+
+Tap or focus with Tab and press Space, Enter or numpad Enter. Each press runs the callback once. Page Up and Page Down still move the talk. Pass `null` for `onTap` to disable the button. Omit `child` for a transparent target over artwork. Put a drag gesture on the child.
+
 ## Try a running simulation
 
 The [network lesson](https://github.com/gabber235/presentor/tree/presentor-v1.0.0/examples/simple_presentation/lib/live_network) lives in the repository. From a new directory with Flutter and a desktop toolchain run the following. Substitute `windows` or `macos` for `linux` as needed.

@@ -61,4 +61,8 @@ These controls prevent accidental spoilers. Anyone with the files can read the a
 
 A quiz starts fresh. Choose **Resume last scores** before the first point to recover the last game. For continuous play set `start: ScoreStart.lastScores`. Set `memory: ScoreMemory.none` to keep nothing or use `ScoreMemory.file(path)` for a chosen file.
 
-By default scores live under `scores/<deck title>.json` in the settings folder. Keep the deck title stable. On a rename give the player or question its previous ids in `formerIds`. Unmatched marks remain in the file. A legacy mark gets the question's current points. Older or unreadable files are kept with an `.old` suffix when replaced.
+On desktop the default file is `scores/<title>_<hash>.json` in the settings folder. Presentor keeps up to 40 characters of the title, replacing spaces and punctuation with underscores. It appends 16 hex digits from a hash of the full title. Keep the title stable. The web and Flutter tests have no default score file.
+
+On a rename give the player or question its previous ids in `formerIds`. Unmatched marks remain in the file. A legacy mark gets the question's current points.
+
+If the presenter view says **Scores are not saved**, keep the window open. Check disk space and permissions. The next score change retries the save. Before replacing an older or unreadable file, Presentor sets it aside as `.old` or `.old2` and so on. If that fails, the original stays untouched.

@@ -21,7 +21,25 @@ final walksDeck = Deck(
 );
 ```
 
-Run `presentor deck check walks --theme both`. For changes over time use `ChartSlide.lines` with one value per label in every series.
+Run `presentor deck check walks --theme both`. Check the scale and the printed numbers. Close values such as `0.125` and `0.126` keep their third decimal. A repeating fraction can round to `0.333`. Below `0.0001` in magnitude or from `1e15`, labels use powers of ten such as `3e-7`.
+
+## Show a trend
+
+Give `ChartSlide.lines` one value per label in every series.
+
+```dart
+import "package:presentor/presentor.dart";
+
+final times = ChartSlide.lines(
+  id: "routes",
+  title: "Walking time",
+  labels: ["Mon", "Tue", "Wed"],
+  series: {"Park": [12, 10, 8], "Canal": [9, 9, 8]},
+  unit: " min",
+);
+```
+
+The series names stay beside the plot even when lines meet. Each bottom label gets up to two lines in a third of the width, then an ellipsis. Shorten labels if the missing words matter. An empty set of bars or lines leaves the plot blank. Add a message of your own if the audience needs to know why.
 
 ## Paint your own labels
 

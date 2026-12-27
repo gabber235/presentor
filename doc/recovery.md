@@ -45,7 +45,9 @@ This is separate from a recorded performance, which holds what happened and when
 
 ## Names, codecs and versions
 
-The deck name and the key of each signal find the values again, so keep them the same when titles and labels change. Bools, numbers, strings and null need no codec. For other values supply one.
+With `userRecoveryFolder` on desktop the file is `recovery/<name>_<hash>.json` under the settings folder. It uses the same [naming rule as scores](quiz.md#scores-after-a-restart), applied to the `deck` argument. Read `recovery.file` for the exact path. The default folder is null on the web and under `flutter test`.
+
+Keep the deck name and each signal key stable when titles and labels change. Bools, numbers, strings and null need no codec. For other values supply one.
 
 ```dart
 import "package:presentor/recovery.dart";
@@ -89,6 +91,6 @@ Widget warning(ScriptRecovery recovery) => ValueListenableBuilder(
 );
 ```
 
-`startFresh()` renames the old file to a free name ending in `.old` and saves the present values. The same happens when a second window of the talk saved in the meantime: the later one holds instead of overwriting. A save that fails for another reason, such as a full disk, leaves the last good file and is tried again at the next decision.
+If another window saved first, recovery pauses before overwriting its changes. Check which values to keep. `startFresh()` sets the old file aside under a free name such as `.old` or `.old2`, then saves the present values. If the rename fails, saving stays paused. A save that fails for another reason, such as a full disk, leaves the last good file and is tried again at the next decision.
 
 Each save replaces the file in one step, so a crash leaves the old or the new one. Two windows that save at the very same instant can still both succeed, and the last one wins. Saving happens at once, inside the decision, so save facts such as scores and not a value that is decided every frame.

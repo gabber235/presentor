@@ -12,6 +12,14 @@ From the talks folder run `presentor deck check relay --theme both`. Read the li
 
 Read the frames yourself. Check the first, middle and last positions. A deliberate overlap during a transition can still trigger lint. A failed command keeps the last good output. Check the command's log beside its folder before trusting an old picture.
 
+On a deck with `secrets: true`, `deck probe` masks the text in signals in both the report and JSON. Numbers are still visible. Use `--reveal` only for a private check. A custom render object that covers its contents can implement `RenderCover` so lint and `take.frame()` see only the cover.
+
+When comparing `deck shoot --knob` values, each row shows the same moment across values. A shorter run can have a **no picture** cell. Without `--every` or `--at`, each value reaches its own rest for that stage.
+
+## Handouts
+
+`presentor deck handout relay` writes a PDF and slide images. Inside a stage use `ref.skipInHandout()` to leave out just that page. The export prepares the pages in a temporary folder. A cancelled render leaves the previous handout in place. A completed export replaces the PDF and removes obsolete page files such as `slide_03_2.png`. Keep other pictures with that naming pattern elsewhere. Unrelated files stay in place.
+
 ## Keep a packet inside a rail
 
 `frame.within("rail")` finds descendants. A child can stick out. Compare the packet's **drawn** rectangle before clipping with the rail's visible **bounds**. This test tries a safe move and a second one that overshoots by 20 units.

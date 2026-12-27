@@ -50,6 +50,9 @@ flutter test                                        # the framework
 (cd packages/presentor_timing && dart test)
 (cd packages/presentor_studio && dart test)
 (cd packages/presentor_video && flutter test)
+(cd examples/fold_in_half && flutter test)
+(cd examples/moon_thief && flutter test)
+(cd examples/traffic_jam && flutter test)
 (cd examples/starlink && flutter test)
 (cd examples/presentor_tour && flutter test)
 (cd examples/presentor_banner && flutter test)
@@ -69,6 +72,9 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | `packages/presentor_timing/` | Pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with in place of its code |
 | `packages/presentor_video/` | Video on slides with the `video_player` plugin, kept out of the framework so it stays free of plugins |
 | `apps/launcher/` | The launcher app of this repository, which runs the example decks |
+| `examples/moon_thief/` | A mystery with a live decision |
+| `examples/traffic_jam/` | A traffic simulation with a clock you can scrub |
+| `examples/fold_in_half/` | A folding poster you can drag |
 | `examples/presentor_tour/` | A short deck that plays by itself |
 | `examples/presentor_banner/` | A banner example with one slide filmed in a seamless loop (`tool/render.sh`) |
 | `examples/starlink/` | The demo talk: a 15 minute paper talk |
@@ -76,7 +82,7 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | `.claude/skills/` | The skills every talks folder gets for its coding agent |
 | `doc/guide.md` | The guide and links to recipes |
 
-The framework is organised by feature under `lib/src/`, and `lib/presentor.dart` exports all of it:
+The framework is organised by feature under `lib/src/`. Start with `package:presentor/presentor.dart` for slides. Optional libraries include `quiz.dart`, `style.dart`, `recovery.dart` and `takes.dart`. Tools that drive the animator directly need the unstable `engine.dart` library.
 
 | Folder | What it holds |
 | --- | --- |

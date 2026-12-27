@@ -60,4 +60,4 @@ VideoClip localFinish(Directory folder) => VideoClip.file(
 );
 ```
 
-Test both picture and sound on the presentation machine. macOS uses the system player, Windows uses Media Foundation and Linux uses GStreamer. On Linux run `presentor doctor` for development packages and check the playback plugins for your codecs.
+Test both picture and sound on the presentation machine. macOS uses the system player, Windows uses Media Foundation and Linux uses GStreamer. On Linux run `presentor doctor` for development packages and check the playback plugins for your codecs. A missing runtime leaves the poster on screen and lets the script continue. On Windows N check the Media Feature Pack.

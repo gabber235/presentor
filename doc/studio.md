@@ -52,6 +52,7 @@ presentor studio show relay
 
 * A **voice** belongs to a stage. A second voice there replaces it. Without an explicit hold the voice sets the hold.
 * **Narration** spans stages without changing holds. **Sound** is a single effect. **Music** continues until it ends or another piece takes over. A clip on `/time` belongs to the film.
+* If you move looping music to Voice or Sounds, it plays one round. Music with a stop key keeps its stop.
 * `offset` moves playback relative to the cue. `gain` changes loudness in dB. Set `fadein` and `fadeout` to soften edges. `fit=cut` stops at the beat, `fit=stretch` fits the beat or specified `length` and `fit=whole` plays the source interval.
 * Use `presentor studio help` for the exact fields, including loops, handovers and anchors to another clip. `clip rm` removes the placement. It leaves the audio available.
 
@@ -82,16 +83,21 @@ For a question on the timeline press **M**. `presentor studio notes relay` shows
 
 Typing searches locally. Filter by tag, collection, group or track. **Library** includes **Freesound** and a place to set a key. Press **Search Freesound** to send the words. Each suggestion under **Or search for** needs its own press. Supported Macs can suggest terms locally. Other systems offer separate words.
 
-On Linux use `secret-tool` from `libsecret-tools` to store a key, or launch with `FREESOUND_API_KEY` set. Keep keys out of Git. Check the provider terms and each recording's licence. Keep the author, source and licence with a library recording. Review `sounds/CREDITS.md` before sharing.
+A Linux build needs no libsecret development files. To save a key there, install `secret-tool` from `libsecret-tools` or `libsecret`. You can also launch with `FREESOUND_API_KEY` set. Keep keys out of Git. Check the provider terms and each recording's licence. Keep the author, source and licence with a library recording. Review `sounds/CREDITS.md` before sharing.
 
 ## Save and recover
 
-Studio writes `studio.db` in the talk folder. Keep the database, library, credits and audio together. Run `presentor setup sync` once per trusted clone for Git merges and LFS. On Windows close the launcher before Git replaces an open database.
+Studio writes `studio.db` in the talk folder. One writer at a time locks the file, checks the current values and writes changes that still apply.
+
+* **Not saved** means someone changed the same value. Read the new value before trying again. In **Behavior**, choose **Keep that** or **Use mine** for each conflict.
+* An unsaved note stays in its field. When tagging a batch, check the files still selected if a save fails.
+
+Keep the database, library, credits and audio together. Run `presentor setup sync` once per trusted clone for Git merges and LFS. On Windows close the launcher before Git replaces an open database.
 
 * Use `presentor studio check relay` to locate missing files, unused settings and merge conflicts. Run the printed resolution command after checking which value to keep.
 * Another program may be saving the file. Studio waits up to five seconds and retries a locked file automatically. Let the other save finish.
 * For a damaged file Studio offers **Restore the copy** with a date, or **Start a new file** if no copy exists. The damaged original stays under `build/studio_backup/`.
-* `presentor sounds prune` and `presentor studio sound prune relay` list candidates. Inspect the list before adding `--yes` to remove files. Preserve sounds referenced only by live controls through [explicit declarations](standalone.md).
+* `presentor sounds prune` and `presentor studio sound prune relay` list candidates. Inspect the list before adding `--yes` to remove files. Pruning checks again before deleting. A file now in use stays. Resolve unreadable or conflicting clips and notes first. Preserve sounds referenced only by live controls through [explicit declarations](standalone.md).
 
 ## Make a film
 

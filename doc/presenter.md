@@ -23,7 +23,9 @@ Tap the bottom edge for controls on a single screen. For scoring and secret answ
 
 ## Rehearse
 
-The clock starts on your first move. Open it for pause, resume or restart. Choose **Start rehearsal** and move on. **Stop rehearsal** ends the run. With `presentor run` the times go in the talk’s `rehearsals.json`. `presentor rehearsals relay` compares the median of the latest five runs with each plan. Paused time is left out.
+The clock starts on your first move. Open it for pause, resume or restart. Choose **Start rehearsal** and move on. **Stop rehearsal** ends the run. With `presentor run` the times go in the talk’s `rehearsals.json`. `presentor rehearsals relay` compares the median of the latest five runs with each plan. Paused time and visits shorter than two seconds are left out.
+
+If the clock says **Rehearsals are not saved**, check disk space and permissions. The next step or rehearsal retries the save. A file with invalid rehearsal data counts as an empty history. Presentor keeps it with an `.old` suffix before writing a fresh history.
 
 ## One action for a key and a button
 

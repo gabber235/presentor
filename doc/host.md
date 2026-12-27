@@ -93,6 +93,10 @@ void Function() watchLive(Presentor show, void Function(ScriptEvent) send) {
 
 Call the returned function to stop. Use the event's `player` to distinguish runs. `PresentationCue` can announce future marks. Cancel them on `PresentationWithdrawal`. `PresentationHurry` means the presenter skipped the remaining motion. Reconstruction is silent. `presentor.scripts.listen` follows only scripts started on that player.
 
+## Drive playback in a tool
+
+Slide code receives `AnimationRef`. A host uses `Presentor` to move through a talk. Only tools that drive the animator by hand need `package:presentor/engine.dart` alongside `package:presentor/presentor.dart`. That import exposes `ref.animator`, `animator.refIn(presentor)` and `playthrough.animatorFor(index)`. The engine library can change in any release.
+
 ## Cost
 
 A presentation makes the player on the first use of `scripts`. It ticks only

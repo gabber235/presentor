@@ -9,6 +9,10 @@ A performance keeps the route through your talk, including detours, timing, audi
 3. Look for **Rec** and the elapsed time beside the presenter clock or in the corner on a single screen. Stop there or in the dock if you hid the indicator.
 4. Return to Studio. Wait for the archive to finish. Play the start and end before editing.
 
+While the list says **being recorded**, other windows cannot open, edit or remove that recording. If the app stops halfway, reopen it to check how much was saved.
+
+If a save fails, the performance stays in memory. Free space and choose **Try again**. **Go on without it** gives up the unsaved part. Closing the window waits for that choice.
+
 ## Edit the replay
 
 Each visit is time spent on one stage. Returning to the same stage creates another visit. Outcomes include awards and their corrections. Scrubbing shows the recorded scores without changing the live game.
@@ -26,7 +30,7 @@ Each visit is time spent on one stage. Returning to the same stage creates anoth
 
 Change a visit's length to retime motion. Sounds move with their cues and keep their playback rate. In **Outcomes**, search by recipient or question. **Edit outcome** lets you change a player's award and points together. The later correction follows it. **Apply** saves one undoable edit. Check the totals and resolve conflicts before exporting.
 
-Studio saves edits separately. A failed save offers **Try again** or **Discard them**. If another window saved first, compare changes before choosing **Add mine to theirs**, **Use mine instead** or **Keep theirs**.
+Studio saves edits separately. A failed save offers **Try again** or **Discard them**. If another window saved first, compare changes before choosing **Add mine to theirs**, **Use mine instead** or **Keep theirs**. Editing, undo and redo pause until you choose.
 
 ## Export a film
 
@@ -60,9 +64,9 @@ The local data directory contains `takes/<folder key>/<talk>/<recording>`. The h
 * Windows uses `%APPDATA%\Presentor`.
 * Linux uses `$XDG_DATA_HOME/presentor` or `~/.local/share/presentor`.
 
-The archive contains code, assets, audio, dependency versions and the Flutter version. Treat it as [private executable code](../SECURITY.md). The list shows how much space it uses. Removing a recording there is permanent.
+The archive contains code, assets, audio at the recorded levels, dependency versions and the Flutter version. It includes local packages outside the talks folder and their assets. Treat it as [private executable code](../SECURITY.md). The list shows how much space it uses. Removing a recording there is permanent.
 
-Studio uses the running slides while they match. After a change it builds the saved version for preview. Keep the recorded Flutter SDK, cached packages and FFmpeg available. A damaged recording can still contain complete batches up to the last good checksum.
+Studio uses the running slides while they match. After a change, including adding or removing a file, it builds the saved version for preview. If a picture fails, fix the reported problem and choose **Retry**. Keep the recorded Flutter SDK, cached packages and FFmpeg available. A damaged recording can still contain complete batches up to the last good checksum.
 
 ## Record an interaction
 

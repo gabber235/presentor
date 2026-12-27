@@ -103,11 +103,12 @@ For an impact sound, add a `SoundKind` on a beat. `presentor sounds` manages the
 
 A `Deck` in 1.0 uses `designSize: const Size(1920, 1080)` by default. The live view scales it to fit. For a responsive layout set `designSize: null` and test different window sizes. A preview still uses 1920 by 1080. A standalone `Presentation` fills its window unless you give it a size.
 
-* **Style** in the launcher compares light and dark. Set `presentor.style.colors` to `sky`, `ocean`, `ember` or `graphite` and `background` to `paper` or `sky`. A talk can override a folder setting. Run `presentor generate`.
+* **Style** in the launcher opens on the selected slide. Use the arrows in **This talk** or compare the **Title**, **Content** and **Chart** examples in light and dark. Set `presentor.style.colors` to `sky`, `ocean`, `ember` or `graphite` and `background` to `paper` or `sky`. A talk can override a folder setting. Run `presentor generate`.
 * To follow those choices in the first slide, import `package:relay/style.g.dart` and add `colors: talkColors` and `background: talkBackground` to `Deck`. The example above uses the built in theme so it also works outside a talks folder.
 * Use `context.slide` for text (`title`, `body`, `code`, `numbers`), colours (`ink`, `shape(0)`, `textOn(fill)`) and spacing. Keep the theme font when painting labels.
 * Use `SlideFrame.titled` under a running heading. Group related parts with `SlideCard`. `TileMark` gives a word a repeatable pattern. For a painted sky, tiles and stars, import `package:presentor/style.dart`. Drive moving scenery with `ClockSignal`.
-* Describe pictures with `alt:` on `ImageSlide`, `PhotoSlide`, `BulletPointSlide` and `QuoteSlide`. On a Flutter `Image` use `semanticLabel:`. Reduced motion follows the system unless `Deck.reducesMotion` overrides it. Moves finish immediately, endless loops sit still and clocks, waits and sound keep time.
+* For a drawing the audience can press, use [SlideButton](live_input.md#make-a-drawing-pressable).
+* Describe pictures with `alt:` on `ImageSlide`, `PhotoSlide`, `BulletPointSlide` and `QuoteSlide`. On a Flutter `Image` use `semanticLabel:`. Reduced motion follows the system unless `Deck.reducesMotion` overrides it. Moves show their end at each cue. Endless loops stand still. Clocks, including animated `Signal<Duration>` values, keep time. So do waits and sound. For your own drawings check `Presentation.maybePresentorOf(context)?.reducesMotion ?? MediaQuery.disableAnimationsOf(context)`.
 
 ### Choose a layout
 
@@ -124,9 +125,13 @@ Every template needs `id:`. Give it plain data and let the text fit its room. Un
 | Code, a whole diagram or a photo that fills the page | `CodeSlide`, `ImageSlide`, `PhotoSlide` |
 | Your own widget | `ContentSlide` with a `body` |
 
-With `CodeSlide` the first line arrives with the card. Poster slides and photos keep moving while you speak.
+An empty `CardGrid` takes no space. With `CodeSlide` the first line arrives with the card. Poster slides and photos keep moving while you speak.
 
-Use `ref.skipInHandout()` inside a stage to omit that page from a handout. Check the exported PDF for missing context.
+Use `ref.skipInHandout()` inside a stage to omit that page from a handout. Check the [exported PDF](checks.md#handouts) for missing context.
+
+## Rehearse and save
+
+Open the [presenter clock](presenter.md#rehearse) to rehearse. It warns if a time could not be saved. For a quiz, the presenter view reports unsaved points. Keep the deck title stable so the next run can find the [scores file](quiz.md#scores-after-a-restart).
 
 ## Updating
 

@@ -138,3 +138,9 @@ The player records what was asked of it, what each decision chose, and when each
 - A `waitUntil` sees a tween's value when the player advances. Use `at` for an exact moment.
 - The record is in memory and is not saved. It grows with every decision, and seeking back replays it from the start.
 - The functions in `bind` and `waitUntil` have to be pure.
+
+## Copy a moment
+
+Use `signals.clone()` to continue playing. The copy contains the underlying values, including derived values calculated without bindings. The scripts can put their bindings back.
+
+Use `signals.still()` for a picture. The copy includes the values the bindings are showing. `playthrough.worldAtEndOf(slide, stage)` returns this kind of picture. Restore either copy with `signals.patchAll(copy)`.
