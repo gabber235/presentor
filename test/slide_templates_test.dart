@@ -69,16 +69,19 @@ extension on WidgetTester {
     await settle();
   }
 
-  /// The words [slide] has painted or laid out once it stands still, each
-  /// with its name and its place.
-  Future<List<Shape>> wordsOf(Slide slide) async {
+  /// Everything [slide] shows once it stands still.
+  Future<List<Shape>> shapesOf(Slide slide) async {
     final take = await this.take(Deck(title: "Templates", slides: [slide]), 0);
     await take.seek(stage: 0, time: 12.seconds);
-    return [
-      for (final shape in take.frame().shapes)
-        if (shape.kind == ShapeKind.text && shape.label != null) shape,
-    ];
+    return take.frame().shapes;
   }
+
+  /// The words [slide] has painted or laid out once it stands still, each
+  /// with its name and its place.
+  Future<List<Shape>> wordsOf(Slide slide) async => [
+    for (final shape in await shapesOf(slide))
+      if (shape.kind == ShapeKind.text && shape.label != null) shape,
+  ];
 
   Future<void> click() async {
     await sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -1077,4 +1080,172 @@ void main() {
       reason: "A grid without items should show no card",
     );
   });
+
+  group("a line chart with a value missing", () {
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+    ChartSlide chartOf(Map<String, List<num?>> series) => ChartSlide.lines(
+      id: "gap",
+      title: "Gap",
+      labels: days.sublist(0, series.values.first.length),
+      series: series,
+    );
+
+    testWidgets("draws no line across the gap", (tester) async {
+      final chart = await tester.shapesOf(
+        chartOf({
+          "Sea": [1, 2, null, 4, 5],
+        }),
+      );
+      final gap = chart.across("Wed");
+      expect(
+        chart.strokes.where(
+          (piece) =>
+              math.min(piece.from.dx, piece.to.dx) < gap &&
+              math.max(piece.from.dx, piece.to.dx) > gap,
+        ),
+        isEmpty,
+        reason: "Nothing was measured on Wednesday, so no line may cross it",
+      );
+      expect(
+        (
+          chart.strokes.any((piece) => piece.to.dx < gap),
+          chart.strokes.any((piece) => piece.from.dx > gap),
+        ),
+        (true, true),
+        reason: "The line should run before the gap and go on after it",
+      );
+    });
+
+    testWidgets("shows a value alone between two gaps as a dot", (
+      tester,
+    ) async {
+      final chart = await tester.shapesOf(
+        chartOf({
+          "Sea": [1, null, 3, null, 5],
+        }),
+      );
+      expect(
+        chart.strokes,
+        isEmpty,
+        reason: "No two values follow each other, so there is no line to draw",
+      );
+      for (final day in ["Mon", "Wed", "Fri"]) {
+        expect(
+          chart.dots.where(
+            (dot) => (dot.center.dx - chart.across(day)).abs() < 2,
+          ),
+          isNotEmpty,
+          reason: "The value of $day stands alone and should show as a dot",
+        );
+      }
+      for (final day in ["Tue", "Thu"]) {
+        expect(
+          chart.dots.where(
+            (dot) => (dot.center.dx - chart.across(day)).abs() < 2,
+          ),
+          isEmpty,
+          reason: "$day has no value, so nothing may be drawn there",
+        );
+      }
+    });
+
+    testWidgets("starts late, stops early and keeps its name at its last "
+        "value", (tester) async {
+      final chart = await tester.shapesOf(
+        chartOf({
+          "Sea": [null, 2, 4, null],
+        }),
+      );
+      final reach = [
+        for (final piece in chart.strokes) ...[piece.from.dx, piece.to.dx],
+      ];
+      expect(
+        reach.reduce(math.min),
+        closeTo(chart.across("Tue"), 2),
+        reason: "The line should start at its first value, on Tuesday",
+      );
+      expect(
+        reach.reduce(math.max),
+        closeTo(chart.across("Wed"), 2),
+        reason: "The line should stop at its last value, on Wednesday",
+      );
+      expect(
+        chart.wordAt("Sea").center.dy,
+        closeTo(chart.wordAt("4").center.dy, 12),
+        reason:
+            "The name should stand at the height of the last value, 4, and "
+            "not at a zero for the day after",
+      );
+      expect(
+        [for (final word in chart.words) word.label],
+        isNot(contains(startsWith("-"))),
+        reason: "A missing value is not a number and may not stretch the scale",
+      );
+    });
+
+    testWidgets("leaves out a line without any value", (tester) async {
+      final chart = await tester.shapesOf(
+        chartOf({
+          "Sea": [1, 2],
+          "Land": [null, null],
+        }),
+      );
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "A line without values should not break the chart",
+      );
+      expect(
+        [for (final word in chart.words) word.label],
+        allOf(contains("Sea"), isNot(contains("Land"))),
+        reason: "A line that is not there should have no name beside it",
+      );
+
+      final empty = await tester.shapesOf(
+        chartOf({
+          "Sea": [null, null],
+        }),
+      );
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "A chart whose only line has no values should still draw",
+      );
+      expect(
+        [...empty.strokes, ...empty.dots],
+        isEmpty,
+        reason: "Without a value there is no line and no dot to draw",
+      );
+    });
+  });
+}
+
+extension on List<Shape> {
+  /// The words among these shapes.
+  Iterable<Shape> get words =>
+      where((shape) => shape.kind == ShapeKind.text && shape.label != null);
+
+  /// Where the words that read [text] are drawn.
+  Rect wordAt(String text) =>
+      words.firstWhere((word) => word.label == text).drawn;
+
+  /// How far across the page the point of a chart named [label] is.
+  double across(String label) => wordAt(label).center.dx;
+
+  /// What the chart itself painted among these shapes.
+  Iterable<Shape> get charted =>
+      where((shape) => shape.source == "_ChartPainter");
+
+  /// The straight pieces of every line the chart stroked.
+  List<LineEnds> get strokes => [
+    for (final shape in charted)
+      if (shape.kind == ShapeKind.path) ...?shape.line,
+  ];
+
+  /// Where the dots the chart painted are.
+  List<Rect> get dots => [
+    for (final shape in charted)
+      if (shape.kind == ShapeKind.circle) shape.drawn,
+  ];
 }

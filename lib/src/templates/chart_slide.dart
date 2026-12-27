@@ -14,6 +14,10 @@ import "package:presentor/presentor.dart";
 /// or the page is narrow. The bars grow and the lines draw themselves when
 /// the slide comes in.
 ///
+/// A line may miss a value: write `null` where nothing was measured, never
+/// a zero. The line stops before the gap and goes on after it, and a value
+/// alone between two gaps is a dot.
+///
 /// ```dart
 /// ChartSlide.bars(
 ///   id: "tiles",
@@ -26,7 +30,7 @@ import "package:presentor/presentor.dart";
 ///   id: "growth",
 ///   title: "Planets made per year",
 ///   labels: ["2023", "2024", "2025", "2026"],
-///   series: {"Sea": [2, 5, 9, 14], "Land": [1, 2, 6, 8]},
+///   series: {"Sea": [2, 5, 9, 14], "Land": [1, null, 6, 8]},
 /// );
 /// ```
 class ChartSlide extends Slide {
@@ -45,7 +49,7 @@ class ChartSlide extends Slide {
        _lines = false;
 
   /// Creates a chart with one line per entry of [series], by name, each
-  /// with one value per entry of [labels].
+  /// with one value per entry of [labels], or `null` where it has none.
   ChartSlide.lines({
     required this.id,
     required this.title,
@@ -68,9 +72,9 @@ class ChartSlide extends Slide {
   /// The name of every bar, or of every point along the lines.
   final List<String> labels;
 
-  /// The values, by the name of their line. Bars are one series without
-  /// a name.
-  final Map<String, List<num>> series;
+  /// The values, by the name of their line, with `null` where a line has
+  /// none. Bars are one series without a name.
+  final Map<String, List<num?>> series;
 
   /// What is written after every value, such as "%" or " km".
   final String unit;
@@ -177,7 +181,7 @@ class _ChartPainter extends CustomPainter {
 
   final bool lines;
   final List<String> labels;
-  final Map<String, List<num>> series;
+  final Map<String, List<num?>> series;
   final String unit;
   final String? highlight;
 
@@ -195,8 +199,12 @@ class _ChartPainter extends CustomPainter {
   static const _gap = 16.0;
   static const _stroke = 10.0;
 
-  Iterable<double> get _values =>
-      series.values.expand((values) => values.map((value) => value.toDouble()));
+  Iterable<double> get _values => series.values.expand(
+    (values) => values.nonNulls.map((value) => value.toDouble()),
+  );
+
+  /// The values of the bars, in the order of [labels].
+  List<num> get _bars => [...series.values.first.nonNulls];
 
   /// The lowest value on the scale, which is zero unless a value is below.
   double get _low => _values.fold(0, math.min);
@@ -274,7 +282,7 @@ class _ChartPainter extends CustomPainter {
           .withValues(alpha: shown);
 
   void _paintColumns(Canvas canvas, Size size) {
-    final values = series.values.first;
+    final values = _bars;
     final slot = size.width / labels.length;
     final names = [
       for (final label in labels)
@@ -343,7 +351,7 @@ class _ChartPainter extends CustomPainter {
   static const _least = 0.3;
 
   /// The width of the widest written value of the bars in [style].
-  double _widest(TextStyle style) => series.values.first
+  double _widest(TextStyle style) => _bars
       .map((amount) {
         final painter = _text(_written(amount), style);
         final width = painter.width;
@@ -353,7 +361,7 @@ class _ChartPainter extends CustomPainter {
       .reduce(math.max);
 
   void _paintRows(Canvas canvas, Size size) {
-    final values = series.values.first;
+    final values = _bars;
     final row = size.height / labels.length;
     final beside = [
       for (final label in labels) _text(label, name, width: size.width * 0.36),
@@ -437,7 +445,7 @@ class _ChartPainter extends CustomPainter {
   /// the value stand on a line above their bar, which has the whole width,
   /// so the words stay readable where they would have to shrink.
   void _paintStackedRows(Canvas canvas, Size size) {
-    final values = series.values.first;
+    final values = _bars;
     final row = size.height / labels.length;
     final words = row * _wordsShare;
     final figure = value.fitting(
@@ -527,14 +535,19 @@ class _ChartPainter extends CustomPainter {
     final belowWidth = below.map((painter) => painter.width).reduce(math.max);
     final belowHeight = below.map((painter) => painter.height).reduce(math.max);
     final above = size.height - belowHeight;
+    final drawn = {
+      for (final (index, MapEntry(key: title, value: values))
+          in series.entries.indexed)
+        if (values.nonNulls.isNotEmpty) index: title,
+    };
     final legend = value.fitting(
-      series.keys,
-      Size(size.width * 0.28, above / series.length),
+      drawn.values,
+      Size(size.width * 0.28, above / math.max(1, drawn.length)),
       largest: 1,
     );
-    final named = [
-      for (final (index, title) in series.keys.indexed)
-        _text(
+    final named = {
+      for (final MapEntry(key: index, value: title) in drawn.entries)
+        index: _text(
           title,
           legend.copyWith(
             color: colors[index % colors.length].withValues(
@@ -543,8 +556,10 @@ class _ChartPainter extends CustomPainter {
           ),
           width: size.width * 0.28,
         ),
-    ];
-    final namesWidth = named.map((painter) => painter.width).reduce(math.max);
+    };
+    final namesWidth = named.values
+        .map((painter) => painter.width)
+        .fold(0.0, math.max);
     final plot = Rect.fromLTRB(
       marksWidth + _gap,
       marks.first.height / 2,
@@ -594,47 +609,59 @@ class _ChartPainter extends CustomPainter {
       painter.dispose();
     }
 
-    final ends = <double>[];
+    final ends = <int, double>{};
     for (final (index, values) in series.values.indexed) {
-      final color = colors[index % colors.length];
-      final path = Path()..moveTo(across(0), up(values.first));
-      for (var point = 1; point < values.length; point++) {
-        path.lineTo(across(point), up(values[point]));
-      }
-      ends.add(up(values.last));
-      final metric = path.computeMetrics().firstOrNull;
+      final runs = values.runs;
+      if (runs.isEmpty) continue;
+      Offset at((int, num) value) => Offset(across(value.$1), up(value.$2));
+      ends[index] = at(runs.last.last).dy;
       final shown = grown[index].clamp(0.0, 1.0);
       if (shown <= 0) continue;
-      final length = (metric?.length ?? 0) * shown;
-      final drawn = metric?.extractPath(0, length) ?? path;
-      final end =
-          metric?.getTangentForOffset(length)?.position ??
-          Offset(across(0), up(values.first));
-      canvas
-        ..drawPath(
-          drawn,
+      final color = colors[index % colors.length];
+      final lines = [
+        for (final run in runs)
+          (Path()..addPolygon([for (final value in run) at(value)], false))
+              .computeMetrics()
+              .firstOrNull,
+      ];
+      var left =
+          lines.nonNulls.fold(0.0, (sum, line) => sum + line.length) * shown;
+      var pen = at(runs.first.first);
+      for (final (run, line) in lines.indexed) {
+        pen = at(runs[run].first);
+        if (line == null) {
+          canvas.drawCircle(pen, _stroke, Paint()..color = color);
+          continue;
+        }
+        final length = math.min(line.length, left);
+        canvas.drawPath(
+          line.extractPath(0, length),
           Paint()
             ..color = color
             ..style = PaintingStyle.stroke
             ..strokeWidth = _stroke
             ..strokeJoin = StrokeJoin.round
             ..strokeCap = StrokeCap.round,
-        )
-        ..drawCircle(end, _stroke * 1.4, Paint()..color = color);
+        );
+        pen = line.getTangentForOffset(length)?.position ?? pen;
+        if (left < line.length) break;
+        left -= line.length;
+      }
+      canvas.drawCircle(pen, _stroke * 1.4, Paint()..color = color);
     }
 
-    final order = [for (var index = 0; index < named.length; index++) index]
-      ..sort((a, b) => ends[a].compareTo(ends[b]));
+    final order = [...ends.keys]..sort((a, b) => ends[a]!.compareTo(ends[b]!));
     final tops = <int, double>{};
     var free = 0.0;
     for (final index in order) {
-      final top = math.max(ends[index] - named[index].height / 2, free);
+      final painter = named[index]!;
+      final top = math.max(ends[index]! - painter.height / 2, free);
       tops[index] = top;
-      free = top + named[index].height;
+      free = top + painter.height;
     }
     var room = above;
     for (final index in order.reversed) {
-      final painter = named[index];
+      final painter = named[index]!;
       final top = math.min(tops[index]!, room - painter.height);
       painter.paintNamed(canvas, Offset(plot.right + _gap * 1.5, top));
       room = top;
@@ -663,6 +690,20 @@ extension on TextPainter {
   /// report can say which words of the chart it means.
   void paintNamed(Canvas canvas, Offset offset) {
     canvas.inspectAs(plainText);
-    paint(canvas, offset);
+    paintWords(canvas, offset);
+  }
+}
+
+extension on List<num?> {
+  /// The values that follow each other without a gap, run by run, each
+  /// value with its place in this list.
+  List<List<(int, num)>> get runs {
+    final runs = <List<(int, num)>>[];
+    for (final (index, value) in indexed) {
+      if (value == null) continue;
+      if (index == 0 || this[index - 1] == null) runs.add([]);
+      runs.last.add((index, value));
+    }
+    return runs;
   }
 }
