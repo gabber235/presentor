@@ -17,10 +17,7 @@ import "package:web/web.dart";
 /// A browser keeps a page silent until its visitor touches it or presses a
 /// key. Until then the sounds of the talk run on unheard, and from that
 /// moment on what should sound by then does, from where it should be.
-class WebSound
-    implements
-        LiveSoundOutput,
-        VoiceEngine<AudioBuffer, WebVoice> {
+class WebSound implements LiveSoundOutput, VoiceEngine<AudioBuffer, WebVoice> {
   /// Plays the audio in [folders], whose addresses [files] gives by path.
   WebSound(this.folders, {required this.files});
 
