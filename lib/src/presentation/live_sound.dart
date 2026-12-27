@@ -225,7 +225,15 @@ abstract class LiveSound {
 /// offers keys and dock buttons to turn it on.
 class LiveSoundScope extends InheritedWidget {
   /// Provides [sound] to [child].
-  const LiveSoundScope({required this.sound, required super.child, super.key});
+  const LiveSoundScope({
+    required this.sound,
+    required super.child,
+    this.meter,
+    super.key,
+  });
+
+  /// Optional output meter shown below the live mixer.
+  final Widget? meter;
 
   /// The sound of the talk.
   final LiveSound sound;
@@ -235,7 +243,8 @@ class LiveSoundScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<LiveSoundScope>()?.sound;
 
   @override
-  bool updateShouldNotify(LiveSoundScope old) => old.sound != sound;
+  bool updateShouldNotify(LiveSoundScope old) =>
+      old.sound != sound || old.meter != meter;
 }
 
 /// The dock's speaker and the mixer above it while sound is on.
@@ -253,7 +262,8 @@ class LiveSoundButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sound = LiveSoundScope.maybeOf(context);
+    final scope = context.dependOnInheritedWidgetOfExactType<LiveSoundScope>();
+    final sound = scope?.sound;
     if (sound == null) return const SizedBox.shrink();
     void invoke(Intent intent) => Actions.maybeInvoke(context, intent);
     return ListenableBuilder(
@@ -281,6 +291,7 @@ class LiveSoundButtons extends StatelessWidget {
                                   part,
                                   () => invoke(ToggleSoundPart(part)),
                                 ),
+                              ?scope?.meter,
                             ],
                           ),
                         ),

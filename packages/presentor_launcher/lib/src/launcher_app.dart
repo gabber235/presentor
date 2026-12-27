@@ -7,6 +7,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
+import "package:presentor_launcher/src/playback_meter.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
@@ -359,7 +360,11 @@ class _TalkViewState extends State<TalkView> {
     );
     final sound = _sound;
     if (sound == null) return presented;
-    return LiveSoundScope(sound: sound, child: presented);
+    return LiveSoundScope(
+      sound: sound,
+      meter: const PlaybackMeter(),
+      child: presented,
+    );
   }
 }
 

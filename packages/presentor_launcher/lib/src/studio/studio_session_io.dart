@@ -7,6 +7,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter_soloud/flutter_soloud.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/playback.dart";
 import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
@@ -184,7 +185,11 @@ class SoloudStudioAudio
 
   SoLoud get _soloud => SoLoud.instance;
 
-  Future<void> _init() => _ready ??= _start();
+  Future<void> _init() =>
+      _ready ??= _start().catchError((Object error, StackTrace stack) {
+        _ready = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   /// Starts the engine with a limiter on its whole output at
   /// [StudioSound.peakCeiling], as the film's mix has: it lowers only the
@@ -192,7 +197,7 @@ class SoloudStudioAudio
   /// its own.
   Future<void> _start() async {
     if (!_soloud.isInitialized) {
-      await _soloud.init(sampleRate: 48000, bufferSize: 1024);
+      await _soloud.openPlayback();
     }
     final limiter = _soloud.filters.limiterFilter;
     if (!limiter.isActive) limiter.activate();

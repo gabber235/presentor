@@ -9,6 +9,7 @@ import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
+import "package:presentor_launcher/src/playback_meter.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
@@ -754,7 +755,7 @@ class _TopBar extends StatelessWidget {
                         text: toast,
                         color: const Color(0xFF464260),
                       ),
-                      _ => const SizedBox(),
+                      _ => const PlaybackMeter(),
                     },
             ),
           ),
