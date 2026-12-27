@@ -1,0 +1,89 @@
+# Compare two values
+
+Suppose a walk took 12 minutes before a shortcut and 8 minutes after it. Use the original walk as the baseline. Both bars start at zero. Each unit of length means one minute on both bars.
+
+For a single click, use `ChartSlide.bars(id: "walks", title: "Walking time", values: {"Before": 12, "After": 8}, unit: " min", highlight: "After")` in the slide list. The bars grow from zero and label themselves. For changes over time use `ChartSlide.lines` with one value per label in every series.
+
+## Paint your own labels
+
+For a custom plot, take the text style from `context.slide`. A bare `TextStyle` may fall back to the test font and draw white blocks in a headless picture. This slide draws the original first, then grows the second bar on the next click.
+
+```dart
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+
+final walksDeck = Deck(
+  title: "Walking time",
+  designSize: const Size(1920, 1080),
+  slides: [Walks()],
+);
+
+class Walks extends Slide {
+  final progress = Signal.constant(0.0);
+
+  @override
+  String get id => "walks";
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("before", (ref) sync* {
+      ref.say("The original walk took twelve minutes.");
+    });
+    yield ref.stage("after", (ref) sync* {
+      ref.say("The shortcut saves four minutes.");
+      yield progress(1.0, 800.ms);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConsumerBuilder(
+      builder: (context, ref) => CustomPaint(
+        size: const Size(1200, 420),
+        painter: WalkPlot(context.slide, ref.watch(progress)),
+      ),
+    ),
+  );
+}
+
+class WalkPlot extends CustomPainter {
+  WalkPlot(this.theme, this.progress);
+
+  final SlideTheme theme;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint()..color = theme.ink;
+    canvas.drawRect(const Rect.fromLTWH(300, 30, 4, 360), ink);
+
+    void label(String text, double x, double y) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: theme.title.copyWith(fontSize: 46)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(canvas, Offset(x, y - painter.height / 2));
+      painter.dispose();
+    }
+
+    void bar(String name, int minutes, double y, double fraction) {
+      final width = (size.width - 520) * minutes / 12 * fraction;
+      label(name, 0, y);
+      canvas.drawRect(
+        Rect.fromLTWH(304, y - 45, width, 90),
+        Paint()..color = theme.accent,
+      );
+      if (fraction == 1) label("$minutes min", 330 + width, y);
+    }
+
+    bar("Before", 12, 120, 1);
+    if (progress > 0) bar("After", 8, 300, progress);
+  }
+
+  @override
+  bool shouldRepaint(WalkPlot old) =>
+      progress != old.progress || theme != old.theme;
+}
+```
+
+Create a talk with `presentor add walks` and replace `talks/walks/lib/walks.dart` with the file above. Run `presentor deck check walks --theme both` and `presentor deck shoot walks --stage 2 --every 200ms`. Read both labels in the pictures. Check the left edges, the ratio of the finished lengths and the moment the second value appears.

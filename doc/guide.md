@@ -104,6 +104,23 @@ For a fixed scene use `designSize: const Size(1920, 1080)` as above. The live vi
 * Use `SlideFrame.titled` under a running heading. Group related parts with `SlideCard`. `TileMark` gives a word a repeatable pattern. For a painted sky, tiles and stars, import `package:presentor/style.dart`. Drive moving scenery with `ClockSignal`.
 * Give images a `semanticLabel`. Reduced motion follows the system unless `Deck.reducesMotion` overrides it. Moves finish immediately, endless loops sit still and clocks, waits and sound keep time.
 
+### Choose a layout
+
+Every template needs `id:`. Give it plain data and let the text fit its room. Use `Reveal.perClick` for separate stops where the template offers `reveal`.
+
+| What belongs on screen | Template |
+| --- | --- |
+| Opening, chapter or ending | `TitleSlide`, `SectionSlide`, `ClosingSlide`. For a title set `date: ""` to omit the date. |
+| A statement, a quotation or one number | `BigTextSlide`, `QuoteSlide`, `BigNumberSlide` with a number string and caption |
+| Points, cards or numbered instructions | `BulletPointSlide`, `CardGridSlide`, `StepsSlide` |
+| Two options or a change | `ComparisonSlide` or `BeforeAfterSlide` |
+| An ordered history | `MilestonesSlide` with pairs of dates and events |
+| Values or trends | [`ChartSlide.bars` and `ChartSlide.lines`](charts.md) |
+| Code, a whole diagram or a photo that fills the page | `CodeSlide`, `ImageSlide`, `PhotoSlide` |
+| Your own widget | `ContentSlide` with a `body` |
+
+Use `ref.skipInHandout()` inside a stage to omit that page from a handout. Check the exported PDF for missing context.
+
 ## Updating
 
 Before updating, save the old `presentor deck list` and `presentor deck script` reports for each talk and copy its `rehearsals.json`. Check `presentor --version` and `presentor upgrade --check`. When ready, follow the suggested update, run `presentor upgrade` and read the migrations. `presentor upgrade --notes 1.0.0` prints the [1.0 instructions](https://github.com/gabber235/presentor/blob/main/packages/presentor_cli/migrations/1.0.0.md) again.

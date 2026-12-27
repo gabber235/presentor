@@ -38,7 +38,7 @@ To move to another Flutter release, change `.flutter-version`, run `devenv updat
 
 ### Without devenv
 
-Use the Flutter release in `.flutter-version`, and put `ffmpeg` (with `ffprobe`) and `git-lfs` on the path: the studio clip tests of `packages/presentor_cli` and `packages/presentor_test` make and measure audio with ffmpeg, and the setup tests install Git LFS hooks. On Linux, building the launcher also needs `libsecret-1-dev`, for the key the studio keeps in the system's secure storage.
+Use the release in `.flutter-version`. Put `ffmpeg`, `ffprobe` and `git-lfs` on the path for the Studio and setup tests. For Linux video see [GStreamer](doc/video.md). Linux users can install `secret-tool` to store a Freesound key.
 
 ```sh
 dart format .
@@ -62,7 +62,7 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | Path | What it is |
 | --- | --- |
 | `lib/`, `test/` | The `presentor` package |
-| `packages/presentor_cli/` | The `presentor` command: `create`, `talks`, `run`, `deck`, `rehearsals`, `studio`, `build`, `generate`, `setup`, `upgrade`, `doctor` |
+| `packages/presentor_cli/` | The `presentor` command: `create`, `add`, `talks`, `run`, `deck`, `rehearsals`, `studio`, `sounds`, `build`, `generate`, `setup`, `upgrade`, `doctor` |
 | `packages/presentor_launcher/` | The launcher: a picker with every talk, the presenter stage and handout export; `runLauncher(talks)` |
 | `packages/presentor_studio/` | A talk's studio file (`studio.db`): the SQLite store of its settings that the launcher, the deck tool and the command line read and write |
 | `packages/presentor_test/` | Golden tests, takes, frame inspection, lint, probe and the Flutter side of `presentor deck` |
@@ -70,11 +70,11 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | `packages/presentor_video/` | Video on slides with the `video_player` plugin, kept out of the framework so it stays free of plugins |
 | `apps/launcher/` | The launcher app of this repository, which runs the example decks |
 | `examples/presentor_tour/` | A short deck that plays by itself |
-| `examples/presentor_banner/` | The README banner: one slide filmed in a seamless loop (`tool/render.sh`) |
+| `examples/presentor_banner/` | A banner example with one slide filmed in a seamless loop (`tool/render.sh`) |
 | `examples/starlink/` | The demo talk: a 15 minute paper talk |
 | `examples/simple_presentation/` | A standalone app using `Deck.run()` |
 | `.claude/skills/` | The skills every talks folder gets for its coding agent |
-| `doc/guide.md` | The full guide |
+| `doc/guide.md` | The guide and links to recipes |
 
 The framework is organised by feature under `lib/src/`, and `lib/presentor.dart` exports all of it:
 

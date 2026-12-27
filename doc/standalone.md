@@ -1,54 +1,27 @@
-# Standalone apps
+# Share a desktop app
 
-`presentor build <talk> [platform]` makes an app that opens straight into one talk, to hand to someone or to keep as a backup. On macOS, Linux and Windows it plays the sound of the studio as the launcher does, on a machine without the talks folder, Flutter, ffmpeg or a network. Without a talk it builds the launcher with every talk.
+Build on the target system. From a talks folder, run `presentor build relay` for this computer. The explicit platforms are `macos`, `windows` and `linux`. For a browser see [web publishing](web.md).
 
-```sh
-presentor build starlink          # for this computer
-presentor build starlink windows  # on Windows
+Copy the **whole** output under `build/apps/relay/<platform>`. It opens straight into the talk. Test on the destination machine with the network disconnected. The recipient needs neither Flutter nor the talks folder. Studio only opens in the development launcher.
+
+## What travels with it
+
+The app includes the selected talk, its dependencies, all its declared assets and the Studio settings. Those can contain clip names, credits and sources even for muted clips. Speaker notes, answers and private material can be in the program. A cover prevents accidental display. It cannot remove the underlying files. For a public build use a copy with private material removed.
+
+Live audio includes clips on reachable stages, beats and marks, library picks and sound beds. The build prepares stretched and pitched versions. Fixed film times, unused library files, the Studio database and rehearsal logs stay behind.
+
+The build discovers effects during a play through. For a sound played only from a live action, have an extension return it from `PresentationExtension.liveEffects` or list it under the talk's existing `presentor` section.
+
+```yaml
+presentor:
+  deck: relayDeck
+  sounds: [cheer, buzzer]
 ```
 
-The app is copied to `build/apps/<talk>/<platform>`.
+A missing or mismatched audio file can stop a build. For Git LFS pointers run `git lfs pull`. Check warnings about missing pins and unresolved merges.
 
-## What is in the app
+## Sound check
 
-- **The talk and what it depends on.** The app is built from a copy of the launcher in `build/standalone/<talk>` that depends on that talk alone, so no code, picture or video of another talk gets in. Assets the talk's own pubspec lists are all included, used or not.
-- **Its studio settings and clips**, as data in the code. This includes the names, sources and authors of its clips, also of muted ones and ones for the film only.
-- **The audio it plays live**: clips on a stage, beat or mark the talk reaches, the sounds the library picks for its beats, and what its sound lanes hold. Pitch shifts, stretches and formats the player does not read are made ready during the build.
+Press **A** to enable sound. Check effects, music and voice with **E**, **U** and **V**. The app remembers the mix on this computer. Play the loudest and quietest passages through the actual speakers.
 
-Left out are the audio of muted clips, of clips at a fixed time (those play only in a film) and of takes and library sounds nothing plays, the studio file, the sound library's database, notes and rehearsals.
-
-## Script effects
-
-Declare effects in `Deck.scriptEffects`. The launcher can prepare them
-before the first cue. Include sounds that only a live action can start,
-such as a cheer for a right answer.
-
-```dart
-final quizDeck = Deck(
-  title: "Quiz",
-  slides: slides,
-  scriptEffects: const [SoundTrack("cheer"), SoundTrack("buzzer")],
-);
-```
-
-The build also includes effects it hears during automatic playback and
-warns about undeclared names. It cannot discover every live input.
-Existing `presentor: sounds:` entries in the talk's pubspec still add
-files to the bundle. You only need to declare each effect once.
-
-## When sound is missing
-
-The build stops, and says which clip needs which file, when audio is not there or holds something else, such as a Git LFS pointer (`git lfs pull` brings the audio), and when no one sound has a name a lane, script or declaration asks for. A pick pinned to a sound the library lacks, and merge conflicts in the studio file, are warnings.
-
-An app that lost a file afterwards logs it when it opens and plays the rest.
-
-## Presenting with it
-
-- **Sound starts off**, as in the launcher: A turns it on, and E, U and V choose effects, music and voice. The choice is remembered per talk on that computer, so turn it on once before the show.
-- **There is no studio**: S does nothing, and the app writes nothing into the talk.
-- **The web, Android and iOS** play no studio sound; the build says so.
-- **Video** plays through `presentor_video`. Use `VideoClip.asset`: a `VideoClip.file` names a path on the computer that built the app. There is no video player for Linux and Windows in that package; a clip shows its poster there, and counts as ended at once.
-
-## Before the show
-
-Copy the app to the computer that presents, turn off its network, and run through the talk once with sound on.
+Use [bundled video](video.md). A local file path points to the original computer. On Linux verify GStreamer and playback codecs or the audience may see only the poster.
