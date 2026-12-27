@@ -212,6 +212,7 @@ class ScriptStep {
     this.beats = const [],
     this.sounds = const [],
     this.exit,
+    this.inHandout = true,
   }) : lengthFrames = lengthFrames ?? restFrames;
 
   /// The speaker notes of this stage, in the order they are said, with
@@ -292,6 +293,10 @@ class ScriptStep {
   /// or null for any other stage and for a slide without a script.
   final ScriptExit? exit;
 
+  /// Whether a handout gets a page of this stage at rest: true unless the
+  /// stage leaves itself out with [AnimationRef.skipInHandout].
+  final bool inHandout;
+
   /// How long the presenter means to spend on this stage, from
   /// [AnimationRef.plan], or `null` without a plan.
   final Duration? planned;
@@ -316,7 +321,8 @@ class ScriptStep {
       other.speed == speed &&
       listEquals(other.beats, beats) &&
       listEquals(other.sounds, sounds) &&
-      other.exit == exit;
+      other.exit == exit &&
+      other.inHandout == inHandout;
 
   @override
   int get hashCode => Object.hash(
@@ -333,6 +339,7 @@ class ScriptStep {
     Object.hashAll(beats),
     Object.hashAll(sounds),
     exit,
+    inHandout,
   );
 
   @override
@@ -340,7 +347,8 @@ class ScriptStep {
       "ScriptStep($notes, $restFrames frames, planned: $planned, "
       "key: $key, origin: $origin, "
       "start: frame $startFrame, length: $lengthFrames frames, hold: $hold, speed: $speed, "
-      "beats: $beats, sounds: $sounds, exit: $exit)";
+      "beats: $beats, sounds: $sounds, exit: $exit, "
+      "in handout: $inHandout)";
 }
 
 /// Reads the script of a slide: the notes its animation writes with

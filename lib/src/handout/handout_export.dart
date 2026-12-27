@@ -27,6 +27,8 @@ extension HandoutNames on Deck {
 /// Renders a handout of [deck] into [folder]: one page per break point,
 /// every place the script waits for the presenter, as a PNG each and one
 /// PDF named after the deck ([HandoutNames.handoutName]) with every page.
+/// A stage that leaves itself out ([AnimationRef.skipInHandout]) gets no
+/// page.
 ///
 /// Each page is the slide at a stage at rest, drawn [brightness] at the
 /// deck's canvas size times [pixelRatio], with live content ([LiveOnly])
@@ -161,9 +163,11 @@ class _HandoutRendererState extends State<HandoutRenderer> {
         overrides: _deck.playedOverrides,
       );
       for (var slide = 0; slide < _deck.slides.length; slide++) {
-        final stages = play.steps(slide).length;
-        for (var stage = 0; stage < stages; stage++) {
-          final captured = await _render(slide, stage, stages);
+        final steps = play.steps(slide);
+        var first = true;
+        for (final (stage, step) in steps.indexed) {
+          if (!step.inHandout) continue;
+          final captured = await _render(slide, stage, steps.length);
           if (captured == null) return null;
           if (captured.placeholder && !placeholders.contains(slide)) {
             placeholders.add(slide);
@@ -176,9 +180,10 @@ class _HandoutRendererState extends State<HandoutRenderer> {
           );
           pages.add(page);
           files.add(file);
-          // A placeholder on the first stage stands for the whole slide; one
-          // on a later stage stands for that stage alone.
-          if (captured.placeholder && stage == 0) break;
+          // A placeholder on the first page stands for the whole slide; one
+          // on a later page stands for that stage alone.
+          if (captured.placeholder && first) break;
+          first = false;
         }
       }
       final pdf = File("${work.path}/${_deck.handoutName}.pdf");
