@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -29,8 +30,12 @@ class _Sink implements TakeMediaSink {
   void pinSound(PlacedClip clip) => pinned.add(clip);
   @override
   Future<void> close() async {}
-  PerformanceTake get take =>
-      readTakeLog(encodeTakeHeader(manifest) + encodeTakeBatch(records)).take!;
+
+  @override
+  void abandon() {}
+  PerformanceTake get take => readTakeLog(
+    utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
+  ).take!;
 }
 
 PlacedClip _clip(int cents) {

@@ -1,3 +1,4 @@
+import "dart:convert";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -36,8 +37,12 @@ class _Sink implements TakeSink {
   void add(TakeRecord record) => records.add(record);
   @override
   Future<void> close() async {}
-  PerformanceTake get take =>
-      readTakeLog(encodeTakeHeader(manifest) + encodeTakeBatch(records)).take!;
+
+  @override
+  void abandon() {}
+  PerformanceTake get take => readTakeLog(
+    utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
+  ).take!;
 }
 
 void main() {

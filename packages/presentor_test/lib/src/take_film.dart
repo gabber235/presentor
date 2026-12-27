@@ -32,7 +32,7 @@ class TakeFilm {
     if (!log.existsSync()) {
       throw const FormatException("Choose a take folder containing take.jsonl");
     }
-    final (:take, :problems) = readTakeLog(log.readAsStringSync());
+    final (:take, :problems) = readTakeLog(log.readAsBytesSync());
     if (take == null || !take.isClosed || problems.any((p) => p.isDamage)) {
       throw const FormatException("The recording is incomplete or damaged");
     }

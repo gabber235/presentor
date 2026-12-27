@@ -13,6 +13,7 @@ class TakeEntry {
     this.visits = 0,
     this.bytes = 0,
     this.isWhole = true,
+    this.isRecording = false,
   });
 
   /// The id of the take.
@@ -33,6 +34,9 @@ class TakeEntry {
 
   /// Whether it was recorded to its end and reads back undamaged.
   final bool isWhole;
+
+  /// Whether it is being recorded right now, here or in another Studio.
+  final bool isRecording;
 }
 
 /// A take read from a [TakeStore] with the edits made to it.
@@ -110,7 +114,8 @@ abstract interface class TakeStore {
 
   /// Reads the take [id] and its edits.
   ///
-  /// Throws a [TakeStoreException] when the recording cannot be read. Edits
+  /// Throws a [TakeStoreException] when the recording cannot be read or goes
+  /// on still. Edits
   /// that cannot be read are a problem of the take, and are kept beside it
   /// once new ones are saved.
   Future<StoredTake> open(String id);
@@ -118,9 +123,13 @@ abstract interface class TakeStore {
   /// Saves [branch] over the edits with the revision [over].
   ///
   /// Throws a [TakeEditConflict] when those are not the ones kept now, or
-  /// [branch] is no later version of them.
+  /// [branch] is no later version of them, and a [TakeStoreException] when
+  /// they are not on disk for another reason.
   Future<void> saveEdits(TakeBranch branch, {required int over});
 
   /// Removes the take [id] and its edits for good.
+  ///
+  /// Throws a [TakeStoreException] when it is still there, such as while it
+  /// is being recorded.
   Future<void> delete(String id);
 }

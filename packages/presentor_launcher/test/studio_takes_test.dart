@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 import "dart:ui" show AppExitResponse;
 
 import "package:flutter/services.dart";
@@ -78,7 +79,7 @@ class _Store implements TakeStore {
   @override
   Future<List<TakeEntry>> list() async => [
     for (final MapEntry(key: id, value: log) in logs.entries)
-      if (readTakeLog(log).take case final take?)
+      if (readTakeLog(utf8.encode(log)).take case final take?)
         TakeEntry(
           id: id,
           started: take.manifest.started,
@@ -100,7 +101,7 @@ class _Store implements TakeStore {
 
   @override
   Future<StoredTake> open(String id) async {
-    final (:take, :problems) = readTakeLog(logs[id]!);
+    final (:take, :problems) = readTakeLog(utf8.encode(logs[id]!));
     final stored = StoredTake(
       take: take!,
       problems: problems,
@@ -117,7 +118,7 @@ class _Store implements TakeStore {
   Future<void> saveEdits(TakeBranch branch, {required int over}) async {
     await writing?.future;
     if (failure case final failure?) throw TakeStoreException(failure);
-    final take = readTakeLog(logs[branch.take]!).take!;
+    final take = readTakeLog(utf8.encode(logs[branch.take]!)).take!;
     final kept = switch (edits[branch.take]) {
       null => 0,
       final text => TakeBranch.decode(text, take).revision,
@@ -184,6 +185,9 @@ class _Sink implements TakeSink {
 
   @override
   Future<void> close() => write(_records);
+
+  @override
+  void abandon() {}
 }
 
 class _File implements StudioFile {
@@ -560,7 +564,7 @@ void main() {
         reason: "nothing is left to save",
       );
       expect(
-        readTakeLog(store.logs.values.single).take!.isClosed,
+        readTakeLog(utf8.encode(store.logs.values.single)).take!.isClosed,
         isTrue,
         reason: "the whole performance should be kept",
       );
@@ -584,7 +588,7 @@ void main() {
       store.closingFailure = null;
       await tester.tapOn("take_save_performance");
       expect(
-        readTakeLog(store.logs.values.single).take!.isClosed,
+        readTakeLog(utf8.encode(store.logs.values.single)).take!.isClosed,
         isTrue,
         reason: "a second try should save all of it",
       );
@@ -770,6 +774,39 @@ void main() {
         TrimTake,
         RetimeVisit,
       ], reason: "every edit of mine should come on top of theirs");
+    });
+
+    testWidgets("wait for the choice before anything else is edited", (
+      tester,
+    ) async {
+      final store = _Store();
+      await tester.perform(store);
+      final takes = tester.takes;
+      final [first, second, ...] = takes.resolved.segments;
+      await store.saveEdits(
+        takes.branch.adding([CutVisit(second.visit.id)]),
+        over: takes.branch.revision,
+      );
+      takes.edit([TrimTake(1.seconds, takes.opened!.take.length)]);
+      await tester.pump();
+      await tester.pump();
+      expect(takes.lost, isNotNull, reason: "both windows edited it");
+
+      takes.retime(first.visit.id, 9.seconds);
+      await tester.pump();
+      await tester.tapOn("take_repeat");
+      await tester.pump();
+
+      expect(
+        [for (final edit in takes.branch.edits) edit.runtimeType],
+        [CutVisit, TrimTake],
+        reason: "the edit it promises to add should be there",
+      );
+      expect(
+        (takes.lost, takes.isSaved),
+        (null, true),
+        reason: "nothing is left to choose, and all of it is on disk",
+      );
     });
 
     testWidgets("are not undone by an undo of mine", (tester) async {

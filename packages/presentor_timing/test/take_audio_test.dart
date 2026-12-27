@@ -70,7 +70,7 @@ PerformanceTake take(
     initial: const {"audio": 1},
   );
   final read = readTakeLog(
-    encodeTakeHeader(manifest) + encodeTakeBatch(records),
+    utf8.encode(encodeTakeHeader(manifest) + encodeTakeBatch(records)),
   );
   expect(
     read.problems,

@@ -427,4 +427,127 @@ void main() {
     await store.delete("take");
     expect(await store.list(), isEmpty, reason: "the take should be gone");
   });
+
+  group("a performance that is being recorded", () {
+    late TakeSink sink;
+    late FileTakeStore other;
+
+    setUp(() async {
+      sink = store.begin(_manifest("live"))..add(_visit);
+      other = FileTakeStore(store.folder);
+      final log = fileOf("live", "take.jsonl");
+      while (!log.existsSync() || !log.readAsStringSync().contains("sum")) {
+        await Future<void>.delayed(20.ms);
+      }
+    });
+
+    Matcher saysItIsRecorded() => throwsA(
+      isA<TakeStoreException>().having(
+        (error) => error.message,
+        "message",
+        contains("still being recorded"),
+      ),
+    );
+
+    test(
+      "is listed as such and stays out of the hands of another Studio",
+      () async {
+        final entry = (await other.list()).single;
+        expect(
+          entry.isRecording,
+          isTrue,
+          reason: "it should not look like one that broke off",
+        );
+        await expectLater(
+          other.open("live"),
+          saysItIsRecorded(),
+          reason: "edits made to a part would not fit the whole",
+        );
+        final part = PerformanceTake(_manifest("live"), const [_visit]);
+        await expectLater(
+          other.saveEdits(
+            TakeBranch.of(part).adding([RetimeVisit("v1", 9.seconds)]),
+            over: 0,
+          ),
+          saysItIsRecorded(),
+          reason: "edits that go missing later should never look saved",
+        );
+        await expectLater(
+          other.delete("live"),
+          saysItIsRecorded(),
+          reason: "a performance should not vanish while it is played",
+        );
+        sink.add(TakeEnd(order: 2, at: 4.seconds));
+        await sink.close();
+        expect(
+          (
+            (await other.list()).single.isRecording,
+            (await other.open("live")).isDamaged,
+          ),
+          (false, false),
+          reason: "once it ended it is as any other",
+        );
+        await other.delete("live");
+        expect(await store.list(), isEmpty, reason: "and can be removed");
+      },
+      timeout: Timeout(20.seconds),
+    );
+
+    test("can be opened once its recorder let go of it", () async {
+      sink.abandon();
+      final opened = await other.open("live");
+      expect(
+        (opened.take.isClosed, opened.take.visits.length),
+        (false, 1),
+        reason: "what was saved of it should not stay locked away",
+      );
+    });
+  });
+
+  test("a performance whose program died can be opened", () async {
+    await record("broken", ends: false);
+    expect(
+      (
+        (await store.list()).single.isRecording,
+        (await store.open("broken")).take.isClosed,
+      ),
+      (false, false),
+      reason: "the lock should go with the program that held it",
+    );
+  });
+
+  test("a letter that was cut in half costs only what was not saved", () async {
+    await record("torn", ends: false);
+    fileOf(
+      "torn",
+      "take.jsonl",
+    ).writeAsBytesSync([...utf8.encode('{"'), 0xC3], mode: FileMode.append);
+    final opened = await store.open("torn");
+    expect(
+      (opened.take.visits.length, opened.isDamaged),
+      (1, false),
+      reason: "every whole save before it should still play",
+    );
+    expect(
+      (await store.list()).single.visits,
+      1,
+      reason: "the list should read it the same way",
+    );
+  });
+
+  test(
+    "a removed performance is gone also when its files cannot be tidied",
+    () async {
+      await record("take");
+      for (final name in [".files", ".files.lock"]) {
+        Directory("${store.folder}/$name").createSync();
+      }
+      await store.delete("take");
+      expect(
+        await store.list(),
+        isEmpty,
+        reason: "the removal itself was done",
+      );
+    },
+  );
 }

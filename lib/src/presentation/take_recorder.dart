@@ -16,6 +16,10 @@ abstract interface class TakeSink {
   /// Saves what is left and lets go of the take. After it failed, calling it
   /// again tries what is left once more.
   Future<void> close();
+
+  /// Lets go of the take as it is on disk, without what could not be saved.
+  /// Does nothing after a [close] that saved everything.
+  void abandon();
 }
 
 /// A durable sink that retains the exact source of a recorded sound.
@@ -571,6 +575,12 @@ class TakeRecorder extends ChangeNotifier {
     _ended = true;
     _watch.stop();
     scheduleMicrotask(notifyListeners);
+  }
+
+  @override
+  void dispose() {
+    _sink?.abandon();
+    super.dispose();
   }
 }
 

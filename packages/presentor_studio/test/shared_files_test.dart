@@ -1,8 +1,10 @@
 import "dart:convert";
 import "dart:io";
+import "dart:isolate";
 
 import "package:path/path.dart" as p;
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -44,23 +46,63 @@ void main() {
     );
   });
 
-  test("a file goes once nothing uses it, and not while it may be needed", () {
+  test("a file goes once nothing uses it", () {
     place("a picture", "one/photo.png");
     place("another", "two/photo.png");
     Directory(p.join(root.path, "one")).deleteSync(recursive: true);
     shared.sweep(root.path);
-    expect(
-      kept(),
-      hasLength(2),
-      reason: "a file made just now may belong to a recording that is going on",
-    );
-    shared.sweep(root.path, settled: Duration.zero);
     expect(
       File(p.join(root.path, "two/photo.png")).readAsStringSync(),
       "another",
       reason: "what is still used should stay",
     );
     expect(kept(), hasLength(1), reason: "what nothing uses should go");
+  });
+
+  test("a file placed again takes the place of what an earlier try left", () {
+    place("a picture", "one/photo.png");
+    place("a picture", "one/photo.png");
+    expect(
+      File(p.join(root.path, "one/photo.png")).readAsStringSync(),
+      "a picture",
+      reason: "saving a performance is tried again after a failure",
+    );
+  });
+
+  test("a file being placed is never removed by another program", () async {
+    final (folder, users) = (shared.folder, root.path);
+    final done = File(p.join(root.path, "done"));
+    final sweeping = Isolate.run(() {
+      var sweeps = 0;
+      while (!File(p.join(users, "done")).existsSync()) {
+        try {
+          SharedFiles(folder).sweep(users);
+          sweeps++;
+        } on FileSystemException {
+          continue;
+        }
+      }
+      return sweeps;
+    });
+    final missing = <int>[];
+    final watch = Stopwatch()..start();
+    for (var turn = 0; watch.elapsed < 1.seconds; turn++) {
+      place("a picture", "$turn/photo.png");
+      for (final file in kept().whereType<File>()) {
+        try {
+          file.setLastModifiedSync(DateTime.utc(2020));
+        } on FileSystemException {
+          continue;
+        }
+      }
+      if (!File(p.join(root.path, "$turn/photo.png")).existsSync()) {
+        missing.add(turn);
+      }
+      Directory(p.join(root.path, "$turn")).deleteSync(recursive: true);
+    }
+    done.createSync();
+    expect(await sweeping, isPositive, reason: "the sweep should have run");
+    expect(missing, isEmpty, reason: "a new recording needs its files");
   });
 
   test("moving everything together keeps every file", () {
