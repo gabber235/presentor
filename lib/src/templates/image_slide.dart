@@ -1,8 +1,22 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
-/// A slide template that shows an [image] as large as it fits, with an
-/// optional [title] above and [caption] below it.
+/// A slide template that shows one [image] as large as fits, on a card
+/// with rounded corners, with an optional [title] above and [caption]
+/// below it.
+///
+/// The whole picture shows, so a diagram is never cropped. With
+/// [BoxFit.cover] it fills the room below the title instead. For a photo
+/// that fills the whole page, use a [PhotoSlide].
+///
+/// ```dart
+/// ImageSlide(
+///   id: "map",
+///   title: "Where the tiles go",
+///   image: AssetImage("assets/map.png"),
+///   caption: "Every dot is one tile",
+/// );
+/// ```
 class ImageSlide extends Slide {
   /// Creates a slide that shows [image].
   ImageSlide({
@@ -25,11 +39,11 @@ class ImageSlide extends Slide {
   /// A line below the picture, if any.
   final String? caption;
 
-  /// How the picture is fitted into the room it has.
+  /// Whether the whole picture shows or it fills its room, cropped.
   final BoxFit fit;
 
   @override
-  String? get label => title;
+  String? get label => title ?? caption;
 
   @override
   String? get heading => title;
@@ -38,33 +52,30 @@ class ImageSlide extends Slide {
   Widget build(BuildContext context) {
     final tokens = context.slide;
     final caption = this.caption;
-    return SlideFrame(
-      child: Column(
-        children: [
-          if (title != null) ...[
-            SlotBox(headingRow, of: runningHeading),
-            SizedBox(height: tokens.spacing.lg),
-          ],
-          Expanded(
-            child: Transition(
-              properties: _imageTransition,
-              child: Image(image: image, fit: fit),
+    final body = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Transition(
+            properties: _picture,
+            child: PictureCard(image, fit: fit),
+          ),
+        ),
+        if (caption != null) ...[
+          SizedBox(height: tokens.spacing.md),
+          Transition(
+            properties: _caption,
+            child: Text(
+              caption,
+              textAlign: TextAlign.center,
+              style: tokens.small.copyWith(color: tokens.muted),
             ),
           ),
-          if (caption != null) ...[
-            SizedBox(height: tokens.spacing.md),
-            Transition(
-              properties: _captionTransition,
-              child: Text(
-                caption,
-                textAlign: TextAlign.center,
-                style: tokens.caption,
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
+    if (title == null) return SlideFrame(child: body);
+    return SlideFrame.titled(gap: tokens.spacing.lg, child: body);
   }
 
   @override
@@ -73,16 +84,12 @@ class ImageSlide extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield* Reveal.staggered.play(ref, [
-      (Entrance.block, [_imageTransition]),
-      if (caption != null) (Entrance.item, [_captionTransition]),
+      (Entrance.block, [_picture]),
+      if (caption != null) (Entrance.item, [_caption]),
     ]);
   }
 
-  late final _imageTransition = TransitionProperties.hidden(
-    debugLabel: "image_slide_image",
-  );
+  late final _picture = TransitionProperties.hidden(debugLabel: "$id picture");
 
-  late final _captionTransition = TransitionProperties.hidden(
-    debugLabel: "image_slide_caption",
-  );
+  late final _caption = TransitionProperties.hidden(debugLabel: "$id caption");
 }

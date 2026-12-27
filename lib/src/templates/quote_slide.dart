@@ -1,79 +1,126 @@
+import "dart:math" as math;
+
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
-/// A slide template that shows a [quote] with an optional [attribution].
+/// A slide template that shows what someone said: two large quotation
+/// marks in the deck's colours, the [quote] as large as fits, and below it
+/// the [attribution].
 ///
-/// The quote is centered with an accent bar on its left, and the
-/// attribution appears below it after the quote has entered.
+/// With an [image], such as a portrait, the picture fills the side of the
+/// page (the top on an upright one) and the page edge cuts it.
+///
+/// ```dart
+/// QuoteSlide(
+///   id: "quote",
+///   quote: "A tile is the smallest picture that still means something.",
+///   attribution: "Robin Vos",
+/// );
+/// ```
 class QuoteSlide extends Slide {
   /// Creates a slide that shows [quote].
   QuoteSlide({
     required this.id,
     required this.quote,
     this.attribution,
-    this.maxWidth = 1100,
+    this.image,
   });
 
   @override
   final String id;
 
-  /// The quoted text.
+  /// The quoted text, without quotation marks.
   final String quote;
 
   /// Who said it, shown below the quote, if anyone.
   final String? attribution;
 
-  /// The widest the quote may be laid out, in logical pixels.
-  final double maxWidth;
+  /// A picture beside the quote, such as a portrait, if any.
+  final ImageProvider? image;
+
+  @override
+  String get label => quote;
+
+  /// The share of the page the picture takes.
+  static const _pictureShare = 0.38;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
+    final spacing = tokens.spacing;
     final attribution = this.attribution;
-    return SlideFrame.centered(
-      maxWidth: maxWidth,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Transition(
-              properties: _quoteTransition,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: tokens.accent,
-                  shape: const StadiumBorder(),
+    final image = this.image;
+    final page = MediaQuery.sizeOf(context);
+    final upright = page.height > page.width;
+    final mark = page.shortestSide * 0.13;
+    final words = Padding(
+      padding: spacing.page,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: mark * 0.16,
+            children: [
+              for (final (index, properties) in _marks.indexed)
+                Transition(
+                  properties: properties,
+                  child: CustomPaint(
+                    size: Size(mark * 0.8, mark),
+                    painter: _QuotationMark(tokens.shape(index)),
+                  ),
                 ),
-                child: const SizedBox(width: 6),
+            ],
+          ),
+          SizedBox(height: spacing.lg),
+          Expanded(
+            child: Transition(
+              properties: _words,
+              child: SlideFit(
+                largest: 2.2,
+                alignment: Alignment.centerLeft,
+                child: Text(quote, style: tokens.display),
               ),
             ),
-            SizedBox(width: tokens.spacing.lg),
-            Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Transition(
-                    properties: _quoteTransition,
-                    child: Text(
-                      quote,
-                      style: tokens.display.copyWith(
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
+          ),
+          if (attribution != null) ...[
+            SizedBox(height: spacing.lg),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: page.height * 0.12),
+              child: Transition(
+                properties: _attribution,
+                child: SlideFit(
+                  largest: 1,
+                  alignment: Alignment.bottomLeft,
+                  child: Text(
+                    attribution,
+                    style: tokens.subtitle.copyWith(color: tokens.muted),
                   ),
-                  if (attribution != null) ...[
-                    SizedBox(height: tokens.spacing.lg),
-                    Transition(
-                      properties: _attributionTransition,
-                      child: Text(attribution, style: tokens.caption),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
           ],
-        ),
+        ],
       ),
+    );
+    if (image == null) return words;
+    return Flex(
+      direction: upright ? Axis.vertical : Axis.horizontal,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!upright) Expanded(child: words),
+        SizedBox(
+          width: upright ? null : page.width * _pictureShare,
+          height: upright ? page.height * _pictureShare : null,
+          child: Transition(
+            properties: _picture,
+            child: ClipRect(
+              child: Image(image: image, fit: BoxFit.cover),
+            ),
+          ),
+        ),
+        if (upright) Expanded(child: words),
+      ],
     );
   }
 
@@ -83,16 +130,45 @@ class QuoteSlide extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield* Reveal.staggered.play(ref, [
-      (Entrance.block, [_quoteTransition]),
-      if (attribution != null) (Entrance.item, [_attributionTransition]),
+      if (image != null) (Entrance.block, [_picture]),
+      (Entrance.pop, _marks),
+      (Entrance.block, [_words]),
+      if (attribution != null) (Entrance.item, [_attribution]),
     ]);
   }
 
-  late final _quoteTransition = TransitionProperties.hidden(
-    debugLabel: "quote_slide_quote",
+  late final _marks = TransitionProperties.hiddenList(2, label: "$id mark");
+
+  late final _words = TransitionProperties.hidden(debugLabel: "$id quote");
+
+  late final _attribution = TransitionProperties.hidden(
+    debugLabel: "$id attribution",
   );
 
-  late final _attributionTransition = TransitionProperties.hidden(
-    debugLabel: "quote_slide_attribution",
-  );
+  late final _picture = TransitionProperties.hidden(debugLabel: "$id picture");
+}
+
+/// One opening quotation mark: a dot with a tail that rises to the right.
+class _QuotationMark extends CustomPainter {
+  const _QuotationMark(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = math.min(size.width / 2, size.height * 0.3);
+    final dot = Offset(radius, size.height - radius);
+    canvas.drawPath(
+      Path()
+        ..addOval(Rect.fromCircle(center: dot, radius: radius))
+        ..moveTo(0, dot.dy)
+        ..quadraticBezierTo(0, size.height * 0.12, size.width, 0)
+        ..quadraticBezierTo(radius * 1.1, size.height * 0.3, dot.dx, dot.dy)
+        ..close(),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_QuotationMark old) => old.color != color;
 }

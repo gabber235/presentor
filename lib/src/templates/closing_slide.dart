@@ -1,12 +1,24 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
-/// A slide template that ends a deck.
+/// A slide template that ends a deck, the mirror of the [TitleSlide]: a
+/// [TileWall] that the page edge cuts, and beside it the [title], such as
+/// "Thank you!", as large as fits, with an optional [subtitle] and
+/// [details] such as contact information or links.
 ///
-/// Shows a large centered [title] such as "Thank you!", an optional
-/// [subtitle] and optional [details] such as contact information or links.
-/// A small [PresentorCredit] sits at the bottom edge unless the deck turns
-/// it off with `Deck(credit: false)`.
+/// The wall comes in tile by tile and keeps turning a tile over now and
+/// then while the slide is held, which a closing slide often is for a long
+/// time. A small [PresentorCredit] sits at the bottom edge unless the deck
+/// turns it off with `Deck(credit: false)`.
+///
+/// ```dart
+/// ClosingSlide(
+///   id: "closing",
+///   title: "Thank you!",
+///   subtitle: "Questions?",
+///   details: ["robin@example.com"],
+/// );
+/// ```
 class ClosingSlide extends Slide {
   /// Creates a closing slide with [title].
   ClosingSlide({
@@ -19,76 +31,101 @@ class ClosingSlide extends Slide {
   @override
   final String id;
 
-  /// The large centered text, such as a thank you.
+  /// The large text, such as a thank you.
   final String title;
 
   /// A line below the title, if any.
   final String? subtitle;
 
-  /// Smaller lines below, such as contact details or links.
+  /// Lines below, such as contact details or links.
   final List<String> details;
 
   @override
   String get label => title;
 
   @override
+  bool get hasFooter => false;
+
+  /// Its wall keeps turning tiles over between clicks.
+  @override
+  bool get movesWhileWaiting => true;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
+    final spacing = tokens.spacing;
     final subtitle = this.subtitle;
-    return Stack(
-      children: [
-        Positioned.fill(child: _content(tokens, subtitle)),
-        const Positioned(
-          left: 0,
-          right: 0,
-          bottom: PresentorCredit.bottomInset,
-          child: Center(child: PresentorCredit()),
-        ),
-      ],
-    );
-  }
-
-  Widget _content(SlideTheme tokens, String? subtitle) {
-    return SlideFrame.centered(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    final page = MediaQuery.sizeOf(context);
+    return TileWallPage(
+      seed: title,
+      motion: _wall,
+      wallFirst: true,
+      child: Stack(
         children: [
-          Transition(
-            properties: _titleTransition,
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: tokens.display,
-            ),
-          ),
-          if (subtitle != null) ...[
-            SizedBox(height: tokens.spacing.md),
-            Transition(
-              properties: _subtitleTransition,
-              child: Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: tokens.subtitle,
-              ),
-            ),
-          ],
-          if (details.isNotEmpty) ...[
-            SizedBox(height: tokens.spacing.xl),
-            Transition(
-              properties: _detailsTransition,
+          Positioned.fill(
+            child: Padding(
+              padding: spacing.page,
               child: Column(
-                spacing: tokens.spacing.xs,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final detail in details)
-                    Text(
-                      detail,
-                      textAlign: TextAlign.center,
-                      style: tokens.caption,
+                  Expanded(
+                    child: Transition(
+                      properties: _words,
+                      child: SlideFit(
+                        largest: 2.2,
+                        alignment: Alignment.centerLeft,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title, style: tokens.display),
+                            if (subtitle != null) ...[
+                              SizedBox(height: spacing.md),
+                              Text(subtitle, style: tokens.subtitle),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
+                  ),
+                  if (details.isNotEmpty) ...[
+                    SizedBox(height: spacing.lg),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: page.height * 0.24,
+                      ),
+                      child: Transition(
+                        properties: _details,
+                        child: SlideFit(
+                          largest: 1.2,
+                          alignment: Alignment.bottomLeft,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: spacing.xs,
+                            children: [
+                              for (final detail in details)
+                                Text(
+                                  detail,
+                                  style: tokens.small.copyWith(
+                                    color: tokens.muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-          ],
+          ),
+          Positioned(
+            left: spacing.page.left,
+            bottom: PresentorCredit.bottomInset,
+            child: const PresentorCredit(),
+          ),
         ],
       ),
     );
@@ -98,28 +135,25 @@ class ClosingSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield* Reveal.staggered.play(ref, [
-      (Entrance.block, [_titleTransition]),
-      (
-        Entrance.item,
+  Iterable<Script> script(AnimationRef ref) => [
+    ref.stage(
+      "closing",
+      (ref) => [
+        fork(_wall.turn),
         [
-          if (subtitle != null) _subtitleTransition,
-          if (details.isNotEmpty) _detailsTransition,
-        ],
-      ),
-    ]);
-  }
+          _wall.enter,
+          [
+            [_words].enter(Entrance.block),
+            if (details.isNotEmpty) [_details].enter(Entrance.item),
+          ].inTurn().delayed(250.ms),
+        ].all(),
+      ],
+    ),
+  ];
 
-  late final _titleTransition = TransitionProperties.hidden(
-    debugLabel: "closing_slide_title",
-  );
+  late final _wall = TileWallMotion(id);
 
-  late final _subtitleTransition = TransitionProperties.hidden(
-    debugLabel: "closing_slide_subtitle",
-  );
+  late final _words = TransitionProperties.hidden(debugLabel: "$id words");
 
-  late final _detailsTransition = TransitionProperties.hidden(
-    debugLabel: "closing_slide_details",
-  );
+  late final _details = TransitionProperties.hidden(debugLabel: "$id details");
 }

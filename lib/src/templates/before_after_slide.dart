@@ -1,0 +1,240 @@
+import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
+
+/// A slide template that sets what was against what it became: a card for
+/// [before] and, after a click, a card for [after] that wipes open beside
+/// it, in the deck's first colour.
+///
+/// Each card says what it is ([beforeLabel] and [afterLabel]) and shows
+/// its text as large as fits. With [beforeImage] and [afterImage] each
+/// card is its picture, with the text below it. On an upright page the
+/// cards stand under each other.
+///
+/// ```dart
+/// BeforeAfterSlide(
+///   id: "speed",
+///   title: "Drawing a coast",
+///   before: "Forty minutes by hand",
+///   after: "Four seconds with tiles",
+/// );
+/// ```
+class BeforeAfterSlide extends Slide {
+  /// Creates a slide that sets [before] against [after].
+  BeforeAfterSlide({
+    required this.id,
+    required this.title,
+    required this.before,
+    required this.after,
+    this.beforeImage,
+    this.afterImage,
+    this.beforeLabel = "Before",
+    this.afterLabel = "After",
+  });
+
+  @override
+  final String id;
+
+  /// The heading of the slide.
+  final String title;
+
+  /// How it was, in a few words.
+  final String before;
+
+  /// How it is now, in a few words.
+  final String after;
+
+  /// A picture of how it was, if any.
+  final ImageProvider? beforeImage;
+
+  /// A picture of how it is now, if any.
+  final ImageProvider? afterImage;
+
+  /// The name of the first card.
+  final String beforeLabel;
+
+  /// The name of the second card.
+  final String afterLabel;
+
+  @override
+  String get label => title;
+
+  @override
+  String get heading => title;
+
+  /// How long the second card takes to wipe open.
+  static const wiping = Duration(milliseconds: 800);
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.slide;
+    final spacing = tokens.spacing;
+    final color = tokens.shapes.first;
+    return SlideFrame.titled(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final room = constraints.biggest;
+          final upright = room.height > room.width;
+          final gap = spacing.md;
+          final card = upright
+              ? Size(room.width, (room.height - gap) / 2)
+              : Size((room.width - gap) / 2, room.height);
+          final pad = spacing.lg;
+          final base = DefaultTextStyle.of(context).style;
+          final name = base.merge(tokens.heading);
+          final band = name.fontSize! * 1.3 + pad;
+          final pictured = beforeImage != null || afterImage != null;
+          final text = base
+              .merge(tokens.body)
+              .fitting(
+                [before, after],
+                Size(
+                  card.width - pad * 2,
+                  (card.height - band) * (pictured ? 0.3 : 1) - pad * 2,
+                ),
+                largest: pictured ? 1.2 : 2.4,
+              );
+          return Flex(
+            direction: upright ? Axis.vertical : Axis.horizontal,
+            spacing: gap,
+            children: [
+              Transition(
+                properties: _before,
+                child: _Side(
+                  size: card,
+                  name: beforeLabel,
+                  nameStyle: name.copyWith(color: tokens.muted),
+                  band: tokens.tintOf(tokens.ink),
+                  text: before,
+                  textStyle: text,
+                  image: beforeImage,
+                  padding: pad,
+                ),
+              ),
+              ConsumerBuilder(
+                builder: (context, ref) {
+                  final open = ref.watch(_open);
+                  return SizedBox.fromSize(
+                    size: card,
+                    child: ClipRect(
+                      child: Align(
+                        alignment: upright
+                            ? Alignment.topCenter
+                            : Alignment.centerLeft,
+                        widthFactor: upright ? null : open,
+                        heightFactor: upright ? open : null,
+                        child: OverflowBox(
+                          alignment: upright
+                              ? Alignment.topCenter
+                              : Alignment.centerLeft,
+                          minWidth: card.width,
+                          maxWidth: card.width,
+                          minHeight: card.height,
+                          maxHeight: card.height,
+                          child: _Side(
+                            size: card,
+                            name: afterLabel,
+                            nameStyle: name.copyWith(
+                              color: tokens.textOn(color),
+                            ),
+                            band: color,
+                            text: after,
+                            textStyle: text,
+                            image: afterImage,
+                            padding: pad,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Turn turn(AnimationRef ref) => const Turn.slide();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) => [
+    ref.stage(
+      "before",
+      (ref) => [
+        runningHeading.play([_before].enter(Entrance.block)),
+      ],
+    ),
+    ref.stage(
+      "after",
+      (ref) => [_open(1, wiping, from: 0, curve: Curves.easeInOutCubic)],
+    ),
+  ];
+
+  late final _before = TransitionProperties.hidden(debugLabel: "$id before");
+
+  late final _open = Signal.constant(0.0, debugLabel: "$id after");
+}
+
+/// One card of a [BeforeAfterSlide]: a band with its name, then its
+/// picture, if any, and its text.
+class _Side extends StatelessWidget {
+  const _Side({
+    required this.size,
+    required this.name,
+    required this.nameStyle,
+    required this.band,
+    required this.text,
+    required this.textStyle,
+    required this.image,
+    required this.padding,
+  });
+
+  final Size size;
+  final String name;
+  final TextStyle nameStyle;
+  final Color band;
+  final String text;
+  final TextStyle textStyle;
+  final ImageProvider? image;
+  final double padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.slide;
+    final image = this.image;
+    final words = Padding(
+      padding: EdgeInsets.all(padding),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(text, style: textStyle),
+      ),
+    );
+    return Container(
+      width: size.width,
+      height: size.height,
+      decoration: tokens.card,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: band,
+            padding: EdgeInsets.symmetric(
+              horizontal: padding,
+              vertical: padding / 2,
+            ),
+            child: Text(name, style: nameStyle, maxLines: 1),
+          ),
+          if (image != null)
+            Expanded(
+              flex: 7,
+              child: Image(image: image, fit: BoxFit.cover),
+            ),
+          Expanded(flex: 3, child: words),
+        ],
+      ),
+    );
+  }
+}
