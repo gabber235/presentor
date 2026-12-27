@@ -44,6 +44,30 @@ extension on WidgetTester {
 }
 
 void main() {
+  testWidgets("the deck lays out the road within reach on a phone", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(DeckApp(deck: trafficJamDeck));
+    await tester.settle();
+    final show =
+        tester
+            .widget<PresentationData>(find.byType(PresentationData).first)
+            .presentor
+          ..jumpTo(const PresentationPosition(3, 1));
+    await tester.settle();
+    await tester.tapAt(const Offset(195, 378));
+    await tester.settle();
+    expect(
+      show.position.value,
+      const PresentationPosition(3, 2),
+      reason: "Tapping the top car on the phone road should brake it",
+    );
+  });
+
   testWidgets("choose the top car with a tap, without dragging", (
     tester,
   ) async {

@@ -69,6 +69,18 @@ void main() {
   setUpAll(() => loadAppFonts(package: "moon_thief"));
   setUp(Playthrough.forgetShared);
 
+  testWidgets("the front door has room for a fingertip on a phone", (
+    tester,
+  ) async {
+    await tester.open(const Size(390, 844));
+    final door = tester.getRect(tester.control("Go in through the lit door"));
+    expect(
+      door.shortestSide,
+      greaterThanOrEqualTo(48),
+      reason: "A visitor should be able to tap the lit door at phone size",
+    );
+  });
+
   for (final size in [
     const Size(1280, 720),
     const Size(1024, 768),

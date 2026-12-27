@@ -27,6 +27,7 @@ final _ride = Signal.constant(0.0, debugLabel: "ride");
 /// An interactive ring road. Give a driver a reason to brake, then take it back.
 final trafficJamDeck = Deck(
   title: "A traffic jam with no cause?",
+  designSize: null,
   credit: false,
   builder: (_, child) => TakeSignals(
     saved: [

@@ -29,6 +29,7 @@ final _order = Signal.constant(0.0, debugLabel: "order");
 
 final foldInHalfDeck = Deck(
   title: "Fold it in half",
+  designSize: null,
   credit: false,
   builder: (_, child) => TakeSignals(
     saved: [

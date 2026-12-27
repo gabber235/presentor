@@ -18,6 +18,7 @@ export "package:moon_thief/stage.dart" show guess, still;
 /// page it gets, wide or upright.
 final moonThiefDeck = Deck(
   title: "The Moon Thief",
+  designSize: null,
   group: "Examples",
   theme: _night,
   darkTheme: _night,
