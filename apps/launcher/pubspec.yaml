@@ -13,6 +13,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.11.0
+  moon_thief:
+    path: ../../examples/moon_thief
   presentor:
     path: ../../
   presentor_banner:
