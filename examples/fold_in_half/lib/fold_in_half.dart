@@ -1,4 +1,5 @@
 import "dart:math";
+import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter/services.dart";
@@ -10,6 +11,7 @@ import "package:presentor/takes.dart";
 import "geometry.dart";
 
 part "count.dart";
+part "desk.dart";
 part "diagonal.dart";
 part "door.dart";
 part "fit.dart";
@@ -33,6 +35,7 @@ final foldInHalfDeck = Deck(
       SavedSignal("corner", _lift),
       SavedSignal("fill", _crop),
       SavedSignal("hinge", _angle),
+      SavedSignal("creased", _creased),
       SavedSignal("alignment", _align),
       SavedSignal("compass", _swing),
       SavedSignal("ratio", _ratio),
@@ -111,14 +114,15 @@ class _Table {
   final double scale;
   final Size size;
   final layers = <Widget>[];
+  Color stock = _cream;
 
   double get w => size.width;
   double get h => size.height;
   bool get tall => w < h;
   Offset at(double x, double y) => Offset(w * x, h * y);
   Offset get centre => at(.5, .5);
-  double get printWidth => tall ? min(782, h * .41) : min(632, w * .385);
-  Offset get printCentre => tall ? at(.5, .675) : at(.714, .49);
+  double get printWidth => tall ? min(852, h * .398) : min(646, w * .408);
+  Offset get printCentre => tall ? at(.5, .647) : at(.714, .49);
   Offset get heading => tall ? at(.5, .175) : at(.24, .5);
 
   void next() {
@@ -175,16 +179,11 @@ class _Table {
   }
 
   Widget build() => ColoredBox(
-    color: _cream,
+    color: stock,
     child: Stack(
       fit: StackFit.expand,
       children: [
-        CustomPaint(
-          painter: _Art(scale, (c) {
-            c.mark(const Offset(80, 80));
-            c.mark(Offset(w - 80, h - 80));
-          }),
-        ),
+        RepaintBoundary(child: CustomPaint(painter: _Desk(this))),
         ...layers,
       ],
     ),

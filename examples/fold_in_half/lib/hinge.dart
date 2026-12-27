@@ -27,9 +27,12 @@ extension _Hinge on Canvas {
     double turn, {
     required VoidCallback front,
     required ValueChanged<Rect> back,
+    bool creased = false,
   }) {
     if (turn == 0) {
       front();
+      light(r);
+      if (creased) crease(r);
       return;
     }
     final mid = r.center.dy;
@@ -41,9 +44,10 @@ extension _Hinge on Canvas {
     save();
     clipRect(fixed);
     front();
+    light(r);
     restore();
-    if (height > 0) {
-      final tip = Offset(height * .42, moving.height * drop + height * .31);
+    if (height > .001) {
+      final tip = Offset(height * .46, moving.height * drop + height * .34);
       drawPath(
         Path()
           ..moveTo(r.left, mid)
@@ -51,7 +55,9 @@ extension _Hinge on Canvas {
           ..lineTo(r.right + tip.dx, mid + tip.dy)
           ..lineTo(r.left + tip.dx, mid + tip.dy)
           ..close(),
-        Paint()..color = _ink.withValues(alpha: .21 * turn.rise),
+        Paint()
+          ..color = _ink.withValues(alpha: .36 * sqrt(turn.rise))
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3 + height * .058),
       );
     }
     if (drop.abs() > .00001) {
@@ -65,23 +71,83 @@ extension _Hinge on Canvas {
       );
       translate(-r.left, -mid);
       final face = drop < 0 ? fixed : moving;
-      clipRect(face, doAntiAlias: false);
+      final edge = drop < 0 ? face.top : face.bottom;
+      final curl = (mid - edge) * .075 * turn.rise;
+      final hem = Path()
+        ..moveTo(r.left, edge + curl)
+        ..quadraticBezierTo(r.center.dx, edge - curl, r.right, edge + curl);
+      final flap = Path.from(hem)
+        ..lineTo(r.right, mid)
+        ..lineTo(r.left, mid)
+        ..close();
+      save();
+      clipPath(flap);
       if (drop < 0) {
         back(face);
       } else {
         front();
       }
-      block(face, _ink.withValues(alpha: .105 * turn.rise));
+      drawRect(
+        face,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset(0, mid),
+            Offset(0, edge),
+            [
+              _ink.withValues(alpha: .29 * turn.rise),
+              _ink.withValues(alpha: .065 * turn.rise),
+              _white.withValues(alpha: .20 * turn.rise),
+              _ink.withValues(alpha: .12 * turn.rise),
+            ],
+            const [0, .28, .84, 1],
+          ),
+      );
+      restore();
+      drawPath(
+        hem,
+        Paint()
+          ..color = _white.withValues(alpha: .78 * turn.rise)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5,
+      );
       restore();
     }
-    if (turn > 0) {
-      drawLine(
-        fixed.bottomLeft,
-        fixed.bottomRight,
-        Paint()
-          ..strokeWidth = 2 + turn.rise * 3
-          ..color = _ink,
-      );
-    }
+    drawLine(
+      fixed.bottomLeft,
+      fixed.bottomRight,
+      Paint()
+        ..strokeWidth = 4 + turn.rise * 4
+        ..color = _ink.withValues(alpha: .68),
+    );
+    drawLine(
+      fixed.bottomLeft.translate(0, -3),
+      fixed.bottomRight.translate(0, -3),
+      Paint()
+        ..strokeWidth = 2
+        ..color = _cream.withValues(alpha: .73),
+    );
+  }
+
+  void crease(Rect r) {
+    final band = Rect.fromCenter(
+      center: r.center,
+      width: r.width,
+      height: r.height * .067,
+    );
+    drawRect(
+      band,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          band.topCenter,
+          band.bottomCenter,
+          const [
+            Color(0x0016180f),
+            Color(0x2d16180f),
+            Color(0x80fffefa),
+            Color(0x00fffefa),
+          ],
+          const [0, .49, .53, 1],
+        ),
+    );
   }
 }

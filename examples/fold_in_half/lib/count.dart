@@ -26,15 +26,17 @@ Iterable<Script> _fill(AnimationRef ref) sync* {
 }
 
 extension _Imposition on _Table {
-  Offset get anchor => tall ? at(.169, .382) : at(.598, .161);
+  Offset get anchor => tall ? at(.18, .4) : at(.576, .197);
   Camera imposition(int n) {
     final r = Run(n).block;
-    final room = tall ? at(.91, .929) : at(.927, .919);
+    final room = tall ? at(.958, .951) : at(.954, .948);
+    const petal = Offset(16, 20);
     final zoom = min(
-      (room.dx - anchor.dx) / (r.width - 26),
-      (room.dy - anchor.dy) / (r.height - 35),
+      (room.dx - anchor.dx) / (r.width - petal.dx),
+      (room.dy - anchor.dy) / (r.height - petal.dy),
     );
-    return Camera(const Offset(26, 35), anchor, min(zoom, tall ? 5.0 : 3.72));
+    final limit = tall ? min(9.43, h * .0046) : min(8.7, w * .00545);
+    return Camera(petal, anchor, min(zoom, limit));
   }
 
   Camera pairing(double pairs) {
@@ -44,13 +46,13 @@ extension _Imposition on _Table {
   }
 
   void count(Canvas c, double pairs, double settle) {
-    final em = tall ? min(440.0, h * .233) : min(445.0, w * .234);
+    final em = tall ? min(622.0, h * .271) : min(600.0, w * .302);
     if (settle < .5) ask(c, 1 - settle * 2);
     c.type(
       "${1 << pairs.round()}",
       heading.translate(0, em * .32),
       em,
-      color: _ink.withValues(alpha: settle.between(.5, 1)),
+      color: _white.withValues(alpha: settle.between(.5, 1)),
     );
   }
 
@@ -59,6 +61,7 @@ extension _Imposition on _Table {
     final run = Run(n);
     final pressing = pairs - n + 1;
     final poster = camera.projectRect(Run.poster);
+    if (poster.height < h * 2) c.contact(poster);
     c.block(poster, _white);
     c.outline(poster, weight: 2);
     final rec = ui.PictureRecorder();
@@ -117,6 +120,7 @@ extension _Imposition on _Table {
 
 void _count(_Table t) {
   final settle = t.ref.watch(_settle);
+  t.stock = Color.lerp(_blue, _pine, settle)!;
   final pairs = t.ref.watch(_pairs);
   final ticket = t.ref.watch(_chosen);
   final up = t.ref.watch(_pick);

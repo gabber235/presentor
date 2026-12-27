@@ -17,9 +17,9 @@ Iterable<Script> _checkFit(AnimationRef ref) sync* {
 }
 
 extension _Fit on _Table {
-  Rect get full => sample.sheet(tall ? min(650, h * .306) : printWidth);
+  Rect get full => sample.sheet(tall ? min(753, h * .317) : printWidth);
   Rect get half => strip.sheet(full.width / sqrt2);
-  Rect get aligned => centre.sheet(min(632, w * .62));
+  Rect get aligned => centre.sheet(tall ? min(948, h * .58) : 702);
 
   void impressions(Canvas c, double press, double match, double angle) {
     final turn = press.between(.12, .58);
@@ -50,20 +50,18 @@ extension _Fit on _Table {
         );
       }
     });
-    if (turn < 1) c.outline(original, color: _ink.withValues(alpha: 1 - turn));
+    final old = folding(1);
+    if (turn < 1) c.outline(old, color: _cream.withValues(alpha: 1 - turn));
     final master = large.shift(
       (tall ? Offset(0, -h * .64) : Offset(-w * .68, 0)) * (1 - turn),
     );
     c.printFace(master, _yellow);
     final pivot = Offset.lerp(
-      original.topCenter.translate(0, original.height / 4),
+      old.topCenter.translate(0, old.height / 4),
       small.center,
       turn,
     )!;
-    final book = pivot.sheet(
-      _mix(original.width, small.height, turn),
-      1 / sqrt2,
-    );
+    final book = pivot.sheet(_mix(old.width, small.height, turn), 1 / sqrt2);
     c.around(pivot, turn * pi / 2, () => c.block(book, _red));
     if (turn == 1) {
       c.outline(small.inflate(7));
@@ -83,6 +81,7 @@ extension _Fit on _Table {
 
 void _fit(_Table t) {
   final press = t.ref.watch(_impression);
+  t.stock = Color.lerp(_blue, _mint, press.between(.12, .7))!;
   final match = t.ref.watch(_align);
   final angle = t.ref.watch(_angle);
   t.draw((c) => t.impressions(c, press, match, angle));

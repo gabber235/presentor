@@ -25,18 +25,14 @@ extension _Poster on _Table {
     c.type("in half.", p.translate(0, .74 * em), em, italic: true);
     c.around(r.center, (1 - order) * 7 * pi / 180, () {
       final hem = r.height * .102 * lift;
-      c.block(
-        Rect.fromLTRB(
-          r.left,
-          r.top,
-          r.right,
-          r.bottom - hem,
-        ).translate(10, 15 + hem * .23),
-        _shade,
+      c.contact(
+        Rect.fromLTRB(r.left, r.top, r.right, r.bottom - hem),
+        lift: hem,
       );
       c.save();
       c.clipRect(Rect.fromLTRB(r.left, r.top, r.right, r.bottom - hem));
       c.printFace(r, _yellow);
+      c.light(r);
       c.restore();
       if (hem > 0) {
         final fold = Rect.fromLTRB(
@@ -45,8 +41,33 @@ extension _Poster on _Table {
           r.right,
           r.bottom - hem,
         );
-        c.block(fold.translate(-3, -hem * .19), _shade);
-        c.block(fold, _red);
+        final flap = Path()
+          ..moveTo(r.left, fold.bottom)
+          ..lineTo(r.right, fold.bottom)
+          ..lineTo(r.right, fold.top + hem * .52)
+          ..quadraticBezierTo(
+            fold.center.dx,
+            fold.top - hem * .53,
+            r.left,
+            fold.top + hem * .52,
+          )
+          ..close();
+        c.drawPath(
+          flap.shift(Offset(0, -hem * .12)),
+          Paint()
+            ..color = _shade
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1 + hem * .08),
+        );
+        c.drawPath(
+          flap,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              fold.topCenter,
+              fold.bottomCenter,
+              const [Color(0xfffca181), _red, Color(0xff9f2313)],
+              const [0, .54, 1],
+            ),
+        );
       }
     });
     if (order == 0) return;

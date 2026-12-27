@@ -142,8 +142,11 @@ extension _CameraView on _Table {
     final r = stack.sheets.first;
     return Camera(
       r.center,
-      centre,
-      min(w * .866 / r.width, h * .85 / r.height),
+      tall ? at(.5, .427) : centre,
+      min(
+        (tall ? w * .923 : w - 136 / scale) / r.width,
+        h * (tall ? .683 : .919) / r.height,
+      ),
     );
   }
 
@@ -165,6 +168,7 @@ extension _CameraView on _Table {
 
 void _nest(_Table t) {
   final spread = t.ref.watch(_spread);
+  t.stock = Color.lerp(_yellow, _pine, spread.between(.09, .61))!;
   final chosen = t.ref.watch(_picked);
   final sheets = t.stack.sheets;
   final fourth = sheets[4];
@@ -174,6 +178,7 @@ void _nest(_Table t) {
     start.center,
     start.shortestSide / fourth.shortestSide,
   ).towards(t.overview, spread.between(0, .74));
+  if (spread > .34) t.draw((c) => c.contact(camera.projectRect(sheets.first)));
   t.world(camera);
   if (spread < .26) {
     final a = spread.between(0, .26);
@@ -235,13 +240,14 @@ void _nest(_Table t) {
     final distance = 52 / t.scale;
     final step = (small.indexOf(i) - (small.length - 1) / 2) * distance;
     final swatch = t.tall
-        ? Offset(t.centre.dx + step, view.top * .57)
+        ? Offset(t.centre.dx + step, t.h - (t.h - view.bottom) * .535)
         : Offset(view.right + (t.w - view.right) / 2, t.centre.dy + step);
     if (compact) {
       t.draw((c) {
-        final color = swatch.sheet(distance * .72, 1);
+        final color = swatch.sheet(distance * .793, 1);
+        c.block(color.inflate(2 / t.scale), _white);
         c.block(color, _stocks[i]);
-        if (raised && chosen == i) c.outline(color.inflate(6));
+        if (raised && chosen == i) c.outline(color.inflate(8), color: _white);
       });
     }
     t.control(

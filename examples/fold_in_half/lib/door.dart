@@ -174,8 +174,9 @@ extension _Door on _Table {
     final angle = _mix(-11 * flight, 7 - 14 * compare, take) * pi / 180;
     void print(Rect paper, Color color, double tilt) {
       c.around(paper.center, tilt, () {
-        c.block(paper.translate(11, 14), _shade);
+        c.contact(paper, lift: 54 * flight * (1 - take));
         c.printFace(paper, color);
+        c.light(paper);
       });
     }
 
@@ -195,6 +196,7 @@ extension _Door on _Table {
 
 void _door(_Table t) {
   final offer = t.ref.watch(_offer);
+  t.stock = Color.lerp(_pine, _cream, offer.between(.17, .79))!;
   final take = t.ref.watch(_take);
   final compare = t.ref.watch(_compare);
   final ticket = t.ref.watch(_chosen);

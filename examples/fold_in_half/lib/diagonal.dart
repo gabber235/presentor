@@ -17,19 +17,19 @@ Iterable<Script> _measure(AnimationRef ref) sync* {
 }
 
 extension _Compass on _Table {
-  double get unit => tall ? min(635, h * .42) : min(615, w * .334);
+  double get unit => tall ? min(678, h * .42) : min(760, w * .398);
   Offset get pin => tall
-      ? at(.5, .62).translate(-unit / sqrt2, unit / 2)
-      : at(.315, .505).translate(-unit / sqrt2, unit / 2);
-  Offset get answer => tall ? at(.5, .194) : at(.751, .49);
-  double get figure => tall ? min(h * .204, 410) : min(408, w * .25);
+      ? at(.5, .667).translate(-unit / sqrt2, unit / 2)
+      : at(.317, .563).translate(-unit / sqrt2, unit / 2);
+  Offset get answer => tall ? at(.5, .182) : at(.795, .49);
+  double get figure => tall ? min(h * .248, 588) : min(510, w * .279);
 
   void diagonal(Canvas c, double sweep, {double appear = 1}) {
     final r = Rect.fromLTWH(pin.dx, pin.dy - unit, unit, unit);
     final arm = unit * sqrt2;
     final position = Offset.fromDirection((sweep - 1) * pi / 4, arm);
     final sheet = Rect.fromLTRB(r.left, r.top, pin.dx + position.dx, pin.dy);
-    c.block(sheet.translate(11, 14), _shade);
+    c.contact(sheet);
     c.block(sheet, _yellow);
     c.block(r, _blue);
     c.drawPath(
@@ -40,24 +40,30 @@ extension _Compass on _Table {
         ..close(),
       Paint()..color = const Color(0xff153688),
     );
+    c.light(sheet);
     c.type("1", r.topCenter.translate(0, -unit * .08), unit * .2, italic: true);
     final line = Paint()
-      ..strokeWidth = unit * .013
+      ..strokeWidth = unit * .019
       ..color = _white;
     final red = Paint()..color = _red;
     final ink = Paint()..color = _ink;
-    for (var i = 0; i < 32 * sweep; i++) {
+    for (var i = 0; i < 32; i++) {
       final a = (i / 32 - 1) * pi / 4;
       c.drawLine(
         pin + Offset.fromDirection(a, arm),
         pin + Offset.fromDirection(a + .013, arm),
-        ink..strokeWidth = unit * .007,
+        Paint()
+          ..strokeWidth = unit * .007
+          ..color = _ink.withValues(alpha: i < 32 * sweep ? 1 : .26 * appear),
       );
     }
+    c.drawLine(pin, sheet.bottomRight, ink..strokeWidth = unit * .014);
     c.drawLine(pin, pin + position * appear, line);
-    c.drawLine(pin, sheet.bottomRight, ink..strokeWidth = unit * .012);
     c.drawCircle(pin, unit * .024, ink);
-    c.drawCircle(pin + position * appear, unit * .033, red);
+    final tip = pin + position * appear;
+    c.drawCircle(tip, unit * .056, Paint()..color = _white);
+    c.drawCircle(tip, unit * .047, red);
+    c.drawCircle(tip, unit * .013, ink);
     if (sweep > 0) c.drawCircle(r.topRight, unit * .021, red);
     final em = figure;
     final p = answer.translate(0, em * .34);
@@ -84,6 +90,7 @@ extension _Compass on _Table {
 
 void _diagonal(_Table t) {
   final draw = t.ref.watch(_draw);
+  t.stock = Color.lerp(_mint, _cream, draw.between(.27, .8))!;
   final swing = t.ref.watch(_swing);
   final match = t.ref.watch(_align);
   t.draw((c) {

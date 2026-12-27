@@ -22,7 +22,7 @@ Iterable<Script> _trySquare(AnimationRef ref) sync* {
 }
 
 extension _Square on _Table {
-  double get side => tall ? min(h * .413, 832) : min(791, w * .465);
+  double get side => tall ? min(h * .435, 927) : min(910, w * .476);
   Offset get sample => tall ? at(.5, .263) : at(.30, .5);
   Offset get strip => tall ? at(.5, .742) : at(.755, .5);
 
@@ -86,6 +86,7 @@ extension _Square on _Table {
 
 void _square(_Table t) {
   final enter = t.ref.watch(_scrap);
+  t.stock = Color.lerp(_cream, _clay, enter.between(.4, 1))!;
   final fold = t.ref.watch(_half);
   final crop = t.ref.watch(_crop);
   t.draw((c) => t.square(c, enter, fold, crop));

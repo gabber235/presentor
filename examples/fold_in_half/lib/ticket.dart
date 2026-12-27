@@ -42,7 +42,7 @@ extension _Ticket on _Table {
 
   void ask(Canvas c, double alpha) {
     final em = tall ? min(h * .131, 238.0) : min(w * .124, 240.0);
-    final color = _ink.withValues(alpha: alpha);
+    final color = _white.withValues(alpha: alpha);
     c.type("How", heading.translate(0, -em * .17), em, color: color);
     c.type(
       "many?",
@@ -56,10 +56,21 @@ extension _Ticket on _Table {
 
 void _ticket(_Table t) {
   final dive = t.ref.watch(_dive);
+  t.stock = Color.lerp(_pine, _blue, dive.between(.15, .81))!;
   final dimensions = t.ref.watch(_dimensions);
   final question = t.ref.watch(_question);
   final ticket = Rect.lerp(t.original, t.first, question)!;
-  if (question == 0) t.world(t.overview.towards(t.closeUp, dive));
+  if (question == 0) {
+    final camera = t.overview.towards(t.closeUp, dive);
+    if (dive < .17) {
+      t.draw((c) => c.contact(camera.projectRect(t.stack.sheets.first)));
+    }
+    if (dive > .97) {
+      final sheet = camera.projectRect(t.stack.sheets.last);
+      t.draw((c) => c.contact(sheet.center.sheet(sheet.shortestSide)));
+    }
+    t.world(camera);
+  }
   t.draw((c) {
     if (question > 0) t.blank(c, ticket, question);
     final em = t.figure;
@@ -69,7 +80,7 @@ void _ticket(_Table t) {
         "A8",
         t.heading.translate(0, em * .32),
         em,
-        color: _ink.withValues(
+        color: _white.withValues(
           alpha: dive.between(.9, 1) * (1 - dimensions.between(0, .5)),
         ),
       );
@@ -80,7 +91,7 @@ void _ticket(_Table t) {
         t.heading.translate(0, size * .32),
         size,
         width: t.tall ? t.w * .89 : t.w * .427,
-        color: _ink.withValues(
+        color: _white.withValues(
           alpha: dimensions.between(.5, 1) * (1 - question.between(0, .5)),
         ),
       );

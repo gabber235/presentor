@@ -25,9 +25,9 @@ extension _Paper on Offset {
 }
 
 extension _Press on Canvas {
-  void mark(Offset p) {
+  void mark(Offset p, Color color) {
     final hair = Paint()
-      ..color = _ink
+      ..color = color
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
     drawCircle(p, 12, hair);
