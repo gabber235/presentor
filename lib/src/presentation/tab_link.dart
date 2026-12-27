@@ -37,8 +37,9 @@ abstract class LinkedState {
 /// Keeps [states] the same in two browser tabs that present one talk: the
 /// slides, and the presenter view the tab of the slides opened.
 ///
-/// A tab that starts says hello and takes over what the other tab holds. It
-/// says goodbye when its page goes away. When both tabs change the same
+/// A tab that starts says hello and takes over what the other tab holds. What
+/// the other told before it answered is in the answer, so that is dropped. A
+/// tab says goodbye when its page goes away. When both tabs change the same
 /// thing at the same moment, both end up with the same one of the two.
 class TabLink {
   /// Links [states] over [channel] and says hello. Calls [onPeer] when the
@@ -119,6 +120,7 @@ class TabLink {
         _joined = true;
         _applyAll(state, (linked, value) => linked.restore(value));
       case "change":
+        if (!_joined) return;
         _applyAll({
           for (final MapEntry(key: name, :value) in state.entries)
             if (_isNews(name, (count, from))) name: value,

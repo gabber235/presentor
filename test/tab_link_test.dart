@@ -239,6 +239,27 @@ void main() {
     expect(slides.peers, [true, false], reason: "And that it closed");
   });
 
+  test("a tab that joins follows only what comes after the answer", () async {
+    line = _Line();
+    slides = _Tab(line, isPresenter: false);
+    await line.deliver();
+    presenter = _Tab(line, isPresenter: true);
+    final shown = <bool>[];
+    presenter.timer.addListener(() => shown.add(presenter.timer.value));
+    slides.timer
+      ..value = true
+      ..value = false;
+    await line.deliver();
+    expect(
+      shown,
+      isEmpty,
+      reason: "The answer holds how it is now, so nothing older plays out",
+    );
+    slides.timer.value = true;
+    await line.deliver();
+    expect(shown, [true], reason: "From then on every change goes along");
+  });
+
   test("drawing, pointing and marking show in both tabs", () async {
     await open();
     presenter.ink
