@@ -36,8 +36,7 @@ class StudioBackup {
   /// written, and a [StudioFileException] for a damaged file.
   void keep() {
     if (!StudioStore.isWhole(path)) return;
-    final copy = file.partBeside();
-    try {
+    file.replaceWith((copy) {
       final db = sqlite3.open(path, mode: OpenMode.readWrite);
       try {
         db
@@ -47,11 +46,7 @@ class StudioBackup {
         db.close();
       }
       StudioStore.checkSound(copy.path);
-      copy.renameSync(file.path);
-    } on Object {
-      if (copy.existsSync()) copy.deleteSync();
-      rethrow;
-    }
+    });
   }
 
   /// Moves the studio file, which does not read, out of the way and puts the
@@ -87,7 +82,7 @@ class StudioBackup {
         return aside;
       }
     }
-    if (file.existsSync()) file.copySync(path);
+    if (file.existsSync()) old.replaceWithBytes(file.readAsBytesSync());
     return aside;
   }
 
