@@ -530,6 +530,45 @@ void main() {
       }, reason: "a next run replaces what the last one made");
     });
 
+    for (final command in ["check", "lint"]) {
+      for (final (problems, code) in [(2, 1), (0, 0)]) {
+        test("$command exits $code with $problems problems, after its whole "
+            "report", () async {
+          final folder = await made();
+          final results = p.join(folder, "build", "deck", "my_talk", command);
+          for (final json in [false, true]) {
+            final result = await presentor.run(
+              ["deck", command, "my_talk", if (json) "--json"],
+              folder: folder,
+              problems: problems,
+            );
+            expect(
+              result.exitCode,
+              code,
+              reason: "a script goes by it: ${result.stderr}",
+            );
+            expect(
+              (result.stdout as String).trimRight(),
+              File(
+                p.join(results, json ? "report.json" : "report.txt"),
+              ).readAsStringSync().trimRight(),
+              reason: "the report is what there is to act on",
+            );
+            expect(
+              File(p.join(results, "slide_01.png")).existsSync(),
+              isTrue,
+              reason: "the pictures show what is wrong",
+            );
+            expect(
+              result.stderr,
+              isEmpty,
+              reason: "the report said it all, and nothing broke",
+            );
+          }
+        });
+      }
+    }
+
     test("keeps what a person put in its folder", () async {
       final folder = await made();
       await shoot(folder);

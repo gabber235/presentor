@@ -485,6 +485,7 @@ The same return type changes apply to moves on actors, poses, signals, items, ro
 | `void runLauncher(...)` | `runLauncher` returns `Future<void>`. Use `Future<void> main() => runLauncher(talks);` if the caller needs to wait. |
 | Old launcher runner files and a manual `talkFolders` call | Sync the launcher. Pass JSON in `PRESENTOR_TALKS` and read with `talkFoldersFromDefine` in custom runners. Use `launcherDefines` and `launcherDefinesFile` for `presentor_launcher.json`. |
 | A separately installed Linux secret storage library | Optional `secret-tool` for Freesound keys or the environment variable `FREESOUND_API_KEY`. Linux video needs GStreamer. |
+| `presentor deck lint` that exits with 0 when it finds problems | It exits with 1. Fix the problems, or let your script handle that code. |
 | An old Studio Git setup | Run `presentor setup sync` once per clone. Close the launcher on Windows before Git replaces a database. |
 | A command that prunes immediately | Inspect `presentor sounds prune` or `presentor studio sound prune <talk>` and add `--yes` only when removal is intended. |
 

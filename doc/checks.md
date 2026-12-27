@@ -1,6 +1,6 @@
 # Check a talk
 
-From the talks folder run `presentor deck check relay --theme both`. Check the problem count even when the command succeeds. Read the lint, the words on each slide and the notes against the plan. Open the pictures in `build/deck/relay/check`. The CLI counts from one. Dart indices count from zero.
+From the talks folder run `presentor deck check relay --theme both`. `deck check` and `deck lint` exit with 1 when they find a problem. The report and pictures are still written. Warnings and notes keep exit 0. Read the lint, the words on each slide and the notes against the plan. Open the pictures in `build/deck/relay/check`. The CLI counts from one. Dart indices count from zero.
 
 | Question | Command |
 | --- | --- |
@@ -10,7 +10,7 @@ From the talks folder run `presentor deck check relay --theme both`. Check the p
 | What does the middle look like? | `presentor deck shoot relay --stage 2 --every 200ms` |
 | What does the audience take home? | `presentor deck handout relay` |
 
-Read the frames yourself. Check the first, middle and last positions. A deliberate overlap during a transition can still trigger lint. A failed command keeps the last good output. Check the command's log beside its folder before trusting an old picture.
+Read the frames yourself. Check the first, middle and last positions. A deliberate overlap during a transition can still trigger lint. A run that breaks off keeps the last good output. Check the command's log beside its folder before trusting an old picture.
 
 On a deck with `secrets: true`, `deck probe` masks the text in signals in both the report and JSON. Numbers are still visible. Use `--reveal` only for a private check. A custom render object that covers its contents can implement `RenderCover` so lint and `take.frame()` see only the cover.
 
