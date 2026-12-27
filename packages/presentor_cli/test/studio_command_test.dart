@@ -6,7 +6,10 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/run_command.dart";
+import "package:presentor_cli/src/studio/studio_cells.dart";
+import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_keys.dart";
@@ -347,13 +350,7 @@ void main() {
       folder: folder,
       timeline: (arguments) async {
         timelines.add(talk.readStudio((store) => store.overrides.cells.length));
-        final out = Directory(p.join(root.path, "timeline"))
-          ..createSync(recursive: true);
-        File(
-          p.join(out.path, "report.json"),
-        ).writeAsStringSync(jsonEncode(timeline));
-        File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-        return out;
+        return DeckReport(text: "timeline\n", json: timeline);
       },
     );
 

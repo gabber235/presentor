@@ -1,7 +1,8 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/doctor/doctor_finding.dart";
+import "package:presentor_cli/src/doctor/studio_checks.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:test/test.dart";
 

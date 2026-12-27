@@ -2,10 +2,14 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/built_app.dart";
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
+import "package:presentor_cli/src/standalone/app_identity.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_timing/host.dart";
 import "package:yaml/yaml.dart";
 
 /// The app `presentor build` builds: a copy of the launcher under
@@ -17,12 +21,14 @@ import "package:yaml/yaml.dart";
 /// folder, so a next build is quick. The launcher itself is not changed.
 class StandaloneApp {
   /// The app called [name] of [talks], made from [launcher] in [folder].
+  /// With [ownName] the system knows it by that name, else as the launcher.
   StandaloneApp(
     this.folder,
     this.launcher, {
     required this.name,
     required this.talks,
-  });
+    bool ownName = false,
+  }) : _identity = ownName ? AppIdentity.of(name, launcher.path) : null;
 
   /// The talks folder.
   final TalksFolder folder;
@@ -36,29 +42,39 @@ class StandaloneApp {
   /// The talks the app opens.
   final List<Talk> talks;
 
+  final AppIdentity? _identity;
+
+  /// The name the system shows for the app, or `null` for the launcher's.
+  String? get product => _identity?.product;
+
   /// The folder of the sound among the app's assets, where the launcher
   /// package looks for it.
   static const soundFolder = "presentor_sound";
 
   /// The platforms whose built app plays the studio's sound.
-  static const soundPlatforms = {"macos", "linux", "windows"};
+  static const soundPlatforms = {
+    BuildPlatform.macos,
+    BuildPlatform.linux,
+    BuildPlatform.windows,
+  };
 
   /// The folder of the app.
   String get path => p.join(folder.root, "build", "standalone", name);
 
   /// Brings the app up to date with the launcher and its talks, with their
-  /// sound when it is built for a [platform] that plays it. Returns whether
-  /// it can be built; when not, it said why.
-  Future<bool> prepare(String platform) async {
-    _mirror(Directory(launcher.path), Directory(path), top: true);
+  /// sound when it is built for a [platform] that plays it.
+  ///
+  /// Throws a [CommandException] when it cannot be built.
+  Future<void> prepare(BuildPlatform platform) async {
+    _mirror("");
     final sound = p.join(path, soundFolder);
     if (Directory(sound).existsSync()) {
       Directory(sound).deleteSync(recursive: true);
     }
     if (soundPlatforms.contains(platform)) {
-      if (!await _gatherSound(sound)) return false;
+      await _gatherSound(sound);
     } else if (_mayHaveSound) {
-      stderr.writeln("The studio's sound does not play on $platform.");
+      stderr.writeln("The studio's sound does not play on ${platform.name}.");
     }
     File(p.join(path, talksFile)).writeAsStringSync(talksSource(talks));
     File(p.join(path, "pubspec.yaml")).writeAsStringSync(
@@ -66,7 +82,6 @@ class StandaloneApp {
     );
     final lock = File(p.join(folder.root, "pubspec.lock"));
     if (lock.existsSync()) lock.copySync(p.join(path, "pubspec.lock"));
-    return true;
   }
 
   bool get _mayHaveSound =>
@@ -78,8 +93,8 @@ class StandaloneApp {
 
   /// Plays the talks through headless in the launcher, which knows their
   /// decks, to gather what they play into [sound].
-  Future<bool> _gatherSound(String sound) async {
-    if (!_mayHaveSound) return true;
+  Future<void> _gatherSound(String sound) async {
+    if (!_mayHaveSound) return;
     final work = Directory(p.join(launcher.path, "build", "standalone_sound"))
       ..createSync(recursive: true);
     final report = File(p.join(work.path, "report_$pid.json"));
@@ -108,23 +123,21 @@ void main() => testWidgets(
 );
 """);
     try {
-      if (!await runTool("flutter", [
+      await HostProgram.flutter().output([
         "test",
         p.relative(entry.path, from: launcher.path),
-      ], launcher.path)) {
-        return false;
-      }
+      ], launcher.path);
       final said = (jsonDecode(report.readAsStringSync()) as Map)
           .cast<String, List<Object?>>();
       for (final warning in said["warnings"]!) {
         stderr.writeln("Warning: $warning");
       }
       final problems = said["problems"]!;
-      if (problems.isEmpty) return true;
-      stderr.writeln("Not built, since sound of the talk cannot play:");
-      problems.forEach(stderr.writeln);
-      exitCode = 1;
-      return false;
+      if (problems.isEmpty) return;
+      throw CommandException(
+        "Not built, since sound of the talk cannot play:\n"
+        "${problems.join("\n")}",
+      );
     } finally {
       for (final file in [entry, request, report]) {
         if (file.existsSync()) file.deleteSync();
@@ -269,12 +282,14 @@ void main() => testWidgets(
     ".flutter-plugins-dependencies",
   };
 
-  /// Makes [to] hold what [from] holds, but for what is made in either.
-  static void _mirror(Directory from, Directory to, {bool top = false}) {
-    to.createSync(recursive: true);
+  /// Makes the app's folder [below] hold what the launcher's holds, but for
+  /// what is made in either, with the app's own identity.
+  void _mirror(String below) {
+    final from = Directory(p.join(launcher.path, below));
+    final to = Directory(p.join(path, below))..createSync(recursive: true);
     bool kept(FileSystemEntity entity) {
       final name = p.basename(entity.path);
-      return !_made.contains(name) && !(top && _own.contains(name));
+      return !_made.contains(name) && !(below.isEmpty && _own.contains(name));
     }
 
     final names = <String>{};
@@ -284,14 +299,17 @@ void main() => testWidgets(
       final target = p.join(to.path, name);
       switch (entity) {
         case Directory():
-          _mirror(entity, Directory(target));
+          _mirror(p.join(below, name));
         case File():
           final file = File(target);
-          final bytes = entity.readAsBytesSync();
+          final source = entity.readAsBytesSync();
+          final bytes =
+              _identity?.applied(p.join(below, name), source) ?? source;
           if (file.existsSync() && _same(file.readAsBytesSync(), bytes)) {
             continue;
           }
           entity.copySync(target);
+          if (!identical(bytes, source)) file.writeAsBytesSync(bytes);
         default:
       }
     }

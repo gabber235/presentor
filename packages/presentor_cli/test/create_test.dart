@@ -1,5 +1,6 @@
 import "dart:io";
 
+import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
@@ -12,6 +13,10 @@ import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
 import "package:test/test.dart";
 import "package:yaml/yaml.dart";
+
+/// Where [PathFramework] finds the checkout at `/src/presentor`, which
+/// starts with a drive on Windows.
+final _checkout = p.normalize(p.absolute("/src/presentor"));
 
 void main() {
   group("CreateRequest", () {
@@ -39,7 +44,7 @@ void main() {
       expect(request.talk, "intro_talk", reason: "--talk names the first talk");
       expect(
         request.framework,
-        isA<PathFramework>().having((it) => it.root, "root", "/src/presentor"),
+        isA<PathFramework>().having((it) => it.root, "root", _checkout),
         reason: "--framework depends on a checkout by path",
       );
     });
@@ -210,12 +215,21 @@ void main() {
       );
       for (final template in [
         "SplashScreenSlide",
-        "SectionSlide",
         "ContentSlide",
         "ClosingSlide",
       ]) {
-        expect(library, contains("$template("), reason: "uses $template");
+        expect(
+          library,
+          contains("extends $template "),
+          reason: "uses $template",
+        );
       }
+      final slides = "extends ".allMatches(library).length;
+      expect(
+        ("ref.say(".allMatches(library).length, "ref.plan(".allMatches(library).length),
+        (greaterThanOrEqualTo(slides), slides),
+        reason: "every slide should say something and plan its time",
+      );
       expect(
         library,
         contains("tokens.numbers"),
@@ -273,12 +287,12 @@ void main() {
       final source = PathFramework("/src/presentor/");
       expect(
         source.dependency("presentor"),
-        contains("path: /src/presentor\n"),
+        contains("path: $_checkout\n"),
         reason: "presentor is the checkout's root",
       );
       expect(
         source.dependency("presentor_test"),
-        contains("path: /src/presentor/packages/presentor_test\n"),
+        contains("path: ${p.join(_checkout, "packages", "presentor_test")}\n"),
         reason: "the other packages live under packages/",
       );
     });
@@ -321,7 +335,7 @@ void main() {
             "come from the checkout too",
       );
       expect(overrides["presentor_cli"], {
-        "path": "/src/presentor/packages/presentor_cli",
+        "path": p.join(_checkout, "packages", "presentor_cli"),
       }, reason: "presentor_test's own dependency points into the checkout");
       expect(
         const HostedFramework().overrides,

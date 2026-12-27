@@ -2,7 +2,10 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/talk_style.dart";
+import "package:presentor_timing/host.dart";
 import "package:yaml/yaml.dart";
 
 /// A folder of talks: a pub workspace whose packages include one launcher app
@@ -26,7 +29,7 @@ class TalksFolder {
   /// pub: the root package and every folder its `workspace` lists that has
   /// a pubspec. For checks that must work before `flutter pub get`.
   factory TalksFolder.read(String root) {
-    final yaml = loadYaml(File("$root/pubspec.yaml").readAsStringSync());
+    final yaml = readYaml(p.join(root, "pubspec.yaml"));
     final listed = yaml is YamlMap && yaml["workspace"] is YamlList
         ? (yaml["workspace"] as YamlList).map((entry) => "$entry")
         : const <String>[];
@@ -98,6 +101,17 @@ class TalksFolder {
     return null;
   }
 
+  /// The talk with [id].
+  ///
+  /// Throws a [TalksFolderException] that lists the talks there are when no
+  /// talk has it.
+  Talk known(String id) =>
+      talk(id) ??
+      (throw TalksFolderException('Unknown talk "$id"; known: $talkIds'));
+
+  /// The ids of the talks, for a message.
+  String get talkIds => talks.map((talk) => talk.id).join(", ");
+
   /// Finds the folder that holds [start], walking up to the pubspec that
   /// declares a `workspace`. Without [start] it starts from the
   /// `PRESENTOR_FOLDER` environment variable when set, so the command also
@@ -105,20 +119,10 @@ class TalksFolder {
   /// and else from the current folder.
   static Future<TalksFolder> find([Directory? start]) async {
     final root = rootOf(start);
-    final dart = resolveDartExecutable();
-    final result = await Process.run(
-      dart.executable,
-      ["pub", "workspace", "list", "--json"],
-      workingDirectory: root,
-      runInShell: dart.runInShell,
-    );
-    if (result.exitCode != 0) {
-      throw TalksFolderException(
-        "dart pub workspace list failed in $root:\n${result.stderr}",
-      );
-    }
-    final listed =
-        (jsonDecode(result.stdout as String) as Map)["packages"] as List;
+    final list = await HostProgram.dart().output([
+      ...["pub", "workspace", "list", "--json"],
+    ], root);
+    final listed = (jsonDecode(list) as Map)["packages"] as List;
     return TalksFolder._classify(root, [
       for (final entry in listed.cast<Map<String, Object?>>())
         WorkspacePackage(entry["name"]! as String, entry["path"]! as String),
@@ -136,7 +140,7 @@ class TalksFolder {
   );
 
   static String _nameOf(String folder) {
-    final yaml = loadYaml(File("$folder/pubspec.yaml").readAsStringSync());
+    final yaml = readYaml(p.join(folder, "pubspec.yaml"));
     return yaml is YamlMap ? "${yaml["name"]}" : p.basename(folder);
   }
 
@@ -144,10 +148,10 @@ class TalksFolder {
     var dir = start.absolute;
     String? nearest;
     while (true) {
-      final pubspec = File("${dir.path}/pubspec.yaml");
+      final pubspec = File(p.join(dir.path, "pubspec.yaml"));
       if (pubspec.existsSync()) {
         nearest ??= dir.path;
-        final yaml = loadYaml(pubspec.readAsStringSync());
+        final yaml = readYaml(pubspec.path);
         if (yaml is YamlMap && yaml["workspace"] != null) return dir.path;
       }
       final parent = dir.parent;
@@ -175,7 +179,7 @@ class WorkspacePackage {
 
   /// The `presentor:` section of the package's pubspec, empty without one.
   Map<String, Object?> get settings {
-    final yaml = loadYaml(File("$path/pubspec.yaml").readAsStringSync());
+    final yaml = readYaml(p.join(path, "pubspec.yaml"));
     if (yaml is! YamlMap) return const {};
     final section = yaml["presentor"];
     if (section is! YamlMap) return const {};
@@ -186,7 +190,7 @@ class WorkspacePackage {
 
   /// The names of the packages this one depends on.
   Set<String> get dependencies {
-    final yaml = loadYaml(File("$path/pubspec.yaml").readAsStringSync());
+    final yaml = readYaml(p.join(path, "pubspec.yaml"));
     final dependencies = yaml is YamlMap ? yaml["dependencies"] : null;
     return {
       if (dependencies is YamlMap)
@@ -214,47 +218,34 @@ class Talk {
 }
 
 /// Thrown when the talks folder or a talk in it cannot be found or read.
-class TalksFolderException implements Exception {
+class TalksFolderException extends CommandException {
   /// Creates the exception with the [message] shown to the user.
-  TalksFolderException(this.message);
-
-  /// What went wrong, in words for the person at the command line.
-  final String message;
-
-  @override
-  String toString() => message;
+  const TalksFolderException(super.message) : super.usage();
 }
 
-/// Resolves the `dart` executable and whether Windows needs a shell for it.
+/// The YAML in the file at [path].
 ///
-/// On Windows, prefers a native `dart.exe` (including Flutter's bundled
-/// `cache/dart-sdk/bin/dart.exe`) so [Process.run] avoids `cmd.exe` shell
-/// interpolation, falling back to `dart` with `runInShell: true` only when no
-/// native binary is found.
-({String executable, bool runInShell}) resolveDartExecutable({
-  bool? isWindows,
-  String? resolvedExecutable,
-  Map<String, String>? environment,
-}) {
-  final windows = isWindows ?? Platform.isWindows;
-  if (!windows) return (executable: "dart", runInShell: false);
-  final current = resolvedExecutable ?? Platform.resolvedExecutable;
-  if (p.basename(current).toLowerCase() == "dart.exe" &&
-      File(current).existsSync()) {
-    return (executable: current, runInShell: false);
+/// Throws a [TalksFolderException] that names the file, the line and what is
+/// wrong with it when it does not parse.
+Object? readYaml(String path) {
+  final file = File(path);
+  try {
+    return loadYaml(file.readAsStringSync(), sourceUrl: file.uri);
+  } on YamlException catch (error) {
+    final line = (error.span?.start.line ?? 0) + 1;
+    throw TalksFolderException(
+      "$path does not parse, line $line: ${error.message}\n"
+      "${error.span?.highlight() ?? ""}\n"
+      "Fix the line and run the command again.",
+    );
   }
-  final env = environment ?? Platform.environment;
-  final pathEnv = env["PATH"] ?? env["Path"] ?? "";
-  for (final dir in pathEnv.split(";")) {
-    if (dir.isEmpty) continue;
-    final direct = File(p.join(dir, "dart.exe"));
-    if (direct.existsSync()) {
-      return (executable: direct.path, runInShell: false);
-    }
-    final bundled = File(p.join(dir, "cache", "dart-sdk", "bin", "dart.exe"));
-    if (bundled.existsSync()) {
-      return (executable: bundled.path, runInShell: false);
-    }
-  }
-  return (executable: "dart", runInShell: true);
+}
+
+/// The name of a talk as people read it.
+extension InWords on String {
+  /// This package name in words, such as `My Talk` for `my_talk`.
+  String get inWords => split("_")
+      .where((word) => word.isNotEmpty)
+      .map((word) => word[0].toUpperCase() + word.substring(1))
+      .join(" ");
 }

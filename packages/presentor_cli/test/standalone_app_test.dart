@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:test/test.dart";
@@ -75,7 +76,7 @@ presentor: {launcher: true}
 
   test("an app of one talk knows nothing of the others", () async {
     final app = appOf("shown");
-    expect(await app.prepare("web"), isTrue, reason: "it can be built");
+    await app.prepare(BuildPlatform.web);
 
     final pubspec = File(p.join(app.path, "pubspec.yaml")).readAsStringSync();
     expect(
@@ -86,8 +87,8 @@ presentor: {launcher: true}
     final json = jsonDecode(pubspec) as Map<String, Object?>;
     expect(json["dependency_overrides"], {
       "presentor": {"path": p.join(root.path, "framework")},
-      "shown": {"path": p.join(root.path, "talks/shown")},
-      "kit": {"path": p.join(root.path, "kits/kit")},
+      "shown": {"path": p.join(root.path, "talks", "shown")},
+      "kit": {"path": p.join(root.path, "kits", "kit")},
     }, reason: "what the talk needs should be found where the folder has it");
     expect(
       File(p.join(app.path, "lib/talks.g.dart")).readAsStringSync(),
@@ -103,7 +104,7 @@ presentor: {launcher: true}
 
   test("a next build follows the launcher and keeps its own cache", () async {
     final app = appOf("shown");
-    await app.prepare("web");
+    await app.prepare(BuildPlatform.web);
     File(p.join(app.path, "build/cache.txt"))
       ..createSync(recursive: true)
       ..writeAsStringSync("cache");
@@ -112,9 +113,9 @@ presentor: {launcher: true}
       ..writeAsStringSync("old");
     write("launcher/lib/main.dart", "void main() => run();\n");
     write("launcher/lib/extra.dart", "");
-    await app.prepare("web");
+    await app.prepare(BuildPlatform.web);
     File(p.join(root.path, "launcher/lib/extra.dart")).deleteSync();
-    await app.prepare("web");
+    await app.prepare(BuildPlatform.web);
 
     bool has(String path) => File(p.join(app.path, path)).existsSync();
     expect(

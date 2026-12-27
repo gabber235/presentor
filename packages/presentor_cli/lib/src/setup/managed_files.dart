@@ -3,6 +3,8 @@ import "dart:io";
 
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_timing/host.dart";
 
 /// The folder at the root of a talks folder where Presentor keeps its state.
 const stateFolder = ".presentor";
@@ -195,28 +197,48 @@ ManagedDecision decideManaged({
 }
 
 /// Presentor's state of a talks folder, kept in `.presentor/managed.json`:
-/// the command line version that last synced the folder, the agents it
-/// writes skills for, and a [ManagedRecord] per file it manages.
+/// the command line version that last synced the folder, the version its talks
+/// were last moved to, the agents it writes skills for, and a [ManagedRecord]
+/// per file it manages.
 class ManagedState {
-  /// A state of [version] for [agents] with [files].
+  /// A state of [version] and [migrated] for [agents] with [files].
   ManagedState({
     this.version,
+    this.migrated,
     Set<String>? agents,
     Map<String, ManagedRecord>? files,
   }) : agents = agents ?? {},
        files = files ?? {};
 
   /// Reads the state of the folder at [root]; an empty state when it has
-  /// none. Throws a [FormatException] when the file is not valid.
+  /// none. Throws a [CommandException] that names the file when it is not
+  /// valid.
   factory ManagedState.read(String root) {
     final source = File(p.join(root, file));
     if (!source.existsSync()) return ManagedState();
-    final json = jsonDecode(source.readAsStringSync());
-    if (json is! Map<String, Object?>) {
-      throw FormatException("$file holds no JSON object.");
+    try {
+      return ManagedState._of(
+        jsonDecode(source.readAsStringSync()) as Map<String, Object?>,
+      );
+    } on Object catch (error) {
+      if (error is! FormatException && error is! TypeError) rethrow;
+      throw CommandException(
+        "${source.path} cannot be read, so Presentor does not know which "
+        "files you changed.\n"
+        "Bring back its last good version, such as with git checkout -- "
+        "$file, or delete it and run presentor upgrade, which keeps every "
+        "file that differs.",
+      );
     }
+  }
+
+  factory ManagedState._of(Map<String, Object?> json) {
+    final version = json["version"] as String?;
     return ManagedState(
-      version: json["version"] as String?,
+      version: version,
+      migrated: json.containsKey("migrated")
+          ? json["migrated"] as String?
+          : version,
       agents: {...(json["agents"] as List? ?? const []).cast<String>()},
       files: {
         for (final MapEntry(:key, :value)
@@ -237,6 +259,11 @@ class ManagedState {
   /// The command line version that last synced the folder, or `null`.
   String? version;
 
+  /// The version whose upgrade notes were last printed, or `null` when none
+  /// were. It is behind [version] while an upgrade is not done, such as after
+  /// a sync of the skills alone.
+  String? migrated;
+
   /// The agents the folder gets skills for, by their name in the agent table.
   final Set<String> agents;
 
@@ -253,9 +280,10 @@ class ManagedState {
       "update-check.json\n",
     );
     final sorted = files.keys.toList()..sort();
-    File(p.join(root, file)).writeAsStringSync(
+    File(p.join(root, file)).replaceWithString(
       "${const JsonEncoder.withIndent("  ").convert({
         "version": ?version,
+        "migrated": migrated,
         "agents": agents.toList()..sort(),
         "files": {for (final path in sorted) path: files[path]!.toJson()},
       })}\n",
@@ -330,13 +358,11 @@ void applyManaged(
     final proposal = File("${file.path}$proposalSuffix");
     switch (change.outcome) {
       case ManagedOutcome.created || ManagedOutcome.replaced:
-        file
-          ..parent.createSync(recursive: true)
-          ..writeAsBytesSync(change.template!);
+        file.replaceWithBytes(change.template!);
       case ManagedOutcome.removed:
         if (file.existsSync()) file.deleteSync();
       case ManagedOutcome.needsMerge:
-        proposal.writeAsBytesSync(change.template!);
+        proposal.replaceWithBytes(change.template!);
       case ManagedOutcome.current ||
           ManagedOutcome.customised ||
           ManagedOutcome.released:

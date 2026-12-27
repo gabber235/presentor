@@ -412,20 +412,6 @@ Map<String, List<Object?>> _readIn(
     row["k"] as String: row.values.skip(1).toList(),
 };
 
-/// [words] as one command line for a POSIX shell: each word that holds
-/// anything but letters, digits and `_@%+=:,./-` in single quotes, so a
-/// key with a space stays one word and a value such as `$(...)` is never
-/// run.
-String shellCommand(List<String> words) => [
-  for (final word in words)
-    if (word.isNotEmpty && _plainWord.hasMatch(word))
-      word
-    else
-      "'${word.replaceAll("'", r"'\''")}'",
-].join(" ");
-
-final _plainWord = RegExp(r"^[A-Za-z0-9_@%+=:,./-]+$");
-
 String _literal(Object? value) => switch (value) {
   null => "NULL",
   int() || double() => "$value",
@@ -471,6 +457,18 @@ int runStudioMerge(
   String path, {
   bool inner = false,
 }) {
+  for (final (side, file) in [
+    ("base", base),
+    ("ours", ours),
+    ("theirs", theirs),
+  ]) {
+    if (File(file).existsSync()) continue;
+    stderr.writeln(
+      "presentor studio: cannot merge $path, since $side ($file) does not "
+      "exist. Nothing was merged.",
+    );
+    return 2;
+  }
   final List<StudioConflict> conflicts;
   try {
     conflicts = mergeStudio(

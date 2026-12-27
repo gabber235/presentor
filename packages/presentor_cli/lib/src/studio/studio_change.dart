@@ -1,0 +1,50 @@
+import "dart:async";
+import "dart:io";
+
+import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
+
+/// Writes the change [change] works out of what [store] holds
+/// ([StudioStore.update]), with the audio it copies into [folder], and says
+/// what it wrote, the lines [said] gives of what it did; returns what it
+/// did.
+///
+/// Throws the [FormatException] of a change that cannot be worked out, and
+/// writes nothing. An edit the file skips, such as a patch of a clip another
+/// process removed, is named on stderr after what was written, with
+/// exit 1.
+AppliedChange writeStudioChange(
+  StudioStore store,
+  StudioChange Function(StudioHeld held) change, {
+  required Iterable<String> Function(AppliedChange applied) said,
+  String? folder,
+}) {
+  final applied = store.update(change, folder: folder);
+  said(applied).forEach(stdout.writeln);
+  final skipped = applied.skipped.edits;
+  if (skipped.isEmpty) return applied;
+  stderr.writeln(
+    "Skipped ${[for (final edit in skipped) "the ${edit.table.name} row ${edit.key.join(" ")}"].join(", ")}: "
+    "the file did not hold what the change was made from.",
+  );
+  exitCode = 1;
+  return applied;
+}
+
+/// Runs [change], a command that writes studio data. One it refuses with a
+/// [FormatException] says why, writes nothing and exits with 64.
+Future<void> refusing(FutureOr<void> Function() change) async {
+  try {
+    await change();
+  } on FormatException catch (error) {
+    stderr.writeln("${error.message}\nNothing was written.");
+    exitCode = 64;
+  }
+}
+
+/// What a change wrote of the clips.
+extension WroteClip on AppliedChange {
+  /// Whether the change wrote the clip of [id], rather than skip it.
+  bool wroteClip(String id) =>
+      !skipped.edits.any((edit) => edit.writes(StudioTable.clips, [id]));
+}

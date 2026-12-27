@@ -146,7 +146,7 @@ List<GitRequirement> _unmet(
   String root,
   List<GitRequirement> Function(String root) requirements,
 ) => [
-  if (_inGit(root))
+  if (inGit(root))
     for (final requirement in requirements(root))
       if (!requirement.metIn(root)) requirement,
 ];
@@ -339,12 +339,19 @@ bool _lfsInstalled(String root) {
   }
 }
 
-bool _inGit(String root) =>
-    Process.runSync("git", [
-      "rev-parse",
-      "--git-dir",
-    ], workingDirectory: root).exitCode ==
-    0;
+/// Whether the folder at [root] is in a git repository, and there is a git to
+/// ask.
+bool inGit(String root) {
+  try {
+    return Process.runSync("git", [
+          "rev-parse",
+          "--git-dir",
+        ], workingDirectory: root).exitCode ==
+        0;
+  } on ProcessException {
+    return false;
+  }
+}
 
 List<String> _lines(String root, String file) {
   final target = File(p.join(root, file));

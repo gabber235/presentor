@@ -6,7 +6,9 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
-import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_cli/src/doctor/doctor_finding.dart";
+import "package:presentor_cli/src/doctor/sound_checks.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -105,15 +107,7 @@ void main() {
   }) => runStudio(
     arguments,
     folder: folder,
-    timeline: (arguments) async {
-      final out = Directory(p.join(root.path, "timeline"))
-        ..createSync(recursive: true);
-      File(
-        p.join(out.path, "report.json"),
-      ).writeAsStringSync(jsonEncode(timeline));
-      File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-      return out;
-    },
+    timeline: (_) async => DeckReport(text: "timeline\n", json: timeline),
   );
 
   SoundLibrary library() => folder.readLibrary((store) => store.library);
@@ -611,16 +605,18 @@ void main() {
         DoctorLevel.ok,
         reason: "a kind its timeline does not name silent is no problem",
       );
-      final failed = soundKindsFinding(const KindsUnplayed());
+      final failed = soundKindsFinding(
+        const KindsUnplayed("intro.dart:3:1: Error: Expected ';'"),
+      );
       expect(
         failed.level,
-        DoctorLevel.warning,
-        reason: "talks that could not be played should be a warning",
+        DoctorLevel.problem,
+        reason: "talks that do not compile cannot be presented",
       );
       expect(
         failed.message,
-        contains("could not be played"),
-        reason: "a folder whose talks could not be played should say so",
+        contains("intro.dart:3:1: Error: Expected ';'"),
+        reason: "the first error should say where to look",
       );
       final waits = soundKindsFinding(const KindsWaiting());
       expect(

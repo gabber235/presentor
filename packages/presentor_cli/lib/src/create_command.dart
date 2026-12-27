@@ -1,14 +1,18 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/setup/agents.dart";
+import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/version.dart";
+import "package:presentor_timing/host.dart";
 
 /// How to call `presentor create`.
 String createUsage() =>
@@ -31,7 +35,7 @@ Options
                             for (default all)
 
 Without --framework or --framework-git the folder depends on the versions
-on pub.dev (^0.1.0). Until those are published, pass one of the two.
+on pub.dev (${const HostedFramework().version}).
 """;
 
 /// The command line of `presentor create`, read.
@@ -148,9 +152,11 @@ class CreateRequest {
 
 /// `presentor create <folder> [options]`: makes a talks folder that is ready
 /// to present. See [createUsage].
+///
+/// Throws a [CommandException] when it cannot; what it had made by then is
+/// gone again, so the same command can run once more.
 Future<void> runCreate(List<String> arguments) async {
-  if (arguments.isNotEmpty &&
-      const {"help", "-h", "--help"}.contains(arguments.first)) {
+  if (arguments.askForHelp) {
     stdout.write(createUsage());
     return;
   }
@@ -164,33 +170,81 @@ Future<void> runCreate(List<String> arguments) async {
       background: request.background,
       framework: request.framework,
     );
-  } on Object catch (error) {
-    if (error is! FormatException && error is! ArgumentError) rethrow;
-    stderr
-      ..writeln(error is FormatException ? error.message : "$error")
-      ..writeln()
-      ..write(createUsage());
-    exitCode = 64;
-    return;
+  } on FormatException catch (error) {
+    throw CommandException.usage("${error.message}\n\n${createUsage()}");
+  } on ArgumentError catch (error) {
+    throw CommandException.usage("$error\n\n${createUsage()}");
   }
   if (request.framework case PathFramework(
     :final root,
   ) when !File(p.join(root, "pubspec.yaml")).existsSync()) {
-    stderr.writeln("No Presentor checkout at $root: it has no pubspec.yaml.");
-    exitCode = 64;
-    return;
+    throw CommandException.usage(
+      "No Presentor checkout at $root: it has no pubspec.yaml.",
+    );
   }
-
   final root = Directory(p.normalize(p.absolute(request.folder)));
-  if (root.existsSync() && root.listSync().isNotEmpty) {
-    stderr.writeln("${root.path} is not empty; pick a new folder.");
-    exitCode = 64;
-    return;
-  }
-  root.createSync(recursive: true);
+  _checkFree(root);
+  await HostProgram.flutter().output(["--version"], Directory.current.path);
 
+  final existed = root.existsSync();
+  root.createSync(recursive: true);
+  try {
+    await _make(root.path, request, template);
+  } on Object {
+    if (existed) {
+      for (final entity in root.listSync()) {
+        entity.deleteSync(recursive: true);
+      }
+    } else {
+      root.deleteSync(recursive: true);
+    }
+    stderr.writeln("Nothing was kept in ${root.path}; run create again.\n");
+    rethrow;
+  }
+
+  final shown = p.relative(root.path);
+  stdout.writeln("""
+
+Made ${root.path} with the talk ${request.talk}.
+
+Next
+  cd ${Platform.isWindows ? '"$shown"' : shellCommand([shown])}
+  presentor run ${request.talk}
+""");
+}
+
+/// Throws a [CommandException] when a talks folder cannot be made at [root].
+void _checkFree(Directory root) {
+  final type = FileSystemEntity.typeSync(root.path);
+  if (type == FileSystemEntityType.notFound) return;
+  if (type != FileSystemEntityType.directory) {
+    throw CommandException.usage(
+      "${root.path} is a file; pick a new or an empty folder.",
+    );
+  }
+  if (root.listSync().isEmpty) return;
+  final halfMade =
+      Directory(
+        p.join(root.path, FolderTemplate.launcherFolder),
+      ).existsSync() &&
+      !ManagedState.existsIn(root.path);
+  throw CommandException.usage(
+    halfMade
+        ? "${root.path} holds a talks folder that is not finished, such as "
+              "one an earlier create was stopped in. Remove it and run this "
+              "again, or finish it: run flutter pub get, presentor generate "
+              "and presentor upgrade in it."
+        : "${root.path} is not empty; pick a new folder.",
+  );
+}
+
+Future<void> _make(
+  String root,
+  CreateRequest request,
+  FolderTemplate template,
+) async {
   stdout.writeln("Making the launcher app with flutter create");
-  if (!await runTool("flutter", [
+  await HostProgram.flutter().output([
     "create",
     "--no-pub",
     "--platforms",
@@ -200,39 +254,28 @@ Future<void> runCreate(List<String> arguments) async {
     "--description",
     "Runs every talk of this folder from one app.",
     FolderTemplate.launcherFolder,
-  ], root.path)) {
-    return;
-  }
+  ], root);
   for (final path in FolderTemplate.dropped) {
-    final entity = Directory(p.join(root.path, path));
+    final entity = Directory(p.join(root, path));
     if (entity.existsSync()) entity.deleteSync(recursive: true);
   }
-  writeFiles(root.path, template.files);
+  writeFiles(root, template.files);
 
   stdout.writeln("Getting packages with flutter pub get");
-  if (!await runTool("flutter", ["pub", "get"], root.path)) return;
+  await HostProgram.flutter().output(["pub", "get"], root);
+  await generate(await TalksFolder.find(Directory(root)));
 
-  final launcher = await generate(await TalksFolder.find(Directory(root.path)));
-  if (launcher == null) return;
-
-  syncRunnerFiles(root.path);
+  syncRunnerFiles(root);
   final setup = syncSetup(
-    root.path,
+    root,
     agents: request.agents.isEmpty ? const ["all"] : request.agents,
   );
+  ManagedState.read(root)
+    ..migrated = cliVersion
+    ..write(root);
   stdout.writeln(
     "Skills for ${(setup.agents.toList()..sort()).join(", ")}, and AGENTS.md",
   );
-
-  final shown = p.relative(root.path);
-  stdout.writeln("""
-
-Made ${root.path} with the talk ${request.talk}.
-
-Next
-  cd $shown
-  presentor run ${request.talk}
-""");
 }
 
 /// Writes [files], by their path below [root], making folders as needed.

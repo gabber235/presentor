@@ -1,0 +1,134 @@
+import "dart:io";
+
+import "package:path/path.dart" as p;
+
+/// A program of the Flutter SDK and how to start it.
+///
+/// On Windows `flutter` and `dart` are batch files, which only run in a shell,
+/// where an `&` or `%` in a folder's name has a meaning of its own. So there
+/// this finds the `dart.exe` of the SDK and starts the Flutter tool with it,
+/// as `flutter.bat` does. Only an SDK that never ran falls back to the batch
+/// file.
+class HostProgram {
+  const HostProgram._(
+    this.name,
+    this.executable, {
+    this.leading = const [],
+    this.environment = const {},
+    this.runInShell = false,
+  });
+
+  /// The `dart` found with [host].
+  factory HostProgram.dart([ProgramHost host = const ProgramHost()]) {
+    if (!host.isWindows) return const HostProgram._("dart", "dart");
+    final executable = host._dartExe;
+    return HostProgram._(
+      "dart",
+      executable ?? "dart",
+      runInShell: executable == null,
+    );
+  }
+
+  /// The `flutter` found with [host].
+  factory HostProgram.flutter([ProgramHost host = const ProgramHost()]) {
+    if (!host.isWindows) return const HostProgram._("flutter", "flutter");
+    for (final bin in host._folders) {
+      if (!File(p.join(bin, "flutter.bat")).existsSync()) continue;
+      final dart = p.joinAll([bin, ..._bundledDart]);
+      final tool = p.join(bin, "cache", "flutter_tools.snapshot");
+      if (!File(dart).existsSync() || !File(tool).existsSync()) continue;
+      return HostProgram._(
+        "flutter",
+        dart,
+        leading: [tool],
+        environment: {"FLUTTER_ROOT": p.dirname(bin)},
+      );
+    }
+    return const HostProgram._("flutter", "flutter", runInShell: true);
+  }
+
+  static const _bundledDart = ["cache", "dart-sdk", "bin", "dart.exe"];
+
+  /// The program's name as a person types it.
+  final String name;
+
+  /// The file that is started.
+  final String executable;
+
+  /// The arguments that go before the caller's.
+  final List<String> leading;
+
+  /// The environment variables the program needs besides the ones it inherits.
+  final Map<String, String> environment;
+
+  /// Whether it only runs in a shell.
+  final bool runInShell;
+
+  /// Runs it with [arguments] in [folder] to its end.
+  ///
+  /// Throws a [ProcessException] when the program is not on the path.
+  Future<ProcessResult> run(List<String> arguments, {String? folder}) =>
+      Process.run(
+        executable,
+        [...leading, ...arguments],
+        workingDirectory: folder,
+        environment: environment,
+        runInShell: runInShell,
+      );
+
+  /// Runs it with [arguments] in [folder] in this terminal, and returns its
+  /// exit code.
+  ///
+  /// Throws a [ProcessException] when the program is not on the path.
+  Future<int> runHere(List<String> arguments, {String? folder}) async {
+    final process = await Process.start(
+      executable,
+      [...leading, ...arguments],
+      workingDirectory: folder,
+      environment: environment,
+      runInShell: runInShell,
+      mode: ProcessStartMode.inheritStdio,
+    );
+    return process.exitCode;
+  }
+}
+
+/// Where [HostProgram] looks: this process, unless told otherwise.
+class ProgramHost {
+  /// A host that looks where this process would, with what is given in place
+  /// of its own [operatingSystem], [environment] or [resolvedExecutable].
+  const ProgramHost({
+    String? operatingSystem,
+    Map<String, String>? environment,
+    String? resolvedExecutable,
+  }) : _operatingSystem = operatingSystem,
+       _environment = environment,
+       _resolvedExecutable = resolvedExecutable;
+
+  final String? _operatingSystem;
+  final Map<String, String>? _environment;
+  final String? _resolvedExecutable;
+
+  /// Whether programs start the way Windows starts them.
+  bool get isWindows =>
+      (_operatingSystem ?? Platform.operatingSystem) == "windows";
+
+  Iterable<String> get _folders {
+    final environment = _environment ?? Platform.environment;
+    final path = environment["PATH"] ?? environment["Path"] ?? "";
+    return path.split(";").where((folder) => folder.isNotEmpty);
+  }
+
+  String? get _dartExe {
+    final candidates = [
+      if (_resolvedExecutable ?? Platform.resolvedExecutable case final running
+          when p.basename(running).toLowerCase() == "dart.exe")
+        running,
+      for (final folder in _folders) ...[
+        p.join(folder, "dart.exe"),
+        p.joinAll([folder, ...HostProgram._bundledDart]),
+      ],
+    ];
+    return candidates.where((path) => File(path).existsSync()).firstOrNull;
+  }
+}

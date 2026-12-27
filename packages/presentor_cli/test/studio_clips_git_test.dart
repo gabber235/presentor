@@ -5,6 +5,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
@@ -212,15 +213,8 @@ void main() {
       await runStudio(
         words,
         folder: TalksFolder.read(root.path),
-        timeline: (_) async {
-          final out = Directory(p.join(scratch.path, "timeline"))
-            ..createSync(recursive: true);
-          File(
-            p.join(out.path, "report.json"),
-          ).writeAsStringSync(jsonEncode(_timeline));
-          File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-          return out;
-        },
+        timeline: (_) async =>
+            const DeckReport(text: "timeline\n", json: _timeline),
       );
     } finally {
       Directory.current = previous;

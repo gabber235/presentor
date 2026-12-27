@@ -3,7 +3,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/sounds/starter.g.dart";
-import "package:presentor_cli/src/studio/studio_command.dart";
+import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -63,11 +63,13 @@ Future<void> runSounds(List<String> arguments, {TalksFolder? folder}) async {
   final command = _SoundsCommand(folder ?? await TalksFolder.find());
   switch ((name, rest.length)) {
     case ("add", >= 2):
-      command.add(rest[0], rest[1], rest.skip(2).toList());
+      await refusing(
+        () => command.add(rest[0], rest[1], rest.skip(2).toList()),
+      );
     case ("list", 0):
       command.list();
     case ("rm", 2):
-      command.rm(rest[0], rest[1]);
+      await refusing(() => command.rm(rest[0], rest[1]));
     case ("prune", 0):
       command.prune();
     case ("starter", 0):
@@ -122,25 +124,17 @@ class _SoundsCommand {
   final TalksFolder folder;
 
   void add(String kind, String path, List<String> words) {
-    final ({String source, String license, String author, String? name})
-    credits;
-    final StudioSound sound;
-    try {
-      if (kind != noKind) SoundKind.check(kind);
-      credits = parseSoundCredits(words);
-      final file = File(path);
-      if (!file.existsSync()) throw FormatException("No audio file at $path");
-      sound = file
-          .measuredWav(name: credits.name ?? p.basenameWithoutExtension(path))
-          .withCredits(
-            source: credits.source,
-            license: credits.license,
-            author: credits.author,
-          );
-    } on FormatException catch (error) {
-      refuseChange(error);
-      return;
-    }
+    if (kind != noKind) SoundKind.check(kind);
+    final credits = parseSoundCredits(words);
+    final file = File(path);
+    if (!file.existsSync()) throw FormatException("No audio file at $path");
+    final sound = file
+        .measuredWav(name: credits.name ?? p.basenameWithoutExtension(path))
+        .withCredits(
+          source: credits.source,
+          license: credits.license,
+          author: credits.author,
+        );
     _write(
       (held) => StudioChange(
         [
@@ -194,13 +188,10 @@ class _SoundsCommand {
         .where((sound) => sound.name == named || sound.hash == named)
         .firstOrNull;
     if (sound == null) {
-      refuseChange(
-        FormatException(
-          "The $kind group has no sound $named; it has "
-          "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
-        ),
+      throw FormatException(
+        "The $kind group has no sound $named; it has "
+        "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
       );
-      return;
     }
     _write(
       (held) => StudioChange([RowEdit.group(kind, sound.hash, into: false)]),
@@ -336,13 +327,13 @@ class _SoundsCommand {
   }) {
     final store = _writable();
     try {
-      final applied = writeStudioChange(
+      writeStudioChange(
         store,
         change,
         said: said,
         folder: folder.libraryFolder,
       );
-      if (applied != null) store.writeCredits();
+      store.writeCredits();
     } finally {
       store.close();
     }

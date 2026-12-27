@@ -4,20 +4,23 @@
 
 import "dart:io";
 
+import "package:presentor_cli/src/add_command.dart";
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/deck_command.dart";
+import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/doctor_command.dart";
 import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:presentor_cli/src/run_command.dart";
 import "package:presentor_cli/src/setup_command.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
-import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/upgrade/update_check.dart";
 import "package:presentor_cli/src/upgrade_command.dart";
+import "package:presentor_cli/src/version.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
-const _commands = <String, (String, Future<void> Function(List<String>))>{
+final _commands = <String, (String, Future<void> Function(List<String>))>{
   "create": (
     "<folder> [--style sky|ocean|ember|graphite] [--background sky|paper] "
         "[--talk <name>] "
@@ -25,11 +28,13 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
         "presentor create help",
     runCreate,
   ),
+  "add": ("<name>: another talk in this folder; presentor add help", runAdd),
   "talks": ("every talk of this folder", runTalks),
   "run": ("[talk] [flutter run flags]: open the launcher, or one talk", runRun),
   "deck": (
-    "<command> <talk> [options]: shoot, lint, probe, script or handout "
-        "a talk headless; presentor deck help",
+    "<command> <talk> [options]: "
+        "${DeckCommand.values.map((command) => command.name).join(", ")} of a "
+        "talk without a window; presentor deck help",
     runDeck,
   ),
   "studio": (
@@ -61,7 +66,7 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
     runSetup,
   ),
   "upgrade": (
-    "[--check]: bring the folder to the latest Presentor, then print notes "
+    "[--check | --notes <version>]: bring the folder to the latest Presentor, then print notes "
         "for your agent; presentor upgrade help",
     runUpgrade,
   ),
@@ -73,9 +78,15 @@ const _commands = <String, (String, Future<void> Function(List<String>))>{
 const _noUpdateCheck = {"create", "upgrade", "studio"};
 
 Future<void> main(List<String> arguments) async {
+  if (arguments.firstOrNull == "--version") {
+    print(cliVersion);
+    return;
+  }
   if (arguments.isEmpty ||
       const {"help", "-h", "--help"}.contains(arguments.first)) {
-    print("presentor <command> [arguments]\n\nCommands");
+    print(
+      "Presentor $cliVersion\n\npresentor <command> [arguments]\n\nCommands",
+    );
     for (final MapEntry(key: name, value: (summary, _)) in _commands.entries) {
       print("  ${name.padRight(11)} $summary");
     }
@@ -94,9 +105,9 @@ Future<void> main(List<String> arguments) async {
       : startUpdateCheck();
   try {
     await command.$2(arguments.sublist(1));
-  } on TalksFolderException catch (error) {
+  } on CommandException catch (error) {
     stderr.writeln(error.message);
-    exitCode = 64;
+    exitCode = error.code;
   } on StudioFileException catch (error) {
     stderr.writeln(error.message);
     exitCode = 1;

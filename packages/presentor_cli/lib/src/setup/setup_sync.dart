@@ -11,6 +11,7 @@ import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_cli/src/version.dart";
+import "package:presentor_timing/host.dart";
 
 /// The file every agent reads for how to work in the folder.
 const agentsFile = "AGENTS.md";
@@ -164,7 +165,7 @@ SetupReport syncSetup(String root, {Iterable<String> agents = const []}) {
   final before = agentsPath.existsSync() ? agentsPath.readAsStringSync() : null;
   final after = upsertMarkedBlock(before, agentsBlock);
   if (after != before) {
-    agentsPath.writeAsStringSync(after);
+    agentsPath.replaceWithString(after);
     instructions.add(agentsFile);
   }
   for (final name in state.agents) {
@@ -204,7 +205,7 @@ String? _addPointer(String root, String name) {
   }
   final text = file.readAsStringSync();
   if (text.contains(agentsFile)) return null;
-  file.writeAsStringSync("${text.trimRight()}\n\n$pointerLine\n");
+  file.replaceWithString("${text.trimRight()}\n\n$pointerLine\n");
   return pointer;
 }
 

@@ -33,7 +33,7 @@ void main() {
       );
     final printed = <String>[];
     runZoned(
-      () => reportRehearsals(file),
+      () => reportRehearsals(file, talk: "launch"),
       zoneSpecification: ZoneSpecification(
         print: (_, _, _, line) => printed.add(line),
       ),

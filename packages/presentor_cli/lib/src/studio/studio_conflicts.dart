@@ -2,7 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/studio/studio_git.dart";
+import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 

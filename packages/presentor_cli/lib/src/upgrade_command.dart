@@ -1,7 +1,7 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/create/framework_source.dart";
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/setup/bundle.g.dart";
@@ -10,22 +10,27 @@ import "package:presentor_cli/src/setup/setup_sync.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/upgrade/versions.dart";
 import "package:presentor_cli/src/version.dart";
+import "package:presentor_timing/host.dart";
+import "package:pub_semver/pub_semver.dart";
 
 /// How to call `presentor upgrade`.
 const upgradeUsage = """
-presentor upgrade [--check]
+presentor upgrade [--check | --notes <version>]
 
 Brings this talks folder to the latest Presentor: sets the Presentor
 packages to the latest version on pub.dev (a folder that uses a checkout or
 a git repository keeps it), runs flutter pub get, refreshes the launcher's
 runner files and the agent skills, runs presentor generate and
-dart fix --apply, then prints the notes for your agent.
+dart fix --apply, then prints the notes for your agent. When a step fails,
+run it again: it goes on, and still prints the notes.
 
 A runner or skill file you changed is kept; the new one is written next to
 it as <file>.presentor-new to merge.
 
 Options
-  --check   only say whether there is anything to upgrade
+  --check            only say whether there is anything to upgrade
+  --notes <version>  only print the notes of every release after <version>,
+                     such as the one the talks were made with
 """;
 
 /// The notes for agents of every release after [from] up to and including
@@ -75,51 +80,32 @@ class UpgradePlan {
   };
 }
 
-/// `presentor upgrade [--check]`; see [upgradeUsage].
+/// `presentor upgrade [--check | --notes <version>]`; see [upgradeUsage].
+///
+/// Throws a [CommandException] when a step fails. The notes are only counted
+/// as given ([ManagedState.migrated]) once they were printed, so a next run
+/// prints them however far this one got.
 Future<void> runUpgrade(List<String> arguments) async {
-  if (arguments.isNotEmpty &&
-      const {"help", "-h", "--help"}.contains(arguments.first)) {
-    stdout.write(upgradeUsage);
-    return;
-  }
-  final check = arguments.contains("--check");
-  final unknown = arguments.where((argument) => argument != "--check");
-  if (unknown.isNotEmpty) {
-    stderr
-      ..writeln('Unknown argument "${unknown.first}".')
-      ..writeln()
-      ..write(upgradeUsage);
-    exitCode = 64;
-    return;
-  }
+  if (arguments case ["--notes", final version]) return _printNotes(version);
+  if (arguments.helpOr(upgradeUsage, known: const {"--check"})) return;
 
   final root = TalksFolder.rootOf();
   final folder = TalksFolder.read(root);
   final pubspecs = {root, for (final package in folder.packages) package.path};
-  final use = [
-    for (final dir in [?folder.launcher?.path, ...pubspecs])
-      ?frameworkUseOf(File(p.join(dir, "pubspec.yaml")).readAsStringSync()),
-  ].firstOrNull;
+  final use = _useOf(folder, pubspecs);
+  final check = arguments.isNotEmpty;
   final latest = use is HostedUse || check ? await latestFromPubDev() : null;
   final plan = UpgradePlan(use, latest);
   final state = ManagedState.read(root);
-
-  if (check) {
-    _printCheck(plan, state.version);
-    return;
-  }
-  if (plan.cliBehind) {
-    stderr.writeln(_cliBehind(plan.latest!));
-    exitCode = 1;
-    return;
-  }
+  if (check) return _printCheck(plan, state);
+  if (plan.cliBehind) throw CommandException(_cliBehind(plan.latest!));
 
   if (plan.target case final target?) {
     for (final dir in pubspecs) {
       final file = File(p.join(dir, "pubspec.yaml"));
       final text = file.readAsStringSync();
       final bumped = bumpFramework(text, target);
-      if (bumped != text) file.writeAsStringSync(bumped);
+      if (bumped != text) file.replaceWithString(bumped);
     }
     stdout.writeln("Presentor packages set to ^$target");
   } else if (use is HostedUse && latest == null) {
@@ -128,13 +114,21 @@ Future<void> runUpgrade(List<String> arguments) async {
     );
   }
 
-  final packages = FrameworkSource.packages.keys.toList();
   stdout.writeln("Getting packages");
-  if (!await runTool("flutter", [
+  final lock = File(p.join(root, "pubspec.lock"));
+  Map<String, String> resolved() =>
+      lock.existsSync() ? resolvedFramework(lock.readAsStringSync()) : const {};
+  await HostProgram.flutter().output([
     "pub",
-    if (use is GitUse) ...["upgrade", ...packages] else "get",
-  ], root)) {
-    return;
+    if (use is GitUse) ...["upgrade", ...resolved().keys] else "get",
+  ], root);
+  final installed = resolved()["presentor"];
+  if (use is HostedUse && installed != null && installed != cliVersion) {
+    throw CommandException(
+      "This folder got Presentor $installed, but this command is $cliVersion, "
+      "so nothing else was changed. "
+      "${latest == null ? "Run presentor upgrade again once pub.dev can be reached." : "Run flutter pub upgrade presentor, then presentor upgrade again."}",
+    );
   }
 
   final runner = syncRunnerFiles(root);
@@ -142,17 +136,38 @@ Future<void> runUpgrade(List<String> arguments) async {
   stdout.writeln("Runner files");
   describeManaged(runner).forEach(stdout.writeln);
   printSetupReport(setup);
-
-  final launcher = await generate(await TalksFolder.find(Directory(root)));
-  if (launcher == null) return;
+  await generate(await TalksFolder.find(Directory(root)));
   stdout.writeln("Applying dart fix");
-  if (!await runTool("dart", ["fix", "--apply"], root)) return;
+  await HostProgram.dart().output(["fix", "--apply"], root);
 
-  final merges = [
-    for (final change in [...runner, ...setup.changes])
-      if (change.outcome == ManagedOutcome.needsMerge) change.path,
-  ];
-  final notes = notesBetween(state.version, cliVersion);
+  _printLeft(
+    merges: [
+      for (final change in [...runner, ...setup.changes])
+        if (change.outcome == ManagedOutcome.needsMerge) change.path,
+    ],
+    notes: notesBetween(state.migrated, cliVersion),
+  );
+  await stdout.flush();
+  ManagedState.read(root)
+    ..migrated = cliVersion
+    ..write(root);
+}
+
+/// How [folder] gets the framework: what its root overrides, or else what its
+/// packages in [pubspecs] ask for, the launcher first.
+FrameworkUse? _useOf(TalksFolder folder, Iterable<String> pubspecs) => [
+  for (final file in [
+    p.join(folder.root, "pubspec_overrides.yaml"),
+    for (final dir in [folder.root, ?folder.launcher?.path, ...pubspecs])
+      p.join(dir, "pubspec.yaml"),
+  ])
+    if (File(file).existsSync()) ?frameworkUseOf(File(file).readAsStringSync()),
+].firstOrNull;
+
+void _printLeft({
+  required List<String> merges,
+  required List<(String, String)> notes,
+}) {
   stdout.writeln("\nThis folder is on Presentor $cliVersion.");
   if (merges.isEmpty && notes.isEmpty) {
     stdout.writeln("Nothing left to do; run presentor doctor to check.");
@@ -169,13 +184,32 @@ Future<void> runUpgrade(List<String> arguments) async {
       stdout.writeln("  $path");
     }
   }
-  for (final (version, text) in notes) {
-    stdout.writeln("\n## Presentor $version\n\n$text");
-  }
+  notes.forEach(_printNote);
   stdout.writeln("\nThen run presentor doctor.");
 }
 
-void _printCheck(UpgradePlan plan, String? synced) {
+void _printNote((String, String) note) {
+  final (version, text) = note;
+  stdout.writeln("\n## Presentor $version\n\n$text");
+}
+
+void _printNotes(String from) {
+  try {
+    Version.parse(from);
+  } on FormatException {
+    throw CommandException.usage(
+      '"$from" is not a version, such as 0.1.3.\n\n$upgradeUsage',
+    );
+  }
+  final notes = notesBetween(from, cliVersion);
+  if (notes.isEmpty) {
+    stdout.writeln("No release after $from up to $cliVersion has notes.");
+    return;
+  }
+  notes.forEach(_printNote);
+}
+
+void _printCheck(UpgradePlan plan, ManagedState state) {
   if (plan.cliBehind) {
     stdout.writeln(_cliBehind(plan.latest!));
     return;
@@ -189,17 +223,31 @@ void _printCheck(UpgradePlan plan, String? synced) {
         "Could not reach pub.dev to check for a newer Presentor "
             "(this folder asks for $constraint).",
       HostedUse(:final constraint) => "Presentor is up to date ($constraint).",
-      PathUse() => "Presentor comes from a checkout on this computer.",
+      PathUse() =>
+        "Presentor comes from a checkout on this computer; this command is "
+            "$cliVersion.",
       GitUse() =>
         "Presentor comes from a git repository; presentor upgrade "
-            "fetches its latest commit.",
+            "fetches its latest commit. This command is $cliVersion.",
       null => "No package of this folder uses Presentor.",
     },
-    if (synced != cliVersion)
-      "This folder was last synced by presentor ${synced ?? "before 0.1.0"}; "
+    if (state.version != cliVersion)
+      "This folder was last synced by presentor "
+          "${state.version ?? "before 0.1.0"}; "
           "run presentor upgrade to bring its runner files, skills and "
           "AGENTS.md to $cliVersion.",
+    ?notesWaiting(state),
   ].forEach(stdout.writeln);
+}
+
+/// The line that says the notes of an upgrade were not given yet, such as
+/// after one that failed or a sync of the skills alone, or `null`.
+String? notesWaiting(ManagedState state) {
+  final notes = notesBetween(state.migrated, cliVersion);
+  if (notes.isEmpty) return null;
+  final versions = notes.map((note) => note.$1).join(", ");
+  return "The talks were not moved to Presentor $versions yet; run presentor "
+      "upgrade, which prints how.";
 }
 
 String _cliBehind(String latest) =>

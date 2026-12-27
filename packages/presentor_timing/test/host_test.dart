@@ -1,0 +1,126 @@
+import "dart:io";
+
+import "package:path/path.dart" as p;
+import "package:presentor_timing/host.dart";
+import "package:test/test.dart";
+
+void main() {
+  late Directory temp;
+  setUp(() => temp = Directory.systemTemp.createTempSync("host_test"));
+  tearDown(() => temp.deleteSync(recursive: true));
+
+  group("a file is replaced whole", () {
+    test("and a write that fails leaves the old one alone", () {
+      final file = File(p.join(temp.path, "new", "state.json"))
+        ..replaceWithString("old");
+      expect(
+        () => file.replaceWith((part) {
+          part.writeAsStringSync("half");
+          throw const FormatException("stopped");
+        }),
+        throwsFormatException,
+        reason: "the caller should hear why the write stopped",
+      );
+      expect(
+        file.readAsStringSync(),
+        "old",
+        reason: "a write that stopped halfway should not reach the file",
+      );
+      expect(file.parent.listSync().map((entity) => p.basename(entity.path)), [
+        "state.json",
+      ], reason: "nothing of the failed write should stay behind");
+    });
+
+    test("by writers that never share a temporary file", () {
+      final file = File(p.join(temp.path, "film.mp4"));
+      final parts = {file.partBeside().path, file.partBeside().path};
+      expect(parts, hasLength(2), reason: "two writers need two files");
+      expect(parts.map(p.extension).toSet(), {
+        ".mp4",
+      }, reason: "ffmpeg picks its format by the extension");
+    });
+  });
+
+  group("on Windows", () {
+    ProgramHost host(String path, {String running = "presentor.exe"}) =>
+        ProgramHost(
+          operatingSystem: "windows",
+          environment: {"PATH": path},
+          resolvedExecutable: running,
+        );
+
+    String make(List<String> parts) {
+      final file = File(p.joinAll([temp.path, ...parts]))
+        ..createSync(recursive: true);
+      return file.path;
+    }
+
+    test("dart is an exe and needs no shell", () {
+      final bundled = make([
+        "R & D",
+        "bin",
+        "cache",
+        "dart-sdk",
+        "bin",
+        "dart.exe",
+      ]);
+      final found = HostProgram.dart(host(p.join(temp.path, "R & D", "bin")));
+      expect(
+        found.executable,
+        bundled,
+        reason: "Flutter's own dart.exe should be found next to its batch file",
+      );
+      expect(found.runInShell, isFalse, reason: "a shell reads & in a folder");
+      expect(
+        HostProgram.dart(host("", running: bundled)).executable,
+        bundled,
+        reason: "the dart.exe that runs this should be used again",
+      );
+    });
+
+    test("flutter runs its tool with dart.exe, as flutter.bat does", () {
+      make(["R & D", "bin", "flutter.bat"]);
+      final dart = make([
+        "R & D",
+        "bin",
+        "cache",
+        "dart-sdk",
+        "bin",
+        "dart.exe",
+      ]);
+      final tool = make(["R & D", "bin", "cache", "flutter_tools.snapshot"]);
+      final found = HostProgram.flutter(
+        host(p.join(temp.path, "R & D", "bin")),
+      );
+      expect(found.executable, dart, reason: "no batch file should be started");
+      expect(found.leading, [tool], reason: "dart.exe runs the Flutter tool");
+      expect(
+        found.environment["FLUTTER_ROOT"],
+        p.join(temp.path, "R & D"),
+        reason: "the tool finds its SDK by this variable",
+      );
+      expect(found.runInShell, isFalse, reason: "a shell reads & in a folder");
+    });
+
+    test("an SDK that never ran starts by its batch file", () {
+      make(["flutter", "bin", "flutter.bat"]);
+      final found = HostProgram.flutter(
+        host(p.join(temp.path, "flutter", "bin")),
+      );
+      expect(found.executable, "flutter", reason: "the tool is not built yet");
+      expect(found.runInShell, isTrue, reason: "a batch file needs a shell");
+    });
+  });
+
+  test("elsewhere the programs are found on the path", () {
+    const linux = ProgramHost(operatingSystem: "linux");
+    expect(
+      [
+        HostProgram.dart(linux),
+        HostProgram.flutter(linux),
+      ].map((program) => (program.executable, program.runInShell)),
+      [("dart", false), ("flutter", false)],
+      reason: "the system finds scripts by itself",
+    );
+  });
+}

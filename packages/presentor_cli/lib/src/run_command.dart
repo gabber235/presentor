@@ -3,33 +3,37 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/linux_libraries.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/host.dart";
 
 /// `presentor run [talk] [flutter run flags]`: opens the launcher with every
 /// talk, or straight into one talk.
 Future<void> runRun(List<String> arguments) async {
   final folder = await TalksFolder.find();
-  final (talk, flags) = _talkAndFlags(folder, arguments);
-  if (exitCode != 0) return;
+  final (talk, flags) = folder._talkAndRest(arguments);
+  await checkLinuxLibraries();
   final launcher = await generate(folder);
-  if (launcher == null) return;
 
   final folders = [
     for (final talk in folder.talks) "${talk.id}=${talk.package.path}",
   ].join(",");
-  exitCode = await _inherit("flutter", [
-    "run",
-    "--dart-define=TALK_DIRS=$folders",
-    "--dart-define=TALKS_ROOT=${folder.root}",
-    if (talk != null) "--dart-define=TALK=${talk.id}",
-    ...studioDefines(folder.talks, p.join(launcher.path, "build")),
-    ...flags,
-  ], launcher.path);
+  exitCode = await HostProgram.flutter().found(
+    () => HostProgram.flutter().runHere([
+      "run",
+      "--dart-define=TALK_DIRS=$folders",
+      "--dart-define=TALKS_ROOT=${folder.root}",
+      if (talk != null) "--dart-define=TALK=${talk.id}",
+      ...studioDefines(folder.talks, p.join(launcher.path, "build")),
+      ...flags,
+    ], folder: launcher.path),
+  );
 }
 
 /// `presentor build <talk> [platform] [flutter build flags]`: builds an app
@@ -42,29 +46,32 @@ Future<void> runRun(List<String> arguments) async {
 /// build.
 Future<void> runBuild(List<String> arguments) async {
   final folder = await TalksFolder.find();
-  final (talk, rest) = _talkAndFlags(folder, arguments);
-  if (exitCode != 0) return;
-  final platform = rest.isNotEmpty && !rest.first.startsWith("-")
-      ? rest.first
-      : _hostPlatform();
-  final flags = rest.isNotEmpty && !rest.first.startsWith("-")
-      ? rest.skip(1)
-      : rest;
+  final (talk, rest) = folder._talkAndRest(arguments);
+  final (platform, flags) = _platformAndFlags(rest);
+  if (platform == BuildPlatform.linux) await checkLinuxLibraries();
   final launcher = await generate(folder);
-  if (launcher == null) return;
   final name = talk?.id ?? launcher.name;
   final talks = talk == null ? folder.talks : [talk];
-  final standalone = StandaloneApp(folder, launcher, name: name, talks: talks);
-  if (!await runTool("flutter", ["pub", "get"], launcher.path)) return;
-  if (!await standalone.prepare(platform)) return;
+  final standalone = StandaloneApp(
+    folder,
+    launcher,
+    name: name,
+    talks: talks,
+    ownName: talk != null,
+  );
+  final flutter = HostProgram.flutter();
+  await flutter.output(["pub", "get"], launcher.path);
+  await standalone.prepare(platform);
 
-  exitCode = await _inherit("flutter", [
-    "build",
-    platform,
-    if (talk != null) "--dart-define=TALK=${talk.id}",
-    ...studioDefines(talks, p.join(standalone.path, "build")),
-    ...flags,
-  ], standalone.path);
+  exitCode = await flutter.found(
+    () => flutter.runHere([
+      "build",
+      platform.name,
+      if (talk != null) "--dart-define=TALK=${talk.id}",
+      ...studioDefines(talks, p.join(standalone.path, "build")),
+      ...flags,
+    ], folder: standalone.path),
+  );
   if (exitCode != 0) return;
   final app = BuiltApp.of(
     platform: platform,
@@ -73,17 +80,22 @@ Future<void> runBuild(List<String> arguments) async {
     root: folder.root,
     name: name,
     flags: flags,
+    product: standalone.product,
   );
-  if (app == null) {
-    stdout.writeln("Built $name for $platform in ${standalone.path}/build.");
-    return;
-  }
   await app.copy();
-  stdout.writeln("Built $name for $platform: ${app.app}");
+  stdout.writeln("Built $name for ${platform.name}: ${app.app}");
 }
+
+/// The usage of `presentor talks`.
+const talksUsage = """
+presentor talks
+
+Lists every talk of this folder with where it lives, and the launcher.
+""";
 
 /// `presentor talks`: every talk of the folder.
 Future<void> runTalks(List<String> arguments) async {
+  if (arguments.helpOr(talksUsage)) return;
   final folder = await TalksFolder.find();
   stdout.writeln("Talks in ${folder.root}:");
   for (final talk in folder.talks) {
@@ -94,54 +106,48 @@ Future<void> runTalks(List<String> arguments) async {
   }
 }
 
+/// The usage of `presentor generate`.
+const generateUsage = """
+presentor generate
+
+Writes the launcher's list of talks and each talk's style, as run, build and
+deck do before they start.
+""";
+
 /// `presentor generate`: writes the launcher's list of talks.
 Future<void> runGenerate(List<String> arguments) async {
+  if (arguments.helpOr(generateUsage)) return;
   final folder = await TalksFolder.find();
   final launcher = await generate(folder);
-  if (launcher != null) {
-    stdout.writeln(
-      "${folder.talks.length} talks in ${launcher.path}/$talksFile",
-    );
-  }
+  stdout.writeln(
+    "${folder.talks.length} talks in ${p.join(launcher.path, talksFile)}",
+  );
 }
 
-(Talk?, List<String>) _talkAndFlags(
-  TalksFolder folder,
-  List<String> arguments,
-) {
-  if (arguments.isEmpty || arguments.first.startsWith("-")) {
-    return (null, arguments);
-  }
-  final talk = folder.talk(arguments.first);
-  if (talk == null) {
+extension on TalksFolder {
+  /// The talk [arguments] name first, if any, and the arguments after it.
+  (Talk?, List<String>) _talkAndRest(List<String> arguments) {
+    final first = arguments.firstOrNull;
+    if (first == null || first.startsWith("-")) return (null, arguments);
+    if (talk(first) case final talk?) return (talk, arguments.sublist(1));
     // A platform may stand where a talk can: presentor build macos.
-    if (_platforms.contains(arguments.first)) return (null, arguments);
-    stderr.writeln(
-      'Unknown talk "${arguments.first}"; known: '
-      "${folder.talks.map((talk) => talk.id).join(", ")}",
-    );
-    exitCode = 64;
-    return (null, const []);
+    if (BuildPlatform.named(first) != null) return (null, arguments);
+    return (known(first), const []);
   }
-  return (talk, arguments.sublist(1));
 }
 
-const _platforms = {"macos", "linux", "windows", "web", "apk", "ios"};
-
-String _hostPlatform() => Platform.isMacOS
-    ? "macos"
-    : Platform.isWindows
-    ? "windows"
-    : "linux";
-
-Future<int> _inherit(String executable, List<String> arguments, String dir) =>
-    Process.start(
-      executable,
-      arguments,
-      workingDirectory: dir,
-      mode: ProcessStartMode.inheritStdio,
-      runInShell: Platform.isWindows,
-    ).then((process) => process.exitCode);
+(BuildPlatform, List<String>) _platformAndFlags(List<String> rest) {
+  final first = rest.firstOrNull;
+  if (first == null || first.startsWith("-")) {
+    return (BuildPlatform.ofThisComputer, rest);
+  }
+  final platform = BuildPlatform.named(first);
+  if (platform != null) return (platform, rest.sublist(1));
+  throw CommandException.usage(
+    "presentor build makes no app for $first; it makes one for "
+    "${BuildPlatform.values.map((platform) => platform.name).join(", ")}",
+  );
+}
 
 /// The file in a build folder that carries the studio layer of every talk
 /// into a build ([studioDefines]).
@@ -173,8 +179,6 @@ List<String> studioDefines(List<Talk> talks, String build) {
     if (file.existsSync()) file.deleteSync();
     return const [];
   }
-  file
-    ..createSync(recursive: true)
-    ..writeAsStringSync(jsonEncode({"PRESENTOR_STUDIO": jsonEncode(layers)}));
+  file.replaceWithString(jsonEncode({"PRESENTOR_STUDIO": jsonEncode(layers)}));
   return ["--dart-define-from-file=${file.path}"];
 }

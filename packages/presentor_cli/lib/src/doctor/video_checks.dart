@@ -1,6 +1,10 @@
-part of "doctor_command.dart";
+import "dart:io";
 
-DoctorFinding _linuxVideo() {
+import "package:presentor_cli/src/doctor/doctor_finding.dart";
+
+/// Whether this Linux computer has what a talk with video needs to build and
+/// to play.
+DoctorFinding linuxVideoFinding() {
   const check = "GStreamer";
   const install =
       "On Debian or Ubuntu run sudo apt install pkg-config "

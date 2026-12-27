@@ -6,6 +6,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -90,13 +91,7 @@ void main() {
       () => runStudio(
         arguments,
         folder: folder,
-        timeline: (_) async {
-          final out = Directory(p.join(root.path, "timeline"))..createSync();
-          File(
-            p.join(out.path, "report.json"),
-          ).writeAsStringSync(jsonEncode(_timeline));
-          return out;
-        },
+        timeline: (_) async => const DeckReport(json: _timeline),
       ),
       stdout: () => _Lines(out),
       stderr: () => _Lines(out),

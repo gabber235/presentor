@@ -97,12 +97,16 @@ class GitUse extends FrameworkUse {
   const GitUse();
 }
 
-/// How the pubspec [text] depends on `presentor`, or `null` when it does
-/// not.
+/// How the pubspec [text] gets `presentor`, or `null` when it does not. What
+/// it overrides counts before what it depends on, as it does for pub.
 FrameworkUse? frameworkUseOf(String text) {
   final yaml = loadYaml(text);
   if (yaml is! YamlMap) return null;
-  for (final section in const ["dependencies", "dev_dependencies"]) {
+  for (final section in const [
+    "dependency_overrides",
+    "dependencies",
+    "dev_dependencies",
+  ]) {
     final dependencies = yaml[section];
     if (dependencies is! YamlMap) continue;
     final entry = dependencies["presentor"];
@@ -125,14 +129,38 @@ String bumpFramework(String text, String version) {
   final editor = YamlEditor(text);
   final yaml = loadYaml(text);
   if (yaml is! YamlMap) return text;
-  for (final section in const ["dependencies", "dev_dependencies"]) {
+  for (final section in const [
+    "dependency_overrides",
+    "dependencies",
+    "dev_dependencies",
+  ]) {
     final dependencies = yaml[section];
     if (dependencies is! YamlMap) continue;
-    for (final package in FrameworkSource.packages.keys) {
-      if (dependencies[package] is! String) continue;
-      if (dependencies[package] == "^$version") continue;
-      editor.update([section, package], "^$version");
+    for (final package in FrameworkSource.allPackages.keys) {
+      final (path, constraint) = switch (dependencies[package]) {
+        final String constraint => ([section, package], constraint),
+        {"version": final String constraint} => (
+          [section, package, "version"],
+          constraint,
+        ),
+        _ => (const <String>[], null),
+      };
+      if (constraint == null || constraint == "^$version") continue;
+      editor.update(path, "^$version");
     }
   }
   return editor.toString();
+}
+
+/// The version of each framework package that the `pubspec.lock` [text]
+/// resolved, by its name.
+Map<String, String> resolvedFramework(String text) {
+  final yaml = loadYaml(text);
+  final packages = yaml is YamlMap ? yaml["packages"] : null;
+  return {
+    if (packages is YamlMap)
+      for (final package in FrameworkSource.allPackages.keys)
+        if (packages[package] case {"version": final String version})
+          package: version,
+  };
 }
