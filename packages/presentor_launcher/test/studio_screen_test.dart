@@ -8,6 +8,7 @@ import "package:crypto/crypto.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart"
     show PointerScrollEvent, kSecondaryButton;
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -4392,6 +4393,18 @@ void main() {
       ),
       ("oops", false, null),
       reason: "a time that does not read should stay, saying why it is no time",
+    );
+    expect(
+      tester
+          .renderObject<RenderParagraph>(
+            find.descendant(
+              of: field,
+              matching: find.textContaining("write it as"),
+            ),
+          )
+          .didExceedMaxLines,
+      isFalse,
+      reason: "how to write a time should be readable to its end",
     );
     await tester.tap(field);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);

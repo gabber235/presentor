@@ -331,6 +331,8 @@ class _TextEntryState extends State<_TextEntry> {
           hintText: widget.hint,
           hintStyle: 13.0.chrome(color: ChromeColors.muted),
           errorText: _problem,
+          errorStyle: 11.0.chrome(color: const Color(0xFFFFBF78)),
+          errorMaxLines: 4,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(5),
             borderSide: BorderSide.none,

@@ -320,6 +320,7 @@ class _DialState extends State<_Dial> {
                 decoration: InputDecoration(
                   isDense: true,
                   errorText: _problem,
+                  errorMaxLines: 4,
                   errorStyle: 11.0.chrome(color: const Color(0xFFFFBF78)),
                   suffixText: widget.unit,
                   suffixStyle: 12.0.chrome(color: ChromeColors.muted),

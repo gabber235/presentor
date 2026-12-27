@@ -61,7 +61,8 @@ extension _ExportConfigure on _StudioExportDialogState {
                 ),
               ),
             ),
-            if (last > start)
+            if (last > start) ...[
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
@@ -100,6 +101,7 @@ extension _ExportConfigure on _StudioExportDialogState {
                   ),
                 ],
               ),
+            ],
             const SizedBox(height: 10),
           ],
           Text(
