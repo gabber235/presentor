@@ -14,8 +14,11 @@ class _Broadcast {
   late final letter = Curves.easeInOutCubic.transform(
     ((s - 17.35) / 1.44).clamp(0, 1),
   );
-  late final reply = Curves.easeOutCubic.transform(
-    ((s - 21) / 1.12).clamp(0, 1),
+  late final pressDown = Curves.easeInCubic.transform(
+    ((s - 20.88) / .76).clamp(0, 1),
+  );
+  late final pullUp = Curves.easeInCubic.transform(
+    ((s - 21.83) / .64).clamp(0, 1),
   );
   late final rewind = Curves.easeInOut.transform(
     ((s - 25.43) / 1.06).clamp(0, 1),
@@ -49,7 +52,7 @@ class _Broadcast {
       Curves.easeOutCubic.transform(((s - 26.13) / .37).clamp(0, 1));
   late final shot = inspect - letter + play;
   late final zoom = 1 - .36 * wide + .215 * shot + .55 * target + 1.6 * macro;
-  late final dx = 960 - 120 * wide - 66 * shot + 130 * target + 54 * macro;
+  late final dx = 960 - 120 * wide - 66 * shot + 270 * target - 86 * macro;
   late final dy = 540 - 19 * wide + 16 * shot - 124 * target + 127 * macro;
   late final television = Matrix4.identity()
     ..translateByDouble(dx, dy, 0, 1)
@@ -353,7 +356,7 @@ class _Broadcast {
             ),
         );
       if (signal > 0) strip();
-      if (inspect > 0 && letter == 0 && s < 17.5) focus();
+      if (inspect > 0 && s < 18.1) focus();
     } else {
       c.scale(1, -1);
       answer();
@@ -460,43 +463,93 @@ class _Broadcast {
           ..strokeWidth = 4,
       )
       ..drawLine(const Offset(550, 410), const Offset(0, 23), p);
-    if (reply < 1) {
-      c
-        ..save()
-        ..scale(1 - reply);
+    if (pressDown < 1) {
       _Engraving("Kept a copy?", 135, _ink).stamp(c, 0, -139);
-      c.restore();
-    }
-    if (reply > 0) {
       c
-        ..save()
-        ..translate(0, 310 * (1 - reply))
-        ..rotate(-.083)
-        ..scale(reply)
-        ..drawRect(
-          const Rect.fromLTRB(-609, -172, 613, 188),
-          p..color = const Color(0x55100544),
+        ..drawCircle(
+          const Offset(15, 76),
+          97,
+          p..color = const Color(0x6006103A),
         )
-        ..drawRect(
-          const Rect.fromLTRB(-615, -190, 607, 159),
-          Paint()
-            ..shader = ui.Gradient.linear(
-              const Offset(-520, -140),
-              const Offset(445, 130),
-              [_blue, const Color(0xFF2433BC)],
-            ),
+        ..drawCircle(
+          const Offset(0, 57),
+          95,
+          p..color = const Color(0xFFC53635),
         )
-        ..drawRect(
-          const Rect.fromLTRB(-595, -170, 587, 139),
+        ..drawCircle(const Offset(0, 45), 95, p..color = _red)
+        ..drawCircle(
+          const Offset(0, 45),
+          75,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 5
-            ..color = _paper,
-        );
-      _Engraving("“I deleted it.”", 157, _white, italic: true).stamp(c, 0, -34);
-      _Engraving("Roger Ver", 72, _ink).stamp(c, 234, 244);
+            ..color = _sun,
+        )
+        ..save()
+        ..translate(0, 45)
+        ..rotate(pi / 4)
+        ..drawRect(const Rect.fromLTRB(-36, -36, 36, 36), p..color = _paper)
+        ..drawRect(const Rect.fromLTRB(-22, -22, 22, 22), p..color = _red)
+        ..restore();
+    } else {
+      c
+        ..save()
+        ..rotate(-.108)
+        ..drawRect(const Rect.fromLTRB(-464, 28, 463, 41), p..color = _blue)
+        ..drawRect(const Rect.fromLTRB(-453, 54, 484, 60), p..color = _blue);
+      _Engraving(
+        "“I deleted it.”",
+        157,
+        const Color(0xFF20298F),
+        italic: true,
+      ).stamp(c, 0, -99);
+      _Engraving("Roger Ver", 81, _ink).stamp(c, 130, 148);
       c.restore();
     }
+    if (pressDown == 0 || pullUp == 1) return;
+    final air = 1 - pressDown + pullUp;
+    final foot = RRect.fromRectAndRadius(
+      const Rect.fromLTRB(-600, -243, 600, 178),
+      const Radius.circular(70),
+    );
+    c
+      ..save()
+      ..translate(-550 * air, -38 - 1390 * air)
+      ..rotate(-.108 - .25 * air)
+      ..scale(1 + .39 * air)
+      ..drawRRect(
+        foot.shift(Offset(40 + 102 * air, 75 + 160 * air)),
+        Paint()
+          ..color = const Color(0x8805062C)
+          ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 32),
+      )
+      ..drawRRect(foot.shift(const Offset(0, 30)), p..color = _night)
+      ..drawRRect(foot, p..color = const Color(0xFF282189))
+      ..drawRRect(
+        foot.shift(const Offset(0, -60)),
+        Paint()
+          ..shader = ui.Gradient.linear(
+            const Offset(-524, -241),
+            const Offset(525, 160),
+            [const Color(0xFFACC9FF), _blue, const Color(0xFF2724A5)],
+            [0, .3, 1],
+          ),
+      )
+      ..drawOval(const Rect.fromLTRB(-205, -175, 232, 54), p..color = _ink)
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTRB(-162, -870, 164, 1),
+          const Radius.circular(84),
+        ),
+        Paint()
+          ..shader = ui.Gradient.linear(
+            const Offset(-160, 0),
+            const Offset(163, 0),
+            [_red, _sun, _red, const Color(0xFF852446)],
+            [0, .26, .56, 1],
+          ),
+      )
+      ..restore();
   }
 
   void glass() {
@@ -648,6 +701,10 @@ class _Broadcast {
       ..drawCircle(Offset.zero, 195, p..color = const Color(0xFF627CCD))
       ..drawCircle(Offset.zero, 184, p..color = _night);
     for (var i = 0; i < 48; i++) {
+      if (i == 1) {
+        c.rotate(pi / 24);
+        continue;
+      }
       c
         ..drawLine(
           const Offset(0, -152),

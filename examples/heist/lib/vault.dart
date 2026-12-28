@@ -170,46 +170,17 @@ class _Vault {
       ..restore();
   }
 
-  void plate() {
-    final edge = Rect.fromLTRB(-550, -410, 550, 410);
-    final face = RRect.fromRectAndRadius(edge, const Radius.circular(44));
-    for (final i in [31, 29, 17, 2, 0]) {
-      c
-        ..save()
-        ..transform(
-          (camera.clone()..translateByDouble(0, 0, -6 * i * steel, 1)).storage,
-        );
-      if (i != 0 && steel > .2) {
-        c.clipRect(
-          const Rect.fromLTRB(-418, -315, 510, 324),
-          clipOp: ui.ClipOp.difference,
-          doAntiAlias: false,
-        );
-      }
-      final bright = i == 31 || i == 2;
-      c
-        ..drawRRect(
-          face,
-          Paint()
-            ..shader = ui.Gradient.linear(
-              const Offset(0, -410),
-              const Offset(0, 410),
-              bright
-                  ? [_mint, _blue]
-                  : [
-                      const Color(0xFF7998FE),
-                      const Color(0xFF233FBD),
-                      const Color(0xFF11184E),
-                      const Color(0xFF22207D),
-                    ],
-              bright ? [0, 1] : [0, .12, .87, 1],
-            ),
-        )
-        ..restore();
-    }
-    c
-      ..save()
-      ..transform(camera.storage)
+  static final _enamel = _fire();
+  static ui.Image _fire() {
+    final recorder = ui.PictureRecorder();
+    final p = Paint();
+    final face = RRect.fromRectAndRadius(
+      const Rect.fromLTRB(-550, -410, 550, 410),
+      const Radius.circular(44),
+    );
+    final c = Canvas(recorder)
+      ..scale(1.6)
+      ..translate(550, 410)
       ..drawRRect(face, p..color = const Color(0xFF80ABFF))
       ..drawRRect(
         face.deflate(5),
@@ -267,17 +238,7 @@ class _Vault {
         }
       }
     }
-    c
-      ..skew(-.6, 0)
-      ..drawRect(
-        Rect.fromLTWH(-575 + 2250 * swing, -440, 190, 900),
-        p..color = const Color(0x23D1EEFF),
-      )
-      ..drawRect(
-        Rect.fromLTWH(-368 + 2250 * swing, -440, 20, 900),
-        p..color = const Color(0x33C6F5FF),
-      )
-      ..restore();
+    c.restore();
     for (final x in [-476.0, 476.0]) {
       for (final y in [-335.0, 335.0]) {
         c
@@ -295,7 +256,7 @@ class _Vault {
     c
       ..clipRRect(face)
       ..drawCircle(
-        Offset(38 * steel, 49 * steel),
+        const Offset(38, 49),
         321,
         Paint()
           ..color = const Color(0x950A043E)
@@ -331,6 +292,90 @@ class _Vault {
           p..color = _ink,
         );
     }
+    final film = recorder.endRecording();
+    final stock = film.toImageSync(1760, 1312);
+    film.dispose();
+    return stock;
+  }
+
+  void sidewall() {
+    final rim = camera.clone()..translateByDouble(0, 0, -186 * steel, 1);
+    final curve = [
+      for (var i = 0; i <= 10; i++)
+        Offset(-506 - 44 * sin(i * pi / 20), -366 - 44 * cos(i * pi / 20)),
+      for (var i = 0; i <= 10; i++)
+        Offset(-506 - 44 * cos(i * pi / 20), 366 + 44 * sin(i * pi / 20)),
+    ];
+    final side = Path()
+      ..addPolygon([
+        for (final v in curve) MatrixUtils.transformPoint(rim, v),
+        for (final v in curve.reversed) MatrixUtils.transformPoint(camera, v),
+      ], true);
+    final top = MatrixUtils.transformPoint(camera, const Offset(-550, -410));
+    final bottom = MatrixUtils.transformPoint(camera, const Offset(-550, 410));
+    c.drawPath(
+      side,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          top,
+          bottom,
+          [
+            const Color(0xFF91B7FF),
+            const Color(0xFF233FBD),
+            const Color(0xFF11184E),
+            const Color(0xFF22207D),
+          ],
+          [0, .12, .87, 1],
+        ),
+    );
+    for (final i in [0.0, .92]) {
+      final lip = Path()
+        ..addPolygon([
+          for (final v in curve)
+            Offset.lerp(
+              MatrixUtils.transformPoint(rim, v),
+              MatrixUtils.transformPoint(camera, v),
+              i,
+            )!,
+          for (final v in curve.reversed)
+            Offset.lerp(
+              MatrixUtils.transformPoint(rim, v),
+              MatrixUtils.transformPoint(camera, v),
+              i + .046,
+            )!,
+        ], true);
+      c.drawPath(
+        lip,
+        Paint()..shader = ui.Gradient.linear(top, bottom, [_mint, _blue]),
+      );
+    }
+  }
+
+  void plate() {
+    final edge = Rect.fromLTRB(-550, -410, 550, 410);
+    final face = RRect.fromRectAndRadius(edge, const Radius.circular(44));
+    if (steel > .001) sidewall();
+    c
+      ..save()
+      ..transform(camera.storage)
+      ..drawImageRect(
+        _enamel,
+        const Rect.fromLTWH(0, 0, 1760, 1312),
+        edge,
+        Paint()..filterQuality = FilterQuality.low,
+      )
+      ..save()
+      ..clipRRect(face.deflate(33))
+      ..skew(-.6, 0)
+      ..drawRect(
+        Rect.fromLTWH(-575 + 2250 * swing, -440, 190, 900),
+        p..color = const Color(0x23D1EEFF),
+      )
+      ..drawRect(
+        Rect.fromLTWH(-368 + 2250 * swing, -440, 20, 900),
+        p..color = const Color(0x33C6F5FF),
+      )
+      ..restore();
     final gleam = -810.0 + 1900 * swing;
     c
       ..drawRRect(

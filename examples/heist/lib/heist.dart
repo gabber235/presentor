@@ -117,7 +117,7 @@ class _Heist extends Slide {
         "copy",
         25,
         "France 2 blurred it. Viewers asked Ver for his copy. His answer? I deleted it.",
-        {"crease": 18.2, "answer": 22.0},
+        {"crease": 18.2, "answer": 21.64},
       ),
       (
         "remote",
