@@ -143,6 +143,10 @@ class Plate {
   /// Whether the light is apart from the colours and can change.
   final bool _shades;
 
+  /// Draws a dot with its picture, which brings that to the graphics card.
+  void touch(ui.Canvas canvas) =>
+      canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 2, 2), _paint.at());
+
   /// Draws the layer in [lens], moved to [stance], with the light that comes in
   /// when the plane leans by [lean]. [tint] dims it as a whole.
   void draw(

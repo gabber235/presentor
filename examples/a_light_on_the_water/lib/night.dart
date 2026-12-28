@@ -125,6 +125,7 @@ class Night {
 
   void draw(Canvas canvas, Stock stock) {
     final seen = lens;
+    if (at(firstMove) == 0) stock.touch(canvas);
     sea(canvas, stock, seen);
     cabin(canvas, stock, seen);
   }

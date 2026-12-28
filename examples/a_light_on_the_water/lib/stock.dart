@@ -120,6 +120,26 @@ class Stock {
     _ => planeFar,
   };
 
+  /// Draws a dot with every large picture. The first time one is used takes
+  /// long, and this does it while nothing moves and where nobody sees it.
+  void touch(Canvas canvas) {
+    for (final view in [night, wing, lap, seat, dial]) {
+      for (final plate in view.values) {
+        plate.touch(canvas);
+      }
+    }
+    for (final skin in [first, second, metal, graphite]) {
+      for (final size in skin.sizes) {
+        canvas.drawImageRect(
+          size,
+          Offset.zero & Size(size.width * 1.0, size.height * 1.0),
+          const Rect.fromLTWH(0, 0, 2, 2),
+          Paint()..filterQuality = FilterQuality.low,
+        );
+      }
+    }
+  }
+
   /// The stock once it is read; the picture waits for it.
   static final ready = ValueNotifier<Stock?>(null);
 
