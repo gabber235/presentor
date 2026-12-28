@@ -8,18 +8,23 @@ import "package:presentor/presentor.dart";
 import "package:vector_math/vector_math_64.dart" show Vector4;
 import "package:zxing2/qrcode.dart" as qr;
 
-part "broadcast.dart";
+part "attachment.dart";
 part "bars.dart";
+part "broadcast.dart";
 part "crew.dart";
 part "drawer.dart";
 part "frame.dart";
 part "grid.dart";
+part "order.dart";
+part "piece.dart";
 part "prize.dart";
 part "remote.dart";
 part "room.dart";
 part "score.dart";
 part "strip.dart";
 part "television.dart";
+part "ticket.dart";
+part "trap.dart";
 part "vault.dart";
 part "wallet.dart";
 
@@ -29,7 +34,13 @@ final heistDeck = Deck(
   group: "Examples",
   credit: false,
   plannedDuration: 152.seconds,
-  slides: const [_Opening(), _Crew(), _Drawer(), _Grid(), _Bars(), _Prize()],
+  slides: const [_Opening(), _Crew(), _Drawer(), _Grid(), _Bars(),
+    _Prize(),
+    _Piece(),
+    _Order(),
+    _Trap(),
+    _Attachment(),
+  ],
 );
 
 class _Opening extends _Scene {

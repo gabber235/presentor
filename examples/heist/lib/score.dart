@@ -102,7 +102,9 @@ class _Screen extends ConsumerWidget {
                 for (final shot in scene.shots)
                   for (final move in shot.moves) move: ref.watch(move.done),
               },
-              chosen: [for (final choice in scene.choices) ref.watch(choice)],
+              chosen: {
+                for (final choice in scene.choices) choice: ref.watch(choice),
+              },
             ),
           ),
         ),
@@ -125,14 +127,14 @@ class _Projector extends CustomPainter {
   final bool dark;
   final double clock;
   final Map<_Move, double> played;
-  final List<Object?> chosen;
+  final Map<Signal<Object?>, Object?> chosen;
 
   @override
   bool shouldRepaint(_Projector old) =>
       old.dark != dark ||
       old.clock != clock ||
       !mapEquals(old.played, played) ||
-      !listEquals(old.chosen, chosen);
+      !mapEquals(old.chosen, chosen);
 
   @override
   void paint(Canvas canvas, Size size) {

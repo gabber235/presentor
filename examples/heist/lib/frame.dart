@@ -86,10 +86,14 @@ class _Frame {
   final bool dark;
   final double clock;
   final Map<_Move, double> played;
-  final List<Object?> chosen;
+  final Map<Signal<Object?>, Object?> chosen;
   final p = Paint();
 
   double call(_Move move) => played[move]!;
+
+  /// What the presenter made of [signal], or null in a picture that is
+  /// not live.
+  T? live<T extends Object>(Signal<T?> signal) => chosen[signal] as T?;
 
   /// The picture at the end of [shots], for the scene that takes over there.
   /// Moves in [but] stand elsewhere.
@@ -102,7 +106,7 @@ class _Frame {
       for (final shot in shots)
         for (final move in shot.moves) move: but[move] ?? 1,
     },
-    chosen: const [null],
+    chosen: const {},
   );
 
   /// Runs [draw] in the plane of [pose], which lies flat in the plane around
@@ -482,7 +486,7 @@ class _Kept {
         dark: dark,
         clock: 0,
         played: const {},
-        chosen: const [],
+        chosen: const {},
       ),
     );
     final scene = film.endRecording();

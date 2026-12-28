@@ -113,6 +113,11 @@ extension _Winning on _Frame {
 
   /// The money, coming out like a note out of a machine.
   void _gold() {
+    _goldenWorld();
+    note(this(_unrolls), 0);
+  }
+
+  void _goldenWorld() {
     c.drawPaint(
       Paint()
         ..shader = ui.Gradient.radial(
@@ -138,7 +143,6 @@ extension _Winning on _Frame {
         ..rotate(pi / 6);
     }
     c.restore();
-    note(this(_unrolls), 0);
   }
 
   static const _noteView = _Pose(910, 470, zoom: 1.06, roll: -.085, pitch: .2, yaw: .1);
@@ -159,7 +163,8 @@ extension _Winning on _Frame {
         open,
         Paint()..filterQuality = FilterQuality.medium,
       );
-      if (from == 0) _stampDate();
+      c.clipRect(open);
+      _stampDate();
     });
     if (to < 1) _rollOfGold(plane, right, 1 - to);
     if (from > 0) _rollOfGold(plane, left, from);

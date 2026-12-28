@@ -145,7 +145,7 @@ extension _Broadcast on _Frame {
 
   /// How far the tape is, from 0 to 1.
   double get _tape {
-    final held = chosen.first as double?;
+    final held = live(_held);
     final jog = this(_jogs[0]) + 1.9 * this(_jogs[1]);
     if (held != null) return held + (_spot - held) * jog / 2.9;
     return this(_play) - (1 - _spot) * jog / 2.9;

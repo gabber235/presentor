@@ -22,8 +22,6 @@ const _macroPose = _Pose(
   yaw: .35,
 );
 
-const _stripSize = Size(533, 117);
-
 extension _Strip on _Frame {
   double get _descent =>
       .12 * this(_found) + .88 * this(_descend);
