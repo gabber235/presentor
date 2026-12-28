@@ -1,733 +1,609 @@
 part of "heist.dart";
 
-class _Vault {
-  _Vault(this.c, this.s, this.dark);
-  final Canvas c;
-  final double s;
-  final bool dark;
-  final p = Paint();
+final _close = _Move("close", .1, 2.42, Curves.easeInQuart);
+final _hide = _Move("hide", 2.04, .61, Curves.easeInOut);
+final _wind = _Move("wind", 2, 1.36, Curves.easeInOutCubic);
+final _slam = _Move("slam", 2.52, 1.3);
+final _bolts = [
+  _Move("bolt one", 2.54, .2, Curves.easeInQuad),
+  _Move("bolt two", 2.765, .2, Curves.easeInQuad),
+  _Move("bolt three", 2.99, .2, Curves.easeInQuad),
+];
+final _pull = _Move("pull", 2.6, 2.75, Curves.easeInOutCubic);
+final _swing = _Move("swing", 3.88, 2.47, Curves.easeInOutSine);
+final _flutter = _Move("flutter", 5.04, 1.96);
+final _square = _Move("square up", 6.28, .72, Curves.easeOut);
 
-  late final slide = Curves.easeInCubic.transform(
-    ((s - 1.0) / 1.52).clamp(0, 1),
-  );
-  late final pull = Curves.easeInOutCubic.transform(
-    ((s - 2.6) / 2.75).clamp(0, 1),
-  );
-  late final swing = Curves.easeInOutSine.transform(
-    ((s - 3.88) / 2.47).clamp(0, 1),
-  );
-  late final angle =
-      .60 -
-      .25 * slide +
-      2.90 * swing -
-      .18 * Curves.easeOut.transform(((s - 6.28) / .72).clamp(0, 1));
-  late final steel =
-      1 - Curves.easeInOut.transform(((angle - .88) / .67).clamp(0, 1));
-  late final zoom = 1.36 - .4 * pull - .09 * swing;
-  late final Matrix4 camera = Matrix4.identity()
-    ..translateByDouble(
-      1900 - 867 * slide - 87 * pull + 80 * sin(pi * swing),
-      518 + 39 * pull,
-      0,
-      1,
-    )
-    ..rotateZ(-.13 + .066 * slide + .17 * sin(pi * swing) - .004 * swing)
-    ..scaleByDouble(zoom, zoom, 1, 1)
-    ..multiply(Matrix4.identity()..setEntry(3, 2, -1 / 2230))
-    ..rotateX(-.14 + .24 * pull - .13 * swing)
-    ..rotateY(angle);
-  void paint() {
-    _Set(c, dark).room(swing);
-    final bank = Curves.easeInOut.transform(((s - 2.04) / .61).clamp(0, 1));
-    if (bank < 1) {
+final _vaultShot = _Shot(
+  "vault",
+  7,
+  "A thousand dollars. And the key is on television.",
+  [
+    _close,
+    _hide,
+    _wind,
+    _slam,
+    ..._bolts,
+    _pull,
+    _swing,
+    _flutter,
+    _square,
+  ],
+);
+
+/// The door that turns out to be a sheet of paper.
+extension _Vault on _Frame {
+  double get _angle =>
+      .60 - .25 * this(_close) + 2.90 * this(_swing) - .18 * this(_square);
+
+  /// How much of the weight of steel is left before the door is edge on.
+  double get _steel =>
+      1 - Curves.easeInOut.transform(((_angle - .88) / .67).clamp(0, 1));
+
+  _Pose get _door {
+    final close = this(_close);
+    final pull = this(_pull);
+    final swing = this(_swing);
+    final slam = this(_slam);
+    final jolt = sin(slam * 46) * exp(-7 * slam) * (slam > 0 ? 1 : 0);
+    return _Pose(
+      1900 - 867 * close - 87 * pull + 80 * sin(pi * swing) - 9 * jolt,
+      518 + 39 * pull + 5 * jolt,
+      zoom: 1.36 - .4 * pull - .09 * swing,
+      roll:
+          -.13 +
+          .066 * close +
+          .17 * sin(pi * swing) -
+          .004 * swing +
+          .003 * jolt,
+      pitch: -.14 + .24 * pull - .13 * swing,
+      yaw: _angle,
+    );
+  }
+
+  void vault() {
+    room(this(_swing));
+    final hide = this(_hide);
+    if (hide < 1) {
       c
         ..save()
-        ..clipRect(const Rect.fromLTRB(-900, -260, 1340, 1320))
-        ..translate(528 * bank, 0);
-      cash();
+        ..clipRect(const Rect.fromLTRB(-10, -10, 1120, 1090))
+        ..translate(528 * hide, 0);
+      cash(632 - 890 * this(_close) - 480 * hide);
       c.restore();
     }
-    if (angle < pi / 2) {
-      plate();
-    } else {
-      paper();
+    final door = _door.matrix;
+    if (_angle < pi / 2) {
+      plate(door);
+      return;
     }
+    flutteringSheet(door..rotateY(-pi));
   }
 
-  void cash() {
-    c
-      ..save()
-      ..transform(
-        (Matrix4.identity()
-              ..translateByDouble(535, 493, 0, 1)
-              ..rotateZ(-.135)
-              ..multiply(Matrix4.identity()..setEntry(3, 2, -1 / 1800))
-              ..rotateY(-.22)
-              ..rotateX(.23))
-            .storage,
-      );
+  /// The thousand dollars, in the shadow of the door from [shade] on.
+  void cash(double shade) {
+    final pose = const _Pose(
+      535,
+      493,
+      roll: -.135,
+      yaw: -.22,
+      pitch: .23,
+    ).matrix;
     for (final i in [3, 0]) {
-      c
-        ..save()
-        ..translate(5.0 * i, -9.0 * i + 479)
-        ..rotate(.03 * i)
-        ..drawRect(
-          const Rect.fromLTWH(-730, -790, 1540, 730),
-          p..color = const Color(0xFF502530),
-        )
-        ..drawRect(
-          const Rect.fromLTWH(-730, -818, 1540, 730),
-          p..color = const Color(0xFFFF9128),
-        )
-        ..restore();
-    }
-    c.drawRect(
-      const Rect.fromLTWH(-720, -370, 1580, 735),
-      Paint()
-        ..shader = ui.Gradient.linear(
-          const Offset(-670, -420),
-          const Offset(590, 180),
-          [_paper, _sun, const Color(0xFFFF8D28)],
-          [0, .54, 1],
-        ),
-    );
-    for (var i = 0; i < 4; i++) {
-      c.drawRect(
-        Rect.fromLTWH(
-          -675.0 + 9 * i,
-          -325.0 + 9 * i,
-          1410.0 - 18 * i,
-          646.0 - 18 * i,
-        ),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..color = _ink
-          ..strokeWidth = i == 0 ? 6 : 1.6,
-      );
-    }
-    c
-      ..save()
-      ..clipRect(const Rect.fromLTWH(-636, -286, 1350, 570));
-    for (var i = 0; i < 60; i++) {
-      c
-        ..rotate(pi / 30)
-        ..drawPath(
-          Path()
-            ..lineTo(0, 900)
-            ..lineTo(36, 900)
-            ..close(),
-          p..color = const Color(0x38FFF8BD),
-        );
-    }
-    c.restore();
-    for (final y in [-235.0, 235.0]) {
-      for (var i = -5; i < 6; i++) {
+      within(pose.moved(5.0 * i, -9.0 * i + 479), () {
         c
-          ..save()
-          ..translate(i * 53, y)
-          ..rotate(pi / 4)
-          ..drawRect(const Rect.fromLTRB(-11, -11, 11, 11), p..color = _ink)
-          ..restore();
-      }
-    }
-    _Engraving(
-      r"$1,000",
-      261,
-      _ink,
-      number: true,
-      weight: 800,
-      spacing: -13,
-    ).stamp(c, -24, -10);
-    c
-      ..clipRect(const Rect.fromLTWH(-720, -370, 1580, 735))
-      ..drawPaint(
-        Paint()
-          ..shader = ui.Gradient.linear(
-            const Offset(0, -370),
-            const Offset(0, 380),
-            [
-              const Color(0x730C0E49),
-              const Color(0x00080E26),
-              const Color(0x00080E26),
-              const Color(0xB5110C36),
-            ],
-            [0, .26, .7, 1],
-          ),
-      );
-    final x =
-        632 -
-        890 * slide -
-        480 * Curves.easeInOut.transform(((s - 2.04) / .61).clamp(0, 1));
-    c
-      ..drawPaint(
-        Paint()
-          ..shader = ui.Gradient.linear(
-            Offset(x - 320, 0),
-            Offset(x + 82, 180),
-            [const Color(0x0010022D), _night],
-          ),
-      )
-      ..restore();
-  }
-
-  static final _enamel = _fire();
-  static ui.Image _fire() {
-    final recorder = ui.PictureRecorder();
-    final p = Paint();
-    final face = RRect.fromRectAndRadius(
-      const Rect.fromLTRB(-550, -410, 550, 410),
-      const Radius.circular(44),
-    );
-    final c = Canvas(recorder)
-      ..scale(1.6)
-      ..translate(550, 410)
-      ..drawRRect(face, p..color = const Color(0xFF80ABFF))
-      ..drawRRect(
-        face.deflate(5),
-        Paint()
-          ..shader = ui.Gradient.linear(
-            const Offset(-410, -376),
-            const Offset(440, 359),
-            [
-              const Color(0xFF558BFF),
-              _blue,
-              const Color(0xFF262ACA),
-              const Color(0xFF181050),
-            ],
-            [0, .35, .72, 1],
-          ),
-      )
-      ..drawRRect(
-        face.deflate(27),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..color = const Color(0xFF1E2B9D),
-      )
-      ..drawRRect(
-        face.deflate(30),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
-          ..color = const Color(0xFF7089FD),
-      )
-      ..save()
-      ..clipRRect(face.deflate(33));
-    for (var x = -5; x <= 5; x++) {
-      for (var y = -4; y <= 4; y++) {
-        final tile = Rect.fromCenter(
-          center: Offset(96.0 * x, 96.0 * y),
-          width: 93,
-          height: 93,
-        );
-        c.drawRRect(
-          RRect.fromRectAndRadius(tile, const Radius.circular(8)),
-          p
-            ..color = (x + y).isEven
-                ? const Color(0x120A0766)
-                : const Color(0x101356EF),
-        );
-        if ((x.abs() + y.abs()) % 3 == 1) {
-          c.drawArc(
-            tile,
-            .5 * pi,
-            .5 * pi,
-            true,
-            p..color = const Color(0x16B0DFFF),
+          ..rotate(.03 * i)
+          ..drawRect(
+            const Rect.fromLTWH(-730, -790, 1540, 730),
+            p..color = dark ? const Color(0xFF502530) : const Color(0xFFB0572C),
+          )
+          ..drawRect(
+            const Rect.fromLTWH(-730, -818, 1540, 730),
+            p..color = const Color(0xFFFF9128),
           );
-        }
-      }
+      });
     }
-    c.restore();
-    for (final x in [-476.0, 476.0]) {
-      for (final y in [-335.0, 335.0]) {
-        c
-          ..drawCircle(Offset(x, y + 5), 19, p..color = _ink)
-          ..drawCircle(Offset(x, y), 17, p..color = const Color(0xFF86B8FF))
-          ..drawLine(
-            Offset(x - 8, y + 5),
-            Offset(x + 8, y - 5),
-            p
-              ..strokeWidth = 4
-              ..color = _ink,
-          );
-      }
-    }
-    c
-      ..clipRRect(face)
-      ..drawCircle(
-        const Offset(38, 49),
-        321,
-        Paint()
-          ..color = const Color(0x950A043E)
-          ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 13),
+    within(pose, () {
+      c.drawImageRect(
+        _banknote[dark],
+        const Rect.fromLTWH(0, 0, 2370, 1103),
+        _note,
+        Paint()..filterQuality = FilterQuality.medium,
       );
-    for (final y in [-214.0, 214.0]) {
-      final hinge = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(470, y), width: 85, height: 166),
-        const Radius.circular(16),
-      );
-      c
-        ..drawRRect(
-          hinge.shift(const Offset(11, 14)),
-          p..color = _night.withValues(alpha: .7),
-        )
-        ..drawRRect(
-          hinge,
-          Paint()
-            ..shader = ui.Gradient.linear(
-              const Offset(426, 0),
-              const Offset(513, 0),
-              [
-                const Color(0xFF4F72FF),
-                const Color(0xFF8DAAFF),
-                _blue,
-                const Color(0xFF18238D),
-              ],
-              [0, .23, .55, 1],
-            ),
-        )
-        ..drawRect(
-          Rect.fromCenter(center: Offset(470, y), width: 85, height: 9),
-          p..color = _ink,
-        );
-    }
-    final film = recorder.endRecording();
-    final stock = film.toImageSync(1760, 1312);
-    film.dispose();
-    return stock;
+      fill(_note, Offset(shade - 320, 0), Offset(shade + 82, 180), [
+        const Color(0x0010022D),
+        dark ? _night : const Color(0xE61C2A78),
+      ]);
+    });
   }
 
-  void sidewall() {
-    final rim = camera.clone()..translateByDouble(0, 0, -186 * steel, 1);
-    final curve = [
-      for (var i = 0; i <= 10; i++)
-        Offset(-506 - 44 * sin(i * pi / 20), -366 - 44 * cos(i * pi / 20)),
-      for (var i = 0; i <= 10; i++)
-        Offset(-506 - 44 * cos(i * pi / 20), 366 + 44 * sin(i * pi / 20)),
-    ];
-    final side = Path()
-      ..addPolygon([
-        for (final v in curve) MatrixUtils.transformPoint(rim, v),
-        for (final v in curve.reversed) MatrixUtils.transformPoint(camera, v),
-      ], true);
-    final top = MatrixUtils.transformPoint(camera, const Offset(-550, -410));
-    final bottom = MatrixUtils.transformPoint(camera, const Offset(-550, 410));
-    c.drawPath(
-      side,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          top,
-          bottom,
-          [
-            const Color(0xFF91B7FF),
-            const Color(0xFF233FBD),
-            const Color(0xFF11184E),
-            const Color(0xFF22207D),
-          ],
-          [0, .12, .87, 1],
-        ),
-    );
-    for (final i in [0.0, .92]) {
-      final lip = Path()
-        ..addPolygon([
-          for (final v in curve)
-            Offset.lerp(
-              MatrixUtils.transformPoint(rim, v),
-              MatrixUtils.transformPoint(camera, v),
-              i,
-            )!,
-          for (final v in curve.reversed)
-            Offset.lerp(
-              MatrixUtils.transformPoint(rim, v),
-              MatrixUtils.transformPoint(camera, v),
-              i + .046,
-            )!,
-        ], true);
-      c.drawPath(
-        lip,
-        Paint()..shader = ui.Gradient.linear(top, bottom, [_mint, _blue]),
-      );
-    }
-  }
-
-  void plate() {
-    final edge = Rect.fromLTRB(-550, -410, 550, 410);
-    final face = RRect.fromRectAndRadius(edge, const Radius.circular(44));
-    if (steel > .001) sidewall();
-    c
-      ..save()
-      ..transform(camera.storage)
-      ..drawImageRect(
-        _enamel,
+  void plate(Matrix4 pose) {
+    final face = RRect.fromRectAndRadius(_page, const Radius.circular(44));
+    final steel = _steel;
+    final swing = this(_swing);
+    if (steel > .001) sides(pose, face, 186 * steel, const Color(0xFF3C62EE));
+    within(pose, () {
+      c.drawImageRect(
+        _enamel[dark],
         const Rect.fromLTWH(0, 0, 1760, 1312),
-        edge,
-        Paint()..filterQuality = FilterQuality.low,
-      )
-      ..save()
-      ..clipRRect(face.deflate(33))
-      ..skew(-.6, 0)
-      ..drawRect(
-        Rect.fromLTWH(-575 + 2250 * swing, -440, 190, 900),
-        p..color = const Color(0x23D1EEFF),
-      )
-      ..drawRect(
-        Rect.fromLTWH(-368 + 2250 * swing, -440, 20, 900),
-        p..color = const Color(0x33C6F5FF),
-      )
-      ..restore();
-    final gleam = -810.0 + 1900 * swing;
-    c
-      ..drawRRect(
-        face,
-        Paint()
-          ..shader = ui.Gradient.linear(
-            const Offset(-550, -410),
-            const Offset(450, 410),
-            [
-              const Color(0x000F113E),
-              _night.withValues(alpha: .49 + .41 * (1 - steel)),
-            ],
-          ),
-      )
-      ..drawRRect(
-        face,
-        Paint()
-          ..shader = ui.Gradient.linear(
-            Offset(gleam, 0),
-            Offset(gleam + 325, 160),
-            [
-              const Color(0x00A7ECFF),
-              const Color(0x45A7ECFF),
-              const Color(0x00D5F6FF),
-            ],
-            [0, .42, 1],
-          ),
-      )
-      ..restore();
+        _page,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      final gleam = -810.0 + 1900 * swing;
+      c.clipRRect(face);
+      fill(_page, _page.topLeft, _page.bottomRight, [
+        const Color(0x000F113E),
+        (dark ? _night : _cobalt).withValues(
+          alpha: (dark ? .49 : .2) + .41 * (1 - steel),
+        ),
+      ]);
+      fill(_page, Offset(gleam, 0), Offset(gleam + 325, 160), const [
+        Color(0x00A7ECFF),
+        Color(0x45A7ECFF),
+        Color(0x00D5F6FF),
+      ], const [0, .42, 1]);
+    });
     for (var i = 0; i < 3; i++) {
-      final bolt = Curves.easeInQuad.transform(
-        ((s - 2.54 - .225 * i) / .2).clamp(0, 1),
-      );
-      final x = -432 - 84 * bolt;
-      final y = -201 + 201.0 * i;
+      bolt(pose, -201 + 201.0 * i, this(_bolts[i]), steel);
+    }
+    dial(pose, 2.34 * this(_wind) - .64, steel);
+  }
+
+  void bolt(Matrix4 door, double y, double shot, double steel) {
+    final slot = RRect.fromRectAndRadius(
+      Rect.fromLTWH(-560, y - 62, 214, 124),
+      const Radius.circular(16),
+    );
+    within(door, () {
       c
-        ..save()
-        ..transform(camera.storage)
-        ..clipRRect(face);
-      final slot = RRect.fromRectAndRadius(
-        Rect.fromLTWH(-560, y - 62, 214, 124),
-        const Radius.circular(16),
-      );
-      c
-        ..drawRRect(slot, p..color = _night)
-        ..drawRRect(slot.deflate(9), p..color = const Color(0xFF26236A))
-        ..drawRRect(
-          slot.shift(Offset(19, 24) * steel),
-          Paint()
-            ..color = const Color(0x66070135)
-            ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 7),
+        ..clipRRect(
+          RRect.fromRectAndRadius(_page, const Radius.circular(44)),
         )
-        ..restore();
-      for (final j in [0, 2, 4]) {
-        c
-          ..save()
-          ..transform(
-            (camera.clone()..translateByDouble(x, y, (12 * j + 3) * steel, 1))
-                .storage,
-          );
-        final body = RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-108, -56, 179, 112),
-          const Radius.circular(14),
+        ..drawRRect(slot, p..color = dark ? _night : const Color(0xFF14207A))
+        ..drawRRect(
+          slot.deflate(9),
+          p..color = dark ? const Color(0xFF26236A) : const Color(0xFF2B3FA8),
         );
-        c.drawRRect(
+      shadow(slot.deflate(8), 34 * steel);
+    });
+    final body = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(-108, -56, 179, 112),
+      const Radius.circular(14),
+    );
+    final pose = door.moved(-432 - 84 * shot, y, 52 * steel);
+    sides(pose, body, 50 * steel, const Color(0xFFD9501F));
+    within(pose, () {
+      c
+        ..drawRRect(
           body,
           Paint()
             ..shader = ui.Gradient.linear(
               const Offset(0, -56),
               const Offset(0, 56),
-              j == 4
-                  ? [const Color(0xFFFFE08D), _sun, const Color(0xFFFF842F)]
-                  : [const Color(0xFFDA5523), const Color(0xFF58174A), _night],
-              [0, .53, 1],
+              dark
+                  ? const [Color(0xFFFFE08D), _sun, Color(0xFFFF842F)]
+                  : const [Color(0xFFFFCE52), _sun, Color(0xFFFFB01F)],
+              const [0, .53, 1],
             ),
+        )
+        ..drawRRect(
+          body.deflate(5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = _paper,
+        )
+        ..drawPath(
+          Path()
+            ..moveTo(-42, 0)
+            ..lineTo(-18, -23)
+            ..lineTo(5, 0)
+            ..lineTo(-18, 23)
+            ..close(),
+          p..color = _ink,
         );
-        if (j == 4) {
-          c
-            ..drawRRect(
-              body.deflate(5),
-              Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 2
-                ..color = _paper,
-            )
-            ..drawPath(
-              Path()
-                ..moveTo(-42, 0)
-                ..lineTo(-18, -23)
-                ..lineTo(5, 0)
-                ..lineTo(-18, 23)
-                ..close(),
-              p..color = _ink,
-            );
-        }
-        c.restore();
-      }
-    }
-    dial();
+    });
   }
 
-  void dial() {
-    final turn =
-        Curves.easeInOutCubic.transform(((s - 2.0) / 1.36).clamp(0, 1)) * 2.34;
-    final spin = turn - .64;
-    final metal = Paint()
-      ..shader = ui.Gradient.linear(
-        const Offset(-236, -262),
-        const Offset(197, 300),
-        [
-          const Color(0xFF486BE7),
-          const Color(0xFF95E5FF),
-          _white,
-          const Color(0xFF7491F7),
-          const Color(0xFF3648CF),
-          const Color(0xFF81A5F1),
-          const Color(0xFF20217B),
-        ],
-        [0, .16, .23, .47, .7, .85, 1],
-      );
-    for (final i in [0, 7]) {
+  /// The combination dial, [turned] by hand, standing out while it is
+  /// [steel]. The same dial closes the vault and seats the four bars.
+  void dial(Matrix4 pose, double turned, double steel) {
+    const plate = 318.0;
+    const cap = 188.0;
+    RRect round(double r) => RRect.fromRectAndRadius(
+      Rect.fromCircle(center: Offset.zero, radius: r),
+      Radius.circular(r),
+    );
+    final ring = pose.moved(0, 0, 42 * steel);
+    sides(ring, round(plate), 42 * steel, const Color(0xFF2B3FC4));
+    within(ring, () {
       c
         ..save()
-        ..transform(
-          (camera.clone()..translateByDouble(0, 0, i * 6 * steel, 1)).storage,
+        ..scale(.5)
+        ..drawImage(
+          _dialRing[dark],
+          const Offset(-640, -640),
+          Paint()..filterQuality = FilterQuality.medium,
         )
-        ..drawCircle(Offset.zero, 318, i == 7 ? metal : (p..color = _night));
-      if (i == 7) {
-        c
-          ..drawCircle(Offset.zero, 300, p..color = _ink)
-          ..drawCircle(Offset.zero, 224, metal)
-          ..drawCircle(Offset.zero, 220, p..color = _night)
-          ..save()
-          ..rotate(spin);
-        for (var i = 0; i < 80; i++) {
-          if (i == 1) {
-            c.rotate(pi / 40);
-            continue;
-          }
-          final major = i % 5 == 0;
-          c
-            ..drawLine(
-              Offset(0, major ? 233 : 257),
-              const Offset(0, 284),
-              p
-                ..strokeWidth = major ? 8 : 3
-                ..color = major ? _paper : const Color(0xFF8F9CD9),
-            )
-            ..rotate(pi / 40);
-        }
-        c
-          ..restore()
-          ..drawPath(
-            Path()
-              ..moveTo(-24, -333)
-              ..lineTo(24, -333)
-              ..lineTo(0, -285)
-              ..close(),
-            p..color = _red,
-          )
-          ..drawCircle(
-            Offset(38 * steel, 49 * steel),
-            205,
-            Paint()
-              ..color = const Color(0xC2060631)
-              ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 13),
-          );
-      }
-      c.restore();
-    }
-    for (final i in [0, 5, 8, 9, 10, 11, 12]) {
-      c
+        ..restore()
         ..save()
-        ..transform(
-          (camera.clone()..translateByDouble(0, 0, (42 + 8 * i) * steel, 1))
-              .storage,
+        ..rotate(turned)
+        ..scale(.5)
+        ..drawImage(
+          _dialMarks[dark],
+          const Offset(-640, -640),
+          Paint()..filterQuality = FilterQuality.medium,
         )
-        ..drawCircle(
-          Offset.zero,
-          188,
-          i == 12
-              ? metal
-              : (p
-                  ..color = (i == 8 || i == 10)
-                      ? const Color(0xFF737EE5)
-                      : const Color(0xFF161C64)),
+        ..restore()
+        ..drawPath(
+          Path()
+            ..moveTo(-24, -333)
+            ..lineTo(24, -333)
+            ..lineTo(0, -285)
+            ..close(),
+          p..color = _red,
         );
-      if (i == 12) {
-        c
-          ..drawCircle(
-            Offset.zero,
-            170,
-            Paint()
-              ..shader = ui.Gradient.linear(
-                const Offset(-163, -185),
-                const Offset(165, 180),
-                [_mint, _blue, const Color(0xFF231475)],
-                [0, .43, 1],
-              ),
-          )
-          ..drawCircle(Offset.zero, 148, p..color = _ink)
-          ..save()
-          ..rotate(spin);
-        for (var j = 0; j < 3; j++) {
-          c
-            ..drawArc(
-              const Rect.fromLTRB(-142, -142, 142, 142),
-              .06,
-              2 * pi / 3 - .12,
-              true,
-              p..color = [_grape, _mint, _blue][j],
-            )
-            ..rotate(2 * pi / 3);
-        }
-        c.restore();
-      }
-      c.restore();
-    }
-    for (final i in [0, 3, 6, 9]) {
+      shadow(round(cap), 82 * steel);
+    });
+    final top = pose.moved(0, 0, 138 * steel);
+    sides(top, round(cap), 96 * steel, const Color(0xFF3A49D8));
+    within(top, () {
       c
         ..save()
-        ..transform(
-          (camera.clone()
-                ..translateByDouble(0, 0, (138 + 6 * i) * steel, 1)
-                ..rotateZ(spin))
-              .storage,
-        );
-      final grip = RRect.fromRectAndRadius(
-        const Rect.fromLTRB(-44, -185, 44, 185),
-        const Radius.circular(31),
-      );
-      c.drawRRect(
-        grip,
-        i < 9
-            ? (p..color = const Color(0xFF761952))
-            : (Paint()
-                ..shader = ui.Gradient.linear(
-                  const Offset(-44, 0),
-                  const Offset(44, 0),
-                  [_paper, _sun, _red],
-                  [0, .12, 1],
-                )),
-      );
-      if (i == 9) {
+        ..scale(.5)
+        ..drawImage(
+          _dialCap[dark],
+          const Offset(-380, -380),
+          Paint()..filterQuality = FilterQuality.medium,
+        )
+        ..restore()
+        ..save()
+        ..rotate(turned);
+      for (var j = 0; j < 3; j++) {
         c
-          ..drawCircle(Offset.zero, 26, p..color = _night)
-          ..drawCircle(Offset.zero, 20, p..color = _paper)
-          ..drawRect(const Rect.fromLTRB(-11, -4, 11, 4), p..color = _night);
+          ..drawArc(
+            const Rect.fromLTRB(-142, -142, 142, 142),
+            .06,
+            2 * pi / 3 - .12,
+            true,
+            p..color = [_grape, _mint, _blue][j],
+          )
+          ..rotate(2 * pi / 3);
       }
       c.restore();
-    }
+    });
+    final grip = RRect.fromRectAndRadius(
+      const Rect.fromLTRB(-44, -185, 44, 185),
+      const Radius.circular(31),
+    );
+    final handle = pose.moved(0, 0, 192 * steel)..rotateZ(turned);
+    sides(handle, grip, 52 * steel, const Color(0xFFC9402A));
+    within(handle, () {
+      c
+        ..drawRRect(
+          grip,
+          Paint()
+            ..shader = ui.Gradient.linear(
+              const Offset(-44, 0),
+              const Offset(44, 0),
+              dark ? const [_paper, _sun, _red] : const [_paper, _sun, _sun],
+              const [0, .12, 1],
+            ),
+        )
+        ..drawCircle(Offset.zero, 26, p..color = _night)
+        ..drawCircle(Offset.zero, 20, p..color = _paper)
+        ..drawRect(
+          const Rect.fromLTRB(-11, -4, 11, 4),
+          p..color = _night,
+        );
+    });
   }
 
-  void paper() {
-    final elapsed = max(0.0, s - 5.04);
+  /// The door from behind: the sheet, still swinging in the draught.
+  void flutteringSheet(Matrix4 pose) {
+    final elapsed = 1.96 * this(_flutter);
     final amplitude =
         155 *
         (1 - exp(-6 * elapsed)) *
         exp(-1.02 * elapsed) *
-        (1 - Curves.easeInOut.transform(((s - 6.38) / .62).clamp(0, 1)));
-    const count = 44;
-    final base = camera.clone()..rotateY(-pi);
-    final turnLight = Curves.easeInOut.transform(
-      ((s - 5.04) / .96).clamp(0, 1),
+        (1 - Curves.easeInOut.transform(((elapsed - 1.34) / .62).clamp(0, 1)));
+    sheet(
+      pose,
+      _page,
+      _softPage[dark],
+      (x, y) =>
+          amplitude *
+          (.55 + x.abs() / 1200) *
+          sin(6 * (x / 1100) - 7.2 * elapsed + y / 1500),
+      shade: .4 * (1 - Curves.easeInOut.transform((elapsed / .96).clamp(0, 1))),
     );
-    double curl(double u) =>
-        amplitude *
-        (.55 + u.abs() / 1200) *
-        sin(6 * (u / 1100) - 7.2 * elapsed);
-    for (var i = 0; i < count; i++) {
-      final x = -550 + 25.0 * i;
-      final rise = curl(x);
-      final pitch = (curl(x + 25) - rise) / 25;
-      final patch = base.clone()..translateByDouble(x, 0, rise, 1);
-      final tangent = Matrix4.identity()..setEntry(2, 0, pitch);
-      patch.multiply(tangent);
-      c
-        ..save()
-        ..transform(patch.storage)
-        ..drawImageRect(
-          _Wallet.face,
-          Rect.fromLTWH((x + 550) * 2, 0, 51, 1640),
-          const Rect.fromLTWH(0, -410, 25.55, 820),
-          Paint()
-            ..isAntiAlias = false
-            ..filterQuality = FilterQuality.low,
-        );
-      final ink = .51 * (1 - turnLight) + .54 * pitch + .04 + x / 8300;
-      final slope = .54 * ((curl(x + 50) - rise) / 50 - pitch);
-      c
-        ..drawRect(
-          const Rect.fromLTWH(0, -410, 25, 820),
-          Paint()
-            ..isAntiAlias = false
-            ..shader = ui.Gradient.linear(Offset.zero, const Offset(25, 0), [
-              _night.withValues(alpha: (ink - slope).clamp(0, .82)),
-              _night.withValues(alpha: (ink + slope).clamp(0, .82)),
-            ]),
-        )
-        ..restore();
-    }
   }
 }
 
-class _Set {
-  const _Set(this.c, this.dark);
-  final Canvas c;
-  final bool dark;
-  void room(double swing) {
-    final lamp = Offset(462 + 220 * swing, 210 + 184 * swing);
+const _note = Rect.fromLTWH(-720, -370, 1580, 735);
+
+final _banknote = _Kept(2370, 1103, (f) {
+  final c = f.c
+    ..scale(1.5)
+    ..translate(720, 370);
+  f.fill(
+    _note,
+    const Offset(-670, -420),
+    const Offset(590, 180),
+    const [_paper, _sun, Color(0xFFFF8D28)],
+    const [0, .54, 1],
+  );
+  for (var i = 0; i < 4; i++) {
+    c.drawRect(
+      Rect.fromLTRB(-675.0 + 9 * i, -325.0 + 9 * i, 735.0 - 9 * i, 321.0 - 9 * i),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = _ink
+        ..strokeWidth = i == 0 ? 6 : 1.6,
+    );
+  }
+  c
+    ..save()
+    ..clipRect(const Rect.fromLTWH(-636, -286, 1350, 570));
+  for (var i = 0; i < 60; i++) {
     c
-      ..drawPaint(
-        Paint()
-          ..shader = ui.Gradient.radial(
-            lamp,
-            1530,
-            dark
-                ? [
-                    const Color(0xFF4272BC),
-                    const Color(0xFF29296B),
-                    _night,
-                    const Color(0xFF04051D),
-                  ]
-                : [
-                    const Color(0xFFFFF1CF),
-                    const Color(0xFFC9D8FA),
-                    const Color(0xFF91A9DD),
-                    const Color(0xFF455CAD),
-                  ],
-            [0, .32, .72, 1],
-          ),
-      )
-      ..save()
-      ..translate(-170 * swing, 0)
-      ..skew(-.74, 0);
-    for (final x in [490.0, 600.0, 1180.0, 2040.0]) {
-      c.drawRect(
-        Rect.fromLTWH(x, -20, x == 600 ? 505 : 60, 1140),
-        Paint()..color = Color.fromRGBO(136, 210, 255, dark ? .078 : .23),
-      );
-    }
-    c
-      ..restore()
-      ..drawOval(
-        Rect.fromCenter(
-          center: Offset(992, 1060),
-          width: 1180 - 680 * sin(swing * pi),
-          height: 160,
-        ),
-        Paint()
-          ..color = _night.withValues(alpha: .45)
-          ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 58),
+      ..rotate(pi / 30)
+      ..drawPath(
+        Path()
+          ..lineTo(0, 900)
+          ..lineTo(36, 900)
+          ..close(),
+        f.p..color = const Color(0x38FFF8BD),
       );
   }
+  c.restore();
+  for (final y in [-235.0, 235.0]) {
+    for (var i = -5; i < 6; i++) {
+      c
+        ..save()
+        ..translate(i * 53, y)
+        ..rotate(pi / 4)
+        ..drawRect(const Rect.fromLTRB(-11, -11, 11, 11), f.p..color = _ink)
+        ..restore();
+    }
+  }
+  f.words(
+    r"$1,000",
+    261,
+    _ink,
+    -24,
+    -10,
+    number: true,
+    weight: 800,
+    spacing: -13,
+  );
+  if (!f.dark) return;
+  f.fill(_note, const Offset(0, -370), const Offset(0, 380), const [
+    Color(0x730C0E49),
+    Color(0x00080E26),
+    Color(0x00080E26),
+    Color(0xB5110C36),
+  ], const [0, .26, .7, 1]);
+});
+
+final _enamel = _Kept(1760, 1312, (f) {
+  final face = RRect.fromRectAndRadius(_page, const Radius.circular(44));
+  final c = f.c
+    ..scale(1.6)
+    ..translate(550, 410)
+    ..drawRRect(
+      face,
+      f.p..color = f.dark ? const Color(0xFF80ABFF) : _core,
+    )
+    ..drawRRect(
+      face.deflate(5),
+      Paint()
+        ..shader = ui.Gradient.linear(
+          const Offset(-410, -376),
+          const Offset(440, 359),
+          f.dark
+              ? const [
+                  Color(0xFF558BFF),
+                  _blue,
+                  Color(0xFF262ACA),
+                  Color(0xFF181050),
+                ]
+              : const [
+                  Color(0xFF5C80FF),
+                  Color(0xFF4469FF),
+                  Color(0xFF3A5CF5),
+                  Color(0xFF3350DD),
+                ],
+          const [0, .35, .72, 1],
+        ),
+    );
+  _rivetedPanel(f, face);
+  for (final y in [-214.0, 214.0]) {
+    _hinge(f, y);
+  }
+});
+
+void _rivetedPanel(_Frame f, RRect face) {
+  final c = f.c;
+  for (final (inset, width, color) in [
+    (27.0, 5.0, const Color(0xFF1E2B9D)),
+    (30.0, 2.0, const Color(0xFF7089FD)),
+  ]) {
+    c.drawRRect(
+      face.deflate(inset),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..color = color,
+    );
+  }
+  c
+    ..save()
+    ..clipRRect(face.deflate(33));
+  for (var x = -5; x <= 5; x++) {
+    for (var y = -4; y <= 4; y++) {
+      final tile = Rect.fromCenter(
+        center: Offset(96.0 * x, 96.0 * y),
+        width: 93,
+        height: 93,
+      );
+      c.drawRRect(
+        RRect.fromRectAndRadius(tile, const Radius.circular(8)),
+        f.p
+          ..color = (x + y).isEven
+              ? const Color(0x120A0766)
+              : const Color(0x101356EF),
+      );
+      if ((x.abs() + y.abs()) % 3 == 1) {
+        c.drawArc(
+          tile,
+          .5 * pi,
+          .5 * pi,
+          true,
+          f.p..color = const Color(0x16B0DFFF),
+        );
+      }
+    }
+  }
+  c.restore();
+  for (final x in [-476.0, 476.0]) {
+    for (final y in [-335.0, 335.0]) {
+      c
+        ..drawCircle(Offset(x, y + 5), 19, f.p..color = _ink)
+        ..drawCircle(Offset(x, y), 17, f.p..color = const Color(0xFF86B8FF))
+        ..drawLine(
+          Offset(x - 8, y + 5),
+          Offset(x + 8, y - 5),
+          f.p
+            ..strokeWidth = 4
+            ..color = _ink,
+        );
+    }
+  }
+  c
+    ..save()
+    ..clipRRect(face)
+    ..drawCircle(
+      const Offset(38, 49),
+      321,
+      Paint()
+        ..color = f.dark ? const Color(0x950A043E) : const Color(0x6614227E)
+        ..maskFilter = ui.MaskFilter.blur(
+          ui.BlurStyle.normal,
+          f.dark ? 13 : 3,
+        ),
+    )
+    ..restore();
 }
+
+void _hinge(_Frame f, double y) {
+  final hinge = RRect.fromRectAndRadius(
+    Rect.fromCenter(center: Offset(470, y), width: 85, height: 166),
+    const Radius.circular(16),
+  );
+  f.c
+    ..drawRRect(
+      hinge.shift(const Offset(11, 14)),
+      f.p..color = _night.withValues(alpha: f.dark ? .7 : .3),
+    )
+    ..drawRRect(
+      hinge,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          const Offset(426, 0),
+          const Offset(513, 0),
+          f.dark
+              ? const [
+                  Color(0xFF4F72FF),
+                  Color(0xFF8DAAFF),
+                  _blue,
+                  Color(0xFF18238D),
+                ]
+              : const [
+                  Color(0xFF6A88FF),
+                  Color(0xFF8DAAFF),
+                  Color(0xFF6A88FF),
+                  Color(0xFF3E57DB),
+                ],
+          const [0, .23, .55, 1],
+        ),
+    )
+    ..drawRect(
+      Rect.fromCenter(center: Offset(470, y), width: 85, height: 9),
+      f.p..color = _ink,
+    );
+}
+
+Paint _brushed(_Frame f) => Paint()
+  ..shader = ui.Gradient.linear(
+    const Offset(-236, -262),
+    const Offset(197, 300),
+    f.dark
+        ? const [
+            Color(0xFF486BE7),
+            Color(0xFF95E5FF),
+            _white,
+            Color(0xFF7491F7),
+            Color(0xFF3648CF),
+            Color(0xFF81A5F1),
+            Color(0xFF20217B),
+          ]
+        : const [
+            _white,
+            _core,
+            _white,
+            _core,
+            Color(0xFFE6E4EA),
+            _core,
+            Color(0xFFCDD4EC),
+          ],
+    const [0, .16, .23, .47, .7, .85, 1],
+  );
+
+final _dialRing = _Kept(1280, 1280, (f) {
+  f.c
+    ..scale(2)
+    ..translate(320, 320)
+    ..drawCircle(Offset.zero, 318, _brushed(f))
+    ..drawCircle(Offset.zero, 300, f.p..color = _ink)
+    ..drawCircle(Offset.zero, 224, _brushed(f))
+    ..drawCircle(Offset.zero, 220, f.p..color = _night);
+});
+
+final _dialMarks = _Kept(1280, 1280, (f) {
+  final c = f.c
+    ..scale(2)
+    ..translate(320, 320);
+  for (var i = 0; i < 80; i++) {
+    final major = i % 5 == 0;
+    if (i != 1) {
+      c.drawLine(
+        Offset(0, major ? 233 : 257),
+        const Offset(0, 284),
+        f.p
+          ..strokeWidth = major ? 8 : 3
+          ..color = major ? _paper : const Color(0xFF8F9CD9),
+      );
+    }
+    c.rotate(pi / 40);
+  }
+});
+
+final _dialCap = _Kept(760, 760, (f) {
+  f.c
+    ..scale(2)
+    ..translate(190, 190)
+    ..drawCircle(Offset.zero, 188, _brushed(f))
+    ..drawCircle(
+      Offset.zero,
+      170,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          const Offset(-163, -185),
+          const Offset(165, 180),
+          const [_mint, _blue, Color(0xFF231475)],
+          const [0, .43, 1],
+        ),
+    )
+    ..drawCircle(Offset.zero, 148, f.p..color = _ink);
+});
