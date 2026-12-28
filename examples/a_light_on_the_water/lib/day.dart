@@ -2,8 +2,10 @@ import "dart:math";
 import "dart:ui";
 
 import "package:flutter/animation.dart";
+import "package:presentor/presentor.dart";
 
 import "chart.dart";
+import "film.dart";
 import "night.dart";
 import "ocean.dart";
 import "score.dart";
@@ -49,13 +51,22 @@ final twoAircraft = Stretch(
 final _date = Move("the date", .1, 1, Curves.easeInOut);
 final _dateGoes = Move("the date goes", 2.4, .8, Curves.easeInOut);
 final _alone = Move("one plane leaves", .5, 6.4, Curves.easeInOutSine);
-final _flyOn = Move("flying on", 4.2, 9, Curves.easeInOutSine);
+final _flyOn = Move("flying on", 5.2, 8, Curves.easeInOutSine);
 final _samoaName = Move("american samoa", 2.2, .9, Curves.easeInOut);
-final _follow = Move("beside him", 3.4, 3.4, Curves.easeInOutSine);
-final _climb = Move("the chart grows", 4.4, 3.6, Curves.easeInOutSine);
-final _norfolkName = Move("norfolk island", 6.4, 1.2, Curves.easeInOut);
+final _follow = Move("beside him", 2.3, 3.3, Curves.easeInOutSine);
+final _climb = Move("the chart grows", 5.4, 3.4, Curves.easeInOutSine);
+final _norfolkName = Move("norfolk island", 6.9, 1.1, Curves.easeInOut);
+final _plan = Move("the course ahead", 6.2, 3.4, Curves.easeInOutSine);
 final _behind = Move("behind him", 8.6, 4.4, Curves.easeInOutSine);
 final _openSea = Move("one stretch of sea", 9, 4, Curves.easeInOutSine);
+
+/// The sea starts to pass below the plane, and never stops again.
+Script _passes(AnimationRef ref) => ref.beat(
+  "the sea passes",
+  4.seconds,
+  (time) => passing.speed(1, time, curve: Curves.easeInOutSine),
+  wait: 9.seconds,
+);
 
 final alone = Stretch(
   "alone",
@@ -71,14 +82,16 @@ final alone = Stretch(
     _follow,
     _climb,
     _norfolkName,
+    _plan,
     _behind,
     _openSea,
   ],
+  clocks: [_passes],
 );
 
 const _daySun = V3(.60, -.30, .74);
 
-final _morning = Hour(
+final morning = Hour(
   sun: _daySun.unit,
   sunPower: 1,
   sunTint: const V3(1, .88, .70),
@@ -94,17 +107,16 @@ final _morning = Hour(
   haze: 3400,
 );
 
-final _dayLight = Light(
+/// The light of the morning on everything that is not sea.
+final dayLight = Light(
   sun: _daySun.unit,
   sunTint: const V3(1.02, .88, .68),
   sky: const V3(.27, .36, .46),
   ground: const V3(.085, .16, .20),
 );
 
-const _paper = V3(.66, .81, .845);
-
 /// The place both lines come to and leave from.
-const _port = V3(-.6, -2.6, 0);
+const port = V3(-.6, -2.6, 0);
 const _arrival = 199.0;
 
 V3 _along(double bearing) =>
@@ -116,46 +128,53 @@ final _out = _along(course);
 final _outSide = V3(-_out.y, _out.x, 0);
 
 final _firstIn = PencilLine([
-  _port - _in * 640 + _inSide * 5.5,
-  _port - _in * 60 + _inSide * 5.0,
-  _port - _in * 18 + _inSide * 2.6,
-  _port + _inSide * .3,
+  port - _in * 640 + _inSide * 5.5,
+  port - _in * 60 + _inSide * 5.0,
+  port - _in * 18 + _inSide * 2.6,
+  port + _inSide * .3,
 ]);
 final _secondIn = PencilLine([
-  _port - _in * 652 - _inSide * 5.5,
-  _port - _in * 60 - _inSide * 4.2,
-  _port - _in * 18 - _inSide * 1.8,
-  _port - _inSide * .5,
+  port - _in * 652 - _inSide * 5.5,
+  port - _in * 60 - _inSide * 4.2,
+  port - _in * 18 - _inSide * 1.8,
+  port - _inSide * .5,
 ]);
 
 final _otherOut = PencilLine([
-  _port + _outSide * -1.2 + _out * .8,
-  _port + _out * 5 - _outSide * 2.4,
-  _port + _out * 13 - _outSide * 3.4,
+  port + _outSide * -1.2 + _out * .8,
+  port + _out * 5 - _outSide * 2.4,
+  port + _out * 13 - _outSide * 3.4,
 ], step: 1);
 final _jayOut = PencilLine([
-  _port + _outSide * 1.0 + _out * .8,
-  _port + _out * 6 + _outSide * 2.0,
-  _port + _out * 17 + _outSide * 2.6,
-  _port + _out * 25 + _outSide * 3.4,
-  _port + _out * 28.5 + _outSide * 6.6,
-  _port + _out * 26 + _outSide * 10.2,
-  _port + _out * 19 + _outSide * 10.6,
-  _port + _out * 9 + _outSide * 7.2,
-  _port + _out * 2 + _outSide * 2.6,
+  port + _outSide * 1.0 + _out * .8,
+  port + _out * 6 + _outSide * 2.0,
+  port + _out * 17 + _outSide * 2.6,
+  port + _out * 25 + _outSide * 3.4,
+  port + _out * 28.5 + _outSide * 6.6,
+  port + _out * 26 + _outSide * 10.2,
+  port + _out * 19 + _outSide * 10.6,
+  port + _out * 9 + _outSide * 7.2,
+  port + _out * 2 + _outSide * 2.6,
 ], step: 1);
 const _jayTurns = .33;
 
 /// The long line, from the island to where the beacon is.
 final route = PencilLine([
-  _port + _out * 1.5,
-  _port + _out * 700,
-  _port + _out * 1500,
+  port + _out * 1.5,
+  port + _out * 700,
+  port + _out * 1500,
   norfolk,
 ], step: 14);
 
+/// The same line in small steps, for the paper on the knee.
+final nearRoute = PencilLine(
+  [port + _out * 1.5, port + _out * 700, port + _out * 1500, norfolk],
+  step: 1.5,
+  loose: 14 * .012,
+);
+
 /// The place of the one plane when it is [far] metres out.
-V3 _placeOut(double far) => _port + _out * far;
+V3 _placeOut(double far) => port + _out * far;
 
 /// Out of the night, over the wing, and down to the sea that is a chart.
 class Day {
@@ -165,16 +184,32 @@ class Day {
 
   static bool started(Moment at) => at(_outside) > 0;
 
+  /// The colour of the sea once it is a chart.
+  static const paper = V3(.685, .815, .832);
+
+  /// How far along the course the pencil line has come at the end.
+  static const reached = -52.0 + 118 + 330;
+
+  /// The course that still has to be flown is a lighter line.
+  static const planned = .22;
+  static const plannedStrength = .46;
+
+  /// The metres the sea moves under a plane in a second.
+  static const _speed = 24.0;
+
   bool get _light => at(_dawn) > .45;
 
   double get _hum => sin(at.clock * .9) * .6 + sin(at.clock * .37) * .4;
+
+  /// Down to the island at the end of the crossing.
+  double get _low => 60 - 44 * at(_rise);
 
   Stance get _first {
     if (!_light) return Night(at).plane;
     if (at(_date) > 0) return _lone;
     final gone = -600 + 790 * at(_arrive);
     return Stance.flying(
-      _port + _in * gone + V3(0, 0, 60 + .5 * _hum),
+      port + _in * gone + V3(0, 0, _low + .5 * _hum),
       heading: _arrival * pi / 180,
       pitch: .01 * sin(at.clock * .5),
       bank: .05 * _hum - .10 * sin(pi * at(_round)),
@@ -185,10 +220,10 @@ class Day {
     final gone = -611 + 790 * at(_arrive);
     final t = at.clock + 1.7;
     return Stance.flying(
-      _port +
+      port +
           _in * gone -
           _inSide * 12.5 +
-          V3(0, 0, 61.5 + .7 * sin(t * .8) + .3 * sin(t * .33)),
+          V3(0, 0, _low + 1.5 + .7 * sin(t * .8) + .3 * sin(t * .33)),
       heading: _arrival * pi / 180 + .01 * sin(t * .4),
       pitch: .012 * sin(t * .6),
       bank: .06 * sin(t * .71),
@@ -197,7 +232,7 @@ class Day {
 
   double get _farOut => -52 + 118 * at(_alone) + 330 * at(_flyOn);
 
-  double get _height => 34 + 690 * at(_climb) - 640 * at(_openSea);
+  double get _height => 13 + 711 * at(_climb) - 640 * at(_openSea);
 
   Stance get _lone => Stance.flying(
     _placeOut(_farOut) + V3(0, 0, _height + .4 * _hum),
@@ -211,13 +246,14 @@ class Day {
   static const _onWing = View(V3(-2.75, -.50, .86), 4, -74, 42);
 
   Lens get lens {
-    if (at(_date) > 0) return _aloneView.lens;
-    final near = View.mix([
-      (_seat, 1),
-      (_besideSeat, at(_outside)),
-      (_onWing, at(_overWing)),
-      (View.at(const V3(3.4, -3.2, .1), 25, 152, -19, 37), at(_round)),
-    ]);
+    if (at(_date) > 0) return aloneView.lens;
+    final near = at(_round) == 0
+        ? View.mix([
+            (_seat, 1),
+            (_besideSeat, at(_outside)),
+            (_onWing, at(_overWing)),
+          ])
+        : _around;
     final inPlane = near.lens.outside(_first);
     if (at(_rise) == 0) return inPlane;
     final plane = _first.place;
@@ -235,10 +271,28 @@ class Day {
     ]).lens;
   }
 
+  /// From the skin of the wing out to both planes, always looking at them.
+  View get _around {
+    const close = .80;
+    final share = at(_round);
+    double over(double a, double b) => a + (b - a) * share;
+    return View.at(
+      (_onWing.eye + _onWing.ahead * close).towards(
+        const V3(3.4, -3.2, .1),
+        share,
+      ),
+      close * pow(25 / close, share),
+      over(_onWing.bearing, 152),
+      over(_onWing.tilt, -19),
+      over(_onWing.field, 37),
+    );
+  }
+
   static final _overIsland = View.at(const V3(-1, -4, 0), 150, 345, -50, 38);
   static final _atCoast = View.at(const V3(-7, -11.5, 0), 68, 345, -54, 38);
 
-  View get _aloneView {
+  /// Behind the one plane, over the sea that is left.
+  View get aloneView {
     final plane = _lone.place;
     final share = at(_follow);
     final back = at(_behind);
@@ -250,7 +304,7 @@ class Day {
     return View.at(
       const V3(-7, -11.5, 0).towards(plane, share) + V3(0, 0, 1.4 * back),
       over(68, 30, 25),
-      over(345, course + 26, course + 3),
+      over(345, course + 26, course + .4),
       over(-54, -33, -13),
       over(38, 42, 40),
     );
@@ -270,7 +324,7 @@ class Day {
       Night(at).cabin(canvas, stock, seen);
       return;
     }
-    final light = cabinNight.towards(_dayLight, at(_dawn));
+    final light = cabinNight.towards(dayLight, at(_dawn));
     if (_light) _shadows(canvas, stock, seen);
     if (at(_date) == 0 && at(_arrive) < 1) {
       if (_light) _plane(canvas, stock, seen, _second, stock.second, light, 3);
@@ -281,6 +335,32 @@ class Day {
     }
   }
 
+  /// The end of this stretch and on: the plane flies on by [ahead] metres and
+  /// the sea turns to [paper].
+  void fly(
+    Canvas canvas,
+    Stock stock,
+    Lens seen, {
+    required double paper,
+    required double ahead,
+  }) {
+    _sea(canvas, stock, seen, more: paper);
+    final gone = _lone;
+    final stance = Stance(
+      gone.place + _out * ahead + V3(0, 0, ahead * .10),
+      right: gone.right,
+      ahead: gone.ahead,
+      up: gone.up,
+    );
+    _plane(canvas, stock, seen, stance, stock.first, dayLight, 0);
+  }
+
+  /// Only sea, as it passes below a plane.
+  void open(Canvas canvas, Stock stock, Lens seen) =>
+      stock.ocean.draw(canvas, seen, morning, seconds: at.clock, drift: _drift);
+
+  Offset get _drift => Offset(_out.x, _out.y) * (_speed * at.passed);
+
   void _shadows(Canvas canvas, Stock stock, Lens seen) {
     for (final stance in [
       if (at(_date) == 0 && at(_arrive) < 1) ...[_second, _first],
@@ -288,7 +368,7 @@ class Day {
     ]) {
       final dark = (1 - stance.place.z / 260).clamp(0.0, 1.0);
       if (dark == 0) continue;
-      stock.plane.shadow(
+      stock.planeLight.shadow(
         canvas,
         seen,
         stance: stance,
@@ -310,7 +390,7 @@ class Day {
   ) {
     final depth = seen.depth(stance.place);
     if (depth < -9) return;
-    stock.plane.draw(
+    (depth > 18 ? stock.planeLight : stock.plane).draw(
       canvas,
       seen,
       stance: stance,
@@ -321,16 +401,17 @@ class Day {
     );
   }
 
-  void _sea(Canvas canvas, Stock stock, Lens seen) {
-    final chart = _chart;
+  void _sea(Canvas canvas, Stock stock, Lens seen, {double more = 0}) {
+    final chart = _chart + (1 - _chart) * more;
     stock.ocean.draw(
       canvas,
       seen,
-      _morning,
+      morning,
       seconds: at.clock,
       chart: chart,
-      paper: _paper,
-      printed: 1 - at(_openSea),
+      paper: paper,
+      printed: 1 - at(_openSea) * (1 - more),
+      drift: _drift,
     );
     final drawn = at(_paperIn);
     canvas.coasts(seen, drawn * (1 - at(_openSea)));
@@ -355,7 +436,7 @@ class Day {
         ..chartName(
           seen,
           "Norfolk Island",
-          norfolk - _out * 420 + _outSide * 40,
+          norfolk - _out * 420 - _outSide * 180,
           tall: 170,
           bearing: course + 104,
           shown: at(_norfolkName) * (1 - at(_openSea)),
@@ -377,7 +458,7 @@ class Day {
           seen,
           stock,
           share: reached(line),
-          wide: .30,
+          wide: .25,
           strength: strength * after,
         );
       }
@@ -386,7 +467,7 @@ class Day {
         seen,
         stock,
         share: _jayTurns * at(_together) + (1 - _jayTurns) * at(_turnsBack),
-        wide: .26,
+        wide: .23,
         strength: strength * after,
       );
       _otherOut.draw(
@@ -394,17 +475,28 @@ class Day {
         seen,
         stock,
         share: at(_together),
-        wide: .26,
+        wide: .23,
         strength: strength * after,
       );
       _endMark(canvas, stock, seen, strength * after);
     }
     if (at(_alone) > 0) {
+      final here = _farOut / route.length;
       route.draw(
         canvas,
         seen,
         stock,
-        share: (_farOut) / route.length,
+        from: max(here, 0),
+        share: here + (1 - here) * at(_plan),
+        wide: planned,
+        strength: plannedStrength * drawn,
+        thinnest: 2.2,
+      );
+      route.draw(
+        canvas,
+        seen,
+        stock,
+        share: _farOut / route.length,
         wide: .34,
         strength: strength,
       );

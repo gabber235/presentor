@@ -113,8 +113,8 @@ void main() {
 
     float crest = sea.z / max(weight.y, 0.001) * 0.55 + swell.z / max(weight.x, 0.001) * 0.35 + chop.z / max(weight.z, 0.001) * 0.45;
     vec2 streak = vec2(0.82 * water.x + 0.57 * water.y, 0.82 * water.y - 0.57 * water.x) * vec2(1.0, 0.42);
-    float lace = grain(streak, 23.0).z * 1.7 + grain(streak, 7.0).z * 1.7 * clear.w;
-    float cap = clear.z * smoothstep(2.15, 3.0, crest + lace + grain(water, 210.0).z * 1.1);
+    float lace = grain(streak, 23.0).z * 1.7 + grain(streak, 7.0).z * 1.0 * clear.w;
+    float cap = clear.z * smoothstep(2.05, 3.7, crest + lace + grain(water, 210.0).z * 1.1);
     lit = mix(lit, uSunTint.rgb * uSun.w * 0.5 + uHorizon.rgb * 0.4, cap * uDeep.w * (1.0 - 0.85 * chart));
 
     float haze = 1.0 - exp(-pow(far / uEye.w, 1.35));
@@ -124,7 +124,7 @@ void main() {
     float fine = 1.0 - smoothstep(0.003, 0.02, footprint / uPaper.w);
     float body = 1.0 + 0.10 * grain(sheet, uPaper.w).x * fine + 0.10 * grain(sheet, uPaper.w * 7.0).z;
     float wet = 1.0 - smoothstep(0.86, 1.0, chart);
-    body *= 1.0 + wet * dot(swell.xy + sea.xy * 0.9 + chop.xy * 0.75 + ripple.xy * 0.8, uSun.xy) * 1.35;
+    body *= 1.0 + wet * dot(swell.xy + sea.xy * 0.85 + chop.xy * 0.5 + ripple.xy * 0.22, uSun.xy) * (1.35 - 0.62 * chart);
     paper = uPaper.rgb * body;
     vec2 cell = vec2(445.97, 480.0);
     vec2 printed = abs(fract(at / cell + 0.5) - 0.5) * cell;

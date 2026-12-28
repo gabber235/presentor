@@ -20,8 +20,10 @@ def unit(v):
 
 
 class Model:
-    def __init__(self):
+    def __init__(self, stacked=False):
+        """With [stacked] every part is drawn over the parts added before it."""
         self.parts = []
+        self.stacked = stacked
         self.layer = 0
         self.layers = []
 
@@ -36,6 +38,7 @@ class Model:
         uv = np.broadcast_to(np.asarray(uv, float), (len(points), 2)).copy()
         self.parts.append((points, unit(normals), uv, np.full(len(points), material), faces, bake))
         self.layers.append(np.full(len(faces), self.layer))
+        self.layer += self.stacked
 
     def mirrored(self, points, faces, uv=(0.0, 0.0), material=PAINT, normals=None):
         self.add(points, faces, uv, material, normals)
@@ -219,7 +222,7 @@ def neighbours(points, faces, two_sided):
     return across
 
 
-def partition(points, normals, uv, material, faces, sky, lit, layers, slack=2e-4, seed=1):
+def partition(points, normals, uv, material, faces, sky, lit, layers, slack=2e-4, tries=24, mend=6, seed=1):
     """Cuts the triangles into a tree that can be walked back to front. Every
     layer is a tree of its own, drawn over the layers before it."""
     corners = np.hstack([points, normals, uv, sky[:, None], lit[:, None], material[:, None]])[faces]
@@ -285,7 +288,7 @@ def partition(points, normals, uv, material, faces, sky, lit, layers, slack=2e-4
         if not len(items):
             continue
         best = None
-        own = [planes_of(items[i]) for i in rng.choice(len(items), min(len(items), 24), replace=False)]
+        own = [planes_of(items[i]) for i in rng.choice(len(items), min(len(items), tries), replace=False)]
         for plane in own + (list(gaps(items)) if len(items) > 40 else []):
             d = sides(items, plane)
             low, high = d.min(axis=1), d.max(axis=1)
@@ -293,8 +296,8 @@ def partition(points, normals, uv, material, faces, sky, lit, layers, slack=2e-4
             if (low >= 0).all() and (high > 0).all() or (high <= 0).all() and (low < 0).all():
                 continue
             lean = abs(int((low >= 0).sum()) - int((high <= 0).sum()))
-            if best is None or torn * 6 + lean < best[0]:
-                best = (torn * 6 + lean, plane, d, low, high)
+            if best is None or torn * mend + lean < best[0]:
+                best = (torn * mend + lean, plane, d, low, high)
         _, plane, d, low, high = best
         on = (low == 0) & (high == 0)
         front, back = (high > 0) & (low >= 0), (low < 0) & (high <= 0)

@@ -4,6 +4,7 @@ import "dart:ui" as ui;
 import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
 
+import "knee.dart";
 import "ocean.dart";
 import "solid.dart";
 
@@ -16,31 +17,69 @@ const cockpitWhite = Offset(4.5 / 8, .5 / 8);
 /// The white dot in the colours of the hands.
 const handsWhite = Offset(.9975, .9975);
 
+const _solids = [
+  "plane",
+  "plane_light",
+  "nose",
+  "cockpit",
+  "cabin",
+  "stick",
+  "writing",
+  "needle",
+  "pane",
+];
+
 /// Everything the film draws with, read once.
 class Stock {
   const Stock._({
     required this.ocean,
     required this.plane,
+    required this.planeLight,
     required this.nose,
     required this.cockpit,
     required this.first,
     required this.second,
     required this.metal,
     required this.graphite,
+    required this.cabin,
+    required this.stick,
+    required this.writing,
+    required this.needle,
+    required this.pane,
+    required this.hands,
+    required this.sheet,
   });
 
   final Ocean ocean;
   final Solid plane;
 
+  /// The same plane in fewer pieces, for far away and for its shadow.
+  final Solid planeLight;
+
   /// The outside as the pilot sees it, and the frame of the canopy around the seat.
   final Solid nose;
   final Solid cockpit;
+
+  /// Everything around the pilot by day, down to the floor.
+  final Solid cabin;
+
+  /// The left hand on the stick, and the right hand with the pencil.
+  final Solid stick;
+  final Solid writing;
+
+  /// The pointer of the direction finder and the glass over it.
+  final Solid needle;
+  final Solid pane;
   final Skin first;
   final Skin second;
   final Skin metal;
 
   /// What a pencil leaves on the paper.
   final Skin graphite;
+  final Skin hands;
+
+  /// The chart on the knee.
+  final Skin sheet;
 
   /// The stock once it is read; the picture waits for it.
   static final ready = ValueNotifier<Stock?>(null);
@@ -51,11 +90,10 @@ class Stock {
 
   static Future<Stock> _read() async {
     final solids = Future.wait([
-      for (final name in ["plane", "nose", "cockpit"])
-        _found("assets/$name.mesh", rootBundle.load),
+      for (final name in _solids) _found("assets/$name.mesh", rootBundle.load),
     ]);
     final skins = Future.wait([
-      for (final name in ["plane", "plane_two", "cockpit", "graphite"])
+      for (final name in ["plane", "plane_two", "cockpit", "graphite", "hands"])
         _picture(name).then(Skin.of),
     ]);
     final tiles = Future.wait([_picture("waves"), _picture("paper")]);
@@ -64,17 +102,37 @@ class Stock {
       ui.FragmentProgram.fromAsset,
     );
     final [waves, grain] = await tiles;
-    final [plane, nose, cockpit] = await solids;
-    final [first, second, metal, graphite] = await skins;
+    final read = [for (final data in await solids) Solid.read(data)];
+    final [first, second, metal, graphite, hands] = await skins;
+    final [
+      plane,
+      planeLight,
+      nose,
+      cockpit,
+      cabin,
+      stick,
+      writing,
+      needle,
+      pane,
+    ] = read;
+    final printed = await Knee.print(grain);
     return ready.value = Stock._(
       ocean: Ocean(program, _wrapped(waves), _wrapped(grain)),
-      plane: Solid.read(plane),
-      nose: Solid.read(nose),
-      cockpit: Solid.read(cockpit),
+      plane: plane,
+      planeLight: planeLight,
+      nose: nose,
+      cockpit: cockpit,
+      cabin: cabin,
+      stick: stick,
+      writing: writing,
+      needle: needle,
+      pane: pane,
       first: first,
       second: second,
       metal: metal,
       graphite: graphite,
+      hands: hands,
+      sheet: printed,
     );
   }
 

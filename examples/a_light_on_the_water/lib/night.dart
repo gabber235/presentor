@@ -57,7 +57,7 @@ Hour nightHour(double clear) => Hour(
   steep: .8,
   deep: const V3(.0012, .0026, .0085),
   foam: 0,
-  scatter: V3(.0010, .0022, .0060) * (1 + clear),
+  scatter: const V3(.0010, .0022, .0060) * (1 + clear),
   exposure: 1.75,
   haze: 620 + 3400 * clear,
 );
@@ -92,7 +92,7 @@ class Night {
     );
   }
 
-  static const _still = View(V3(-.085, -1.0, 1.05), -20, 4.2, 40);
+  static const _still = View(V3(-.085, -1.0, 1.05), -19.2, 5.7, 40);
   static const _searching = View(V3(-.05, -.985, 1.055), -16, 2.2, 40);
   static const _banked = View(V3(0, -.97, 1.05), -6.8, -.3, 43);
 
@@ -146,6 +146,7 @@ class Night {
       colours: stock.first.at(900, 240),
       white: planeWhite,
       spin: at.clock * 41,
+      blur: .3,
     );
     stock.cockpit.draw(
       canvas,

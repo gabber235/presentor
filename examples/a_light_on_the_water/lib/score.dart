@@ -24,7 +24,14 @@ class Move {
 
 /// The stretch of film between two clicks.
 class Stretch {
-  const Stretch(this.name, this.seconds, this.note, this.moves, {this.opens});
+  const Stretch(
+    this.name,
+    this.seconds,
+    this.note,
+    this.moves, {
+    this.opens,
+    this.clocks = const [],
+  });
 
   final String name;
   final double seconds;
@@ -34,21 +41,30 @@ class Stretch {
   /// What happens at once when the stretch starts.
   final void Function(AnimationRef ref)? opens;
 
+  /// The clocks that change their speed along the way.
+  final List<Script Function(AnimationRef ref)> clocks;
+
   Script stage(AnimationRef ref) => ref.stage(name, (ref) sync* {
     opens?.call(ref);
     if (note.isNotEmpty) ref.say(note);
     ref.plan((seconds * 1000).round().ms);
     if (moves.isEmpty) return;
-    yield [for (final move in moves) move.play(ref)].all();
+    yield [
+      for (final move in moves) move.play(ref),
+      for (final clock in clocks) clock(ref),
+    ].all();
   });
 }
 
 /// How far the film is: the value of every move and the seconds that pass
 /// while it waits.
 class Moment {
-  const Moment(this.clock, this.played);
+  const Moment(this.clock, this.passed, this.played);
 
   final double clock;
+
+  /// Seconds the sea has been passing below the one plane.
+  final double passed;
   final Map<Move, double> played;
 
   double call(Move move) => played[move] ?? 0;

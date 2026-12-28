@@ -61,15 +61,16 @@ class Skin {
     final sizes = [full];
     for (var i = 0; i < 4; i++) {
       final from = sizes.last;
-      final side = from.width ~/ 2;
+      final wide = from.width ~/ 2;
+      final tall = from.height ~/ 2;
       final recorder = ui.PictureRecorder();
       ui.Canvas(recorder).drawImageRect(
         from,
         ui.Rect.fromLTWH(0, 0, from.width.toDouble(), from.height.toDouble()),
-        ui.Rect.fromLTWH(0, 0, side.toDouble(), side.toDouble()),
+        ui.Rect.fromLTWH(0, 0, wide.toDouble(), tall.toDouble()),
         ui.Paint()..filterQuality = ui.FilterQuality.low,
       );
-      sizes.add(await recorder.endRecording().toImage(side, side));
+      sizes.add(await recorder.endRecording().toImage(wide, tall));
     }
     return Skin(sizes);
   }
@@ -93,14 +94,15 @@ class Solid {
     this._index,
     this._across,
     this._faces,
-  ) : _count = _corners.length ~/ _stride {
-    _x = Float32List(_count);
-    _y = Float32List(_count);
-    _depth = Float32List(_count);
-    _color = Int32List(_count);
-    _shine = Int32List(_count);
-    _faceSeen = Uint8List(_faces.length ~/ 4);
-    _finish = Uint8List(_count);
+  ) : _count = _corners.length ~/ _stride,
+      _x = Float32List(_corners.length ~/ _stride),
+      _y = Float32List(_corners.length ~/ _stride),
+      _depth = Float32List(_corners.length ~/ _stride),
+      _color = Int32List(_corners.length ~/ _stride),
+      _shine = Int32List(_corners.length ~/ _stride),
+      _finish = Uint8List(_corners.length ~/ _stride),
+      _lit = Uint8List(_corners.length ~/ _stride),
+      _faceSeen = Uint8List(_faces.length ~/ 4) {
     for (var i = 0; i < _count; i++) {
       _finish[i] = _corners[i * _stride + 10].toInt();
     }
@@ -136,6 +138,8 @@ class Solid {
 
   static const _stride = 11;
   static const _near = .02;
+  static final _glass = Finish.glass.index;
+  static final _propeller = Finish.propeller.index;
 
   final Float32List _corners;
   final Float32List _planes;
@@ -145,13 +149,18 @@ class Solid {
   final Float32List _faces;
   final int _count;
 
-  late final Float32List _x;
-  late final Float32List _y;
-  late final Float32List _depth;
-  late final Int32List _color;
-  late final Int32List _shine;
-  late final Uint8List _faceSeen;
-  late final Uint8List _finish;
+  final Float32List _x;
+  final Float32List _y;
+  final Float32List _depth;
+  final Int32List _color;
+  final Int32List _shine;
+  final Uint8List _faceSeen;
+
+  /// Which corners already have their colour; only those that show get one.
+  final Uint8List _lit;
+  late _Rays _rays;
+  bool _still = false;
+  final Uint8List _finish;
 
   static final _gamma = Uint8List.fromList([
     for (var i = 0; i < 2049; i++) (pow(i / 2048, 1 / 2.2) * 255).round(),
@@ -163,7 +172,9 @@ class Solid {
     return _gamma[(light * 2048).toInt()];
   }
 
-  /// Draws the solid standing in [stance]. [spin] turns the propeller, [white]
+  /// Draws the solid standing in [stance]. [spin] turns the propeller, which
+  /// covers what is behind it by [blur], or stays away if only what is [still]
+  /// is asked for. [white]
   /// is the place of a white dot in the colours.
   void draw(
     ui.Canvas canvas,
@@ -173,16 +184,40 @@ class Solid {
     required ui.Image colours,
     required ui.Offset white,
     double spin = 0,
-    double fade = 1,
+    double blur = 1,
+    bool still = false,
   }) {
     final lens = world.inside(stance);
-    _shade(lens, stance, light, spin, fade);
+    _still = still;
+    _place(lens);
+    _rays = _Rays(this, lens.eye, stance, light, spin, blur);
     final sheet = _Sheet(colours, white);
     _walk(lens, sheet);
     sheet.draw(canvas);
   }
 
-  /// The shadow it throws on the sea below, away from the [sun].
+  /// Draws only the propeller, which moves while the rest stands still.
+  void propeller(
+    ui.Canvas canvas,
+    Lens lens, {
+    required Light light,
+    required ui.Image colours,
+    required ui.Offset white,
+    required double spin,
+    double blur = 1,
+  }) {
+    _still = false;
+    _place(lens);
+    _rays = _Rays(this, lens.eye, const Stance(V3.zero), light, spin, blur);
+    final sheet = _Sheet(colours, white);
+    for (var t = 0; t < _index.length; t += 3) {
+      if (_finish[_index[t]] == _propeller) _emit(sheet, t ~/ 3, 1);
+    }
+    sheet.draw(canvas);
+  }
+
+  /// The shadow it throws away from the [sun], on the sea below or on the flat
+  /// of [on], which is the ground of that stance.
   void shadow(
     ui.Canvas canvas,
     Lens lens, {
@@ -190,16 +225,34 @@ class Solid {
     required V3 sun,
     required ui.Color color,
     double soft = 0,
+    Stance on = const Stance(V3.zero),
+    ui.BlendMode blend = ui.BlendMode.srcOver,
+    double nearest = 1,
   }) {
     final c = _corners;
+    final own = lens.inside(stance);
+    final V3(x: ex, y: ey, z: ez) = own.eye;
+    final V3(x: ax, y: ay, z: az) = own.ahead;
+    final V3(x: rx, y: ry, z: rz) = own.right;
+    final V3(x: ux, y: uy, z: uz) = own.up;
+    final V3(x: gx, y: gy, z: gz) = stance.wayInside(on.up);
+    final V3(x: sx, y: sy, z: sz) =
+        stance.wayInside(sun) * (1 / sun.dot(on.up));
+    final ground = stance.inside(on.place);
+    final level = ground.x * gx + ground.y * gy + ground.z * gz;
     for (var i = 0, o = 0; i < _count; i++, o += _stride) {
-      final at = stance.at(V3(c[o], c[o + 1], c[o + 2]));
-      final down = at - sun * (at.z / sun.z) - lens.eye;
-      final depth = down.dot(lens.ahead);
+      final x = c[o];
+      final y = c[o + 1];
+      final z = c[o + 2];
+      final fall = x * gx + y * gy + z * gz - level;
+      final dx = x - sx * fall - ex;
+      final dy = y - sy * fall - ey;
+      final dz = z - sz * fall - ez;
+      final depth = dx * ax + dy * ay + dz * az;
       _depth[i] = depth;
-      final scale = lens.focal / max(depth, _near);
-      _x[i] = 960 + down.dot(lens.right) * scale;
-      _y[i] = 540 - down.dot(lens.up) * scale;
+      final scale = lens.focal / (depth > _near ? depth : _near);
+      _x[i] = 960 + (dx * rx + dy * ry + dz * rz) * scale;
+      _y[i] = 540 - (dx * ux + dy * uy + dz * uz) * scale;
     }
     final places = Float32List(_index.length * 2);
     var used = 0;
@@ -207,15 +260,20 @@ class Solid {
       final a = _index[t];
       final b = _index[t + 1];
       final d = _index[t + 2];
-      if (_depth[a] < 1 || _depth[b] < 1 || _depth[d] < 1) continue;
+      if (_depth[a] < nearest || _depth[b] < nearest || _depth[d] < nearest) {
+        continue;
+      }
       if (_finish[a] >= Finish.glass.index) continue;
       final turn =
           (_x[b] - _x[a]) * (_y[d] - _y[a]) - (_y[b] - _y[a]) * (_x[d] - _x[a]);
       if (turn <= 0) continue;
-      for (final i in [a, b, d]) {
-        places[used++] = _x[i];
-        places[used++] = _y[i];
-      }
+      places[used] = _x[a];
+      places[used + 1] = _y[a];
+      places[used + 2] = _x[b];
+      places[used + 3] = _y[b];
+      places[used + 4] = _x[d];
+      places[used + 5] = _y[d];
+      used += 6;
     }
     if (used == 0) return;
     final mesh = ui.Vertices.raw(
@@ -227,6 +285,7 @@ class Solid {
         null,
         ui.Paint()
           ..color = ui.Color.fromRGBO(0, 0, 0, color.a)
+          ..blendMode = blend
           ..imageFilter = soft > 0
               ? ui.ImageFilter.blur(sigmaX: soft, sigmaY: soft)
               : null,
@@ -240,108 +299,27 @@ class Solid {
     mesh.dispose();
   }
 
-  void _shade(Lens lens, Stance stance, Light light, double spin, double fade) {
-    final eye = lens.eye;
-    final sun = stance.wayInside(light.sun);
-    final up = stance.wayInside(V3.up);
+  void _place(Lens lens) {
+    final V3(x: ex, y: ey, z: ez) = lens.eye;
+    final V3(x: ax, y: ay, z: az) = lens.ahead;
+    final V3(x: rx, y: ry, z: rz) = lens.right;
+    final V3(x: ux, y: uy, z: uz) = lens.up;
+    final focal = lens.focal;
     final c = _corners;
-    final solid = (fade * 255).round() << 24;
     for (var i = 0, o = 0; i < _count; i++, o += _stride) {
-      final dx = c[o] - eye.x;
-      final dy = c[o + 1] - eye.y;
-      final dz = c[o + 2] - eye.z;
-      final depth = dx * lens.ahead.x + dy * lens.ahead.y + dz * lens.ahead.z;
+      final dx = c[o] - ex;
+      final dy = c[o + 1] - ey;
+      final dz = c[o + 2] - ez;
+      final depth = dx * ax + dy * ay + dz * az;
       _depth[i] = depth;
-      final scale = lens.focal / max(depth, _near);
-      _x[i] =
-          960 +
-          (dx * lens.right.x + dy * lens.right.y + dz * lens.right.z) * scale;
-      _y[i] = 540 - (dx * lens.up.x + dy * lens.up.y + dz * lens.up.z) * scale;
-
-      var nx = c[o + 3];
-      var ny = c[o + 4];
-      var nz = c[o + 5];
-      final far = sqrt(dx * dx + dy * dy + dz * dz);
-      final vx = -dx / far;
-      final vy = -dy / far;
-      final vz = -dz / far;
-      final finish = Finish.values[_finish[i]];
-      if (finish == Finish.propeller) {
-        _color[i] = 0;
-        _shine[i] = _blade(c[o + 6], c[o + 7], spin, light, fade);
-        continue;
-      }
-      var facing = nx * vx + ny * vy + nz * vz;
-      if (facing < 0 && finish == Finish.glass) {
-        nx = -nx;
-        ny = -ny;
-        nz = -nz;
-        facing = -facing;
-      }
-      if (facing < -.35) {
-        _color[i] = 0xFF000000;
-        _shine[i] = 0;
-        continue;
-      }
-      final open = c[o + 8];
-      final sunny = c[o + 9];
-      final toSun = max(nx * sun.x + ny * sun.y + nz * sun.z, 0.0) * sunny;
-      final high = (nx * up.x + ny * up.y + nz * up.z) * .5 + .5;
-      final fromSky = open * high;
-      final fromSea = open * (1 - high);
-      final r =
-          light.sky.x * fromSky +
-          light.ground.x * fromSea +
-          light.sunTint.x * toSun;
-      final g =
-          light.sky.y * fromSky +
-          light.ground.y * fromSea +
-          light.sunTint.y * toSun;
-      final b =
-          light.sky.z * fromSky +
-          light.ground.z * fromSea +
-          light.sunTint.z * toSun;
-      _color[i] = finish == Finish.glass
-          ? 0
-          : solid | _channel(r) << 16 | _channel(g) << 8 | _channel(b);
-
-      final hx = vx + sun.x;
-      final hy = vy + sun.y;
-      final hz = vz + sun.z;
-      final h = sqrt(hx * hx + hy * hy + hz * hz);
-      final near = (nx * hx + ny * hy + nz * hz) / h;
-      final glare = near < .6 || (toSun <= 0 && finish != Finish.glass)
-          ? 0.0
-          : finish.sheen *
-                light.shine *
-                sunny *
-                exp((near - 1) * finish.gloss * 1.12);
-      final graze = facing > 1 ? 0.0 : 1 - facing.abs();
-      final edge = graze * graze * graze * graze;
-      final sky =
-          finish.sheen *
-          light.shine *
-          open *
-          (finish == Finish.glass ? .07 + .6 * edge : .02 + .42 * edge) *
-          high;
-      final both = glare + sky;
-      final strength = both > 1 ? 1.0 : both;
-      if (strength < .006) {
-        _shine[i] = 0;
-        continue;
-      }
-      final share = glare / (glare + sky);
-      double mix(double a, double b) => a * share + b * (1 - share);
-      _shine[i] =
-          (strength * fade * 255).round() << 24 |
-          _channel(mix(light.sunTint.x, light.sky.x * 1.7)) << 16 |
-          _channel(mix(light.sunTint.y, light.sky.y * 1.7)) << 8 |
-          _channel(mix(light.sunTint.z, light.sky.z * 1.7));
+      final scale = focal / (depth > _near ? depth : _near);
+      _x[i] = 960 + (dx * rx + dy * ry + dz * rz) * scale;
+      _y[i] = 540 - (dx * ux + dy * uy + dz * uz) * scale;
+      _lit[i] = 0;
     }
     final f = _faces;
     for (var i = 0, o = 0; i < _faceSeen.length; i++, o += 4) {
-      final side =
-          f[o] * eye.x + f[o + 1] * eye.y + f[o + 2] * eye.z + f[o + 3];
+      final side = f[o] * ex + f[o + 1] * ey + f[o + 2] * ez + f[o + 3];
       _faceSeen[i] = side > 0 ? 1 : 0;
     }
   }
@@ -351,7 +329,7 @@ class Solid {
     double out,
     double spin,
     Light light,
-    double fade,
+    double blur,
   ) {
     var from = (turn * 2 - spin / pi) % 1;
     if (from > .5) from = 1 - from;
@@ -359,7 +337,7 @@ class Solid {
     final tip = out > .90 && out < .99;
     final rim = out > .99 ? 0.0 : 1.0;
     final glow = (light.sky.y + light.sunTint.y * .5) * (tip ? .85 : .10);
-    final alpha = wake * rim * (tip ? .9 : 1) * fade;
+    final alpha = wake * rim * (tip ? .6 : .8) * blur;
     return (alpha * 255).round() << 24 |
         _channel(glow * 1.05) << 16 |
         _channel(glow * (tip ? .85 : 1)) << 8 |
@@ -400,39 +378,50 @@ class Solid {
   }
 
   void _emit(_Sheet sheet, int from, int count) {
-    for (var t = from; t < from + count; t++) {
-      final a = _index[t * 3];
-      final b = _index[t * 3 + 1];
-      final c = _index[t * 3 + 2];
-      final hidden =
-          (_depth[a] < _near ? 1 : 0) +
-          (_depth[b] < _near ? 1 : 0) +
-          (_depth[c] < _near ? 1 : 0);
-      if (hidden == 3) continue;
-      if (hidden > 0) {
+    for (var t = from * 3; t < (from + count) * 3; t += 3) {
+      final a = _index[t];
+      final b = _index[t + 1];
+      final c = _index[t + 2];
+      if (_still && _finish[a] == _propeller) continue;
+      if (_depth[a] < _near || _depth[b] < _near || _depth[c] < _near) {
+        if (_depth[a] < _near && _depth[b] < _near && _depth[c] < _near) {
+          continue;
+        }
         _clipped(sheet, a, b, c);
         continue;
       }
-      if (_x[a] < 0 && _x[b] < 0 && _x[c] < 0) continue;
-      if (_x[a] > 1920 && _x[b] > 1920 && _x[c] > 1920) continue;
-      if (_y[a] < 0 && _y[b] < 0 && _y[c] < 0) continue;
-      if (_y[a] > 1080 && _y[b] > 1080 && _y[c] > 1080) continue;
-      if (_color[a] != 0) {
+      final xa = _x[a];
+      final xb = _x[b];
+      final xc = _x[c];
+      if (xa < 0 && xb < 0 && xc < 0) continue;
+      if (xa > 1920 && xb > 1920 && xc > 1920) continue;
+      final ya = _y[a];
+      final yb = _y[b];
+      final yc = _y[c];
+      if (ya < 0 && yb < 0 && yc < 0) continue;
+      if (ya > 1080 && yb > 1080 && yc > 1080) continue;
+      if (_lit[a] == 0) _rays.tint(a);
+      if (_lit[b] == 0) _rays.tint(b);
+      if (_lit[c] == 0) _rays.tint(c);
+      final solid = _color[a] != 0;
+      if (solid) {
         _corner(sheet, a);
         _corner(sheet, b);
         _corner(sheet, c);
       }
-      final shines = (_shine[a] | _shine[b] | _shine[c]) >>> 24 != 0;
-      if (shines) {
+      final sa = _shine[a];
+      final sb = _shine[b];
+      final sc = _shine[c];
+      if (sa != 0 || sb != 0 || sc != 0) {
         sheet
-          ..plain(_x[a], _y[a], _shine[a])
-          ..plain(_x[b], _y[b], _shine[b])
-          ..plain(_x[c], _y[c], _shine[c]);
+          ..plain(xa, ya, sa)
+          ..plain(xb, yb, sb)
+          ..plain(xc, yc, sc);
       }
-      if (_color[a] == 0) continue;
-      _soften(sheet, a, b, _across[t * 3]);
-      _soften(sheet, b, c, _across[t * 3 + 1]);
-      _soften(sheet, c, a, _across[t * 3 + 2]);
+      if (!solid) continue;
+      _soften(sheet, a, b, _across[t]);
+      _soften(sheet, b, c, _across[t + 1]);
+      _soften(sheet, c, a, _across[t + 2]);
     }
   }
 
@@ -474,6 +463,9 @@ class Solid {
     final ring = <List<double>>[];
     final colors = <(int, int)>[];
     final all = [a, b, c];
+    for (final i in all) {
+      if (_lit[i] == 0) _rays.tint(i);
+    }
     for (var i = 0; i < 3; i++) {
       final p = all[i];
       final q = all[(i + 1) % 3];
@@ -516,13 +508,169 @@ class Solid {
   }
 }
 
+/// Everything that decides the colour of a corner in one picture.
+class _Rays {
+  _Rays(this._solid, V3 eye, Stance stance, Light light, this._spin, this._blur)
+    : _light = light,
+      _eyeX = eye.x,
+      _eyeY = eye.y,
+      _eyeZ = eye.z,
+      _shine = light.shine,
+      _skyR = light.sky.x,
+      _skyG = light.sky.y,
+      _skyB = light.sky.z,
+      _seaR = light.ground.x,
+      _seaG = light.ground.y,
+      _seaB = light.ground.z,
+      _sunR = light.sunTint.x,
+      _sunG = light.sunTint.y,
+      _sunB = light.sunTint.z {
+    final V3(x: sx, y: sy, z: sz) = stance.wayInside(light.sun);
+    _sx = sx;
+    _sy = sy;
+    _sz = sz;
+    final V3(x: hx, y: hy, z: hz) = stance.wayInside(V3.up);
+    _hx = hx;
+    _hy = hy;
+    _hz = hz;
+  }
+
+  final Solid _solid;
+  final Light _light;
+  final double _spin;
+  final double _blur;
+  final double _eyeX;
+  final double _eyeY;
+  final double _eyeZ;
+  final double _shine;
+  final double _skyR;
+  final double _skyG;
+  final double _skyB;
+  final double _seaR;
+  final double _seaG;
+  final double _seaB;
+  final double _sunR;
+  final double _sunG;
+  final double _sunB;
+  double _sx = 0;
+  double _sy = 0;
+  double _sz = 0;
+  double _hx = 0;
+  double _hy = 0;
+  double _hz = 0;
+
+  static final _gloss = Float64List.fromList([
+    for (final finish in Finish.values) finish.gloss * 1.12,
+  ]);
+  static final _sheen = Float64List.fromList([
+    for (final finish in Finish.values) finish.sheen,
+  ]);
+
+  void tint(int i) {
+    _solid._lit[i] = 1;
+    final c = _solid._corners;
+    final o = i * Solid._stride;
+    final dx = c[o] - _eyeX;
+    final dy = c[o + 1] - _eyeY;
+    final dz = c[o + 2] - _eyeZ;
+    final finish = _solid._finish[i];
+    if (finish == Solid._propeller) {
+      _solid._color[i] = 0;
+      _solid._shine[i] = Solid._blade(c[o + 6], c[o + 7], _spin, _light, _blur);
+      return;
+    }
+    var nx = c[o + 3];
+    var ny = c[o + 4];
+    var nz = c[o + 5];
+    final far = 1 / sqrt(dx * dx + dy * dy + dz * dz);
+    var facing = -(nx * dx + ny * dy + nz * dz) * far;
+    if (facing < 0 && finish == Solid._glass) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+      facing = -facing;
+    }
+    if (facing < -.35) {
+      _solid._color[i] = 0xFF000000;
+      _solid._shine[i] = 0;
+      return;
+    }
+    final open = c[o + 8];
+    final sunny = c[o + 9];
+    final onto = nx * _sx + ny * _sy + nz * _sz;
+    final toSun = onto > 0 ? onto * sunny : 0.0;
+    final high = (nx * _hx + ny * _hy + nz * _hz) * .5 + .5;
+    final fromSky = open * high;
+    final fromSea = open - fromSky;
+    _solid._color[i] = finish == Solid._glass
+        ? 0
+        : 0xFF000000 |
+              Solid._channel(
+                    _skyR * fromSky + _seaR * fromSea + _sunR * toSun,
+                  ) <<
+                  16 |
+              Solid._channel(
+                    _skyG * fromSky + _seaG * fromSea + _sunG * toSun,
+                  ) <<
+                  8 |
+              Solid._channel(_skyB * fromSky + _seaB * fromSea + _sunB * toSun);
+
+    final sheen = _sheen[finish] * _shine;
+    if (sheen < .01) {
+      _solid._shine[i] = 0;
+      return;
+    }
+    var glare = 0.0;
+    if (toSun > 0 || finish == Solid._glass) {
+      final mx = _sx - dx * far;
+      final my = _sy - dy * far;
+      final mz = _sz - dz * far;
+      final near =
+          (nx * mx + ny * my + nz * mz) / sqrt(mx * mx + my * my + mz * mz);
+      if (near > .6) {
+        glare = sheen * sunny * exp((near - 1) * _gloss[finish]);
+      }
+    }
+    final graze = 1 - facing.abs();
+    final edge = graze > 0 ? graze * graze * graze * graze : 0.0;
+    final sky =
+        sheen *
+        open *
+        (finish == Solid._glass ? .07 + .6 * edge : .02 + .42 * edge) *
+        high;
+    final both = glare + sky;
+    if (both < .014) {
+      _solid._shine[i] = 0;
+      return;
+    }
+    final share = glare / both;
+    final rest = (1 - share) * 1.7;
+    _solid._shine[i] =
+        ((both > 1 ? 1.0 : both) * 255).toInt() << 24 |
+        Solid._channel(_sunR * share + _skyR * rest) << 16 |
+        Solid._channel(_sunG * share + _skyG * rest) << 8 |
+        Solid._channel(_sunB * share + _skyB * rest);
+  }
+}
+
 /// Triangles in the order they are drawn.
 class _Sheet {
-  _Sheet(this.colours, ui.Offset white)
-    : _whiteX = white.dx * colours.width,
-      _whiteY = white.dy * colours.height;
+  factory _Sheet(ui.Image colours, ui.Offset white) => _Sheet._(
+    colours,
+    white,
+    colours.width.toDouble(),
+    colours.height.toDouble(),
+  );
+
+  _Sheet._(this.colours, ui.Offset white, this._wide, this._tall)
+    : _whiteX = white.dx * _wide,
+      _whiteY = white.dy * _tall;
 
   final ui.Image colours;
+
+  /// Asking the picture for its size is slow in a browser.
+  final double _wide;
+  final double _tall;
   final double _whiteX;
   final double _whiteY;
   static Float32List _places = Float32List(1 << 18);
@@ -531,7 +679,7 @@ class _Sheet {
   int _used = 0;
 
   void corner(double x, double y, double u, double v, int color) =>
-      _add(x, y, u * colours.width, v * colours.height, color);
+      _add(x, y, u * _wide, v * _tall, color);
 
   void plain(double x, double y, int color) =>
       _add(x, y, _whiteX, _whiteY, color);

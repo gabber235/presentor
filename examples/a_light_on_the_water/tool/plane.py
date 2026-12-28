@@ -371,13 +371,13 @@ def nose():
     return model
 
 
-def finish(path, make):
-    write(path, *partition(*bake(make(), SUN)))
+def finish(path, make, slack):
+    write(path, *partition(*bake(make(), SUN), slack=slack))
 
 
 if __name__ == "__main__":
     out = sys.argv[1]
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
     paint(f"{out}/plane_two.png", (226, 164, 44), (38, 62, 58))
-    with Pool(2) as pool:
-        pool.starmap(finish, [(f"{out}/plane.mesh", build), (f"{out}/nose.mesh", nose)])
+    with Pool(3) as pool:
+        pool.starmap(finish, [(f"{out}/plane.mesh", build, 3e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/nose.mesh", nose, 4e-3)])

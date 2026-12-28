@@ -52,6 +52,11 @@ def screw(model, at, out, size=.0055, around=12):
 
 def windscreen(model):
     centre = np.array([0, -1.0, .9])
+    hoop = np.array([canopy_point(3.80, t) for t in np.linspace(0, 1, 24)])
+    rail(model, hoop, .075, .035, FRAME, METAL)
+    for side in (0.0, 1.0):
+        sill = np.array([canopy_point(s, side) for s in np.linspace(2.5, 4.4, 22)])
+        rail(model, sill, .05, .03, FRAME, METAL)
     for t in (.255, .745):
         path = np.array([canopy_point(s, t) for s in np.linspace(2.50, 3.14, 26)])
         rail(model, path, .046, .020, FRAME, METAL)
@@ -66,11 +71,6 @@ def windscreen(model):
     rail(model, arch + inward * .014, .036, .006, FRAME, METAL)
     for i in range(3, 42, 4):
         screw(model, arch[i] + inward[i] * .0172, inward[i])
-    hoop = np.array([canopy_point(3.80, t) for t in np.linspace(0, 1, 24)])
-    rail(model, hoop, .075, .035, FRAME, METAL)
-    for side in (0.0, 1.0):
-        sill = np.array([canopy_point(s, side) for s in np.linspace(2.5, 4.4, 22)])
-        rail(model, sill, .05, .03, FRAME, METAL)
 
 
 def coaming(model):
@@ -110,7 +110,7 @@ def disc(model, centre, out, up, reach, uv_box, finish, rings=3, around=48, dome
 
 
 def bezel(model, centre, out, reach, deep=.012):
-    points, faces = turned([(-.03, reach * 1.18), (deep * .6, reach * 1.18), (deep, reach * 1.13), (deep, reach * 1.05), (deep * .5, reach * 1.0), (0, reach * .985), (-.004, reach * .985), (-.004, 0)], centre, out, 26)
+    points, faces = turned([(-.03, reach * 1.18), (deep * .6, reach * 1.18), (deep, reach * 1.13), (deep, reach * 1.05), (deep * .5, reach * 1.0), (0, reach * .985), (-.004, reach * .985)], centre, out, 26)
     model.add(points, faces, spot(BLACK), RUBBER)
 
 
@@ -124,19 +124,19 @@ POD_REACH = .050
 def pod(model):
     """The direction finder's dial on its own little mount."""
     c = POD
+    foot = c - POD_OUT * .03
+    points, faces = tube([foot, foot + [0, .012, -.03], [c[0], -.445, .705]], [.016, .013, .017], 16)
+    model.add(points, faces, spot(PANEL), METAL)
+    points, faces = turned([(0, .026), (.004, .026), (.007, .022), (.008, .017)], (c[0], -.445, .706), (0, 0, 1), 24)
+    model.add(points, faces, spot(PANEL), METAL)
     profile = [(-.055, 0), (-.055, .030), (-.050, .040), (-.036, .050), (-.012, .0585), (.006, .0600), (.0095, .0590), (.0105, .0570), (.0105, .0535), (.007, .0512), (.001, .0503), (-.003, .0500)]
-    points, faces = turned(profile + [(-.003, 0)], c, POD_OUT, 72)
+    points, faces = turned(profile, c, POD_OUT, 72)
     model.add(points, faces, spot(BLACK, .5, .2), PAINT)
     disc(model, c - POD_OUT * .0022, POD_OUT, POD_UP, POD_REACH, (0, .5, .5), DIAL, 4, 72)
     for a in np.radians([45, 135, 225, 315]):
         right = np.cross(POD_UP, POD_OUT)
         place = c + (right * np.cos(a) + POD_UP * np.sin(a)) * .0552 + POD_OUT * .0106
         screw(model, place, POD_OUT, .0024)
-    foot = c - POD_OUT * .03
-    points, faces = tube([foot, foot + [0, .012, -.03], [c[0], -.445, .705]], [.016, .013, .017], 16)
-    model.add(points, faces, spot(PANEL), METAL)
-    points, faces = turned([(0, .026), (.004, .026), (.007, .022), (.008, .017)], (c[0], -.445, .706), (0, 0, 1), 24)
-    model.add(points, faces, spot(PANEL), METAL)
 
 
 def needle():
@@ -150,7 +150,7 @@ def needle():
     spine = np.stack([np.zeros(n), edge[:, 1]], 1)
     low = np.column_stack([edge, np.full(n, .0)])
     mid = np.column_stack([edge, np.full(n, .0007)])
-    top = np.column_stack([spine * .985, np.full(n, .0017)])
+    top = np.column_stack([spine * .985, np.full(n, .0034)])
     points = np.vstack([low, mid, top])
     faces = grid(3, n, wrap=True)
     points, faces = flat(points, faces)
@@ -202,6 +202,10 @@ def panel(model):
 
 
 def walls(model):
+    points, faces = box((-.5, -1.7, -.02), (.5, -.3, .03))
+    model.add(points, faces, spot(BLACK), RUBBER)
+    points, faces = box((-.46, -.42, -.0), (.46, -.36, .27))
+    model.add(points, faces, spot(BLACK), RUBBER)
     for side in (-1, 1):
         points, uv = [], []
         for t in np.linspace(0, 1, 16):
@@ -216,10 +220,6 @@ def walls(model):
         model.add(points, faces, uv, RUBBER)
         points, faces = tube([(side * .485, y, .52 + .05 * (y + 1)) for y in np.linspace(-.32, -1.6, 12)], .013, 14)
         model.add(points, faces, spot(LINING, .5, .2), PAINT)
-    points, faces = box((-.5, -1.7, -.02), (.5, -.3, .03))
-    model.add(points, faces, spot(BLACK), RUBBER)
-    points, faces = box((-.46, -.42, -.0), (.46, -.36, .27))
-    model.add(points, faces, spot(BLACK), RUBBER)
     points, faces = tube([(-.43, -.62, .50), (-.43, -.60, .585)], .006, 10)
     model.add(points, faces, spot(SCREW), METAL)
     points, faces = turned([(-.018, 0), (-.015, .012), (0, .018), (.015, .012), (.018, 0)], (-.43, -.598, .60), (0, 0, 1), 24)
@@ -327,17 +327,18 @@ def paint(path):
 
 
 def frame():
-    model = Model()
+    model = Model(stacked=True)
     windscreen(model)
     coaming(model)
     return model
 
 
 def cabin():
-    model = Model()
-    parts = [walls, windscreen, panel, coaming, pod, lambda m: leg(m, 1, 4), lambda m: leg(m, -1, 11)]
-    for model.layer, part in enumerate(parts):
+    model = Model(stacked=True)
+    for part in (walls, windscreen, panel, coaming, pod):
         part(model)
+    leg(model, 1, 4)
+    leg(model, -1, 11)
     return model
 
 
@@ -355,6 +356,6 @@ def finish(path, make, reach, slack):
 if __name__ == "__main__":
     out = sys.argv[1]
     paint(f"{out}/cockpit.png")
-    jobs = [("cockpit", frame, .8, 6e-4), ("cabin", cabin, .35, 1.2e-3), ("needle", needle, .05, 1e-4), ("pane", pane, .05, 1e-3)]
+    jobs = [("cockpit", frame, .8, 4e-4), ("cabin", cabin, .35, 6e-4), ("needle", needle, .05, 1e-4), ("pane", pane, .05, 1e-3)]
     with Pool(3) as pool:
         pool.starmap(finish, [(f"{out}/{name}.mesh", make, reach, slack) for name, make, reach, slack in jobs])

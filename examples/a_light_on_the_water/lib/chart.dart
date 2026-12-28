@@ -20,7 +20,8 @@ const _lead = Color(0xFF23262E);
 
 /// A line drawn by hand on the chart, from its first place to its last.
 class PencilLine {
-  PencilLine(List<V3> through, {double step = 4}) {
+  PencilLine(List<V3> through, {double step = 4, double? loose}) {
+    final shake = loose ?? step * .012;
     final places = <V3>[];
     for (var i = 0; i + 1 < through.length; i++) {
       final before = through[max(i - 1, 0)];
@@ -41,7 +42,7 @@ class PencilLine {
         cos(walked * .17) + .6 * cos(walked * .61),
         0,
       );
-      _places.add(places[i] + wobble * (step * .012));
+      _places.add(places[i] + wobble * shake);
       _walked.add(walked);
     }
   }
@@ -79,31 +80,43 @@ class PencilLine {
   }
 
   /// Draws the line up to [share] of its length, [wide] metres across and
-  /// never thinner than a pencil line looks.
+  /// never thinner than a pencil line looks. [onto] lays it on something that
+  /// is [scale] times smaller than the sea.
   void draw(
     Canvas canvas,
     Lens lens,
     Stock stock, {
+    double from = 0,
     double share = 1,
     double wide = .5,
+    double scale = 1,
     double strength = .92,
     double thinnest = 2.6,
     double grain = 9,
     V3 Function(V3)? onto,
   }) {
-    if (share <= 0) return;
+    if (share <= from) return;
     final places = <V3>[];
+    final walked = <double>[];
     final wanted = share * length;
+    if (from > 0) {
+      places.add(at(from));
+      walked.add(from * length);
+    }
     for (var i = 0; i < _places.length && _walked[i] < wanted; i++) {
+      if (_walked[i] <= from * length && from > 0) continue;
       places.add(_places[i]);
+      walked.add(_walked[i]);
     }
     places.add(at(share));
+    walked.add(wanted);
     if (places.length < 2) return;
     final spots = <double>[];
     final marks = <double>[];
     final tints = <int>[];
     final order = <int>[];
     var fresh = true;
+    final nearest = max(.05 * lens.focal / 1500, wide / scale * 8);
     var closest = double.infinity;
     for (var i = 0; i < places.length; i++) {
       final flat = places[i];
@@ -112,7 +125,7 @@ class PencilLine {
       final side = V3(way.y, -way.x, 0);
       final here = onto?.call(flat) ?? flat;
       final depth = lens.depth(here);
-      if (depth < .05 * lens.focal / 1500) {
+      if (depth < nearest) {
         fresh = true;
         continue;
       }
@@ -127,7 +140,7 @@ class PencilLine {
       final least = max(broad, thinnest) / broad;
       dx *= least;
       dy *= least;
-      final press = strength * (.86 + .14 * sin(_walkedAt(i) * .037));
+      final press = strength * (.86 + .14 * sin(walked[i] * .037));
       final first = spots.length ~/ 2;
       for (final (out, alpha) in [
         (-1.0, 0.0),
@@ -166,10 +179,9 @@ class PencilLine {
       indices: order,
     );
     final sizes = stock.graphite.sizes;
-    final level = (log(256 / grain * closest / lens.focal) / ln2).round().clamp(
-      0,
-      sizes.length - 1,
-    );
+    final level = (log(256 / grain * closest * scale / lens.focal) / ln2)
+        .round()
+        .clamp(0, sizes.length - 1);
     final shrink = 1 / pow(2, level);
     canvas.drawVertices(
       mesh,
@@ -186,8 +198,6 @@ class PencilLine {
     );
     mesh.dispose();
   }
-
-  double _walkedAt(int i) => _walked[min(i, _walked.length - 1)];
 }
 
 /// What is printed on the sea once it is a chart.
@@ -216,6 +226,37 @@ extension ChartPrint on Canvas {
     );
     draw();
     restore();
+  }
+
+  /// The lines of the grid in the piece of the chart around [sea], drawn as
+  /// seen from above with its middle at the origin.
+  void chartLines(Stance sea) {
+    const cell = Size(445.97 / 5, 480 / 5);
+    final line = Paint()..strokeWidth = .16 * 1.77;
+    final left = (sea.place.x / cell.width).round();
+    final low = (sea.place.y / cell.height).round();
+    Offset flat(double x, double y) {
+      final own = sea.wayInside(V3(x, y, 0) - sea.place);
+      return Offset(own.x, -own.y);
+    }
+
+    for (var i = -3; i <= 3; i++) {
+      final x = (left + i) * cell.width;
+      final y = (low + i) * cell.height;
+      final fromX = sea.place.x;
+      final fromY = sea.place.y;
+      this
+        ..drawLine(
+          flat(x, fromY - 300),
+          flat(x, fromY + 300),
+          line..color = _ink.withValues(alpha: (left + i) % 5 == 0 ? .42 : .15),
+        )
+        ..drawLine(
+          flat(fromX - 300, y),
+          flat(fromX + 300, y),
+          line..color = _ink.withValues(alpha: (low + i) % 5 == 0 ? .42 : .15),
+        );
+    }
   }
 
   void coasts(Lens lens, double chart) {
@@ -320,16 +361,23 @@ extension ChartPrint on Canvas {
         middle -
         right * (words.width / 2 * scale) -
         down * (words.height / 2 * scale);
-    if (lens.depth(from) < 2) return;
+    final corners = [
+      for (final x in [0.0, words.width * scale])
+        for (final y in [0.0, words.height * scale])
+          from + right * x + down * y,
+    ];
+    final closest = corners.map(lens.depth).reduce(min);
+    final clear = ((closest - tall * 1.5) / (tall * 3)).clamp(0.0, 1.0);
+    if (clear == 0) return;
     onChart(lens, from, right * scale, down * scale, () {
-      if (shown < 1) {
+      if (shown * clear < 1) {
         saveLayer(
           Rect.fromLTWH(-20, -20, words.width + 40, words.height + 40),
-          Paint()..color = Color.fromRGBO(0, 0, 0, shown),
+          Paint()..color = Color.fromRGBO(0, 0, 0, shown * clear),
         );
       }
       words.paint(this, Offset.zero);
-      if (shown < 1) restore();
+      if (shown * clear < 1) restore();
     });
   }
 

@@ -25,7 +25,7 @@ def tone(index, u, v):
 class Soft:
     """A distance field that joins its parts smoothly."""
 
-    def __init__(self, low, high, step, count=9500):
+    def __init__(self, low, high, step, count=6500):
         self.count = count
         axes = [np.arange(a, b, step) for a, b in zip(low, high)]
         self.low, self.step = np.asarray(low, float), step
@@ -279,7 +279,7 @@ def paint(path):
 
 
 def finish(path, make):
-    write(path, *partition(*bake(make(), SUN, reach=.05, rays=128, spread=.05), slack=4e-4))
+    write(path, *partition(*bake(make(), SUN, reach=.05, rays=128, spread=.05), slack=7e-4))
 
 
 if __name__ == "__main__":
