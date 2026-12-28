@@ -255,6 +255,10 @@ class _Frame {
 
   /// Ink standing up from the plane of [pose]: a tile wherever [inked], as
   /// high as [height] says. [unit] is the side of a tile.
+  ///
+  /// The tops of all tiles are drawn over the sides of all tiles. That is
+  /// the right order for tiles of about one height, and three paths instead
+  /// of three for every row.
   void tiles(
     Matrix4 pose,
     double unit,
@@ -264,103 +268,74 @@ class _Frame {
     Color side = _blue,
     double rim = 1,
   }) {
-    final m = pose.storage;
-    final wide = inked.first.length;
-    final center = pose.at(wide * unit / 2, inked.length * unit / 2);
-    final south =
-        [
-          center,
-          pose.at(wide * unit / 2 + 9, inked.length * unit / 2),
-          pose.at(wide * unit / 2 + 9, inked.length * unit / 2, -9),
-          pose.at(wide * unit / 2, inked.length * unit / 2, -9),
-        ].turn >
-        0;
-    final east =
-        [
-          center,
-          pose.at(wide * unit / 2, inked.length * unit / 2 + 9),
-          pose.at(wide * unit / 2, inked.length * unit / 2 + 9, -9),
-          pose.at(wide * unit / 2, inked.length * unit / 2, -9),
-        ].turn <
-        0;
-    Color wall(double x, double y, double z) =>
-        Color.lerp(lit(side, x, y, z), side, dark ? .62 : .3)!;
-    final front = wall(
-      m[4] * (south ? 1 : -1),
-      m[5] * (south ? 1 : -1),
-      m[6] * (south ? 1 : -1),
-    );
-    final flank = wall(
-      m[0] * (east ? 1 : -1),
-      m[1] * (east ? 1 : -1),
-      m[2] * (east ? 1 : -1),
-    );
-    for (var i = 0; i < inked.length; i++) {
-      final y = south ? i : inked.length - 1 - i;
-      final tops = Path();
-      final fronts = Path();
-      final flanks = Path();
-      final edges = Path();
-      for (var x = 0; x < wide; x++) {
-        if (inked[y][x] == 0) continue;
+    bool isLower(int x, int y, double h) =>
+        y < 0 ||
+        y >= inked.length ||
+        x < 0 ||
+        x >= inked[y].length ||
+        inked[y][x] == 0 ||
+        height(x, y) < h;
+
+    final tops = Path();
+    final walls = [for (final _ in _around) Path()];
+    final edges = <Offset>[];
+    for (final (y, line) in inked.indexed) {
+      for (var x = 0; x < line.length; x++) {
+        if (line[x] == 0) continue;
         final h = height(x, y);
         final l = x * unit;
         final t = y * unit;
-        final r = l + unit;
-        final b = t + unit;
-        tops.addPolygon([
-          pose.at(l, t - (south ? .06 * unit : 0), h),
-          pose.at(r, t - (south ? .06 * unit : 0), h),
-          pose.at(r, b, h),
-          pose.at(l, b, h),
-        ], true);
+        final foot = [
+          Offset(l, t),
+          Offset(l + unit, t),
+          Offset(l + unit, t + unit),
+          Offset(l, t + unit),
+        ];
+        final face = [for (final v in foot) pose.at(v.dx, v.dy, h)];
+        tops.addPolygon(face, true);
         if (h < .4) continue;
-        final v = south ? b : t;
-        fronts.addPolygon([
-          pose.at(l, v, h),
-          pose.at(r, v, h),
-          pose.at(r, v),
-          pose.at(l, v),
-        ], true);
-        final next = east ? x + 1 : x - 1;
-        final open = next < 0 || next >= wide || inked[y][next] == 0;
-        if (open || height(next, y) < h) {
-          final u = east ? r : l;
-          flanks.addPolygon([
-            pose.at(u, t, h),
-            pose.at(u, b, h),
-            pose.at(u, b),
-            pose.at(u, t),
-          ], true);
+        for (final (i, (dx, dy)) in _around.indexed) {
+          if (!isLower(x + dx, y + dy, h)) continue;
+          final j = (i + 1) % 4;
+          if (i == 0) edges.addAll([face[i], face[j]]);
+          final wall = [
+            face[i],
+            face[j],
+            pose.at(foot[j].dx, foot[j].dy),
+            pose.at(foot[i].dx, foot[i].dy),
+          ];
+          if (wall.turn < 0) walls[i].addPolygon(wall, true);
         }
-        final behind = south ? y - 1 : y + 1;
-        if (behind >= 0 && behind < inked.length && inked[behind][x] != 0) {
-          continue;
-        }
-        final w = south ? t : b;
-        final from = pose.at(l, w, h);
-        final to = pose.at(r, w, h);
-        edges
-          ..moveTo(from.dx, from.dy)
-          ..lineTo(to.dx, to.dy);
-      }
-      c
-        ..drawPath(flanks, p..color = flank)
-        ..drawPath(fronts, p..color = front)
-        ..drawPath(tops, p..color = top);
-      if (rim > 0) {
-        c.drawPath(
-          edges,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4 * rim
-            ..color = (dark ? _mint : const Color(0xFF7F9BFF)).withValues(
-              alpha: min(1, rim),
-            ),
-        );
       }
     }
+    final m = pose.storage;
+    for (final (i, (dx, dy)) in _around.indexed) {
+      final shaded = lit(
+        side,
+        dx * m[0] + dy * m[4],
+        dx * m[1] + dy * m[5],
+        dx * m[2] + dy * m[6],
+      );
+      c.drawPath(
+        walls[i],
+        p..color = Color.lerp(shaded, side, dark ? .62 : .3)!,
+      );
+    }
+    c.drawPath(tops, p..color = top);
+    if (rim <= 0) return;
+    c.drawPoints(
+      ui.PointMode.lines,
+      edges,
+      Paint()
+        ..strokeWidth = 1.4 * rim
+        ..color = (dark ? _mint : const Color(0xFF7F9BFF)).withValues(
+          alpha: min(1, rim),
+        ),
+    );
   }
+
+  /// The neighbours of a tile, beside its sides in clockwise order.
+  static const _around = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
   /// A sheet printed with [print], bent by [lift] across and down it.
   void sheet(
@@ -502,6 +477,17 @@ class _Kept {
   final _prints = <bool, ui.Image>{};
 
   ui.Image operator [](bool dark) => _prints[dark] ??= _develop(dark);
+
+  /// Prints everything the talk keeps for one theme, so that no picture has
+  /// to be made while something moves.
+  static void printAll({required bool dark}) {
+    if (!_printed.add(dark)) return;
+    for (final kept in _keptPictures) {
+      kept[dark];
+    }
+  }
+
+  static final _printed = <bool>{};
 
   ui.Image _develop(bool dark) {
     final film = ui.PictureRecorder();

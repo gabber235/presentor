@@ -256,6 +256,7 @@ extension _CrewDesk on _Frame {
         ..color = const Color(0xFFB4B2BE)
         ..strokeWidth = 4,
     );
+    if (this(_write) == 0) return;
     final ink = _writtenC;
     final metric = ink.computeMetrics().first;
     c.drawPath(

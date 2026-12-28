@@ -140,6 +140,7 @@ class _Projector extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    _Kept.printAll(dark: dark);
     canvas
       ..clipRect(Offset.zero & size)
       ..scale(size.width / 1920, size.height / 1080);

@@ -349,10 +349,10 @@ extension _LastPiece on _Frame {
   void _heldFrame(Matrix4 plane) {
     final shown = (live(_proof) ?? 0) * (1 - min(1, 4 * this(_tipLeft)));
     if (shown == 0) return;
-    final pose = plane.moved(0, -26 - 1500 * (1 - shown), 70)
+    final pose = plane.moved(0, -138 - 1500 * (1 - shown), 70)
       ..rotateZ(-.1 * (1 - shown))
       ..scaleByDouble(820 / 700, 820 / 700, 820 / 700, 1);
-    within(plane.moved(0, -26 - 1500 * (1 - shown)), () {
+    within(plane.moved(0, -138 - 1500 * (1 - shown)), () {
       shadow(RRect.fromRectXY(_photo.inflate(60), 6, 6), 60);
     });
     photo(pose, tiles: 0, named: true);

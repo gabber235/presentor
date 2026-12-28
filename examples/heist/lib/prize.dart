@@ -8,8 +8,8 @@ final _fourth = _Move("fourth click", 1.12, .1, Curves.easeInCubic);
 final _fourthRing = _Move("fourth ring", 1.22, .3);
 final _drops = _Move("handle drops", 1.65, .5, Curves.easeInCubic);
 final _doorOpens = _Move("door opens", 2.2, 1.05, Curves.easeInCubic);
-final _unrolls = _Move("gold unrolls", 2.65, 1.05, Curves.easeOutCubic);
-final _dated = _Move("date", 3.55, .25, Curves.easeOutExpo);
+final _unrolls = _Move("gold unrolls", 2.85, 1, Curves.easeOutCubic);
+final _dated = _Move("date", 3.75, .25, Curves.easeOutExpo);
 
 final _prizeShots = [
   _Shot(
@@ -104,7 +104,7 @@ extension _Winning on _Frame {
   /// The shadow of the window goes over the desk with the sun.
   void _passingDay() {
     final day = this(_halfHour);
-    final x = -1900 + 3300 * day;
+    final x = -1900 + 4100 * day;
     c
       ..save()
       ..skew(-.5 + .5 * day, 0);

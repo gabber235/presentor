@@ -82,3 +82,31 @@ final _openingShots = [
   _jogShot,
   _stripShot,
 ];
+
+/// Everything that stands still somewhere in the film.
+final _keptPictures = [
+  _banknote,
+  _enamel,
+  _dialRing,
+  _dialMarks,
+  _dialCap,
+  _softPage,
+  _sharpPage,
+  _blurredInk,
+  _blankBack,
+  _studio,
+  _wall,
+  _tabletop,
+  _case,
+  _glare,
+  _handset,
+  _deskTop,
+  _fullPanel,
+  _fibres,
+  _machine,
+  _lockPlate,
+  _codeSide,
+  _orderSide,
+  _ticketFace,
+  _coveredTicket,
+];

@@ -362,19 +362,17 @@ extension _Workbench on _Frame {
           Rect.fromLTRB(-410 - head, -410 - head, -410, 410),
           p..color = Color.lerp(const Color(0xFFF0F2F6), _mint, deep)!,
         );
-      final rules = Path();
-      for (var i = 0; i <= 41; i++) {
-        final at = -410 + _unit * i;
-        rules
-          ..moveTo(at, -410 - head)
-          ..lineTo(at, 410)
-          ..moveTo(-410 - head, at)
-          ..lineTo(410, at);
-      }
-      c.drawPath(
-        rules,
+      c.drawPoints(
+        ui.PointMode.lines,
+        [
+          for (var at = -410.0; at <= 410; at += _unit) ...[
+            Offset(at, -410 - head),
+            Offset(at, 410),
+            Offset(-410 - head, at),
+            Offset(410, at),
+          ],
+        ],
         Paint()
-          ..style = PaintingStyle.stroke
           ..strokeWidth = .45 + .25 * deep
           ..color = Color.lerp(const Color(0xFFCDD3DD), line, deep)!,
       );

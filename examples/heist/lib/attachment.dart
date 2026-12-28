@@ -18,12 +18,12 @@ final _whollyMoves = _Move("all of it moves", 2.2, .9, Curves.easeOutCubic);
 final _letGo = _Move("let go", 3.05, .6, Curves.easeInCubic);
 final _letterUp = _Move("envelope", .1, .95, Curves.easeOutCubic);
 final _dropIn = _Move("picture drops in", 1.25, .95, Curves.easeInCubic);
-final _shut = _Move("flap shuts", 2.35, .42, Curves.easeInCubic);
-final _slapShut = _Move("paper slap", 2.77, .7);
+final _shut = _Move("flap shuts", 2.15, .42, Curves.easeInCubic);
+final _slapShut = _Move("paper slap", 2.57, .7);
 final _toTheCorner = _Move(
   "to the yellow corner",
-  2.7,
-  1.9,
+  2.55,
+  2.05,
   Curves.easeInOutCubic,
 );
 
@@ -88,9 +88,9 @@ extension _Sending on _Frame {
     yaw: -.1,
   );
   static const _shown = _Pose(
-    720,
-    560,
-    zoom: .92,
+    850,
+    570,
+    zoom: 1,
     roll: -.06,
     pitch: .4,
     yaw: .1,
