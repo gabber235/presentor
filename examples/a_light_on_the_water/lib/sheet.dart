@@ -314,7 +314,8 @@ class Sheet {
             ..blendMode = ui.BlendMode.multiply
             ..colorFilter = ui.ColorFilter.matrix([
               for (var i = 0; i < 3; i++) ...[
-                for (var k = 0; k < 4; k++) k == column ? .10 : 0.0,
+                for (var k = 0; k < 4; k++)
+                  if (k == column) .10 else 0.0,
                 242.0,
               ],
               0, 0, 0, 0, 255, //

@@ -8,7 +8,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/presentor_test.dart";
 
-const _still = PresentationPosition(0, 0);
+const _still = PresentationPosition.start;
 const _dial = PresentationPosition(2, 1);
 
 void main() {

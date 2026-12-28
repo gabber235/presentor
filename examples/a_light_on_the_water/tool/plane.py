@@ -135,7 +135,7 @@ def wing(model):
         points, faces = tube([(x, y - .005, z), (x, y - .05, z - .045)], .012, 6)
         model.mirrored(points, faces, swatch(DARK), RUBBER)
         if int(x * 10) % 3 == 0:
-            points, faces = tube([(x, y + .02, z), (x, y + .16, z + .1)], .01, 6)
+            points, faces = tube([(x, y + .02, z), (x, y + .075, z + .042)], .01, 6)
             model.mirrored(points, faces, swatch(BARE), METAL)
 
 
@@ -380,4 +380,4 @@ if __name__ == "__main__":
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
     paint(f"{out}/plane_two.png", (226, 164, 44), (38, 62, 58))
     with Pool(3) as pool:
-        pool.starmap(finish, [(f"{out}/plane.mesh", build, 3e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/nose.mesh", nose, 4e-3)])
+        pool.starmap(finish, [(f"{out}/plane.mesh", build, 1e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/nose.mesh", nose, 4e-3)])

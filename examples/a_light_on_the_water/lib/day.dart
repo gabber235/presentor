@@ -96,15 +96,15 @@ final morning = Hour(
   sunPower: 1,
   sunTint: const V3(1, .88, .70),
   sunGlow: 1,
-  zenith: const V3(.070, .20, .46),
-  horizon: const V3(.52, .64, .70),
+  zenith: const V3(.066, .215, .53),
+  horizon: const V3(.60, .73, .80),
   cloud: .55,
   steep: 1,
   deep: const V3(.0030, .030, .064),
   foam: .6,
   scatter: const V3(.008, .070, .088),
   exposure: 1.75,
-  haze: 3400,
+  haze: 4600,
 );
 
 /// The light of the morning on everything that is not sea.
@@ -159,18 +159,10 @@ final _jayOut = PencilLine([
 const _jayTurns = .33;
 
 /// The long line, from the island to where the beacon is.
-final route = PencilLine([
-  port + _out * 1.5,
-  port + _out * 700,
-  port + _out * 1500,
-  norfolk,
-], step: 14);
-
-/// The same line in small steps, for the paper on the knee.
-final nearRoute = PencilLine(
+final route = PencilLine(
   [port + _out * 1.5, port + _out * 700, port + _out * 1500, norfolk],
-  step: 1.5,
-  loose: 14 * .012,
+  step: 2,
+  loose: .16,
 );
 
 /// The place of the one plane when it is [far] metres out.
@@ -185,7 +177,7 @@ class Day {
   static bool started(Moment at) => at(_outside) > 0;
 
   /// The colour of the sea once it is a chart.
-  static const paper = V3(.685, .815, .832);
+  static const paper = V3(.715, .845, .858);
 
   /// How far along the course the pencil line has come at the end.
   static const reached = -52.0 + 118 + 330;
@@ -197,7 +189,10 @@ class Day {
   /// The metres the sea moves under a plane in a second.
   static const _speed = 24.0;
 
-  bool get _light => at(_dawn) > .45;
+  /// From the night at 0 to the day at 1.
+  double get light => at(_dawn);
+
+  bool get _light => light > .45;
 
   double get _hum => sin(at.clock * .9) * .6 + sin(at.clock * .37) * .4;
 
@@ -436,7 +431,7 @@ class Day {
         ..chartName(
           seen,
           "Norfolk Island",
-          norfolk - _out * 420 - _outSide * 180,
+          norfolk - _out * 420 - _outSide * 340,
           tall: 170,
           bearing: course + 104,
           shown: at(_norfolkName) * (1 - at(_openSea)),

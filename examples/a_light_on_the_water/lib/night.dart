@@ -12,8 +12,8 @@ import "stock.dart";
 import "view.dart";
 
 final firstMove = Move("the air moves", 0, 3, Curves.easeInOutSine);
-final headTurn = Move("a ship perhaps", 3.2, 6);
-final catches = Move("light on the sea", 11, 3.6, Curves.easeOutSine);
+final headTurn = Move("a ship perhaps", 1.4, 6.4);
+final catches = Move("light on the sea", 4.6, 3.4, Curves.easeOutSine);
 
 final spotted = Stretch(
   "a light",
@@ -66,8 +66,8 @@ Hour nightHour(double clear) => Hour(
 const cabinNight = Light(
   sun: V3(.2, .6, .77),
   sunTint: V3(.012, .020, .046),
-  sky: V3(.034, .052, .112),
-  ground: V3(.050, .034, .022),
+  sky: V3(.044, .064, .128),
+  ground: V3(.070, .046, .028),
   shine: .30,
 );
 
@@ -88,7 +88,7 @@ class Night {
       V3(0, 44 * t, 64 + 1.2 * live * sin(t * .31)),
       heading: .034 * at(headTurn) + .05 * at(towards) - .06 * at(bankIn),
       pitch: -.004 * live * sin(t * .43) + .012 * at(bankIn),
-      bank: live * (.010 * sin(t * .37) + .004 * sin(t * .93)) + _bank,
+      bank: live * (.021 * sin(t * .37) + .004 * sin(t * .93)) + _bank,
     );
   }
 
@@ -117,7 +117,7 @@ class Night {
     return Lamp(
       V3(far.x - 1010, far.y + 5200, 26),
       lampTint,
-      power: .0019 * at(catches) * (1 - at(glintGoes)),
+      power: .017 * at(catches) * (1 - at(glintGoes)),
       width: 1.5,
     );
   }

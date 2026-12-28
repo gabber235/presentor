@@ -15,6 +15,7 @@ import "view.dart";
 final _ahead = Move("the plane goes ahead", 0, 4.6, Curves.easeInSine);
 final _downTo = Move("down to the line", .3, 5.9, Curves.easeInOutSine);
 final _allPaper = Move("all paper", 2.9, 2.9, Curves.easeInOut);
+final _onPaper = Move("the sheet itself", 5.7, .55, Curves.easeInOut);
 final _buckles = Move("over a knee", 6.3, 3.4, Curves.easeInOutCubic);
 final _backTo = Move("back to the seat", 6.4, 4.1, Curves.easeInOutSine);
 final _comes = Move("the pencil comes", 9.9, 1.8, Curves.easeInOutSine);
@@ -27,12 +28,22 @@ final knee = Stretch(
   "Fourteen hours is a long time in a little Cessna built for spraying crops. "
       "There was no autopilot, so Jay had to balance the chart on his knee and "
       "plot his course with one hand while he flew the plane with the other.",
-  [_ahead, _downTo, _allPaper, _buckles, _backTo, _comes, _draws, _tips],
+  [
+    _ahead,
+    _downTo,
+    _allPaper,
+    _onPaper,
+    _buckles,
+    _backTo,
+    _comes,
+    _draws,
+    _tips,
+  ],
 );
 
 final _lifts = Move("the pencil lifts", 0, 1.5, Curves.easeInSine);
-final _toDial = Move("along the line", .7, 4.8, Curves.easeInOutSine);
-final _homes = Move("the needle finds it", 1.9, 5, Curves.linear);
+final _toDial = Move("along the line", .5, 5.4, Curves.easeInOutSine);
+final _homes = Move("the needle finds it", 2.4, 5, Curves.linear);
 
 final needle = Stretch(
   "the needle",
@@ -104,9 +115,18 @@ class Knee {
   static const _seat = View(V3(.085, -1.13, 1.00), .5, -25.5, 57);
   static const _atDial = View(V3(.150, -.955, .905), 0, -8.5, 33);
 
-  /// The view in the plane.
-  View get view =>
-      View.mix([(_paper, 1), (_seat, at(_backTo)), (_atDial, at(_toDial))]);
+  static const _atLine = View(V3(.150, -1.00, .80), 0, -46, 47);
+
+  /// The view in the plane. On its way to the dial it leans into the line
+  /// first and leaves over the edge of the paper.
+  View get view {
+    final seat = _paper.towards(_seat, at(_backTo));
+    final share = at(_toDial);
+    if (share == 0) return seat;
+    return seat
+        .towards(_atLine, share)
+        .towards(_atLine.towards(_atDial, share), share);
+  }
 
   void draw(Canvas canvas, Stock stock) {
     if (_inside) {
@@ -114,14 +134,24 @@ class Knee {
       return;
     }
     final day = Day(at);
-    final from = day.aloneView;
+    final above = View.mix([(day.aloneView, 1), (_close, at(_downTo))]);
     day.fly(
       canvas,
       stock,
-      View.mix([(from, 1), (_close, at(_downTo))]).lens,
+      above.lens,
       paper: at(_allPaper),
       ahead: 190 * at(_ahead),
     );
+    if (at(_onPaper) == 0) return;
+    final lens = Sheet.fromSea(above, _sheetSea, course).lens;
+    final sheet = _sheet(stock);
+    canvas.saveLayer(
+      null,
+      Paint()..color = Color.fromRGBO(0, 0, 0, at(_onPaper)),
+    );
+    sheet.draw(canvas, lens, V3.up, (_) => 1);
+    _course(canvas, stock, lens, sheet);
+    canvas.restore();
   }
 
   void _cabin(Canvas canvas, Stock stock) {
@@ -283,8 +313,8 @@ class Knee {
   }
 
   void _course(Canvas canvas, Stock stock, Lens lens, Sheet sheet) {
-    final length = nearRoute.length;
-    nearRoute.draw(
+    final length = route.length;
+    route.draw(
       canvas,
       lens,
       stock,
@@ -296,7 +326,7 @@ class Knee {
       thinnest: 1.6,
       onto: sheet.onto(_sheetSea),
     );
-    nearRoute.draw(
+    route.draw(
       canvas,
       lens,
       stock,

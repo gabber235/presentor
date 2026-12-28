@@ -404,6 +404,16 @@ class Solid {
       if (_lit[b] == 0) _rays.tint(b);
       if (_lit[c] == 0) _rays.tint(c);
       final solid = _color[a] != 0;
+      if (solid && _leans(a, b, c)) {
+        _corner(sheet, a);
+        _corner(sheet, b);
+        _corner(sheet, c);
+        _divide(sheet, _dot(a), _dot(b), _dot(c), 4);
+        _soften(sheet, a, b, _across[t]);
+        _soften(sheet, b, c, _across[t + 1]);
+        _soften(sheet, c, a, _across[t + 2]);
+        continue;
+      }
       if (solid) {
         _corner(sheet, a);
         _corner(sheet, b);
@@ -422,6 +432,53 @@ class Solid {
       _soften(sheet, a, b, _across[t]);
       _soften(sheet, b, c, _across[t + 1]);
       _soften(sheet, c, a, _across[t + 2]);
+    }
+  }
+
+  /// Whether a triangle is so large and so steep that its colours would lie
+  /// crooked: they are laid on flat, without knowing that far is smaller.
+  bool _leans(int a, int b, int c) {
+    final da = _depth[a];
+    final db = _depth[b];
+    final dc = _depth[c];
+    final close = da < db ? (da < dc ? da : dc) : (db < dc ? db : dc);
+    final far = da > db ? (da > dc ? da : dc) : (db > dc ? db : dc);
+    if (far < close * 1.06) return false;
+    final size =
+        (_x[b] - _x[a]) * (_y[c] - _y[a]) - (_y[b] - _y[a]) * (_x[c] - _x[a]);
+    return size.abs() > 2400;
+  }
+
+  _Dot _dot(int i) => _Dot(
+    _x[i],
+    _y[i],
+    _depth[i],
+    _corners[i * _stride + 6],
+    _corners[i * _stride + 7],
+    _color[i],
+    _shine[i],
+  );
+
+  /// Lays the colours on in small pieces. The whole triangle is drawn under
+  /// them first, because a pixel can fall between two pieces.
+  void _divide(_Sheet sheet, _Dot a, _Dot b, _Dot c, int times) {
+    final size = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (times > 0 && size.abs() > 2400) {
+      final ab = a.halfway(b);
+      final bc = b.halfway(c);
+      final ca = c.halfway(a);
+      _divide(sheet, a, ab, ca, times - 1);
+      _divide(sheet, ab, b, bc, times - 1);
+      _divide(sheet, ca, bc, c, times - 1);
+      _divide(sheet, ab, bc, ca, times - 1);
+      return;
+    }
+    for (final dot in [a, b, c]) {
+      sheet.corner(dot.x, dot.y, dot.u, dot.v, dot.color);
+    }
+    if (a.shine == 0 && b.shine == 0 && c.shine == 0) return;
+    for (final dot in [a, b, c]) {
+      sheet.plain(dot.x, dot.y, dot.shine);
     }
   }
 
@@ -653,6 +710,46 @@ class _Rays {
   }
 }
 
+/// A corner on the canvas, or a place between two of them.
+class _Dot {
+  const _Dot(
+    this.x,
+    this.y,
+    this.depth,
+    this.u,
+    this.v,
+    this.color,
+    this.shine,
+  );
+
+  final double x;
+  final double y;
+  final double depth;
+  final double u;
+  final double v;
+  final int color;
+  final int shine;
+
+  static int _mixed(int a, int b) =>
+      ((a & 0xFEFEFEFE) >>> 1) +
+      ((b & 0xFEFEFEFE) >>> 1) +
+      (a & b & 0x01010101);
+
+  /// The middle in space, which on the canvas lies closer to the far end.
+  _Dot halfway(_Dot o) {
+    final both = depth + o.depth;
+    return _Dot(
+      (x * depth + o.x * o.depth) / both,
+      (y * depth + o.y * o.depth) / both,
+      both / 2,
+      (u + o.u) / 2,
+      (v + o.v) / 2,
+      _mixed(color, o.color),
+      _mixed(shine, o.shine),
+    );
+  }
+}
+
 /// Triangles in the order they are drawn.
 class _Sheet {
   factory _Sheet(ui.Image colours, ui.Offset white) => _Sheet._(
@@ -701,7 +798,8 @@ class _Sheet {
   }
 
   static final _still = Float64List.fromList([
-    for (var i = 0; i < 16; i++) i % 5 == 0 ? 1.0 : 0.0,
+    for (var i = 0; i < 16; i++)
+      if (i % 5 == 0) 1.0 else 0.0,
   ]);
 
   void draw(ui.Canvas canvas) {

@@ -261,7 +261,7 @@ extension ChartPrint on Canvas {
 
   void coasts(Lens lens, double chart) {
     if (chart <= 0) return;
-    final samoa = lens.depth(const V3(0, 0, 0));
+    final samoa = lens.depth(V3.zero);
     if (samoa > 1) {
       _land(lens, chart, samoaCoast, [samoaDepth1, samoaDepth2, samoaDepth3]);
     }

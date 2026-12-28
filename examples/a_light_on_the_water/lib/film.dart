@@ -101,13 +101,14 @@ class _Projector extends CustomPainter {
     } else {
       Night(moment).draw(canvas, stock);
     }
+    final edge = Color.fromRGBO(4, 8, 20, .40 - .26 * Day(moment).light);
     canvas.drawRect(
       const Rect.fromLTWH(0, 0, 1920, 1080),
       Paint()
         ..shader = ui.Gradient.radial(
           const Offset(960, 500),
           1240,
-          const [Color(0x00040814), Color(0x00040814), Color(0x66040814)],
+          [edge.withValues(alpha: 0), edge.withValues(alpha: 0), edge],
           const [0, .45, 1],
         ),
     );
