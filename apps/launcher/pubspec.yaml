@@ -10,6 +10,8 @@ environment:
 resolution: workspace
 
 dependencies:
+  a_light_on_the_water:
+    path: ../../examples/a_light_on_the_water
   fold_in_half:
     path: ../../examples/fold_in_half
   flutter:

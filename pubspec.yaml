@@ -17,6 +17,7 @@ environment:
   flutter: '>=3.50.0'
 workspace:
   - apps/launcher
+  - examples/a_light_on_the_water
   - examples/fold_in_half
   - examples/moon_thief
   - examples/presentor_banner

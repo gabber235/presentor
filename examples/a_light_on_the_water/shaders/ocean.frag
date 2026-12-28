@@ -1,0 +1,154 @@
+#version 460 core
+#include <flutter/runtime_effect.glsl>
+
+precision highp float;
+
+uniform vec4 uRight;     // direction, focal length in canvas pixels
+uniform vec4 uUp;        // direction, seconds
+uniform vec4 uAhead;     // direction, how much of the sea is a chart
+uniform vec4 uEye;       // place, distance at which haze takes over
+uniform vec4 uSun;       // direction, strength
+uniform vec4 uSunTint;   // colour, how wide it glows
+uniform vec4 uZenith;    // colour, amount of cloud
+uniform vec4 uHorizon;   // colour, steepness of the waves
+uniform vec4 uDeep;      // colour, amount of foam
+uniform vec4 uScatter;   // colour, exposure
+uniform vec4 uLamp;      // place, strength
+uniform vec4 uLampTint;  // colour, width of its point in pixels
+uniform vec4 uPaper;     // colour, metres in one tile of paper
+uniform vec4 uDrift;     // how far the sea moved, how far the paper did, printed lines
+uniform sampler2D uWaves;
+uniform sampler2D uGrain;
+
+out vec4 fragColor;
+
+const vec2 kMiddle = vec2(960.0, 540.0);
+
+vec3 slope(vec2 at, float size, float angle, float speed) {
+  float c = cos(angle);
+  float s = sin(angle);
+  vec2 turned = vec2(c * at.x + s * at.y, c * at.y - s * at.x) / size;
+  turned.x -= uUp.w * speed / size;
+  vec3 found = texture(uWaves, fract(turned) * (512.0 / 514.0) + 1.0 / 514.0).xyz - 0.5;
+  return vec3(c * found.x - s * found.y, s * found.x + c * found.y, found.z) * 8.0;
+}
+
+vec3 grain(vec2 at, float size) {
+  return texture(uGrain, fract(at / size) * (512.0 / 514.0) + 1.0 / 514.0).xyz - 0.5;
+}
+
+float seen(float footprint, float size) {
+  return 1.0 - smoothstep(0.02, 0.075, footprint / size);
+}
+
+vec3 heaven(vec3 way) {
+  float high = max(way.z, 0.0);
+  vec3 sky = mix(uHorizon.rgb, uZenith.rgb, 1.0 - exp(-high * 4.2));
+  float near = max(dot(way, uSun.xyz), 0.0);
+  sky += uSunTint.rgb * uSun.w * (0.10 * pow(near, 6.0) + 0.35 * pow(near, 90.0)) * uSunTint.w;
+  return sky;
+}
+
+void main() {
+  vec2 pixel = FlutterFragCoord().xy - kMiddle;
+  vec3 way = normalize(uAhead.xyz * uRight.w + uRight.xyz * pixel.x - uUp.xyz * pixel.y);
+  vec3 color = heaven(way);
+  float chart = uAhead.w;
+  vec3 toLamp = uLamp.xyz - uEye.xyz;
+  float lampFar = length(toLamp);
+  toLamp /= lampFar;
+
+  if (way.z > 0.0 && uZenith.w > 0.0) {
+    vec2 over = way.xy / (way.z + 0.06);
+    vec2 drift = vec2(uUp.w * 0.002, 0.0);
+    float cloud = grain(over + drift, 5.0).z + 0.55 * grain(over.yx + drift, 2.1).z + 0.3 * grain(over, 0.83).z;
+    float cover = smoothstep(-0.02, 0.42, cloud) * uZenith.w * smoothstep(0.0, 0.10, way.z);
+    color = mix(color, uSunTint.rgb * uSun.w * 0.42 + uZenith.rgb * 0.55, cover);
+  }
+
+  vec3 paper = vec3(0.0);
+  if (way.z < 0.0) {
+    float far = uEye.z / -way.z;
+    vec2 at = uEye.xy + way.xy * far;
+    float footprint = far / uRight.w * sqrt(1.0 / max(-way.z, 0.02));
+    float steep = uHorizon.w;
+    vec2 water = at + uDrift.xy;
+
+    vec4 sizes = vec4(620.0, 171.0, 47.0, 12.6);
+    vec4 weight = vec4(0.052, 0.074, 0.082, 0.085) * steep;
+    vec4 clear = vec4(seen(footprint, sizes.x), seen(footprint, sizes.y), seen(footprint, sizes.z), seen(footprint, sizes.w));
+    vec3 swell = slope(water, sizes.x, 0.35, 9.0) * clear.x * weight.x;
+    vec3 sea = slope(water, sizes.y, 0.95, 5.6) * clear.y * weight.y;
+    vec3 chop = slope(water, sizes.z, 0.10, 3.1) * clear.z * weight.z;
+    vec3 ripple = clear.w > 0.0 ? slope(water, sizes.w, 0.70, 1.7) * clear.w * weight.w : vec3(0.0);
+    float dust = fract(sin(dot(floor(pixel), vec2(39.346, 11.135))) * 24634.6345) - 0.5;
+    vec2 tilt = dust * 0.004 * steep + swell.xy + sea.xy + chop.xy + ripple.xy;
+    vec4 lost = weight * weight * (1.0 - clear * clear);
+    float rough = 0.0011 + lost.x + lost.y + lost.z + lost.w;
+
+    vec3 normal = normalize(vec3(-tilt, 1.0));
+    vec3 toEye = -way;
+    float facing = max(dot(normal, toEye), 0.0);
+    float glance = 0.02 + 0.98 * pow(1.0 - facing, 5.0) / (1.0 + 9.0 * sqrt(rough));
+    vec3 mirror = reflect(way, normal);
+    float below = smoothstep(-0.16, 0.10, mirror.z);
+    mirror.z = max(mirror.z, 0.0) + sqrt(rough) * 0.6;
+    glance *= 0.35 + 0.65 * below;
+    vec3 body3 = uDeep.rgb + uScatter.rgb * max(0.35 + 1.1 * (sea.z / max(weight.y, 0.001) * 0.10 + swell.z / max(weight.x, 0.001) * 0.10) + 1.6 * dot(tilt, -way.xy), 0.0);
+    vec3 lit = mix(body3, heaven(normalize(mirror)), glance);
+
+    vec3 bySun = normalize(uSun.xyz + toEye);
+    vec2 miss = -bySun.xy / bySun.z - tilt;
+    float spark = exp(-dot(miss, miss) / (2.0 * rough)) / rough;
+    lit += uSunTint.rgb * uSun.w * min(spark * 0.0045 * (0.02 + 0.98 * pow(1.0 - max(dot(bySun, toEye), 0.0), 5.0)) * 9.0, 6.0);
+
+    if (uLamp.w > 0.0) {
+      vec3 ray = uLamp.xyz - vec3(at, 0.0);
+      float reach = length(ray);
+      vec3 byLamp = normalize(ray / reach + toEye);
+      vec2 off = -byLamp.xy / max(byLamp.z, 0.001) - tilt;
+      float glint = exp(-dot(off, off) / (2.0 * rough)) / rough;
+      lit += uLampTint.rgb * uLamp.w * glint * glance * 90.0 / (reach + 40.0);
+    }
+
+    float crest = sea.z / max(weight.y, 0.001) * 0.55 + swell.z / max(weight.x, 0.001) * 0.35 + chop.z / max(weight.z, 0.001) * 0.45;
+    vec2 streak = vec2(0.82 * water.x + 0.57 * water.y, 0.82 * water.y - 0.57 * water.x) * vec2(1.0, 0.42);
+    float lace = grain(streak, 23.0).z * 1.7 + grain(streak, 7.0).z * 1.7 * clear.w;
+    float cap = clear.z * smoothstep(2.15, 3.0, crest + lace + grain(water, 210.0).z * 1.1);
+    lit = mix(lit, uSunTint.rgb * uSun.w * 0.5 + uHorizon.rgb * 0.4, cap * uDeep.w * (1.0 - 0.85 * chart));
+
+    float haze = 1.0 - exp(-pow(far / uEye.w, 1.35));
+    color = mix(lit, heaven(vec3(way.xy, 0.0)), haze);
+
+    vec2 sheet = at + vec2(uDrift.z, 0.0);
+    float fine = 1.0 - smoothstep(0.003, 0.02, footprint / uPaper.w);
+    float body = 1.0 + 0.10 * grain(sheet, uPaper.w).x * fine + 0.10 * grain(sheet, uPaper.w * 7.0).z;
+    float wet = 1.0 - smoothstep(0.86, 1.0, chart);
+    body *= 1.0 + wet * dot(swell.xy + sea.xy * 0.9 + chop.xy * 0.75 + ripple.xy * 0.8, uSun.xy) * 1.35;
+    paper = uPaper.rgb * body;
+    vec2 cell = vec2(445.97, 480.0);
+    vec2 printed = abs(fract(at / cell + 0.5) - 0.5) * cell;
+    vec2 degree = abs(fract(at / cell * 5.0 + 0.5) - 0.5) * cell * 0.2;
+    vec2 spread = max(vec2(footprint * 1.2), vec2(0.16));
+    float bold = max(exp(-printed.x * printed.x / (spread.x * spread.x)), exp(-printed.y * printed.y / (spread.y * spread.y)));
+    float thin = max(exp(-degree.x * degree.x / (spread.x * spread.x)), exp(-degree.y * degree.y / (spread.y * spread.y)));
+    float ink = max(bold * 0.42, thin * 0.15) * min(1.0, 0.5 / spread.x + 0.25) * uDrift.w;
+    paper = mix(paper, uPaper.rgb * vec3(0.35, 0.52, 0.62), ink);
+    vec3 air = pow(1.0 - exp(-heaven(vec3(way.xy, 0.0)) * uScatter.w), vec3(1.0 / 2.2));
+    paper = mix(paper, air, haze * 0.92);
+  }
+
+  float width = uLampTint.w;
+  if (width > 0.0) {
+    vec3 where = vec3(dot(toLamp, uRight.xyz), dot(toLamp, uUp.xyz), dot(toLamp, uAhead.xyz));
+    vec2 place = vec2(where.x, -where.y) / max(where.z, 0.01) * uRight.w;
+    float away = length(pixel - place) / width;
+    color += uLampTint.rgb * step(0.01, where.z) * (3.2 * exp(-away * away) + 0.16 * exp(-away * 0.42) + 0.012 * exp(-away * 0.07));
+  }
+
+  color = 1.0 - exp(-color * uScatter.w);
+  color = pow(color, vec3(1.0 / 2.2));
+  if (way.z < 0.0) color = mix(color, paper, chart);
+  float speck = fract(sin(dot(floor(pixel), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  fragColor = vec4(clamp(color + speck * 0.009, 0.0, 1.0), 1.0);
+}
