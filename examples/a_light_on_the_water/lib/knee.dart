@@ -75,7 +75,7 @@ class Knee {
 
   final Moment at;
 
-  static bool started(Moment at) => at(_downTo) > 0;
+  static bool started(Moment at) => at(_ahead) > 0;
 
   /// Prints the chart that lies on the knee.
   static Future<Print> print(Image grain, Image light, Lantern lantern) =>
@@ -89,9 +89,10 @@ class Knee {
   /// brings it back.
   double get _slip {
     final t = at(_tips);
-    if (t < .62) return Curves.easeInOutSine.transform(t / .62);
+    if (t < .62) return Curves.easeInOutSine.exact.transform(t / .62);
     final back = (t - .62) / .38;
-    return cos(back * pi * 1.35) * (1 - Curves.easeInOutSine.transform(back));
+    return cos(back * pi * 1.35) *
+        (1 - Curves.easeInOutSine.exact.transform(back));
   }
 
   double get _push {
@@ -162,6 +163,7 @@ class Knee {
 
   static double _between(double way, double from, double to) => Curves
       .easeInOutSine
+      .exact
       .transform(((way - from) / (to - from)).clamp(0.0, 1.0));
 
   void _cabin(Canvas canvas, Stock stock) {

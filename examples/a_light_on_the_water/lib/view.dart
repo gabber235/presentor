@@ -18,6 +18,22 @@ class View {
     this.roll = 0,
   ]) : eye = target - _way(bearing, tilt) * far;
 
+  /// What [lens] sees, with its bearing counted on from [near].
+  factory View.through(Lens lens, double near) {
+    final way = lens.ahead;
+    final own = atan2(way.x, way.y) * 180 / pi;
+    final bearing = own + 360 * ((near - own) / 360).round();
+    final b = bearing * pi / 180;
+    final level = V3(cos(b), -sin(b), 0);
+    return View(
+      lens.eye,
+      bearing,
+      asin(way.z) * 180 / pi,
+      2 * atan(540 / lens.focal) * 180 / pi,
+      atan2(lens.right.dot(way.cross(level)), lens.right.dot(level)) * 180 / pi,
+    );
+  }
+
   /// The first view, moved on to each next one by its share.
   static View mix(List<(View, double)> views) {
     var view = views.first.$1;

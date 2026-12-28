@@ -6,7 +6,8 @@ import "package:presentor/presentor.dart";
 /// move retimed in Studio takes its picture along.
 class Move {
   /// Starts [at] seconds into its stage and takes [length] seconds.
-  Move(this.name, this.at, this.length, [this.curve = Curves.easeInOutSine]);
+  Move(this.name, this.at, this.length, [Curve curve = Curves.easeInOutSine])
+    : curve = curve.exact;
 
   final String name;
   final double at;
@@ -20,6 +21,41 @@ class Move {
     (time) => done(1, time, curve: curve),
     wait: (at * 1000).round().ms,
   );
+}
+
+/// The same curve as a [Cubic], worked out exactly. Flutter stops at a
+/// thousandth, which over a move of the whole picture is a step twice as large
+/// in some frames as in the ones around them.
+class ExactCubic extends Curve {
+  const ExactCubic(this.cubic);
+
+  final Cubic cubic;
+
+  static double _along(double a, double b, double m) =>
+      3 * a * (1 - m) * (1 - m) * m + 3 * b * (1 - m) * m * m + m * m * m;
+
+  @override
+  double transformInternal(double t) {
+    var start = 0.0;
+    var end = 1.0;
+    for (var i = 0; i < 40; i++) {
+      final middle = (start + end) / 2;
+      if (_along(cubic.a, cubic.c, middle) < t) {
+        start = middle;
+      } else {
+        end = middle;
+      }
+    }
+    return _along(cubic.b, cubic.d, (start + end) / 2);
+  }
+}
+
+extension Exactly on Curve {
+  /// This curve without the small steps of a [Cubic].
+  Curve get exact => switch (this) {
+    final Cubic cubic => ExactCubic(cubic),
+    final other => other,
+  };
 }
 
 /// The stretch of film between two clicks.

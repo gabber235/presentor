@@ -1,4 +1,5 @@
 import "package:a_light_on_the_water/a_light_on_the_water.dart";
+import "package:a_light_on_the_water/film.dart";
 import "package:a_light_on_the_water/stock.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/rendering.dart";
@@ -13,6 +14,24 @@ const _dial = PresentationPosition(2, 1);
 
 void main() {
   setUpAll(() => loadAppFonts(package: "a_light_on_the_water"));
+
+  test("Every move runs evenly", () {
+    for (final stretch in chapters.values.expand((all) => all)) {
+      for (final move in stretch.moves) {
+        final places = [
+          for (var i = 0; i <= 600; i++) move.curve.transform(i / 600),
+        ];
+        for (var i = 1; i < 600; i++) {
+          final change = places[i + 1] - 2 * places[i] + places[i - 1];
+          expect(
+            change.abs(),
+            lessThan(1e-4),
+            reason: "${move.name} should not jerk at step $i of 600",
+          );
+        }
+      }
+    }
+  });
 
   testWidgets("The talk opens on the still and waits there", (tester) async {
     final talk = await tester.open();

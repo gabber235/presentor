@@ -62,7 +62,7 @@ final _openSea = Move("one stretch of sea", 9, 4, Curves.easeInOutSine);
 Script _passes(AnimationRef ref) => ref.beat(
   "the sea passes",
   4.seconds,
-  (time) => passing.speed(1, time, curve: Curves.easeInOutSine),
+  (time) => passing.speed(1, time, curve: Curves.easeInOutSine.exact),
   wait: 9.seconds,
 );
 
@@ -249,16 +249,8 @@ class Day {
         : _around;
     final inPlane = near.lens.outside(_first);
     if (at(_rise) == 0) return inPlane;
-    final plane = _first.place;
-    final flying = View.at(
-      plane + _first.way(const V3(3.4, -3.2, .1)),
-      25,
-      _arrival + 152,
-      -19,
-      37,
-    );
     return View.mix([
-      (flying, 1),
+      (View.through(inPlane, _overIsland.bearing), 1),
       (_overIsland, at(_rise)),
       (_atCoast, at(_lean)),
     ]).lens;
@@ -332,8 +324,8 @@ class Day {
   /// Close over the wing its model is too coarse, so there a finer picture of
   /// the same wing lies on it.
   void _wing(Canvas canvas, Stock stock, Lens seen, Light light) {
-    double between(double way, double from, double to) =>
-        Curves.easeInOut.transform(((way - from) / (to - from)).clamp(0, 1));
+    double between(double way, double from, double to) => Curves.easeInOut.exact
+        .transform(((way - from) / (to - from)).clamp(0, 1));
     final shown =
         between(at(_overWing), .15, .5) * (1 - between(at(_round), .20, .44));
     if (shown == 0) return;
