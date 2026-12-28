@@ -95,7 +95,10 @@ extension _CrewDesk on _Frame {
       ..scaleByDouble(13 * 41 / 700, 13 * 41 / 700, 13 * 41 / 700, 1)
       ..translateByDouble(350, 77 + 60, 0, 1);
     final to = _filled
-        .towards(const _Pose(3900, 260, zoom: 2.2, roll: .5, yaw: -.5), this(_send))
+        .towards(
+          const _Pose(3900, 260, zoom: 2.2, roll: .5, yaw: -.5),
+          this(_send),
+        )
         .matrix;
     final pose = Matrix4.fromList([
       for (var i = 0; i < 16; i++)
@@ -114,7 +117,11 @@ extension _CrewDesk on _Frame {
     final card = RRect.fromRectXY(_photo, 6, 6);
     if (developed > .02) {
       final grown = RRect.fromRectXY(
-        Rect.lerp(const Rect.fromLTWH(-350, -137, 700, 154), _photo, developed)!,
+        Rect.lerp(
+          const Rect.fromLTWH(-350, -137, 700, 154),
+          _photo,
+          developed,
+        )!,
         6 * developed,
         6 * developed,
       );
@@ -125,11 +132,13 @@ extension _CrewDesk on _Frame {
           ..save()
           ..clipRRect(grown);
         const print = Rect.fromLTRB(-376, -226, 376, 106);
-        fill(print, print.topLeft, print.bottomRight, const [
-          Color(0xFF4470FF),
-          Color(0xFF2B2FA8),
-          _ink,
-        ], const [0, .5, 1]);
+        fill(
+          print,
+          print.topLeft,
+          print.bottomRight,
+          const [Color(0xFF4470FF), Color(0xFF2B2FA8), _ink],
+          const [0, .5, 1],
+        );
         if (named) {
           words("Clément Storck", 86, _ink, 0, 176, italic: true);
         }
@@ -145,11 +154,13 @@ extension _CrewDesk on _Frame {
     if (developed < 1) return;
     within(pose, () {
       c.clipRRect(card);
-      fill(_photo, _photo.topLeft, const Offset(120, 250), const [
-        Color(0x00FFFFFF),
-        Color(0x33FFFFFF),
-        Color(0x00FFFFFF),
-      ], const [.3, .42, .43]);
+      fill(
+        _photo,
+        _photo.topLeft,
+        const Offset(120, 250),
+        const [Color(0x00FFFFFF), Color(0x33FFFFFF), Color(0x00FFFFFF)],
+        const [.3, .42, .43],
+      );
     });
   }
 
@@ -458,28 +469,28 @@ extension _CrewDesk on _Frame {
 
 /// The desk of the crew: a window beside it, light across it.
 final _deskTop = _Kept(1920, 1080, (f) {
-  final c = f.c;
-  c.drawPaint(
-    Paint()
-      ..shader = ui.Gradient.radial(
-        const Offset(520, 330),
-        1650,
-        f.dark
-            ? const [
-                Color(0xFF3F55B8),
-                Color(0xFF2A2C80),
-                Color(0xFF14143F),
-                Color(0xFF080922),
-              ]
-            : const [
-                Color(0xFFFFFDF6),
-                Color(0xFFF3F2EE),
-                Color(0xFFDFE7F8),
-                Color(0xFFB9C8EE),
-              ],
-        const [0, .36, .74, 1],
-      ),
-  );
+  final c = f.c
+    ..drawPaint(
+      Paint()
+        ..shader = ui.Gradient.radial(
+          const Offset(520, 330),
+          1650,
+          f.dark
+              ? const [
+                  Color(0xFF3F55B8),
+                  Color(0xFF2A2C80),
+                  Color(0xFF14143F),
+                  Color(0xFF080922),
+                ]
+              : const [
+                  Color(0xFFFFFDF6),
+                  Color(0xFFF3F2EE),
+                  Color(0xFFDFE7F8),
+                  Color(0xFFB9C8EE),
+                ],
+          const [0, .36, .74, 1],
+        ),
+    );
   if (!f.dark) f.draftingLines(0);
   if (f.dark) {
     for (var i = 0; i < 17; i++) {

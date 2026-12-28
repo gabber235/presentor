@@ -14,16 +14,21 @@ final _lower = _Move("lower the finger", 2.35, .6, Curves.easeInCubic);
 final _braked = _Move("brake", 2.95, .7);
 
 final _trapShots = [
-  _Shot("cover", 5.6, "Oh, you wanted the slides. Hang on, that’s my ticket for tomorrow. Cover that. Crop there.", [
-    _foldShut,
-    _ticketOpens,
-    _slideUnder,
-    _blockIn,
-    _blockLands,
-    _barsIn,
-    _cropUp,
-    _keyIn,
-  ]),
+  _Shot(
+    "cover",
+    5.6,
+    "Oh, you wanted the slides. Hang on, that’s my ticket for tomorrow. Cover that. Crop there.",
+    [
+      _foldShut,
+      _ticketOpens,
+      _slideUnder,
+      _blockIn,
+      _blockLands,
+      _barsIn,
+      _cropUp,
+      _keyIn,
+    ],
+  ),
   _Shot("send", 5.4, "And…", [_threeQuarters, _reach, _lower, _braked]),
 ];
 
@@ -44,17 +49,20 @@ class _Trap extends _Scene {
 const _slide = Rect.fromLTRB(-700, -394, 700, 394);
 
 extension _Tidying on _Frame {
-  static const _fromAbove = _Pose(800, 520, zoom: 1.02, roll: -.035, pitch: .2);
+  static const _fromAbove = _Pose(850, 412, zoom: .95, roll: -.035, pitch: .2);
   static const _aside = _Pose(
-    742,
-    470,
-    zoom: 1,
-    roll: -.12,
-    pitch: .62,
+    566,
+    268,
+    zoom: 1.1,
+    roll: -.13,
+    pitch: .66,
     yaw: .24,
   );
   static const _ticketAt = Offset(0, -10);
-  static const _keyAt = Offset(930, 262);
+  static const _keyAt = Offset(430, 530);
+
+  /// How the hand points: in from the lower right.
+  static const _pointing = .52;
 
   /// Where the slide lies while the finger is over Send.
   Matrix4 get slidePlane =>
@@ -85,10 +93,7 @@ extension _Tidying on _Frame {
     }
     final key = this(_keyIn);
     if (key > 0) {
-      sendKey(
-        plane.moved(_keyAt.dx + 700 * (1 - key), _keyAt.dy, -10),
-        0,
-      );
+      sendKey(plane.moved(_keyAt.dx, _keyAt.dy + 420 * (1 - key), -10), 0);
     }
     if (this(_reach) > 0) _finger(plane);
   }
@@ -100,9 +105,9 @@ extension _Tidying on _Frame {
     final tremble = 1.6 * sin(clock * 9) * reach;
     hand(
       plane.moved(
-        _keyAt.dx - 30 + 1000 * (1 - reach),
-        _keyAt.dy + 30 + 420 * (1 - reach),
-      )..rotateZ(.32),
+        _keyAt.dx + 112 + 700 * (1 - reach),
+        _keyAt.dy + 44 + 640 * (1 - reach),
+      )..rotateZ(_pointing),
       330 - 60 * reach - 200 * this(_lower) + shake + tremble,
     );
   }
@@ -111,7 +116,7 @@ extension _Tidying on _Frame {
   void slab(Matrix4 plane) {
     final body = RRect.fromRectXY(_slide, 10, 10);
     within(plane.moved(0, 0, -22), () => shadow(body, 34));
-    sides(plane, body, 22, const Color(0xFF9FB2F2), glow: .2);
+    sides(plane, body, 22, const Color(0xFF6E8AF0), glow: .2);
     within(plane, () {
       c.drawRRect(
         body,
@@ -119,7 +124,9 @@ extension _Tidying on _Frame {
           ..shader = ui.Gradient.linear(
             _slide.topLeft,
             _slide.bottomRight,
-            const [_white, Color(0xFFD9E2FB)],
+            dark
+                ? const [_white, Color(0xFFD9E2FB)]
+                : const [_white, Color(0xFFC3D0F8)],
           ),
       );
     });

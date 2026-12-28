@@ -93,7 +93,7 @@ final _watchShot = _Shot("watch", 5, "Ready? Yell “Stop!” when you see it.",
   _approach,
   _play,
   _brake,
-]);
+], opens: (ref) => ref.set(_held, null));
 
 final _jogs = [
   _Move("jog one", .3, .42, Curves.easeInOut),
@@ -101,10 +101,7 @@ final _jogs = [
 ];
 final _found = _Move("found", 1.9, 1.05, Curves.easeInOutCubic);
 
-final _jogShot = _Shot("rewind", 3, "Back a touch. There.", [
-  ..._jogs,
-  _found,
-]);
+final _jogShot = _Shot("rewind", 3, "Back a touch. There.", [..._jogs, _found]);
 
 /// Where the tape is when the strip is sharp.
 const _spot = .71;
@@ -201,7 +198,10 @@ extension _Broadcast on _Frame {
       ..translate(0, 14 * sin(this(_rewind) * 90));
     _content();
     c.restore();
-    for (final (at, height, push) in [(0.0, 96.0, 92.0), (430.0, 44.0, -70.0)]) {
+    for (final (at, height, push) in [
+      (0.0, 96.0, 92.0),
+      (430.0, 44.0, -70.0),
+    ]) {
       final y = (slide + at + 540) % 1080 - 540;
       c
         ..save()
@@ -221,11 +221,7 @@ extension _Broadcast on _Frame {
     if (_isOver) {
       _signedOff();
     } else {
-      c.drawImage(
-        _studio[dark],
-        const Offset(-960, -540),
-        p..color = _white,
-      );
+      c.drawImage(_studio[dark], const Offset(-960, -540), p..color = _white);
       _paperOnAir();
     }
     _shine();
@@ -237,11 +233,15 @@ extension _Broadcast on _Frame {
     final rewound = Curves.easeInOutCubic.transform(
       ((this(_rewind) - .24) / .62).clamp(0, 1),
     );
-    final aired = const _Pose(-14, 17, zoom: .87, roll: -.068, pitch: -.03, yaw: -.0716)
-        .towards(_offered, this(_toss))
-        .towards(_tested, this(_center))
-        .towards(const _Pose(330, 4, zoom: .92, yaw: -1.5), this(_profile))
-        .towards(const _Pose(330, 4, zoom: .84, roll: .05, yaw: -.34), this(_relent));
+    final aired =
+        const _Pose(-14, 17, zoom: .87, roll: -.068, pitch: -.03, yaw: -.0716)
+            .towards(_offered, this(_toss))
+            .towards(_tested, this(_center))
+            .towards(const _Pose(330, 4, zoom: .92, yaw: -1.5), this(_profile))
+            .towards(
+              const _Pose(330, 4, zoom: .84, roll: .05, yaw: -.34),
+              this(_relent),
+            );
     final swing = sin(pi * rewound);
     final held = _Pose(
       -900 + 1252 * rewound,
@@ -272,21 +272,21 @@ extension _Broadcast on _Frame {
   double get _sway => min(1.0, this(_retreat)) * (1 - this(_found));
 
   /// The plane of the page on the glass.
-  Matrix4 get _pagePlane => _closeUp(_onAir.pose.matrix)
-    ..translateByDouble(0, 3 * _sway * sin(clock * 1.1), 0, 1);
+  Matrix4 get _pagePlane =>
+      _closeUp(_onAir.pose.matrix)
+        ..translateByDouble(0, 3 * _sway * sin(clock * 1.1), 0, 1);
 
   void _paperOnAir() {
     final slip = _onAir.slip;
     final sway = _sway;
     final plane = _pagePlane;
-    within(plane, () => shadow(RRect.fromRectXY(_page, 2, 2), 34 * this(_retreat)));
-    final double Function(double, double) curl = this(_profile) > 0 && this(_rewind) == 0
-        ? (x, y) => 0
-        : (x, y) =>
-              sway *
-              9 *
-              sin(x / 260 + clock * 1.3) *
-              (.4 + x.abs() / 700);
+    within(
+      plane,
+      () => shadow(RRect.fromRectXY(_page, 2, 2), 34 * this(_retreat)),
+    );
+    final flat = this(_profile) > 0 && this(_rewind) == 0;
+    double curl(double x, double y) =>
+        flat ? 0 : sway * 9 * sin(x / 260 + clock * 1.3) * (.4 + x.abs() / 700);
     _secondLayer(plane);
     if (slip == 0) {
       sheet(plane, _page, _softPage[dark], curl, columns: 24);
@@ -404,7 +404,9 @@ extension _Broadcast on _Frame {
       final hang = plane.at(489, -349);
       _yellowCorner(
         Offset(
-          hang.dx + (640 - hang.dx) * fallen + 46 * sin(fallen * 11) * (1 - fallen),
+          hang.dx +
+              (640 - hang.dx) * fallen +
+              46 * sin(fallen * 11) * (1 - fallen),
           hang.dy + (490 - hang.dy) * Curves.easeInQuad.transform(fallen),
         ),
         -.75 + 5.5 * fallen * (1 - fallen) + (.75 + 3 * pi / 4 - .0) * fallen,
@@ -414,7 +416,10 @@ extension _Broadcast on _Frame {
       return;
     }
     final open = 1.25 + .5 * sin(this(_relent) * 17) * (1 - this(_relent));
-    final hinge = [plane.at(550 - _corner, -410), plane.at(550, -410 + _corner)];
+    final hinge = [
+      plane.at(550 - _corner, -410),
+      plane.at(550, -410 + _corner),
+    ];
     final tip = plane.at(
       489 - _corner / 2 * cos(open) + 0,
       -349 + _corner / 2 * cos(open),
@@ -462,17 +467,23 @@ extension _Broadcast on _Frame {
     c.drawRect(
       _glass,
       Paint()
-        ..shader = ui.Gradient.radial(const Offset(-120, -60), 1200, const [
-          Color(0xFF2B4BFF),
-          Color(0xFF1A2BD0),
-          Color(0xFF101A8C),
-        ], const [0, .5, 1]),
+        ..shader = ui.Gradient.radial(
+          const Offset(-120, -60),
+          1200,
+          const [Color(0xFF2B4BFF), Color(0xFF1A2BD0), Color(0xFF101A8C)],
+          const [0, .5, 1],
+        ),
     );
     const said = "“I deleted it.”";
     final typed = (this(_quote) * said.length).round();
     final gone = this(_rewind) > .06 ? 0 : (this(_erase) * said.length).round();
     final left = max(0, typed - gone);
-    final type = _Frame._type(said.substring(0, left), 250, _white, weight: 700);
+    final type = _Frame._type(
+      said.substring(0, left),
+      250,
+      _white,
+      weight: 700,
+    );
     const start = -800.0;
     final wide = left == 0 ? 0.0 : type.width;
     type
@@ -511,9 +522,7 @@ extension _Broadcast on _Frame {
     );
     if (gone > .99) return;
     final up = this(_tipUp);
-    final second = Curves.easeOutBack.transform(
-      ((up - .55) / .45).clamp(0, 1),
-    );
+    final second = Curves.easeOutBack.transform(((up - .55) / .45).clamp(0, 1));
     for (final i in [1, 0]) {
       if (i == 1 && second <= 0) continue;
       _yellowCorner(
@@ -586,7 +595,10 @@ extension _Broadcast on _Frame {
   /// backwards.
   void _shine() {
     final x =
-        -1500 + 700 * this(_lean) + 2900 * this(_retreat) * .3 - 2600 * this(_rewind);
+        -1500 +
+        700 * this(_lean) +
+        2900 * this(_retreat) * .3 -
+        2600 * this(_rewind);
     c
       ..save()
       ..translate(x, 0)
@@ -651,15 +663,18 @@ extension _Broadcast on _Frame {
 final _studio = _Kept(1920, 1080, (f) => f.room(1));
 
 /// The page with nothing but the ink the patch leaves of the code.
-final _blurredInk = _Kept(2200, 1640, (f) => _printPage(f, blurred: true, milky: false));
+final _blurredInk = _Kept(
+  2200,
+  1640,
+  (f) => _printPage(f, blurred: true, milky: false),
+);
 
 final _blankBack = _Kept(550, 410, (f) {
   f.c.drawPaint(
     Paint()
-      ..shader = ui.Gradient.linear(
-        Offset.zero,
-        const Offset(550, 410),
-        const [_paper, Color(0xFFEBD9A6)],
-      ),
+      ..shader = ui.Gradient.linear(Offset.zero, const Offset(550, 410), const [
+        _paper,
+        Color(0xFFEBD9A6),
+      ]),
   );
 });

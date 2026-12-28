@@ -18,17 +18,7 @@ final _vaultShot = _Shot(
   "vault",
   7,
   "A thousand dollars. And the key is on television.",
-  [
-    _close,
-    _hide,
-    _wind,
-    _slam,
-    ..._bolts,
-    _pull,
-    _swing,
-    _flutter,
-    _square,
-  ],
+  [_close, _hide, _wind, _slam, ..._bolts, _pull, _swing, _flutter, _square],
 );
 
 /// The door that turns out to be a sheet of paper.
@@ -112,7 +102,7 @@ extension _Vault on _Frame {
       );
       fill(_note, Offset(shade - 320, 0), Offset(shade + 82, 180), [
         const Color(0x0010022D),
-        dark ? _night : const Color(0xE61C2A78),
+        if (dark) _night else const Color(0xE61C2A78),
       ]);
     });
   }
@@ -137,11 +127,13 @@ extension _Vault on _Frame {
           alpha: (dark ? .49 : .2) + .41 * (1 - steel),
         ),
       ]);
-      fill(_page, Offset(gleam, 0), Offset(gleam + 325, 160), const [
-        Color(0x00A7ECFF),
-        Color(0x45A7ECFF),
-        Color(0x00D5F6FF),
-      ], const [0, .42, 1]);
+      fill(
+        _page,
+        Offset(gleam, 0),
+        Offset(gleam + 325, 160),
+        const [Color(0x00A7ECFF), Color(0x45A7ECFF), Color(0x00D5F6FF)],
+        const [0, .42, 1],
+      );
     });
     for (var i = 0; i < 3; i++) {
       bolt(pose, -201 + 201.0 * i, this(_bolts[i]), steel);
@@ -156,9 +148,7 @@ extension _Vault on _Frame {
     );
     within(door, () {
       c
-        ..clipRRect(
-          RRect.fromRectAndRadius(_page, const Radius.circular(44)),
-        )
+        ..clipRRect(RRect.fromRectAndRadius(_page, const Radius.circular(44)))
         ..drawRRect(slot, p..color = dark ? _night : const Color(0xFF14207A))
         ..drawRRect(
           slot.deflate(9),
@@ -292,10 +282,7 @@ extension _Vault on _Frame {
         )
         ..drawCircle(Offset.zero, 26, p..color = _night)
         ..drawCircle(Offset.zero, 20, p..color = _paper)
-        ..drawRect(
-          const Rect.fromLTRB(-11, -4, 11, 4),
-          p..color = _night,
-        );
+        ..drawRect(const Rect.fromLTRB(-11, -4, 11, 4), p..color = _night);
     });
   }
 
@@ -335,7 +322,12 @@ final _banknote = _Kept(2370, 1103, (f) {
   );
   for (var i = 0; i < 4; i++) {
     c.drawRect(
-      Rect.fromLTRB(-675.0 + 9 * i, -325.0 + 9 * i, 735.0 - 9 * i, 321.0 - 9 * i),
+      Rect.fromLTRB(
+        -675.0 + 9 * i,
+        -325.0 + 9 * i,
+        735.0 - 9 * i,
+        321.0 - 9 * i,
+      ),
       Paint()
         ..style = PaintingStyle.stroke
         ..color = _ink
@@ -378,23 +370,26 @@ final _banknote = _Kept(2370, 1103, (f) {
     spacing: -13,
   );
   if (!f.dark) return;
-  f.fill(_note, const Offset(0, -370), const Offset(0, 380), const [
-    Color(0x730C0E49),
-    Color(0x00080E26),
-    Color(0x00080E26),
-    Color(0xB5110C36),
-  ], const [0, .26, .7, 1]);
+  f.fill(
+    _note,
+    const Offset(0, -370),
+    const Offset(0, 380),
+    const [
+      Color(0x730C0E49),
+      Color(0x00080E26),
+      Color(0x00080E26),
+      Color(0xB5110C36),
+    ],
+    const [0, .26, .7, 1],
+  );
 });
 
 final _enamel = _Kept(1760, 1312, (f) {
   final face = RRect.fromRectAndRadius(_page, const Radius.circular(44));
-  final c = f.c
+  f.c
     ..scale(1.6)
     ..translate(550, 410)
-    ..drawRRect(
-      face,
-      f.p..color = f.dark ? const Color(0xFF80ABFF) : _core,
-    )
+    ..drawRRect(face, f.p..color = f.dark ? const Color(0xFF80ABFF) : _core)
     ..drawRRect(
       face.deflate(5),
       Paint()
@@ -488,10 +483,7 @@ void _rivetedPanel(_Frame f, RRect face) {
       321,
       Paint()
         ..color = f.dark ? const Color(0x950A043E) : const Color(0x6614227E)
-        ..maskFilter = ui.MaskFilter.blur(
-          ui.BlurStyle.normal,
-          f.dark ? 13 : 3,
-        ),
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, f.dark ? 13 : 3),
     )
     ..restore();
 }

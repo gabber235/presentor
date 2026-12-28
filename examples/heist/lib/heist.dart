@@ -5,7 +5,6 @@ import "dart:ui" as ui;
 import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
-import "package:vector_math/vector_math_64.dart" show Vector4;
 import "package:zxing2/qrcode.dart" as qr;
 
 part "attachment.dart";
@@ -34,7 +33,12 @@ final heistDeck = Deck(
   group: "Examples",
   credit: false,
   plannedDuration: 152.seconds,
-  slides: const [_Opening(), _Crew(), _Drawer(), _Grid(), _Bars(),
+  slides: const [
+    _Opening(),
+    _Crew(),
+    _Drawer(),
+    _Grid(),
+    _Bars(),
     _Prize(),
     _Piece(),
     _Order(),
@@ -54,6 +58,15 @@ class _Opening extends _Scene {
 
   @override
   List<Signal<Object?>> get choices => [_held];
+
+  @override
+  Widget? controls(BuildContext context, WidgetRef ref) {
+    final running =
+        ref.watch(_approach.done) == 1 && ref.watch(_found.done) == 0;
+    final presentor = Presentation.maybePresentorOf(context);
+    if (!running || presentor == null) return null;
+    return _TapeControls(presentor);
+  }
 
   @override
   void paint(_Frame frame) =>

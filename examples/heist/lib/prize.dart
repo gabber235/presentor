@@ -12,11 +12,12 @@ final _unrolls = _Move("gold unrolls", 2.65, 1.05, Curves.easeOutCubic);
 final _dated = _Move("date", 3.55, .25, Curves.easeOutExpo);
 
 final _prizeShots = [
-  _Shot("search", 4.6, "Two million possibilities left. Half an hour into the search…", [
-    _nearer,
-    _halfHour,
-    _chatter,
-  ]),
+  _Shot(
+    "search",
+    4.6,
+    "Two million possibilities left. Half an hour into the search…",
+    [_nearer, _halfHour, _chatter],
+  ),
   _Shot("click", 5.4, "First match. They’re in.", [
     _hush,
     _fourth,
@@ -51,7 +52,13 @@ extension _Winning on _Frame {
     yaw: .3,
   );
   static const _ajar = _Pose(930, 540, zoom: 1.02, roll: -.05, pitch: .16);
-  static const _screenshotRest = _Pose(1452, 800, zoom: .84, roll: .07, pitch: .12);
+  static const _screenshotRest = _Pose(
+    1452,
+    800,
+    zoom: .84,
+    roll: .07,
+    pitch: .12,
+  );
 
   void prize() {
     final opens = this(_doorOpens);
@@ -88,7 +95,9 @@ extension _Winning on _Frame {
     if (this(_fourth) > 0) return 1;
     if (_rattle == 0) return 0;
     final step = (clock * 15).floor();
-    return ((step * 7 + square * 13 + (step ~/ 3) * square) % 5 < 2 ? .92 : .12) *
+    return ((step * 7 + square * 13 + (step ~/ 3) * square) % 5 < 2
+            ? .92
+            : .12) *
         _rattle;
   }
 
@@ -124,8 +133,18 @@ extension _Winning on _Frame {
           const Offset(700, 480),
           1500,
           dark
-              ? const [Color(0xFFFFE7A6), _sun, Color(0xFFE8551F), Color(0xFF3A1040)]
-              : const [_white, Color(0xFFFFE9B0), Color(0xFFFFC04A), Color(0xFFF08A38)],
+              ? const [
+                  Color(0xFFFFE7A6),
+                  _sun,
+                  Color(0xFFE8551F),
+                  Color(0xFF3A1040),
+                ]
+              : const [
+                  _white,
+                  Color(0xFFFFE9B0),
+                  Color(0xFFFFC04A),
+                  Color(0xFFF08A38),
+                ],
           const [0, .3, .68, 1],
         ),
     );
@@ -145,7 +164,14 @@ extension _Winning on _Frame {
     c.restore();
   }
 
-  static const _noteView = _Pose(910, 470, zoom: 1.06, roll: -.085, pitch: .2, yaw: .1);
+  static const _noteView = _Pose(
+    910,
+    470,
+    zoom: 1.06,
+    roll: -.085,
+    pitch: .2,
+    yaw: .1,
+  );
 
   /// The banknote between [from] and [to] of its length, with the rest
   /// still, or again, on the roll.
@@ -163,26 +189,23 @@ extension _Winning on _Frame {
         open,
         Paint()..filterQuality = FilterQuality.medium,
       );
-      c.clipRect(open);
-      _stampDate();
+      _stampDate(open);
     });
     if (to < 1) _rollOfGold(plane, right, 1 - to);
     if (from > 0) _rollOfGold(plane, left, from);
   }
 
-  void _stampDate() {
+  void _stampDate(Rect open) {
     final dated = this(_dated);
     if (dated == 0) return;
     c
       ..save()
+      ..clipRect(open)
       ..translate(-330, 262)
       ..rotate(-.03)
       ..scale(1 + .6 * (1 - dated));
     const band = Rect.fromLTRB(-300, -56, 300, 56);
-    c.drawRect(
-      band,
-      p..color = _night.withValues(alpha: dated),
-    );
+    c.drawRect(band, p..color = _night.withValues(alpha: dated));
     words("17 OCT 2017", 82, _paper, 0, -3, number: true);
     c.restore();
   }
@@ -197,13 +220,19 @@ extension _Winning on _Frame {
     );
     within(plane.moved(0, 0, radius), () {
       shadow(RRect.fromRectXY(area, 12, 12), radius);
-      fill(area, area.topLeft, area.topRight, const [
-        Color(0xFFB9561B),
-        Color(0xFFFFD774),
-        _paper,
-        Color(0xFFFFB02E),
-        Color(0xFF9C3F17),
-      ], const [0, .3, .42, .7, 1]);
+      fill(
+        area,
+        area.topLeft,
+        area.topRight,
+        const [
+          Color(0xFFB9561B),
+          Color(0xFFFFD774),
+          _paper,
+          Color(0xFFFFB02E),
+          Color(0xFF9C3F17),
+        ],
+        const [0, .3, .42, .7, 1],
+      );
       for (final y in [area.top, area.bottom]) {
         final end = Rect.fromCenter(
           center: Offset(x, y),

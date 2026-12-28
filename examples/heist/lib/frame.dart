@@ -23,7 +23,12 @@ class _Pose {
     this.yaw = 0,
   });
 
-  final double x, y, zoom, roll, pitch, yaw;
+  final double x;
+  final double y;
+  final double zoom;
+  final double roll;
+  final double pitch;
+  final double yaw;
 
   _Pose towards(_Pose to, double t) => _Pose(
     x + (to.x - x) * t,
@@ -46,6 +51,15 @@ class _Pose {
 final _lens = Matrix4.identity()..setEntry(3, 2, -1 / 2300);
 
 extension on Matrix4 {
+  /// The same picture without depth, so a plane can lie in another one.
+  Matrix4 get flattened {
+    final flat = clone();
+    for (var i = 0; i < 4; i++) {
+      flat.setEntry(2, i, 0);
+    }
+    return flat;
+  }
+
   Matrix4 moved(double x, double y, [double z = 0]) =>
       clone()..translateByDouble(x, y, z, 1);
 
@@ -99,31 +113,36 @@ class _Frame {
   /// Moves in [but] stand elsewhere.
   _Frame after(List<_Shot> shots, [Map<_Move, double> but = const {}]) =>
       _Frame(
-    c,
-    dark: dark,
-    clock: clock,
-    played: {
-      for (final shot in shots)
-        for (final move in shot.moves) move: but[move] ?? 1,
-    },
-    chosen: const {},
-  );
+        c,
+        dark: dark,
+        clock: clock,
+        played: {
+          for (final shot in shots)
+            for (final move in shot.moves) move: but[move] ?? 1,
+        },
+        chosen: const {},
+      );
 
   /// Runs [draw] in the plane of [pose], which lies flat in the plane around
   /// it, as a picture on a screen does.
   void within(Matrix4 pose, VoidCallback draw) {
     c
       ..save()
-      ..transform((pose.clone()..setRow(2, Vector4.zero())).storage);
+      ..transform(pose.flattened.storage);
     draw();
     c.restore();
   }
 
-  void fill(Rect area, Offset from, Offset to, List<Color> colors, [List<double>? stops]) =>
-      c.drawRect(
-        area,
-        Paint()..shader = ui.Gradient.linear(from, to, colors, stops),
-      );
+  void fill(
+    Rect area,
+    Offset from,
+    Offset to,
+    List<Color> colors, [
+    List<double>? stops,
+  ]) => c.drawRect(
+    area,
+    Paint()..shader = ui.Gradient.linear(from, to, colors, stops),
+  );
 
   /// [color] on a surface that faces ([x], [y], [z]). The light hangs high
   /// on the left, in front of the picture, in every scene.
@@ -150,9 +169,7 @@ class _Frame {
     double glow = 0,
   }) {
     final material = dark ? color : Color.lerp(color, _core, .72)!;
-    final edge = hollow
-        ? _outline(shape).reversed.toList()
-        : _outline(shape);
+    final edge = hollow ? _outline(shape).reversed.toList() : _outline(shape);
     final near = [for (final v in edge) pose.at(v.dx, v.dy)];
     final far = [for (final v in edge) pose.at(v.dx, v.dy, -depth)];
     final m = pose.storage;
@@ -221,10 +238,7 @@ class _Frame {
     if (strength <= 0) return;
     final cast = shape.shift(Offset(.46 * height, .62 * height));
     if (!dark) {
-      c.drawRRect(
-        cast,
-        p..color = _cobalt.withValues(alpha: .26 * strength),
-      );
+      c.drawRRect(cast, p..color = _cobalt.withValues(alpha: .26 * strength));
     }
     c.drawRRect(
       dark ? cast : cast.shift(Offset(.1 * height, .14 * height)),
@@ -271,8 +285,16 @@ class _Frame {
         0;
     Color wall(double x, double y, double z) =>
         Color.lerp(lit(side, x, y, z), side, dark ? .62 : .3)!;
-    final front = wall(m[4] * (south ? 1 : -1), m[5] * (south ? 1 : -1), m[6] * (south ? 1 : -1));
-    final flank = wall(m[0] * (east ? 1 : -1), m[1] * (east ? 1 : -1), m[2] * (east ? 1 : -1));
+    final front = wall(
+      m[4] * (south ? 1 : -1),
+      m[5] * (south ? 1 : -1),
+      m[6] * (south ? 1 : -1),
+    );
+    final flank = wall(
+      m[0] * (east ? 1 : -1),
+      m[1] * (east ? 1 : -1),
+      m[2] * (east ? 1 : -1),
+    );
     for (var i = 0; i < inked.length; i++) {
       final y = south ? i : inked.length - 1 - i;
       final tops = Path();
@@ -282,7 +304,10 @@ class _Frame {
       for (var x = 0; x < wide; x++) {
         if (inked[y][x] == 0) continue;
         final h = height(x, y);
-        final l = x * unit, t = y * unit, r = l + unit, b = t + unit;
+        final l = x * unit;
+        final t = y * unit;
+        final r = l + unit;
+        final b = t + unit;
         tops.addPolygon([
           pose.at(l, t - (south ? .06 * unit : 0), h),
           pose.at(r, t - (south ? .06 * unit : 0), h),

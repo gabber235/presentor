@@ -155,8 +155,16 @@ extension _Drawers on _Frame {
           const Offset(_deep, 0),
           dark
               ? lit
-                    ? const [Color(0xFF5A78EE), Color(0xFF2B3BA8), Color(0xFF1C2570)]
-                    : const [Color(0xFF243093), Color(0xFF18205F), Color(0xFF10153F)]
+                    ? const [
+                        Color(0xFF5A78EE),
+                        Color(0xFF2B3BA8),
+                        Color(0xFF1C2570),
+                      ]
+                    : const [
+                        Color(0xFF243093),
+                        Color(0xFF18205F),
+                        Color(0xFF10153F),
+                      ]
               : lit
               ? const [Color(0xFFFFFBF0), Color(0xFFDCE5FA), Color(0xFFB4C5F2)]
               : const [Color(0xFFA9BCF0), Color(0xFF8FA6E6), Color(0xFF7D96DE)],
@@ -247,10 +255,7 @@ extension _Drawers on _Frame {
           ..color = (dark ? const Color(0xFF05061F) : _cobalt).withValues(
             alpha: dark ? .72 : .5,
           )
-          ..maskFilter = ui.MaskFilter.blur(
-            ui.BlurStyle.normal,
-            dark ? 13 : 5,
-          ),
+          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, dark ? 13 : 5),
       )
       ..restore();
   }
@@ -304,18 +309,22 @@ extension _Drawers on _Frame {
     final near = Curves.easeOut.transform(this(_crane));
     final caught = this(_caught);
     final strain =
-        sin(caught * 52) * exp(-4.5 * caught) * (caught > 0 && caught < 1 ? 1 : 0);
+        sin(caught * 52) *
+        exp(-4.5 * caught) *
+        (caught > 0 && caught < 1 ? 1 : 0);
     final out =
         430 * this(_tug) - 230 * Curves.easeOut.transform(caught) + 50 * strain;
     final light = min(1.0, .35 * near + .65 * this(_tug));
     within(eye, () {
       _frameOfTheCabinet();
       const inside = Rect.fromLTRB(-_half + 20, 96, _half - 20, 330);
-      fill(inside, inside.topLeft, inside.bottomLeft, const [
-        Color(0xFFFFF6D6),
-        _sun,
-        Color(0xFFFF7B2A),
-      ], const [0, .3, 1]);
+      fill(
+        inside,
+        inside.topLeft,
+        inside.bottomLeft,
+        const [Color(0xFFFFF6D6), _sun, Color(0xFFFF7B2A)],
+        const [0, .3, 1],
+      );
     });
     _looseNotes(eye, out);
     final panel = eye.moved(0, 168 + 7 * strain, 20 + out);

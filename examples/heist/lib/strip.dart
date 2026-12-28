@@ -13,28 +13,23 @@ final _stripShot = _Shot(
 );
 
 /// Down at the level of the glass, along the strip.
-const _macroPose = _Pose(
-  958,
-  540,
-  zoom: 3,
-  roll: -.36,
-  pitch: .66,
-  yaw: .35,
-);
+const _macroPose = _Pose(958, 540, zoom: 3, roll: -.36, pitch: .66, yaw: .35);
 
 extension _Strip on _Frame {
-  double get _descent =>
-      .12 * this(_found) + .88 * this(_descend);
+  double get _descent => .12 * this(_found) + .88 * this(_descend);
 
   static const _hole = Rect.fromLTWH(-57, 116, 533, 117);
 
   /// The space the strip leaves in the page, with its shadow in it.
   void _holeInThePage() {
     c.drawRect(_hole, p..color = dark ? _ink : const Color(0xFF33489F));
-    fill(_hole, _hole.topLeft, _hole.bottomLeft, [
-      _night.withValues(alpha: .7),
-      _night.withValues(alpha: 0),
-    ], const [0, .6]);
+    fill(
+      _hole,
+      _hole.topLeft,
+      _hole.bottomLeft,
+      [_night.withValues(alpha: .7), _night.withValues(alpha: 0)],
+      const [0, .6],
+    );
     c
       ..save()
       ..clipRect(_page);
@@ -43,16 +38,12 @@ extension _Strip on _Frame {
   }
 
   /// The strip in front of the glass, where the audience can hold it.
-  void _liftedStrip() => evidence(
-    _stripPlane,
-    13,
-    thick: 12 * this(_lift),
-    rise: _standing,
-  );
+  void _liftedStrip() =>
+      evidence(_stripPlane, 13, thick: 12 * this(_lift), rise: _standing);
 
   Matrix4 get _stripPlane {
     final lift = this(_lift);
-    final plane = _pagePlane..setRow(2, Vector4(0, 0, 1, 0));
+    final plane = _pagePlane.flattened..setEntry(2, 2, 1);
     return (_screen..multiply(plane)).moved(_hole.left, _hole.top, 34 * lift)
       ..rotateX(-.08 * lift);
   }
@@ -60,7 +51,10 @@ extension _Strip on _Frame {
   double _standing(int x, int y) =>
       13 *
       Curves.easeOutBack.transform(
-        ((this(_stand) * 2.5 - .021 * (40 - x) - .1 * (8 - y)) / .75).clamp(0, 1),
+        ((this(_stand) * 2.5 - .021 * (40 - x) - .1 * (8 - y)) / .75).clamp(
+          0,
+          1,
+        ),
       );
 
   /// The strip the audience looks after: nine rows of the code on a sliver

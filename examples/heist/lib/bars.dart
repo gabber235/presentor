@@ -18,10 +18,12 @@ final _lonely = _Move("lean in", 2.9, 3.4, Curves.easeInOutSine);
 final _load = _Move("handle under load", 4.7, .9);
 
 final _barShots = [
-  _Shot("bars", 3.2, "Some squares help the reader repair others. Listen for four clicks.", [
-    _gather,
-    _backOff,
-  ]),
+  _Shot(
+    "bars",
+    3.2,
+    "Some squares help the reader repair others. Listen for four clicks.",
+    [_gather, _backOff],
+  ),
   _Shot("clicks", 6.8, "That’s three.", [
     ..._clicks,
     ..._ringing,
@@ -85,23 +87,29 @@ extension _Lock on _Frame {
     }
     if (back < 1) {
       final sink = plane.moved(0, 0, -900 * Curves.easeInCubic.transform(back));
-      final before = after(_gridShots);
-      before
+      after(_gridShots)
         ..workbook(sink, 1)
         .._knownSquares(sink, 1);
     }
     final slack = this(_springs) == 0
         ? this(_try)
-        : exp(-5 * this(_springs)) * cos(this(_springs) * 26) * (1 - this(_springs));
+        : exp(-5 * this(_springs)) *
+              cos(this(_springs) * 26) *
+              (1 - this(_springs));
     final load = this(_load);
-    final strain = load == 0 || load == 1 ? 0.0 : sin(load * 60) * sin(pi * load);
+    final strain = load == 0 || load == 1
+        ? 0.0
+        : sin(load * 60) * sin(pi * load);
     lock(
       plane,
       arrive: this(_gather),
       seated: [for (final click in _clicks) this(click), 0],
       push: slack * 118 + 3 * strain,
       filled: (_) => 0,
-      turned: .35 + .42 * _clicks.fold(0.0, (sum, click) => sum + this(click)) + .06 * sin(pi / 2 * min(1, load * 3)),
+      turned:
+          .35 +
+          .42 * _clicks.fold(0.0, (sum, click) => sum + this(click)) +
+          .06 * sin(pi / 2 * min(1, load * 3)),
     );
   }
 
@@ -116,14 +124,12 @@ extension _Lock on _Frame {
     required double Function(int square) filled,
     required double turned,
   }) {
-    final built = Curves.easeOutCubic.transform(((arrive - .15) / .5).clamp(0, 1));
+    final built = Curves.easeOutCubic.transform(
+      ((arrive - .15) / .5).clamp(0, 1),
+    );
     final base = plane.moved(0, 0, -420 * (1 - built));
     if (built > 0) _backPlate(base, built);
-    dial(
-      base.moved(-664, -16)..scaleByDouble(.44, .44, .44, 1),
-      turned,
-      built,
-    );
+    dial(base.moved(-664, -16)..scaleByDouble(.44, .44, .44, 1), turned, built);
     if (built > 0) _keeper(base, seated);
     for (var row = 0; row < 4; row++) {
       _tongue(base, row, seated[row], built);
@@ -134,7 +140,13 @@ extension _Lock on _Frame {
   }
 
   void _backPlate(Matrix4 base, double built) {
-    final plate = RRect.fromLTRBR(-850, -330, 640, 330, const Radius.circular(40));
+    final plate = RRect.fromLTRBR(
+      -850,
+      -330,
+      640,
+      330,
+      const Radius.circular(40),
+    );
     within(base.moved(0, 0, -50), () => shadow(plate, 60 * built));
     sides(base, plate, 50, const Color(0xFF3553D8));
     within(base, () {
@@ -187,8 +199,16 @@ extension _Lock on _Frame {
             const Offset(350, -290),
             const Offset(560, 290),
             dark
-                ? const [Color(0xFF7C9BFF), Color(0xFF3F5DF0), Color(0xFF2A35B8)]
-                : const [Color(0xFF8AA4FF), Color(0xFF6283FF), Color(0xFF4F70F2)],
+                ? const [
+                    Color(0xFF7C9BFF),
+                    Color(0xFF3F5DF0),
+                    Color(0xFF2A35B8),
+                  ]
+                : const [
+                    Color(0xFF8AA4FF),
+                    Color(0xFF6283FF),
+                    Color(0xFF4F70F2),
+                  ],
             const [0, .4, 1],
           ),
       );
@@ -210,11 +230,7 @@ extension _Lock on _Frame {
       );
     }
     c
-      ..drawCircle(
-        at,
-        24,
-        p..color = on > .9 ? _mint : const Color(0xFF2A3488),
-      )
+      ..drawCircle(at, 24, p..color = on > .9 ? _mint : const Color(0xFF2A3488))
       ..drawCircle(
         at - const Offset(8, 8),
         7,
@@ -234,10 +250,7 @@ extension _Lock on _Frame {
     final block = RRect.fromLTRBR(left, y - 26, right, y + 26, Radius.zero);
     final top = base.moved(0, 0, 40);
     sides(top, block, 40, row == 3 ? _red : const Color(0xFF1FB9A4), glow: .3);
-    within(
-      top,
-      () => c.drawRRect(block, p..color = row == 3 ? _sun : _mint),
-    );
+    within(top, () => c.drawRRect(block, p..color = row == 3 ? _sun : _mint));
   }
 
   /// One square of a row. It comes out of the sheet from wherever it lay:
@@ -269,13 +282,9 @@ extension _Lock on _Frame {
       _rowAt(row),
     );
     final at = Offset.lerp(from, to, go)!;
-    final half = (10 + 17 * go);
+    final half = 10 + 17 * go;
     final height = 15 + (_high - 15) * go;
-    final pose = plane.moved(
-      at.dx,
-      at.dy,
-      height * up + 260 * sin(pi * go),
-    );
+    final pose = plane.moved(at.dx, at.dy, height * up + 260 * sin(pi * go));
     final face = RRect.fromLTRBR(-half, -half, half, half, Radius.zero);
     final dyed = row == 3;
     sides(
@@ -299,7 +308,13 @@ final _lockPlate = _Kept(2980, 1320, (f) {
   final c = f.c
     ..scale(2)
     ..translate(850, 330);
-  final plate = RRect.fromLTRBR(-850, -330, 640, 330, const Radius.circular(40));
+  final plate = RRect.fromLTRBR(
+    -850,
+    -330,
+    640,
+    330,
+    const Radius.circular(40),
+  );
   c
     ..drawRRect(plate, f.p..color = f.dark ? const Color(0xFF7FA3FF) : _core)
     ..drawRRect(

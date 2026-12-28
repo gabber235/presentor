@@ -21,14 +21,13 @@ class _Wallet {
   late final String message = _read([...torn, ...strip]);
   late final List<Int8List> repaired = _encode(message, 6);
 
-  static List<Int8List> _encode(String text, int version) =>
-      qr.Encoder.encode(
-        text,
-        qr.ErrorCorrectionLevel.h,
-        hints: qr.EncodeHints()
-          ..put(qr.EncodeHintType.qrVersion, version)
-          ..put(qr.EncodeHintType.qrMaskPattern, 5),
-      ).matrix!.bytes;
+  static List<Int8List> _encode(String text, int version) => qr.Encoder.encode(
+    text,
+    qr.ErrorCorrectionLevel.h,
+    hints: qr.EncodeHints()
+      ..put(qr.EncodeHintType.qrVersion, version)
+      ..put(qr.EncodeHintType.qrMaskPattern, 5),
+  ).matrix!.bytes;
 
   static String _read(List<Int8List> joined) {
     const scale = 5;
@@ -83,8 +82,8 @@ final _softPage = _Kept(2200, 1640, (f) => _printPage(f, blurred: true));
 void _printPage(_Frame f, {required bool blurred, bool milky = true}) {
   final c = f.c
     ..scale(2)
-    ..translate(550, 410);
-  c.drawRect(_page, f.p..color = _paper);
+    ..translate(550, 410)
+    ..drawRect(_page, f.p..color = _paper);
   _printStub(f);
   final haze = blurred ? 17.0 : 0.0;
   c
@@ -151,10 +150,7 @@ void _printStub(_Frame f) {
         ..save()
         ..translate(-357 + i * 38, y)
         ..rotate(pi / 4)
-        ..drawRect(
-          const Rect.fromLTRB(-7, -7, 7, 7),
-          f.p..color = _ink,
-        )
+        ..drawRect(const Rect.fromLTRB(-7, -7, 7, 7), f.p..color = _ink)
         ..restore();
     }
   }
@@ -210,11 +206,13 @@ void _foldCorner(_Frame f) {
 extension on _Frame {
   /// The milky glass the station laid over the secret.
   void milk(Rect area) {
-    fill(area, area.topLeft, area.bottomRight, const [
-      Color(0x66FFFFFF),
-      Color(0x24FFFFFF),
-      Color(0x3DFFFFFF),
-    ], const [0, .55, 1]);
+    fill(
+      area,
+      area.topLeft,
+      area.bottomRight,
+      const [Color(0x66FFFFFF), Color(0x24FFFFFF), Color(0x3DFFFFFF)],
+      const [0, .55, 1],
+    );
     c.drawRect(
       area.deflate(1),
       Paint()

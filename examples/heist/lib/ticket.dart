@@ -46,10 +46,7 @@ void _printTicket(_Frame f, {required bool covered}) {
     ..save()
     ..translate(_ticketCode.left + 24, _ticketCode.top + 24)
     ..scale(12)
-    ..drawPath(
-      _squares(_Wallet._encode(_ticketNumber, 2)),
-      f.p..color = _night,
-    )
+    ..drawPath(_squares(_Wallet._encode(_ticketNumber, 2)), f.p..color = _night)
     ..restore();
   f.words(
     _ticketNumber,
@@ -95,10 +92,7 @@ extension _TicketProps on _Frame {
       );
       within(plane, () => shadow(bar, 12));
       sides(plane.moved(0, 0, 16), bar, 16, const Color(0xFF17A78F));
-      within(
-        plane.moved(0, 0, 16),
-        () => c.drawRRect(bar, p..color = _mint),
-      );
+      within(plane.moved(0, 0, 16), () => c.drawRRect(bar, p..color = _mint));
     }
   }
 
@@ -129,10 +123,7 @@ extension _TicketProps on _Frame {
           4,
         );
         sides(top.moved(0, 0, 8), knob, 8, const Color(0xFF8FA0D8));
-        within(
-          top.moved(0, 0, 8),
-          () => c.drawRRect(knob, p..color = _white),
-        );
+        within(top.moved(0, 0, 8), () => c.drawRRect(knob, p..color = _white));
       }
     }
   }

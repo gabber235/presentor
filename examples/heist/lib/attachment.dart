@@ -20,18 +20,20 @@ final _letterUp = _Move("envelope", .1, .95, Curves.easeOutCubic);
 final _dropIn = _Move("picture drops in", 1.25, .95, Curves.easeInCubic);
 final _shut = _Move("flap shuts", 2.35, .42, Curves.easeInCubic);
 final _slapShut = _Move("paper slap", 2.77, .7);
-final _toTheCorner = _Move("to the yellow corner", 2.7, 1.9, Curves.easeInOutCubic);
+final _toTheCorner = _Move(
+  "to the yellow corner",
+  2.7,
+  1.9,
+  Curves.easeInOutCubic,
+);
 
 final _attachmentShots = [
-  _Shot("tug", 5.2, "The box moves. PowerPoint kept the crop. Even a blur can leave clues.", [
-    _handOver,
-    _handTug,
-    _skates,
-    _toCrop,
-    _cropDown,
-    _handOff,
-    _edgeWise,
-  ]),
+  _Shot(
+    "tug",
+    5.2,
+    "The box moves. PowerPoint kept the crop. Even a blur can leave clues.",
+    [_handOver, _handTug, _skates, _toCrop, _cropDown, _handOff, _edgeWise],
+  ),
   _Shot("flatten", 3, "Cover both with solid colour.", [
     _coverBack,
     _pressFlat,
@@ -68,31 +70,62 @@ class _Attachment extends _Scene {
 }
 
 extension _Sending on _Frame {
-  static const _edgeOn = _Pose(980, 690, zoom: 1.5, roll: -.03, pitch: 1.4, yaw: .16);
-  static const _shown = _Pose(720, 560, zoom: .92, roll: -.06, pitch: .4, yaw: .1);
+  static const _table = _Pose(800, 400, roll: -.12, pitch: .6, yaw: .22);
+  static const _edgeOn = _Pose(
+    560,
+    640,
+    zoom: 1.7,
+    roll: -.05,
+    pitch: 1.42,
+    yaw: .1,
+  );
+  static const _overCode = _Pose(
+    1180,
+    640,
+    zoom: 1.75,
+    roll: .02,
+    pitch: 1.42,
+    yaw: -.1,
+  );
+  static const _shown = _Pose(
+    720,
+    560,
+    zoom: .92,
+    roll: -.06,
+    pitch: .4,
+    yaw: .1,
+  );
   static const _picked = _Pose(900, 470, zoom: 1.24, roll: -.04, pitch: .08);
   static const _envelope = _Pose(960, 760, zoom: 1.12, roll: -.04, pitch: .16);
-  static const _corner = _Pose(900, -1050, zoom: 4.6, roll: -.3, pitch: .3, yaw: -.12);
+  static const _corner = _Pose(
+    985,
+    540,
+    zoom: 1.8,
+    roll: -.2,
+    pitch: .72,
+    yaw: -.08,
+  );
 
   void attachment() {
     desk();
     final low = this(_edgeWise);
-    final plane = _Tidying._aside
-        .towards(_edgeOn, low)
-        .towards(_shown, this(_backUp))
-        .matrix
-      ..translateByDouble(0, 1300 * this(_letterUp), 0, 1);
+    final plane =
+        _Tidying._aside
+            .towards(_table, this(_handOver))
+            .towards(_edgeOn, low)
+            .towards(_overCode, this(_coverBack))
+            .towards(_shown, this(_backUp))
+            .matrix
+          ..translateByDouble(0, 1300 * this(_letterUp), 0, 1);
     if (this(_letterUp) < 1) {
       slab(plane.moved(0, 0, -10));
-      _originalTicket(plane.moved(_Tidying._ticketAt.dx, _Tidying._ticketAt.dy));
+      _originalTicket(
+        plane.moved(_Tidying._ticketAt.dx, _Tidying._ticketAt.dy),
+      );
       final key = this(_edgeWise);
       if (key < 1) {
         sendKey(
-          plane.moved(
-            _Tidying._keyAt.dx + 900 * key,
-            _Tidying._keyAt.dy,
-            -10,
-          ),
+          plane.moved(_Tidying._keyAt.dx + 1900 * key, _Tidying._keyAt.dy, -10),
           0,
         );
       }
@@ -118,7 +151,7 @@ extension _Sending on _Frame {
     looseBlock(
       plane,
       Rect.lerp(skated, _coverAll, back)!,
-      (18 + 34 * this(_edgeWise)) * (1 - press),
+      (18 + 52 * this(_edgeWise)) * (1 - press),
       thick: 34 * (1 - press),
       handles: 1 - press,
     );
@@ -126,7 +159,7 @@ extension _Sending on _Frame {
 
   void _tuggingHand(Matrix4 plane) {
     const at = _Tidying._keyAt;
-    final onKey = Offset(at.dx - 30, at.dy + 30);
+    final onKey = Offset(at.dx + 112, at.dy + 44);
     final onBlock = _coverCode.center + const Offset(70, 60);
     const onBar = Offset(20, _cropLine - 4);
     var spot = Offset.lerp(onKey, onBlock, this(_handOver))!;
@@ -136,8 +169,12 @@ extension _Sending on _Frame {
     spot += const Offset(900, 900) * this(_handOff);
     final travel = sin(pi * this(_handOver)) + sin(pi * this(_toCrop));
     hand(
-      plane.moved(spot.dx, spot.dy)..rotateZ(.32),
-      70 - 12 * this(_handOver) - 32 * this(_toCrop) + 150 * travel + 260 * this(_handOff),
+      plane.moved(spot.dx, spot.dy)..rotateZ(_Tidying._pointing),
+      70 -
+          12 * this(_handOver) -
+          32 * this(_toCrop) +
+          150 * travel +
+          260 * this(_handOff),
     );
   }
 
@@ -146,10 +183,20 @@ extension _Sending on _Frame {
     final fresh = this(_fresh);
     final sink = this(_dropIn);
     final pull = this(_sameTug) * 60 + this(_whollyMoves) * 90;
-    final from = original.moved(_Tidying._ticketAt.dx, _Tidying._ticketAt.dy, 4);
+    final from = original.moved(
+      _Tidying._ticketAt.dx,
+      _Tidying._ticketAt.dy,
+      4,
+    );
     final to = _picked
-        .towards(const _Pose(960, 380, zoom: 1.02, roll: -.04, pitch: .16), this(_letterUp))
-        .towards(const _Pose(964, 900, zoom: 1.02, roll: -.04, pitch: .16), sink)
+        .towards(
+          const _Pose(960, 380, zoom: 1.02, roll: -.04, pitch: .16),
+          this(_letterUp),
+        )
+        .towards(
+          const _Pose(966, 1040, zoom: 1.02, roll: -.04, pitch: .16),
+          sink,
+        )
         .matrix;
     final pose = Matrix4.fromList([
       for (var i = 0; i < 16; i++)
@@ -188,7 +235,7 @@ extension _Sending on _Frame {
       pose.moved(
         spot.dx + 1100 * (1 - come) + 900 * go,
         spot.dy + 700 * (1 - come) + 700 * go,
-      )..rotateZ(.32),
+      )..rotateZ(_Tidying._pointing),
       12 + 150 * sin(pi * come) + 200 * go,
     );
   }
@@ -196,14 +243,17 @@ extension _Sending on _Frame {
   Matrix4 get _letterPlane {
     final up = this(_letterUp);
     return _envelope
-        .towards(const _Pose(960, 1900, zoom: 1.12, roll: .1, pitch: .16), 1 - up)
+        .towards(
+          const _Pose(960, 1900, zoom: 1.12, roll: .1, pitch: .16),
+          1 - up,
+        )
         .towards(_corner, this(_toTheCorner))
         .matrix;
   }
 
   /// Shut at minus pi. The draught of the vault keeps its tip moving.
   double get _flapAngle {
-    final draught = .1 + .07 * sin(clock * 5) + .04 * sin(clock * 8.3);
+    final draught = .3 + .09 * sin(clock * 5) + .05 * sin(clock * 8.3);
     return -(pi - draught * this(_toTheCorner)) * this(_shut) -
         .12 * _jolt(_slapShut, 24);
   }
@@ -221,5 +271,25 @@ extension _Sending on _Frame {
     final plane = _letterPlane;
     within(plane, _pocket);
     _flapOf(plane, _flapAngle, behind: false);
+    _lastLight(this(_toTheCorner));
+  }
+
+  /// The room goes dark around the yellow corner.
+  void _lastLight(double amount) {
+    if (amount == 0) return;
+    c.drawPaint(
+      Paint()
+        ..blendMode = BlendMode.multiply
+        ..shader = ui.Gradient.radial(
+          const Offset(900, 420),
+          1180,
+          [
+            _white,
+            Color.lerp(_white, const Color(0xFFE0B4C8), amount)!,
+            Color.lerp(_white, const Color(0xFF452A78), amount)!,
+          ],
+          const [.2, .5, 1],
+        ),
+    );
   }
 }

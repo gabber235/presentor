@@ -23,14 +23,18 @@ class _Move {
 
 /// The stretch of film between two clicks.
 class _Shot {
-  const _Shot(this.name, this.seconds, this.note, this.moves);
+  const _Shot(this.name, this.seconds, this.note, this.moves, {this.opens});
 
   final String name;
   final double seconds;
   final String note;
   final List<_Move> moves;
 
+  /// Takes back what the presenter did live, each time the stretch starts.
+  final void Function(AnimationRef ref)? opens;
+
   Script stage(AnimationRef ref) => ref.stage(name, (ref) sync* {
+    opens?.call(ref);
     ref
       ..say(note)
       ..plan((seconds * 1000).round().ms);
@@ -95,9 +99,7 @@ class _Screen extends ConsumerWidget {
             painter: _Projector(
               scene,
               dark: context.slide.ink.computeLuminance() > .5,
-              clock: still || !scene.movesWhileWaiting
-                  ? 0
-                  : ref.watch(_breath),
+              clock: still || !scene.movesWhileWaiting ? 0 : ref.watch(_breath),
               played: {
                 for (final shot in scene.shots)
                   for (final move in shot.moves) move: ref.watch(move.done),

@@ -3,7 +3,12 @@ part of "heist.dart";
 final _rollOver = _Move("paper rolls over", 0, 1, Curves.easeInOutCubic);
 
 final _orderShots = [
-  const _Shot("code", 13, "Scan it. Just text. Don’t tell me. Phones down.", []),
+  const _Shot(
+    "code",
+    13,
+    "Scan it. Just text. Don’t tell me. Phones down.",
+    [],
+  ),
   _Shot("back", 3, "Everybody in on it?", [_rollOver]),
 ];
 
@@ -32,18 +37,27 @@ extension _PrivateJob on _Frame {
     desk();
     final over = this(_rollOver);
     if (over == 0) {
-      codePaper();
+      lyingCode();
       return;
     }
     turningPaper(_codePose.matrix, over);
   }
 
+  /// The code on the desk, as still as the desk.
+  void lyingCode() {
+    within(
+      _codePose.matrix,
+      () => shadow(RRect.fromRectXY(_sheetOfOurs, 1, 1), _paperHeight),
+    );
+    codePaper();
+  }
+
+  /// How far the sheet lies above the desk, as its shadow tells.
+  static const _paperHeight = 26.0;
+
   /// The code a telephone has to read: ink on white and nothing else.
   void codePaper() => c
-    ..drawRect(
-      _sheetOfOurs.shift(const Offset(960, 540)),
-      p..color = _white,
-    )
+    ..drawRect(_sheetOfOurs.shift(const Offset(960, 540)), p..color = _white)
     ..save()
     ..translate(550, 130)
     ..scale(_unit)
@@ -70,16 +84,14 @@ extension _PrivateJob on _Frame {
           2,
           2,
         ),
-        26 + 70 * swing,
-        strength: .8,
+        _paperHeight + 70 * swing,
       );
     });
     sheet(
       pose.clone()..rotateY(-pi * (front ? over : over - 1)),
       _sheetOfOurs,
       (front ? _codeSide : _orderSide)[dark],
-      (x, y) =>
-          (front ? 1 : -1) * swing * (120 * (x / 490) * (x / 490) + .12 * y),
+      (x, y) => (front ? 1 : -1) * swing * (.1 * x * x / 490 + .07 * y),
     );
   }
 }

@@ -205,7 +205,13 @@ final _tabletop = _Kept(1590, 540, (f) {
       );
     }
   }
-  final foot = RRect.fromLTRBR(-1010, -500, 1370, 50, const Radius.circular(60));
+  final foot = RRect.fromLTRBR(
+    -1010,
+    -500,
+    1370,
+    50,
+    const Radius.circular(60),
+  );
   if (!f.dark) {
     c.drawRRect(
       foot.shift(const Offset(330, 60)),
@@ -336,12 +342,7 @@ final _glare = _Kept(1920, 1080, (f) {
       final sag = 26 * pow((x - 960) / 960, 2) + 0.0;
       final pane = Path()
         ..moveTo(x, y + sag)
-        ..quadraticBezierTo(
-          x + width / 2,
-          y + sag + 5,
-          x + width,
-          y + sag + 20,
-        )
+        ..quadraticBezierTo(x + width / 2, y + sag + 5, x + width, y + sag + 20)
         ..lineTo(x + width + height * .16, y + sag + 20 + height)
         ..quadraticBezierTo(
           x + width / 2 + height * .16,

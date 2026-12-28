@@ -9,7 +9,13 @@ extension _Remote on _Frame {
     required double pressed,
     double lit = 0,
   }) {
-    final body = RRect.fromLTRBR(-390, -400, 390, 900, const Radius.circular(110));
+    final body = RRect.fromLTRBR(
+      -390,
+      -400,
+      390,
+      900,
+      const Radius.circular(110),
+    );
     sides(pose, body, 120, const Color(0xFF3148C8));
     within(pose, () {
       c.drawImageRect(
@@ -27,28 +33,27 @@ extension _Remote on _Frame {
       c.drawRRect(
         key,
         Paint()
-          ..shader = ui.Gradient.linear(
-            const Offset(0, -64),
-            const Offset(0, 64),
-            [
-              Color.lerp(const Color(0xFFFF8A55), _white, .5 * lit)!,
-              Color.lerp(_red, _sun, .5 * lit)!,
-            ],
-          ),
+          ..shader =
+              ui.Gradient.linear(const Offset(0, -64), const Offset(0, 64), [
+                Color.lerp(const Color(0xFFFF8A55), _white, .5 * lit)!,
+                Color.lerp(_red, _sun, .5 * lit)!,
+              ]),
       );
       words("STOP", 92, _night, 46, -2, number: true, weight: 800);
       c.drawRect(const Rect.fromLTRB(-164, -30, -104, 30), p..color = _night);
     });
-    dial(
-      pose.moved(0, 176)..scaleByDouble(.84, .84, .84, 1),
-      wound,
-      .62,
-    );
+    dial(pose.moved(0, 176)..scaleByDouble(.84, .84, .84, 1), wound, .62);
   }
 }
 
 final _handset = _Kept(800, 1320, (f) {
-  final body = RRect.fromLTRBR(-390, -400, 390, 900, const Radius.circular(110));
+  final body = RRect.fromLTRBR(
+    -390,
+    -400,
+    390,
+    900,
+    const Radius.circular(110),
+  );
   f.c
     ..translate(400, 410)
     ..drawRRect(body, f.p..color = f.dark ? const Color(0xFFB4CCFF) : _core)
@@ -79,3 +84,51 @@ final _handset = _Kept(800, 1320, (f) {
         ..color = const Color(0x887F9BFF),
     );
 });
+
+/// What the presenter works on the remote: the key that stops the tape and
+/// the wheel that moves it by hand.
+class _TapeControls extends StatelessWidget {
+  const _TapeControls(this.presentor);
+
+  final Presentor presentor;
+
+  void _hold(double? Function(double at, {required bool held}) decide) =>
+      presentor.scripts.play(
+        act((tx) {
+          final held = tx.read(_held);
+          tx.set(
+            _held,
+            decide(held ?? tx.read(_play.done), held: held != null),
+          );
+          return nothing;
+        }),
+      );
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned(
+        left: 1480,
+        top: 580,
+        width: 400,
+        height: 116,
+        child: SlideButton(
+          label: "Stop the tape or let it run",
+          onTap: () => _hold((at, {required held}) => held ? null : at),
+        ),
+      ),
+      Positioned(
+        left: 1500,
+        top: 720,
+        width: 400,
+        height: 360,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (drag) => _hold(
+            (at, {required held}) => (at + drag.delta.dx / 1400).clamp(0, 1),
+          ),
+        ),
+      ),
+    ],
+  );
+}

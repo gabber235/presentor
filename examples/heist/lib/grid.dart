@@ -16,22 +16,19 @@ final _placed = _Move("strip placed", 1.8, .6);
 final _down = _Move("down to the cells", 2.05, 1.7, Curves.easeInOutCubic);
 
 final _gridShots = [
-  _Shot("lens", 5.3, "Even cleaned up, the picture won’t scan. So they bring in the heavy equipment.", [
-    _lightRises,
-    _lensDown,
-    _lensOver,
-    _lensUp,
-    _heavy,
-    _thud,
-  ]),
+  _Shot(
+    "lens",
+    5.3,
+    "Even cleaned up, the picture won’t scan. So they bring in the heavy equipment.",
+    [_lightRises, _lensDown, _lensOver, _lensUp, _heavy, _thud],
+  ),
   _Shot("tap", 1.9, "A Google spreadsheet.", [_tap, _opened, _nextCell]),
-  _Shot("place", 3.8, "They draw in what they can trust. Your strip. Scraps from the top and left.", [
-    _whole,
-    _known,
-    _place,
-    _placed,
-    _down,
-  ]),
+  _Shot(
+    "place",
+    3.8,
+    "They draw in what they can trust. Your strip. Scraps from the top and left.",
+    [_whole, _known, _place, _placed, _down],
+  ),
 ];
 
 class _Grid extends _Scene {
@@ -47,15 +44,21 @@ class _Grid extends _Scene {
   void paint(_Frame frame) => frame.grid();
 }
 
-/// The board every square of the code belongs on, [_unit] to a square.
+/// The side of a square of the code on the board, and on our own sheet.
 const _unit = 20.0;
-const _board = Rect.fromLTRB(-410, -410, 410, 410);
 
 extension _Workbench on _Frame {
   static const _overDesk = _Pose(930, 560, zoom: .92, roll: -.09, pitch: .42);
   static const _corner = _Pose(1866, 1866, zoom: 4.3);
   static const _wholeSheet = _Pose(984, 556, zoom: 1.14);
-  static const _low = _Pose(1010, 470, zoom: 1.75, roll: -.12, pitch: .84, yaw: .2);
+  static const _low = _Pose(
+    1010,
+    470,
+    zoom: 1.75,
+    roll: -.12,
+    pitch: .84,
+    yaw: .2,
+  );
 
   void grid() {
     if (this(_opened) == 1) {
@@ -168,9 +171,11 @@ extension _Workbench on _Frame {
             _fibres[dark],
             TileMode.repeated,
             TileMode.repeated,
-            (Matrix4.translationValues(-spot.dx * 1.9, -spot.dy * 1.9, 0)
-                  ..scaleByDouble(.7, .7, 1, 1))
-                .storage,
+            (Matrix4.translationValues(
+              -spot.dx * 1.9,
+              -spot.dy * 1.9,
+              0,
+            )..scaleByDouble(.7, .7, 1, 1)).storage,
           ),
       );
       _gleamOfTheLens(glass);
@@ -258,8 +263,18 @@ extension _Workbench on _Frame {
         p..color = _night.withValues(alpha: .55 * falls),
       );
     }
-    final plate = _Pose(960, 540 - 1290 * (1 - falls) + shake, pitch: -.02).matrix;
-    final face = RRect.fromLTRBR(-1120, -720, 1120, 640, const Radius.circular(60));
+    final plate = _Pose(
+      960,
+      540 - 1290 * (1 - falls) + shake,
+      pitch: -.02,
+    ).matrix;
+    final face = RRect.fromLTRBR(
+      -1120,
+      -720,
+      1120,
+      640,
+      const Radius.circular(60),
+    );
     within(plate, () {
       shadow(face, 90 * (1 - falls));
       c.drawImageRect(
@@ -424,13 +439,7 @@ extension _Workbench on _Frame {
       }
     }
     within(plane, () => c.drawPath(paper, p..color = _paper));
-    tiles(
-      plane.moved(-410, -410),
-      _unit,
-      ink,
-      (x, y) => 15 * low,
-      rim: low,
-    );
+    tiles(plane.moved(-410, -410), _unit, ink, (x, y) => 15 * low, rim: low);
     final place = this(_place);
     if (place == 0) return;
     evidence(
@@ -472,7 +481,13 @@ final _fibres = _Kept(512, 512, (f) {
 
 final _machine = _Kept(2240, 1360, (f) {
   final c = f.c..translate(1120, 720);
-  final face = RRect.fromLTRBR(-1120, -720, 1120, 640, const Radius.circular(60));
+  final face = RRect.fromLTRBR(
+    -1120,
+    -720,
+    1120,
+    640,
+    const Radius.circular(60),
+  );
   c
     ..drawRRect(face, f.p..color = f.dark ? const Color(0xFF8FB2FF) : _core)
     ..drawRRect(
@@ -482,8 +497,18 @@ final _machine = _Kept(2240, 1360, (f) {
           const Offset(-900, -700),
           const Offset(900, 640),
           f.dark
-              ? const [Color(0xFF4E77FB), _blue, Color(0xFF262ACA), Color(0xFF181259)]
-              : const [Color(0xFF6B8CFF), Color(0xFF4C70FF), Color(0xFF3E62F5), Color(0xFF3553DD)],
+              ? const [
+                  Color(0xFF4E77FB),
+                  _blue,
+                  Color(0xFF262ACA),
+                  Color(0xFF181259),
+                ]
+              : const [
+                  Color(0xFF6B8CFF),
+                  Color(0xFF4C70FF),
+                  Color(0xFF3E62F5),
+                  Color(0xFF3553DD),
+                ],
           const [0, .35, .7, 1],
         ),
     )
@@ -505,7 +530,11 @@ final _machine = _Kept(2240, 1360, (f) {
     for (final y in [-440.0, 470.0]) {
       c
         ..drawCircle(Offset(i * 190, y + 7), 27, f.p..color = _ink)
-        ..drawCircle(Offset(i * 190, y), 25, f.p..color = const Color(0xFF86A9FF))
+        ..drawCircle(
+          Offset(i * 190, y),
+          25,
+          f.p..color = const Color(0xFF86A9FF),
+        )
         ..drawCircle(
           Offset(i * 190 - 7, y - 8),
           8,
