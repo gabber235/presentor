@@ -14,7 +14,7 @@ import time
 import bpy
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_dilation, binary_opening, distance_transform_edt, gaussian_filter
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter
 
 import seat
 import wing
@@ -28,8 +28,8 @@ VIEWS = {
     "dial": Frame((.150, -.955, .905), 0, -8.5, 33, 1240, 620, 1240, 1260, .49, .0030),
 }
 LAYERS = {
-    "seat": ("legs", "writing", "stick", "room", "posts", "coaming", "pod", "nose"),
-    "lap": ("room", "coaming", "legs", "stick"),
+    "seat": ("shins", "legs", "writing", "stick", "room", "posts", "coaming", "pod", "nose"),
+    "lap": ("room", "coaming", "shins", "legs", "stick"),
     "night": ("nose", "posts"),
     "dial": ("pod", "needle", "pane", "posts", "coaming", "room", "nose"),
 }
@@ -119,10 +119,20 @@ def even(depth, cover):
     return filled(near / np.maximum(far, 1e-12), np.where(there, 1.0, 0.0))
 
 
-def closed(colour):
-    """Where no light can come at all, inside something that stands on it. The
-    lens passes over it at an angle and would see a black rim there."""
-    return binary_dilation(binary_opening(colour.max(-1) < .06, iterations=2), iterations=7)[..., None]
+def closed(light, wide, grow=8):
+    """Where no light can come at all, inside something that stands on it or
+    that it goes into. The lens moves and would see a black rim there."""
+    return binary_dilation((light.max(-1) < .06) & (wide[..., 0] > .5), iterations=grow)[..., None]
+
+
+def opened(shade, cover):
+    """The shade with what lies inside something else as light as what is next
+    to it, going over softly."""
+    dark = closed(shade, cover[..., None], 6)[..., 0]
+    light = filled(shade, cover * ~dark)
+    soft = gaussian_filter(light, (6, 6, 0))
+    share = np.clip(gaussian_filter(dark.astype(float), 3) * 2, 0, 1)[..., None]
+    return light * (1 - share) + soft * share
 
 
 def hide_for(layer):
@@ -162,7 +172,7 @@ def take(out, view, layers, scale, samples):
         if len(leans) == 1:
             sun.data.use_shadow = True
             colour, wide = seen(photograph(scale, frame, samples))
-            bare = wide * ~closed(colour) if view == "wing" else wide
+            bare = wide * ~closed(colour, wide) if view == "wing" else wide
             colour = np.where(bare > .5, colour, filled(colour, bare[..., 0]))
             if view == "wing":
                 x = np.arange(colour.shape[1]) / colour.shape[1]
@@ -174,9 +184,9 @@ def take(out, view, layers, scale, samples):
         shades = []
         for lean in leans:
             some, _ = seen(lit(sun, True, lean, lambda: photograph(SHADE, frame, samples * 2)))
-            shades.append(filled(np.clip(some / np.maximum(full, .01), 0, 1), cover))
-        soft = filled(colour, wide[..., 0])
-        colour = np.where(wide > .5, colour, soft)
+            shade = np.clip(some / np.maximum(full, .01), 0, 1)
+            shades.append(opened(shade, cover) if layer in ("writing", "stick", "shins") else filled(shade, cover))
+        colour = np.where(wide > .5, colour, filled(colour, wide[..., 0]))
         save(out, view, layer, scale, frame, np.dstack([colour, wide]), shades, rows, leans)
         print(view, layer, round(time.time() - began), "seconds", flush=True)
 

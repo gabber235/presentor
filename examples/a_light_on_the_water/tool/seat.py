@@ -426,7 +426,7 @@ def pane(look):
     parts.put((points, faces), look["pane"])
 
 
-def leg(parts, look, side, seed):
+def leg(parts, shins, look, side, seed):
     rng = np.random.default_rng(seed)
     bones = np.array([(.105, -1.36, .300), (.118, -1.10, .368), (.146, -.86, .438), (.165, -.70, .487), (.170, -.60, .478), (.168, -.535, .415), (.160, -.47, .28), (.150, -.40, .10)])
     rows, around = 260, 170
@@ -456,9 +456,18 @@ def leg(parts, look, side, seed):
         rings.append((p + np.outer(np.cos(angle) * r * (1.02 + fold[i]), right) + np.outer(np.sin(angle) * r * (.96 + fold[i]), up)) * (side, 1, 1))
     points, faces = np.array(rings).reshape(-1, 3), grid(rows, around, wrap=True)
     middle = np.repeat(path * (side, 1, 1), around, axis=0)
-    if (smooth(points, faces) * (points - middle)).sum() < 0:
+    turned_in = (smooth(points, faces) * (points - middle)).sum() < 0
+    if turned_in:
         faces = faces[:, ::-1]
-    parts.put((points, faces), look["trousers"])
+    cut = round(5.0 / (len(bones) - 1) * rows)
+    thigh = faces[faces.min(axis=1) < cut * around]
+    used, thigh = np.unique(thigh, return_inverse=True)
+    parts.put((points[used], thigh.reshape(-1, 3)), look["trousers"])
+    whole, middle, way = np.array(rings), path[cut] * (side, 1, 1), along[cut] * (side, 1, 1)
+    dome = [middle - way * .062 * np.cos(k) + (whole[cut] - middle) * np.sin(k) for k in np.linspace(.02, np.pi / 2, 30)[:-1]]
+    shin = np.concatenate([dome, whole[cut:]])
+    around_shin = grid(len(shin), around, wrap=True)
+    shins.put((shin.reshape(-1, 3), around_shin[:, ::-1] if turned_in else around_shin), look["trousers"])
 
 
 WIDE, LONG, SLOPE = .30, .44, .2167
@@ -512,9 +521,10 @@ def chart(look):
 
 
 def legs(look):
-    parts = Parts("legs")
-    leg(parts, look, 1, 4)
-    leg(parts, look, -1, 11)
+    """The knee hides its own shin, so that is a layer of its own."""
+    parts, shins = Parts("legs"), Parts("shins")
+    leg(parts, shins, look, 1, 4)
+    leg(parts, shins, look, -1, 11)
 
 
 def body():

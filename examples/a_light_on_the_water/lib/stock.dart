@@ -34,13 +34,14 @@ const _plates = {
     "room",
     "coaming",
     "pod",
+    "shins",
     "legs",
     "stick",
     "writing",
   ],
   "dial": ["nose", "posts", "room", "coaming", "pod", "needle", "pane"],
   "wing": ["boom", "wing", "strut"],
-  "lap": ["room", "coaming", "legs", "stick"],
+  "lap": ["room", "coaming", "shins", "legs", "stick"],
   "night": ["nose", "posts"],
 };
 
@@ -115,7 +116,7 @@ class Stock {
   /// The plane to draw when it is [depth] metres away.
   Solid planeAt(double depth) => switch (depth) {
     <= 9 => plane,
-    <= 42 => planeLight,
+    <= 30 => planeLight,
     _ => planeFar,
   };
 

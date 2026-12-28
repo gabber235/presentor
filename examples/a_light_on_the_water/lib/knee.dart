@@ -185,7 +185,9 @@ class Knee {
     _pointer(canvas, stock, lens, light.sun);
     if (at(_toDial) == 1) return;
     void own(Map<String, Plate> plates) {
-      plates["legs"]!.draw(canvas, lens, lean: _lean);
+      for (final layer in const ["shins", "legs"]) {
+        plates[layer]!.draw(canvas, lens, lean: _lean);
+      }
       plates["stick"]!.draw(canvas, lens, lean: _lean, stance: _stick);
     }
 
