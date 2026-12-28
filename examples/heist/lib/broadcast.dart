@@ -160,7 +160,7 @@ extension _Broadcast on _Frame {
       power: 1,
       glow: over ? const Color(0xFF2F55FF) : const Color(0xFF6C9CFF),
       tuned: .82 + 2.6 * this(_lean) + _focusHunt * .9 - 6 * this(_rewind),
-      near: this(_retreat) == 0 ? 1 : min(1, 3 * this(_descend)),
+      near: max(1 - 5 * this(_retreat), 3 * this(_descend)).clamp(0, 1),
     );
     final rise = this(_rise);
     if (rise > 0 && _descent < .5) _remoteInHand(rise);

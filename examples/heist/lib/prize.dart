@@ -9,6 +9,7 @@ final _fourthRing = _Move("fourth ring", 1.22, .3);
 final _drops = _Move("handle drops", 1.65, .5, Curves.easeInCubic);
 final _doorOpens = _Move("door opens", 2.2, 1.05, Curves.easeInCubic);
 final _unrolls = _Move("gold unrolls", 2.85, 1, Curves.easeOutCubic);
+final _photoBack = _Move("photo slides in", 3.25, .6, Curves.easeOutCubic);
 final _dated = _Move("date", 3.75, .25, Curves.easeOutExpo);
 
 final _prizeShots = [
@@ -25,6 +26,7 @@ final _prizeShots = [
     _drops,
     _doorOpens,
     _unrolls,
+    _photoBack,
     _dated,
   ]),
 ];
@@ -253,12 +255,12 @@ extension _Winning on _Frame {
   }
 
   void _photoOnTheDesk() {
-    final arrive = Curves.easeOutCubic.transform(
-      ((this(_unrolls) - .35) / .65).clamp(0, 1),
-    );
-    final pose = _screenshotRest
-        .towards(const _Pose(1700, 1500, zoom: 1.2, roll: .3), 1 - arrive)
-        .matrix;
+    final pose = const _Pose(
+      1700,
+      1500,
+      zoom: 1.2,
+      roll: .3,
+    ).towards(_screenshotRest, this(_photoBack)).matrix;
     within(pose, () => shadow(RRect.fromRectXY(_photo, 5, 5), 40));
     photo(pose, tiles: 0, named: true);
     pushpin(pose, 1, 1);
