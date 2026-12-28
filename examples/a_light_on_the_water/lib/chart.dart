@@ -5,6 +5,7 @@ import "dart:ui" as ui;
 import "package:flutter/widgets.dart";
 
 import "coast.dart";
+import "depths.dart";
 import "space.dart";
 import "stock.dart";
 
@@ -103,13 +104,17 @@ class PencilLine {
       places.add(at(from));
       walked.add(from * length);
     }
-    for (var i = 0; i < _places.length && _walked[i] < wanted; i++) {
+    final round = share < 1 ? wide * 3 : 0.0;
+    for (var i = 0; i < _places.length && _walked[i] < wanted - round; i++) {
       if (_walked[i] <= from * length && from > 0) continue;
       places.add(_places[i]);
       walked.add(_walked[i]);
     }
-    places.add(at(share));
-    walked.add(wanted);
+    for (final left in share < 1 ? const [1.0, .6, .3, .1, 0.0] : const [0.0]) {
+      if (wanted - round * left < from * length) continue;
+      places.add(at(share - round * left / length));
+      walked.add(wanted - round * left);
+    }
     if (places.length < 2) return;
     final spots = <double>[];
     final marks = <double>[];
@@ -140,7 +145,11 @@ class PencilLine {
       final least = max(broad, thinnest) / broad;
       dx *= least;
       dy *= least;
-      final press = strength * (.86 + .14 * sin(walked[i] * .037));
+      final ends = round == 0 ? 1.0 : (wanted - walked[i]) / round;
+      final press =
+          strength *
+          (.86 + .14 * sin(walked[i] * .037)) *
+          (ends * 1.6).clamp(0.0, 1.0);
       final first = spots.length ~/ 2;
       for (final (out, alpha) in [
         (-1.0, 0.0),
@@ -258,6 +267,128 @@ extension ChartPrint on Canvas {
         );
     }
   }
+
+  /// The depths in the piece of the chart around [sea], drawn like
+  /// [chartLines].
+  void chartFigures(Stance sea) {
+    final east = sea.wayInside(const V3(1, 0, 0));
+    final north = sea.wayInside(const V3(0, 1, 0));
+    final middle = sea.wayInside(sea.place);
+    save();
+    transform(
+      Float64List.fromList([
+        east.x, -east.y, 0, 0, //
+        -north.x, north.y, 0, 0, //
+        0, 0, 1, 0, //
+        -middle.x, middle.y, 0, 1, //
+      ]),
+    );
+    _depthLines();
+    for (var i = 0; i < soundings.length; i += 3) {
+      final at = V3(soundings[i], soundings[i + 1], 0);
+      if ((at - sea.place).length < 110) _figure(i);
+    }
+    restore();
+  }
+
+  /// The depths on the sea, as far as they are large enough to be seen.
+  void depths(Lens lens, double chart) {
+    final high =
+        _tall * lens.focal / max(lens.eye.z / -min(lens.ahead.z, -.1), 1);
+    final shown = chart * ((high - 4) / 5).clamp(0.0, 1.0);
+    if (shown == 0) return;
+    saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, shown));
+    onChart(lens, V3.zero, const V3(1, 0, 0), const V3(0, -1, 0), () {
+      _depthLines();
+      for (var i = 0; i < soundings.length; i += 3) {
+        final at = V3(soundings[i], soundings[i + 1], 0);
+        final deep = lens.depth(at);
+        if (deep < 4 || _tall * lens.focal / deep < 3) continue;
+        final seen = lens.project(at);
+        if (seen.x < -60 || seen.x > 1980) continue;
+        if (seen.y < -40 || seen.y > 1120) continue;
+        _figure(i);
+      }
+    });
+    restore();
+  }
+
+  static const _tall = .78;
+
+  /// The printed lines and figures lie with north up, one metre of the sea to
+  /// a unit.
+  void _depthLines() => drawPath(
+    _equal,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .11
+      ..color = _ink.withValues(alpha: .26),
+  );
+
+  static final _equal = () {
+    final path = Path();
+    for (final line in depthLines) {
+      final corners = [
+        for (var i = 0; i < line.length; i += 2) Offset(line[i], -line[i + 1]),
+      ];
+      path.moveTo(corners.first.dx, corners.first.dy);
+      for (var i = 1; i + 1 < corners.length; i++) {
+        final next = i + 2 == corners.length
+            ? corners[i + 1]
+            : (corners[i] + corners[i + 1]) / 2;
+        path.quadraticBezierTo(corners[i].dx, corners[i].dy, next.dx, next.dy);
+      }
+    }
+    return path;
+  }();
+
+  void _figure(int i) {
+    final fathoms = soundings[i + 2].round();
+    final figure = _figures[fathoms] ??= _printed(fathoms);
+    final wide = figure.width * _tall / 46;
+    final high = figure.height * _tall / 46;
+    drawImageRect(
+      figure,
+      Rect.fromLTWH(0, 0, figure.width.toDouble(), figure.height.toDouble()),
+      Rect.fromCenter(
+        center: Offset(soundings[i], -soundings[i + 1]),
+        width: wide,
+        height: high,
+      ),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  /// A figure is part of the paper and not something to read, so it is a
+  /// picture and no text.
+  static ui.Image _printed(int fathoms) {
+    final words = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: TextSpan(
+        text: "$fathoms",
+        style: TextStyle(
+          fontFamily: "ChartSerif",
+          fontStyle: FontStyle.italic,
+          fontSize: 64,
+          letterSpacing: 1,
+          color: _ink.withValues(alpha: .62),
+          package: "a_light_on_the_water",
+        ),
+      ),
+    )..layout();
+    final recorder = ui.PictureRecorder();
+    words.paint(Canvas(recorder), const Offset(8, 0));
+    final picture = recorder.endRecording();
+    final figure = picture.toImageSync(
+      words.width.ceil() + 16,
+      words.height.ceil(),
+    );
+    picture.dispose();
+    words.dispose();
+    return figure;
+  }
+
+  static final _figures = <int, ui.Image>{};
 
   void coasts(Lens lens, double chart) {
     if (chart <= 0) return;

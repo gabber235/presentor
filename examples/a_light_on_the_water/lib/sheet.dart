@@ -5,6 +5,7 @@ import "dart:ui" as ui;
 import "package:flutter/widgets.dart" show Matrix4;
 
 import "chart.dart";
+import "plate.dart";
 import "solid.dart";
 import "space.dart";
 import "view.dart";
@@ -15,9 +16,7 @@ const sheetScale = 300.0;
 /// The pilot's chart, lying over their right leg. It is a piece of the same
 /// sea the planes fly over, so the lens can go from one to the other.
 class Sheet {
-  const Sheet(this.stock, {required this.bent, required this.seconds});
-
-  final Skin stock;
+  const Sheet({required this.bent, required this.seconds});
 
   /// 0 is flat, 1 is hanging over the knee.
   final double bent;
@@ -25,10 +24,13 @@ class Sheet {
 
   static const wide = .30;
   static const long = .44;
-  static const _middle = V3(.180, -.74, .562);
+  static const _middle = V3(.180, -.74, .575);
   static const _slope = .2167;
-  static const _acrossCells = 34;
-  static const _alongCells = 50;
+
+  /// Where the chart was folded small: once along and twice across.
+  static const _fold = long / 6;
+  static const _acrossCells = 40;
+  static const _alongCells = 60;
   static const _dots = 6400.0;
 
   /// The paper as it lies before it bends, in the plane.
@@ -83,40 +85,41 @@ class Sheet {
     );
   }
 
-  static double _crease(double way, double wide) =>
+  static double _crease(double way, double wide) => exp(-way.abs() / wide);
+
+  static double _bump(double way, double wide) =>
       exp(-way * way / (wide * wide));
+
+  static double _square(double v) => v <= 0 ? 0 : min(v, 1.0) * min(v, 1.0);
 
   /// Where the place [x] and [y] of the flat paper is in the plane.
   V3 at(double x, double y) => table.at(_own(x, y));
 
+  /// The light on the paper was traced for this shape: `tool/seat.py` has the
+  /// same formula.
   V3 _own(double x, double y) {
     if (bent <= 0) return V3(x, y, 0);
-    const ridge = -.026;
-    final side = x < ridge ? -1.0 : 1.0;
-    final (out, sag) = _over((x - ridge).abs(), .042, .085, 1.05 * bent);
-    final (ahead, fall) = _over(y, .105, .075, .98 * bent);
-    final (back, dip) = _over(-y, .13, .3, .30 * bent);
-    final corner = min(sag, .06) * min(fall, .06) / .0036;
-    final angle = atan2(fall + 1e-6, sag + 1e-6);
-    final folds = .010 * sin(angle * 9 + 1.2) * corner;
-    final waves =
-        .0060 * _crease(y - .088 + .6 * (x - ridge).abs(), .014) -
-        .0050 * _crease(y - .060 + .9 * (x - ridge).abs(), .020) +
-        .0038 * sin(x * 66 + y * 30) * min(sag / .03, 1) +
-        .0022 * sin(y * 52 - x * 19 + .6) * _crease(x + .02, .10);
-    final pressed =
-        -.0022 * _crease(y + .073, .0035) -
-        .0022 * _crease(y - .073, .0035) +
-        .0020 * _crease(x - .0, .0030);
-    final loose = sag * 1.6 + dip;
-    final air = .020 * loose * sin(seconds * 7.3 + y * 26 + x * 9);
+    const ridge = -.012;
+    final off = x - ridge;
+    final side = off < 0 ? -1.0 : 1.0;
+    final (out, sag) = _over(off.abs(), .018, .150, .66 * bent);
+    final (ahead, fall) = _over(y, _fold - .006, .012, .36 * bent);
+    final (back, dip) = _over(-y, _fold - .006, .014, .02 * bent);
+    final folds =
+        .0052 * _crease(x, .028) -
+        .0052 * _crease(y - _fold, .020) +
+        .0054 * _crease(y + _fold, .022);
+    final panels = .0020 * cos(pi * x / .15) * cos(pi * y / _fold);
+    final buckle = .0070 * _bump(y - .035 + .55 * off, .030) * _bump(off, .11);
+    final curl =
+        .016 * _square((x - .06) / .09) * _square((y - .10) / .12) +
+        .007 * _square((-x - .08) / .07) * _square((-y - .10) / .12);
+    final loose = _square((x.abs() - .08) / .07) + _square((y - .12) / .10);
+    final air = .0006 * loose * sin(seconds * 7.3 + y * 26 + x * 9);
     return V3(
       ridge + side * out,
       y > 0 ? ahead : -back,
-      -sag * (1 - .35 * corner) -
-          fall * (1 - .35 * corner) -
-          dip +
-          bent * (folds + waves + pressed + air),
+      bent * (folds + panels + buckle + curl + air) - sag - fall - dip,
     );
   }
 
@@ -151,157 +154,75 @@ class Sheet {
     return Uint16List.fromList(order);
   }
 
-  void draw(ui.Canvas canvas, Lens lens, V3 sun, double Function(V3) shade) {
+  /// Draws the paper with the light the plane lets in when it leans by [row].
+  void draw(ui.Canvas canvas, Lens lens, Print print, double row) {
     const columns = _acrossCells + 1;
     const rows = _alongCells + 1;
     final places = Float32List(columns * rows * 2);
     final spots = Float32List(columns * rows * 2);
-    final tints = Int32List(columns * rows);
-    final flat = table.up.dot(sun);
-    final skin = stock.at(lens.focal / lens.depth(_middle), _dots);
-    final perMetre = skin.width / wide;
-    final grid = [
-      for (var r = 0; r < rows; r++)
-        for (var c = 0; c < columns; c++)
-          at((c / _acrossCells - .5) * wide, (r / _alongCells - .5) * long),
-    ];
+    final (page, paint) = print.at(lens.focal / lens.depth(_middle));
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < columns; c++) {
-        final i = r * columns + c;
-        final here = grid[i];
-        final seen = lens.project(here);
-        places[i * 2] = seen.x;
-        places[i * 2 + 1] = seen.y;
-        spots[i * 2] = c / _acrossCells * wide * perMetre;
-        spots[i * 2 + 1] = (1 - r / _alongCells) * long * perMetre;
-        final right =
-            grid[c == _acrossCells ? i : i + 1] - grid[c == 0 ? i : i - 1];
-        final up =
-            grid[r == _alongCells ? i : i + columns] -
-            grid[r == 0 ? i : i - columns];
-        final way = right.cross(up).unit;
-        final sunny = max(way.dot(sun), 0.0) / flat;
-        final light = (.40 + .60 * sunny * shade(here)).clamp(0.0, 1.22);
-        final value = pow(light, 1 / 2.2) * _room * 255;
-        final cool = (1 - light).clamp(0.0, .6);
-        int channel(double k) => (value * k).round().clamp(0, 255);
-        tints[i] =
-            0xFF000000 |
-            channel(1 - .10 * cool) << 16 |
-            channel(1 - .02 * cool) << 8 |
-            channel(1 + .06 * cool);
+        final i = (r * columns + c) * 2;
+        final seen = lens.project(
+          at((c / _acrossCells - .5) * wide, (r / _alongCells - .5) * long),
+        );
+        places[i] = seen.x;
+        places[i + 1] = seen.y;
+        spots[i] = c / _acrossCells * page.width;
+        spots[i + 1] = (1 - r / _alongCells) * page.height;
       }
     }
     final mesh = ui.Vertices.raw(
       ui.VertexMode.triangles,
       places,
       textureCoordinates: spots,
-      colors: tints,
       indices: _order,
     );
     canvas.drawVertices(
       mesh,
-      ui.BlendMode.modulate,
-      ui.Paint()
-        ..shader = ui.ImageShader(
-          skin,
-          ui.TileMode.clamp,
-          ui.TileMode.clamp,
-          Matrix4.identity().storage,
-          filterQuality: ui.FilterQuality.low,
-        ),
+      ui.BlendMode.src,
+      paint.at(row: row, shaded: bent),
     );
     mesh.dispose();
-    if (bent > 0) _rim(canvas, lens);
   }
 
-  /// The edge of the paper catches the light, and it hides the hard edge of
-  /// the mesh.
-  void _rim(ui.Canvas canvas, Lens lens) {
-    final path = outline(lens);
-    canvas.drawPath(
-      path,
-      ui.Paint()
-        ..style = ui.PaintingStyle.stroke
-        ..strokeWidth = max(1.2, .0007 * lens.focal / lens.depth(_middle))
-        ..strokeJoin = ui.StrokeJoin.round
-        ..color = const ui.Color(0xFFE9EBDF).withValues(alpha: bent),
-    );
-  }
-
-  /// The border of the paper on the canvas, moved by [away] in the plane.
-  ui.Path outline(Lens lens, [V3 away = V3.zero]) {
-    final path = ui.Path();
-    final ring = <ui.Offset>[];
-    void add(double x, double y) {
-      final seen = lens.project(at(x, y) + away);
-      ring.add(ui.Offset(seen.x, seen.y));
-    }
-
-    for (var i = 0; i < 30; i++) {
-      add((i / 30 - .5) * wide, -long / 2);
-    }
-    for (var i = 0; i < 40; i++) {
-      add(wide / 2, (i / 40 - .5) * long);
-    }
-    for (var i = 30; i > 0; i--) {
-      add((i / 30 - .5) * wide, long / 2);
-    }
-    for (var i = 40; i > 0; i--) {
-      add(-wide / 2, (i / 40 - .5) * long);
-    }
-    return path..addPolygon(ring, true);
-  }
-
-  /// How much of the brightest light the flat paper keeps, so that a fold can
-  /// be brighter still.
-  static const _room = .91;
-
-  /// Prints the sheet: the piece of the chart around [sea], with a border.
-  static Future<Skin> print(ui.Image grain, Stance sea, V3 paper) async {
+  /// Prints the sheet: the piece of the chart around [sea].
+  static Future<Print> print(
+    ui.Image grain,
+    ui.Image light,
+    Lantern lantern,
+    Stance sea,
+    V3 paper,
+  ) async {
     const across = wide * _dots;
     const down = long * _dots;
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
     const page = ui.Rect.fromLTWH(0, 0, across, down);
-    ui.Color bright(V3 c) => ui.Color.from(
-      alpha: 1,
-      red: min(c.x / _room, 1),
-      green: min(c.y / _room, 1),
-      blue: min(c.z / _room, 1),
-    );
-    canvas.drawRect(page, ui.Paint()..color = bright(paper));
-    const inside = ui.Rect.fromLTWH(
-      _border * _dots,
-      _border * _dots,
-      across - 2 * _border * _dots,
-      down - 2 * _border * _dots,
-    );
+    final cut = page.deflate(9);
     canvas
+      ..drawRect(cut, ui.Paint()..color = const ui.Color(0xFFEFEDE2))
+      ..clipRect(cut.deflate(5))
+      ..drawPaint(
+        ui.Paint()
+          ..color = ui.Color.from(
+            alpha: 1,
+            red: paper.x,
+            green: paper.y,
+            blue: paper.z,
+          ),
+      )
       ..save()
-      ..clipRect(inside)
       ..translate(across / 2, down / 2)
       ..scale(_dots / sheetScale)
       ..chartLines(sea)
-      ..restore()
-      ..drawPath(
-        ui.Path()
-          ..fillType = ui.PathFillType.evenOdd
-          ..addRect(page)
-          ..addRect(inside),
-        ui.Paint()..color = bright(const V3(.88, .875, .79)),
-      );
-    final ink = ui.Paint()
-      ..style = ui.PaintingStyle.stroke
-      ..color = const ui.Color(0xCC24405A);
-    canvas
-      ..drawRect(inside, ink..strokeWidth = 6)
-      ..drawRect(inside.inflate(.0042 * _dots), ink..strokeWidth = 3);
-    _ruler(canvas, inside);
+      ..chartFigures(sea)
+      ..restore();
     _rose(
       canvas,
-      const ui.Offset(across * .80, down * .87),
-      .036 * _dots,
+      const ui.Offset(across * .79, down * .80),
+      .034 * _dots,
       atan2(sea.ahead.x, sea.ahead.y),
     );
     for (final (tile, column) in [(40.0, 0), (280.0, 2)]) {
@@ -311,7 +232,7 @@ class Sheet {
         ..scale(_dots / sheetScale * tile / grain.width)
         ..drawPaint(
           ui.Paint()
-            ..blendMode = ui.BlendMode.multiply
+            ..blendMode = ui.BlendMode.modulate
             ..colorFilter = ui.ColorFilter.matrix([
               for (var i = 0; i < 3; i++) ...[
                 for (var k = 0; k < 4; k++)
@@ -330,30 +251,50 @@ class Sheet {
         )
         ..restore();
     }
-    return Skin.of(
+    for (final way in [-_fold, _fold]) {
+      _worn(canvas, ui.Offset(0, down * (.5 - way / long)), across, 0);
+    }
+    _worn(canvas, const ui.Offset(across / 2, 0), 0, down);
+    final skin = await Skin.of(
       await recorder.endRecording().toImage(across.round(), down.round()),
     );
+    return Print._(skin, [
+      for (final size in skin.sizes) lantern.paint(size, light, _leans),
+    ]);
   }
 
-  static const _border = .017;
+  static const _leans = 8;
 
-  static void _ruler(ui.Canvas canvas, ui.Rect inside) {
-    const step = .010 * _dots;
-    final bar = ui.Paint()..color = const ui.Color(0xCC24405A);
-    const thick = .0042 * _dots;
-    for (var y = inside.top, i = 0; y < inside.bottom; y += step, i++) {
-      if (i.isOdd) continue;
-      final deep = min(step, inside.bottom - y);
-      canvas
-        ..drawRect(ui.Rect.fromLTWH(inside.left - thick, y, thick, deep), bar)
-        ..drawRect(ui.Rect.fromLTWH(inside.right, y, thick, deep), bar);
+  /// Along a fold the ink has rubbed off a little and the paper has gone soft.
+  static void _worn(ui.Canvas canvas, ui.Offset at, double x, double y) {
+    final chance = Random(at.dx.round() + at.dy.round());
+    final long = max(x, y);
+    final way = ui.Offset(x / long, y / long);
+    final side = ui.Offset(way.dy, way.dx);
+    for (final (off, broad, soft, color) in const [
+      (0.0, 26.0, 9.0, ui.Color(0x30F2F1E6)),
+      (3.0, 5.0, 2.5, ui.Color(0x2E2C4656)),
+      (-2.0, 4.0, 1.6, ui.Color(0x66F4F3EA)),
+    ]) {
+      canvas.drawLine(
+        at + side * off,
+        at + side * off + way * long,
+        ui.Paint()
+          ..color = color
+          ..strokeWidth = broad
+          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, soft),
+      );
     }
-    for (var x = inside.left, i = 0; x < inside.right; x += step, i++) {
-      if (i.isOdd) continue;
-      final broad = min(step, inside.right - x);
-      canvas
-        ..drawRect(ui.Rect.fromLTWH(x, inside.top - thick, broad, thick), bar)
-        ..drawRect(ui.Rect.fromLTWH(x, inside.bottom, broad, thick), bar);
+    for (var i = 0; i < 260; i++) {
+      final from =
+          at +
+          way * (chance.nextDouble() * long) +
+          side * ((chance.nextDouble() + chance.nextDouble() - 1) * 11);
+      canvas.drawCircle(
+        from,
+        .8 + chance.nextDouble() * 2.6,
+        ui.Paint()..color = const ui.Color(0x55F4F3EA),
+      );
     }
   }
 
@@ -402,5 +343,18 @@ class Sheet {
         ink..strokeWidth = 3,
       )
       ..restore();
+  }
+}
+
+/// The printed chart at every size it is seen in.
+class Print {
+  const Print._(this._skin, this._paints);
+
+  final Skin _skin;
+  final List<LanternPaint> _paints;
+
+  (ui.Image, LanternPaint) at(double pixels) {
+    final page = _skin.at(pixels, Sheet._dots);
+    return (page, _paints[_skin.sizes.indexOf(page)]);
   }
 }

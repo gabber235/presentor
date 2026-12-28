@@ -100,7 +100,7 @@ void main() {
     vec3 bySun = normalize(uSun.xyz + toEye);
     vec2 miss = -bySun.xy / bySun.z - tilt;
     float spark = exp(-dot(miss, miss) / (2.0 * rough)) / rough;
-    lit += uSunTint.rgb * uSun.w * min(spark * 0.0045 * (0.02 + 0.98 * pow(1.0 - max(dot(bySun, toEye), 0.0), 5.0)) * 9.0, 6.0);
+    lit += (1.0 - smoothstep(0.05, 0.40, chart)) * uSunTint.rgb * uSun.w * min(spark * 0.0045 * (0.02 + 0.98 * pow(1.0 - max(dot(bySun, toEye), 0.0), 5.0)) * 9.0, 6.0);
 
     if (uLamp.w > 0.0) {
       vec3 ray = uLamp.xyz - vec3(at, 0.0);
@@ -115,7 +115,7 @@ void main() {
     vec2 streak = vec2(0.82 * water.x + 0.57 * water.y, 0.82 * water.y - 0.57 * water.x) * vec2(1.0, 0.42);
     float lace = grain(streak, 23.0).z * 1.7 + grain(streak, 7.0).z * 1.0 * clear.w;
     float cap = clear.z * smoothstep(2.05, 3.7, crest + lace + grain(water, 210.0).z * 1.1);
-    lit = mix(lit, uSunTint.rgb * uSun.w * 0.5 + uHorizon.rgb * 0.4, cap * uDeep.w * (1.0 - 0.85 * chart));
+    lit = mix(lit, uSunTint.rgb * uSun.w * 0.5 + uHorizon.rgb * 0.4, cap * uDeep.w * (1.0 - smoothstep(0.02, 0.22, chart)));
 
     float haze = 1.0 - exp(-pow(far / uEye.w, 1.35));
     color = mix(lit, heaven(vec3(way.xy, 0.0)), haze);
@@ -123,8 +123,10 @@ void main() {
     vec2 sheet = at + vec2(uDrift.z, 0.0);
     float fine = 1.0 - smoothstep(0.003, 0.02, footprint / uPaper.w);
     float body = 1.0 + 0.10 * grain(sheet, uPaper.w).x * fine + 0.10 * grain(sheet, uPaper.w * 7.0).z;
-    float wet = 1.0 - smoothstep(0.86, 1.0, chart);
-    body *= 1.0 + wet * dot(swell.xy + sea.xy * 0.85 + chop.xy * 0.5 + ripple.xy * 0.22, uSun.xy) * (1.35 - 0.62 * chart);
+    float still = smoothstep(0.10, 0.90, chart);
+    float wet = 1.0 - smoothstep(0.94, 1.0, chart);
+    vec2 lie = mix(swell.xy + sea.xy * 0.85 + chop.xy * 0.5 + ripple.xy * 0.22, swell.xy * 0.26 + sea.xy * 0.05, still);
+    body *= 1.0 + wet * dot(lie, uSun.xy) * 1.30;
     paper = uPaper.rgb * body;
     vec2 cell = vec2(445.97, 480.0);
     vec2 printed = abs(fract(at / cell + 0.5) - 0.5) * cell;

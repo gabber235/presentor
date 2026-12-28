@@ -1,10 +1,12 @@
 import "dart:math";
+import "dart:typed_data";
 import "dart:ui";
 
 import "package:flutter/animation.dart";
 
 import "chart.dart";
 import "day.dart";
+import "plate.dart";
 import "score.dart";
 import "sheet.dart";
 import "solid.dart";
@@ -76,8 +78,8 @@ class Knee {
   static bool started(Moment at) => at(_downTo) > 0;
 
   /// Prints the chart that lies on the knee.
-  static Future<Skin> print(Image grain) =>
-      Sheet.print(grain, _sheetSea, Day.paper);
+  static Future<Print> print(Image grain, Image light, Lantern lantern) =>
+      Sheet.print(grain, light, lantern, _sheetSea, Day.paper);
 
   bool get _inside => at(_buckles) > 0;
 
@@ -96,6 +98,10 @@ class Knee {
     final t = ((at(_tips) - .56) / .40).clamp(0.0, 1.0);
     return sin(pi * t);
   }
+
+  /// How far the plane leans over, 1 being as far as it slips. The light in
+  /// the cabin was traced for these leans.
+  double get _lean => _slip - .133 * _hum;
 
   Stance get plane => Stance.flying(
     port + V3(0, 0, 60 + .3 * _hum),
@@ -144,111 +150,126 @@ class Knee {
     );
     if (at(_onPaper) == 0) return;
     final lens = Sheet.fromSea(above, _sheetSea, course).lens;
-    final sheet = _sheet(stock);
+    final sheet = _sheet;
     canvas.saveLayer(
       null,
       Paint()..color = Color.fromRGBO(0, 0, 0, at(_onPaper)),
     );
-    sheet.draw(canvas, lens, V3.up, (_) => 1);
+    sheet.draw(canvas, lens, stock.sheet, 0);
     _course(canvas, stock, lens, sheet);
     canvas.restore();
   }
 
+  static double _between(double way, double from, double to) => Curves
+      .easeInOutSine
+      .transform(((way - from) / (to - from)).clamp(0.0, 1.0));
+
   void _cabin(Canvas canvas, Stock stock) {
     final lens = view.lens;
-    final flying = plane;
-    final light = dayLight.inside(flying);
-    final sun = light.sun;
-    Day(at).open(canvas, stock, lens.outside(flying));
-    void solid(
-      Solid solid, {
-      Stance stance = const Stance(V3.zero),
-      Image? colours,
-      Offset white = cockpitWhite,
-    }) => solid.draw(
-      canvas,
-      lens,
-      stance: stance,
-      light: light,
-      colours: colours ?? stock.metal.sizes[at(_toDial) > .35 ? 0 : 1],
-      white: white,
-    );
-
-    stock.nose.propeller(
-      canvas,
-      lens,
-      light: light,
-      colours: stock.first.at(900, 240),
-      white: planeWhite,
-      spin: at.clock * 41,
-    );
-    canvas.drawPicture(_room(stock));
-    final hands = stock.hands.sizes.first;
-    solid(stock.stick, stance: _stick, colours: hands, white: handsWhite);
-    _chart(canvas, stock, lens, sun);
-    if (_writes) {
-      solid(stock.writing, stance: _hand, colours: hands, white: handsWhite);
+    final light = dayLight.inside(plane);
+    final sits = _between(at(_backTo), .55, .82);
+    final closer = _between(at(_toDial), .80, .96);
+    _outside(canvas, stock, lens);
+    void around(Map<String, Plate> plates) {
+      for (final layer in const ["nose", "posts", "room", "coaming", "pod"]) {
+        (plates[layer] ?? stock.seat[layer]!).draw(canvas, lens, lean: _lean);
+      }
     }
-    _pointer(canvas, stock, lens, sun, solid);
+
+    canvas.over(
+      closer,
+      () =>
+          canvas.over(sits, () => around(stock.lap), () => around(stock.seat)),
+      () => around(stock.dial),
+    );
+    _pointer(canvas, stock, lens, light.sun);
+    if (at(_toDial) == 1) return;
+    void own(Map<String, Plate> plates) {
+      plates["legs"]!.draw(canvas, lens, lean: _lean);
+      plates["stick"]!.draw(canvas, lens, lean: _lean, stance: _stick);
+    }
+
+    canvas.over(sits, () => own(stock.lap), () => own(stock.seat));
+    _chart(canvas, stock, lens, light.sun);
+    if (!_writes) return;
+    stock.seat["writing"]!.draw(canvas, lens, lean: _lean, stance: _hand);
   }
 
-  static (double, double, Picture)? _drawn;
-
-  /// Everything around the pilot that does not move. It stands still as long
-  /// as the lens does, so it is drawn once for every place of the lens.
-  Picture _room(Stock stock) {
-    final place = (at(_backTo), at(_toDial));
-    if (_drawn case (final back, final dial, final picture)?
-        when (back, dial) == place) {
-      return picture;
+  /// The sea lies far behind what the eye is on, so it is a little soft.
+  void _outside(Canvas canvas, Stock stock, Lens lens) {
+    final soft = 1.1 * at(_backTo) + 1.3 * at(_toDial);
+    if (soft > 0) {
+      canvas.saveLayer(
+        null,
+        Paint()..imageFilter = ImageFilter.blur(sigmaX: soft, sigmaY: soft),
+      );
     }
-    _drawn?.$3.dispose();
-    final recorder = PictureRecorder();
-    final canvas = Canvas(recorder);
-    final lens = view.lens;
-    final light = dayLight.inside(_level);
-    stock.nose.draw(
-      canvas,
-      lens,
-      stance: const Stance(V3.zero),
-      light: light,
-      colours: stock.first.at(900, 240),
-      white: planeWhite,
-      still: true,
-    );
-    stock.cabin.draw(
-      canvas,
-      lens,
-      stance: const Stance(V3.zero),
-      light: light,
-      colours: stock.metal.sizes[place.$2 > .35 ? 0 : 1],
-      white: cockpitWhite,
-    );
-    final picture = recorder.endRecording();
-    _drawn = (place.$1, place.$2, picture);
-    return picture;
+    Day(at).open(canvas, stock, lens.outside(plane));
+    if (soft > 0) canvas.restore();
+    _propeller(canvas, lens);
   }
 
-  static final _level = Stance.flying(V3.zero, heading: course * pi / 180);
+  /// A turning propeller is hardly there: a veil that shimmers a little.
+  void _propeller(Canvas canvas, Lens lens) {
+    const around = 60;
+    const rings = [(.25, .0), (.55, .020), (.92, .034), (1.10, .0)];
+    final spots = Float32List(around * rings.length * 2);
+    final tints = Int32List(around * rings.length);
+    final cells = <int>[];
+    for (final (r, (reach, veil)) in rings.indexed) {
+      for (var i = 0; i < around; i++) {
+        final turn = i * 2 * pi / around;
+        final n = r * around + i;
+        final seen = lens.project(
+          V3(reach * cos(turn), 2.29, reach * sin(turn)),
+        );
+        spots
+          ..[n * 2] = seen.x
+          ..[n * 2 + 1] = seen.y;
+        final beat = 1 + .45 * cos(2 * (turn - at.clock * 1.7));
+        tints[n] = (veil * beat * 255).round() << 24 | 0xB9C4C8;
+        if (r == 0) continue;
+        final next = r * around + (i + 1) % around;
+        cells.addAll([n - around, n, next, n - around, next, next - around]);
+      }
+    }
+    final mesh = Vertices.raw(
+      VertexMode.triangles,
+      spots,
+      colors: tints,
+      indices: Uint16List.fromList(cells),
+    );
+    canvas.drawVertices(mesh, BlendMode.dst, Paint());
+    mesh.dispose();
+  }
 
   bool get _writes => at(_comes) > 0 && at(_lifts) < 1;
 
   double get _tip => _lineStart + (_lineEnd - _lineStart) * at(_draws);
 
-  Sheet _sheet(Stock stock) =>
-      Sheet(stock.sheet, bent: at(_buckles), seconds: at.clock);
+  Sheet get _sheet => Sheet(bent: at(_buckles), seconds: at.clock);
+
+  /// Where the hands were while their light was traced.
+  static const _gripped = V3(-.005, -.675, .475);
+  static final _touched = Stance(
+    const Sheet(bent: 1, seconds: 0).at(Sheet.line, .060),
+    ahead: Sheet.table.ahead,
+    up: Sheet.table.up,
+  );
 
   /// Around the foot of the stick, which stands between the legs.
   Stance get _stick {
     const foot = V3(-.005, -.70, .06);
-    const grip = V3(-.005, -.675, .475);
     final aside = .016 * _hum * .3 + .10 * _push;
     const forward = V3(0, 1, 0);
     V3 lean(V3 v) => v.turned(forward, aside);
-    return Stance(
-      foot + lean(grip - foot),
-      right: lean(const V3(1, 0, 0)),
-      up: lean(V3.up),
+    return Stance.moving(
+      const Stance(_gripped),
+      Stance(
+        foot + lean(_gripped - foot),
+        right: lean(const V3(1, 0, 0)),
+        up: lean(V3.up),
+      ),
     );
   }
 
@@ -259,7 +280,7 @@ class Knee {
     final t = at.clock;
     final busy = sin(pi * at(_draws));
     final tip =
-        Sheet(const Skin([]), bent: 1, seconds: t).at(Sheet.line, _tip) +
+        Sheet(bent: 1, seconds: t).at(Sheet.line, _tip) +
         own.right * (.26 * away + .30 * up) +
         own.ahead * (-.20 * away - .16 * up) +
         own.up * (.10 * away + .02 * sin(pi * away) + .12 * up);
@@ -267,49 +288,33 @@ class Knee {
     final lean = .012 * sin(t * 5.1) * busy + .16 * (away + up);
     final right = own.right.turned(own.up, turn);
     final ahead = own.ahead.turned(own.up, turn).turned(right, -lean);
-    return Stance(tip, right: right, ahead: ahead, up: right.cross(ahead));
+    return Stance.moving(
+      _touched,
+      Stance(tip, right: right, ahead: ahead, up: right.cross(ahead)),
+    );
   }
 
   void _chart(Canvas canvas, Stock stock, Lens lens, V3 sun) {
-    final sheet = _sheet(stock);
-    final bent = at(_buckles);
-    if (bent > 0) {
-      canvas.drawPath(
-        sheet.outline(lens, const V3(.012, .010, -.022)),
-        Paint()
-          ..color = Color.fromRGBO(10, 14, 18, .5 * bent)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
-      );
-    }
+    final sheet = _sheet;
     canvas.saveLayer(null, Paint());
-    sheet.draw(canvas, lens, sun, _shade);
+    sheet.draw(canvas, lens, stock.sheet, (_lean + .4) / 1.6 * 7);
     _course(canvas, stock, lens, sheet);
     if (_writes) {
-      stock.writing.shadow(
+      stock.seat["writing"]!.shadow(
         canvas,
         lens,
         stance: _hand,
         sun: sun,
         on: Stance(
           sheet.at(Sheet.line, _tip),
-          up: sheet.facing(Sheet.line, min(_tip, .10)),
+          up: sheet.facing(Sheet.line, min(_tip, .06)),
         ),
-        color: const Color(0x8A16293A),
-        soft: 3.5,
+        color: const Color(0x7016293A),
+        soft: 4,
         blend: BlendMode.srcATop,
-        nearest: .05,
       );
     }
     canvas.restore();
-  }
-
-  /// The posts of the windscreen throw a soft band over the paper that
-  /// wanders as the plane leans.
-  double _shade(V3 place) {
-    final way = (place.x - .20) * .82 + (place.y + .98) * .57;
-    final off = way - .05 * _slip - .010 * _hum;
-    final band = exp(-pow(off / .034, 4));
-    return 1 - .72 * band * at(_buckles);
   }
 
   void _course(Canvas canvas, Stock stock, Lens lens, Sheet sheet) {
@@ -339,62 +344,29 @@ class Knee {
     );
   }
 
-  void _pointer(
-    Canvas canvas,
-    Stock stock,
-    Lens lens,
-    V3 sun,
-    void Function(Solid solid, {Stance stance}) solid,
-  ) {
-    final angle = _angle;
-    final stance = Stance(
-      _dial + _dialOut * .0022,
-      right: const V3(1, 0, 0).turned(_dialOut, -angle),
-      ahead: _dialUp.turned(_dialOut, -angle),
-      up: _dialOut,
+  void _pointer(Canvas canvas, Stock stock, Lens lens, V3 sun) {
+    const face = Stance(_dial, ahead: _dialUp, up: _dialOut);
+    final stance = Stance.moving(
+      face,
+      Stance(
+        _dial,
+        right: const V3(1, 0, 0).turned(_dialOut, -_angle),
+        ahead: _dialUp.turned(_dialOut, -_angle),
+        up: _dialOut,
+      ),
     );
-    stock.needle.shadow(
+    final needle = stock.dial["needle"]!;
+    needle.shadow(
       canvas,
       lens,
       stance: stance,
       sun: sun,
       on: Stance(_dial - _dialOut * .002, up: _dialOut),
       color: const Color(0x99000308),
-      soft: 1.2 + 1.6 * at(_toDial),
-      nearest: .05,
+      soft: .8 + 1.6 * at(_toDial),
     );
-    solid(stock.needle, stance: stance);
-    solid(stock.pane);
-    _reflection(canvas, lens);
-  }
-
-  /// The sky in the glass over the dial.
-  void _reflection(Canvas canvas, Lens lens) {
-    Offset on(double x, double y) {
-      final seen = lens.project(
-        _dial + V3(x, 0, 0) + _dialUp * y + _dialOut * .0075,
-      );
-      return Offset(seen.x, seen.y);
-    }
-
-    Path round(double x, double y, double reach) => Path()
-      ..addPolygon([
-        for (var i = 0; i < 72; i++)
-          on(x + reach * cos(i * pi / 36), y + reach * sin(i * pi / 36)),
-      ], true);
-    final sway = .003 * _hum;
-    canvas.drawPath(
-      Path.combine(
-        PathOperation.difference,
-        round(0, 0, .0492),
-        round(.022 + sway, -.026, .064),
-      ),
-      Paint()
-        ..shader = Gradient.linear(on(-.03, .045), on(.004, -.004), const [
-          Color(0x58D6E6F2),
-          Color(0x10D6E6F2),
-        ]),
-    );
+    needle.draw(canvas, lens, stance: stance);
+    stock.dial["pane"]!.draw(canvas, lens, shines: true);
   }
 
   /// Radians to the right of straight ahead.

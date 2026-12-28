@@ -117,7 +117,7 @@ class Ocean {
     set(paper, paperTile);
     set(V3(drift.dx, drift.dy, 0), printed);
     canvas.drawRect(
-      const ui.Rect.fromLTWH(0, 0, 1920, 1080),
+      const ui.Rect.fromLTWH(-30, -30, 1980, 1140),
       ui.Paint()..shader = _shader,
     );
   }

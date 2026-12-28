@@ -6,6 +6,8 @@ import "package:flutter/widgets.dart";
 
 import "knee.dart";
 import "ocean.dart";
+import "plate.dart";
+import "sheet.dart";
 import "solid.dart";
 
 /// The white dot in the colours of the planes.
@@ -14,20 +16,35 @@ const planeWhite = Offset((900 + 9 * 80 + 40) / 2048, 1560 / 2048);
 /// The white dot in the colours of the cockpit.
 const cockpitWhite = Offset(4.5 / 8, .5 / 8);
 
-/// The white dot in the colours of the hands.
-const handsWhite = Offset(.9975, .9975);
+const _solids = ["plane", "plane_light", "nose", "cockpit"];
 
-const _solids = [
-  "plane",
-  "plane_light",
-  "nose",
-  "cockpit",
-  "cabin",
-  "stick",
-  "writing",
-  "needle",
-  "pane",
-];
+/// Everything that was traced: the pilot's seat from the seat, from over the
+/// chart and from close to the dial, and the wing from above.
+const _plates = {
+  "seat": [
+    "nose",
+    "posts",
+    "room",
+    "coaming",
+    "pod",
+    "legs",
+    "stick",
+    "writing",
+  ],
+  "dial": ["nose", "posts", "room", "coaming", "pod", "needle", "pane"],
+  "wing": ["wing", "strut"],
+  "lap": ["room", "coaming", "legs", "stick"],
+  "night": ["nose", "posts"],
+};
+
+/// The layers whose light never changes, so it is in their colours.
+const _settled = {
+  "dial_pane",
+  "wing_wing",
+  "wing_strut",
+  "night_nose",
+  "night_posts",
+};
 
 /// Everything the film draws with, read once.
 class Stock {
@@ -41,12 +58,11 @@ class Stock {
     required this.second,
     required this.metal,
     required this.graphite,
-    required this.cabin,
-    required this.stick,
-    required this.writing,
-    required this.needle,
-    required this.pane,
-    required this.hands,
+    required this.seat,
+    required this.dial,
+    required this.wing,
+    required this.lap,
+    required this.night,
     required this.sheet,
   });
 
@@ -60,26 +76,26 @@ class Stock {
   final Solid nose;
   final Solid cockpit;
 
-  /// Everything around the pilot by day, down to the floor.
-  final Solid cabin;
+  /// Everything around the pilot by day, taken from the seat, from close to the
+  /// dial and, for what lies around the chart, from right over it.
+  final Map<String, Plate> seat;
+  final Map<String, Plate> lap;
 
-  /// The left hand on the stick, and the right hand with the pencil.
-  final Solid stick;
-  final Solid writing;
+  /// The posts and the nose as the pilot sees them at night.
+  final Map<String, Plate> night;
+  final Map<String, Plate> dial;
 
-  /// The pointer of the direction finder and the glass over it.
-  final Solid needle;
-  final Solid pane;
+  /// The left wing from close by, and the strut over it.
+  final Map<String, Plate> wing;
   final Skin first;
   final Skin second;
   final Skin metal;
 
   /// What a pencil leaves on the paper.
   final Skin graphite;
-  final Skin hands;
 
   /// The chart on the knee.
-  final Skin sheet;
+  final Print sheet;
 
   /// The stock once it is read; the picture waits for it.
   static final ready = ValueNotifier<Stock?>(null);
@@ -93,46 +109,37 @@ class Stock {
       for (final name in _solids) _found("assets/$name.mesh", rootBundle.load),
     ]);
     final skins = Future.wait([
-      for (final name in ["plane", "plane_two", "cockpit", "graphite", "hands"])
+      for (final name in ["plane", "plane_two", "cockpit", "graphite"])
         _picture(name).then(Skin.of),
     ]);
     final tiles = Future.wait([_picture("waves"), _picture("paper")]);
-    final program = await _found(
-      "shaders/ocean.frag",
-      ui.FragmentProgram.fromAsset,
-    );
+    final program = await _program("ocean");
     final [waves, grain] = await tiles;
     final read = [for (final data in await solids) Solid.read(data)];
-    final [first, second, metal, graphite, hands] = await skins;
-    final [
-      plane,
-      planeLight,
-      nose,
-      cockpit,
-      cabin,
-      stick,
-      writing,
-      needle,
-      pane,
-    ] = read;
-    final printed = await Knee.print(grain);
+    final [first, second, metal, graphite] = await skins;
+    final [plane, planeLight, nose, cockpit] = read;
+    final lantern = Lantern(await _program("plate"));
+    final light = _picture("sheet_shade", "webp");
+    final [seat, dial, wing, lap, night] = await Future.wait([
+      for (final MapEntry(:key, :value) in _plates.entries)
+        _seen(key, value, lantern),
+    ]);
     return ready.value = Stock._(
       ocean: Ocean(program, _wrapped(waves), _wrapped(grain)),
       plane: plane,
       planeLight: planeLight,
       nose: nose,
       cockpit: cockpit,
-      cabin: cabin,
-      stick: stick,
-      writing: writing,
-      needle: needle,
-      pane: pane,
+      seat: seat,
+      dial: dial,
+      wing: wing,
+      lap: lap,
+      night: night,
       first: first,
       second: second,
       metal: metal,
       graphite: graphite,
-      hands: hands,
-      sheet: printed,
+      sheet: await Knee.print(grain, await light, lantern),
     );
   }
 
@@ -154,8 +161,31 @@ class Stock {
     return recorder.endRecording().toImageSync(tile.width + 2, tile.width + 2);
   }
 
-  static Future<ui.Image> _picture(String name) async {
-    final data = await _found("assets/$name.png", rootBundle.load);
+  static Future<ui.FragmentProgram> _program(String name) =>
+      _found("shaders/$name.frag", ui.FragmentProgram.fromAsset);
+
+  static Future<Map<String, Plate>> _seen(
+    String view,
+    List<String> layers,
+    Lantern lantern,
+  ) async => Map.fromIterables(
+    layers,
+    await Future.wait([
+      for (final layer in layers) _plate("${view}_$layer", lantern),
+    ]),
+  );
+
+  static Future<Plate> _plate(String name, Lantern lantern) async {
+    final shape = _found("assets/$name.plate", rootBundle.load);
+    final picture = _picture(name, "webp");
+    final shades = _settled.contains(name)
+        ? null
+        : await _picture("${name}_shade", "webp");
+    return Plate.read(await shape, await picture, shades, lantern);
+  }
+
+  static Future<ui.Image> _picture(String name, [String kind = "png"]) async {
+    final data = await _found("assets/$name.$kind", rootBundle.load);
     final codec = await ui.instantiateImageCodec(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
     );

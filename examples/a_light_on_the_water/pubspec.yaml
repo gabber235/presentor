@@ -23,6 +23,7 @@ flutter:
   uses-material-design: true
   shaders:
     - shaders/ocean.frag
+    - shaders/plate.frag
   assets:
     - assets/
   fonts:

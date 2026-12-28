@@ -67,6 +67,17 @@ class Stance {
     );
   }
 
+  /// Moves things that were made around [rest] along to where [now] is.
+  factory Stance.moving(Stance rest, Stance now) {
+    V3 turned(V3 way) => now.way(rest.wayInside(way));
+    return Stance(
+      now.place - turned(rest.place),
+      right: turned(const V3(1, 0, 0)),
+      ahead: turned(const V3(0, 1, 0)),
+      up: turned(V3.up),
+    );
+  }
+
   final V3 place;
   final V3 right;
   final V3 ahead;

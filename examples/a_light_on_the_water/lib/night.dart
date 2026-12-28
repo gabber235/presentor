@@ -5,6 +5,7 @@ import "package:flutter/animation.dart";
 
 import "film.dart";
 import "ocean.dart";
+import "plate.dart";
 import "score.dart";
 import "solid.dart";
 import "space.dart";
@@ -136,8 +137,16 @@ class Night {
     lamp: lamp,
   );
 
-  /// The nose of the plane and the frame of the canopy around the seat.
-  void cabin(Canvas canvas, Stock stock, Lens seen) {
+  /// The nose of the plane and the frame of the canopy around the seat. Further
+  /// [out] than the head of the pilot only the model has a shape to show.
+  void cabin(Canvas canvas, Stock stock, Lens seen, [double out = 0]) =>
+      canvas.over(out, () {
+        for (final layer in stock.night.values) {
+          layer.draw(canvas, seen, stance: plane);
+        }
+      }, () => _model(canvas, stock, seen));
+
+  void _model(Canvas canvas, Stock stock, Lens seen) {
     stock.nose.draw(
       canvas,
       seen,

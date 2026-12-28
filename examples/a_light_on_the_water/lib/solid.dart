@@ -159,7 +159,6 @@ class Solid {
   /// Which corners already have their colour; only those that show get one.
   final Uint8List _lit;
   late _Rays _rays;
-  bool _still = false;
   final Uint8List _finish;
 
   static final _gamma = Uint8List.fromList([
@@ -173,9 +172,7 @@ class Solid {
   }
 
   /// Draws the solid standing in [stance]. [spin] turns the propeller, which
-  /// covers what is behind it by [blur], or stays away if only what is [still]
-  /// is asked for. [white]
-  /// is the place of a white dot in the colours.
+  /// covers what is behind it by [blur]. [white] is the place of a white dot in the colours.
   void draw(
     ui.Canvas canvas,
     Lens world, {
@@ -185,34 +182,12 @@ class Solid {
     required ui.Offset white,
     double spin = 0,
     double blur = 1,
-    bool still = false,
   }) {
     final lens = world.inside(stance);
-    _still = still;
     _place(lens);
     _rays = _Rays(this, lens.eye, stance, light, spin, blur);
     final sheet = _Sheet(colours, white);
     _walk(lens, sheet);
-    sheet.draw(canvas);
-  }
-
-  /// Draws only the propeller, which moves while the rest stands still.
-  void propeller(
-    ui.Canvas canvas,
-    Lens lens, {
-    required Light light,
-    required ui.Image colours,
-    required ui.Offset white,
-    required double spin,
-    double blur = 1,
-  }) {
-    _still = false;
-    _place(lens);
-    _rays = _Rays(this, lens.eye, const Stance(V3.zero), light, spin, blur);
-    final sheet = _Sheet(colours, white);
-    for (var t = 0; t < _index.length; t += 3) {
-      if (_finish[_index[t]] == _propeller) _emit(sheet, t ~/ 3, 1);
-    }
     sheet.draw(canvas);
   }
 
@@ -382,7 +357,6 @@ class Solid {
       final a = _index[t];
       final b = _index[t + 1];
       final c = _index[t + 2];
-      if (_still && _finish[a] == _propeller) continue;
       if (_depth[a] < _near || _depth[b] < _near || _depth[c] < _near) {
         if (_depth[a] < _near && _depth[b] < _near && _depth[c] < _near) {
           continue;

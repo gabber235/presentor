@@ -23,7 +23,6 @@ final _rise = Move("above the chart", 7.6, 4.2, Curves.easeInOutSine);
 final _paperIn = Move("sea to chart", 7.2, 3.8, Curves.easeInOutSine);
 final _lean = Move("closer to the coast", 12, 3.4, Curves.easeInOutSine);
 final _together = Move("two lines leave", 12.9, 2.6, Curves.easeOutSine);
-final _ends = Move("one line ends", 15.7, .5, Curves.easeOut);
 final _turnsBack = Move("the other turns back", 17, 2.8, Curves.easeInOutSine);
 
 final twoAircraft = Stretch(
@@ -43,7 +42,6 @@ final twoAircraft = Stretch(
     _paperIn,
     _lean,
     _together,
-    _ends,
     _turnsBack,
   ],
 );
@@ -305,7 +303,7 @@ class Day {
     );
   }
 
-  double get _chart => .84 * at(_paperIn) * (1 - .72 * at(_openSea));
+  double get _chart => .93 * at(_paperIn) * (1 - .72 * at(_openSea));
 
   void draw(Canvas canvas, Stock stock) {
     final seen = lens;
@@ -316,7 +314,7 @@ class Day {
     }
     final inside = at(_outside) < .36;
     if (inside) {
-      Night(at).cabin(canvas, stock, seen);
+      Night(at).cabin(canvas, stock, seen, (at(_outside) / .08).clamp(0, 1));
       return;
     }
     final light = cabinNight.towards(dayLight, at(_dawn));
@@ -324,9 +322,40 @@ class Day {
     if (at(_date) == 0 && at(_arrive) < 1) {
       if (_light) _plane(canvas, stock, seen, _second, stock.second, light, 3);
       _plane(canvas, stock, seen, _first, stock.first, light, 0);
+      _wing(canvas, stock, seen, light);
     }
     if (at(_alone) > 0) {
       _plane(canvas, stock, seen, _lone, stock.first, light, 0);
+    }
+  }
+
+  /// Close over the wing its model is too coarse, so there a finer picture of
+  /// the same wing lies on it.
+  void _wing(Canvas canvas, Stock stock, Lens seen, Light light) {
+    double between(double way, double from, double to) =>
+        Curves.easeInOut.transform(((way - from) / (to - from)).clamp(0, 1));
+    final shown =
+        between(at(_overWing), .15, .5) * (1 - between(at(_round), .20, .44));
+    if (shown == 0) return;
+    int dimmed(double Function(V3) part) {
+      double bright(Light l) => part(l.sky) + .74 * part(l.sunTint);
+      return (pow(bright(light) / bright(dayLight), 1 / 2.2) * 255).round();
+    }
+
+    final tint = Color.fromARGB(
+      255,
+      dimmed((v) => v.x),
+      dimmed((v) => v.y),
+      dimmed((v) => v.z),
+    );
+    for (final part in const ["wing", "strut"]) {
+      stock.wing[part]!.draw(
+        canvas,
+        seen,
+        stance: _first,
+        shown: shown,
+        tint: tint,
+      );
     }
   }
 
@@ -385,7 +414,7 @@ class Day {
   ) {
     final depth = seen.depth(stance.place);
     if (depth < -9) return;
-    (depth > 18 ? stock.planeLight : stock.plane).draw(
+    (depth > 9 ? stock.planeLight : stock.plane).draw(
       canvas,
       seen,
       stance: stance,
@@ -409,7 +438,10 @@ class Day {
       drift: _drift,
     );
     final drawn = at(_paperIn);
-    canvas.coasts(seen, drawn * (1 - at(_openSea)));
+    final printed = drawn * (1 - at(_openSea));
+    canvas
+      ..depths(seen, printed)
+      ..coasts(seen, printed);
     if (at(_date) > 0) {
       canvas
         ..chartName(
@@ -473,7 +505,6 @@ class Day {
         wide: .23,
         strength: strength * after,
       );
-      _endMark(canvas, stock, seen, strength * after);
     }
     if (at(_alone) > 0) {
       final here = _farOut / route.length;
@@ -493,24 +524,6 @@ class Day {
         stock,
         share: _farOut / route.length,
         wide: .34,
-        strength: strength,
-      );
-    }
-  }
-
-  void _endMark(Canvas canvas, Stock stock, Lens seen, double strength) {
-    final middle = _otherOut.at(1);
-    for (final (i, way) in const [V3(.75, .6, 0), V3(.7, -.68, 0)].indexed) {
-      PencilLine([
-        middle - way * 1.3,
-        middle + way * .1,
-        middle + way * 1.3,
-      ], step: .5).draw(
-        canvas,
-        seen,
-        stock,
-        share: (at(_ends) * 2 - i).clamp(0, 1),
-        wide: .28,
         strength: strength,
       );
     }
