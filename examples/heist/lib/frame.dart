@@ -264,7 +264,9 @@ class _Frame {
   ///
   /// The tops of all tiles are drawn over the sides of all tiles. That is
   /// the right order for tiles of about one height, and three paths instead
-  /// of three for every row.
+  /// of three for every row. Smoothing their edges is what costs a browser
+  /// its time, so a large field goes without it, as [smooth] says, while it
+  /// moves.
   void tiles(
     Matrix4 pose,
     double unit,
@@ -273,6 +275,7 @@ class _Frame {
     Color top = _night,
     Color side = _blue,
     double rim = 1,
+    bool smooth = true,
   }) {
     bool isLower(int x, int y, double h) =>
         y < 0 ||
@@ -324,10 +327,17 @@ class _Frame {
       );
       c.drawPath(
         walls[i],
-        p..color = Color.lerp(shaded, side, dark ? .62 : .3)!,
+        Paint()
+          ..isAntiAlias = smooth
+          ..color = Color.lerp(shaded, side, dark ? .62 : .3)!,
       );
     }
-    c.drawPath(tops, p..color = top);
+    c.drawPath(
+      tops,
+      Paint()
+        ..isAntiAlias = smooth
+        ..color = top,
+    );
     if (rim <= 0) return;
     c.drawPoints(
       ui.PointMode.lines,

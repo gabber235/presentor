@@ -85,11 +85,15 @@ extension _Lock on _Frame {
     for (final ring in _ringing) {
       plane = plane.moved(0, 0, 7 * _jolt(ring, 34));
     }
-    if (back < 1) {
-      final sink = plane.moved(0, 0, -900 * Curves.easeInCubic.transform(back));
+    if (back < .6) {
+      final sink = plane.moved(
+        0,
+        0,
+        -2600 * Curves.easeInCubic.transform(back / .6),
+      );
       after(_gridShots)
         ..workbook(sink, 1)
-        .._knownSquares(sink, 1);
+        .._knownSquares(sink, 1, smooth: back == 0);
     }
     final slack = this(_springs) == 0
         ? this(_try)

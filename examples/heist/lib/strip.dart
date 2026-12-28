@@ -64,11 +64,12 @@ extension _Strip on _Frame {
     double unit, {
     required double thick,
     required double Function(int x, int y) rise,
+    bool smooth = true,
   }) {
     final card = RRect.fromLTRBR(0, 0, 41 * unit, 9 * unit, Radius.zero);
     if (thick > .2) sides(pose, card, thick, _sun, glow: .7);
     within(pose, () => c.drawRRect(card, p..color = _paper));
-    tiles(pose, unit, _Wallet.evidence.strip, rise);
+    tiles(pose, unit, _Wallet.evidence.strip, rise, smooth: smooth);
   }
 
   void strip() {

@@ -9,7 +9,7 @@ final _tipLeft = _Move("tip left", .15, .95, Curves.easeInOutCubic);
 final _seat = _Move("strip seats", 1.1, .2, Curves.easeInCubic);
 final _thump = _Move("thump", 1.3, .6);
 final _mend = _Move("last tiles turn", 1.55, 2);
-final _leanIn = _Move("lean in to the holes", .9, 1.9, Curves.easeInOutCubic);
+final _leanIn = _Move("lean in to the holes", .9, 2.6, Curves.easeInOutCubic);
 final _squareUp = _Move("square up", 3.5, 1.7, Curves.easeInOutCubic);
 
 final _pieceShots = [
@@ -111,7 +111,16 @@ extension _LastPiece on _Frame {
     final plane =
         _asked.towards(_closeBy, this(_leanIn)).towards(_codePose, still).matrix
           ..translateByDouble(0, 0, 9 * _jolt(_thump, 30), 1);
-    _ourSheet(plane, still);
+    if (this(_seat) == 0) {
+      c.drawImageRect(
+        _openSheet[dark],
+        const Rect.fromLTWH(0, 0, 2880, 1620),
+        const Rect.fromLTWH(0, 0, 1920, 1080),
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+    } else {
+      _ourSheet(plane, still);
+    }
     _loosePhoto();
     if (this(_seat) < 1) _looseStrip(plane);
     _goldRollsAway();
@@ -155,6 +164,7 @@ extension _LastPiece on _Frame {
       (x, y) => 15 * (1 - still) * _turnedUp(x, y),
       top: Color.lerp(_night, const Color(0xFF000000), still)!,
       rim: 1 - still,
+      smooth: this(_leanIn) == 0,
     );
   }
 
@@ -366,3 +376,11 @@ extension _LastPiece on _Frame {
     );
   }
 }
+
+/// The sheet with its holes, for as long as the room makes up its mind.
+final _openSheet = _Kept(2880, 1620, (f) {
+  f.c.scale(1.5);
+  f
+      .after(_pieceShots, {for (final move in _pieceShots.last.moves) move: 0})
+      ._ourSheet(_LastPiece._asked.matrix, 0);
+});

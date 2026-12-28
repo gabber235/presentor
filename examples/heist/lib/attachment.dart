@@ -117,11 +117,11 @@ extension _Sending on _Frame {
             .towards(_shown, this(_backUp))
             .matrix
           ..translateByDouble(
-              0,
-              1300 * this(_letterUp),
-              9 * _jolt(_pressed, 30),
-              1,
-            );
+            0,
+            1300 * this(_letterUp),
+            9 * _jolt(_pressed, 30),
+            1,
+          );
     if (this(_letterUp) < 1) {
       slab(plane.moved(0, 0, -10));
       _originalTicket(
@@ -203,7 +203,8 @@ extension _Sending on _Frame {
           sink,
         )
         .matrix;
-    final pose = from.towards(to, fresh)..translateByDouble(pull * (1 - this(_letterUp)), 0, 0, 1);
+    final pose = from.towards(to, fresh)
+      ..translateByDouble(pull * (1 - this(_letterUp)), 0, 0, 1);
     within(pose.moved(0, 0, -40), () {
       shadow(RRect.fromRectXY(_ticket, 2, 2), 70 * fresh * (1 - sink));
     });

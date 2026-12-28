@@ -335,7 +335,7 @@ extension _Workbench on _Frame {
     final plane = pose.matrix..translateByDouble(0, 0, hit, 1);
     if (this(_whole) > 0) desk();
     workbook(plane, low);
-    _knownSquares(plane, low);
+    _knownSquares(plane, low, smooth: low == 0 || low == 1);
   }
 
   void workbook(Matrix4 plane, double low) {
@@ -417,7 +417,7 @@ extension _Workbench on _Frame {
 
   /// What they can trust goes in along the top and the left. The strip of
   /// the audience goes in at the bottom.
-  void _knownSquares(Matrix4 plane, double low) {
+  void _knownSquares(Matrix4 plane, double low, {required bool smooth}) {
     final known = this(_known);
     if (known == 0) return;
     bool shown(int x, int y) {
@@ -437,7 +437,14 @@ extension _Workbench on _Frame {
       }
     }
     within(plane, () => c.drawPath(paper, p..color = _paper));
-    tiles(plane.moved(-410, -410), _unit, ink, (x, y) => 15 * low, rim: low);
+    tiles(
+      plane.moved(-410, -410),
+      _unit,
+      ink,
+      (x, y) => 15 * low,
+      rim: low,
+      smooth: smooth,
+    );
     final place = this(_place);
     if (place == 0) return;
     evidence(
@@ -449,6 +456,7 @@ extension _Workbench on _Frame {
       _unit,
       thick: 6,
       rise: (x, y) => 15 * max(low, 1 - place),
+      smooth: smooth,
     );
   }
 }

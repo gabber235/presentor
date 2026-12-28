@@ -105,6 +105,7 @@ final _keptPictures = [
   _fibres,
   _machine,
   _lockPlate,
+  _openSheet,
   _codeSide,
   _orderSide,
   _ticketFace,
