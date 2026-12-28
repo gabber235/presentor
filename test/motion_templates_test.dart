@@ -7,17 +7,21 @@ import "package:presentor_test/presentor_test.dart";
 const _full = [
   Opening(
     "question",
-    "When the first car sets off again, what keeps the rest of the queue from moving?",
+    "How do we know whether the words in a picture have actually disappeared?",
   ),
-  Points("replay", "Follow the wave around a circular road with no exits", [
-    "Start with every driver moving at the same speed.",
-    "Choose any car on the road and tap the brakes.",
-    "Watch the drivers behind it slow down.",
-    "Follow the queue as it moves backwards.",
-    "Go back to the start and let everyone keep driving.",
-    "Compare the two runs at the same instant.",
-  ]),
-  Counts("cars", "Cars at a standstill on the circular road", {
+  Points(
+    "replay",
+    "Follow a picture from the first edit to the final attachment",
+    [
+      "Open a fresh copy.",
+      "Choose the part that belongs in the picture.",
+      "Cover the private text completely.",
+      "Export a new file without layers.",
+      "Open the exported file in a separate window.",
+      "Check the corners for details you missed.",
+    ],
+  ),
+  Counts("counts", "How many of the pictures have arrived?", {
     "At the start": 0,
     "After eighteen seconds": 4,
     "After twenty seconds": 5,
@@ -34,77 +38,62 @@ const _full = [
   ),
   Change(
     "change",
-    "What happens if we rewind the road and do nothing?",
-    before: "A car slows down and the queue forms behind it.",
-    after: "The drivers keep their distance all the way around.",
+    "What difference does it make to the final attachment?",
+    before: "The cover can still move across the page.",
+    after: "The new picture contains only the visible pixels.",
   ),
 ];
 
 const _brief = [
   Opening("start", "Go"),
-  Points("next", "Now", ["Brake"]),
-  Counts("end", "Stopped", {"Start": 0}),
+  Points("next", "Now", ["Open"]),
+  Counts("end", "Sent", {"Start": 0}),
   Total("zero", 0, "None"),
-  Change("finish", "Speed", before: "Go", after: "Stop"),
+  Change("finish", "View", before: "Go", after: "Stop"),
 ];
 
 void main() {
   setUpAll(loadAppFonts);
-  for (final style in Motion.values) {
-    for (final light in Brightness.values) {
-      for (final data in [_brief, _full]) {
-        testWidgets(
-          "${style.name}, ${light.name}, ${data.first.id} content fits at every stop",
-          (tester) async {
-            final deck = Deck(title: "Presentor", slides: style.slides(data));
-            for (final (i, subject) in data.indexed) {
-              final take = await tester.take(deck, i, brightness: light);
+
+  for (final light in Brightness.values) {
+    for (final data in [_brief, _full]) {
+      testWidgets(
+        "Orbit, ${light.name}, ${data.first.id} content fits at every stop",
+        (tester) async {
+          final deck = Deck(title: "Presentor", slides: orbitSlides(data));
+          for (final (i, subject) in data.indexed) {
+            final take = await tester.take(deck, i, brightness: light);
+            expect(
+              take.script,
+              hasLength(subject.stops),
+              reason: "Each value in ${subject.id} deserves its own stop",
+            );
+            for (var j = 0; j < subject.stops; j++) {
+              await take.seek(stage: j, time: 3.seconds);
+              final text = switch (subject) {
+                Opening() => subject.title,
+                OrbitScene() => subject.title,
+                Points() => subject.items[j],
+                Counts() => subject.values.keys.elementAt(j),
+                Total() => "${subject.value}",
+                Change() => j == 0 ? subject.before : subject.after,
+              };
               expect(
-                take.script,
-                hasLength(subject.stops),
-                reason: "Each value in ${subject.id} deserves its own stop",
-              );
-              for (var j = 0; j < subject.stops; j++) {
-                await take.seek(stage: j, time: 3.seconds);
-                final text = switch (subject) {
-                  Opening() => subject.title,
-                  Points() => subject.items[j],
-                  Counts() => subject.values.keys.elementAt(j),
-                  Total() => "${subject.value}",
-                  Change() => j == 0 ? subject.before : subject.after,
-                };
-                if (style == Motion.press && subject is Total) {
-                  expect(
-                    tester
-                        .widgetList<Text>(find.byType(Text))
-                        .map((w) => w.data)
-                        .where((s) => s?.length == 1)
-                        .toList()
-                        .reversed
-                        .join(),
-                    text,
-                    reason:
-                        "All digits should read in order from left to right",
-                  );
-                } else {
-                  expect(
-                    find.text(text),
-                    findsWidgets,
-                    reason:
-                        "The current item should be legible on ${subject.id} at stop $j",
-                  );
-                }
-              }
-              expect(
-                (await take.lint()).where((p) => p.level == LintLevel.problem),
-                isEmpty,
+                find.text(text),
+                findsWidgets,
                 reason:
-                    "The content on ${subject.id} should fit in the frame and stay readable",
+                    "The current item should be legible on ${subject.id} at stop $j",
               );
             }
-          },
-        );
-      }
+            expect(
+              (await take.lint()).where((p) => p.level == LintLevel.problem),
+              isEmpty,
+              reason:
+                  "The content on ${subject.id} should fit in the frame and stay readable",
+            );
+          }
+        },
+      );
     }
   }
 }

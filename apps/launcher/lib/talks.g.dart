@@ -7,10 +7,10 @@ import "package:presentor/presentor.dart";
 import "package:presentor_banner/presentor_banner.dart"
     as talk_presentor_banner;
 import "package:presentor_tour/presentor_tour.dart" as talk_presentor_tour;
-import "package:showcase_a/showcase_a.dart" as talk_showcase_a;
-import "package:showcase_b/showcase_b.dart" as talk_showcase_b;
 import "package:starlink/starlink.dart" as talk_starlink;
 import "package:traffic_jam/traffic_jam.dart" as talk_traffic_jam;
+import "package:you_didnt_hide_that/you_didnt_hide_that.dart"
+    as talk_you_didnt_hide_that;
 
 /// Every talk of this folder by its id, in workspace order.
 final talks = <String, Deck>{
@@ -18,8 +18,7 @@ final talks = <String, Deck>{
   "moon_thief": talk_moon_thief.moonThiefDeck,
   "presentor_banner": talk_presentor_banner.presentorBannerDeck,
   "presentor_tour": talk_presentor_tour.presentorTourDeck,
-  "showcase_a": talk_showcase_a.orbitDeck,
-  "showcase_b": talk_showcase_b.pressDeck,
+  "you_didnt_hide_that": talk_you_didnt_hide_that.hidingDeck,
   "starlink": talk_starlink.starlinkDeck,
   "traffic_jam": talk_traffic_jam.trafficJamDeck,
 };

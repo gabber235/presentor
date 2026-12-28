@@ -4,29 +4,26 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 
 part "orbit.dart";
-part "press.dart";
 
-/// A sequence shares its moving parts across slide boundaries.
-enum Motion {
-  /// Carry a wheel of movable tiles through the sequence.
-  orbit,
-
-  /// Fold printed surfaces into the next composition.
-  press;
-
-  /// Creates real slides, each with its own id, notes and stops.
-  List<Slide> slides(List<Subject> subjects) {
-    final clock = ClockSignal(debugLabel: "rotation");
-    return [
-      for (final (i, subject) in subjects.indexed)
-        _MotionSlide(this, clock, i == 0 ? null : subjects[i - 1], subject),
-    ];
-  }
+/// Give a sequence one set of moving tiles. Each [pixels] entry gives one
+/// tile its tone. A scene can gather them back into the original picture.
+List<Slide> orbitSlides(
+  List<Subject> subjects, {
+  List<Color> pixels = const [],
+}) {
+  final clock = ClockSignal(debugLabel: "rotation");
+  return [
+    for (final (i, subject) in subjects.indexed)
+      _MotionSlide(pixels, clock, i == 0 ? null : subjects[i - 1], subject),
+  ];
 }
 
 /// Words or data for a moving slide.
 sealed class Subject {
-  const Subject(this.id, this.title);
+  const Subject(this.id, this.title, {this.cues = const []});
+
+  /// Optional spoken words and film time, one per click.
+  final List<(String, Duration)> cues;
 
   /// Stable script key.
   final String id;
@@ -47,13 +44,16 @@ sealed class Subject {
 /// One question or statement.
 final class Opening extends Subject {
   /// Set [title] as the largest type on the page.
-  const Opening(super.id, super.title);
+  const Opening(super.id, super.title, {this.choices = const {}, super.cues});
+
+  /// Up to four named pictures to vote on.
+  final Map<String, Widget> choices;
 }
 
 /// One point in focus per click.
 final class Points extends Subject {
   /// Start with the first point on arrival.
-  const Points(super.id, super.title, this.items);
+  const Points(super.id, super.title, this.items, {super.cues});
 
   /// Lines in reading order.
   final List<String> items;
@@ -68,7 +68,7 @@ final class Points extends Subject {
 /// A bar for each nonnegative whole count. A short scale shows every unit.
 final class Counts extends Subject {
   /// Specify categories in the order they should appear.
-  const Counts(super.id, super.title, this.values);
+  const Counts(super.id, super.title, this.values, {super.cues});
 
   /// Counts, starting at zero.
   final Map<String, int> values;
@@ -86,7 +86,7 @@ final class Counts extends Subject {
 /// One whole number and its meaning.
 final class Total extends Subject {
   /// Pair the [value] with a short statement.
-  const Total(super.id, this.value, super.title);
+  const Total(super.id, this.value, super.title, {super.cues});
 
   /// A count or other whole number.
   final int value;
@@ -104,6 +104,7 @@ final class Change extends Subject {
     required this.after,
     this.first,
     this.last,
+    super.cues,
   });
 
   /// The earlier state.
@@ -125,9 +126,22 @@ final class Change extends Subject {
   Duration plan(int step) => step == 0 ? 4.seconds : 5.seconds;
 }
 
+/// A custom scene between templates. Draw each stop at its destination.
+/// Matching names move automatically. Progress is local to this click.
+final class OrbitScene extends Subject {
+  /// One [compose] call describes one pose.
+  const OrbitScene(super.id, super.title, this.compose, {required super.cues});
+
+  /// The current pose on a 1920 by 1080 stage.
+  final void Function(OrbitFrame frame, int step, double progress) compose;
+
+  @override
+  int get stops => cues.length;
+}
+
 class _MotionSlide extends Slide {
-  _MotionSlide(this.motion, this.clock, this.previous, this.subject);
-  final Motion motion;
+  _MotionSlide(this.pixels, this.clock, this.previous, this.subject);
+  final List<Color> pixels;
   final ClockSignal clock;
   final Subject? previous;
   final Subject subject;
@@ -139,32 +153,34 @@ class _MotionSlide extends Slide {
   @override
   String get label => subject.title;
   @override
-  bool get movesWhileWaiting => motion == Motion.orbit && subject is! Counts;
+  bool get movesWhileWaiting => subject is! Counts && subject is! OrbitScene;
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     for (var i = 0; i < subject.stops; i++) {
       yield ref.stage("show${i + 1}", (ref) sync* {
+        final cue = subject.cues.elementAtOrNull(i);
         ref
-          ..say(subject.note(i))
-          ..plan(subject.plan(i))
+          ..say(cue?.$1 ?? subject.note(i))
+          ..plan(cue?.$2 ?? subject.plan(i))
           ..set(_step, i);
-        final unroll = previous is Counts && subject is Total;
-        if (i == 0 && motion == Motion.orbit && !unroll) {
+        final unroll =
+            (previous is Counts || previous is OrbitScene) && movesWhileWaiting;
+        if (i == 0 && !unroll) {
           ref.set(clock.speed, 1.0);
         }
         yield ref.beat(
           "move",
           i == 0
               ? 1750.ms
-              : subject is Change
+              : subject is Change || subject is OrbitScene
               ? 1600.ms
               : 970.ms,
           (duration) => _move(1, duration, from: 0, curve: Curves.linear),
         );
-        if (motion == Motion.orbit && subject is Counts) {
+        if (!movesWhileWaiting) {
           ref.set(clock.speed, 0.0);
         }
-        if (motion == Motion.orbit && unroll) {
+        if (unroll && i == 0) {
           ref.set(clock.speed, 1.0);
         }
       });
@@ -177,36 +193,15 @@ class _MotionSlide extends Slide {
       final step = ref.watch(_step);
       final old = step == 0 ? previous : subject;
       final t = ref.watch(_move);
-      if (motion == Motion.press) {
-        final before = old == null
-            ? <_Leaf>[]
-            : _press(old, step == 0 ? old.stops - 1 : step - 1, context.slide);
-        final after = _press(subject, step, context.slide);
-        return FittedBox(
-          child: SizedBox(
-            width: 1920,
-            height: 1080,
-            child: Stack(
-              children: [
-                for (
-                  var i = math.max(before.length, after.length) - 1;
-                  i >= 0;
-                  i--
-                )
-                  _fold(
-                    i < before.length ? before[i] : null,
-                    i < after.length ? after[i] : null,
-                    t,
-                    i / math.max(before.length, after.length),
-                  ),
-              ],
-            ),
-          ),
-        );
-      }
       final time = ref.watch(clock);
-      _Print page(Subject source, int stop) =>
-          _orbit(source, stop, context.slide, time);
+      OrbitFrame page(Subject source, int stop) => _orbit(
+        source,
+        stop,
+        context.slide,
+        time,
+        pixels,
+        source == subject && stop == step ? t : 1,
+      );
       final from = old == null || t == 1
           ? null
           : page(old, step == 0 ? old.stops - 1 : step - 1);
@@ -220,8 +215,9 @@ class _MotionSlide extends Slide {
               Positioned.fill(
                 child: CustomPaint(painter: _Change(from, to, t)),
               ),
-              ...to.photosFrom(from, t),
-              ...to.wordsFrom(from, t),
+              ...to._photosFrom(from, t),
+              ...to._artFrom(from, t),
+              ...to._wordsFrom(from, t),
             ],
           ),
         ),
@@ -237,18 +233,90 @@ double _ease(double t, [double start = 0, double end = 1]) {
 
 double _mix(double a, double b, double t) => a + (b - a) * t;
 
-class _Print {
-  _Print(this.theme);
+/// A single arrangement of tiles, pictures and words. Reuse a name to move
+/// a picture or a line from one arrangement to the next.
+final class OrbitFrame {
+  OrbitFrame._(this.theme, this.pixels, this._time);
+  final double _time;
+
+  /// Divide the samples among [of] rings, keeping their order.
+  void ring(Offset center, double radius, {int index = 0, int of = 1}) {
+    final begin = pixels.isEmpty ? 0 : pixels.length * index ~/ of;
+    final end = pixels.isEmpty ? 20 : pixels.length * (index + 1) ~/ of;
+    final color = theme.shape([0, 2, 4, 3][index % 4]);
+    for (var j = begin; j < end; j++) {
+      final angle = _turn * ((j - begin) / (end - begin) + _time / 36);
+      final fill = pixels.isEmpty
+          ? color
+          : Color.lerp(color, theme.surface, pixels[j].r * .36)!;
+      final side = math.min(radius * .18, radius * _turn / (end - begin) * .7);
+      pixel(
+        Rect.fromCenter(
+          center: center + Offset.fromDirection(angle, radius),
+          width: side,
+          height: side,
+        ),
+        fill,
+        angle: angle,
+      );
+    }
+  }
+
+  /// Colours and type for the current brightness.
   final SlideTheme theme;
-  final pieces = <_Piece>[];
-  final lines = <String, _Line>{};
-  bool rows = false;
-  final photos = <(Rect, ImageProvider)>[];
-  Iterable<Widget> photosFrom(_Print? from, double t) sync* {
-    final old = from?.photos ?? [];
-    for (var i = 0; i < math.max(old.length, photos.length); i++) {
+
+  /// Colour samples, in their original order.
+  final List<Color> pixels;
+
+  final _art = <String, (Rect, Widget, double)>{};
+
+  /// Fit a picture into [box] on the design stage.
+  void place(String name, Rect box, Widget picture, {double delay = 0}) {
+    _art[name] = (box, picture, delay);
+  }
+
+  /// Place one sample. Supply them in the same order at every stop.
+  void pixel(Rect box, Color color, {double angle = 0}) {
+    _pieces.add(_Piece(box.center, box.width, box.height, angle, color));
+  }
+
+  Iterable<Widget> _artFrom(OrbitFrame? from, double t) sync* {
+    final old = from?._art ?? {};
+    for (final key in {...old.keys, ..._art.keys}) {
+      final a = old[key];
+      final b = _art[key];
+      final start = (from == null ? .08 : .48) + (b?.$3 ?? 0);
+      final v = a == null
+          ? _ease(t, start, start + .35)
+          : b == null
+          ? 1 - _ease(t, 0, .26)
+          : 1.0;
+      if (v <= 0) continue;
+      final area = Rect.lerp(
+        a?.$1 ?? b!.$1,
+        b?.$1 ?? a!.$1,
+        _ease(t, .18, .67),
+      )!;
+      yield Positioned.fromRect(
+        key: ValueKey(key),
+        rect: area.translate(0, 55 * (1 - v)),
+        child: Opacity(
+          opacity: v,
+          child: Transform.scale(scale: .86 + .14 * v, child: (b ?? a)!.$2),
+        ),
+      );
+    }
+  }
+
+  final _pieces = <_Piece>[];
+  final _lines = <String, _Line>{};
+  bool _rows = false;
+  final _photos = <(Rect, ImageProvider)>[];
+  Iterable<Widget> _photosFrom(OrbitFrame? from, double t) sync* {
+    final old = from?._photos ?? [];
+    for (var i = 0; i < math.max(old.length, _photos.length); i++) {
       final a = i < old.length ? old[i] : null;
-      final b = i < photos.length ? photos[i] : null;
+      final b = i < _photos.length ? _photos[i] : null;
       final same = a != null && a.$2 == b?.$2;
       if (a != null && !same && t < .25) {
         yield _photo(a.$1, a.$2, 1 - _ease(t, 0, .25));
@@ -274,6 +342,7 @@ class _Print {
         ),
       );
 
+  /// Set a line in the largest type that fits its allotted area.
   void words(
     String key,
     String text,
@@ -284,7 +353,7 @@ class _Print {
     Color? color,
     double delay = 0,
   }) {
-    lines[key] = _Line(
+    _lines[key] = _Line(
       text,
       box,
       (digits ? theme.numbers : theme.display).copyWith(
@@ -298,15 +367,15 @@ class _Print {
     );
   }
 
-  Iterable<Widget> wordsFrom(_Print? from, double t) sync* {
-    final old = from?.lines ?? {};
+  Iterable<Widget> _wordsFrom(OrbitFrame? from, double t) sync* {
+    final old = from?._lines ?? {};
     for (final (i, key) in old.keys.indexed) {
-      if (lines[key]?.text == old[key]!.text) continue;
+      if (_lines[key]?.text == old[key]!.text) continue;
       final delay = .07 * i / old.length;
       final leave = _ease(t, delay, .21 + delay);
       if (leave < 1) yield old[key]!.draw(1 - leave);
     }
-    for (final MapEntry(:key, :value) in lines.entries) {
+    for (final MapEntry(:key, :value) in _lines.entries) {
       final prior = old[key];
       if (prior?.text == value.text) {
         yield value.draw(1, prior: prior, travel: _ease(t, 0, .62));
@@ -362,14 +431,14 @@ class _Line {
 
 class _Change extends CustomPainter {
   _Change(this.from, this.to, this.t);
-  final _Print? from;
-  final _Print to;
+  final OrbitFrame? from;
+  final OrbitFrame to;
   final double t;
   @override
   void paint(Canvas canvas, Size size) {
-    final old = from?.pieces ?? [];
-    final next = to.pieces;
-    if ((from?.rows ?? false) && !to.rows && next.isNotEmpty) {
+    final old = from?._pieces ?? [];
+    final next = to._pieces;
+    if ((from?._rows ?? false) && !to._rows && next.isNotEmpty) {
       _pack(canvas, old, next);
       return;
     }
@@ -378,8 +447,8 @@ class _Change extends CustomPainter {
       final a = i < old.length ? old[i] : null;
       final b = i < next.length ? next[i] : null;
       final offset = i / total;
-      if (from != null && from!.rows != to.rows) {
-        final rail = to.rows ? next : old;
+      if (from != null && from!._rows != to._rows) {
+        final rail = to._rows ? next : old;
         if (rail.isEmpty) continue;
         final tile = a;
         if (tile != null) {
@@ -410,11 +479,11 @@ class _Change extends CustomPainter {
       }
       final p = from == null
           ? _ease(t, .41 * offset, .55 + .41 * offset)
-          : to.photos.isNotEmpty && from!.photos.isNotEmpty
+          : to._photos.isNotEmpty && from!._photos.isNotEmpty
           ? a != null
                 ? _ease(t, 0, .62)
                 : _ease(t, .5 + .18 * offset, .96)
-          : to.photos.isNotEmpty
+          : to._photos.isNotEmpty
           ? _ease(t, .19, .66)
           : i >= 41
           ? _ease(t, 0, .62)

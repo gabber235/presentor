@@ -2,9 +2,57 @@ part of "motion.dart";
 
 const _turn = 2 * math.pi;
 
-_Print _orbit(Subject source, int step, SlideTheme theme, double time) {
-  final page = _Print(theme);
+OrbitFrame _orbit(
+  Subject source,
+  int step,
+  SlideTheme theme,
+  double time,
+  List<Color> pixels,
+  double progress,
+) {
+  final page = OrbitFrame._(theme, pixels, time);
   switch (source) {
+    case OrbitScene():
+      source.compose(page, step, progress);
+    case Opening(:final choices) when choices.isNotEmpty:
+      final n = choices.length;
+      final width = 1800 / n;
+      final radius = math.min(307.0, width * .425);
+      page.words(
+        "heading",
+        source.title,
+        const Rect.fromLTWH(90, 40, 1740, 190),
+        114,
+        center: true,
+      );
+      for (final (i, entry) in choices.entries.indexed) {
+        final x = 60 + width * (i + .5);
+        final center = Offset(x, 542);
+        page
+          ..ring(center, radius, index: i, of: n)
+          ..place(
+            entry.key,
+            Rect.fromCenter(
+              center: center,
+              width: radius * 1.22,
+              height: radius * 1.22,
+            ),
+            entry.value,
+            delay: .12 * i / n,
+          )
+          ..words(
+            "choice$i",
+            entry.key,
+            Rect.fromCenter(
+              center: Offset(x, 926),
+              width: width - 44,
+              height: 105,
+            ),
+            76,
+            center: true,
+            delay: .15 * i / n,
+          );
+      }
     case Opening():
       page
         ..words(
@@ -31,7 +79,7 @@ _Print _orbit(Subject source, int step, SlideTheme theme, double time) {
         final active = index == step;
         final c = theme.shape([0, 2, 4, 3, 1][index % 5]);
         final y = 347 + cell * i;
-        page.pieces.add(
+        page._pieces.add(
           _Piece(
             Offset(146, y + cell * (active ? 1 : .5) - 5),
             active ? 67 : 44,
@@ -60,7 +108,7 @@ _Print _orbit(Subject source, int step, SlideTheme theme, double time) {
       );
     case Counts(:final values):
       page
-        ..rows = true
+        .._rows = true
         ..words(
           "title",
           source.title,
@@ -101,7 +149,7 @@ _Print _orbit(Subject source, int step, SlideTheme theme, double time) {
             TileShape.half,
             TileShape.square,
           ][i % 4];
-          page.pieces.add(
+          page._pieces.add(
             _Piece(
               Offset(x, y),
               amount == 0 ? side * .18 : width * .87 * amount,
@@ -165,7 +213,7 @@ _Print _orbit(Subject source, int step, SlideTheme theme, double time) {
         final tone = theme.shape(i == 0 ? 0 : 4);
         for (var j = 0; j < 22; j++) {
           final angle = _turn * (j / 22 + time / 25);
-          page.pieces.add(
+          page._pieces.add(
             _Piece(
               center + Offset.fromDirection(angle, 350),
               83,
@@ -177,7 +225,7 @@ _Print _orbit(Subject source, int step, SlideTheme theme, double time) {
           );
         }
         if (image != null) {
-          page.photos.add((
+          page._photos.add((
             Rect.fromCircle(center: center, radius: 316),
             image,
           ));
@@ -198,10 +246,10 @@ _Print _orbit(Subject source, int step, SlideTheme theme, double time) {
   return page;
 }
 
-extension on _Print {
+extension on OrbitFrame {
   void beads(Offset center, double radius, int value, double time) {
     if (value <= 0 || value > 80) {
-      pieces.add(
+      _pieces.add(
         _Piece(
           center,
           radius * 2,
@@ -218,7 +266,7 @@ extension on _Print {
       final angle = _turn * (i / count + time / 25);
       final side = math.min(103.0, radius * _turn / count * .795);
       final fill = theme.shape([0, 2, 3, 4, 1][i ~/ 5 % 5]);
-      pieces.add(
+      _pieces.add(
         _Piece(
           center + Offset.fromDirection(angle, radius),
           side,
@@ -252,7 +300,7 @@ extension on _Print {
         0,
         theme.shape([0, 0, 1, 0, 2, 2, 3, 3, 4, 0, 1][i % 11]),
       );
-      pieces.add(
+      _pieces.add(
         _Piece(
           center + Offset.fromDirection(angle, radius * .883),
           width,
@@ -273,7 +321,7 @@ extension on _Print {
     }
     for (var i = 0; i < 12; i++) {
       final angle = _turn * (i / 12 - time / 28);
-      pieces.add(
+      _pieces.add(
         _Piece(
           center + Offset.fromDirection(angle, radius * .574),
           radius * .235,
@@ -286,7 +334,7 @@ extension on _Print {
     for (var i = 0; i < 6; i++) {
       final angle = _turn * (i / 6 + time / 14);
       final extent = radius * (focus == null ? .254 : .17);
-      pieces.add(
+      _pieces.add(
         _Piece(
           center + Offset.fromDirection(angle, radius * .314),
           extent,
@@ -298,7 +346,7 @@ extension on _Print {
       );
     }
     final size = focus == null ? radius * .254 : 0.0;
-    pieces.add(_Piece(center, size, size, 0, theme.ink, round: 1));
+    _pieces.add(_Piece(center, size, size, 0, theme.ink, round: 1));
   }
 }
 
