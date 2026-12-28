@@ -36,7 +36,7 @@ class _Trap extends _Scene {
   const _Trap();
 
   @override
-  String get id => "send";
+  String get id => "trap";
 
   @override
   List<_Shot> get shots => _trapShots;

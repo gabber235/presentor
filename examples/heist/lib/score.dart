@@ -70,7 +70,7 @@ abstract class _Scene extends Slide {
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
-    ref.set(_breath.speed, 1.0);
+    ref.set(_breath.speed, movesWhileWaiting ? 1.0 : 0.0);
     for (final shot in shots) {
       yield shot.stage(ref);
     }
