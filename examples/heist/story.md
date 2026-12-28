@@ -30,3 +30,81 @@ Stay inside a safe. A wall of pins looms over us. The audience learns a rhythm b
 Swing a vault door until we see it edge on. It’s a sheet of paper. Now we’re watching it on television and we have the remote. The room can stop a replay, save a piece of the picture, put it back and get a private message on their phones. The message recruits them for one last job. The risk is that people miss the glimpse or spend the ending looking down.
 
 **Choose the paper safe.** The first time the room yells “Stop!” they’re trying to get a secret out. The second time they’re trying to keep one in. The same people get to do both. The presenter should be the last person in the room to notice the change of sides.
+
+## What I would cut from the show I paid for
+
+* **I’m checking my phone while you explain Bitcoin.** Let me think someone got there first. Give me the sound of one small coin rolling around a very large space. Spend one sentence on the different currency and bring the weight back into the room.
+* **I’m watching you watch a replay.** Give me the brake before the shot starts. Let me overshoot. Wind the last second back under my direction. Never outline the clue until I’ve had a chance to find it.
+* **I’m gone as soon as the spreadsheet opens.** Make the spreadsheet the biggest laugh and the shortest establishing shot. Get my eye down at desk level where the cells are the moving parts of the lock. The missing fourth click is the explanation I need.
+* **You already opened the door. Why are we doing a second puzzle?** Give me custody of the strip early. Leave the strip in my sight as the money goes past. It still belongs somewhere. Let my decision put it back.
+* **Now I’m on my phone because you put me there.** Give me a reason to look up that only my phone knows. The next thing I see is your finger on the way to making a terrible mistake. Cut the recap, the thank you and the three tips.
+
+## Direction
+
+The audience knows how to point a phone at a menu. That is all they need. The thing to remember tomorrow is to open the picture you’re actually sending and try to find what you meant to hide.
+
+**One object.** A sheet of small square tiles with a crease for a left hinge and one dog ear the colour of the sun. We first see it big enough to stand inside. It has weight when we look along its surface and almost none when we see its edge. Its reverse carries a bright, graphic banknote engraving. The face carries a harmless QR message. The same pieces make the television picture, the ridges of the dial, the cells of the desk and the bolt teeth. Turn them in connected patches, like turning a page. A strip we take out leaves a real gap. Never manufacture a fresh copy for the next shot.
+
+**Light.** Lead with dark. Ink navy in the vault, electric blue enamel on the door, a blade of sun on the floor. Grape in the return shadows. Tangerine on the one catch that keeps its position when the others move. Mint light comes through openings. For light, make it a paper model on a bright drafting table in raking daylight. Cobalt shadows have hard contact edges and a soft far edge. The yellow dog ear casts the smallest shadow in either version. Change the direction of the fill, never the side of the hinge. Use the house Sky colours. IBM Plex Sans for words, Atkinson Hyperlegible Mono for figures. Print numbers onto things that have a reason to carry them. No running furniture.
+
+**Movement.** Start each change with resistance, give way, then let something lighter catch up. Clear the old action before the next one starts. Track a real point on the moving sheet. Keep the world attached to it during a move. Crop the broadcast to the glass, the money to the mouth of the safe and the picture to its crop. The only circle is a working dial. Even that has a stop. A still player should show a composed moment without needing the motion to explain where to look.
+
+**Sound.** The pattern is metal, metal, metal, paper. Close, dry, slightly comic. First we hear it at the wrong scale. Later the room can anticipate the missing sound. The final slam is the little paper sound. Leave the search, the missed click and the scan free of music. Never put a simulated audience on the track.
+
+**Truth on stage.** The safe, close views, email choreography, apparent weight of the money, lost strip, ticket and unsent attachment are staging. The voice tells the history. No archive footage, likenesses, wallet strings, real addresses, other people's QR images or fabricated quotes. The speaker identifies our replica before anyone is asked to scan. The only quotation is Ver’s answer about his copy. The room’s two interventions are actual controls for the presenter. There is no microphone trick and nothing is sent.
+
+## The performance
+
+Each heading gives **film time first**, then **live time**. Use the short spoken track for the film. Live, use the longer reading in its place. The times include the moves, answers and quiet. The film takes 2:32. Live takes 5:53 with room for a second pass. Keep the three waits under the presenter’s hand. If the audience gets there early, take the win.
+
+### 1. The weight of it · 0:00 to 0:07 · 0:00 to 0:17
+
+**Picture.** The opening frame is a view through a gap in a closing blue steel door. In the gap a sun yellow engraving of **$1,000** is already legible, foreshortened into the distance. The near edge of the door occupies the right third. Its shadow races up the money. Three rows of square teeth seat in succession. A fourth, much smaller thing flaps in the draught.
+
+**Film.** “The man who put a thousand dollars in this safe is about to show you the key.”
+
+**Live.** “There’s a thousand dollars in there. Listen to the door.” Give the three teeth room. “Now listen to the key.”
+
+**Move.** On the little paper sound follow the yellow corner, sweeping round to the edge of the formidable door. For six frames the whole vault is as thin as a line. The paper flexes back towards us. Keep the hinge at left.
+
+### 2. Everybody in France · 0:07 to 0:17 · 0:17 to 0:40
+
+**Picture.** On the other face the dial teeth settle into ink on paper. The picture draws back just far enough for us to catch the specular edge of a television and the remote in the foreground. An engraved date on its replay track reads **12 OCT 2017**. The square on the sheet is already swimming behind a milky patch of glass. The row of print under it is soft too. One throw of the focus wheel moves the grain of the glass, leaving the ink unreadable.
+
+**Film.** “France 2. Roger Ver offers the money to the first viewer who can scan his paper wallet. Then this goes out.”
+
+**Live.** “It’s October 2017. On French television, Roger Ver holds up a piece of paper. The square on it contains the key to spend the money. First viewer to scan it gets to keep it. He’s giving it away. Here’s what France 2 actually put on television.”
+
+**Room.** Give people the instinct to lean in. The remote rocks forwards once. A futile little focus hunt. No success chime. Nothing sharp anywhere inside the blur.
+
+### 3. Ask for the original · 0:17 to 0:26 · 0:40 to 1:02
+
+**Picture.** Pull the dial one stop farther. The image goes past focus and back. The two sides of the paper briefly separate in profile, as if a carbon copy might peel off. It’s only the dog ear. It drops. Let the display go to the deep blue of a finished programme. Keep the last reflection of the corner in the glass.
+
+**Film.** “They blurred the code. Viewers asked Ver for his copy. His answer? ‘I deleted it.’”
+
+**Live.** “The code is blurred. So is the line underneath. Now, there’s an easy way to get a better picture. Who would you ask?” Take a name or a gesture. “People did ask Roger Ver. He told the BBC, ‘I deleted it.’”
+
+**Move.** One full beat of dead air. In the glass the remote has a small triangular rewind key where the dog ear was. Press it.
+
+### 4. You have the remote · 0:26 to 0:37 · 1:02 to 1:25
+
+**Picture.** Pull back through the last part of the interview. The diagonal shine on the glass runs backwards and leaves the picture. Drive in until the paper fills two thirds of the height. The remote’s wheel fills the lower right foreground, clear of the bottom of the picture. All motion on the screen stops while the room gets the job.
+
+**Film.** “You’ve got the replay. If you see even one sharp black square, yell ‘Stop!’”
+
+**Live.** “We’ve got what everyone else has. A recording. I’ll work the remote. You’re the eyes. Whenever you see one sharp black square inside that blur, yell ‘Stop!’” Put a thumb over the clicker. “Ready?”
+
+**Room.** Play. Once, late in the pass, the paper travels lower than the blur. A band of clean, square ink shows along the bottom for about two thirds of a second. Gone. The camera, light and sound give nothing away. If someone calls, brake at their call, even if they’re early or late.
+
+### 5. Back a hair · 0:37 to 0:46 · 1:25 to 1:42
+
+**Picture.** Let the teeth on the thumbwheel count out the travel. In the film overshoot by a beat, roll back twice and stop at the second detent. Live, rock to either side of the call. If no one called, repeat the end at half speed and ask which edge to watch. Give the room a clean look in silence. Accept pointing instead of shouting.
+
+**Film.** “Back a touch.” Wait. “There. Keep that.”
+
+**Live.** “Which edge?” Follow the answer. “A hair further? There.” Let someone describe it before moving. “See the big square at one end? Remember which end. You’re looking after this.”
+
+**Move.** Only after the answer, descend to the level of the glass. The sharp band stays sharp, the soft part remains soft. The strip tips up out of the picture with a bright paper edge. Its big nested square is on **our left**. Its shadow falls back into the exact space it vacated. End with the big square left of centre, a horizon of raised black teeth running away to the right, the giant thumbwheel just visible out of focus beyond it. The sound is a single camera shutter.
+
+**End of opening.** Hold this composition. A slight curl of the unpinned far tip is all that continues. The first reward is a piece of evidence the audience owns.
