@@ -86,11 +86,8 @@ extension _Lock on _Frame {
       plane = plane.moved(0, 0, 7 * _jolt(ring, 34));
     }
     if (back < .6) {
-      final sink = plane.moved(
-        0,
-        0,
-        -2600 * Curves.easeInCubic.transform(back / .6),
-      );
+      final sunk = Curves.easeInCubic.transform(back / .6);
+      final sink = plane.moved(0, -700 * sunk, -2600 * sunk);
       after(_gridShots)
         ..workbook(sink, 1)
         .._knownSquares(sink, 1, smooth: back == 0);
@@ -129,14 +126,14 @@ extension _Lock on _Frame {
     required double turned,
   }) {
     final built = Curves.easeOutCubic.transform(
-      ((arrive - .15) / .5).clamp(0, 1),
+      ((arrive - .06) / .62).clamp(0, 1),
     );
-    final base = plane.moved(0, 0, -420 * (1 - built));
+    final base = plane.moved(0, 1150 * (1 - built), 90 * (1 - built));
     if (built > 0) _backPlate(base, built);
     dial(base.moved(-664, -16)..scaleByDouble(.44, .44, .44, 1), turned, built);
     if (built > 0) _keeper(base, seated);
     for (var row = 0; row < 4; row++) {
-      _tongue(base, row, seated[row], built);
+      if (built > 0) _tongue(base, row, seated[row]);
       for (var square = 13; square >= 0; square--) {
         _square(plane, row, square, arrive, seated[row], push, filled);
       }
@@ -244,8 +241,7 @@ extension _Lock on _Frame {
 
   double _pushOf(int row, double seated) => -_travel * (1 - seated);
 
-  void _tongue(Matrix4 base, int row, double seated, double built) {
-    if (built < .2) return;
+  void _tongue(Matrix4 base, int row, double seated) {
     final y = _rowAt(row);
     final left = _first + 14 * _cube + _pushOf(row, seated);
     const body = 88.0;

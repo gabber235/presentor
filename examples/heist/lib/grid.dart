@@ -70,7 +70,7 @@ extension _Workbench on _Frame {
       if (rises < 1) after(_drawerShots).drawer();
       if (rises == 0) return;
       final slot = Rect.lerp(
-        const Rect.fromLTRB(-20, 196, 1940, 204),
+        const Rect.fromLTRB(-20, 200, 1940, 200),
         const Rect.fromLTRB(-20, -60, 1940, 1140),
         rises,
       )!;
@@ -79,7 +79,7 @@ extension _Workbench on _Frame {
         ..clipRect(slot);
       _examine();
       c.restore();
-      _edgesOfLight(slot, 1 - rises);
+      _edgesOfLight(slot, min(1 - rises, 40 * rises));
     }
     _press();
   }

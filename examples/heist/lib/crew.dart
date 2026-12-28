@@ -59,13 +59,18 @@ extension _CrewDesk on _Frame {
   static const _landed = _Pose(1330, 690, zoom: 1.02, roll: .2, pitch: .1);
 
   void crew() {
-    if (this(_send) == 0) {
-      after(_openingShots).strip();
-    } else {
+    if (this(_send) > 0) {
       desk();
       envelope();
+      _screenshot();
+      return;
     }
+    final developed = this(_develop);
+    final opening = after(_openingShots)
+      ..broadcast()
+      .._depth(developed);
     _screenshot();
+    opening._depth(1 - developed);
   }
 
   /// The strip becomes a photograph, fills the picture, goes off to the
@@ -143,9 +148,9 @@ extension _CrewDesk on _Frame {
       });
     }
     evidence(
-      pose.moved(-350, -137, 5 * (1 - developed)),
+      pose.moved(-350, -137),
       700 / 41,
-      thick: 14 * tiles,
+      thick: 15.8 * tiles,
       rise: (x, y) => 17 * tiles,
     );
     if (developed < 1) return;
@@ -173,9 +178,9 @@ extension _CrewDesk on _Frame {
       );
     });
     for (final (z, height, r, color) in [
-      (26.0 + 700 * sink, 16.0, 40.0, const Color(0xFFE0401C)),
-      (60.0 + 700 * sink, 34.0, 26.0, _red),
-      (76.0 + 700 * sink, 16.0, 38.0, _red),
+      (26.0 + 1150 * sink, 16.0, 40.0, const Color(0xFFE0401C)),
+      (60.0 + 1150 * sink, 34.0, 26.0, _red),
+      (76.0 + 1150 * sink, 16.0, 38.0, _red),
     ]) {
       final disc = RRect.fromRectXY(
         Rect.fromCircle(center: Offset.zero, radius: r),
@@ -186,7 +191,7 @@ extension _CrewDesk on _Frame {
       within(foot.moved(0, 0, z), () => c.drawRRect(disc, p..color = color));
     }
     within(
-      foot.moved(0, 0, 76 + 700 * sink),
+      foot.moved(0, 0, 76 + 1150 * sink),
       () => c.drawCircle(
         const Offset(-12, -13),
         12,

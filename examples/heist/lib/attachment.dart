@@ -205,8 +205,12 @@ extension _Sending on _Frame {
         .matrix;
     final pose = from.towards(to, fresh)
       ..translateByDouble(pull * (1 - this(_letterUp)), 0, 0, 1);
-    within(pose.moved(0, 0, -40), () {
-      shadow(RRect.fromRectXY(_ticket, 2, 2), 70 * fresh * (1 - sink));
+    within(pose.moved(0, 0, -40 * fresh), () {
+      shadow(
+        RRect.fromRectXY(_ticket, 2, 2),
+        70 * fresh * (1 - sink),
+        strength: min(1, 6 * fresh),
+      );
     });
     croppedTicket(pose, _ticket.bottom, covered: true);
     final named = ((fresh - .6) / .4).clamp(0.0, 1.0) * (1 - this(_letterUp));

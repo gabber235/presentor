@@ -325,7 +325,7 @@ extension _LastPiece on _Frame {
     if (away == 1) return;
     final before = after(_prizeShots);
     final plane = _Winning._noteView.matrix;
-    final from = 1.32 * away;
+    final from = 1.5 * away - .18;
     final edge = _note.left + _note.width * from;
     c
       ..save()
@@ -344,10 +344,9 @@ extension _LastPiece on _Frame {
     }
     before._goldenWorld();
     c.restore();
-    if (from < 1) {
-      before.note(1, from);
-    } else {
-      _rollOfGold(plane, edge, 1);
+    before.note(1, max(0, from));
+    if (away > 0 && (from <= 0 || from >= 1)) {
+      _rollOfGold(plane, edge, from.clamp(0, 1));
     }
     before._photoOnTheDesk();
   }
