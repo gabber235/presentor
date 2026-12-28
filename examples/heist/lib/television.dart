@@ -31,7 +31,14 @@ extension _Television on _Frame {
     final solid = pose.clone()..multiply(_fromAbove);
     if (near < 1) {
       parlour(solid, glow, power);
-      sides(solid.moved(0, 0, 60), _cabinet, 560, const Color(0xFF3553D8));
+      sides(
+        solid.moved(0, 0, 60),
+        _cabinet,
+        560,
+        const Color(0xFF3553D8),
+        glow: dark ? 0 : .62,
+      );
+      within(solid.moved(0, _cabinet.top, 60)..rotateX(pi / 2), _lid);
     }
     within(pose, () {
       c
@@ -69,6 +76,41 @@ extension _Television on _Frame {
     });
     knob(front.moved(1200, -372), 132, _sun, tuned);
     knob(front.moved(1200, -84), 92, _mint, .6 - tuned * .4);
+  }
+
+  /// The top of the set: lit along its front edge, with the slots that let
+  /// the heat of the tube out.
+  void _lid() {
+    c.drawRect(
+      const Rect.fromLTRB(-926, -560, 1282, 0),
+      Paint()
+        ..shader = ui.Gradient.radial(
+          const Offset(-120, 0),
+          400,
+          dark
+              ? const [Color(0xCC8FAFFF), Color(0x008FAFFF)]
+              : const [Color(0xE6FFFFFF), Color(0x00FFFFFF)],
+          null,
+          TileMode.clamp,
+          (Matrix4.identity()..scaleByDouble(2, 1, 1, 1)).storage,
+        ),
+    );
+    for (var i = 0; i < 22; i++) {
+      final slot = RRect.fromRectXY(
+        Rect.fromLTWH(-560 + i * 68, -420, 34, 210),
+        17,
+        17,
+      );
+      c
+        ..drawRRect(
+          slot.shift(const Offset(0, 14)),
+          p..color = dark ? const Color(0x997C9BFF) : const Color(0xCCFFFFFF),
+        )
+        ..drawRRect(
+          slot,
+          p..color = dark ? const Color(0xFF0D1147) : const Color(0xFF2B3FA8),
+        );
+    }
   }
 
   /// The wall and the table the set stands on.

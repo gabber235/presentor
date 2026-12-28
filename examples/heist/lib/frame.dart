@@ -354,6 +354,9 @@ class _Frame {
   static const _around = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
   /// A sheet printed with [print], bent by [lift] across and down it.
+  ///
+  /// The mesh reaches a few dots past the print, into nothing, because its own
+  /// edge is not smoothed and that of the print is.
   void sheet(
     Matrix4 pose,
     Rect area,
@@ -363,6 +366,9 @@ class _Frame {
     int rows = 6,
     double shade = 0,
   }) {
+    const past = 3;
+    final wide = print.width + 2 * past;
+    final tall = print.height + 2 * past;
     final spots = Float32List((columns + 1) * (rows + 1) * 2);
     final grain = Float32List(spots.length);
     final light = Int32List(spots.length ~/ 2);
@@ -370,8 +376,10 @@ class _Frame {
     var i = 0;
     for (var row = 0; row <= rows; row++) {
       for (var column = 0; column <= columns; column++) {
-        final x = area.left + area.width * column / columns;
-        final y = area.top + area.height * row / rows;
+        final u = wide * column / columns - past;
+        final v = tall * row / rows - past;
+        final x = area.left + area.width * u / print.width;
+        final y = area.top + area.height * v / print.height;
         final z = lift(x, y);
         final spot = pose.at(x, y, z);
         final dx = (lift(x + 4, y) - z) / 4;
@@ -389,8 +397,8 @@ class _Frame {
         )!.toARGB32();
         spots[2 * i] = spot.dx;
         spots[2 * i + 1] = spot.dy;
-        grain[2 * i] = print.width * column / columns;
-        grain[2 * i + 1] = print.height * row / rows;
+        grain[2 * i] = u;
+        grain[2 * i + 1] = v;
         i++;
       }
     }
@@ -416,8 +424,8 @@ class _Frame {
       Paint()
         ..shader = ImageShader(
           print,
-          TileMode.clamp,
-          TileMode.clamp,
+          TileMode.decal,
+          TileMode.decal,
           Matrix4.identity().storage,
           filterQuality: FilterQuality.medium,
         ),
