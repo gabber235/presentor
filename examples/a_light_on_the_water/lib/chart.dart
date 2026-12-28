@@ -284,111 +284,88 @@ extension ChartPrint on Canvas {
       ]),
     );
     _depthLines();
-    for (var i = 0; i < soundings.length; i += 3) {
-      final at = V3(soundings[i], soundings[i + 1], 0);
-      if ((at - sea.place).length < 110) _figure(i);
-    }
+    Figures.printed.draw(this);
     restore();
   }
 
   /// The depths on the sea, as far as they are large enough to be seen.
   void depths(Lens lens, double chart) {
     final high =
-        _tall * lens.focal / max(lens.eye.z / -min(lens.ahead.z, -.1), 1);
+        Figures.tall *
+        lens.focal /
+        max(lens.eye.z / -min(lens.ahead.z, -.1), 1);
     final shown = chart * ((high - 4) / 5).clamp(0.0, 1.0);
     if (shown == 0) return;
     saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, shown));
     onChart(lens, V3.zero, const V3(1, 0, 0), const V3(0, -1, 0), () {
       _depthLines();
-      for (var i = 0; i < soundings.length; i += 3) {
-        final at = V3(soundings[i], soundings[i + 1], 0);
-        final deep = lens.depth(at);
-        if (deep < 4 || _tall * lens.focal / deep < 3) continue;
-        final seen = lens.project(at);
-        if (seen.x < -60 || seen.x > 1980) continue;
-        if (seen.y < -40 || seen.y > 1120) continue;
-        _figure(i);
-      }
+      Figures.printed.draw(this);
     });
     restore();
   }
 
-  static const _tall = .78;
-
   /// The printed lines and figures lie with north up, one metre of the sea to
   /// a unit.
-  void _depthLines() => drawPath(
-    _equal,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .11
-      ..color = _ink.withValues(alpha: .26),
-  );
+  void _depthLines() =>
+      drawVertices(_contours, BlendMode.dst, Paint()..color = _ink);
 
-  static final _equal = () {
-    final path = Path();
+  /// The lines never change, so they are cut into triangles only once.
+  static final _contours = () {
+    final spots = <Offset>[];
+    final tints = <Color>[];
+    final order = <int>[];
     for (final line in depthLines) {
-      final corners = [
+      final along = _bent([
         for (var i = 0; i < line.length; i += 2) Offset(line[i], -line[i + 1]),
-      ];
-      path.moveTo(corners.first.dx, corners.first.dy);
-      for (var i = 1; i + 1 < corners.length; i++) {
-        final next = i + 2 == corners.length
-            ? corners[i + 1]
-            : (corners[i] + corners[i + 1]) / 2;
-        path.quadraticBezierTo(corners[i].dx, corners[i].dy, next.dx, next.dy);
+      ]);
+      for (var i = 0; i < along.length; i++) {
+        final way = along[min(i + 1, along.length - 1)] - along[max(i - 1, 0)];
+        final side = Offset(way.dy, -way.dx) / max(way.distance, 1e-9);
+        final first = spots.length;
+        for (final (out, alpha) in [
+          (-.085, 0.0),
+          (-.025, .26),
+          (.025, .26),
+          (.085, 0.0),
+        ]) {
+          spots.add(along[i] + side * out);
+          tints.add(_ink.withValues(alpha: alpha));
+        }
+        if (i == 0) continue;
+        for (var k = 0; k < 3; k++) {
+          final a = first - 4 + k;
+          order.addAll([a, a + 1, a + 5, a, a + 5, a + 4]);
+        }
       }
     }
-    return path;
+    return ui.Vertices(
+      VertexMode.triangles,
+      spots,
+      colors: tints,
+      indices: order,
+    );
   }();
 
-  void _figure(int i) {
-    final fathoms = soundings[i + 2].round();
-    final figure = _figures[fathoms] ??= _printed(fathoms);
-    final wide = figure.width * _tall / 46;
-    final high = figure.height * _tall / 46;
-    drawImageRect(
-      figure,
-      Rect.fromLTWH(0, 0, figure.width.toDouble(), figure.height.toDouble()),
-      Rect.fromCenter(
-        center: Offset(soundings[i], -soundings[i + 1]),
-        width: wide,
-        height: high,
-      ),
-      Paint()..filterQuality = FilterQuality.medium,
-    );
+  /// The curve that touches the middle of every side of [corners].
+  static List<Offset> _bent(List<Offset> corners) {
+    final along = [corners.first];
+    for (var i = 1; i + 1 < corners.length; i++) {
+      final from = along.last;
+      final to = i + 2 == corners.length
+          ? corners[i + 1]
+          : (corners[i] + corners[i + 1]) / 2;
+      final parts = ((to - from).distance / .5).ceil().clamp(2, 6);
+      for (var k = 1; k <= parts; k++) {
+        final t = k / parts;
+        along.add(
+          from * ((1 - t) * (1 - t)) +
+              corners[i] * (2 * t * (1 - t)) +
+              to * (t * t),
+        );
+      }
+    }
+    return along;
   }
-
-  /// A figure is part of the paper and not something to read, so it is a
-  /// picture and no text.
-  static ui.Image _printed(int fathoms) {
-    final words = TextPainter(
-      textDirection: TextDirection.ltr,
-      text: TextSpan(
-        text: "$fathoms",
-        style: TextStyle(
-          fontFamily: "ChartSerif",
-          fontStyle: FontStyle.italic,
-          fontSize: 64,
-          letterSpacing: 1,
-          color: _ink.withValues(alpha: .62),
-          package: "a_light_on_the_water",
-        ),
-      ),
-    )..layout();
-    final recorder = ui.PictureRecorder();
-    words.paint(Canvas(recorder), const Offset(8, 0));
-    final picture = recorder.endRecording();
-    final figure = picture.toImageSync(
-      words.width.ceil() + 16,
-      words.height.ceil(),
-    );
-    picture.dispose();
-    words.dispose();
-    return figure;
-  }
-
-  static final _figures = <int, ui.Image>{};
 
   void coasts(Lens lens, double chart) {
     if (chart <= 0) return;
@@ -513,4 +490,116 @@ extension ChartPrint on Canvas {
   }
 
   static final _names = <String, TextPainter>{};
+}
+
+/// The measured depths as they are printed on the sea. They are part of the
+/// paper and not something to read, so they are a picture and no text.
+class Figures {
+  Figures._(this._digits, this._mesh);
+
+  factory Figures._print() {
+    final words = [
+      for (var digit = 0; digit < 10; digit++)
+        TextPainter(
+          textDirection: TextDirection.ltr,
+          text: TextSpan(
+            text: "$digit",
+            style: TextStyle(
+              fontFamily: "ChartSerif",
+              fontStyle: FontStyle.italic,
+              fontSize: _size,
+              letterSpacing: 1,
+              color: _ink.withValues(alpha: .62),
+              package: "a_light_on_the_water",
+            ),
+          ),
+        )..layout(),
+    ];
+    final cell = Size(
+      words.map((word) => word.width).reduce(max) + _margin * 2,
+      words.first.height,
+    );
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final (digit, word) in words.indexed) {
+      word.paint(canvas, Offset(digit * cell.width + _margin, 0));
+    }
+    final picture = recorder.endRecording();
+    final digits = picture.toImageSync(
+      (cell.width * 10).ceil(),
+      cell.height.ceil(),
+    );
+    picture.dispose();
+    final wide = [for (final word in words) word.width];
+    for (final word in words) {
+      word.dispose();
+    }
+    return Figures._(digits, _laid(cell, wide));
+  }
+
+  /// How high the figures are in metres of the sea.
+  static const tall = .78;
+
+  static const _margin = 8.0;
+  static const _size = 64.0;
+  static const _scale = tall / 46;
+
+  /// Printed the first time they are asked for, which takes a moment.
+  static final printed = Figures._print();
+
+  final ui.Image _digits;
+  final ui.Vertices _mesh;
+
+  /// All figures at their places, cut from a row of digits in [cell]s that
+  /// are [wide] when set after each other.
+  static ui.Vertices _laid(Size cell, List<double> wide) {
+    final spots = <Offset>[];
+    final cuts = <Offset>[];
+    final order = <int>[];
+    for (var i = 0; i < soundings.length; i += 3) {
+      final digits = [
+        for (final unit in "${soundings[i + 2].round()}".codeUnits) unit - 48,
+      ];
+      final width = digits.fold(0.0, (sum, digit) => sum + wide[digit]);
+      var corner =
+          Offset(soundings[i], -soundings[i + 1]) -
+          Offset(width / 2 + _margin, cell.height / 2) * _scale;
+      for (final digit in digits) {
+        final first = spots.length;
+        for (final part in const [
+          Offset.zero,
+          Offset(1, 0),
+          Offset(1, 1),
+          Offset(0, 1),
+        ]) {
+          final inCell = Offset(part.dx * cell.width, part.dy * cell.height);
+          spots.add(corner + inCell * _scale);
+          cuts.add(inCell + Offset(digit * cell.width, 0));
+        }
+        for (final k in const [0, 1, 2, 0, 2, 3]) {
+          order.add(first + k);
+        }
+        corner += Offset(wide[digit] * _scale, 0);
+      }
+    }
+    return ui.Vertices(
+      VertexMode.triangles,
+      spots,
+      textureCoordinates: cuts,
+      indices: order,
+    );
+  }
+
+  void draw(Canvas canvas) => canvas.drawVertices(
+    _mesh,
+    BlendMode.src,
+    Paint()
+      ..shader = ui.ImageShader(
+        _digits,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      ),
+  );
 }
