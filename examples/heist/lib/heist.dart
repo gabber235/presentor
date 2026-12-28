@@ -64,12 +64,49 @@ class _Projection extends ConsumerWidget {
   const _Projection();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => RepaintBoundary(
-    child: CustomPaint(
-      size: const Size(1920,1080),
-      painter: HeistOpening(ref.watch(_time),context.slide.ink.computeLuminance() > .5),
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t=ref.watch(_time);
+    final dark=context.slide.ink.computeLuminance()>.5;
+    if(t>32 && t<=37) return _Tape(t,dark);
+    return RepaintBoundary(child:CustomPaint(size:const Size(1920,1080),painter:HeistOpening(t,dark)));
+  }
+}
+
+class _Tape extends StatefulWidget {
+  const _Tape(this.t,this.dark);
+  final double t;
+  final bool dark;
+  @override
+  State<_Tape> createState()=>_TapeState();
+}
+
+class _TapeState extends State<_Tape>{
+  double? stopped;
+
+  @override
+  Widget build(BuildContext context){
+    final t=stopped??widget.t;
+    final play=Curves.easeInOutCubic.transform(((t-32)/1.57).clamp(0,1));
+    return Stack(fit:StackFit.expand,children:[
+      RepaintBoundary(child:CustomPaint(painter:HeistOpening(t,widget.dark))),
+      Positioned(
+        left:1432+151*play-291*(1-.27*play),
+        top:486+262*play,
+        width:582*(1-.27*play),
+        height:145*(1-.27*play),
+        child:Transform.rotate(angle:-.36+.24*play, child:SlideButton(
+          label:stopped==null?"Stop the tape":"Release the brake",
+          onTap:()=>setState(()=>stopped=stopped==null?widget.t:null),
+        )),
+      ),
+      if(play==1)Positioned(left:1446,top:884,width:340,height:196,
+        child:GestureDetector(
+          behavior:HitTestBehavior.opaque,
+          onHorizontalDragUpdate:(details)=>setState(()=>stopped=(t+details.delta.dx/137).clamp(33.58,37)),
+        ),
+      ),
+    ]);
+  }
 }
 
 const _night=Color(0xFF090E2D);

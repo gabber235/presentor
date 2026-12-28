@@ -40,13 +40,13 @@ class _Broadcast {
     c.save();
     c.transform(television.storage);
     c.clipRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(0,0,1920,1080),Radius.circular(65*wide)));
-    c.drawPaint(p..color=_night);
+    if(power<1)c.drawPaint(p..color=_night);
     if(power>.001){
       c.save();
       c.translate(0,540);
       c.scale(1,power);
       c.translate(0,-540);
-      _Set(c,dark).room(1);
+      c.drawImage(_studio[dark]??=_light(dark),Offset.zero,Paint()..filterQuality=FilterQuality.low);
       picture();
       if(wide>0) glass();
       c.restore();
@@ -55,7 +55,21 @@ class _Broadcast {
     if(s>=25.4 && target<1) remote();
   }
 
-  void cabinet(){
+  static final _studio=<bool,ui.Image>{};
+  static ui.Image _light(bool dark){
+    final take=ui.PictureRecorder();
+    _Set(Canvas(take),dark).room(1);
+    final scene=take.endRecording();
+    final image=scene.toImageSync(1920,1080);
+    scene.dispose();
+    return image;
+  }
+  static final _backdrop=<bool,ui.Image>{};
+  static final _case=_bezel();
+
+  static ui.Image _wall(bool dark){
+    final take=ui.PictureRecorder();
+    final c=Canvas(take);
     _Set(c,dark).room(.35);
     c.drawPaint(Paint()..shader=ui.Gradient.linear(const Offset(150,900),const Offset(690,100),[const Color(0xDB090821),dark?const Color(0x92330F59):const Color(0x365466CF)]));
     c.save();
@@ -64,8 +78,32 @@ class _Broadcast {
     c.drawRect(const Rect.fromLTWH(-200,0,2400,500),Paint()..shader=ui.Gradient.linear(Offset.zero,const Offset(1580,18),dark?[const Color(0xFF141539),const Color(0xFF5146B2),const Color(0xFF14152F)]:[const Color(0xFFBABFE0),_paper,const Color(0xFF6D88CB)],[0,.47,1]));
     c.drawOval(const Rect.fromLTRB(96,-30,1800,120),Paint()..color=_night.withValues(alpha:.75)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,18));
     c.restore();
+    final film=take.endRecording();
+    final image=film.toImageSync(1920,1080);
+    film.dispose();
+    return image;
+  }
+
+  static ui.Image _bezel(){
+    final take=ui.PictureRecorder();
+    final c=Canvas(take)..translate(108,108);
+    final p=Paint();
     final body=RRect.fromRectAndRadius(const Rect.fromLTRB(-108,-108,2308,1188),const Radius.circular(167));
-    for(final i in [180.0,110.0,50.0,0.0]){
+    c.drawRRect(body, Paint()..shader=ui.Gradient.linear(const Offset(-130,-80),const Offset(2160,990),[const Color(0xFFA9D0FF),const Color(0xFF4A65E1),const Color(0xFF3638B3),const Color(0xFF202464)],[0,.26,.7,1]));
+    c.drawRRect(body.deflate(12), Paint()..shader=ui.Gradient.linear(const Offset(0,-80),const Offset(460,1080),[const Color(0xFF425ED4),const Color(0xFF222778),const Color(0xFF181543)],[0,.56,1]));
+    for(final d in [38.0,24.0,13.0]){
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(-d,-d,1920+2*d,1080+2*d),Radius.circular(64+d)),p..color=d==38?const Color(0xFF6776DB):d==24?_night:const Color(0xFF050819));
+    }
+    final film=take.endRecording();
+    final image=film.toImageSync(2416,1296);
+    film.dispose();
+    return image;
+  }
+
+  void cabinet(){
+    c.drawImage(_backdrop[dark]??=_wall(dark),Offset.zero,p..color=_white);
+    final body=RRect.fromRectAndRadius(const Rect.fromLTRB(-108,-108,2308,1188),const Radius.circular(167));
+    for(final i in [180.0,85.0]){
       c.save();
       c.transform((television.clone()..translateByDouble(0,0,-i,1)).storage);
       c.drawRRect(body,Paint()..shader=ui.Gradient.linear(const Offset(0,-100),const Offset(0,1180),[const Color(0xFF6975DB),const Color(0xFF262665),_night],[0,.16,1]));
@@ -73,11 +111,7 @@ class _Broadcast {
     }
     c.save();
     c.transform(television.storage);
-    c.drawRRect(body, Paint()..shader=ui.Gradient.linear(const Offset(-130,-80),const Offset(2160,990),[const Color(0xFFA9D0FF),const Color(0xFF4A65E1),const Color(0xFF3638B3),const Color(0xFF202464)],[0,.26,.7,1]));
-    c.drawRRect(body.deflate(12), Paint()..shader=ui.Gradient.linear(const Offset(0,-80),const Offset(460,1080),[const Color(0xFF425ED4),const Color(0xFF222778),const Color(0xFF181543)],[0,.56,1]));
-    for(final d in [38.0,24.0,13.0]){
-      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(-d,-d,1920+2*d,1080+2*d),Radius.circular(64+d)),p..color=d==38?const Color(0xFF6776DB):d==24?_night:const Color(0xFF050819));
-    }
+    c.drawImage(_case,const Offset(-108,-108),Paint()..filterQuality=FilterQuality.low);
     c.translate(2128,54);
     for(final col in [_sun,_paper]){
       c.translate(0,124);
@@ -120,8 +154,8 @@ class _Broadcast {
     c.save();
     c.transform(camera.storage);
     if(reading<.50){
-      c.drawRect(const Rect.fromLTWH(-514,-368,1110,833),Paint()..color=_night.withValues(alpha:.47*wide)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,31));
-      c.drawImageRect(_Wallet.face,const Rect.fromLTWH(0,0,2200,1640),const Rect.fromLTRB(-550,-410,550,410),Paint()..filterQuality=FilterQuality.medium);
+      if(target<1) c.drawRect(const Rect.fromLTWH(-514,-368,1110,833),Paint()..color=_night.withValues(alpha:.47*wide)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,15));
+      c.drawImageRect(_Wallet.face,const Rect.fromLTWH(0,0,2200,1640),const Rect.fromLTRB(-550,-410,550,410),Paint()..filterQuality=FilterQuality.low);
       c.drawRect(const Rect.fromLTRB(-550,-410,550,410),Paint()..shader=ui.Gradient.linear(const Offset(-550,0),const Offset(550,0),[const Color(0x00091229),const Color(0x1B090F2C)]));
       if(signal>0) strip();
       if(inspect>0&&letter==0&&s<17.5) focus();
@@ -253,7 +287,7 @@ class _Broadcast {
     c.drawRect(const Rect.fromLTRB(-162,-15,-111,36),p..color=_night);
     c.restore();
     c.translate(0,332);
-    c.rotate(5*resume-1.6*play+1.4*jog);
+    c.rotate(5*resume-1.6*play+1.4*jog-.88*pass);
     c.drawCircle(Offset.zero,195,p..color=const Color(0xFF627CCD));
     c.drawCircle(Offset.zero,184,p..color=_night);
     for(var i=0;i<48;i++){
@@ -290,7 +324,7 @@ class _Broadcast {
         }
         c.drawRect(tile.shift(Offset(0,-9*rise)),p..color=_night);
         if(rise>0){
-          c.drawLine(tile.topLeft.translate(0,-9*rise),tile.topRight.translate(0,-9*rise),p..strokeWidth=.79*rise..color=_mint);
+          c.drawLine(tile.topLeft.translate(0,-9*rise),tile.topRight.translate(0,-9*rise),p..strokeWidth=.57*rise..color=y>32&&tiles[y-1][x]!=0?const Color(0xFF1F2956):_mint);
         }
       }
     }

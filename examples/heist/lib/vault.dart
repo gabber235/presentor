@@ -40,7 +40,7 @@ class _Vault {
   void cash(){
     c.save();
     c.transform((Matrix4.identity()..translateByDouble(535,493,0,1)..rotateZ(-.135)..multiply(Matrix4.identity()..setEntry(3,2,-1/1800))..rotateY(-.22)..rotateX(.23)).storage);
-    for(var i=3;i>=0;i--){
+    for(final i in [3,0]){
       c.save();
       c.translate(5.0*i,-9.0*i+479);
       c.rotate(.03*i);
@@ -79,9 +79,10 @@ class _Vault {
   void plate(){
     final edge=Rect.fromLTRB(-550,-410,550,410);
     final face=RRect.fromRectAndRadius(edge,const Radius.circular(44));
-    for(final i in [31,27,23,19,15,11,7,3,2,0]){
+    for(final i in [31,29,17,2,0]){
       c.save();
       c.transform((camera.clone()..translateByDouble(0,0,-6*i*steel,1)).storage);
+      if(i!=0 && steel>.2)c.clipRect(const Rect.fromLTRB(-418,-315,510,324),clipOp:ui.ClipOp.difference,doAntiAlias:false);
       final bright=i==31||i==2;
       c.drawRRect(face,Paint()..shader=ui.Gradient.linear(const Offset(0,-410),const Offset(0,410),bright?[_mint,_blue]:[const Color(0xFF7998FE),const Color(0xFF233FBD),const Color(0xFF11184E),const Color(0xFF22207D)],bright?[0,1]:[0,.12,.87,1]));
       c.restore();
@@ -138,7 +139,7 @@ class _Vault {
       c.drawRRect(slot.deflate(9),p..color=const Color(0xFF26236A));
       c.drawRRect(slot.shift(Offset(19,24)*steel),Paint()..color=const Color(0x66070135)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,7));
       c.restore();
-      for(var j=0;j<5;j++){
+      for(final j in [0,2,4]){
         c.save();
         c.transform((camera.clone()..translateByDouble(x,y,(12*j+3)*steel,1)).storage);
         final body=RRect.fromRectAndRadius(const Rect.fromLTWH(-108,-56,179,112),const Radius.circular(14));
@@ -157,7 +158,7 @@ class _Vault {
     final turn=Curves.easeInOutCubic.transform(((s-2.0)/1.36).clamp(0,1))*2.34;
     final spin=turn-.64;
     final metal=Paint()..shader=ui.Gradient.linear(const Offset(-236,-262),const Offset(197,300),[const Color(0xFF486BE7),const Color(0xFF95E5FF),_white,const Color(0xFF7491F7),const Color(0xFF3648CF),const Color(0xFF81A5F1),const Color(0xFF20217B)],[0,.16,.23,.47,.7,.85,1]);
-    for(var i=0;i<=7;i++){
+    for(final i in [0,7]){
       c.save();
       c.transform((camera.clone()..translateByDouble(0,0,i*6*steel,1)).storage);
       c.drawCircle(Offset.zero,318,i==7?metal:(p..color=_night));
@@ -168,6 +169,7 @@ class _Vault {
         c.save();
         c.rotate(spin);
         for(var i=0;i<80;i++){
+          if(i==1){c.rotate(pi/40);continue;}
           final major=i%5==0;
           c.drawLine(Offset(0,major?233:257),const Offset(0,284),p..strokeWidth=major?8:3..color=major?_paper:const Color(0xFF8F9CD9));
           c.rotate(pi/40);
@@ -178,7 +180,7 @@ class _Vault {
       }
       c.restore();
     }
-    for(var i=0;i<=12;i++){
+    for(final i in [0,5,8,9,10,11,12]){
       c.save();
       c.transform((camera.clone()..translateByDouble(0,0,(42+8*i)*steel,1)).storage);
       c.drawCircle(Offset.zero,188,i==12?metal:(p..color=(i==8||i==10)?const Color(0xFF737EE5):const Color(0xFF161C64)));
@@ -195,7 +197,7 @@ class _Vault {
       }
       c.restore();
     }
-    for(var i=0;i<10;i++){
+    for(final i in [0,3,6,9]){
       c.save();
       c.transform((camera.clone()..translateByDouble(0,0,(138+6*i)*steel,1)..rotateZ(spin)).storage);
       final grip=RRect.fromRectAndRadius(const Rect.fromLTRB(-44,-185,44,185),const Radius.circular(31));
