@@ -16,7 +16,14 @@ const planeWhite = Offset((900 + 9 * 80 + 40) / 2048, 1560 / 2048);
 /// The white dot in the colours of the cockpit.
 const cockpitWhite = Offset(4.5 / 8, .5 / 8);
 
-const _solids = ["plane", "plane_light", "nose", "cockpit"];
+const _solids = [
+  "plane",
+  "plane_light",
+  "plane_far",
+  "short_strut",
+  "nose",
+  "cockpit",
+];
 
 /// Everything that was traced: the pilot's seat from the seat, from over the
 /// chart and from close to the dial, and the wing from above.
@@ -32,7 +39,7 @@ const _plates = {
     "writing",
   ],
   "dial": ["nose", "posts", "room", "coaming", "pod", "needle", "pane"],
-  "wing": ["wing", "strut"],
+  "wing": ["boom", "wing", "strut"],
   "lap": ["room", "coaming", "legs", "stick"],
   "night": ["nose", "posts"],
 };
@@ -40,6 +47,7 @@ const _plates = {
 /// The layers whose light never changes, so it is in their colours.
 const _settled = {
   "dial_pane",
+  "wing_boom",
   "wing_wing",
   "wing_strut",
   "night_nose",
@@ -52,6 +60,8 @@ class Stock {
     required this.ocean,
     required this.plane,
     required this.planeLight,
+    required this.planeFar,
+    required this.shortStrut,
     required this.nose,
     required this.cockpit,
     required this.first,
@@ -69,8 +79,13 @@ class Stock {
   final Ocean ocean;
   final Solid plane;
 
-  /// The same plane in fewer pieces, for far away and for its shadow.
+  /// The same plane in fewer pieces, and in as few as it can do with from far
+  /// away and for its shadow.
   final Solid planeLight;
+  final Solid planeFar;
+
+  /// The one between the wing and its long strut, for close by.
+  final Solid shortStrut;
 
   /// The outside as the pilot sees it, and the frame of the canopy around the seat.
   final Solid nose;
@@ -97,6 +112,13 @@ class Stock {
   /// The chart on the knee.
   final Print sheet;
 
+  /// The plane to draw when it is [depth] metres away.
+  Solid planeAt(double depth) => switch (depth) {
+    <= 9 => plane,
+    <= 42 => planeLight,
+    _ => planeFar,
+  };
+
   /// The stock once it is read; the picture waits for it.
   static final ready = ValueNotifier<Stock?>(null);
 
@@ -117,7 +139,7 @@ class Stock {
     final [waves, grain] = await tiles;
     final read = [for (final data in await solids) Solid.read(data)];
     final [first, second, metal, graphite] = await skins;
-    final [plane, planeLight, nose, cockpit] = read;
+    final [plane, planeLight, planeFar, shortStrut, nose, cockpit] = read;
     final lantern = Lantern(await _program("plate"));
     final light = _picture("sheet_shade", "webp");
     final [seat, dial, wing, lap, night] = await Future.wait([
@@ -128,6 +150,8 @@ class Stock {
       ocean: Ocean(program, _wrapped(waves), _wrapped(grain)),
       plane: plane,
       planeLight: planeLight,
+      planeFar: planeFar,
+      shortStrut: shortStrut,
       nose: nose,
       cockpit: cockpit,
       seat: seat,

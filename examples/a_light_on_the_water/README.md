@@ -38,7 +38,7 @@ python tool/plane.py assets
 python tool/cockpit.py assets
 python tool/surface.py assets
 python tool/plates.py assets all 96
-python tool/plates.py assets take wing wing,strut 1.25 160
+python tool/plates.py assets take wing boom,wing,strut 1.25 160
 ```
 
 The first three need numpy, scipy, scikit-image, trimesh, embreex,

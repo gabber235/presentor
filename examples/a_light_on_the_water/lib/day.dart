@@ -348,7 +348,8 @@ class Day {
       dimmed((v) => v.y),
       dimmed((v) => v.z),
     );
-    for (final part in const ["wing", "strut"]) {
+    for (final part in const ["boom", "wing", "strut"]) {
+      if (part == "strut") _shortStrut(canvas, stock, seen, light, shown);
       stock.wing[part]!.draw(
         canvas,
         seen,
@@ -357,6 +358,25 @@ class Day {
         tint: tint,
       );
     }
+  }
+
+  void _shortStrut(
+    Canvas canvas,
+    Stock stock,
+    Lens seen,
+    Light light,
+    double shown,
+  ) {
+    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, shown));
+    stock.shortStrut.draw(
+      canvas,
+      seen,
+      stance: _first,
+      light: light,
+      colours: stock.first.sizes.first,
+      white: planeWhite,
+    );
+    canvas.restore();
   }
 
   /// The end of this stretch and on: the plane flies on by [ahead] metres and
@@ -392,7 +412,7 @@ class Day {
     ]) {
       final dark = (1 - stance.place.z / 260).clamp(0.0, 1.0);
       if (dark == 0) continue;
-      stock.planeLight.shadow(
+      stock.planeFar.shadow(
         canvas,
         seen,
         stance: stance,
@@ -414,15 +434,17 @@ class Day {
   ) {
     final depth = seen.depth(stance.place);
     if (depth < -9) return;
-    (depth > 9 ? stock.planeLight : stock.plane).draw(
-      canvas,
-      seen,
-      stance: stance,
-      light: light,
-      colours: colours.at(seen.focal / max(depth, 1), 240),
-      white: planeWhite,
-      spin: (at.clock + phase) * 41,
-    );
+    stock
+        .planeAt(depth)
+        .draw(
+          canvas,
+          seen,
+          stance: stance,
+          light: light,
+          colours: colours.at(seen.focal / max(depth, 1), 240),
+          white: planeWhite,
+          spin: (at.clock + phase) * 41,
+        );
   }
 
   void _sea(Canvas canvas, Stock stock, Lens seen, {double more = 0}) {

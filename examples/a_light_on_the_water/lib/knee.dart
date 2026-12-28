@@ -167,7 +167,7 @@ class Knee {
   void _cabin(Canvas canvas, Stock stock) {
     final lens = view.lens;
     final light = dayLight.inside(plane);
-    final sits = _between(at(_backTo), .55, .82);
+    final sits = _between(at(_backTo), .22, .42);
     final closer = _between(at(_toDial), .80, .96);
     _outside(canvas, stock, lens);
     void around(Map<String, Plate> plates) {

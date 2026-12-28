@@ -109,10 +109,10 @@ def skin():
 
 
 def build(look):
-    parts = {name: Parts(name) for name in ("wing", "strut", "nobody")}
+    parts = {name: Parts(name) for name in ("boom", "wing", "jury", "strut", "nobody")}
     top = skin()
     cream, accent = plain("cream", (208, 198, 176), .34, coat=.4), plain("accent", (203, 74, 38), .30, coat=.6)
-    looks = {plane.CREAM: ("strut", cream), plane.ACCENT: ("strut", accent), plane.BARE: ("wing", metal("boom", (150, 152, 152), .34)), plane.DARK: ("wing", look["knob"])}
+    looks = {plane.CREAM: ("strut", cream), plane.ACCENT: ("strut", accent), plane.BARE: ("boom", metal("boom", (150, 152, 152), .34)), plane.DARK: ("boom", look["knob"])}
     swatches = {tuple(np.round(plane.swatch(i), 5)): i for i in range(8)}
 
     class Model:
@@ -122,7 +122,10 @@ def build(look):
                 return
             if np.ndim(uv) == 1:
                 layer, coat = looks[swatches[tuple(np.round(uv, 5))]]
-                parts[layer].put((points, faces), coat)
+                if layer == "strut" and np.ptp(points[:, 0]) < .1:
+                    layer = "jury"
+                part = parts[layer].put((points, faces), coat)
+                part["foot"] = coat is accent
                 return
             flat = np.stack([(points[:, 0] - WEST) / (EAST - WEST), (NORTH - points[:, 1]) / (NORTH - SOUTH)], 1)
             parts["wing"].put((points, faces), top, uv=flat)

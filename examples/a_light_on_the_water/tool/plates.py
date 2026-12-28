@@ -14,7 +14,7 @@ import time
 import bpy
 import numpy as np
 from PIL import Image
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.ndimage import binary_dilation, binary_opening, distance_transform_edt, gaussian_filter
 
 import seat
 import wing
@@ -119,14 +119,21 @@ def even(depth, cover):
     return filled(near / np.maximum(far, 1e-12), np.where(there, 1.0, 0.0))
 
 
+def closed(colour):
+    """Where no light can come at all, inside something that stands on it. The
+    lens passes over it at an angle and would see a black rim there."""
+    return binary_dilation(binary_opening(colour.max(-1) < .06, iterations=2), iterations=7)[..., None]
+
+
 def hide_for(layer):
-    """Leaves out what would stand in the way; the wing covers the foot of the
-    strut that goes through it."""
+    """Leaves out what would stand in the way. The wing covers the foot of the
+    strut that goes through it, and has light under that foot."""
     for thing in bpy.context.scene.objects:
         mine = thing.get("layer")
         thing.hide_render = mine in ({"writing", "pane"} - {layer}) or (mine == "nobody" and layer == "nose")
         if thing.type == "MESH":
             thing.is_holdout = layer == "strut" and mine == "wing"
+            thing.visible_shadow = thing.visible_diffuse = not (thing.get("foot") and layer == "wing")
             thing.visible_camera = mine == layer or thing.is_holdout
 
 
@@ -155,7 +162,8 @@ def take(out, view, layers, scale, samples):
         if len(leans) == 1:
             sun.data.use_shadow = True
             colour, wide = seen(photograph(scale, frame, samples))
-            colour = np.where(wide > .5, colour, filled(colour, wide[..., 0]))
+            bare = wide * ~closed(colour) if view == "wing" else wide
+            colour = np.where(bare > .5, colour, filled(colour, bare[..., 0]))
             if view == "wing":
                 x = np.arange(colour.shape[1]) / colour.shape[1]
                 wide = wide * np.clip(np.minimum(x, 1 - x) / .05, 0, 1)[None, :, None]

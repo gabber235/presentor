@@ -98,7 +98,7 @@ def airfoil(count, thick, camber=.02):
     return np.vstack([upper[::-1], lower[1:-1]]), count
 
 
-def wing(model, count=13):
+def wing(model, count=13, hinges=True):
     shape, count = airfoil(count, .125)
     stations = [(.35, 1.55, 3.18, -.40, 1), (.7, 1.55, 3.18, -.40, 1), (1.05, 1.55, 3.18, -.40, 1), (1.35, 1.55, 3.18, -.395, 1), (1.7, 1.55, 3.18, -.355, 1),
                 (2.1, 1.55, 3.18, -.305, 1), (2.55, 1.55, 3.18, -.25, 1), (3.0, 1.55, 3.18, -.195, 1), (3.33, 1.55, 3.18, -.155, 1),
@@ -132,11 +132,11 @@ def wing(model, count=13):
         points = centre + (points - centre) * [1, 1.25, .62]
         model.mirrored(points, faces, swatch(ACCENT))
     jury = a + (b - a) * .5
-    points, faces = tube([jury, [jury[0] + .02, jury[1] - .05, -.215]], .018, 8)
+    points, faces = tube([jury, [jury[0] + .02, jury[1] - .05, -.29]], .018, 8)
     model.mirrored(points, faces, swatch(CREAM))
     points, faces = tube([(.95, -1.02, -.5), (3.3, -1.06, -.28), (5.3, -.86, -.03)], .019, 8)
     model.mirrored(points, faces, swatch(BARE), METAL)
-    for x in np.linspace(1.15, 5.1, 12):
+    for x in np.linspace(1.15, 5.1, 12) if hinges else ():
         z = np.interp(x, [.95, 3.3, 5.3], [-.5, -.28, -.03])
         y = np.interp(x, [.95, 3.3, 5.3], [-1.02, -1.06, -.86])
         points, faces = tube([(x, y - .005, z), (x, y - .05, z - .045)], .012, 6)
@@ -380,6 +380,32 @@ def close():
     return build(fine=True)
 
 
+def far():
+    """For when it is small in the picture."""
+    model = Model()
+    fuselage(model, 7.62, 24, 20)
+    canopy(model)
+    wing(model, 7, hinges=False)
+    for part in (cowling, tail, gear, pilot, propeller):
+        part(model)
+    return model
+
+
+def short_strut():
+    """The left one alone, for over the close picture of the wing: it ends where
+    the metal begins."""
+    head = np.array([.50, .56, .37]) * .5 + np.array([3.12, .28, -.06]) * .5
+    x, y = head[0] + .02, head[1] - .05
+    shape, count = airfoil(61, .125)
+    lead, chord = 1.55, 3.18 - 1.55
+    top = shape[:count][::-1]
+    skin = np.interp(x, [1.7, 2.1], [-.355, -.305]) + chord * np.interp((AHEAD - lead - y) / chord, top[:, 0], top[:, 1])
+    points, faces = tube([head, [x, y, skin - .004]], .018, 16)
+    model = Model()
+    model.add(points * (-1, 1, 1), faces[:, ::-1], swatch(CREAM))
+    return model
+
+
 def nose():
     """What the pilot sees of the outside: no canopy, no cabin, no tail."""
     model = Model()
@@ -397,5 +423,5 @@ if __name__ == "__main__":
     out = sys.argv[1]
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
     paint(f"{out}/plane_two.png", (226, 164, 44), (38, 62, 58))
-    with Pool(3) as pool:
-        pool.starmap(finish, [(f"{out}/plane.mesh", close, 1e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/nose.mesh", nose, 4e-3)])
+    with Pool(5) as pool:
+        pool.starmap(finish, [(f"{out}/plane.mesh", close, 1e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/plane_far.mesh", far, 2.5e-2), (f"{out}/short_strut.mesh", short_strut, 1e-4), (f"{out}/nose.mesh", nose, 4e-3)])
