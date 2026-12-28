@@ -11,6 +11,7 @@ final _pixels = [
 /// A vote, a visual puzzle and a safer way to share a screenshot.
 final hidingDeck = Deck(
   title: "Presentor",
+  plannedDuration: 137.seconds,
   slides: orbitSlides([
     Opening(
       "vote",
@@ -22,7 +23,7 @@ final hidingDeck = Deck(
       },
       cues: [
         (
-          "One Moon pass. Three ways to hide its number. Which slide would you send? Hands up for each. Wait for the vote.",
+          "One Moon pass. Three ways to hide its number. Hands up for the one you’d send. [Wait for the vote.]",
           10.seconds,
         ),
       ],
@@ -31,6 +32,7 @@ final hidingDeck = Deck(
       "reveal",
       "What did you actually send?",
       _reveal,
+      rotating: true,
       cues: [
         (
           "PowerPoint usually keeps the part outside the crop. There’s the twenty nine. I’m saving the last two digits for you.",
@@ -56,12 +58,80 @@ final hidingDeck = Deck(
           8.seconds,
         ),
         (
-          "Same typed digits, same font and size, same grid. What are the last two? Let them call out both. Wait before you click.",
+          "Same typed digits, same font and size, same grid. What are the last two? [Let them call out both. Wait before you click.]",
           16.seconds,
         ),
         (
           "Seven and four. You just read my pass. Nobody had to put the original pixels back.",
           7.seconds,
+        ),
+      ],
+    ),
+    Counts(
+      "pairs",
+      "Two digits. Ten choices each.",
+      const {"Pairs\n10 × 10": 100, "Checks\n10 + 10": 20},
+      cues: [
+        (
+          "If the last two digits were completely missing, any pair from zero zero through ninety nine would fit.",
+          8.seconds,
+        ),
+        (
+          "Here, each digit left its own pattern. You had ten choices for one and ten for the other. That’s only twenty comparisons.",
+          9.seconds,
+        ),
+      ],
+    ),
+    Total(
+      "sixteen",
+      160,
+      "16 digits like these.\n10 checks each.",
+      cues: [
+        (
+          "Even sixteen digits would take only a hundred and sixty comparisons here. That’s arithmetic for our matching font and aligned blocks, not a measured result.",
+          11.seconds,
+        ),
+      ],
+    ),
+    Change(
+      "flatten",
+      "When does the black box work?",
+      before: "A shape you can move",
+      after: "Black pixels in a new PNG",
+      first: const _Pass(cover: 0),
+      last: const _Pass(flattened: true),
+      cues: [
+        (
+          "Everyone who voted for the box gets another go. Here it’s a loose shape. The number is still there.",
+          8.seconds,
+        ),
+        (
+          "Here I covered the whole number with solid black and exported one flat picture. The black pixels replaced the digits. There’s nothing underneath.",
+          10.seconds,
+        ),
+      ],
+    ),
+    Points(
+      "send",
+      "Before you hit Send",
+      const [
+        "Cover every digit.",
+        "Export a flat PNG.",
+        "Reopen it. Send only the PNG.",
+      ],
+      picture: const _Pass(flattened: true),
+      cues: [
+        (
+          "On a copy of the screenshot, cover the whole number with a fully opaque block. Look past the edges for any strays.",
+          9.seconds,
+        ),
+        (
+          "Export a new, flat PNG. If you need a slide, start a clean slide with that picture. Leave the original out.",
+          9.seconds,
+        ),
+        (
+          "Open the actual attachment. Is it the right copy? Good. That’s the one that gets a ticket to the Moon.",
+          9.seconds,
         ),
       ],
     ),
@@ -80,8 +150,8 @@ void _reveal(OrbitFrame page, int step, double t) {
   final cover = step == 0
       ? 1.0
       : step == 1
-      ? 1 - reveal * .995
-      : .005 + .995 * reset;
+      ? 1 - reveal
+      : reset;
   page.words(
     "heading",
     [
@@ -119,7 +189,7 @@ void _match(OrbitFrame page, int step, double t) {
   final title = [
     "Each square keeps a trace of the ink.",
     "Same font. Same grid. Last two digits?",
-    "You just read a pixelated number.",
+    "All three leaked the number.",
   ][step];
   page.words(
     "heading",
@@ -200,14 +270,16 @@ void _match(OrbitFrame page, int step, double t) {
 class _Pass extends StatelessWidget {
   const _Pass({
     this.crop = 0,
-    this.cover = 0,
+    this.cover,
     this.mosaic = false,
     this.saveLast = false,
+    this.flattened = false,
   });
   final double crop;
-  final double cover;
+  final double? cover;
   final bool mosaic;
   final bool saveLast;
+  final bool flattened;
   @override
   Widget build(BuildContext context) => FittedBox(
     child: SizedBox(
@@ -219,13 +291,15 @@ class _Pass extends StatelessWidget {
           clipper: _Crop(crop),
           child: Stack(
             children: [
-              const Positioned.fill(
+              Positioned.fill(
                 child: Image(
                   image: AssetImage(
-                    "assets/pass.png",
+                    flattened ? "assets/flat.png" : "assets/pass.png",
                     package: "you_didnt_hide_that",
                   ),
-                  semanticLabel: "Moon pass",
+                  semanticLabel: flattened
+                      ? "Moon pass with a solid black patch in place of its number"
+                      : "Moon pass",
                   fit: BoxFit.fill,
                   filterQuality: FilterQuality.none,
                 ),
@@ -235,7 +309,7 @@ class _Pass extends StatelessWidget {
                   rect: const Rect.fromLTWH(48, 156, 96, 40),
                   child: CustomPaint(painter: _Blocks(_pixels)),
                 ),
-              if (cover > 0)
+              if (cover case final cover?)
                 Positioned(
                   left: 96 - 56 * cover,
                   top: 153,

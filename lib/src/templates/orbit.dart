@@ -73,7 +73,38 @@ OrbitFrame _orbit(
       final count = step + 1;
       final rows = math.min(4, count);
       final cell = 650 / (rows + 1);
-      page.wheel(center, 425, time, focus: step);
+      if (source.picture case final picture?) {
+        final n = math.max(1, pixels.isEmpty ? 40 : pixels.length);
+        for (var i = 0; i < n; i++) {
+          final angle = _turn * (i / n + time / 36);
+          final arc = i * items.length ~/ n;
+          final color = theme.shape([0, 2, 4, 3, 1][arc % 5]);
+          final height = arc == step ? 92.0 : 46.0;
+          final tone = arc > step
+              ? theme.ink.withValues(alpha: .14)
+              : Color.lerp(
+                  color,
+                  theme.surface,
+                  (pixels.elementAtOrNull(i)?.r ?? 0) * .33,
+                )!;
+          page.pixel(
+            Rect.fromCenter(
+              center: center + Offset.fromDirection(angle, 377),
+              width: math.min(80, 1850 / n),
+              height: height,
+            ),
+            tone,
+            angle: angle + math.pi / 2,
+          );
+        }
+        page.place(
+          "picture",
+          Rect.fromCenter(center: center, width: 448, height: 448),
+          picture,
+        );
+      } else {
+        page.wheel(center, 425, time, focus: step);
+      }
       for (var i = 0; i < rows && items.isNotEmpty; i++) {
         final index = count - rows + i;
         final active = index == step;
@@ -97,15 +128,17 @@ OrbitFrame _orbit(
           color: active ? theme.ink : theme.muted,
         );
       }
-      page.words(
-        "focus",
-        count.toString(),
-        Rect.fromCenter(center: center, width: 130, height: 119),
-        102,
-        center: true,
-        digits: true,
-        delay: .17,
-      );
+      if (source.picture == null) {
+        page.words(
+          "focus",
+          count.toString(),
+          Rect.fromCenter(center: center, width: 130, height: 119),
+          102,
+          center: true,
+          digits: true,
+          delay: .17,
+        );
+      }
     case Counts(:final values):
       page
         .._rows = true
@@ -131,36 +164,62 @@ OrbitFrame _orbit(
           entry.key,
           Rect.fromCenter(
             center: Offset(258, y),
-            width: 307,
+            width: 340,
             height: cell * .82,
           ),
-          math.min(91, cell * .44),
+          math.min(78, cell * .44),
           center: true,
-          digits: true,
           delay: .04,
         );
-        for (var j = 0; j < units; j++) {
-          final amount = (share * units - j).clamp(0.0, 1.0);
-          final x = 470 + width * (j + .5);
-          final fill = active ? c : Color.lerp(c, theme.surface, .32)!;
-          final mark = [
-            TileShape.circle,
-            TileShape.diamond,
-            TileShape.half,
-            TileShape.square,
-          ][i % 4];
-          page._pieces.add(
-            _Piece(
-              Offset(x, y),
-              amount == 0 ? side * .18 : width * .87 * amount,
-              amount == 0 ? side * .18 : height,
-              0,
-              amount == 0 ? theme.ink.withValues(alpha: .19) : fill,
-              round: amount == 0 ? 1 : 0,
-              mark: amount == 1 && width < height * 2.7 ? mark : null,
-              cut: theme.textOn(c),
-            ),
-          );
+        if (pixels.isNotEmpty && pixels.length >= count) {
+          final begin = pixels.length * i ~/ count;
+          final end = pixels.length * (i + 1) ~/ count;
+          final span = 1110 / (end - begin);
+          for (var j = begin; j < end; j++) {
+            final amount = (share * (end - begin) - (j - begin)).clamp(
+              0.0,
+              1.0,
+            );
+            final x = 470 + span * (j - begin + .5);
+            final tone = Color.lerp(
+              c,
+              theme.surface,
+              pixels[j].r * (active ? .32 : .54),
+            )!;
+            final size = math.min(span * .46, 14.0);
+            page.pixel(
+              Rect.fromCenter(
+                center: Offset(x, y),
+                width: amount > 0 ? span * .84 * amount : size,
+                height: amount > 0 ? height : size,
+              ),
+              amount > 0 ? tone : theme.ink.withValues(alpha: .14),
+            );
+          }
+        } else {
+          for (var j = 0; j < units; j++) {
+            final amount = (share * units - j).clamp(0.0, 1.0);
+            final x = 470 + width * (j + .5);
+            final fill = active ? c : Color.lerp(c, theme.surface, .32)!;
+            final mark = [
+              TileShape.circle,
+              TileShape.diamond,
+              TileShape.half,
+              TileShape.square,
+            ][i % 4];
+            page._pieces.add(
+              _Piece(
+                Offset(x, y),
+                amount == 0 ? side * .18 : width * .87 * amount,
+                amount == 0 ? side * .18 : height,
+                0,
+                amount == 0 ? theme.ink.withValues(alpha: .19) : fill,
+                round: amount == 0 ? 1 : 0,
+                mark: amount == 1 && width < height * 2.7 ? mark : null,
+                cut: theme.textOn(c),
+              ),
+            );
+          }
         }
         page.words(
           "value$i",
@@ -170,7 +229,10 @@ OrbitFrame _orbit(
             width: 196,
             height: cell * .83,
           ),
-          math.min(168, cell * .68),
+          math.min(
+            310 / source._peak.toString().length,
+            math.min(168.0, cell * .68),
+          ),
           center: true,
           digits: true,
           delay: .17,
@@ -210,25 +272,15 @@ OrbitFrame _orbit(
         final center = Offset(x, 541);
         final image = i == 0 ? source.first : source.last;
         final label = i == 0 ? source.before : source.after;
-        final tone = theme.shape(i == 0 ? 0 : 4);
-        for (var j = 0; j < 22; j++) {
-          final angle = _turn * (j / 22 + time / 25);
-          page._pieces.add(
-            _Piece(
-              center + Offset.fromDirection(angle, 350),
-              83,
-              26,
-              angle + math.pi / 2,
-              tone,
-              round: j.isEven ? 0 : 1,
-            ),
-          );
+        if (pixels.isEmpty) {
+          page.ring(center, 332, index: i, of: step + 1);
         }
         if (image != null) {
-          page._photos.add((
-            Rect.fromCircle(center: center, radius: 316),
+          page.place(
+            i == 1 ? "picture" : "before",
+            Rect.fromCenter(center: center, width: 428, height: 428),
             image,
-          ));
+          );
         }
         final area = image == null
             ? Rect.fromCenter(center: center, width: 465, height: 386)
@@ -242,12 +294,57 @@ OrbitFrame _orbit(
           delay: .15,
         );
       }
+      for (final (j, pixel) in pixels.indexed) {
+        final second = pair && j.isOdd;
+        final center = Offset(
+          pair
+              ? second
+                    ? 1385
+                    : 535
+              : 960,
+          541,
+        );
+        final angle =
+            _turn *
+            ((pair
+                    ? (j ~/ 2) / ((pixels.length + 1) ~/ 2)
+                    : j / pixels.length) +
+                time / 36);
+        final tone = theme.shape(second ? 2 : 0);
+        final width = math.min(80.0, 1700 / pixels.length * (pair ? 2 : 1));
+        page.pixel(
+          Rect.fromCenter(
+            center: center + Offset.fromDirection(angle, 332),
+            width: width,
+            height: 38 + 24 * (1 - pixel.r),
+          ),
+          Color.lerp(tone, theme.surface, pixel.r * .31)!,
+          angle: angle + math.pi / 2,
+        );
+      }
   }
   return page;
 }
 
 extension on OrbitFrame {
   void beads(Offset center, double radius, int value, double time) {
+    if (pixels.isNotEmpty) {
+      for (final (i, pixel) in pixels.indexed) {
+        final angle = _turn * (i / pixels.length + time / 36);
+        final fill = theme.shape([0, 2, 1, 4, 3][(i * 5) ~/ pixels.length]);
+        final length = math.min(105.0, radius * _turn / pixels.length * .79);
+        this.pixel(
+          Rect.fromCenter(
+            center: center + Offset.fromDirection(angle, radius),
+            width: length,
+            height: 54 + 60 * (1 - pixel.r),
+          ),
+          Color.lerp(fill, theme.surface, pixel.r * .25)!,
+          angle: angle + math.pi / 2,
+        );
+      }
+      return;
+    }
     if (value <= 0 || value > 80) {
       _pieces.add(
         _Piece(
@@ -388,10 +485,15 @@ class _Piece {
       ..translate(center.dx, center.dy)
       ..rotate(turn);
     final radius = _mix(round, other.round, t);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(box, Radius.circular(r * radius)),
-      Paint()..color = Color.lerp(fill, other.fill, t)!,
-    );
+    final paint = Paint()..color = Color.lerp(fill, other.fill, t)!;
+    if (radius == 0 && turn.abs() < .0001) {
+      canvas.drawRect(box, paint..isAntiAlias = false);
+    } else {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(box, Radius.circular(r * radius)),
+        paint,
+      );
+    }
     final tile = t < .5 ? this : other;
     if (tile.mark case final shape?) {
       final factor = mark == other.mark ? 1.0 : (2 * t - 1).abs();

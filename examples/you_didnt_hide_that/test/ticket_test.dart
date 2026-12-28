@@ -161,6 +161,21 @@ void main() {
         reason:
             "The reference row should be measured from the bundled typeface",
       );
+      final flat = await ui.instantiateImageCodec(
+        File("assets/flat.png").readAsBytesSync(),
+      );
+      final copy = await flat.getNextFrame();
+      final bytes = (await copy.image.toByteData())!;
+      expect(
+        {
+          for (var y = 156; y < 196; y++)
+            for (var x = 48; x < 144; x++) bytes.getUint32(4 * (y * 192 + x)),
+        },
+        {0x000000FF},
+        reason: "Every original digit pixel should be replaced by opaque black",
+      );
+      copy.image.dispose();
+      flat.dispose();
       frame.image.dispose();
       bundled.dispose();
       ticket.dispose();

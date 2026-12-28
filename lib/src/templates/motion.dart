@@ -31,6 +31,12 @@ sealed class Subject {
   /// Heading or statement.
   final String title;
 
+  bool get _turns => switch (this) {
+    OrbitScene(:final rotating) => rotating,
+    Counts() => false,
+    _ => true,
+  };
+
   /// Number of stages.
   int get stops => 1;
 
@@ -53,7 +59,10 @@ final class Opening extends Subject {
 /// One point in focus per click.
 final class Points extends Subject {
   /// Start with the first point on arrival.
-  const Points(super.id, super.title, this.items, {super.cues});
+  const Points(super.id, super.title, this.items, {this.picture, super.cues});
+
+  /// An optional picture that stays in the wheel while the points advance.
+  final Widget? picture;
 
   /// Lines in reading order.
   final List<String> items;
@@ -114,10 +123,10 @@ final class Change extends Subject {
   final String after;
 
   /// Optional illustration of [before].
-  final ImageProvider? first;
+  final Widget? first;
 
   /// Optional illustration of [after].
-  final ImageProvider? last;
+  final Widget? last;
   @override
   int get stops => 2;
   @override
@@ -130,7 +139,16 @@ final class Change extends Subject {
 /// Matching names move automatically. Progress is local to this click.
 final class OrbitScene extends Subject {
   /// One [compose] call describes one pose.
-  const OrbitScene(super.id, super.title, this.compose, {required super.cues});
+  const OrbitScene(
+    super.id,
+    super.title,
+    this.compose, {
+    required super.cues,
+    this.rotating = false,
+  });
+
+  /// Keep the rings turning between clicks.
+  final bool rotating;
 
   /// The current pose on a 1920 by 1080 stage.
   final void Function(OrbitFrame frame, int step, double progress) compose;
@@ -153,7 +171,8 @@ class _MotionSlide extends Slide {
   @override
   String get label => subject.title;
   @override
-  bool get movesWhileWaiting => subject is! Counts && subject is! OrbitScene;
+  bool get movesWhileWaiting => subject._turns;
+
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     for (var i = 0; i < subject.stops; i++) {
@@ -163,8 +182,7 @@ class _MotionSlide extends Slide {
           ..say(cue?.$1 ?? subject.note(i))
           ..plan(cue?.$2 ?? subject.plan(i))
           ..set(_step, i);
-        final unroll =
-            (previous is Counts || previous is OrbitScene) && movesWhileWaiting;
+        final unroll = previous?._turns == false && movesWhileWaiting;
         if (i == 0 && !unroll) {
           ref.set(clock.speed, 1.0);
         }
@@ -215,7 +233,6 @@ class _MotionSlide extends Slide {
               Positioned.fill(
                 child: CustomPaint(painter: _Change(from, to, t)),
               ),
-              ...to._photosFrom(from, t),
               ...to._artFrom(from, t),
               ...to._wordsFrom(from, t),
             ],
@@ -311,36 +328,6 @@ final class OrbitFrame {
   final _pieces = <_Piece>[];
   final _lines = <String, _Line>{};
   bool _rows = false;
-  final _photos = <(Rect, ImageProvider)>[];
-  Iterable<Widget> _photosFrom(OrbitFrame? from, double t) sync* {
-    final old = from?._photos ?? [];
-    for (var i = 0; i < math.max(old.length, _photos.length); i++) {
-      final a = i < old.length ? old[i] : null;
-      final b = i < _photos.length ? _photos[i] : null;
-      final same = a != null && a.$2 == b?.$2;
-      if (a != null && !same && t < .25) {
-        yield _photo(a.$1, a.$2, 1 - _ease(t, 0, .25));
-      }
-      if (b == null) continue;
-      final area = same ? Rect.lerp(a.$1, b.$1, _ease(t, 0, .62))! : b.$1;
-      yield _photo(area, b.$2, same ? 1 : _ease(t, .56, .94));
-    }
-  }
-
-  Widget _photo(Rect box, ImageProvider image, double reveal) =>
-      Positioned.fromRect(
-        rect: box,
-        child: ClipOval(
-          clipper: _Iris(reveal),
-          child: Image(
-            image: image,
-            fit: BoxFit.cover,
-            width: box.width,
-            height: box.height,
-            excludeFromSemantics: true,
-          ),
-        ),
-      );
 
   /// Set a line in the largest type that fits its allotted area.
   void words(
@@ -388,19 +375,6 @@ final class OrbitFrame {
   }
 }
 
-class _Iris extends CustomClipper<Rect> {
-  const _Iris(this.reveal);
-  final double reveal;
-  @override
-  Rect getClip(Size size) => Rect.fromCenter(
-    center: size.center(Offset.zero),
-    width: size.width * reveal,
-    height: size.height * reveal,
-  );
-  @override
-  bool shouldReclip(_Iris oldClipper) => reveal != oldClipper.reveal;
-}
-
 class _Line {
   const _Line(this.text, this.box, this.style, this.center, this.delay);
   final String text;
@@ -438,97 +412,41 @@ class _Change extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final old = from?._pieces ?? [];
     final next = to._pieces;
-    if ((from?._rows ?? false) && !to._rows && next.isNotEmpty) {
-      _pack(canvas, old, next);
-      return;
-    }
     final total = math.max(old.length, next.length);
     for (var i = 0; i < total; i++) {
       final a = i < old.length ? old[i] : null;
       final b = i < next.length ? next[i] : null;
       final offset = i / total;
-      if (from != null && from!._rows != to._rows) {
-        final rail = to._rows ? next : old;
-        if (rail.isEmpty) continue;
-        final tile = a;
-        if (tile != null) {
-          final left = tile.at.dx < 990;
-          final j = (((tile.at.dx - 1005) / 850) * rail.length).floor().clamp(
-            0,
-            rail.length - 1,
-          );
-          final dot = _Piece(
-            rail[j].at,
-            54,
-            54,
-            0,
-            to.theme.shape(0),
-            round: 1,
-          );
-          final q = _ease(t, .07 + .105 * offset, .58);
-          if (q < 1) tile.paint(canvas, left ? tile.folded : dot, q);
-        }
-        if (i < rail.length && t >= .58) {
-          _Piece(rail[i].at, 54, 54, 0, to.theme.shape(0), round: 1).paint(
-            canvas,
-            rail[i],
-            _ease(t, .58 + .15 * i / rail.length, .83 + .15 * i / rail.length),
-          );
+      if (a != null &&
+          b != null &&
+          (from!._rows != to._rows ||
+              from!._art.isNotEmpty &&
+                  to._art.isEmpty &&
+                  to.pixels.isNotEmpty)) {
+        final delay = offset * .1;
+        final shrink = _ease(t, .04 + delay, .27 + delay);
+        final move = _ease(t, .27 + delay, .64 + delay);
+        final grow = _ease(t, .64 + delay, .88 + delay);
+        final small = _Piece(a.at, 24, 24, 0, a.fill);
+        final target = _Piece(b.at, 24, 24, 0, b.fill);
+        if (shrink < 1) {
+          a.paint(canvas, small, shrink);
+        } else if (move < 1) {
+          small.paint(canvas, target, move);
+        } else {
+          target.paint(canvas, b, grow);
         }
         continue;
       }
       final p = from == null
           ? _ease(t, .41 * offset, .55 + .41 * offset)
-          : to._photos.isNotEmpty && from!._photos.isNotEmpty
-          ? a != null
-                ? _ease(t, 0, .62)
-                : _ease(t, .5 + .18 * offset, .96)
-          : to._photos.isNotEmpty
-          ? _ease(t, .19, .66)
-          : i >= 41
-          ? _ease(t, 0, .62)
+          : to.pixels.isNotEmpty
+          ? _ease(t, .18, .67)
           : _ease(t, .16 + .15 * offset, .7 + .15 * offset);
       final start = a ?? b!.folded;
       final end = b ?? a!.folded;
       if (p == 0 && a == null || p == 1 && b == null) continue;
       start.paint(canvas, end, p);
-    }
-  }
-
-  void _pack(Canvas canvas, List<_Piece> old, List<_Piece> next) {
-    final groups = <double, List<_Piece>>{};
-    for (final tile in old) {
-      (groups[tile.at.dy] ??= []).add(tile);
-    }
-    if (groups.isEmpty) return;
-    final targets = [...next]..sort((a, b) => a.at.dy.compareTo(b.at.dy));
-    for (final (row, tiles) in groups.values.indexed) {
-      final start = (targets.length * row / groups.length).round();
-      final end = (targets.length * (row + 1) / groups.length).round();
-      final band = targets.sublist(start, end)
-        ..sort((a, b) => a.at.dx.compareTo(b.at.dx));
-      final total = math.max(tiles.length, band.length);
-      for (var i = 0; i < total; i++) {
-        final source = tiles[i * tiles.length ~/ total];
-        final target = band.isEmpty
-            ? source.folded
-            : band[i * band.length ~/ total];
-        final coin = _Piece(source.at, 36, 36, 0, source.fill, round: 1);
-        final small = _Piece(target.at, 36, 36, 0, target.fill, round: 1);
-        if (t < .23) {
-          source.paint(canvas, coin, _ease(t, 0, .23));
-          continue;
-        }
-        if (t < .69) {
-          coin.paint(canvas, small, _ease(t, .23, .69));
-          continue;
-        }
-        small.paint(
-          canvas,
-          target,
-          _ease(t, .69, .83 + .14 * row / groups.length),
-        );
-      }
     }
   }
 
