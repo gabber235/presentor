@@ -97,20 +97,24 @@ class Night {
   static const _searching = View(V3(-.05, -.985, 1.055), -16, 2.2, 40);
   static const _banked = View(V3(0, -.97, 1.05), -6.8, -.3, 43);
 
-  Lens get lens {
-    final live = at(firstMove);
+  /// How far the head of the pilot sways from its place.
+  V3 get sway {
     final t = at.clock;
-    final shake = V3(
-      sin(t * 23) * .00012 + sin(t * 1.1) * .0016,
-      0,
-      sin(t * 31) * .00016 + sin(t * .83) * .002,
-    );
+    return V3(
+          sin(t * 23) * .00012 + sin(t * 1.1) * .0016,
+          0,
+          sin(t * 31) * .00016 + sin(t * .83) * .002,
+        ) *
+        at(firstMove);
+  }
+
+  Lens get lens {
     final own = View.mix([
       (_still, 1),
       (_searching, at(headTurn)),
       (_banked, at(bankIn)),
     ]);
-    return own.moved(shake * live).lens.outside(plane);
+    return own.moved(sway).lens.outside(plane);
   }
 
   Lamp get lamp {
@@ -139,15 +143,21 @@ class Night {
   );
 
   /// The nose of the plane and the frame of the canopy around the seat. Further
-  /// [out] than the head of the pilot only the model has a shape to show.
-  void cabin(Canvas canvas, Stock stock, Lens seen, [double out = 0]) =>
-      canvas.over(out, () {
-        for (final layer in stock.night.values) {
-          layer.draw(canvas, seen, stance: plane);
-        }
-      }, () => _model(canvas, stock, seen));
+  /// [out] than the head of the pilot only the model has a shape to show, and
+  /// the propeller a [wake].
+  void cabin(
+    Canvas canvas,
+    Stock stock,
+    Lens seen, {
+    double out = 0,
+    double wake = 0,
+  }) => canvas.over(out, () {
+    for (final layer in stock.night.values) {
+      layer.draw(canvas, seen, stance: plane);
+    }
+  }, () => _model(canvas, stock, seen, wake));
 
-  void _model(Canvas canvas, Stock stock, Lens seen) {
+  void _model(Canvas canvas, Stock stock, Lens seen, double wake) {
     stock.nose.draw(
       canvas,
       seen,
@@ -156,7 +166,7 @@ class Night {
       colours: stock.first.at(900, 240),
       white: planeWhite,
       spin: at.clock * 41,
-      blur: .3,
+      blur: wake,
     );
     stock.cockpit.draw(
       canvas,

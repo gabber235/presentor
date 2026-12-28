@@ -424,4 +424,4 @@ if __name__ == "__main__":
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
     paint(f"{out}/plane_two.png", (226, 164, 44), (38, 62, 58))
     with Pool(5) as pool:
-        pool.starmap(finish, [(f"{out}/plane.mesh", close, 1e-3), (f"{out}/plane_light.mesh", build, 7e-3), (f"{out}/plane_far.mesh", far, 2.5e-2), (f"{out}/short_strut.mesh", short_strut, 1e-4), (f"{out}/nose.mesh", nose, 4e-3)])
+        pool.starmap(finish, [(f"{out}/plane.mesh", close, 1e-3), (f"{out}/plane_light.mesh", build, 7e-3), (f"{out}/plane_far.mesh", far, 2.5e-2), (f"{out}/short_strut.mesh", short_strut, 1e-4), (f"{out}/nose.mesh", nose, 1e-3)])

@@ -174,11 +174,15 @@ class Day {
 
   static bool started(Moment at) => at(_outside) > 0;
 
+  /// Until the top of the nose has left the picture it is the one the pilot
+  /// sees, so that nothing on it changes in view.
+  static const _noseLeaves = .86;
+
   /// The colour of the sea once it is a chart.
   static const paper = V3(.715, .845, .858);
 
   /// How far along the course the pencil line has come at the end.
-  static const reached = -52.0 + 118 + 330;
+  static const reached = 66.0 + 330;
 
   /// The course that still has to be flown is a lighter line.
   static const planned = .22;
@@ -223,7 +227,11 @@ class Day {
     );
   }
 
-  double get _farOut => -52 + 118 * at(_alone) + 330 * at(_flyOn);
+  /// Out of the picture, and its shadow with it.
+  static const _comesFrom = -62.0;
+
+  double get _farOut =>
+      _comesFrom + (66 - _comesFrom) * at(_alone) + 330 * at(_flyOn);
 
   double get _height => 13 + 711 * at(_climb) - 640 * at(_openSea);
 
@@ -245,7 +253,7 @@ class Day {
             (_seat, 1),
             (_besideSeat, at(_outside)),
             (_onWing, at(_overWing)),
-          ])
+          ]).moved(Night(at).sway * (1 - at(_outside)))
         : _around;
     final inPlane = near.lens.outside(_first);
     if (at(_rise) == 0) return inPlane;
@@ -304,9 +312,14 @@ class Day {
     } else {
       _sea(canvas, stock, seen);
     }
-    final inside = at(_outside) < .36;
-    if (inside) {
-      Night(at).cabin(canvas, stock, seen, (at(_outside) / .08).clamp(0, 1));
+    if (at(_outside) < _noseLeaves) {
+      Night(at).cabin(
+        canvas,
+        stock,
+        seen,
+        out: (at(_outside) / .08).clamp(0, 1),
+        wake: .3 + .7 * at(_outside) / _noseLeaves,
+      );
       return;
     }
     final light = cabinNight.towards(dayLight, at(_dawn));
