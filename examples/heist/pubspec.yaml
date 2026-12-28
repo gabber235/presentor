@@ -1,0 +1,23 @@
+name: heist
+description: A paper safe on French television and the audience who stops the tape.
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: ^3.10.0
+resolution: workspace
+dependencies:
+  flutter:
+    sdk: flutter
+  presentor:
+    path: ../../
+  zxing2: ^0.2.4
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  presentor_test:
+    path: ../../packages/presentor_test
+  flutter_lints: ^6.0.0
+presentor:
+  deck: heistDeck
+flutter:
+  uses-material-design: true

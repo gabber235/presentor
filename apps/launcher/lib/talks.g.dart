@@ -2,6 +2,7 @@
 // folder. Do not edit; it is written again on every run.
 
 import "package:fold_in_half/fold_in_half.dart" as talk_fold_in_half;
+import "package:heist/heist.dart" as talk_heist;
 import "package:moon_thief/moon_thief.dart" as talk_moon_thief;
 import "package:presentor/presentor.dart";
 import "package:presentor_banner/presentor_banner.dart"
@@ -15,6 +16,7 @@ import "package:you_didnt_hide_that/you_didnt_hide_that.dart"
 /// Every talk of this folder by its id, in workspace order.
 final talks = <String, Deck>{
   "fold_in_half": talk_fold_in_half.foldInHalfDeck,
+  "heist": talk_heist.heistDeck,
   "moon_thief": talk_moon_thief.moonThiefDeck,
   "presentor_banner": talk_presentor_banner.presentorBannerDeck,
   "presentor_tour": talk_presentor_tour.presentorTourDeck,

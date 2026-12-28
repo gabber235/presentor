@@ -18,6 +18,7 @@ environment:
 workspace:
   - apps/launcher
   - examples/fold_in_half
+  - examples/heist
   - examples/moon_thief
   - examples/presentor_banner
   - examples/presentor_tour
