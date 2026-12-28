@@ -116,6 +116,11 @@ class Take {
   /// The element of [canvas], for tools that walk the widgets on screen.
   Element get canvasElement => _tester.element(find.byKey(stillKey));
 
+  /// Runs [work] in real time, which a test holds still, such as reading the
+  /// pixels of a picture.
+  Future<T> inRealTime<T>(Future<T> Function() work) async =>
+      (await _tester.runAsync(work)) as T;
+
   /// The moment shown now as a PNG of the canvas drawn at [scale].
   Future<Uint8List> png({double scale = 0.5}) async {
     final bytes = await _tester.runAsync(() async {

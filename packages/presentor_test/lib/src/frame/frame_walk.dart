@@ -70,8 +70,10 @@ class FrameWalk {
         bool solid = false,
         Color? color,
         double? fontSize,
+        MeantOverlap? meant,
         EdgeInsets? overflow,
         List<String> lettersWithoutFont = const [],
+        RenderBox? drawnBy,
       }) {
         final cut = rect.intersect(bounds);
         final shape = Shape(
@@ -88,6 +90,9 @@ class FrameWalk {
           page: page,
           overflow: overflow,
           lettersWithoutFont: lettersWithoutFont,
+          letterHeight: fontSize,
+          meant: meant,
+          drawAlone: drawnBy?.alone(root),
         );
         if (cut.width <= 0 || cut.height <= 0) return shape;
         // A fill of the whole canvas is the slide's background; a see
@@ -129,12 +134,13 @@ class FrameWalk {
           solid: true,
           color: paragraph.text.styled((style) => style.color),
           fontSize: switch (paragraph.fontSize) {
-            final size? => size * onto.getMaxScaleOnAxis(),
+            final size? => size * onto.canvasScale,
             null => null,
           },
           lettersWithoutFont: standIn
               ? const []
               : paragraph.text.lettersWithoutFont(),
+          drawnBy: standIn ? null : paragraph,
         );
       }
 
@@ -150,8 +156,9 @@ class FrameWalk {
             addText(paragraph, words, standIn: true);
           }
           if (standInFills) add(ShapeKind.image, box, solid: true);
-        case RenderInspect(:final name):
-          inside = [...regions, add(ShapeKind.region, box, label: name)];
+        case RenderInspect(:final name, :final meant):
+          final region = add(ShapeKind.region, box, label: name, meant: meant);
+          inside = [...regions, region];
         case RenderParagraph():
           addText(object, object.text.toPlainText());
         case RenderDecoratedBox(:final BoxDecoration decoration):
@@ -163,6 +170,7 @@ class FrameWalk {
               box,
               solid: true,
               color: plain ? decoration.color : null,
+              drawnBy: object,
             );
           } else if (decoration.border != null) {
             add(ShapeKind.outline, box);
@@ -176,6 +184,7 @@ class FrameWalk {
               box,
               solid: true,
               color: plain ? decoration.color : null,
+              drawnBy: object,
             );
           } else if (decoration.shape case OutlinedBorder(
             :final side,
@@ -375,6 +384,37 @@ extension on RenderBox {
         _ => null,
       },
     );
+  }
+}
+
+/// Paints one render object without what is in it.
+class _Alone extends PaintingContext {
+  _Alone(this.canvas) : super(ContainerLayer(), Rect.largest);
+
+  @override
+  final Canvas canvas;
+
+  @override
+  void paintChild(RenderObject child, Offset offset) {}
+
+  @override
+  void setIsComplexHint() {}
+
+  @override
+  void setWillChangeHint() {}
+}
+
+extension on RenderBox {
+  /// Draws this box where it is in [root], without the boxes in it.
+  DrawAlone alone(RenderBox root) {
+    final onto = getTransformTo(root);
+    return (canvas) {
+      canvas
+        ..save()
+        ..transform(onto.storage);
+      paint(_Alone(canvas), Offset.zero);
+      canvas.restore();
+    };
   }
 }
 

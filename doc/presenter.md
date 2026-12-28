@@ -12,7 +12,7 @@ Press **P** for your notes, the current and next steps, the clock and a strip of
 | Key | Action |
 | --- | --- |
 | B or period, W or comma | Blank to black or white. Tap to restore. |
-| O | Open the overview. **Back** keeps your place. |
+| O | Open the overview. The timer hides until you leave. **Back** keeps your place. |
 | Number, Enter | Go to a slide. In a quiz press N first if a player uses the digit. |
 | L, D, C | Laser, draw, clear drawing |
 | T, M | Timer, theme |

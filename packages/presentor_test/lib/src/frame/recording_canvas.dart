@@ -18,16 +18,13 @@ class RecordingCanvas implements InspectingCanvas {
     required Rect clip,
     required double opacity,
     required this.source,
-    required this.regions,
+    required List<Shape> regions,
     required this.page,
     required this.shapes,
-  }) : _state = _CanvasState(transform.clone(), clip, opacity);
+  }) : _state = _CanvasState(transform.clone(), clip, opacity, regions);
 
   /// The widget or painter that draws, named in every shape.
   final String source;
-
-  /// The [Inspect] regions it paints in, outermost first.
-  final List<Shape> regions;
 
   /// The slide whose page it paints, when it paints a slide's page.
   final int? page;
@@ -39,11 +36,13 @@ class RecordingCanvas implements InspectingCanvas {
   final _saved = <_CanvasState>[];
   String? _nextName;
   Rect? _nextChart;
+  MeantOverlap? _nextMeant;
   InlineSpan? _nextWords;
 
   @override
-  void nameNext(String name, {Rect? chart}) {
+  void nameNext(String name, {Rect? chart, MeantOverlap? meant}) {
     _nextName = name;
+    _nextMeant = meant;
     _nextChart = chart == null
         ? null
         : MatrixUtils.transformRect(_state.transform, chart);
@@ -52,17 +51,20 @@ class RecordingCanvas implements InspectingCanvas {
   @override
   void wordsNext(InlineSpan words) => _nextWords = words;
 
+  /// Records a shape that covers [local]. [draw] draws it again with a paint
+  /// of its own, since a painter may go on to change the one it used.
   void _record(
     ShapeKind kind,
     Rect local,
     Paint paint, {
+    void Function(Canvas canvas, Paint paint)? draw,
+    double? letterHeight,
     bool area = true,
     List<LineEnds>? line,
   }) {
     final (name, chart, words) = (_nextName, _nextChart, _nextWords);
-    _nextName = null;
-    _nextChart = null;
-    _nextWords = null;
+    final meant = _nextMeant;
+    _forgetNext();
     final alpha = _state.opacity * (paint.shader == null ? paint.color.a : 1);
     if (alpha < invisible) return;
     final stroked = paint.style == PaintingStyle.stroke || !area;
@@ -73,6 +75,7 @@ class RecordingCanvas implements InspectingCanvas {
     );
     final bounds = onCanvas.intersect(_state.clip);
     if (bounds.width <= 0 || bounds.height <= 0) return;
+    final (transform, ink) = (_state.transform.clone(), Paint.from(paint));
     shapes.add(
       Shape(
         kind: kind,
@@ -86,7 +89,8 @@ class RecordingCanvas implements InspectingCanvas {
             ? null
             : paint.color,
         opacity: alpha,
-        regions: regions,
+        regions: _state.regions,
+        meant: meant,
         page: page,
         line: line,
         lettersWithoutFont: switch (words) {
@@ -95,8 +99,28 @@ class RecordingCanvas implements InspectingCanvas {
           _ => const [],
         },
         chart: chart,
+        letterHeight: switch (letterHeight) {
+          final height? => height * transform.canvasScale,
+          null => null,
+        },
+        drawAlone: draw == null
+            ? null
+            : (canvas) {
+                canvas
+                  ..save()
+                  ..transform(transform.storage);
+                draw(canvas, ink);
+                canvas.restore();
+              },
       ),
     );
+  }
+
+  void _forgetNext() {
+    _nextName = null;
+    _nextMeant = null;
+    _nextChart = null;
+    _nextWords = null;
   }
 
   @override
@@ -106,6 +130,30 @@ class RecordingCanvas implements InspectingCanvas {
   void saveLayer(Rect? bounds, Paint paint) {
     save();
     _state.opacity *= paint.color.a;
+    if (_nextName case final name?) _enterRegion(name, bounds);
+  }
+
+  /// Has what is drawn from here to the end of the layer stand in a region
+  /// called [name], as large as the layer: [area] when given, else all that
+  /// can be drawn on.
+  void _enterRegion(String name, Rect? area) {
+    final clip = _state.clip;
+    final region = Shape(
+      kind: ShapeKind.region,
+      bounds: area == null
+          ? clip
+          : MatrixUtils.transformRect(_state.transform, area).intersect(clip),
+      source: source,
+      label: name,
+      opacity: _state.opacity,
+      regions: _state.regions,
+      page: page,
+      meant: _nextMeant,
+    );
+    _forgetNext();
+    _state.regions = [..._state.regions, region];
+    if (region.opacity < invisible || region.bounds.isEmpty) return;
+    shapes.add(region);
   }
 
   @override
@@ -237,11 +285,20 @@ class RecordingCanvas implements InspectingCanvas {
   static const _curveStep = 2.0;
 
   @override
-  void drawRect(Rect rect, Paint paint) => _record(ShapeKind.rect, rect, paint);
+  void drawRect(Rect rect, Paint paint) => _record(
+    ShapeKind.rect,
+    rect,
+    paint,
+    draw: (canvas, paint) => canvas.drawRect(rect, paint),
+  );
 
   @override
-  void drawRRect(RRect rrect, Paint paint) =>
-      _record(ShapeKind.roundedRect, rrect.outerRect, paint);
+  void drawRRect(RRect rrect, Paint paint) => _record(
+    ShapeKind.roundedRect,
+    rrect.outerRect,
+    paint,
+    draw: (canvas, paint) => canvas.drawRRect(rrect, paint),
+  );
 
   @override
   void drawDRRect(RRect outer, RRect inner, Paint paint) =>
@@ -249,16 +306,27 @@ class RecordingCanvas implements InspectingCanvas {
 
   @override
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, Paint paint) =>
-      _record(ShapeKind.roundedRect, rsuperellipse.outerRect, paint);
+      _record(
+        ShapeKind.roundedRect,
+        rsuperellipse.outerRect,
+        paint,
+        draw: (canvas, paint) => canvas.drawRSuperellipse(rsuperellipse, paint),
+      );
 
   @override
-  void drawOval(Rect rect, Paint paint) => _record(ShapeKind.oval, rect, paint);
+  void drawOval(Rect rect, Paint paint) => _record(
+    ShapeKind.oval,
+    rect,
+    paint,
+    draw: (canvas, paint) => canvas.drawOval(rect, paint),
+  );
 
   @override
   void drawCircle(Offset c, double radius, Paint paint) => _record(
     ShapeKind.circle,
     Rect.fromCircle(center: c, radius: radius),
     paint,
+    draw: (canvas, paint) => canvas.drawCircle(c, radius, paint),
   );
 
   @override
@@ -272,22 +340,28 @@ class RecordingCanvas implements InspectingCanvas {
     ShapeKind.arc,
     _arcBounds(rect, startAngle, sweepAngle, useCenter),
     paint,
+    draw: (canvas, paint) =>
+        canvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint),
     area: useCenter,
   );
 
   @override
-  void drawPath(Path path, Paint paint) => _record(
-    ShapeKind.path,
-    path.getBounds(),
-    paint,
-    line: switch (paint.style) {
-      PaintingStyle.stroke => switch (_pieces(path, paint)) {
-        final pieces when pieces.isNotEmpty => pieces,
-        _ => null,
+  void drawPath(Path path, Paint paint) {
+    final outline = Path.from(path);
+    _record(
+      ShapeKind.path,
+      path.getBounds(),
+      paint,
+      draw: (canvas, paint) => canvas.drawPath(outline, paint),
+      line: switch (paint.style) {
+        PaintingStyle.stroke => switch (_pieces(path, paint)) {
+          final pieces when pieces.isNotEmpty => pieces,
+          _ => null,
+        },
+        PaintingStyle.fill => null,
       },
-      PaintingStyle.fill => null,
-    },
-  );
+    );
+  }
 
   @override
   void drawImage(ui.Image image, Offset offset, Paint paint) => _record(
@@ -312,26 +386,34 @@ class RecordingCanvas implements InspectingCanvas {
     // Lines know where they start, which aligned text moves away from the
     // left edge, and an empty paragraph has none. The em of painted text
     // is not known, so its font's ascent, which is close to it, stands in.
-    final lines = [
+    final written = [
       for (final line in paragraph.computeLineMetrics())
-        if (line.width > 0)
-          inkOf(
-            line.left,
-            line.left + line.width,
-            line.baseline,
-            line.unscaledAscent,
-          ).shift(offset),
+        if (line.width > 0) line,
+    ];
+    final lines = [
+      for (final line in written)
+        inkOf(
+          line.left,
+          line.left + line.width,
+          line.baseline,
+          line.unscaledAscent,
+        ).shift(offset),
     ];
     if (lines.isEmpty) {
-      _nextName = null;
-      _nextWords = null;
+      _forgetNext();
       return;
     }
+    // A painter may dispose its text once it is painted.
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawParagraph(paragraph, offset);
+    final words = recorder.endRecording();
     // The colour of painted text is not known, so it counts as opaque.
     _record(
       ShapeKind.text,
       lines.reduce((all, line) => all.expandToInclude(line)),
       Paint()..color = const Color(0xFF000000),
+      draw: (canvas, _) => canvas.drawPicture(words),
+      letterHeight: written.map((line) => line.unscaledAscent).reduce(max),
     );
   }
 
@@ -387,13 +469,17 @@ class RecordingCanvas implements InspectingCanvas {
 }
 
 class _CanvasState {
-  _CanvasState(this.transform, this.clip, this.opacity);
+  _CanvasState(this.transform, this.clip, this.opacity, this.regions);
 
   final Matrix4 transform;
   Rect clip;
   double opacity;
 
-  _CanvasState copy() => _CanvasState(transform.clone(), clip, opacity);
+  /// The [Inspect] regions and named layers it paints in, outermost first.
+  List<Shape> regions;
+
+  _CanvasState copy() =>
+      _CanvasState(transform.clone(), clip, opacity, regions);
 }
 
 /// The bounds of the arc of [oval] from [start] through [sweep] radians,

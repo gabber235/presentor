@@ -40,6 +40,10 @@ class DeckReport {
   /// The report as data.
   final Map<String, Object?> json;
 
+  /// How many problems the run found, for a command that looks for them, such
+  /// as `check`, and otherwise 0.
+  int get problems => json["problems"] as int? ?? 0;
+
   /// The report as `report.json` holds it.
   String get jsonText => const JsonEncoder.withIndent("  ").convert(json);
 

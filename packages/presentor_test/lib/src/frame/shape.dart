@@ -4,6 +4,9 @@ import "package:presentor/presentor.dart";
 /// The ends of a straight line on the canvas and half its width.
 typedef LineEnds = ({Offset from, Offset to, double halfWidth});
 
+/// Draws one shape, and nothing else, where it is on the canvas.
+typedef DrawAlone = void Function(Canvas canvas);
+
 /// What kind of thing a [Shape] is.
 enum ShapeKind {
   /// Text, laid out by a widget or painted by a painter.
@@ -73,6 +76,9 @@ class Shape {
     this.chart,
     this.overflow,
     this.lettersWithoutFont = const [],
+    this.letterHeight,
+    this.drawAlone,
+    this.meant,
   }) : drawn = drawn ?? bounds;
 
   /// What kind of thing it is.
@@ -130,6 +136,21 @@ class Shape {
   /// The size its text is drawn at on the canvas, after scaling, for text
   /// laid out by a widget.
   final double? fontSize;
+
+  /// How tall its letters are on the canvas: the [fontSize] of text laid out
+  /// by a widget, and close to its size for text a painter draws, which is
+  /// not known. `null` for what is no text.
+  final double? letterHeight;
+
+  /// Draws it on a canvas of the slide's size, for a check that needs to
+  /// know what it draws within its [bounds]. It leaves out the clips and the
+  /// opacity around it, and only works while the frame it is of is shown.
+  /// `null` when it is a plain fill of its [bounds], or when it cannot be
+  /// drawn on its own.
+  final DrawAlone? drawAlone;
+
+  /// The overlap its slide says is meant, given with its name.
+  final MeantOverlap? meant;
 
   /// How opaque it is drawn, from 0 to 1, after the opacity of everything
   /// around it.

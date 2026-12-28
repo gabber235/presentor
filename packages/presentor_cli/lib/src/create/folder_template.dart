@@ -471,7 +471,8 @@ class _Closing extends ClosingSlide {
 }
 """;
 
-  static const _talkTestConfig = """
+  String get _talkTestConfig =>
+      """
 import "dart:async";
 
 import "package:flutter_test/flutter_test.dart";
@@ -479,7 +480,7 @@ import "package:presentor_test/presentor_test.dart";
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  await loadAppFonts();
+  await loadAppFonts(package: "$talk");
   await testMain();
 }
 """;

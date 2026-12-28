@@ -21,6 +21,9 @@ import "package:presentor_cli/src/talks_folder.dart";
 
 /// Runs `presentor deck` with the command line [arguments]: renders or
 /// inspects a talk headless and writes the results under `build/deck`.
+///
+/// Throws a [CommandException] when it cannot run, and after the whole report
+/// when that names a problem, so a script stops there.
 Future<void> runDeck(List<String> arguments) async {
   if (arguments.isEmpty || arguments.askForHelp) {
     stdout.write(deckUsage());
@@ -52,6 +55,7 @@ Future<void> runDeck(List<String> arguments) async {
   if (asked.frames case final frames?) {
     await writeFilmPictures(report.json["film"]! as String, Directory(frames));
   }
+  if (report.problems > 0) throw const CommandException.reported(1);
 }
 
 /// The most pixels a picture of `deck film --frames` is wide.

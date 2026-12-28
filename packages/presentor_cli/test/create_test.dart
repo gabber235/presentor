@@ -239,6 +239,11 @@ void main() {
         contains("introTalkDeck.testLintAtRest()"),
         reason: "the talk comes with a lint test",
       );
+      expect(
+        files["talks/intro_talk/test/flutter_test_config.dart"],
+        contains('await loadAppFonts(package: "intro_talk");'),
+        reason: "its tests find a font of its own by the launcher's name",
+      );
     });
 
     test("writes the runner files over flutter create's", () {

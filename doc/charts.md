@@ -35,7 +35,7 @@ Check the speech and the 20 second plan with `presentor deck script walks`. Run 
 
 ## Show a trend
 
-Give `ChartSlide.lines` one value per label in every series.
+Give `ChartSlide.lines` one entry per label in each series. Write `null` for a missing reading. Zero is a measurement.
 
 ```dart
 import "package:presentor/presentor.dart";
@@ -43,15 +43,19 @@ import "package:presentor/presentor.dart";
 final times = ChartSlide.lines(
   id: "routes",
   title: "Walking time",
-  labels: ["Mon", "Tue", "Wed"],
-  series: {"Park": [12, 10, 8], "Canal": [9, 9, 8]},
+  labels: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+  series: {"Park": [12, 10, null, 9, 8], "Canal": [9, 9, 9, 8, 8]},
   unit: " min",
 );
 ```
 
+The park line breaks on Wednesday. An isolated value appears as a dot. The scale uses only recorded values. A series without readings disappears with its name.
+
 The series names stay beside the plot even when lines meet. Each bottom label gets up to two lines in a third of the width, then an ellipsis. Shorten labels if the missing words matter. An empty set of bars or lines leaves the plot blank. Add a message of your own if the audience needs to know why.
 
 ## Paint your own labels
+
+`ChartSlide.bars` takes one value per label. For grouped bars, draw the groups yourself. Use `painter.paintWords(canvas, offset)` so lint can check the letters. A plain `TextPainter.paint` leaves them unchecked.
 
 For a custom plot, take the text style from `context.slide`. A bare `TextStyle` may fall back to the test font and draw white blocks in a headless picture. This slide draws the original first, then grows the second bar on the next click.
 
@@ -109,7 +113,7 @@ class WalkPlot extends CustomPainter {
         text: TextSpan(text: text, style: theme.title.copyWith(fontSize: 46)),
         textDirection: TextDirection.ltr,
       )..layout();
-      painter.paint(canvas, Offset(x, y - painter.height / 2));
+      painter.paintWords(canvas, Offset(x, y - painter.height / 2));
       painter.dispose();
     }
 

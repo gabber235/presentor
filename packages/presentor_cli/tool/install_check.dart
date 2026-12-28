@@ -96,15 +96,17 @@ class _Person {
     final talks = p.join(home, "talks");
     await _type("git init", folder: talks);
     await _type("presentor setup sync", folder: talks);
-    await _hold("title/splash", "2s", talks);
+    final stages = await _stagesOf("relay", talks);
+    final (theirs, ours) = (stages.first, stages.last);
+    await _hold(theirs, "2s", talks);
     await _type("git add .", folder: talks);
     await _type("git commit -q -m first", folder: talks);
 
     await _type("git switch -c other", folder: talks);
-    await _hold("title/splash", "3s", talks);
+    await _hold(theirs, "3s", talks);
     await _type("git commit -a -m theirs", folder: talks);
     await _type("git switch main", folder: talks);
-    await _hold("goal/reveal", "4s", talks);
+    await _hold(ours, "4s", talks);
     await _type("git commit -a -m ours", folder: talks);
     _bin = _pubBin;
     await _type("git merge other -m merged", folder: talks);
@@ -113,11 +115,29 @@ class _Person {
       "presentor studio textconv talks/relay/studio.db",
       folder: talks,
     );
-    for (final (key, hold) in [("title/splash", 3), ("goal/reveal", 4)]) {
+    for (final (key, hold) in [(theirs, 3), (ours, 4)]) {
       final line = RegExp("$key.*\\b${hold * 1000}");
       if (line.hasMatch(merged)) continue;
       throw StateError("The merge lost the hold of $hold s of $key.");
     }
+  }
+
+  /// The keys of the stages of [talk] in play order, at least two.
+  Future<List<String>> _stagesOf(String talk, String folder) async {
+    final said = await _type(
+      "presentor studio show $talk --json",
+      folder: folder,
+    );
+    final timeline =
+        jsonDecode(said.substring(said.indexOf("{"), said.lastIndexOf("}") + 1))
+            as Map<String, Object?>;
+    final stages = [
+      for (final slide in (timeline["slides"]! as List).cast<Map>())
+        for (final stage in (slide["stages"]! as List).cast<Map>())
+          stage["key"]! as String,
+    ];
+    if (stages.toSet().length > 1) return stages;
+    throw StateError("The new talk needs two stages to merge, not $stages.");
   }
 
   Future<void> _hold(String key, String time, String folder) =>

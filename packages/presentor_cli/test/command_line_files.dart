@@ -9,16 +9,12 @@ import "studio_test_files.dart";
 /// `flutter`, `ffmpeg` and the parts of `dart` that need a network or a whole
 /// Flutter app, each of which can be told to fail.
 class CommandLine {
-  CommandLine._(this._folder);
+  CommandLine._(this._folder, this._program);
 
   /// Builds the program into a folder of its own.
-  static Future<CommandLine> build() async {
+  factory CommandLine.build() {
     final folder = Directory.systemTemp.createTempSync("command_line");
-    final made = await Process.run(dartExecutable, [
-      ...["build", "cli", "-t", "bin/presentor.dart"],
-      ...["-o", p.join(folder.path, "built")],
-    ]);
-    if (made.exitCode != 0) throw StateError("${made.stdout}${made.stderr}");
+    final program = buildPresentor(folder);
     for (final (name, script) in [
       ("flutter", _flutter),
       ("dart", _dart),
@@ -29,10 +25,11 @@ class CommandLine {
         ..writeAsStringSync(script);
       Process.runSync("chmod", ["+x", file.path]);
     }
-    return CommandLine._(folder);
+    return CommandLine._(folder, program);
   }
 
   final Directory _folder;
+  final String _program;
 
   /// Removes what [build] made.
   void dispose() => _folder.deleteSync(recursive: true);
@@ -54,7 +51,8 @@ class CommandLine {
   ///
   /// The stand-in call that starts with [failing] fails, saying [says].
   /// [resolves] is the version of Presentor a `pub get` finds. A headless run
-  /// makes a picture called [picture], after waiting for [seconds]. Without
+  /// makes a picture called [picture], after waiting for [seconds], and
+  /// reports [problems] when it is given a number of them. Without
   /// [flutter] there is no Flutter on the path.
   Future<ProcessResult> run(
     List<String> arguments, {
@@ -64,9 +62,10 @@ class CommandLine {
     String resolves = "0.0.0",
     String picture = "slide_01",
     int seconds = 0,
+    int? problems,
     bool flutter = true,
   }) => Process.run(
-    p.join(_folder.path, "built", "bundle", "bin", "presentor"),
+    _program,
     arguments,
     workingDirectory: folder,
     includeParentEnvironment: false,
@@ -87,6 +86,7 @@ class CommandLine {
       "RESOLVES": resolves,
       "PICTURE": picture,
       "SECONDS_TO_RUN": "$seconds",
+      if (problems != null) "PROBLEMS": "$problems",
     },
     stdoutEncoding: utf8,
     stderrEncoding: utf8,
@@ -130,7 +130,12 @@ case "$1" in
       echo words > "${film%.*}.srt"
       echo "Film $film" >> "$out/report.txt"
     fi
-    echo "{\"picture\": \"$out/$PICTURE.png\"}" > "$out/report.json"
+    found=""
+    if [ -n "$PROBLEMS" ]; then
+      echo "$PROBLEMS problems" >> "$out/report.txt"
+      found=", \"problems\": $PROBLEMS"
+    fi
+    echo "{\"picture\": \"$out/$PICTURE.png\"$found}" > "$out/report.json"
     ;;
 esac
 """;

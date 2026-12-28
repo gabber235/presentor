@@ -1310,11 +1310,10 @@ void main() {
         )
         ..close();
       damageStudioFile(talk.studioFile);
-      final cli = p.join(Directory.current.path, "bin", "presentor.dart");
+      final built = Directory.systemTemp.createTempSync("studio_program");
+      addTearDown(() => built.deleteSync(recursive: true));
 
-      final result = await Process.run(dartExecutable, [
-        "run",
-        cli,
+      final result = await Process.run(buildPresentor(built), [
         "studio",
         "show",
         "intro",
