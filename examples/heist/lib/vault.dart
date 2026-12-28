@@ -9,31 +9,24 @@ class _Vault {
 
   late final slide=Curves.easeInCubic.transform(((s-1.0)/1.52).clamp(0,1));
   late final pull=Curves.easeInOutCubic.transform(((s-2.6)/2.75).clamp(0,1));
-  late final swing=Curves.easeInOutSine.transform(((s-3.98)/2.25).clamp(0,1));
-  late final angle=.53-.29*slide + 2.98*swing-.17*Curves.easeOut.transform(((s-6.2)/.8).clamp(0,1));
-  late final steel=1-Curves.easeInOut.transform(((angle-.64)/.91).clamp(0,1));
+  late final swing=Curves.easeInOutSine.transform(((s-3.88)/2.47).clamp(0,1));
+  late final angle=.60-.25*slide + 2.90*swing-.18*Curves.easeOut.transform(((s-6.28)/.72).clamp(0,1));
+  late final steel=1-Curves.easeInOut.transform(((angle-.88)/.67).clamp(0,1));
   late final zoom=1.36-.4*pull-.09*swing;
   late final Matrix4 camera = Matrix4.identity()
-    ..translateByDouble(1870-861*slide-60*pull,518+39*pull,0,1)
+    ..translateByDouble(1900-867*slide-87*pull+80*sin(pi*swing),518+39*pull,0,1)
     ..rotateZ(-.13+.066*slide+.17*sin(pi*swing)-.004*swing)
     ..scaleByDouble(zoom,zoom,1,1)
     ..multiply(Matrix4.identity()..setEntry(3,2,-1/2230))
     ..rotateX(-.14+.24*pull-.13*swing)
     ..rotateY(angle);
   void paint(){
-    final lamp=Offset(455+220*swing,228+184*swing);
-    c.drawPaint(Paint()..shader=ui.Gradient.radial(lamp,1470,dark?[const Color(0xFF355DAB), const Color(0xFF262660),_night,const Color(0xFF04051D)]:[const Color(0xFFFFF1CF),const Color(0xFFC9D8FA),const Color(0xFF91A9DD),const Color(0xFF455CAD)],[0,.32,.72,1]));
-    c.save();
-    c.translate(-180*swing,0);
-    c.skew(-.74,0);
-    for(final x in [490.0,600.0,1180.0,2040.0]){
-      c.drawRect(Rect.fromLTWH(x,-20,x==600?505:60,1140),p..color=Color.fromRGBO(136,210,255,dark ? .065:.21));
-    }
-    c.restore();
-    c.drawOval(Rect.fromCenter(center:Offset(992,1090),width:1180-680*sin(swing*pi),height:130),Paint()..color=_night.withValues(alpha:.5)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,46));
-    if(pull<1) {
+    _Set(c,dark).room(swing);
+    final bank=Curves.easeInOut.transform(((s-2.04)/.61).clamp(0,1));
+    if(bank<1) {
       c.save();
-      c.translate(-1350*pull,0);
+      c.clipRect(const Rect.fromLTRB(-900,-260,1340,1320));
+      c.translate(528*bank,0);
       cash();
       c.restore();
     }
@@ -76,19 +69,21 @@ class _Vault {
       }
     }
     _Engraving(r"$1,000",261,_ink,number:true,weight:800,spacing:-13).stamp(c,-24,-10);
+    c.clipRect(const Rect.fromLTWH(-720,-370,1580,735));
+    c.drawPaint(Paint()..shader=ui.Gradient.linear(const Offset(0,-370),const Offset(0,380),[const Color(0x730C0E49),const Color(0x00080E26),const Color(0x00080E26),const Color(0xB5110C36)],[0,.26,.7,1]));
+    final x=632-890*slide-480*Curves.easeInOut.transform(((s-2.04)/.61).clamp(0,1));
+    c.drawPaint(Paint()..shader=ui.Gradient.linear(Offset(x-320,0),Offset(x+82,180),[const Color(0x0010022D),_night]));
     c.restore();
-    c.drawPaint(Paint()..shader=ui.Gradient.linear(const Offset(0,80),const Offset(0,1010),[_night,const Color(0x00080E26),const Color(0x00080E26),_night],[0,.26,.7,1]));
-    final x=1220-820*slide;
-    c.drawPaint(Paint()..shader=ui.Gradient.linear(Offset(x-250,0),Offset(x+160,100),[const Color(0x0010022D),_night]));
   }
 
   void plate(){
     final edge=Rect.fromLTRB(-550,-410,550,410);
     final face=RRect.fromRectAndRadius(edge,const Radius.circular(44));
-    for(var i=25;i>=0;i--){
+    for(final i in [31,27,23,19,15,11,7,3,2,0]){
       c.save();
       c.transform((camera.clone()..translateByDouble(0,0,-6*i*steel,1)).storage);
-      c.drawRRect(face,Paint()..shader=ui.Gradient.linear(const Offset(0,-410),const Offset(0,410),i==25||i==2?[_mint,_blue]:[const Color(0xFF7998FE),const Color(0xFF233FBD),const Color(0xFF11184E),const Color(0xFF22207D)],[if(i!=25&&i!=2)...[0,.12,.87,1]else ...[0,1]]));
+      final bright=i==31||i==2;
+      c.drawRRect(face,Paint()..shader=ui.Gradient.linear(const Offset(0,-410),const Offset(0,410),bright?[_mint,_blue]:[const Color(0xFF7998FE),const Color(0xFF233FBD),const Color(0xFF11184E),const Color(0xFF22207D)],bright?[0,1]:[0,.12,.87,1]));
       c.restore();
     }
     c.save();
@@ -109,8 +104,8 @@ class _Vault {
       }
     }
     c.skew(-.6,0);
-    c.drawRect(Rect.fromLTWH(-575+550*swing,-440,190,900),p..color=const Color(0x19D1EEFF));
-    c.drawRect(Rect.fromLTWH(-368+550*swing,-440,20,900),p..color=const Color(0x1AC6F5FF));
+    c.drawRect(Rect.fromLTWH(-575+2250*swing,-440,190,900),p..color=const Color(0x23D1EEFF));
+    c.drawRect(Rect.fromLTWH(-368+2250*swing,-440,20,900),p..color=const Color(0x33C6F5FF));
     c.restore();
     for(final x in [-476.0,476.0]){
       for(final y in [-335.0,335.0]){
@@ -119,12 +114,30 @@ class _Vault {
         c.drawLine(Offset(x-8,y+5),Offset(x+8,y-5),p..strokeWidth=4..color=_ink);
       }
     }
+    c.clipRRect(face);
     c.drawCircle(Offset(38*steel,49*steel),321,Paint()..color=const Color(0x950A043E)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,13));
+    for(final y in [-214.0,214.0]){
+      final hinge=RRect.fromRectAndRadius(Rect.fromCenter(center:Offset(470,y),width:85,height:166),const Radius.circular(16));
+      c.drawRRect(hinge.shift(const Offset(11,14)),p..color=_night.withValues(alpha:.7));
+      c.drawRRect(hinge,Paint()..shader=ui.Gradient.linear(const Offset(426,0),const Offset(513,0),[const Color(0xFF4F72FF),const Color(0xFF8DAAFF),_blue,const Color(0xFF18238D)],[0,.23,.55,1]));
+      c.drawRect(Rect.fromCenter(center:Offset(470,y),width:85,height:9),p..color=_ink);
+    }
+    final gleam= -810.0+1900*swing;
+    c.drawRRect(face,Paint()..shader=ui.Gradient.linear(const Offset(-550,-410),const Offset(450,410),[const Color(0x000F113E),_night.withValues(alpha:.49+.41*(1-steel))]));
+    c.drawRRect(face, Paint()..shader=ui.Gradient.linear(Offset(gleam,0),Offset(gleam+325,160),[const Color(0x00A7ECFF),const Color(0x45A7ECFF),const Color(0x00D5F6FF)],[0,.42,1]));
     c.restore();
     for(var i=0;i<3;i++){
       final bolt=Curves.easeInQuad.transform(((s-2.54-.225*i)/.2).clamp(0,1));
       final x=-432-84*bolt;
       final y=-201+201.0*i;
+      c.save();
+      c.transform(camera.storage);
+      c.clipRRect(face);
+      final slot=RRect.fromRectAndRadius(Rect.fromLTWH(-560,y-62,214,124),const Radius.circular(16));
+      c.drawRRect(slot,p..color=_night);
+      c.drawRRect(slot.deflate(9),p..color=const Color(0xFF26236A));
+      c.drawRRect(slot.shift(Offset(19,24)*steel),Paint()..color=const Color(0x66070135)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,7));
+      c.restore();
       for(var j=0;j<5;j++){
         c.save();
         c.transform((camera.clone()..translateByDouble(x,y,(12*j+3)*steel,1)).storage);
@@ -197,25 +210,44 @@ class _Vault {
   }
 
   void paper(){
-    final elapsed=max(0.0,s-4.9);
-    final amplitude=114*sin(5.8*elapsed)*exp(-1.06*elapsed);
-    const count=22;
+    final elapsed=max(0.0,s-5.04);
+    final amplitude=155*(1-exp(-6*elapsed))*exp(-1.02*elapsed)*(1-Curves.easeInOut.transform(((s-6.38)/.62).clamp(0,1)));
+    const count=44;
     final base=camera.clone()..rotateY(-pi);
+    final turnLight=Curves.easeInOut.transform(((s-5.04)/.96).clamp(0,1));
+    double curl(double u)=>amplitude*(.55+u.abs()/1200)*sin(6*(u/1100)-7.2*elapsed);
     for(var i=0;i<count;i++){
-      final x=-550+50.0*i;
-      double curl(double u)=>amplitude*sin(3.9*(u/1100)-3.4*elapsed)+24*(1-swing)*cos(8*u/1100);
+      final x=-550+25.0*i;
       final rise=curl(x);
-      final pitch=(curl(x+50)-rise)/50;
+      final pitch=(curl(x+25)-rise)/25;
       final patch=base.clone()..translateByDouble(x,0,rise,1);
       final tangent=Matrix4.identity()..setEntry(2,0,pitch);
       patch.multiply(tangent);
       c.save();
       c.transform(patch.storage);
-      c.clipRect(const Rect.fromLTRB(-.3,-410,50.35,410),doAntiAlias:false);
-      c.translate(-x,0);
-      c.drawPicture(_Wallet.face);
-      c.drawRect(Rect.fromLTWH(x-1,-410,52,820),p..color=_night.withValues(alpha:(.61*(1-swing)+.47*pitch).clamp(0,.82)));
+      c.drawImageRect(_Wallet.face, Rect.fromLTWH((x+550)*2,0,51,1640),const Rect.fromLTWH(0,-410,25.55,820),Paint()..isAntiAlias=false..filterQuality=FilterQuality.low);
+      final ink=.51*(1-turnLight)+.54*pitch+.04+x/8300;
+      final slope=.54*((curl(x+50)-rise)/50-pitch);
+      c.drawRect(const Rect.fromLTWH(0,-410,25,820),Paint()..isAntiAlias=false..shader=ui.Gradient.linear(Offset.zero,const Offset(25,0),[_night.withValues(alpha:(ink-slope).clamp(0,.82)),_night.withValues(alpha:(ink+slope).clamp(0,.82))]));
       c.restore();
     }
+  }
+}
+
+class _Set {
+  const _Set(this.c,this.dark);
+  final Canvas c;
+  final bool dark;
+  void room(double swing){
+    final lamp=Offset(462+220*swing,210+184*swing);
+    c.drawPaint(Paint()..shader=ui.Gradient.radial(lamp,1530,dark?[const Color(0xFF4272BC), const Color(0xFF29296B),_night,const Color(0xFF04051D)]:[const Color(0xFFFFF1CF),const Color(0xFFC9D8FA),const Color(0xFF91A9DD),const Color(0xFF455CAD)],[0,.32,.72,1]));
+    c.save();
+    c.translate(-170*swing,0);
+    c.skew(-.74,0);
+    for(final x in [490.0,600.0,1180.0,2040.0]){
+      c.drawRect(Rect.fromLTWH(x,-20,x==600?505:60,1140),Paint()..color=Color.fromRGBO(136,210,255,dark ? .078:.23));
+    }
+    c.restore();
+    c.drawOval(Rect.fromCenter(center:Offset(992,1060),width:1180-680*sin(swing*pi),height:160),Paint()..color=_night.withValues(alpha:.45)..maskFilter=const ui.MaskFilter.blur(ui.BlurStyle.normal,58));
   }
 }
