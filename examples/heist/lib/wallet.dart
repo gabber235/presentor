@@ -3,7 +3,7 @@ part of "heist.dart";
 class _Wallet {
   static const instruction="When I reach for Send, yell STOP!";
   static final printed = encode(instruction);
-  static List<Int8List> encode(String text)=>qr.Encoder.encode(text, qr.ErrorCorrectionLevel.h,hints:qr.EncodeHints()..put(qr.EncodeHintType.qrVersion,6)).matrix!.bytes;
+  static List<Int8List> encode(String text)=>qr.Encoder.encode(text, qr.ErrorCorrectionLevel.h,hints:qr.EncodeHints()..put(qr.EncodeHintType.qrVersion,6)..put(qr.EncodeHintType.qrMaskPattern,5)).matrix!.bytes;
   static final ink = Path()..addPath(_squares(),Offset.zero);
   static Path _squares(){
     final all=Path();

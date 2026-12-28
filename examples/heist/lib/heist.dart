@@ -6,6 +6,7 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:zxing2/qrcode.dart" as qr;
 
+part "broadcast.dart";
 part "vault.dart";
 part "wallet.dart";
 
@@ -14,7 +15,7 @@ final heistDeck = Deck(
   title: "Stop the tape",
   group: "Examples",
   credit: false,
-  plannedDuration: 7.seconds,
+  plannedDuration: 46.seconds,
   slides: const [_Heist()],
 );
 
@@ -34,12 +35,25 @@ class _Heist extends Slide {
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("vault", (ref) sync* {
-      ref
-        ..say("A thousand dollars. And the key is on television.")
-        ..plan(7.seconds);
-      yield ref.beat("lock", 7.seconds,(time) => _time(7, time,curve:Curves.linear));
-    });
+    const opening = [
+      ("vault",7,"A thousand dollars. And the key is on television.",{"slam":2.52,"bolt_one":2.74,"bolt_two":2.965,"bolt_three":3.19,"paper":5.04}),
+      ("offer",17,"France 2. Roger Ver offers the money to the first viewer who can scan the code on his paper wallet.",{"signal":8.4,"focus":14.8,"refusal":16.4}),
+      ("copy",25,"France 2 blurred it. Viewers asked Ver for his copy. His answer? I deleted it.",{"crease":18.2,"answer":22.0}),
+      ("remote",32,"I’ll work the remote. You’re the eyes. Find one sharp square.",{"cut":25.5,"rewind":26.4,"ready":29.0}),
+      ("watch",37,"Ready? Yell stop when you see it.",{"play":32.25,"brake":36.75}),
+      ("rewind",40,"Back a touch. There.",{"jog":37.45,"latch":38.75}),
+      ("strip",46,"Remember which end has the big square. You’re looking after this.",{"shutter":40.4,"lift":41.9,"land":45.3}),
+    ];
+    var before=0;
+    for (final (name,end,note,hits) in opening){
+      final start=before;
+      final length=(end-start).seconds;
+      yield ref.stage(name,(ref) sync*{
+        ref..say(note)..plan(length);
+        yield ref.beat("shot",length,(time)=>_time(end.toDouble(),time,from:start.toDouble(),curve:Curves.linear),marks:{for(final hit in hits.entries)hit.key:(hit.value-start)/(end-start)});
+      });
+      before=end;
+    }
   }
 
   @override
@@ -53,7 +67,7 @@ class _Projection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => RepaintBoundary(
     child: CustomPaint(
       size: const Size(1920,1080),
-      painter: _Film(ref.watch(_time),context.slide.ink.computeLuminance() > .5),
+      painter: HeistOpening(ref.watch(_time),context.slide.ink.computeLuminance() > .5),
     ),
   );
 }
@@ -68,19 +82,24 @@ const _sun=Color(0xFFFFBD2D);
 const _mint=Color(0xFF35E2C2);
 const _red=Color(0xFFFF6137);
 
-class _Film extends CustomPainter {
-  const _Film(this.t, this.dark);
+/// Paints the replay at an exact time in the opening, in seconds.
+class HeistOpening extends CustomPainter {
+  const HeistOpening(this.t, this.dark);
 
   final double t;
   final bool dark;
 
   @override
-  bool shouldRepaint(_Film oldDelegate) => oldDelegate.t != t || oldDelegate.dark != dark;
+  bool shouldRepaint(HeistOpening oldDelegate) => oldDelegate.t != t || oldDelegate.dark != dark;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width/1920,size.height/1080);
-    _Vault(canvas,t,dark).paint();
+    if(t<7){
+      _Vault(canvas,t,dark).paint();
+      return;
+    }
+    _Broadcast(canvas,t,dark).paint();
   }
 }
 
