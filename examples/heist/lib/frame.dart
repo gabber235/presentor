@@ -60,6 +60,12 @@ extension on Matrix4 {
     return flat;
   }
 
+  /// Part of the way to where [to] lies, for a thing that changes hands
+  /// between two planes.
+  Matrix4 towards(Matrix4 to, double t) => Matrix4.fromList([
+    for (var i = 0; i < 16; i++) storage[i] + (to.storage[i] - storage[i]) * t,
+  ]);
+
   Matrix4 moved(double x, double y, [double z = 0]) =>
       clone()..translateByDouble(x, y, z, 1);
 

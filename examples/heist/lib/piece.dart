@@ -287,10 +287,7 @@ extension _LastPiece on _Frame {
     if (loose < 1) {
       final printed = _Winning._screenshotRest.matrix.moved(0, -60)
         ..scaleByDouble(700 / 820, 700 / 820, 700 / 820, 1);
-      middle = Matrix4.fromList([
-        for (var i = 0; i < 16; i++)
-          ui.lerpDouble(printed.storage[i], middle.storage[i], loose)!,
-      ]);
+      middle = printed.towards(middle, loose);
     }
     final card = RRect.fromRectXY(
       Rect.fromCenter(

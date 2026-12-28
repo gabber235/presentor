@@ -9,7 +9,7 @@ final _handOff = _Move("hand leaves", 3.05, .6, Curves.easeInCubic);
 final _edgeWise = _Move("edge on", 3.2, 1.5, Curves.easeInOutCubic);
 final _coverBack = _Move("cover the whole", .1, 1, Curves.easeInOutCubic);
 final _pressFlat = _Move("press flat", 1.25, .3, Curves.easeInCubic);
-final _flat = _Move("flat", 1.55, .6);
+final _pressed = _Move("pressed", 1.55, .6);
 final _backUp = _Move("back up", 1.75, 1.15, Curves.easeInOutCubic);
 final _fresh = _Move("fresh picture", .1, 1.2, Curves.easeInOutCubic);
 final _handBack = _Move("hand on the picture", 1.1, .8, Curves.easeInOutCubic);
@@ -37,7 +37,7 @@ final _attachmentShots = [
   _Shot("flatten", 3, "Cover both with solid colour.", [
     _coverBack,
     _pressFlat,
-    _flat,
+    _pressed,
     _backUp,
   ]),
   _Shot("png", 3.8, "Export a new flat PNG. Reopen it.", [
@@ -116,7 +116,12 @@ extension _Sending on _Frame {
             .towards(_overCode, this(_coverBack))
             .towards(_shown, this(_backUp))
             .matrix
-          ..translateByDouble(0, 1300 * this(_letterUp), 0, 1);
+          ..translateByDouble(
+              0,
+              1300 * this(_letterUp),
+              9 * _jolt(_pressed, 30),
+              1,
+            );
     if (this(_letterUp) < 1) {
       slab(plane.moved(0, 0, -10));
       _originalTicket(
@@ -198,10 +203,7 @@ extension _Sending on _Frame {
           sink,
         )
         .matrix;
-    final pose = Matrix4.fromList([
-      for (var i = 0; i < 16; i++)
-        ui.lerpDouble(from.storage[i], to.storage[i], fresh)!,
-    ])..translateByDouble(pull * (1 - this(_letterUp)), 0, 0, 1);
+    final pose = from.towards(to, fresh)..translateByDouble(pull * (1 - this(_letterUp)), 0, 0, 1);
     within(pose.moved(0, 0, -40), () {
       shadow(RRect.fromRectXY(_ticket, 2, 2), 70 * fresh * (1 - sink));
     });

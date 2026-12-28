@@ -139,10 +139,7 @@ extension _Tidying on _Frame {
     final from = _codePose.matrix;
     final shut = this(_foldShut);
     final travel = .35 * shut + .65 * open;
-    final pose = Matrix4.fromList([
-      for (var i = 0; i < 16; i++)
-        ui.lerpDouble(from.storage[i], to.storage[i], travel)!,
-    ]);
+    final pose = from.towards(to, travel);
     final ticket = shut == 1;
     final area = ticket ? _ticket : _sheetOfOurs;
     final crease = ticket ? _perforation : 0.0;

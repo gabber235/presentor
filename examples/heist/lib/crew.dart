@@ -100,10 +100,7 @@ extension _CrewDesk on _Frame {
           this(_send),
         )
         .matrix;
-    final pose = Matrix4.fromList([
-      for (var i = 0; i < 16; i++)
-        ui.lerpDouble(from.storage[i], to.storage[i], develop)!,
-    ]);
+    final pose = from.towards(to, develop);
     photo(pose, tiles: 1 - this(_print), developed: develop);
   }
 
