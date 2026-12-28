@@ -9,9 +9,10 @@ import sys
 from multiprocessing import Pool
 
 import numpy as np
+from scipy.interpolate import PchipInterpolator
 from PIL import Image, ImageDraw, ImageFilter
 
-from solid import (CLOTH, GLASS, METAL, PAINT, PROP, RUBBER, Model, bake, bar, box, flat, grid, loft, outward,
+from solid import (CLOTH, GLASS, METAL, PAINT, PROP, RUBBER, Model, bake, bar, box, grid, loft, outward,
                    partition, tube, turned, unit, write)
 
 AHEAD = 2.2
@@ -52,12 +53,18 @@ def swatch(index):
     return ((FLAT[0] + 40 + index * 80) / SIZE, (FLAT[1] + 40) / SIZE)
 
 
-def fuselage(model, end=7.62):
-    stations = np.concatenate([[.05, .09, .15, .24, .36, .5], np.linspace(.7, 7.4, 34), [7.55, 7.62]])
+def curve(s, table):
+    """Through the places of [table] without a kink at any of them."""
+    return float(PchipInterpolator(*zip(*table))(s))
+
+
+def fuselage(model, end=7.62, around=40, parts=34):
+    """[around] corners to a ring and [parts] along; for a close look more."""
+    stations = np.concatenate([[.05, .09, .15, .24, .36, .5], np.linspace(.7, 7.4, parts), [7.55, 7.62]])
     stations = np.append(stations[stations < end], end)
     rings = []
     for s in stations:
-        x, z = ring(at(s, HALF), at(s, TOP), at(s, BOTTOM), at(s, ROUND_TOP), at(s, ROUND_BOTTOM), 40)
+        x, z = ring(*(curve(s, table) for table in (HALF, TOP, BOTTOM, ROUND_TOP, ROUND_BOTTOM)), around)
         rings.append(np.stack([x, np.full_like(x, AHEAD - s), z], 1))
     points, faces = loft(rings)
     model.add(points, faces, side_uv(points))
@@ -91,8 +98,8 @@ def airfoil(count, thick, camber=.02):
     return np.vstack([upper[::-1], lower[1:-1]]), count
 
 
-def wing(model):
-    shape, count = airfoil(13, .125)
+def wing(model, count=13):
+    shape, count = airfoil(count, .125)
     stations = [(.35, 1.55, 3.18, -.40, 1), (.7, 1.55, 3.18, -.40, 1), (1.05, 1.55, 3.18, -.40, 1), (1.35, 1.55, 3.18, -.395, 1), (1.7, 1.55, 3.18, -.355, 1),
                 (2.1, 1.55, 3.18, -.305, 1), (2.55, 1.55, 3.18, -.25, 1), (3.0, 1.55, 3.18, -.195, 1), (3.33, 1.55, 3.18, -.155, 1),
                 (3.75, 1.57, 3.12, -.105, 1), (4.2, 1.59, 3.06, -.05, 1), (4.7, 1.615, 2.985, .012, .98), (5.2, 1.64, 2.91, .072, .96),
@@ -181,10 +188,10 @@ def gear(model):
 
 
 def canopy_ring(s):
-    top = at(s, [(2.54, .73), (2.8, .96), (3.05, 1.165), (3.2, 1.235), (3.34, 1.262), (3.65, 1.243), (3.86, 1.185), (4.28, .945), (4.74, .665)])
-    base = at(s, [(2.54, .70), (3.0, .72), (3.8, .62), (4.74, .63)])
-    low = at(s, [(2.54, .36), (2.8, .47), (3.05, .53), (3.4, .54), (3.8, .51), (4.3, .36), (4.74, .06)])
-    high = at(s, [(2.54, .27), (2.8, .32), (3.05, .345), (3.4, .35), (3.8, .33), (4.3, .20), (4.74, .03)])
+    top = curve(s, [(2.54, .73), (2.8, .96), (3.05, 1.165), (3.2, 1.235), (3.34, 1.262), (3.65, 1.243), (3.86, 1.185), (4.28, .945), (4.74, .665)])
+    base = curve(s, [(2.54, .70), (3.0, .72), (3.8, .62), (4.74, .63)])
+    low = curve(s, [(2.54, .36), (2.8, .47), (3.05, .53), (3.4, .54), (3.8, .51), (4.3, .36), (4.74, .06)])
+    high = curve(s, [(2.54, .27), (2.8, .32), (3.05, .345), (3.4, .35), (3.8, .33), (4.3, .20), (4.74, .03)])
     return top, base, low, high
 
 
@@ -199,25 +206,25 @@ def canopy_point(s, t):
     return np.array([x * (low + (high - low) * z), AHEAD - s, base + (top - base) * z])
 
 
-def canopy(model):
+def canopy(model, fine=1):
     def strip(path, wide, thick=.03, colour=CREAM):
         points = np.array([canopy_point(s, t) for s, t in path])
         middle = np.array([0, points[:, 1].mean() - .1, .8])
         out = unit(points.mean(axis=0) - middle)
         along = unit(points[-1] - points[0])
         points, faces = bar(points, wide, thick, np.cross(along, out))
-        model.add(points, faces, swatch(colour))
+        model.add(points, faces, swatch(colour), bake=False)
 
-    across = np.linspace(0, 1, 13)
+    across = np.linspace(0, 1, 12 * fine + 1)
     for t in (.255, .745):
-        strip([(s, t if s > 2.95 else t) for s in np.linspace(2.62, 3.12, 7)], .05, .045)
+        strip([(s, t if s > 2.95 else t) for s in np.linspace(2.62, 3.12, 6 * fine + 1)], .05, .045)
     strip([(3.10, t) for t in across], .055, .04)
     strip([(3.80, t) for t in across], .075, .035)
     for side in (0.0, 1.0):
-        strip([(s, side) for s in np.linspace(2.56, 4.70, 12)], .05, .035)
+        strip([(s, side) for s in np.linspace(2.56, 4.70, 11 * fine + 1)], .05, .035)
     strip([(s, .5) for s in np.linspace(3.10, 3.80, 5)], .30, .03)
     for t in (.33, .67):
-        strip([(s, t) for s in np.linspace(3.80, 4.66, 7)], .035, .03)
+        strip([(s, t) for s in np.linspace(3.80, 4.66, 6 * fine + 1)], .035, .03)
     for low, high in ((2.56, 3.10), (3.10, 3.80), (3.80, 4.70)):
         stations, around = np.linspace(low, high, 6), np.linspace(0, 1, 17)
         points = np.array([canopy_point(s, t) * [.985, 1, 1] - [0, 0, .008] for s in stations for t in around])
@@ -269,9 +276,14 @@ def paint(path, accent, dark):
     def side(points):
         return place(SIDE, [(s + .45, 2.15 - z) for s, z in points])
 
-    d.polygon(side([(-.45, 2.2), (-.45, .10), (.6, .14), (2.2, .33), (3.0, .40), (3.8, .33), (4.6, .37), (5.2, .47), (5.2, .8), (4.7, .7), (2.5, 2.2)]), fill=accent)
-    d.polygon(side([(-.45, .10), (.6, .14), (2.2, .33), (3.0, .40), (3.8, .33), (5.6, .36), (8, .40), (8, .30), (5.6, .24), (3.8, .19), (3.0, .23), (2.2, .16), (.6, -.03), (-.45, -.07)]), fill=dark)
-    d.polygon(side([(-.45, -.11), (.6, -.07), (2.2, .12), (3.0, .19), (3.8, .15), (5.6, .205), (8, .27), (8, .25), (5.6, .18), (3.8, .12), (3.0, .16), (2.2, .09), (.6, -.10), (-.45, -.14)]), fill=accent)
+    def bow(*points):
+        along = np.linspace(points[0][0], points[-1][0], 160)
+        return list(zip(along, PchipInterpolator(*zip(*points))(along)))
+
+    waist = [(-.45, .10), (.6, .14), (2.2, .33), (3.0, .40), (3.8, .33)]
+    d.polygon(side([(-.45, 2.2), *bow(*waist, (4.6, .37), (5.2, .47)), (5.2, .8), (4.7, .7), (2.5, 2.2)]), fill=accent)
+    d.polygon(side(bow(*waist, (5.6, .36), (8, .40)) + bow((-.45, -.07), (.6, -.03), (2.2, .16), (3.0, .23), (3.8, .19), (5.6, .24), (8, .30))[::-1]), fill=dark)
+    d.polygon(side(bow((-.45, -.11), (.6, -.07), (2.2, .12), (3.0, .19), (3.8, .15), (5.6, .205), (8, .27)) + bow((-.45, -.14), (.6, -.10), (2.2, .09), (3.0, .16), (3.8, .12), (5.6, .18), (8, .25))[::-1]), fill=accent)
     d.polygon(side([(.0, .55), (.2, .29), (1.0, .405), (2.56, .68), (2.56, .9)]), fill=(42, 46, 52))
     d.polygon(side([(6.52, 1.62), (7.6, 1.62), (7.6, 2.2), (6.4, 2.2)]), fill=accent)
     d.polygon(side([(6.49, 1.55), (7.6, 1.55), (7.6, 1.59), (6.49, 1.59)]), fill=dark)
@@ -279,7 +291,7 @@ def paint(path, accent, dark):
         d.rectangle(place(corner, [(0, 0), (6.3, 1.72)]), fill=(232, 224, 205) if corner == WING else (214, 210, 198))
         d.polygon(place(corner, [(4.45, -.1), (6.3, -.1), (6.3, 1.8), (4.75, 1.8)]), fill=accent)
         d.polygon(place(corner, [(4.28, -.1), (4.37, -.1), (4.67, 1.8), (4.58, 1.8)]), fill=dark)
-    d.rectangle(place(WING, [(.6, .16), (1.24, 1.42)]), fill=(66, 68, 70))
+    d.rectangle(place(WING, [(.6, .16), (1.24, 1.30)]), fill=(66, 68, 70))
     d.rectangle(place(TAIL, [(0, 0), (1.8, 1.5)]), fill=(232, 224, 205))
     d.polygon(place(TAIL, [(1.22, 0), (1.8, 0), (1.8, 1.5), (1.32, 1.5)]), fill=accent)
     for i, colour in enumerate(((232, 224, 205), accent, dark, (24, 25, 28), (150, 152, 155), (38, 38, 40), (92, 66, 46), (120, 124, 112), (0, 0, 0), (255, 255, 255))):
@@ -355,11 +367,17 @@ def paint(path, accent, dark):
     Image.fromarray((np.clip(pixels * shade[..., None], 0, 1) * 255).astype(np.uint8)).save(path, optimize=True)
 
 
-def build():
+def build(fine=False):
     model = Model()
-    for part in (fuselage, cowling, scoop, wing, tail, gear, canopy, pilot, propeller):
+    fuselage(model, 7.62, *((64, 72) if fine else (40, 34)))
+    canopy(model, 3 if fine else 1)
+    for part in (cowling, scoop, wing, tail, gear, pilot, propeller):
         part(model)
     return model
+
+
+def close():
+    return build(fine=True)
 
 
 def nose():
@@ -380,4 +398,4 @@ if __name__ == "__main__":
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
     paint(f"{out}/plane_two.png", (226, 164, 44), (38, 62, 58))
     with Pool(3) as pool:
-        pool.starmap(finish, [(f"{out}/plane.mesh", build, 1e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/nose.mesh", nose, 4e-3)])
+        pool.starmap(finish, [(f"{out}/plane.mesh", close, 1e-3), (f"{out}/plane_light.mesh", build, 1.2e-2), (f"{out}/nose.mesh", nose, 4e-3)])

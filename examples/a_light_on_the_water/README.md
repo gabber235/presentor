@@ -16,17 +16,34 @@ the words to say are in the presenter notes.
 
 - **The sea and the sky** are one fragment shader, `shaders/ocean.frag`. The
   same water turns into the paper of a chart and back.
-- **The aircraft, the cabin and the hands** are real meshes. The scripts in
-  `tool/` build them, bake the light of the sky and the sun into them and cut
-  them so `lib/solid.dart` can draw them back to front with `drawVertices`.
-  They need Python with numpy, scipy, scikit-image, trimesh, embreex,
-  fast-simplification and Pillow. Each takes the folder to write to:
-  `python tool/plane.py assets`.
-- **The chart on the knee** is `lib/sheet.dart`: a flat piece of the chart that
-  the lens leaves the sea on, and that then hangs over a leg.
+- **The aircraft** is a real mesh. `tool/plane.py` and `tool/cockpit.py` build
+  it, bake the light of the sky and the sun into it and cut it so
+  `lib/solid.dart` can draw it back to front with `drawVertices`.
+- **The cabin, the hands and the wing close up** are path traced. Blender
+  photographs every layer from the place of the lens: its colours, how far away
+  it is, and the shade over it for several leans of the plane.
+  `lib/plate.dart` lays each picture over its own shape, so the layers move
+  past each other and the patches of sun wander as the plane tips.
+- **The chart on the knee** is `lib/sheet.dart`: a flat piece of the same chart
+  that the lens leaves the sea on, and that then hangs over a leg.
 - **The moves** are named in `lib/night.dart`, `lib/day.dart` and
   `lib/knee.dart`. The picture reads their values and never the seconds, so a
   move retimed in Studio takes its picture along.
+
+Everything in `assets/` is written by the scripts in `tool/`, which take the
+folder to write to:
+
+```sh
+python tool/plane.py assets
+python tool/cockpit.py assets
+python tool/surface.py assets
+python tool/plates.py assets all 96
+python tool/plates.py assets take wing wing,strut 1.25 160
+```
+
+The first three need numpy, scipy, scikit-image, trimesh, embreex,
+fast-simplification and Pillow. `plates.py` also needs Blender as a module
+(`bpy`) and OpenEXR, and runs much faster with a graphics card.
 
 The aircraft is an original model of a low wing, single seat agricultural plane
 of the seventies. Its paint is made up, its dials carry no numbers, and nobody
@@ -42,7 +59,11 @@ islands are drawn from public domain sources:
   `cb_2022_us_county_500k`.
 - **Norfolk Island**: Natural Earth, 1:10m land.
 
-The lines around the coast show the distance to it and are not soundings.
+The depths, in fathoms, and the thin lines of equal depth come from **ETOPO1**
+(NOAA National Centers for Environmental Information, public domain), read on a
+grid of one arc minute by `tool/depths.py`. The three tinted bands around the
+coast only show the distance to it. This is a picture of a chart, not one to
+sail by.
 
 ## The type
 
