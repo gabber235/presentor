@@ -365,7 +365,7 @@ final class OrbitFrame {
     for (final MapEntry(:key, :value) in _lines.entries) {
       final prior = old[key];
       if (prior?.text == value.text) {
-        yield value.draw(1, prior: prior, travel: _ease(t, 0, .62));
+        yield value.draw(1, prior: prior, travel: _ease(t, .18, .67));
         continue;
       }
       final start = (from == null ? .12 : .51) + value.delay;

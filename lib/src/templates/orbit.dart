@@ -171,32 +171,7 @@ OrbitFrame _orbit(
           center: true,
           delay: .04,
         );
-        if (pixels.isNotEmpty && pixels.length >= count) {
-          final begin = pixels.length * i ~/ count;
-          final end = pixels.length * (i + 1) ~/ count;
-          final span = 1110 / (end - begin);
-          for (var j = begin; j < end; j++) {
-            final amount = (share * (end - begin) - (j - begin)).clamp(
-              0.0,
-              1.0,
-            );
-            final x = 470 + span * (j - begin + .5);
-            final tone = Color.lerp(
-              c,
-              theme.surface,
-              pixels[j].r * (active ? .32 : .54),
-            )!;
-            final size = math.min(span * .46, 14.0);
-            page.pixel(
-              Rect.fromCenter(
-                center: Offset(x, y),
-                width: amount > 0 ? span * .84 * amount : size,
-                height: amount > 0 ? height : size,
-              ),
-              amount > 0 ? tone : theme.ink.withValues(alpha: .14),
-            );
-          }
-        } else {
+        if (pixels.length < count) {
           for (var j = 0; j < units; j++) {
             final amount = (share * units - j).clamp(0.0, 1.0);
             final x = 470 + width * (j + .5);
@@ -237,6 +212,33 @@ OrbitFrame _orbit(
           digits: true,
           delay: .17,
         );
+      }
+      if (pixels.length >= count && values.isNotEmpty) {
+        final series = values.values.take(count).toList();
+        for (final (index, sample) in pixels.indexed) {
+          final row = index % count;
+          final column = index ~/ count;
+          final columns = (pixels.length + count - row - 1) ~/ count;
+          final span = 1110 / columns;
+          final share = series[row] / source._peak;
+          final amount = (share * columns - column).clamp(0.0, 1.0);
+          final x = 470 + span * (column + .5);
+          final y = 610 + (row - step / 2) * cell;
+          final tone = Color.lerp(
+            theme.shape([0, 2, 3, 4, 1][row % 5]),
+            theme.surface,
+            sample.r * (row == step ? .32 : .54),
+          )!;
+          final size = math.min(span * .46, 14.0);
+          page.pixel(
+            Rect.fromCenter(
+              center: Offset(x, y),
+              width: amount > 0 ? span * .84 * amount : size,
+              height: amount > 0 ? height : size,
+            ),
+            amount > 0 ? tone : theme.ink.withValues(alpha: .14),
+          );
+        }
       }
     case Total(:final value):
       const center = Offset(1380, 514);

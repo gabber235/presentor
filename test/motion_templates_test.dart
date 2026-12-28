@@ -55,6 +55,40 @@ const _brief = [
 void main() {
   setUpAll(loadAppFonts);
 
+  testWidgets("A moving caption stays clear of the picture above it", (
+    tester,
+  ) async {
+    const key = ValueKey("picture");
+    final slide = OrbitScene("photo", "Print", (frame, step, progress) {
+      final bottom = step == 0 ? 720.0 : 320.0;
+      frame
+        ..place(
+          "photo",
+          Rect.fromLTWH(660, bottom - 280, 600, 280),
+          const SizedBox.expand(key: key),
+        )
+        ..words(
+          "caption",
+          "Print",
+          Rect.fromLTWH(660, bottom + 30, 600, 100),
+          84,
+          center: true,
+        );
+    }, cues: [("Show the print.", 3.seconds), ("Move it.", 3.seconds)]);
+    final take = await tester.take(
+      Deck(title: "Presentor", slides: orbitSlides([slide])),
+      0,
+    );
+    for (final time in [320.ms, 480.ms, 640.ms, 800.ms]) {
+      await take.seek(stage: 1, time: time);
+      expect(
+        tester.getTopLeft(find.text("Print")).dy,
+        greaterThan(tester.getBottomLeft(find.byKey(key)).dy),
+        reason: "The caption should stay below the picture at $time",
+      );
+    }
+  });
+
   for (final light in Brightness.values) {
     for (final data in [_brief, _full]) {
       testWidgets(
