@@ -151,8 +151,13 @@ void main() {
       for (final (i, digit) in passCode.split("").indexed) {
         expect(
           _cells(actual, 192, 48 + 24 * i, 156),
-          blocks[int.parse(digit)],
+          ticketSamples[i],
           reason: "The pixels on stage must be the averages of the actual PNG",
+        );
+        expect(
+          ticketSamples[i],
+          blocks[int.parse(digit)],
+          reason: "The independently drawn reference must match digit $i",
         );
       }
       expect(

@@ -4,8 +4,8 @@ import "package:presentor/presentor.dart";
 import "package:you_didnt_hide_that/pixels.dart";
 
 final _pixels = [
-  for (final digit in passCode.split(""))
-    for (final v in blocks[int.parse(digit)]) Color.fromARGB(255, v, v, v),
+  for (final digit in ticketSamples)
+    for (final v in digit) Color.fromARGB(255, v, v, v),
 ];
 
 /// A vote, a visual puzzle and a safer way to share a screenshot.
