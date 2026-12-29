@@ -12,7 +12,7 @@ import numpy as np
 LATITUDE, LONGITUDE = np.radians(-31.0), 170.35
 JULIAN = 2443864.5 + 10.25 / 24
 NOSE = 319.0
-FAINTEST = 5.6
+FAINTEST = 4.3
 
 rows = []
 for line in gzip.open(sys.argv[1], "rt", encoding="latin-1"):

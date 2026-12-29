@@ -12,7 +12,7 @@ class _Star {
         cos(_radians(bearing)) * cos(_radians(high)),
         sin(_radians(high)),
       ),
-      strength = 1.25 * pow(10, -.13 * (bright / 100 - 2)) * 1.0,
+      strength = 1.0 * pow(10, -.34 * (bright / 100 - 2)),
       warm = ((tint / 100 + .1) / 1.6).clamp(0.0, 1.0) {
     final aside = _radians(bearing) + .19;
     shows =
@@ -65,16 +65,16 @@ extension Starlight on Canvas {
       final low = exp(-star.way.z * 9);
       final flicker =
           1 - (.05 + .16 * low) * (1 + sin(seconds * (5 + i % 7 * .6) + i * 2));
-      final strength = star.strength * shown * flicker;
+      final strength = star.strength * shown * flicker * (1 - .3 * low);
       final tint = Color.lerp(
         const Color(0xFFD2E0FF),
         const Color(0xFFFFDDB0),
         star.warm,
       )!;
-      final size = 1.5 + 1.0 * min(strength, 1.4);
-      paint.color = tint.withValues(alpha: min(.16 * strength, .3));
-      drawCircle(spot, size * 2.7, paint);
-      paint.color = tint.withValues(alpha: min(.95 * strength, 1));
+      final size = .75 + 1.45 * sqrt(strength);
+      paint.color = tint.withValues(alpha: .2 * strength * strength);
+      drawCircle(spot, size * 3, paint);
+      paint.color = tint.withValues(alpha: min(.12 + 1.05 * strength, 1));
       drawCircle(spot, size, paint);
     }
   }
