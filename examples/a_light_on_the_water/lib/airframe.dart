@@ -127,6 +127,20 @@ class Airframe {
   static const _stride = 6;
   static const _near = .05;
 
+  /// The middle of the plane and how far it reaches from there.
+  static const _middle = V3(0, -1.5, .4);
+  static const _reach = 7.6;
+
+  /// Whether anything within [reach] of [middle] can be on the canvas.
+  static bool _shows(Lens lens, V3 middle, double reach) {
+    final close = lens.depth(middle) - reach;
+    if (close < -2 * reach) return false;
+    if (close < 1) return true;
+    final Point(:x, :y) = lens.project(middle);
+    final wide = reach * lens.focal / close + 40;
+    return x > -wide && x < 1920 + wide && y > -wide && y < 1080 + wide;
+  }
+
   final Float32List _corners;
   final CutTree _tree;
   final Int32List _index;
@@ -154,6 +168,7 @@ class Airframe {
     V3 tint = const V3(1, 1, 1),
     double shine = 1,
   }) {
+    if (!_shows(world, stance.at(_middle), _reach)) return;
     final lens = world.inside(stance);
     _place(lens);
     _see(lens.eye);
@@ -195,6 +210,9 @@ class Airframe {
     required double soft,
   }) {
     final way = sun * (1 / sun.z);
+    final middle = stance.at(_middle);
+    final long = _reach * way.length;
+    if (!_shows(lens, middle - way * middle.z, long)) return;
     _place(lens.inside(stance), (own) {
       final at = stance.at(own);
       return stance.inside(at - way * at.z);
@@ -309,13 +327,10 @@ class Airframe {
       final xa = _x[a];
       final xb = _x[b];
       final xc = _x[c];
-      if (xa < 0 && xb < 0 && xc < 0) continue;
-      if (xa > 1920 && xb > 1920 && xc > 1920) continue;
       final ya = _y[a];
       final yb = _y[b];
       final yc = _y[c];
-      if (ya < 0 && yb < 0 && yc < 0) continue;
-      if (ya > 1080 && yb > 1080 && yc > 1080) continue;
+      if (_outside(xa, ya, xb, yb, xc, yc)) continue;
       final glass = _corners[a * _stride + 5] == _glass;
       final turn = (xb - xa) * (yc - ya) - (yb - ya) * (xc - xa);
       if (!glass && turn >= 0) continue;
@@ -428,7 +443,22 @@ class Airframe {
     double yc,
   ) => ((xb - xa) * (yc - ya) - (yb - ya) * (xc - xa)).abs();
 
+  /// Whether nothing of a triangle can be on the canvas.
+  static bool _outside(
+    double xa,
+    double ya,
+    double xb,
+    double yb,
+    double xc,
+    double yc,
+  ) =>
+      xa < 0 && xb < 0 && xc < 0 ||
+      xa > 1920 && xb > 1920 && xc > 1920 ||
+      ya < 0 && yb < 0 && yc < 0 ||
+      ya > 1080 && yb > 1080 && yc > 1080;
+
   void _divide(_Dot a, _Dot b, _Dot c, int times) {
+    if (_outside(a.x, a.y, b.x, b.y, c.x, c.y)) return;
     if (times == 0 || _size(a.x, a.y, b.x, b.y, c.x, c.y) <= _large) {
       _pile.three(a.x, a.y, a.u, a.v, b.x, b.y, b.u, b.v, c.x, c.y, c.u, c.v);
       return;
