@@ -70,12 +70,12 @@ class Camera {
   static const _seatByDay = View(V3(.085, -1.13, 1.00), .5, -25.5, 57);
   static const _atDial = View(V3(.150, -.955, .905), 0, -8.5, 33);
 
-  static final toSeat = Leg(74.2, 7.8, _withChart(_seatByDay, .55));
+  static final toSeat = Leg(73.8, 8.6, _withChart(_seatByDay, .55));
   static final toDial = Leg(87.9, 7.2, _withChart(_atDial, .49));
   static final toWing = Leg(36.3, 4.7, _inCabin(onWing, .80));
   static final around = Leg(
-    39.2,
-    8.6,
+    38.1,
+    10.2,
     (now) => Aim.from(
       const V3(3.4, -3.2, .1),
       25,
@@ -96,17 +96,17 @@ class Camera {
     Leg(34.7, 4.4, _inCabin(_besideSeat, 1.8)),
     toWing,
     around,
-    Leg(44, 9.4, _overChart(Aim.from(const V3(-1, -4, 0), 150, 345, -50, 38))),
+    Leg(44.2, 10, _overChart(Aim.from(const V3(-1, -4, 0), 150, 345, -50, 38))),
     Leg(
       49.4,
       8,
       _overChart(Aim.from(const V3(-7, -11.5, 0), 68, 345, -54, 38)),
     ),
     beside,
-    Leg(61, 7.6, _withHim(25, .4, -13, 40, above: 1.4)),
+    Leg(59.8, 8.8, _withHim(25, .4, -13, 40, above: 1.4)),
     Leg(
-      68.6,
-      7.2,
+      68.2,
+      9.4,
       _overChart(
         Aim.from(
           sheetSea.at(const V3(Sheet.line + .03, lineStart + .005, 0)),

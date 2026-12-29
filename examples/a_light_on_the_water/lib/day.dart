@@ -57,7 +57,7 @@ const _dateGoes = Move(58.4, 1.6);
 const _samoaName = Move(58, 1.6);
 const _norfolkName = Move(61, 1.6);
 const _plan = Move(60.4, 4.6);
-const _runsIn = Move(65, 3.8);
+const _runsIn = Move(64.6, 4.6);
 
 const _daySun = V3(.60, -.30, .74);
 
