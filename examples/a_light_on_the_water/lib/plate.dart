@@ -2,6 +2,7 @@ import "dart:math";
 import "dart:typed_data";
 import "dart:ui" as ui;
 
+import "pace.dart";
 import "space.dart";
 import "view.dart";
 
@@ -256,12 +257,19 @@ class Plate {
 /// Lets one picture go over into another.
 extension Over on ui.Canvas {
   /// Draws [one] at a [share] of 0 and [other] at 1, both seen by one lens.
+  /// What of [one] sticks out from behind [other] fades last, so it never
+  /// disappears at once.
   void over(double share, void Function() one, void Function() other) {
-    if (share < 1) one();
+    faded(settle((1 - share) * 3), one);
+    faded(settle(share * 1.5), other);
+  }
+
+  /// Draws [picture] for a [share] of its strength.
+  void faded(double share, void Function() picture) {
     if (share == 0) return;
-    if (share == 1) return other();
+    if (share == 1) return picture();
     saveLayer(null, ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, share));
-    other();
+    picture();
     restore();
   }
 }

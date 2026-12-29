@@ -59,7 +59,7 @@ const _samoaGoes = Move(52.2, 1.4);
 const _norfolkName = Move(62.5, .8);
 const _norfolkGoes = Move(65.5, .9);
 const _plan = Move(60.4, 4.6);
-const _runsIn = Move(65.9, 4.3);
+const _runsIn = Move(65.9, 3.4);
 
 const _daySun = V3(.60, -.30, .74);
 
@@ -172,7 +172,7 @@ class Day {
   /// is sea.
   double get _edge => switch (at(_runsIn)) {
     0 || 1 => Ocean.beyondAll,
-    final share => 3.6 - 4.6 * share,
+    final share => 3.6 - 4 * share,
   };
 
   /// What is printed on the chart is gone before the sea gets there.

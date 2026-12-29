@@ -38,8 +38,9 @@ final needle = Stretch(
   marks: const {"the needle turns": 91},
 );
 
-const _allPaper = Move(68.9, 3.8);
+const _allPaper = Move(69.3, 3.4);
 const _onPaper = Move(73.7, .8);
+const _clears = Move(74.5, 1.4);
 const _buckles = Move(74.5, 4.6);
 const _comes = Move(78.7, 2.5);
 const _lowers = Move(79.2, 2.2);
@@ -102,19 +103,18 @@ class Knee {
       _cabin(canvas, stock);
       return;
     }
-    final above = Camera(at).over;
-    Day(at).leave(canvas, stock, above.lens, at(_allPaper));
-    if (at(_onPaper) == 0) return;
+    _above(canvas, stock);
     final lens = Camera(at).inside.lens;
     final sheet = _sheet;
-    canvas.saveLayer(
-      null,
-      Paint()..color = Color.fromRGBO(0, 0, 0, at(_onPaper)),
-    );
-    sheet.draw(canvas, lens, stock.sheet, 0);
-    _course(canvas, stock, lens, sheet);
-    canvas.restore();
+    canvas.faded(at(_onPaper), () {
+      sheet.draw(canvas, lens, stock.sheet, 0);
+      _course(canvas, stock, lens, sheet);
+    });
   }
+
+  /// The chart the paper on the knee is a piece of.
+  void _above(Canvas canvas, Stock stock) =>
+      Day(at).leave(canvas, stock, Camera(at).over.lens, at(_allPaper));
 
   static double _between(double way, double from, double to) =>
       settle((way - from) / (to - from));
@@ -146,7 +146,9 @@ class Knee {
       plates["stick"]!.draw(canvas, lens, lean: _lean, stance: _stick);
     }
 
-    canvas.over(sits, () => own(stock.lap), () => own(stock.seat));
+    canvas
+      ..over(sits, () => own(stock.lap), () => own(stock.seat))
+      ..faded(1 - at(_clears), () => _above(canvas, stock));
     _chart(canvas, stock, lens, light.sun);
     if (!_writes) return;
     stock.seat["writing"]!.draw(canvas, lens, lean: _lean, stance: _hand);
