@@ -18,34 +18,28 @@ from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filt
 
 import seat
 import wing
-from trace import Frame, aim, display, glow, photograph, sky, stage, sunlight
+from trace import Frame, aim, display, photograph, sky, stage, sunlight
 
 VIEWS = {
     "seat": Frame((.085, -1.13, 1.00), .5, -25.5, 57, 1240, 560, 1300, 1480, .60, .0045),
     "lap": Frame((.1515, -.926, .823), .15, -57.8, 45.1, 1250, 1150, 1250, 950, .40, .0045),
-    "night": Frame((-.05, -.985, 1.052), -13, 2.7, 41, 1850, 760, 1350, 760, 60, .0022),
     "wing": Frame((-2.5, -.2, 5.0), 0, -90, 2 * np.degrees(np.arctan(540 / 5250)), 1950, 1050, 2000, 1050, 5.2, 0),
     "dial": Frame((.150, -.955, .905), 0, -8.5, 33, 1240, 620, 1240, 1260, .49, .0030),
 }
 LAYERS = {
     "seat": ("shins", "legs", "writing", "stick", "room", "posts", "coaming", "pod", "nose"),
     "lap": ("room", "coaming", "shins", "legs", "stick"),
-    "night": ("nose", "posts"),
     "dial": ("pod", "needle", "pane", "posts", "coaming", "room", "nose"),
 }
-LEANS = {"seat": np.linspace(-.4, 1.2, 8), "lap": np.linspace(-.4, .4, 4), "dial": np.linspace(-.3, .3, 3), "night": [0.0], "wing": [0.0]}
+LEANS = {"seat": np.linspace(-.4, 1.2, 8), "lap": np.linspace(-.4, .4, 4), "dial": np.linspace(-.3, .3, 3), "wing": [0.0]}
 SHADE = .25
 CELL = 6
 
 
-def build(out, samples, night=False):
+def build(out, samples):
     scene = stage(samples)
-    if night:
-        sky((.010, .017, .046), (.022, .036, .088), (.0016, .0036, .011), 1.0)
-        glow((0, -.62, .62), (0, -.9, .9), (1, .52, .22), .075)
-    else:
-        sky((.060, .16, .36), (.50, .62, .70), (.010, .040, .062), 1.0)
-    sun = sunlight((1, .86, .66), 0 if night else 5.2, 1.6)
+    sky((.060, .16, .36), (.50, .62, .70), (.010, .040, .062), 1.0)
+    sun = sunlight((1, .86, .66), 5.2, 1.6)
     aim(sun, seat.sun_inside(0))
     look = seat.looks()
     colours = bpy.data.images.load(f"{out}/plane.png")
@@ -63,7 +57,7 @@ def build(out, samples, night=False):
 
 
 def built(view, out, samples):
-    return build_wing(out, samples) if view == "wing" else build(out, samples, view == "night")
+    return build_wing(out, samples) if view == "wing" else build(out, samples)
 
 
 def build_wing(out, samples):

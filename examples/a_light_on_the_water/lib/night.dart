@@ -3,13 +3,12 @@ import "dart:ui";
 
 import "package:flutter/animation.dart";
 
+import "airframe.dart";
 import "camera.dart";
 import "film.dart";
 import "flight.dart";
 import "ocean.dart";
 import "pace.dart";
-import "panel.dart";
-import "plate.dart";
 import "score.dart";
 import "solid.dart";
 import "space.dart";
@@ -62,7 +61,10 @@ const _ragGoes = Move(9, 3);
 /// The sky over the sea on the night of the search.
 const nightSun = V3(-.35, -.5, .79);
 
-Hour nightHour(double clear) => Hour(
+/// The sky and the sea of that night, where the cloud is [clear] and the plane
+/// [low] over the water. From close by the water is black, with only the edge
+/// of the swell to see.
+Hour nightHour(double clear, [double low = 0]) => Hour(
   sun: nightSun,
   sunPower: 0,
   sunTint: const V3(.2, .3, .6),
@@ -74,9 +76,9 @@ Hour nightHour(double clear) => Hour(
     .039,
   ).towards(const V3(.0105, .0195, .053), clear),
   cloud: .7 * (1 - clear),
-  steep: .8,
-  deep: const V3(.0012, .0026, .0085),
-  foam: 0,
+  steep: .8 + .5 * low,
+  deep: const V3(.0012, .0026, .0085) * (1 - .8 * low),
+  foam: .5 * low,
   scatter: const V3(.0010, .0022, .0060) * (1 + clear),
   exposure: 1.9,
   haze: 620 + 3400 * clear,
@@ -89,6 +91,15 @@ const cabinNight = Light(
   sky: V3(.044, .064, .128),
   ground: V3(.070, .046, .028),
   shine: .30,
+);
+
+/// The propeller gets nothing of the dials.
+const _onBlades = Light(
+  sun: V3(.2, .6, .77),
+  sunTint: V3(.008, .013, .030),
+  sky: V3(.020, .031, .066),
+  ground: V3(.004, .006, .012),
+  shine: .1,
 );
 
 const lampTint = V3(1, .90, .72);
@@ -121,10 +132,10 @@ class Night {
     final far = plane.place;
     return Lamp(
       V3(far.x - 1010, far.y + 5200, 26),
-      lampTint,
-      power: .055 * at(_catches) * (1 - .96 * at(_fades)),
+      lampTint * (1 - .78 * at(_fades)),
+      power: .055 * at(_catches) * (1 - .9 * at(_fades)),
       width: 1.5,
-      rag: .26 - .52 * at(_rag),
+      rag: .44 - .88 * at(_rag),
       ragged: at(_ragShows) * (1 - at(_ragGoes)),
     );
   }
@@ -140,45 +151,16 @@ class Night {
     stock.ocean.draw(
       canvas,
       seen,
-      nightHour(at(_comesClear)),
+      nightHour(at(_comesClear), Flight(at.now).low),
       seconds: at.clock,
       lamp: lamp,
     );
     canvas.stars(seen, opened: at(_opens), seconds: at.clock);
   }
 
-  /// The nose of the plane and the frame of the canopy around the seat. Further
-  /// out than the head of the pilot only the model has a shape to show, and the
-  /// propeller a wake.
+  /// Everything around the pilot, and the propeller in front of it.
   void cabin(Canvas canvas, Stock stock, Lens seen) {
-    final away = Camera(at).fromSeat;
-    double past(double from, double to) => settle((away - from) / (to - from));
-    canvas.over(past(.05, .16), () {
-      for (final layer in stock.night.values) {
-        layer.draw(canvas, seen, stance: plane);
-      }
-    }, () => _model(canvas, stock, seen, .3 + .7 * past(.2, 1.6)));
-  }
-
-  void _model(Canvas canvas, Stock stock, Lens seen, double wake) {
-    stock.nose.draw(
-      canvas,
-      seen,
-      stance: plane,
-      light: cabinNight,
-      colours: stock.paint.at(900, 240),
-      white: planeWhite,
-      spin: at.clock * 41,
-      blur: wake,
-    );
-    canvas.panel(seen.inside(plane), at.clock);
-    stock.cockpit.draw(
-      canvas,
-      seen,
-      stance: plane,
-      light: cabinNight,
-      colours: stock.metal.sizes.first,
-      white: cockpitWhite,
-    );
+    const Propeller().draw(canvas, seen, plane, _onBlades, at.clock * 41);
+    stock.cabin.drawLit(canvas, seen, stance: plane, picture: stock.cabinPaint);
   }
 }

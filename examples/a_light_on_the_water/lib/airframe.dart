@@ -77,6 +77,32 @@ class Coat {
   }
 }
 
+/// A picture for a shape, with all the light that falls on it traced into it.
+class LitPicture {
+  LitPicture(this.image)
+    : _paint = ui.Paint()
+        ..shader = ui.ImageShader(
+          image,
+          ui.TileMode.clamp,
+          ui.TileMode.clamp,
+          _asItIs,
+          filterQuality: ui.FilterQuality.medium,
+        );
+
+  static final _asItIs = Float64List(16)
+    ..[0] = 1
+    ..[5] = 1
+    ..[10] = 1
+    ..[15] = 1;
+
+  final ui.Image image;
+  final ui.Paint _paint;
+
+  /// Draws a dot with it, which gets it ready.
+  void touch(ui.Canvas canvas) =>
+      canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 2, 2), _paint);
+}
+
 /// A shape cut so it can be drawn back to front from any side, wrapped in a
 /// [Coat].
 class Airframe {
@@ -137,6 +163,25 @@ class Airframe {
     if (_pile.isEmpty) return;
     final mesh = _pile.mesh;
     canvas.drawVertices(mesh, ui.BlendMode.modulate, paint);
+    mesh.dispose();
+  }
+
+  /// Draws it with a [picture] that has all of its light in it already. It may
+  /// be all around the lens.
+  void drawLit(
+    ui.Canvas canvas,
+    Lens world, {
+    required Stance stance,
+    required LitPicture picture,
+  }) {
+    final lens = world.inside(stance);
+    _place(lens);
+    _see(lens.eye);
+    _pile.start(picture.image);
+    _tree.walk(lens.eye, _emit);
+    if (_pile.isEmpty) return;
+    final mesh = _pile.mesh;
+    canvas.drawVertices(mesh, ui.BlendMode.modulate, picture._paint);
     mesh.dispose();
   }
 
@@ -252,7 +297,15 @@ class Airframe {
       final a = _index[t];
       final b = _index[t + 1];
       final c = _index[t + 2];
-      if (_depth[a] < _near || _depth[b] < _near || _depth[c] < _near) continue;
+      final behind =
+          (_depth[a] < _near ? 1 : 0) +
+          (_depth[b] < _near ? 1 : 0) +
+          (_depth[c] < _near ? 1 : 0);
+      if (behind == 3) continue;
+      if (behind > 0) {
+        _emitCut(a, b, c);
+        continue;
+      }
       final xa = _x[a];
       final xb = _x[b];
       final xc = _x[c];
@@ -291,6 +344,66 @@ class Airframe {
       if (bc > 0) pile.soften(xb, yb, ub, vb, xc, yc, uc, vc, bc);
       if (ca > 0) pile.soften(xc, yc, uc, vc, xa, ya, ua, va, ca);
     }
+  }
+
+  /// The part in front of the lens of a triangle that goes on behind it.
+  void _emitCut(int a, int b, int c) {
+    if (_corners[a * _stride + 5] != _glass && !_facing(a, b, c)) return;
+    final ring = <_Dot>[];
+    for (final (from, to) in [(a, b), (b, c), (c, a)]) {
+      final near = _depth[from] - _near;
+      final far = _depth[to] - _near;
+      if (near >= 0) ring.add(_dot(from));
+      if (near * far >= 0) continue;
+      ring.add(_between(from, to, near / (near - far)));
+    }
+    for (var i = 1; i + 1 < ring.length; i++) {
+      _divide(ring[0], ring[i], ring[i + 1], 5);
+    }
+  }
+
+  bool _facing(int a, int b, int c) {
+    V3 at(int i) => V3(
+      _corners[i * _stride],
+      _corners[i * _stride + 1],
+      _corners[i * _stride + 2],
+    );
+    final corner = at(a);
+    return (at(b) - corner).cross(at(c) - corner).dot(_eye - corner) > 0;
+  }
+
+  _Dot _dot(int i) {
+    final o = i * _stride + 3;
+    return (
+      x: _x[i],
+      y: _y[i],
+      depth: _depth[i],
+      u: _corners[o] * _pile.wide,
+      v: _corners[o + 1] * _pile.tall,
+    );
+  }
+
+  /// The point on an edge where it comes through the lens. [_place] puts what
+  /// is closer than [_near] as if it were that far, so its share is even.
+  _Dot _between(int a, int b, double share) {
+    double mix(double from, double to) => from + (to - from) * share;
+    final from = _dot(a);
+    final to = _dot(b);
+    double middle(double spot, double depth, double centre) =>
+        (spot - centre) * max(depth, _near);
+    return (
+      x:
+          960 +
+          mix(middle(from.x, from.depth, 960), middle(to.x, to.depth, 960)) /
+              _near,
+      y:
+          540 +
+          mix(middle(from.y, from.depth, 540), middle(to.y, to.depth, 540)) /
+              _near,
+      depth: _near,
+      u: mix(from.u, to.u),
+      v: mix(from.v, to.v),
+    );
   }
 
   /// Whether a large triangle is so steep that its paint would lie crooked: it

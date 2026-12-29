@@ -54,9 +54,10 @@ float rag(vec3 way) {
   if (uEdge.z <= 0.0) return 0.0;
   vec2 lamp = normalize(uLamp.xy - uEye.xy);
   vec2 at = vec2(way.x * lamp.y - way.y * lamp.x - uEdge.y, way.z - 0.010);
-  float shape = 1.0 - dot(at * vec2(8.5, 19.0), at * vec2(8.5, 19.0));
-  float torn = grain(at * vec2(1.0, 2.1) + 3.0, 1.3).z * 2.4 + grain(at * vec2(1.0, 1.7) + 1.0, 0.42).z * 1.2;
-  return smoothstep(0.0, 0.75, shape + torn) * smoothstep(-0.6, 0.2, shape) * uEdge.z;
+  float wide = at.x * 3.7;
+  float shape = 1.0 - wide * wide - 0.9 * smoothstep(0.05, 0.24, at.y);
+  float torn = grain(at * vec2(1.0, 3.4) + 3.0, 2.3).z * 1.6 + grain(at * vec2(1.0, 3.0) + 1.0, 0.9).z * 0.9 + grain(at * vec2(1.0, 2.4) + 2.0, 0.31).z * 0.35;
+  return smoothstep(-0.1, 1.2, shape + torn) * smoothstep(-0.5, 0.8, shape) * smoothstep(-0.034, -0.010, way.z) * uEdge.z;
 }
 
 void main() {
@@ -68,7 +69,7 @@ void main() {
   vec3 toLamp = uLamp.xyz - uEye.xyz;
   float lampFar = length(toLamp);
   toLamp /= lampFar;
-  float lampSeen = 1.0 - 0.985 * rag(toLamp);
+  float lampSeen = 1.0 - 0.99 * smoothstep(0.06, 0.50, rag(toLamp));
 
   if (way.z > 0.0 && uZenith.w > 0.0) {
     vec2 over = way.xy / (way.z + 0.06);
@@ -159,8 +160,8 @@ void main() {
   float torn = rag(way);
   if (torn > 0.0) {
     float behind = acos(clamp(dot(way, toLamp), -1.0, 1.0));
-    vec3 veil = uHorizon.rgb * 1.5 + uLampTint.rgb * (0.035 * exp(-behind * 26.0) + 0.05 * exp(-behind * 90.0));
-    color = mix(color, veil, torn * 0.86);
+    vec3 through = uLampTint.rgb * (0.010 * exp(-behind * 22.0) + 0.016 * exp(-behind * 75.0));
+    color = color * (1.0 - 0.52 * torn) + through * torn * (1.25 - torn);
   }
 
   float width = uLampTint.w;

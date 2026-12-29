@@ -3,6 +3,8 @@
 Everything is in metres in the plane: x right, y forward, z up.
 """
 
+import os
+
 import bpy
 import numpy as np
 
@@ -238,7 +240,10 @@ def solid(name, points, faces, material, layer, uv=None, tone=None, sharp=False,
 
 
 def graphics_card():
-    """Turns on the card if there is one this can trace on."""
+    """Turns on the card if there is one this can trace on and `TRACE_ON=card`
+    asks for it: a card that also draws a desktop can hang on a large picture."""
+    if os.environ.get("TRACE_ON") != "card":
+        return False
     settings = bpy.context.preferences.addons["cycles"].preferences
     for kind in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
         try:
@@ -367,7 +372,6 @@ def only(layer):
 
 def photograph(scale, frame, samples=None, depth=False):
     """Renders and gives back colour, cover and, if asked for, depth."""
-    import os
     import tempfile
     scene = bpy.context.scene
     camera = frame.camera(scale)

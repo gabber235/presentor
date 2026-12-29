@@ -230,7 +230,7 @@ def throttle(parts, look):
         parts.put(turned(ball, (-.440, y + .018, .604), (0, 0, 1), 32), look[colour])
 
 
-FACES = [(-.27, .565, 1), (-.165, .565, 2), (-.06, .565, 3), (-.27, .455, 3), (-.165, .455, 0), (-.06, .455, 1), (.30, .575, 2), (.30, .50, 0)]
+FACES = [(-.27, .565, 1), (-.165, .565, 2), (-.06, .565, 3), (-.27, .455, 3), (-.165, .455, 0), (-.06, .455, 1), (.30, .575, 4), (.30, .50, 5)]
 
 
 def gauge_picture(kind, name, side=768):
@@ -280,7 +280,7 @@ def panel(parts, look):
     near = faces if smooth(np.array(points[:1800]), faces)[900][1] < 0 else faces[:, ::-1]
     parts.put((np.array(points[:1800]), near), look["panel"])
     parts.put(strip([(x * .94, bow(x), .26) for x in np.linspace(-.5, .5, 50)], .008, .006, (0, -1, 0), .0025), look["panel"])
-    dials = [dial_look(k, f"dial{k}") for k in range(4)]
+    dials = [dial_look(k, f"dial{k}") for k in range(6)]
     out = np.array([0, -1.0, .06])
     for x, z, kind in FACES:
         reach = .043 if x < .2 else .029

@@ -6,13 +6,12 @@ x points right, y forward, z up, in metres from a point above the wing.
 """
 
 import sys
-from multiprocessing import Pool
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 from PIL import Image, ImageDraw, ImageFilter
 
-from solid import (CLOTH, GLASS, METAL, PAINT, PROP, RUBBER, Model, bake, bar, box, grid, loft, outward,
+from solid import (CLOTH, GLASS, METAL, PAINT, RUBBER, Model, bake, bar, box, grid, loft, outward,
                    partition, tube, turned, unit, write)
 
 AHEAD = 2.2
@@ -230,15 +229,6 @@ def canopy(model):
     model.add(points, faces, swatch(SEAT), CLOTH)
 
 
-def propeller(model):
-    turn = np.linspace(0, 2 * np.pi, 72, endpoint=False)
-    radii = [.16, .35, .6, .85, 1.0, 1.06, 1.1]
-    points = np.array([(r * np.cos(a), AHEAD + .09, r * np.sin(a)) for r in radii for a in turn])
-    r = np.repeat(radii, 72) / 1.1
-    uv = np.stack([np.tile(turn, len(radii)) / (2 * np.pi), r], 1)
-    model.add(points, grid(len(radii), 72, wrap=True), uv, PROP, np.tile([0.0, 1, 0], (len(points), 1)), bake=False)
-
-
 def paint(path, accent, dark):
     """The colours of every surface, laid out flat."""
     zoom = 2
@@ -358,15 +348,6 @@ def short_strut():
     return model
 
 
-def nose():
-    """What the pilot sees of the outside: no canopy, no cabin, no tail."""
-    model = Model()
-    fuselage(model, 2.56)
-    for part in (cowling, wing, propeller):
-        part(model)
-    return model
-
-
 def finish(path, make, slack):
     write(path, *partition(*bake(make(), SUN), slack=slack))
 
@@ -374,5 +355,4 @@ def finish(path, make, slack):
 if __name__ == "__main__":
     out = sys.argv[1]
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
-    with Pool(2) as pool:
-        pool.starmap(finish, [(f"{out}/short_strut.mesh", short_strut, 1e-4), (f"{out}/nose.mesh", nose, 1e-3)])
+    finish(f"{out}/short_strut.mesh", short_strut, 1e-4)
