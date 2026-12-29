@@ -66,6 +66,15 @@ class Sheet {
     view.roll,
   );
 
+  /// The other way round: [view] in the plane as a view above the sea.
+  static View toSea(View view, Stance sea, double heading) => View(
+    sea.at(table.inside(view.eye)),
+    view.bearing + heading,
+    view.tilt - _slope * 180 / pi,
+    view.field,
+    view.roll,
+  );
+
   static (double, double) _over(
     double way,
     double from,

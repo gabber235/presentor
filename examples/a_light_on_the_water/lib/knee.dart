@@ -2,71 +2,62 @@ import "dart:math";
 import "dart:typed_data";
 import "dart:ui";
 
-import "package:flutter/animation.dart";
-
+import "camera.dart";
 import "chart.dart";
 import "day.dart";
+import "flight.dart";
+import "pace.dart";
 import "plate.dart";
 import "score.dart";
 import "sheet.dart";
 import "solid.dart";
 import "space.dart";
 import "stock.dart";
-import "view.dart";
-
-final _ahead = Move("the plane goes ahead", 0, 4.6, Curves.easeInSine);
-final _downTo = Move("down to the line", .3, 5.9, Curves.easeInOutSine);
-final _allPaper = Move("all paper", 2.9, 2.9, Curves.easeInOut);
-final _onPaper = Move("the sheet itself", 5.7, .55, Curves.easeInOut);
-final _buckles = Move("over a knee", 6.3, 3.4, Curves.easeInOutCubic);
-final _backTo = Move("back to the seat", 6.4, 4.1, Curves.easeInOutSine);
-final _comes = Move("the pencil comes", 9.9, 1.8, Curves.easeInOutSine);
-final _draws = Move("the course", 11.9, 6, Curves.easeInOutSine);
-final _tips = Move("the horizon tips", 11.6, 7.4, Curves.linear);
 
 final knee = Stretch(
   "the knee",
+  68.4,
   19.5,
   "Fourteen hours is a long time in a little Cessna built for spraying crops. "
       "There was no autopilot, so Jay had to balance the chart on his knee and "
       "plot his course with one hand while he flew the plane with the other.",
-  [
-    _ahead,
-    _downTo,
-    _allPaper,
-    _onPaper,
-    _buckles,
-    _backTo,
-    _comes,
-    _draws,
-    _tips,
-  ],
+  marks: const {
+    "at the line": 74,
+    "on his knee": 78,
+    "the pencil touches": 81.3,
+    "the horizon tips": 84,
+  },
 );
-
-final _lifts = Move("the pencil lifts", 0, 1.5, Curves.easeInSine);
-final _toDial = Move("along the line", .5, 5.4, Curves.easeInOutSine);
-final _homes = Move("the needle finds it", 2.4, 5, Curves.linear);
 
 final needle = Stretch(
   "the needle",
+  87.9,
   9,
   "He picked up the radio beacon on Norfolk, and the needle on his instrument "
       "panel pointed straight ahead.",
-  [_lifts, _toDial, _homes],
+  marks: const {"the needle turns": 91},
 );
+
+const _allPaper = Move(71, 3);
+const _onPaper = Move(73.7, .8);
+const _buckles = Move(74.5, 4.6);
+const _comes = Move(78.7, 2.5);
+const _lowers = Move(79.2, 2.2);
+const _draws = Move(81.4, 6.2, Reaching());
+const _lifts = Move(88.9, 1.9);
+
+const _slips = Move(79.6, 5);
+const _slipsBack = Move(83.8, 2.8);
+const _slipsOver = Move(85.6, 2.6);
+const _pushes = Move(83.3, 1.9);
+const _pushesLess = Move(84.9, 2.6);
+
+final _finds = Swing(often: 2.7, damping: .27, builds: 1.4);
+const _found = 90.6;
 
 const _dial = V3(.150, -.480, .776);
 const _dialOut = V3(0, -.8, .6);
 const _dialUp = V3(0, .6, .8);
-
-const _lineStart = -.045;
-const _lineEnd = .172;
-
-final _sheetSea = Sheet.onSea(
-  port,
-  course,
-  Day.reached - _lineStart * sheetScale,
-);
 
 /// The seat of the pilot in daylight: the chart on the knee, both hands and
 /// the dial over the panel.
@@ -75,30 +66,21 @@ class Knee {
 
   final Moment at;
 
-  static bool started(Moment at) => at(_ahead) > 0;
+  static bool started(Moment at) => at.now > 68.6;
 
   /// Prints the chart that lies on the knee.
   static Future<Print> print(Image grain, Image light, Lantern lantern) =>
-      Sheet.print(grain, light, lantern, _sheetSea, Day.paper);
+      Sheet.print(grain, light, lantern, sheetSea, Day.paper);
 
   bool get _inside => at(_buckles) > 0;
 
   double get _hum => sin(at.clock * .9) * .6 + sin(at.clock * .37) * .4;
 
   /// How far the horizon has slipped while nobody looked, and how the stick
-  /// brings it back.
-  double get _slip {
-    final t = at(_tips);
-    if (t < .62) return Curves.easeInOutSine.exact.transform(t / .62);
-    final back = (t - .62) / .38;
-    return cos(back * pi * 1.35) *
-        (1 - Curves.easeInOutSine.exact.transform(back));
-  }
+  /// brings it back, a little too far at first.
+  double get _slip => at(_slips) - 1.14 * at(_slipsBack) + .14 * at(_slipsOver);
 
-  double get _push {
-    final t = ((at(_tips) - .56) / .40).clamp(0.0, 1.0);
-    return sin(pi * t);
-  }
+  double get _push => at(_pushes) - at(_pushesLess);
 
   /// How far the plane leans over, 1 being as far as it slips. The light in
   /// the cabin was traced for these leans.
@@ -111,46 +93,19 @@ class Knee {
     bank: .014 * _hum - .105 * _slip,
   );
 
-  static final _close = View.at(
-    _sheetSea.at(const V3(Sheet.line + .03, _lineStart + .005, 0)),
-    57,
-    course,
-    -84,
-    40,
-  );
-  static final _paper = Sheet.fromSea(_close, _sheetSea, course);
-  static const _seat = View(V3(.085, -1.13, 1.00), .5, -25.5, 57);
-  static const _atDial = View(V3(.150, -.955, .905), 0, -8.5, 33);
+  double get _seated => Camera.toSeat.share(at.now);
 
-  static const _atLine = View(V3(.150, -1.00, .80), 0, -46, 47);
-
-  /// The view in the plane. On its way to the dial it leans into the line
-  /// first and leaves over the edge of the paper.
-  View get view {
-    final seat = _paper.towards(_seat, at(_backTo));
-    final share = at(_toDial);
-    if (share == 0) return seat;
-    return seat
-        .towards(_atLine, share)
-        .towards(_atLine.towards(_atDial, share), share);
-  }
+  double get _nears => Camera.toDial.share(at.now);
 
   void draw(Canvas canvas, Stock stock) {
     if (_inside) {
       _cabin(canvas, stock);
       return;
     }
-    final day = Day(at);
-    final above = View.mix([(day.aloneView, 1), (_close, at(_downTo))]);
-    day.fly(
-      canvas,
-      stock,
-      above.lens,
-      paper: at(_allPaper),
-      ahead: 190 * at(_ahead),
-    );
+    final above = Camera(at).over;
+    Day(at).leave(canvas, stock, above.lens, at(_allPaper));
     if (at(_onPaper) == 0) return;
-    final lens = Sheet.fromSea(above, _sheetSea, course).lens;
+    final lens = Camera(at).inside.lens;
     final sheet = _sheet;
     canvas.saveLayer(
       null,
@@ -161,16 +116,14 @@ class Knee {
     canvas.restore();
   }
 
-  static double _between(double way, double from, double to) => Curves
-      .easeInOutSine
-      .exact
-      .transform(((way - from) / (to - from)).clamp(0.0, 1.0));
+  static double _between(double way, double from, double to) =>
+      settle((way - from) / (to - from));
 
   void _cabin(Canvas canvas, Stock stock) {
-    final lens = view.lens;
+    final lens = Camera(at).inside.lens;
     final light = dayLight.inside(plane);
-    final sits = _between(at(_backTo), .22, .42);
-    final closer = _between(at(_toDial), .80, .96);
+    final sits = _between(_seated, .22, .42);
+    final closer = _between(_nears, .80, .96);
     _outside(canvas, stock, lens);
     void around(Map<String, Plate> plates) {
       for (final layer in const ["nose", "posts", "room", "coaming", "pod"]) {
@@ -185,7 +138,7 @@ class Knee {
       () => around(stock.dial),
     );
     _pointer(canvas, stock, lens, light.sun);
-    if (at(_toDial) == 1) return;
+    if (_nears == 1) return;
     void own(Map<String, Plate> plates) {
       for (final layer in const ["shins", "legs"]) {
         plates[layer]!.draw(canvas, lens, lean: _lean);
@@ -201,7 +154,7 @@ class Knee {
 
   /// The sea lies far behind what the eye is on, so it is a little soft.
   void _outside(Canvas canvas, Stock stock, Lens lens) {
-    final soft = 1.1 * at(_backTo) + 1.3 * at(_toDial);
+    final soft = 1.1 * _seated + 1.3 * _nears;
     if (soft > 0) {
       canvas.saveLayer(
         null,
@@ -249,7 +202,14 @@ class Knee {
 
   bool get _writes => at(_comes) > 0 && at(_lifts) < 1;
 
-  double get _tip => _lineStart + (_lineEnd - _lineStart) * at(_draws);
+  /// The paper has a fold on the way, which slows the pencil down.
+  double get _tip => _stroke.at(at(_draws));
+
+  static final _stroke = Stroke(
+    lineStart,
+    lineEnd,
+    (place) => 1 + .7 * exp(-pow((place - Sheet.long / 6) / .02, 2)),
+  );
 
   Sheet get _sheet => Sheet(bent: at(_buckles), seconds: at.clock);
 
@@ -277,19 +237,33 @@ class Knee {
     );
   }
 
+  /// The hand comes in an arc: over the paper first and then down on it, with
+  /// the wrist a little behind the arm.
   Stance get _hand {
     final own = Sheet.table;
     final away = 1 - at(_comes);
+    final above = 1 - at(_lowers);
     final up = at(_lifts);
     final t = at.clock;
-    final busy = sin(pi * at(_draws));
+    final late = at.now - .22;
+    final wrist = 1 - _comes.at(late);
+    final drawn = _draws.at(late);
+    final writing = 4 * drawn * (1 - drawn);
     final tip =
         Sheet(bent: 1, seconds: t).at(Sheet.line, _tip) +
-        own.right * (.26 * away + .30 * up) +
-        own.ahead * (-.20 * away - .16 * up) +
-        own.up * (.10 * away + .02 * sin(pi * away) + .12 * up);
-    final turn = .20 * away + .16 * up + .05 * (at(_draws) - .5);
-    final lean = .012 * sin(t * 5.1) * busy + .16 * (away + up);
+        own.right * (.27 * away + .30 * up * up) +
+        own.ahead * (-.21 * away + .05 * above * away - .15 * up) +
+        own.up * (.085 * above + .05 * above * away + .10 * up);
+    final turn =
+        .30 * wrist +
+        .18 * _lifts.at(late) +
+        .10 * (drawn - .5) * (1 - wrist) +
+        .004 * sin(t * 2.1);
+    final lean =
+        .006 * sin(t * 4.3) * writing +
+        .20 * (1 - _lowers.at(late)) +
+        .16 * _lifts.at(late) -
+        .025 * writing;
     final right = own.right.turned(own.up, turn);
     final ahead = own.ahead.turned(own.up, turn).turned(right, -lean);
     return Stance.moving(
@@ -327,24 +301,24 @@ class Knee {
       canvas,
       lens,
       stock,
-      from: (Day.reached + (_tip - _lineStart) * sheetScale) / length,
-      share: (Day.reached + (.2035 - _lineStart) * sheetScale) / length,
+      from: (Flight.plotted + (_tip - lineStart) * sheetScale) / length,
+      share: (Flight.plotted + (.2035 - lineStart) * sheetScale) / length,
       wide: Day.planned,
       scale: sheetScale,
       strength: Day.plannedStrength,
       thinnest: 1.6,
-      onto: sheet.onto(_sheetSea),
+      onto: sheet.onto(sheetSea),
     );
     route.draw(
       canvas,
       lens,
       stock,
-      from: (Day.reached - .1585 * sheetScale) / length,
-      share: (Day.reached + (_tip - _lineStart) * sheetScale) / length,
+      from: (Flight.plotted - .1585 * sheetScale) / length,
+      share: (Flight.plotted + (_tip - lineStart) * sheetScale) / length,
       wide: .34,
       scale: sheetScale,
       strength: .92,
-      onto: sheet.onto(_sheetSea),
+      onto: sheet.onto(sheetSea),
     );
   }
 
@@ -367,21 +341,19 @@ class Knee {
       sun: sun,
       on: Stance(_dial - _dialOut * .002, up: _dialOut),
       color: const Color(0x99000308),
-      soft: .8 + 1.6 * at(_toDial),
+      soft: .8 + 1.6 * _nears,
     );
     needle.draw(canvas, lens, stance: stance);
     stock.dial["pane"]!.draw(canvas, lens, shines: true);
   }
 
-  /// Radians to the right of straight ahead.
+  /// Radians to the right of straight ahead. The needle wanders until the
+  /// beacon pulls at it, and then swings out like anything on a spring.
   double get _angle {
     final t = at.clock;
-    final lost = -1.35 + .16 * sin(t * .8) + .07 * sin(t * 2.3);
-    final live = .010 * sin(t * 1.9) + .006 * sin(t * 4.7);
-    final s = at(_homes) * 5;
-    if (s <= 0) return lost;
-    final swing = exp(-s * .95) * cos(s * 2.7);
-    return lost * swing + live;
+    final lost = -1.35 + .16 * sin(t * .8) + .05 * sin(t * 2.3);
+    final live = .010 * sin(t * 1.9) + .005 * sin(t * 4.1);
+    return lost * _finds.left(at.now - _found) + live;
   }
 }
 

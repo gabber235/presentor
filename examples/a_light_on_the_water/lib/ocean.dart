@@ -58,7 +58,14 @@ class Hour {
 
 /// A light somewhere out there, too small to have a shape.
 class Lamp {
-  const Lamp(this.place, this.tint, {this.power = 0, this.width = 0});
+  const Lamp(
+    this.place,
+    this.tint, {
+    this.power = 0,
+    this.width = 0,
+    this.rag = 0,
+    this.ragged = 0,
+  });
 
   static const none = Lamp(V3(0, 9000, 10), V3.zero);
 
@@ -70,6 +77,12 @@ class Lamp {
 
   /// How wide the point itself is, in pixels.
   final double width;
+
+  /// How far to the right of it the middle of a rag of cloud is, in radians.
+  final double rag;
+
+  /// How much there is of that cloud.
+  final double ragged;
 }
 
 /// Draws the sea and the sky behind everything.
@@ -124,7 +137,7 @@ class Ocean {
     set(lamp.tint, lamp.width);
     set(paper, paperTile);
     set(V3(drift.dx, drift.dy, waves), printed);
-    set(V3(edge, 0, 0), 0);
+    set(V3(edge, lamp.rag, lamp.ragged), 0);
     canvas.drawRect(
       const ui.Rect.fromLTWH(-30, -30, 1980, 1140),
       ui.Paint()..shader = _shader,

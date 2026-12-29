@@ -17,7 +17,7 @@ uniform vec4 uLamp;      // place, strength
 uniform vec4 uLampTint;  // colour, width of its point in pixels
 uniform vec4 uPaper;     // colour, metres in one tile of paper
 uniform vec4 uDrift;     // how far the sea moved, how much of its waves the paper has, printed lines
-uniform vec4 uEdge;      // where the chart ends and the sea begins: log of how far over how high
+uniform vec4 uEdge;      // where the chart ends: log of how far over how high; a rag of cloud: how far right of the lamp, how much
 uniform sampler2D uWaves;
 uniform sampler2D uGrain;
 
@@ -50,6 +50,15 @@ vec3 heaven(vec3 way) {
   return sky;
 }
 
+float rag(vec3 way) {
+  if (uEdge.z <= 0.0) return 0.0;
+  vec2 lamp = normalize(uLamp.xy - uEye.xy);
+  vec2 at = vec2(way.x * lamp.y - way.y * lamp.x - uEdge.y, way.z - 0.010);
+  float shape = 1.0 - dot(at * vec2(8.5, 19.0), at * vec2(8.5, 19.0));
+  float torn = grain(at * vec2(1.0, 2.1) + 3.0, 1.3).z * 2.4 + grain(at * vec2(1.0, 1.7) + 1.0, 0.42).z * 1.2;
+  return smoothstep(0.0, 0.75, shape + torn) * smoothstep(-0.6, 0.2, shape) * uEdge.z;
+}
+
 void main() {
   vec2 pixel = FlutterFragCoord().xy - kMiddle;
   vec3 way = normalize(uAhead.xyz * uRight.w + uRight.xyz * pixel.x - uUp.xyz * pixel.y);
@@ -59,6 +68,7 @@ void main() {
   vec3 toLamp = uLamp.xyz - uEye.xyz;
   float lampFar = length(toLamp);
   toLamp /= lampFar;
+  float lampSeen = 1.0 - 0.985 * rag(toLamp);
 
   if (way.z > 0.0 && uZenith.w > 0.0) {
     vec2 over = way.xy / (way.z + 0.06);
@@ -115,7 +125,7 @@ void main() {
       vec3 byLamp = normalize(ray / reach + toEye);
       vec2 off = -byLamp.xy / max(byLamp.z, 0.001) - tilt;
       float glint = exp(-dot(off, off) / (2.0 * rough)) / rough;
-      lit += uLampTint.rgb * uLamp.w * glint * glance * 90.0 / (reach + 40.0);
+      lit += uLampTint.rgb * uLamp.w * lampSeen * glint * glance * 90.0 / (reach + 40.0);
     }
 
     float crest = sea.z / max(weight.y, 0.001) * 0.55 + swell.z / max(weight.x, 0.001) * 0.35 + chop.z / max(weight.z, 0.001) * 0.45;
@@ -146,12 +156,19 @@ void main() {
     paper = mix(paper, air, haze * 0.92);
   }
 
+  float torn = rag(way);
+  if (torn > 0.0) {
+    float behind = acos(clamp(dot(way, toLamp), -1.0, 1.0));
+    vec3 veil = uHorizon.rgb * 1.5 + uLampTint.rgb * (0.035 * exp(-behind * 26.0) + 0.05 * exp(-behind * 90.0));
+    color = mix(color, veil, torn * 0.86);
+  }
+
   float width = uLampTint.w;
   if (width > 0.0) {
     vec3 where = vec3(dot(toLamp, uRight.xyz), dot(toLamp, uUp.xyz), dot(toLamp, uAhead.xyz));
     vec2 place = vec2(where.x, -where.y) / max(where.z, 0.01) * uRight.w;
     float away = length(pixel - place) / width;
-    color += uLampTint.rgb * step(0.01, where.z) * (3.2 * exp(-away * away) + 0.16 * exp(-away * 0.42) + 0.012 * exp(-away * 0.07));
+    color += uLampTint.rgb * lampSeen * step(0.01, where.z) * (3.2 * exp(-away * away) + 0.16 * exp(-away * 0.42) + 0.012 * exp(-away * 0.07));
   }
 
   color = 1.0 - exp(-color * uScatter.w);

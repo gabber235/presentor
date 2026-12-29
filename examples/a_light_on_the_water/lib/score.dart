@@ -1,107 +1,119 @@
-import "package:flutter/widgets.dart";
+import "package:flutter/animation.dart";
 import "package:presentor/presentor.dart";
 
-/// One named move of the film: a beat of its stage in the script and a value
-/// from 0 to 1 in the picture. The picture knows moves, never seconds, so a
-/// move retimed in Studio takes its picture along.
-class Move {
-  /// Starts [at] seconds into its stage and takes [length] seconds.
-  Move(this.name, this.at, this.length, [Curve curve = Curves.easeInOutSine])
-    : curve = curve.exact;
+import "pace.dart";
 
-  final String name;
-  final double at;
+/// Something that happens in the story, from 0 to 1. It knows seconds of the
+/// story and never a stage, so it runs on over a click as if none was there.
+class Move {
+  const Move(this.start, this.length, [this.curve = const Settling()]);
+
+  final double start;
   final double length;
   final Curve curve;
-  late final done = Signal.constant(0.0, debugLabel: name);
 
-  Script play(AnimationRef ref) => ref.beat(
-    name,
-    (length * 1000).round().ms,
-    (time) => done(1, time, curve: curve),
-    wait: (at * 1000).round().ms,
-  );
-}
-
-/// The same curve as a [Cubic], worked out exactly. Flutter stops at a
-/// thousandth, which over a move of the whole picture is a step twice as large
-/// in some frames as in the ones around them.
-class ExactCubic extends Curve {
-  const ExactCubic(this.cubic);
-
-  final Cubic cubic;
-
-  static double _along(double a, double b, double m) =>
-      3 * a * (1 - m) * (1 - m) * m + 3 * b * (1 - m) * m * m + m * m * m;
-
-  @override
-  double transformInternal(double t) {
-    var start = 0.0;
-    var end = 1.0;
-    for (var i = 0; i < 40; i++) {
-      final middle = (start + end) / 2;
-      if (_along(cubic.a, cubic.c, middle) < t) {
-        start = middle;
-      } else {
-        end = middle;
-      }
-    }
-    return _along(cubic.b, cubic.d, (start + end) / 2);
-  }
-}
-
-extension Exactly on Curve {
-  /// This curve without the small steps of a [Cubic].
-  Curve get exact => switch (this) {
-    final Cubic cubic => ExactCubic(cubic),
-    final other => other,
-  };
+  double at(double now) =>
+      curve.transform(((now - start) / length).clamp(0.0, 1.0));
 }
 
 /// The stretch of film between two clicks.
 class Stretch {
-  const Stretch(
+  Stretch(
     this.name,
+    this.start,
     this.seconds,
-    this.note,
-    this.moves, {
+    this.note, {
+    this.marks = const {},
     this.opens,
-    this.clocks = const [],
   });
 
   final String name;
+
+  /// The second of the story it starts at.
+  final double start;
   final double seconds;
   final String note;
-  final List<Move> moves;
+
+  /// The seconds of the story at which something happens that Studio can move.
+  final Map<String, double> marks;
 
   /// What happens at once when the stretch starts.
   final void Function(AnimationRef ref)? opens;
 
-  /// The clocks that change their speed along the way.
-  final List<Script Function(AnimationRef ref)> clocks;
+  /// How far along this stretch the story is. It never slows down or speeds up
+  /// by itself: how something moves is up to the picture.
+  late final travelled = Signal.constant(0.0, debugLabel: name);
 
-  Script stage(AnimationRef ref) => ref.stage(name, (ref) sync* {
+  /// Whether nothing at all moves before the next click.
+  bool get isStill => note.isEmpty;
+
+  Script stage(AnimationRef ref, Story story) => ref.stage(name, (ref) sync* {
+    story.opens(ref, this);
     opens?.call(ref);
-    if (note.isNotEmpty) ref.say(note);
     ref.plan((seconds * 1000).round().ms);
-    if (moves.isEmpty) return;
-    yield [
-      for (final move in moves) move.play(ref),
-      for (final clock in clocks) clock(ref),
-    ].all();
+    if (isStill) return;
+    ref.say(note);
+    yield ref.beat(
+      "the story",
+      (seconds * 1000).round().ms,
+      (time) => travelled(1, time, curve: Curves.linear),
+      marks: {
+        for (final MapEntry(:key, :value) in marks.entries)
+          key: (value - start) / seconds,
+      },
+    );
+    story.rests(ref);
   });
 }
 
-/// How far the film is: the value of every move and the seconds that pass
-/// while it waits.
-class Moment {
-  const Moment(this.clock, this.passed, this.played);
+/// The seconds of the story, over all stretches. They run on for a moment when
+/// a stretch ends and grow out of that speed when the next one starts.
+class Story {
+  Story(this.stretches);
 
+  final List<Stretch> stretches;
+
+  late final _open = Signal.constant(0, debugLabel: "stretch");
+  final _waited = ClockSignal(debugLabel: "waited");
+  late final _carried = Signal.constant(0.0, debugLabel: "carried");
+
+  void opens(AnimationRef ref, Stretch stretch) {
+    ref
+      ..set(_carried, ref.read(_waited))
+      ..set(_waited.speed, 0.0)
+      ..set(_waited, 0.0)
+      ..set(_open, stretches.indexOf(stretch));
+  }
+
+  void rests(AnimationRef ref) => ref.set(_waited.speed, 1.0);
+
+  /// The second the story is at.
+  double watch(WidgetRef ref) {
+    final stretch = stretches[ref.watch(_open)];
+    if (stretch.isStill) return stretch.start + stretch.seconds;
+    final passed = ref.watch(stretch.travelled) * stretch.seconds;
+    return stretch.start +
+        passed +
+        Coast(ref.watch(_carried)).ahead(passed, stretch.seconds) +
+        Coast(ref.watch(_waited)).passed;
+  }
+}
+
+/// One moment of the film.
+class Moment {
+  const Moment(this.now, this.clock, this.passed);
+
+  /// The second the story is at. It stops while the film waits.
+  final double now;
+
+  /// Seconds since the first click, which never stop.
   final double clock;
 
-  /// Seconds the sea has been passing below the one plane.
+  /// Seconds since the one plane set out alone, which never stop either.
   final double passed;
-  final Map<Move, double> played;
 
-  double call(Move move) => played[move] ?? 0;
+  double call(Move move) => move.at(now);
+
+  bool sameAs(Moment o) =>
+      now == o.now && clock == o.clock && passed == o.passed;
 }

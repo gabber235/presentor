@@ -69,6 +69,51 @@ class PencilLine {
     return mix(mix(one, two, 0, t2), mix(two, three, t1, t3), t1, t2);
   }
 
+  /// The seconds a hand needs up to every place, slower where the line bends.
+  late final _taken = () {
+    double bend(int i) {
+      if (i < 1 || i + 1 >= _places.length) return 0;
+      final one = _places[i] - _places[i - 1];
+      final two = _places[i + 1] - _places[i];
+      final turn = one.unit.cross(two.unit).z.abs();
+      return turn / max((one.length + two.length) / 2, 1e-9);
+    }
+
+    final taken = <double>[0];
+    for (var i = 1; i < _places.length; i++) {
+      var sharp = 0.0;
+      for (var k = -4; k <= 4; k++) {
+        sharp += bend(i + k) * (5 - k.abs()) / 25;
+      }
+      final slower = pow(1 + pow(sharp * 9, 2), 1 / 6);
+      taken.add(taken.last + (_walked[i] - _walked[i - 1]) * slower);
+    }
+    return taken;
+  }();
+
+  /// The share of the line that is there when a hand has done [t] of the
+  /// piece between [from] and [until].
+  double paced(double t, double from, double until) {
+    final start = _between(_walked, _taken, from * length);
+    final end = _between(_walked, _taken, until * length);
+    return _between(_taken, _walked, start + (end - start) * t) / length;
+  }
+
+  static double _between(List<double> from, List<double> to, double at) {
+    var low = 0;
+    var high = from.length - 1;
+    while (high - low > 1) {
+      final middle = (low + high) ~/ 2;
+      if (from[middle] < at) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    final part = (at - from[low]) / max(from[high] - from[low], 1e-9);
+    return to[low] + (to[high] - to[low]) * part.clamp(0.0, 1.0);
+  }
+
   V3 at(double share) {
     final wanted = share.clamp(0.0, 1.0) * length;
     var i = 1;

@@ -3,42 +3,57 @@ import "dart:ui";
 
 import "package:flutter/animation.dart";
 
+import "camera.dart";
 import "film.dart";
+import "flight.dart";
 import "ocean.dart";
+import "pace.dart";
+import "panel.dart";
 import "plate.dart";
 import "score.dart";
 import "solid.dart";
 import "space.dart";
+import "starlight.dart";
 import "stock.dart";
-import "view.dart";
-
-final firstMove = Move("the air moves", 0, 3, Curves.easeInOutSine);
-final headTurn = Move("a ship perhaps", 1.4, 6.4);
-final catches = Move("light on the sea", 4.6, 3.4, Curves.easeOutSine);
 
 final spotted = Stretch(
   "a light",
+  3,
   17.6,
   "One night in December 1978, Jay Prochnow spotted what might have been a "
       "ship in the South Pacific. He was nearly out of fuel, and if he could "
       "land his plane in the sea alongside it, somebody might pick him up.",
-  [firstMove, headTurn, catches],
+  marks: const {
+    "the light is gone": 5.4,
+    "the light is back": 8.1,
+    "at the fuel gauges": 11.8,
+    "over the side": 16.4,
+  },
   opens: (ref) => ref.set(breath.speed, 1.0),
 );
 
-final towards = Move("towards it", 5.4, 3.4);
-final bankIn = Move("bank", 8.6, 2.6, Curves.easeInOutCubic);
-final horizonShows = Move("horizon", 8.8, 2.8);
-final glintGoes = Move("glint goes", 7.6, 3);
-
 final aStar = Stretch(
   "a star",
+  20.6,
   14,
   "All he could see was a light. Gordon Vette, the airline captain he’d been "
       "talking to on the radio, asked him to fly towards it and make quite "
       "sure it wasn’t a star.",
-  [towards, bankIn, horizonShows, glintGoes],
+  marks: const {
+    "only a light": 22.6,
+    "the cloud opens": 25,
+    "the plane leans": 28,
+  },
 );
+
+const _catches = Move(6, 7);
+const _opens = Move(23.6, 7);
+const _comesClear = Move(24, 7);
+
+/// The rag of cloud goes from right to left past the light.
+const _rag = Move(3.4, 6.6, Curves.linear);
+const _ragShows = Move(3, 2.4);
+const _ragGoes = Move(9, 3);
 
 /// The sky over the sea on the night of the search.
 const nightSun = V3(-.35, -.5, .79);
@@ -48,18 +63,18 @@ Hour nightHour(double clear) => Hour(
   sunPower: 0,
   sunTint: const V3(.2, .3, .6),
   sunGlow: 0,
-  zenith: const V3(.0052, .0088, .034),
+  zenith: const V3(.0044, .0078, .030),
   horizon: const V3(
     .0062,
-    .0112,
-    .037,
-  ).towards(const V3(.017, .031, .074), clear),
-  cloud: 0,
+    .0116,
+    .039,
+  ).towards(const V3(.0105, .0195, .053), clear),
+  cloud: .7 * (1 - clear),
   steep: .8,
   deep: const V3(.0012, .0026, .0085),
   foam: 0,
   scatter: const V3(.0010, .0022, .0060) * (1 + clear),
-  exposure: 1.75,
+  exposure: 1.9,
   haze: 620 + 3400 * clear,
 );
 
@@ -76,45 +91,26 @@ const lampTint = V3(1, .90, .72);
 
 /// The view from the seat, with a light far ahead.
 class Night {
-  Night(this.at);
+  Night(this.at) : plane = at.atNight;
 
   final Moment at;
+  final Stance plane;
 
-  double get _bank => .235 * at(bankIn);
-
-  Stance get plane {
-    final live = at(firstMove);
+  /// How the engine shakes the head of the pilot.
+  V3 get _shake {
     final t = at.clock;
-    return Stance.flying(
-      V3(0, 44 * t, 64 + 1.2 * live * sin(t * .31)),
-      heading: .034 * at(headTurn) + .05 * at(towards) - .06 * at(bankIn),
-      pitch: -.004 * live * sin(t * .43) + .012 * at(bankIn),
-      bank: live * (.021 * sin(t * .37) + .004 * sin(t * .93)) + _bank,
-    );
-  }
-
-  static const _still = View(V3(-.085, -1.0, 1.05), -19.2, 5.7, 40);
-  static const _searching = View(V3(-.05, -.985, 1.055), -16, 2.2, 40);
-  static const _banked = View(V3(0, -.97, 1.05), -6.8, -.3, 43);
-
-  /// How far the head of the pilot sways from its place.
-  V3 get sway {
-    final t = at.clock;
-    return V3(
-          sin(t * 23) * .00012 + sin(t * 1.1) * .0016,
-          0,
-          sin(t * 31) * .00016 + sin(t * .83) * .002,
-        ) *
-        at(firstMove);
+    return V3(sin(t * 23) * .00010, 0, sin(t * 31) * .00013) * settle(t / 3);
   }
 
   Lens get lens {
-    final own = View.mix([
-      (_still, 1),
-      (_searching, at(headTurn)),
-      (_banked, at(bankIn)),
-    ]);
-    return own.moved(sway).lens.outside(plane);
+    final seen = Camera(at).inPlane(plane);
+    return Lens(
+      seen.eye + plane.way(_shake),
+      seen.right,
+      seen.up,
+      seen.ahead,
+      seen.focal,
+    );
   }
 
   Lamp get lamp {
@@ -122,40 +118,43 @@ class Night {
     return Lamp(
       V3(far.x - 1010, far.y + 5200, 26),
       lampTint,
-      power: .017 * at(catches) * (1 - at(glintGoes)),
+      power: .055 * at(_catches),
       width: 1.5,
+      rag: .26 - .52 * at(_rag),
+      ragged: at(_ragShows) * (1 - at(_ragGoes)),
     );
   }
 
   void draw(Canvas canvas, Stock stock) {
     final seen = lens;
-    if (at(firstMove) == 0) stock.touch(canvas);
+    if (at.clock == 0) stock.touch(canvas);
     sea(canvas, stock, seen);
     cabin(canvas, stock, seen);
   }
 
-  void sea(Canvas canvas, Stock stock, Lens seen) => stock.ocean.draw(
-    canvas,
-    seen,
-    nightHour(at(horizonShows)),
-    seconds: at.clock,
-    lamp: lamp,
-  );
+  void sea(Canvas canvas, Stock stock, Lens seen) {
+    stock.ocean.draw(
+      canvas,
+      seen,
+      nightHour(at(_comesClear)),
+      seconds: at.clock,
+      lamp: lamp,
+    );
+    canvas.stars(seen, opened: at(_opens), seconds: at.clock);
+  }
 
   /// The nose of the plane and the frame of the canopy around the seat. Further
-  /// [out] than the head of the pilot only the model has a shape to show, and
-  /// the propeller a [wake].
-  void cabin(
-    Canvas canvas,
-    Stock stock,
-    Lens seen, {
-    double out = 0,
-    double wake = 0,
-  }) => canvas.over(out, () {
-    for (final layer in stock.night.values) {
-      layer.draw(canvas, seen, stance: plane);
-    }
-  }, () => _model(canvas, stock, seen, wake));
+  /// out than the head of the pilot only the model has a shape to show, and the
+  /// propeller a wake.
+  void cabin(Canvas canvas, Stock stock, Lens seen) {
+    final away = Camera(at).fromSeat;
+    double past(double from, double to) => settle((away - from) / (to - from));
+    canvas.over(past(.05, .16), () {
+      for (final layer in stock.night.values) {
+        layer.draw(canvas, seen, stance: plane);
+      }
+    }, () => _model(canvas, stock, seen, .3 + .7 * past(.2, 1.6)));
+  }
 
   void _model(Canvas canvas, Stock stock, Lens seen, double wake) {
     stock.nose.draw(
@@ -168,6 +167,7 @@ class Night {
       spin: at.clock * 41,
       blur: wake,
     );
+    canvas.panel(seen.inside(plane), at.clock);
     stock.cockpit.draw(
       canvas,
       seen,
