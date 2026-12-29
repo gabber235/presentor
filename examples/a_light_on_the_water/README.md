@@ -16,9 +16,13 @@ the words to say are in the presenter notes.
 
 - **The sea and the sky** are one fragment shader, `shaders/ocean.frag`. The
   same water turns into the paper of a chart and back.
-- **The aircraft** is a real mesh. `tool/plane.py` and `tool/cockpit.py` build
-  it, bake the light of the sky and the sun into it and cut it so
-  `lib/solid.dart` can draw it back to front with `drawVertices`.
+- **The aircraft** is a real mesh, cut so it can be drawn back to front with
+  `drawVertices`. By day it wears a coat: `tool/airframe.py` unfolds the plane
+  and lets Blender trace the light of the morning, with its shadows, into the
+  paint. `shaders/coat.frag` adds what depends on where the eye is: the sun on
+  the paint and the sky and the sea it mirrors. At night the pilot sees the
+  lighter models of `tool/plane.py` and `tool/cockpit.py`, drawn by
+  `lib/solid.dart`.
 - **The cabin, the hands and the wing close up** are path traced. Blender
   photographs every layer from the place of the lens: its colours, how far away
   it is, and the shade over it for several leans of the plane.
@@ -37,13 +41,19 @@ folder to write to:
 python tool/plane.py assets
 python tool/cockpit.py assets
 python tool/surface.py assets
+python tool/airframe.py assets shape
+python tool/airframe.py assets light first 4096 384
+python tool/airframe.py assets light second 2048 384
+python tool/airframe.py assets light lone 2048 384
+python tool/airframe.py assets light night 2048 384
 python tool/plates.py assets all 96
 python tool/plates.py assets take wing boom,wing,strut 1.25 160
 ```
 
 The first three need numpy, scipy, scikit-image, trimesh, embreex,
-fast-simplification and Pillow. `plates.py` also needs Blender as a module
-(`bpy`) and OpenEXR, and runs much faster with a graphics card.
+fast-simplification and Pillow. `airframe.py` and `plates.py` also need Blender
+as a module (`bpy`), `plates.py` OpenEXR as well, and both run much faster with
+a graphics card.
 
 The aircraft is an original model of a low wing, single seat agricultural plane
 of the seventies. Its paint is made up, its dials carry no numbers, and nobody
