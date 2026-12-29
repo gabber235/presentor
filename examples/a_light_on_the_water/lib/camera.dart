@@ -58,8 +58,8 @@ class Camera {
   static const _still = View(seat, -19.2, 5.7, 40);
   static const _searching = View(V3(-.05, -.985, 1.055), -13.5, 1.6, 38);
   static const _gauge = View(V3(.20, -.88, .83), 12, -34, 23);
-  static const _overSide = View(V3(-.22, -.65, 1.05), -40, -15, 44);
-  static const _onePoint = View(V3(-.06, -.66, 1.08), -11.5, .9, 32);
+  static const _overSide = View(V3(-.34, -.93, 1.13), -40, -15, 44);
+  static const _onePoint = View(V3(-.08, -.60, 1.22), -11.5, .9, 32);
   static const _stars = View(V3(-.02, -.96, 1.06), -9, 5.4, 45);
   static const _towardsIt = View(V3(0, -.97, 1.05), -5.5, 1.5, 43);
   static const _besideSeat = View(V3(-1.75, -1.7, 1.28), -3, -13, 47);
