@@ -70,11 +70,6 @@ def fuselage(model, end=7.62, around=40, parts=34):
     model.add(points, faces, side_uv(points))
 
 
-def scoop(model):
-    points, faces = tube([(-.1, .55, .60), (-.1, .42, .66), (-.1, .2, .69), (-.1, .0, .69)], [.03, .07, .08, .05], 10)
-    model.add(points, faces, swatch(CREAM), PAINT)
-
-
 def cowling(model):
     y = AHEAD - 0.045
     for x in (-.2, .2):
@@ -98,7 +93,7 @@ def airfoil(count, thick, camber=.02):
     return np.vstack([upper[::-1], lower[1:-1]]), count
 
 
-def wing(model, count=13, hinges=True):
+def wing(model, count=13, fairing=28):
     shape, count = airfoil(count, .125)
     stations = [(.35, 1.55, 3.18, -.40, 1), (.7, 1.55, 3.18, -.40, 1), (1.05, 1.55, 3.18, -.40, 1), (1.35, 1.55, 3.18, -.395, 1), (1.7, 1.55, 3.18, -.355, 1),
                 (2.1, 1.55, 3.18, -.305, 1), (2.55, 1.55, 3.18, -.25, 1), (3.0, 1.55, 3.18, -.195, 1), (3.33, 1.55, 3.18, -.155, 1),
@@ -128,15 +123,15 @@ def wing(model, count=13, hinges=True):
     points, faces = tube(path, .062, 20, squash=.45)
     model.mirrored(points, faces, swatch(CREAM))
     for centre, reach in ((a, .13), (b + [0.03, 0, -.02], .17)):
-        points, faces = turned([(reach * np.sin(k), .105 * np.cos(k)) for k in np.radians(np.linspace(-90, 90, 13))], centre, b - a, 28)
+        points, faces = turned([(reach * np.sin(k), .105 * np.cos(k)) for k in np.radians(np.linspace(-90, 90, 13))], centre, b - a, fairing)
         points = centre + (points - centre) * [1, 1.25, .62]
         model.mirrored(points, faces, swatch(ACCENT))
     jury = a + (b - a) * .5
-    points, faces = tube([jury, [jury[0] + .02, jury[1] - .05, -.29]], .018, 8)
+    points, faces = tube([jury, [jury[0] + .02, jury[1] - .05, -.31]], .018, 8)
     model.mirrored(points, faces, swatch(CREAM))
     points, faces = tube([(.95, -1.02, -.5), (3.3, -1.06, -.28), (5.3, -.86, -.03)], .019, 8)
     model.mirrored(points, faces, swatch(BARE), METAL)
-    for x in np.linspace(1.15, 5.1, 12) if hinges else ():
+    for x in np.linspace(1.15, 5.1, 12):
         z = np.interp(x, [.95, 3.3, 5.3], [-.5, -.28, -.03])
         y = np.interp(x, [.95, 3.3, 5.3], [-1.02, -1.06, -.86])
         points, faces = tube([(x, y - .005, z), (x, y - .05, z - .045)], .012, 6)
@@ -146,8 +141,8 @@ def wing(model, count=13, hinges=True):
             model.mirrored(points, faces, swatch(BARE), METAL)
 
 
-def tail(model):
-    shape, _ = airfoil(9, .09, 0.0)
+def tail(model, count=9):
+    shape, _ = airfoil(count, .09, 0.0)
     rings = []
     for z, lead, trail, fat in ((.52, 5.25, 7.55, .5), (.66, 5.72, 7.53, .72), (.80, 6.15, 7.52, .9), (.97, 6.37, 7.50, 1), (1.3, 6.45, 7.465, 1),
                                 (1.65, 6.535, 7.42, 1), (1.93, 6.60, 7.385, .95), (2.03, 6.64, 7.35, .7), (2.085, 6.72, 7.24, .3)):
@@ -206,7 +201,7 @@ def canopy_point(s, t):
     return np.array([x * (low + (high - low) * z), AHEAD - s, base + (top - base) * z])
 
 
-def canopy(model, fine=1):
+def canopy(model):
     def strip(path, wide, thick=.03, colour=CREAM):
         points = np.array([canopy_point(s, t) for s, t in path])
         middle = np.array([0, points[:, 1].mean() - .1, .8])
@@ -215,16 +210,16 @@ def canopy(model, fine=1):
         points, faces = bar(points, wide, thick, np.cross(along, out))
         model.add(points, faces, swatch(colour), bake=False)
 
-    across = np.linspace(0, 1, 12 * fine + 1)
+    across = np.linspace(0, 1, 13)
     for t in (.255, .745):
-        strip([(s, t if s > 2.95 else t) for s in np.linspace(2.62, 3.12, 6 * fine + 1)], .05, .045)
+        strip([(s, t if s > 2.95 else t) for s in np.linspace(2.62, 3.12, 7)], .05, .045)
     strip([(3.10, t) for t in across], .055, .04)
     strip([(3.80, t) for t in across], .075, .035)
     for side in (0.0, 1.0):
-        strip([(s, side) for s in np.linspace(2.56, 4.70, 11 * fine + 1)], .05, .035)
+        strip([(s, side) for s in np.linspace(2.56, 4.70, 12)], .05, .035)
     strip([(s, .5) for s in np.linspace(3.10, 3.80, 5)], .30, .03)
     for t in (.33, .67):
-        strip([(s, t) for s in np.linspace(3.80, 4.66, 6 * fine + 1)], .035, .03)
+        strip([(s, t) for s in np.linspace(3.80, 4.66, 7)], .035, .03)
     for low, high in ((2.56, 3.10), (3.10, 3.80), (3.80, 4.70)):
         stations, around = np.linspace(low, high, 6), np.linspace(0, 1, 17)
         points = np.array([canopy_point(s, t) * [.985, 1, 1] - [0, 0, .008] for s in stations for t in around])
@@ -233,25 +228,6 @@ def canopy(model, fine=1):
     model.add(points, faces, swatch(DARK), RUBBER)
     points, faces = bar([(0, -1.02, .55), (0, -1.1, .8), (0, -1.16, 1.02)], .42, .09, (1, 0, 0), .5)
     model.add(points, faces, swatch(SEAT), CLOTH)
-
-
-def pilot(model):
-    chest = [((0, -.9, .50), .19, .13), ((0, -.92, .62), .215, .14), ((0, -.94, .74), .20, .12), ((0, -.94, .82), .11, .08), ((0, -.93, .87), .055, .055)]
-    rings = []
-    for (x, y, z), a, b in chest:
-        turn = np.linspace(0, 2 * np.pi, 16, endpoint=False)
-        rings.append(np.stack([x + a * np.cos(turn), y + b * np.sin(turn), np.full(16, z)], 1))
-    points, faces = loft(rings)
-    model.add(points, faces, swatch(STONE), CLOTH)
-    points, faces = turned([(-.125, 0), (-.115, .05), (-.07, .083), (0, .098), (.06, .09), (.1, .06), (.118, 0)], (0, -.91, .985), (0, .1, 1), 16)
-    model.add(points, faces, swatch(SEAT), CLOTH)
-    points, faces = tube([(-.105, -.91, .97), (-.1, -.91, 1.05), (-.06, -.91, 1.10), (0, -.91, 1.115), (.06, -.91, 1.10), (.1, -.91, 1.05), (.105, -.91, .97)], .016, 8)
-    model.add(points, faces, swatch(DARK), RUBBER)
-    for side in (-1, 1):
-        points, faces = turned([(-.03, .0), (-.03, .04), (.02, .045), (.035, .03), (.035, 0)], (side * .1, -.91, .97), (side, 0, 0), 12)
-        model.add(points, faces, swatch(DARK), RUBBER)
-        points, faces = tube([(side * .19, -.93, .75), (side * .25, -.8, .62), (side * .16, -.58, .6)], [.06, .05, .04], 8)
-        model.add(points, faces, swatch(STONE), CLOTH)
 
 
 def propeller(model):
@@ -367,30 +343,6 @@ def paint(path, accent, dark):
     Image.fromarray((np.clip(pixels * shade[..., None], 0, 1) * 255).astype(np.uint8)).save(path, optimize=True)
 
 
-def build(fine=False):
-    model = Model()
-    fuselage(model, 7.62, *((64, 72) if fine else (40, 34)))
-    canopy(model, 3 if fine else 1)
-    for part in (cowling, scoop, wing, tail, gear, pilot, propeller):
-        part(model)
-    return model
-
-
-def close():
-    return build(fine=True)
-
-
-def far():
-    """For when it is small in the picture."""
-    model = Model()
-    fuselage(model, 7.62, 24, 20)
-    canopy(model)
-    wing(model, 7, hinges=False)
-    for part in (cowling, tail, gear, pilot, propeller):
-        part(model)
-    return model
-
-
 def short_strut():
     """The left one alone, for over the close picture of the wing: it ends where
     the metal begins."""
@@ -422,6 +374,5 @@ def finish(path, make, slack):
 if __name__ == "__main__":
     out = sys.argv[1]
     paint(f"{out}/plane.png", (203, 74, 38), (28, 44, 66))
-    paint(f"{out}/plane_two.png", (226, 164, 44), (38, 62, 58))
-    with Pool(5) as pool:
-        pool.starmap(finish, [(f"{out}/plane.mesh", close, 1e-3), (f"{out}/plane_light.mesh", build, 7e-3), (f"{out}/plane_far.mesh", far, 2.5e-2), (f"{out}/short_strut.mesh", short_strut, 1e-4), (f"{out}/nose.mesh", nose, 1e-3)])
+    with Pool(2) as pool:
+        pool.starmap(finish, [(f"{out}/short_strut.mesh", short_strut, 1e-4), (f"{out}/nose.mesh", nose, 1e-3)])

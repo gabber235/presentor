@@ -222,11 +222,21 @@ def neighbours(points, faces, two_sided):
     return across
 
 
-def partition(points, normals, uv, material, faces, sky, lit, layers, slack=2e-4, tries=24, mend=6, seed=1):
-    """Cuts the triangles into a tree that can be walked back to front. Every
-    layer is a tree of its own, drawn over the layers before it."""
+def partition(points, normals, uv, material, faces, sky, lit, layers, **how):
     corners = np.hstack([points, normals, uv, sky[:, None], lit[:, None], material[:, None]])[faces]
     across = neighbours(points, faces, np.isin(material[faces[:, 0]], TWO_SIDED))
+    return cut_up(corners, across, layers, **how)
+
+
+# A sliver within the slack of a plane can still stand upright on it, and then
+# that plane does not tell from which side it can be seen.
+UPRIGHT = .9
+
+
+def cut_up(corners, across, layers, slack=2e-4, tries=24, mend=6, seed=1):
+    """Cuts the triangles into a tree that can be walked back to front. Every
+    layer is a tree of its own, drawn over the layers before it. A corner is a
+    place, whatever goes with it, and its material."""
     rng = np.random.default_rng(seed)
     nodes, triangles, edges = [], [], []
 
@@ -305,8 +315,9 @@ def partition(points, normals, uv, material, faces, sky, lit, layers, slack=2e-4
         more_front, names_front, more_back, names_back = cut(items[torn], labels[torn], d[torn])
         index = len(nodes)
         mine = items[on]
-        facing = planes_of(mine)[:, :3] @ plane[:3] > 0
-        both = np.isin(mine[:, 0, -1], TWO_SIDED)
+        lies = planes_of(mine)[:, :3] @ plane[:3]
+        facing = lies > 0
+        both = np.isin(mine[:, 0, -1], TWO_SIDED) | (np.abs(lies) < UPRIGHT)
         order = np.argsort(np.where(both, 2, np.where(facing, 0, 1)), kind="stable")
         nodes.append([plane, -1, -1, len(triangles), int((facing & ~both).sum()), int((~facing & ~both).sum()), int(both.sum())])
         triangles.extend(mine[order])
