@@ -114,12 +114,8 @@ class Airframe {
   final Uint8List _faceSeen;
   V3 _eye = V3.zero;
 
-  static Float32List _places = Float32List(1 << 19);
-  static Float32List _spots = Float32List(1 << 19);
-  static Int32List _covers = Int32List(1 << 18);
-  static int _used = 0;
-  static double _wide = 0;
-  static double _tall = 0;
+  static final _shared = _Pile();
+  final _pile = _shared;
 
   /// Draws the plane standing in [stance]. [tint] dims the morning that is in
   /// its paint and [shine] what it mirrors.
@@ -136,17 +132,10 @@ class Airframe {
     _place(lens);
     _see(lens.eye);
     final (paint, picture) = coat._paint(lens, stance, hour, tint, shine);
-    _wide = picture.width.toDouble();
-    _tall = picture.height.toDouble();
-    _used = 0;
+    _pile.start(picture);
     _tree.walk(lens.eye, _emit);
-    if (_used == 0) return;
-    final mesh = ui.Vertices.raw(
-      ui.VertexMode.triangles,
-      Float32List.sublistView(_places, 0, _used * 2),
-      textureCoordinates: Float32List.sublistView(_spots, 0, _used * 2),
-      colors: Int32List.sublistView(_covers, 0, _used),
-    );
+    if (_pile.isEmpty) return;
+    final mesh = _pile.mesh;
     canvas.drawVertices(mesh, ui.BlendMode.modulate, paint);
     mesh.dispose();
   }
@@ -165,7 +154,7 @@ class Airframe {
       final at = stance.at(own);
       return stance.inside(at - way * at.z);
     });
-    final places = Float32List(_index.length * 2);
+    final places = _pile.room(_index.length * 2);
     var used = 0;
     for (var t = 0; t < _index.length; t += 3) {
       final a = _index[t];
@@ -173,13 +162,20 @@ class Airframe {
       final c = _index[t + 2];
       if (_corners[a * _stride + 5] == _glass) continue;
       if (_depth[a] < 1 || _depth[b] < 1 || _depth[c] < 1) continue;
-      final turn =
-          (_x[b] - _x[a]) * (_y[c] - _y[a]) - (_y[b] - _y[a]) * (_x[c] - _x[a]);
-      if (turn <= 0) continue;
-      for (final corner in [a, b, c]) {
-        places[used++] = _x[corner];
-        places[used++] = _y[corner];
-      }
+      final xa = _x[a];
+      final ya = _y[a];
+      final xb = _x[b];
+      final yb = _y[b];
+      final xc = _x[c];
+      final yc = _y[c];
+      if ((xb - xa) * (yc - ya) - (yb - ya) * (xc - xa) <= 0) continue;
+      places[used] = xa;
+      places[used + 1] = ya;
+      places[used + 2] = xb;
+      places[used + 3] = yb;
+      places[used + 4] = xc;
+      places[used + 5] = yc;
+      used += 6;
     }
     if (used == 0) return;
     final mesh = ui.Vertices.raw(
@@ -202,7 +198,8 @@ class Airframe {
     mesh.dispose();
   }
 
-  static final _glass = Finish.glass.index;
+  static final _glassy = Finish.glass.index;
+  final _glass = _glassy;
 
   void _place(Lens lens, [V3 Function(V3)? moved]) {
     var x = const V3(1, 0, 0);
@@ -248,6 +245,9 @@ class Airframe {
   }
 
   void _emit(int from, int count) {
+    final pile = _pile;
+    final wide = pile.wide;
+    final tall = pile.tall;
     for (var t = from * 3; t < (from + count) * 3; t += 3) {
       final a = _index[t];
       final b = _index[t + 1];
@@ -269,14 +269,14 @@ class Airframe {
       final oa = a * _stride + 3;
       final ob = b * _stride + 3;
       final oc = c * _stride + 3;
-      final ua = _corners[oa] * _wide;
-      final va = _corners[oa + 1] * _tall;
-      final ub = _corners[ob] * _wide;
-      final vb = _corners[ob + 1] * _tall;
-      final uc = _corners[oc] * _wide;
-      final vc = _corners[oc + 1] * _tall;
-      _three(xa, ya, ua, va, xb, yb, ub, vb, xc, yc, uc, vc);
-      if (_leans(a, b, c)) {
+      final ua = _corners[oa] * wide;
+      final va = _corners[oa + 1] * tall;
+      final ub = _corners[ob] * wide;
+      final vb = _corners[ob + 1] * tall;
+      final uc = _corners[oc] * wide;
+      final vc = _corners[oc + 1] * tall;
+      pile.three(xa, ya, ua, va, xb, yb, ub, vb, xc, yc, uc, vc);
+      if (!glass && turn < -_large && _leans(a, b, c)) {
         _divide(
           (x: xa, y: ya, depth: _depth[a], u: ua, v: va),
           (x: xb, y: yb, depth: _depth[b], u: ub, v: vb),
@@ -287,23 +287,21 @@ class Airframe {
       final ab = _rim(_across[t], a, b, c);
       final bc = _rim(_across[t + 1], a, b, c);
       final ca = _rim(_across[t + 2], a, b, c);
-      if (ab > 0) _soften(xa, ya, ua, va, xb, yb, ub, vb, ab);
-      if (bc > 0) _soften(xb, yb, ub, vb, xc, yc, uc, vc, bc);
-      if (ca > 0) _soften(xc, yc, uc, vc, xa, ya, ua, va, ca);
+      if (ab > 0) pile.soften(xa, ya, ua, va, xb, yb, ub, vb, ab);
+      if (bc > 0) pile.soften(xb, yb, ub, vb, xc, yc, uc, vc, bc);
+      if (ca > 0) pile.soften(xc, yc, uc, vc, xa, ya, ua, va, ca);
     }
   }
 
-  /// Whether a triangle is so large and so steep that its paint would lie
-  /// crooked: it is laid on flat, without knowing that far is smaller.
+  /// Whether a large triangle is so steep that its paint would lie crooked: it
+  /// is laid on flat, without knowing that far is smaller.
   bool _leans(int a, int b, int c) {
-    if (_corners[a * _stride + 5] == _glass) return false;
     final da = _depth[a];
     final db = _depth[b];
     final dc = _depth[c];
     final close = da < db ? (da < dc ? da : dc) : (db < dc ? db : dc);
     final far = da > db ? (da > dc ? da : dc) : (db > dc ? db : dc);
-    if (far < close * 1.05) return false;
-    return _size(_x[a], _y[a], _x[b], _y[b], _x[c], _y[c]) > _large;
+    return far >= close * 1.05;
   }
 
   static const _large = 1800;
@@ -317,9 +315,9 @@ class Airframe {
     double yc,
   ) => ((xb - xa) * (yc - ya) - (yb - ya) * (xc - xa)).abs();
 
-  static void _divide(_Dot a, _Dot b, _Dot c, int times) {
+  void _divide(_Dot a, _Dot b, _Dot c, int times) {
     if (times == 0 || _size(a.x, a.y, b.x, b.y, c.x, c.y) <= _large) {
-      _three(a.x, a.y, a.u, a.v, b.x, b.y, b.u, b.v, c.x, c.y, c.u, c.v);
+      _pile.three(a.x, a.y, a.u, a.v, b.x, b.y, b.u, b.v, c.x, c.y, c.u, c.v);
       return;
     }
     final ab = _halfway(a, b);
@@ -352,19 +350,69 @@ class Airframe {
   double _rim(int across, int a, int b, int c) {
     if (across == -1) return 0;
     if (across >= 0) return _faceSeen[across] == 1 ? 0 : _soft;
-    V3 at(int corner) {
-      final o = corner * _stride;
-      return V3(_corners[o], _corners[o + 1], _corners[o + 2]);
-    }
-
-    final first = at(a);
-    final out = (at(b) - first).cross(at(c) - first);
-    final way = _eye - first;
-    final turned = out.dot(way).abs() / (out.length * way.length + 1e-12);
+    final oa = a * _stride;
+    final ob = b * _stride;
+    final oc = c * _stride;
+    final x = _corners[oa];
+    final y = _corners[oa + 1];
+    final z = _corners[oa + 2];
+    final ux = _corners[ob] - x;
+    final uy = _corners[ob + 1] - y;
+    final uz = _corners[ob + 2] - z;
+    final vx = _corners[oc] - x;
+    final vy = _corners[oc + 1] - y;
+    final vz = _corners[oc + 2] - z;
+    final nx = uy * vz - uz * vy;
+    final ny = uz * vx - ux * vz;
+    final nz = ux * vy - uy * vx;
+    final wx = _eye.x - x;
+    final wy = _eye.y - y;
+    final wz = _eye.z - z;
+    final long =
+        sqrt(nx * nx + ny * ny + nz * nz) * sqrt(wx * wx + wy * wy + wz * wz);
+    final turned = (nx * wx + ny * wy + nz * wz).abs() / (long + 1e-12);
     return _soft * min(1, turned * turned * 5);
   }
+}
 
-  static void _three(
+typedef _Dot = ({double x, double y, double depth, double u, double v});
+
+/// The triangles of one plane on their way to the canvas. It is kept, so a
+/// frame does not ask for new memory.
+class _Pile {
+  Float32List _places = Float32List(1 << 19);
+  Float32List _spots = Float32List(1 << 19);
+  Int32List _covers = Int32List(1 << 18);
+  int _used = 0;
+
+  /// The size of the picture the paint comes from.
+  double wide = 0;
+  double tall = 0;
+
+  bool get isEmpty => _used == 0;
+
+  void start(ui.Image picture) {
+    wide = picture.width.toDouble();
+    tall = picture.height.toDouble();
+    _used = 0;
+  }
+
+  /// Room for [count] numbers that nothing else needs before the next plane.
+  Float32List room(int count) {
+    while (_places.length < count) {
+      _grow();
+    }
+    return _places;
+  }
+
+  ui.Vertices get mesh => ui.Vertices.raw(
+    ui.VertexMode.triangles,
+    Float32List.sublistView(_places, 0, _used * 2),
+    textureCoordinates: Float32List.sublistView(_spots, 0, _used * 2),
+    colors: Int32List.sublistView(_covers, 0, _used),
+  );
+
+  void three(
     double xa,
     double ya,
     double ua,
@@ -389,7 +437,7 @@ class Airframe {
 
   /// A mesh has hard edges, so every edge against the background gets a rim
   /// that is [wide] pixels and fades out.
-  static void _soften(
+  void soften(
     double xa,
     double ya,
     double ua,
@@ -415,7 +463,7 @@ class Airframe {
     _corner(xa + ox, ya + oy, ua, va, _gone);
   }
 
-  static void _corner(double x, double y, double u, double v, int cover) {
+  void _corner(double x, double y, double u, double v, int cover) {
     final at = _used * 2;
     _places[at] = x;
     _places[at + 1] = y;
@@ -424,14 +472,12 @@ class Airframe {
     _covers[_used++] = cover;
   }
 
-  static void _grow() {
+  void _grow() {
     _places = Float32List(_places.length * 2)..setAll(0, _places);
     _spots = Float32List(_spots.length * 2)..setAll(0, _spots);
     _covers = Int32List(_covers.length * 2)..setAll(0, _covers);
   }
 }
-
-typedef _Dot = ({double x, double y, double depth, double u, double v});
 
 /// A propeller that turns too fast to see: a veil with a wake in it.
 class Propeller {

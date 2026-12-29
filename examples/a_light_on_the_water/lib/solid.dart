@@ -121,19 +121,24 @@ class MeshFile {
 /// Triangles cut by planes, so that from any side it is known which of them
 /// can hide which.
 class CutTree {
-  const CutTree(this._planes, this._nodes);
+  CutTree(this._planes, this._nodes);
 
   final Float32List _planes;
   final Int32List _nodes;
+
+  /// At most every node twice: once to look behind it and once for itself.
+  late final _waiting = Int32List(_nodes.length ~/ 3 + 1);
 
   /// Hands out runs of triangles from the farthest to the nearest, without the
   /// ones that turn their back to [eye].
   void walk(V3 eye, void Function(int from, int count) emit) {
     if (_nodes.isEmpty) return;
     final V3(x: ex, y: ey, z: ez) = eye;
-    final waiting = <int>[0];
-    while (waiting.isNotEmpty) {
-      final next = waiting.removeLast();
+    final waiting = _waiting;
+    var last = 0;
+    waiting[last++] = 0;
+    while (last > 0) {
+      final next = waiting[--last];
       final node = next.abs() - (next < 0 ? 1 : 0);
       final p = node * 4;
       final n = node * 6;
@@ -153,9 +158,9 @@ class CutTree {
       }
       final near = side >= 0 ? _nodes[n] : _nodes[n + 1];
       final far = side >= 0 ? _nodes[n + 1] : _nodes[n];
-      if (near >= 0) waiting.add(near);
-      waiting.add(-node - 1);
-      if (far >= 0) waiting.add(far);
+      if (near >= 0) waiting[last++] = near;
+      waiting[last++] = -node - 1;
+      if (far >= 0) waiting[last++] = far;
     }
   }
 }
