@@ -47,6 +47,10 @@ final aStar = Stretch(
 );
 
 const _catches = Move(6, 7);
+
+/// A path of light on the water would tell a ship from a star, so it is gone
+/// before the stars are there.
+const _fades = Move(21.6, 5);
 const _opens = Move(23.6, 7);
 const _comesClear = Move(24, 7);
 
@@ -118,7 +122,7 @@ class Night {
     return Lamp(
       V3(far.x - 1010, far.y + 5200, 26),
       lampTint,
-      power: .055 * at(_catches),
+      power: .055 * at(_catches) * (1 - .96 * at(_fades)),
       width: 1.5,
       rag: .26 - .52 * at(_rag),
       ragged: at(_ragShows) * (1 - at(_ragGoes)),
