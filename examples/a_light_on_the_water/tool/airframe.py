@@ -67,12 +67,16 @@ def paint(name, layers, faded=((192, 181, 155), (222, 212, 188))):
     return s.material
 
 
-def cloth(name, colour, rough=.95, scale=26):
+def cloth(name, colour, rough=.95, scale=26, creased=False):
     """Cloth and leather from some metres away: only their colour and creases."""
     s = Shade(name)
+    height = s.bumps(s.noise(scale, 5, .6), .55, .010)
+    if creased:
+        ridge = s.maths("ABSOLUTE", s.maths("SUBTRACT", s.noise(7, 2.6, .5, (1.4, .8, 1)), .5))
+        height = s.bumps(s.ramp(ridge, 0, .085), .52, .0075, s.bumps(s.noise(scale * 5, 3), .25, .002))
     colour = np.array(srgb(*colour)[:3])
     s.surface(
-        s.bumps(s.noise(scale, 5, .6), .55, .010),
+        height,
         Base_Color=s.mixed(s.ramp(s.noise(14, 5), .3, .7), tuple(colour * .74), tuple(colour * 1.16)), Roughness=rough,
     )
     return s.material
@@ -97,9 +101,10 @@ def coats(coat):
         "face": plain("face", (88, 92, 92), .30),
         "red": plain("red", (150, 26, 20), .45),
         "leather": cloth("leather", (40, 39, 39), .55, 60),
-        "belt": plain("belt", (74, 72, 62), .8),
-        "shirt": cloth("shirt", (196, 190, 170)),
-        "trousers": cloth("trousers", (104, 98, 76)),
+        "belt": cloth("belt", (58, 60, 52), .85, 240),
+        "seam": plain("seam", (150, 146, 126), .8),
+        "shirt": cloth("shirt", (196, 190, 170), creased=True),
+        "trousers": cloth("trousers", (104, 98, 76), creased=True),
         "chart": cloth("chart", (176, 205, 208), .9),
         "hand": cloth("hand", (196, 142, 112), .65, 90),
         "face_skin": cloth("face_skin", (192, 138, 108), .65, 90),
@@ -114,15 +119,20 @@ def build(coat, samples, atlas=None):
     around, lamp = NIGHT if coat == "night" else DAY
     sky(*around)
     aim(sunlight(*lamp), SUNS[coat])
-    looks = coats("second" if coat == "second" else "first")
     parts = hull.whole()
+    thing, owner = placed("plane", parts, coats("second" if coat == "second" else "first"), atlas)
+    return scene, thing, parts, owner
+
+
+def placed(name, parts, looks, atlas=None):
+    """The parts as one mesh in the scene, and the part every triangle is of."""
     names = list(looks)
     points = np.concatenate([p[0] for p in parts])
     starts = np.cumsum([0] + [len(p[0]) for p in parts])
     faces = np.concatenate([p[1] + a for p, a in zip(parts, starts)])
     flat = np.concatenate([p[2] for p in parts])
     owner = np.repeat(np.arange(len(parts)), [len(p[1]) for p in parts])
-    mesh = bpy.data.meshes.new("plane")
+    mesh = bpy.data.meshes.new(name)
     mesh.vertices.add(len(points))
     mesh.vertices.foreach_set("co", points.astype("f4").ravel())
     mesh.loops.add(faces.size)
@@ -140,16 +150,16 @@ def build(coat, samples, atlas=None):
     sheet.active_render = True
     for name in names:
         mesh.materials.append(looks[name])
-    thing = bpy.data.objects.new("plane", mesh)
-    scene.collection.objects.link(thing)
+    thing = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(thing)
     bpy.context.view_layer.objects.active = thing
     thing.select_set(True)
     if atlas is not None:
         folded = mesh.uv_layers.new(name="atlas")
         folded.data.foreach_set("uv", atlas.astype("f4").ravel())
         mesh.uv_layers.active = folded
-    print("plane of", len(faces), "triangles in", len(parts), "parts")
-    return scene, thing, parts, owner
+    print(name, "of", len(faces), "triangles in", len(parts), "parts")
+    return thing, owner
 
 
 def sharp(mesh, faces, owner, creases, turn):
@@ -251,6 +261,7 @@ def film_view(share):
 
 VIEWS = {
     "wing": lambda: film_view(.24), "side": lambda: film_view(.50), "past": lambda: film_view(.65), "front": lambda: film_view(.85),
+    "pilot": lambda: Frame((-2.0, -.55, 1.75), 122, -29, 26, 960, 540, 960, 540, 3, 0),
     "cabin": lambda: Frame((-1.6, -.2, 1.9), 130, -42, 40, 960, 540, 960, 540, 5, 0),
     "behind": lambda: Frame((-2.2, -5.5, 2.6), 27, -20, 30, 960, 540, 960, 540, 5, 0),
 }

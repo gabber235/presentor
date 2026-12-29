@@ -226,6 +226,10 @@ def wall_at(side, y, z):
 
 
 def cabin(kit):
+    walls(kit), dash(kit), chair(kit)
+
+
+def walls(kit):
     kit.put(box((-.5, -1.70, .0), (.5, -.35, .03)), "floor", .5)
     rows = [(x, -.352, z) for z in np.linspace(.03, .69, 7) for x in np.linspace(-1, 1, 7) * (wide_at(OPENS, z) - .03)]
     kit.facing((np.array(rows), grid(7, 7)), (0, -1.0, 0), "dark", fine=.3)
@@ -248,6 +252,8 @@ def cabin(kit):
     kit.facing((np.array(back), grid(8, 9)), (0, 1.0, 0), "tubes", fine=.8)
     kit.put(box((-.38, -1.69, .705), (.38, -1.62, .735)), "leather", .7)
 
+
+def dash(kit):
     y = -.405
     points = [(x, y + .05 * (x / .5) ** 2, z) for z in np.linspace(.26, .68, 9) for x in np.linspace(-1, 1, 13) * (abs(wall_at(1, y + .045, z)) + .002)]
     kit.facing((points, grid(9, 13)), (0, -1.0, 0), "panel", fine=1.0)
@@ -271,6 +277,8 @@ def cabin(kit):
     kit.put(turned([(.003, .052), (.0035, 0)], seat.POD, seat.POD_OUT, 24), "face")
     kit.put(tube([seat.POD - seat.POD_OUT * .03, seat.POD + (0, .012, -.06), (seat.POD[0], -.445, .70)], .015, 10), "dark", .7)
 
+
+def chair(kit):
     def pad(path, wide, thick, coat="leather"):
         kit.put(strip(smooth_path(path, 9), wide, thick, (0, 1, .15) if path[0][2] != path[-1][2] else (0, 0, 1), thick * .42, 4), coat)
 
@@ -292,33 +300,105 @@ def limb(path, radius, count=12, around=12):
     return tube(smooth_path(path, count), PchipInterpolator(k, radius)(t), around)
 
 
+def sleeve(path, radius, seed, count=30, around=20):
+    """An arm of cotton: it bunches up inside the elbow, twists over the forearm
+    and hangs a little below the bone."""
+    rng = np.random.default_rng(seed)
+    path, k = smooth_path(path, count), np.linspace(0, 1, count)
+    along = unit(np.gradient(path, axis=0))
+    size = PchipInterpolator(np.linspace(0, 1, len(radius)), radius)(k)
+    turn = np.linspace(0, 2 * np.pi, around, endpoint=False)
+    bend = unit(path[count // 2] - (path[0] + path[-1]) / 2)
+    side = unit(np.cross(along, bend))
+    own = np.cross(side, along)
+    fold = np.zeros((count, around))
+    for _ in range(26):
+        near = rng.normal(.46, .13) if rng.random() < .62 else rng.uniform(.08, .97)
+        spot = np.pi * 1.5 + rng.normal() * .9 if abs(near - .46) < .16 else rng.uniform(0, 2 * np.pi)
+        off = (turn - spot + np.pi) % (2 * np.pi) - np.pi
+        line = (k[:, None] - near - rng.normal() * .035 * off) / rng.uniform(.026, .048)
+        fold += rng.uniform(.06, .15) * np.exp(-np.abs(line) ** 1.3) * np.exp(-(off / rng.uniform(.6, 1.3)) ** 2)
+    fold -= fold.mean(axis=1, keepdims=True) * .7
+    reach = size[:, None] * (1 + fold)
+    rings = path[:, None] + (reach * np.cos(turn))[..., None] * side[:, None] + (reach * np.sin(turn))[..., None] * own[:, None]
+    rings[..., 2] -= (.10 * size[:, None] * (rings[..., 2] < path[:, None, 2]))
+    return loft(rings)
+
+
+def cuff(kit, path, at, reach):
+    """The end of a sleeve, turned back twice."""
+    path = smooth_path(path, 40)
+    centre, way = path[int(at * 39)], unit(np.gradient(path, axis=0))[int(at * 39)]
+    kit.put(turned([(-.024, reach * .98), (-.022, reach * 1.10), (-.004, reach * 1.13), (.016, reach * 1.10), (.020, reach * 1.02), (.018, reach * .86)], centre, way, 20), "shirt", crease=55)
+
+
+def webbing(kit, path, out, wide=.046):
+    """A strap with a seam along both edges."""
+    path, out = np.asarray(path, float), np.broadcast_to(np.asarray(out, float), np.shape(path))
+    kit.put(strip(path, wide, .0044, out, .0014, 2), "belt", 1.5)
+    along = unit(np.gradient(path, axis=0))
+    out = unit(out - along * (out * along).sum(1, keepdims=True))
+    side = np.cross(along, out)
+    for edge in (-1, 1):
+        kit.put(strip(path + side * edge * wide * .37 + out * .0021, .0030, .0014, out, .0005, 2), "seam", 1.2)
+
+
+def buckle(kit, at, out, up, wide=.058, tall=.036):
+    """A steel adjuster: a frame with a bar over the strap."""
+    out, up = unit(out), unit(up)
+    side = np.cross(up, out)
+    for a, b, size in ((-1, 0, tall), (1, 0, tall), (0, -1, wide), (0, 1, wide), (0, .1, wide)):
+        middle = np.asarray(at) + side * a * wide / 2 + up * b * tall / 2 + out * .0045
+        way = up if a else side
+        kit.put(tube([middle - way * size / 2, middle + way * size / 2], .0032, 8), "steel", 1.4)
+
+
 def pilot(kit):
     """Strapped in, up to the chest in the cabin, looking over at the other plane."""
     rows = [(-1.30, .36, .175, .13), (-1.31, .48, .165, .125), (-1.32, .60, .178, .122), (-1.33, .70, .203, .122), (-1.335, .775, .214, .113), (-1.335, .825, .196, .098), (-1.33, .862, .125, .078), (-1.325, .885, .070, .064)]
-    k = np.linspace(0, len(rows) - 1, 15)
+    k = np.linspace(0, len(rows) - 1, 30)
     ys, zs, wide, deep = (PchipInterpolator(range(len(rows)), np.array(rows)[:, i])(k) for i in range(4))
-    turn = np.linspace(0, 2 * np.pi, 28, endpoint=False)
+    turn = np.linspace(0, 2 * np.pi, 44, endpoint=False)
+    rng = np.random.default_rng(12)
+    fold = np.zeros((30, 44))
+    for _ in range(34):
+        spot, high, lean = rng.uniform(0, 2 * np.pi), rng.uniform(.38, .84), rng.normal() * .055
+        off = (turn - spot + np.pi) % (2 * np.pi) - np.pi
+        line = (zs[:, None] - high - lean * off) / rng.uniform(.013, .024)
+        fold += rng.uniform(.018, .05) * np.exp(-np.abs(line) ** 1.3) * np.exp(-(off / rng.uniform(.35, .9)) ** 2)
+    fold += .05 * np.exp(-((zs[:, None] - .395) / .035) ** 2)
 
     def ringed(i, more=0.0):
-        folds = 1 + .018 * np.sin(turn * 5 + zs[i] * 40) * np.sin(zs[i] * 55)
+        folds = 1 + fold[i]
         c, s = np.cos(turn), np.sin(turn)
-        return np.stack([(wide[i] * folds + more) * np.sign(c) * np.abs(c) ** .85, ys[i] + (deep[i] * folds + more) * np.sign(s) * np.abs(s) ** .85, np.full(28, zs[i])], 1)
+        return np.stack([(wide[i] * folds + more) * np.sign(c) * np.abs(c) ** .85, ys[i] + (deep[i] * folds + more) * np.sign(s) * np.abs(s) ** .85, np.full(44, zs[i])], 1)
 
-    kit.put(loft([ringed(i) for i in range(15)]), "shirt")
-    kit.put(tube([(0, -1.330, .872), (0, -1.322, .905)], [.072, .066], 18), "shirt")
+    kit.put(loft([ringed(i) for i in range(30)]), "shirt", 1.3)
+    collar = [(.0, .080), (.010, .083), (.030, .074), (.036, .068), (.030, .064)]
+    kit.put(turned(collar, (0, -1.330, .866), (0, .22, 1), 26), "shirt", crease=60)
+    hips = [(.300, .165, .120), (.330, .188, .138), (.372, .194, .142), (.398, .186, .134)]
+    kit.put(loft([np.stack([w * np.cos(turn), -1.295 + d * np.sin(turn), np.full(44, z)], 1) for z, w, d in hips]), "trousers")
+    kit.put(loft([np.stack([w * np.cos(turn), -1.297 + d * np.sin(turn), np.full(44, z)], 1) for z, w, d in ((.386, .184, .132), (.388, .190, .138), (.418, .189, .137), (.420, .183, .131))]), "leather", .8, crease=60)
     for side in (-1, 1):
-        chest = [(side * .115, ys[i] + deep[i] * np.sqrt(max(1 - (.115 / wide[i]) ** 2.3, 0)) + .016, zs[i]) for i in range(1, 12)]
+        chest = [(side * .115, ys[i] + deep[i] * np.sqrt(max(1 - (.115 / wide[i]) ** 2.3, 0)) + .016, zs[i]) for i in range(3, 24, 2)]
         over = [(side * .105, -1.33 + dy, z) for dy, z in ((.03, .876), (-.03, .880), (-.105, .846), (-.150, .77))]
         belt = np.array(chest + over)
         out = np.array([(0, 1, .1)] * len(chest) + [(0, .4, 1), (0, -.1, 1), (0, -.6, .8), (0, -1, .4)])
-        kit.put(strip(belt, .045, .004, out, .0012, 1), "belt")
-    kit.put(limb([(-.185, -1.335, .795), (-.262, -1.27, .69), (-.300, -1.12, .555), (-.215, -.93, .520), (-.085, -.765, .498)], [.066, .060, .053, .046, .036], 12), "shirt")
-    kit.put(limb([(.185, -1.335, .795), (.268, -1.27, .69), (.312, -1.13, .570), (.290, -.98, .560), (.235, -.855, .590)], [.066, .060, .053, .046, .036], 12), "shirt")
+        belt, out = belt + (0, .004, 0), unit(out)
+        webbing(kit, smooth_path(belt, 34), smooth_path(out, 34))
+        buckle(kit, belt[7], (0, 1, .1), (0, 0, 1))
+        lap = [(side * .192, -1.33, .385), (side * .168, -1.215, .405), (side * .10, -1.160, .428), (side * .02, -1.150, .436)]
+        webbing(kit, smooth_path(lap, 14), smooth_path([(side, 0, .3), (side * .7, .7, .3), (side * .2, 1, .3), (0, 1, .3)], 14))
+    kit.put(turned([(0, .032), (.006, .034), (.011, .030), (.013, 0)], (0, -1.150, .437), (0, 1, .3), 24), "steel", 1.4, crease=50)
+    arms = [(-.185, -1.335, .795), (-.262, -1.27, .69), (-.300, -1.12, .555), (-.215, -.93, .520), (-.085, -.765, .498)], [(.185, -1.335, .795), (.268, -1.27, .69), (.312, -1.13, .570), (.290, -.98, .560), (.235, -.855, .590)]
+    for seed, arm in enumerate(arms):
+        kit.put(sleeve(arm, [.068, .064, .058, .049, .036], 21 + seed), "shirt", 1.6)
+        cuff(kit, arm, .955, .040)
     kit.put(limb([(-.085, -.765, .498), (-.045, -.715, .500), (-.012, -.690, .500), (.008, -.675, .492)], [.030, .038, .036, .018], 9, 12), "hand", .8)
     kit.put(limb([(.235, -.855, .590), (.222, -.815, .604), (.205, -.775, .610), (.195, -.740, .606)], [.029, .038, .033, .014], 9, 12), "hand", .8)
     kit.put(tube([(-.005, -.675, .54), (-.005, -.675, .45), (0, -.66, .2), (0, -.65, .03)], [.017, .015, .010, .010], 10), "dark", .6)
     for side in (-1, 1):
-        kit.put(limb([(side * .100, -1.36, .400), (side * .118, -1.10, .400), (side * .146, -.86, .446), (side * .165, -.70, .482), (side * .168, -.60, .470), (side * .165, -.53, .39), (side * .155, -.47, .20), (side * .150, -.42, .05)], [.096, .094, .086, .078, .072, .066, .062, .060], 14, 12), "trousers")
+        kit.put(limb([(side * .100, -1.285, .392), (side * .118, -1.10, .400), (side * .146, -.86, .446), (side * .165, -.70, .482), (side * .168, -.60, .470), (side * .165, -.53, .39), (side * .155, -.47, .20), (side * .150, -.42, .05)], [.096, .094, .086, .078, .072, .066, .062, .060], 14, 12), "trousers")
     x, y = np.meshgrid(np.linspace(-seat.WIDE / 2, seat.WIDE / 2, 11), np.linspace(-seat.LONG / 2, seat.LONG / 2, 13))
     chart = seat.sheet(x, y).reshape(-1, 3)
     kit.facing((chart, grid(13, 11)), (0, 0, 1.0), "chart", crease=80)
