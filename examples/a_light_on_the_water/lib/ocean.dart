@@ -83,6 +83,12 @@ class Ocean {
 
   final ui.FragmentShader _shader;
 
+  /// An edge no eye can see.
+  static const beyondAll = 99.0;
+
+  /// Draws the sea, or as much of it as is a [chart] in the colour of [paper].
+  /// The paper shows the [waves] below it and is [printed]. The chart ends at
+  /// the [edge], the logarithm of how far that is over how high the eye is.
   void draw(
     ui.Canvas canvas,
     Lens lens,
@@ -94,6 +100,8 @@ class Ocean {
     double paperTile = 40,
     ui.Offset drift = ui.Offset.zero,
     double printed = 1,
+    double waves = 1,
+    double edge = beyondAll,
   }) {
     var at = 0;
     void set(V3 v, double w) {
@@ -115,7 +123,8 @@ class Ocean {
     set(lamp.place, lamp.power);
     set(lamp.tint, lamp.width);
     set(paper, paperTile);
-    set(V3(drift.dx, drift.dy, 0), printed);
+    set(V3(drift.dx, drift.dy, waves), printed);
+    set(V3(edge, 0, 0), 0);
     canvas.drawRect(
       const ui.Rect.fromLTWH(-30, -30, 1980, 1140),
       ui.Paint()..shader = _shader,

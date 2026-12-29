@@ -16,7 +16,8 @@ uniform vec4 uScatter;   // colour, exposure
 uniform vec4 uLamp;      // place, strength
 uniform vec4 uLampTint;  // colour, width of its point in pixels
 uniform vec4 uPaper;     // colour, metres in one tile of paper
-uniform vec4 uDrift;     // how far the sea moved, how far the paper did, printed lines
+uniform vec4 uDrift;     // how far the sea moved, how much of its waves the paper has, printed lines
+uniform vec4 uEdge;      // where the chart ends and the sea begins: log of how far over how high
 uniform sampler2D uWaves;
 uniform sampler2D uGrain;
 
@@ -54,6 +55,7 @@ void main() {
   vec3 way = normalize(uAhead.xyz * uRight.w + uRight.xyz * pixel.x - uUp.xyz * pixel.y);
   vec3 color = heaven(way);
   float chart = uAhead.w;
+  float soaked = 0.0;
   vec3 toLamp = uLamp.xyz - uEye.xyz;
   float lampFar = length(toLamp);
   toLamp /= lampFar;
@@ -73,6 +75,11 @@ void main() {
     float footprint = far / uRight.w * sqrt(1.0 / max(-way.z, 0.02));
     float steep = uHorizon.w;
     vec2 water = at + uDrift.xy;
+
+    float beyond = log(max(length(way.xy), 0.001) / -way.z) - uEdge.x;
+    beyond += 0.42 * grain(at, uEye.z * 0.9 + 60.0).z + 0.16 * grain(at.yx, uEye.z * 0.21 + 14.0).z;
+    chart *= 1.0 - smoothstep(-0.035, 0.035, beyond);
+    soaked = smoothstep(-0.26, -0.02, beyond);
 
     vec4 sizes = vec4(620.0, 171.0, 47.0, 12.6);
     vec4 weight = vec4(0.052, 0.074, 0.082, 0.085) * steep;
@@ -120,14 +127,13 @@ void main() {
     float haze = 1.0 - exp(-pow(far / uEye.w, 1.35));
     color = mix(lit, heaven(vec3(way.xy, 0.0)), haze);
 
-    vec2 sheet = at + vec2(uDrift.z, 0.0);
     float fine = 1.0 - smoothstep(0.003, 0.02, footprint / uPaper.w);
-    float body = 1.0 + 0.10 * grain(sheet, uPaper.w).x * fine + 0.10 * grain(sheet, uPaper.w * 7.0).z;
+    float body = 1.0 + 0.10 * grain(at, uPaper.w).x * fine + 0.10 * grain(at, uPaper.w * 7.0).z * (0.12 + 0.88 * uDrift.z);
     float still = smoothstep(0.10, 0.90, chart);
-    float wet = 1.0 - smoothstep(0.94, 1.0, chart);
+    float wet = uDrift.z * (1.0 - smoothstep(0.94, 1.0, chart));
     vec2 lie = mix(swell.xy + sea.xy * 0.85 + chop.xy * 0.5 + ripple.xy * 0.22, swell.xy * 0.26 + sea.xy * 0.05, still);
     body *= 1.0 + wet * dot(lie, uSun.xy) * 1.30;
-    paper = uPaper.rgb * body;
+    paper = uPaper.rgb * body * mix(vec3(1.0), vec3(0.62, 0.76, 0.80), soaked);
     vec2 cell = vec2(445.97, 480.0);
     vec2 printed = abs(fract(at / cell + 0.5) - 0.5) * cell;
     vec2 degree = abs(fract(at / cell * 5.0 + 0.5) - 0.5) * cell * 0.2;
